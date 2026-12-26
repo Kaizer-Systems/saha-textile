@@ -1,18 +1,27 @@
 import {
 	DEFAULT_DOCUMENT_NUMBERING,
 	PriceZone,
+	SetOffSettingWrite,
 	ZoneRule,
 	type Coupon,
 	type DocumentNumberingSettings,
+	type NumberSeriesKey,
 } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
 import { BusinessesService, entryMoment } from '../src/orders-setup/businesses.service';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OrderSettingsService } from '../src/orders-setup/order-settings.service';
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ZonesService } from '../src/orders-setup/zones.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const coupon = (id: string, enabled = true): Coupon =>
 	({
@@ -117,7 +126,14 @@ describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
 		await expect(zoneService().setStatus('zone_w', 'live', 0, 'adm')).resolves.toMatchObject({ status: 'live' });
 		const bad = PriceZone.parse({ ...wholesale, rules: [broken] });
 		await expect(zoneService(0, bad).setStatus('zone_w', 'live', 0, 'adm')).rejects.toMatchObject({
-			response: { issues: [{ code: 'zone_rule_problems', params: { rules: 'r3' } }] },
+			response: {
+				issues: [
+					{
+						code: 'zone_rule_problems',
+						params: { rule: 'r3', problem: 'floor_above_ceiling', mistakes: 1 },
+					},
+				],
+			},
 		});
 	});
 
@@ -262,10 +278,22 @@ describe('document numbers (DEC-NUMBERING)', () => {
 					return current;
 				},
 			} as never,
-			{ peek: async () => 1, highestRunningNumber: async () => null, openingNumbers: async () => [] } as never,
+			{
+				peek: async () => 1,
+				highestRunningNumber: async () => null,
+				openingNumbers: async () => [],
+				// No series has issued a number yet: each one's next is 1.
+				stands: async (keys: NumberSeriesKey[]) =>
+					keys.map((key) => ({ key, nextCount: 1, last: null, opening: null })),
+			} as never,
 			{ listRegistrations: async () => [] } as never,
 			// GST's year by the shipped RS-YEARS, the books year from April.
 			{ years: async () => ({ gstYears: LAW_YEARS.entries, booksStartMonth: 4 }) } as never,
+			null,
+			null,
+			null,
+			// Only the Administrator role changes a number format.
+			{ isAdministrator: async (id: string | null) => id === 'adm' } as never,
 		);
 	}
 
@@ -345,6 +373,8 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			{
 				balance: async (_id: string, side: 'receivable' | 'payable') => balances[side],
 				append: async (entry: unknown) => (entries.push(entry), entry),
+				forDocument: async (documentId: string) =>
+					entries.filter((entry) => (entry as { documentId: string }).documentId === documentId),
 			} as never,
 			{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
 			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
@@ -386,6 +416,24 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		expect(entries).toHaveLength(1);
 	});
 
+	it('keeps the Payment methods row a receipt was marked against, which says where its money landed', async () => {
+		const { service } = await setup();
+		await service.create({ ...write, customer: { ...write.customer, zoneId: 'zone_retail' } }, 'adm', false, true);
+		const receipt = { amountINR: 5000, reference: 'CHQ 1', receivedOn: '2026-11-20', note: null, allocations: [] };
+		const marked = (methodId: string, instrumentId?: string) =>
+			service.recordReceipt(
+				'x',
+				{ ...receipt, method: 'cheque', methodId, ...(instrumentId ? { instrumentId } : {}) },
+				'adm',
+			);
+		expect((await marked('pm_bank', 'bank_sbi')).landsBy).toEqual({
+			methodId: 'pm_bank',
+			instrumentId: 'bank_sbi',
+		});
+		expect((await marked('pm_bank')).landsBy).toEqual({ methodId: 'pm_bank', instrumentId: null });
+		expect(await service.recordReceipt('x', { ...receipt, method: 'cheque' }, 'adm')).not.toHaveProperty('landsBy');
+	});
+
 	it('takes the TDS the customer deducted off their account on its own row beside the receipt (F-15)', async () => {
 		const { service, entries } = await setup();
 		await service.create({ ...write, customer: { ...write.customer, zoneId: 'zone_retail' } }, 'adm', false, true);
@@ -420,37 +468,77 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		]);
 	});
 
-	it('refuses a set-off while the setting is never, and records one in both accounts under an agreement', async () => {
-		const { service } = await setup({ receivable: 50000, payable: 20000 });
-		await service.create(write, 'adm', true, true);
-		const input = {
-			amountINR: 20000,
-			basis: { kind: 'standingAgreement' as const },
-			note: 'agreed in writing',
-			on: null,
+	it('takes a set-off agreement only while the company’s switch is on, and "never" always', async () => {
+		const agreement = {
+			mode: 'agreement' as const,
+			reference: 'SO-1',
+			signedOn: '2026-04-01',
+			validUntil: null,
+			mediaId: 'med_1',
 		};
-		await expect(service.recordSetOff('x', input, 'adm')).rejects.toThrow();
-		const withAgreement = await setup({ receivable: 50000, payable: 20000 });
-		const business = await withAgreement.service.create(write, 'adm', true, true);
-		withAgreement.saved.push({
-			...business,
-			setOff: {
-				mode: 'agreement',
-				reference: 'SO-1',
-				signedOn: '2026-04-01',
-				validUntil: null,
-				mediaId: 'med_1',
-			},
+		const { service } = await setup();
+		await service.create(write, 'adm', true, true);
+		expect(await service.setOffOpen()).toBe(false);
+		await expect(service.setSetOff('x', agreement, 'adm')).rejects.toMatchObject({
+			response: { issues: [{ code: 'setoff_switched_off' }] },
 		});
-		const entries = await withAgreement.service.recordSetOff('x', input, 'adm');
-		expect(entries.map((entry) => [entry.side, entry.amountINR, entry.documentNumber])).toEqual([
-			['receivable', -20000, 'JV/26-27/000001'],
-			['payable', -20000, 'JV/26-27/000001'],
-		]);
+		expect((await service.setSetOff('x', { mode: 'never' }, 'adm')).setOff).toEqual({ mode: 'never' });
+		let on: boolean | undefined = true;
+		Object.assign(service, { company: { getFeatures: async () => ({ on: { business_set_off: on } }) } });
+		expect((await service.setSetOff('x', agreement, 'adm')).setOff).toEqual(agreement);
+		on = undefined;
+		expect(await service.setOffOpen()).toBe(false);
+	});
+
+	it('refuses an agreement that lacks a part, by the part’s own code', () => {
+		const sent = new ZodValidationPipe(SetOffSettingWrite);
+		expect(() => sent.transform({ mode: 'agreement', reference: '', signedOn: '2026-04-01' })).toThrow(
+			expect.objectContaining({
+				response: {
+					message: 'Validation failed',
+					issues: [
+						{ path: 'reference', message: 'setoff_reference_required' },
+						{ path: 'mediaId', message: 'setoff_copy_required' },
+					],
+				},
+			}),
+		);
+	});
+
+	it('judges the days of an agreement whoever sends them, and leaves the saved ones alone', async () => {
+		const { service } = await setup();
+		await service.create(write, 'adm', true, true);
+		Object.assign(service, {
+			company: { getFeatures: async () => ({ on: { business_set_off: true } }) },
+			dates: dateRulesOver(),
+		});
+		const sent = (signedOn: string, validUntil: string | null) =>
+			refusedDay(
+				service.setSetOff(
+					'x',
+					{ mode: 'agreement', reference: 'SO-1', signedOn, validUntil, mediaId: 'med_1' },
+					'adm',
+				),
+			);
+		expect(await sent('2999-01-01', null)).toMatchObject({ code: 'date_after_today', path: 'signedOn' });
+		// Older than the books and than any paper that must be kept: it is still the agreement both signed.
+		expect(await sent('1998-04-01', '1998-03-31')).toMatchObject({
+			code: 'date_before_event',
+			path: 'validUntil',
+			field: 'businessAgreement.validUntil',
+			sent: '1998-03-31',
+			first: '1998-04-01',
+		});
+		expect(await sent('1998-04-01', '1998-04-01')).toBe('taken');
+		// Sent again as saved.
+		expect(await sent('1998-04-01', '1998-04-01')).toBe('taken');
+		// A new signing day past the saved end: the end is judged again.
+		expect(await sent('2026-04-01', '1998-04-01')).toMatchObject({ code: 'date_before_event', path: 'validUntil' });
+		expect(await sent('2026-04-01', null)).toBe('taken');
 	});
 });
 
-describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', () => {
+describe('what we owe a business (bz01, so02)', () => {
 	const ledgerRows: Array<Record<string, unknown>> = [];
 	const service = new BusinessesService(
 		{ findById: async () => ({ id: 'biz_1', roles: { customer: null, supplier: true } }) } as never,
@@ -463,36 +551,39 @@ describe('what we owe a business, and reversing a set-off (bz01, so02, so04)', (
 				openingINR: 0,
 			}),
 			append: async (entry: Record<string, unknown>) => (ledgerRows.push(entry), entry),
+			forDocument: async (documentId: string) => ledgerRows.filter((row) => row.documentId === documentId),
+			findReversalOf: async (_businessId: string, id: string) =>
+				ledgerRows.find((row) => row.reversalOf === id) ?? null,
 		} as never,
 		{ list: async () => [] } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{ issue: async () => 'JV/26-27/000002' } as never,
 		null,
-		{
-			forSupplier: async () => [
-				{ status: 'posted', totals: { totalINR: 84_500 }, paidINR: 0, creditedINR: 0 },
-				{ status: 'posted', totals: { totalINR: 40_000 }, paidINR: 0, creditedINR: 0 },
-				{ status: 'draft', totals: { totalINR: 9_999 }, paidINR: 0, creditedINR: 0 },
-			],
-		} as never,
+		new SupplierDues(
+			{
+				forSupplier: async () => [
+					{ status: 'posted', totals: { totalINR: 84_500 }, paidINR: 0, creditedINR: 0 },
+					{ status: 'posted', totals: { totalINR: 40_000 }, paidINR: 0, creditedINR: 0 },
+					{ status: 'draft', totals: { totalINR: 9_999 }, paidINR: 0, creditedINR: 0 },
+				],
+			} as never,
+			{ list: async () => [] },
+			{ forSupplier: async () => [] } as never,
+			{
+				balance: async () =>
+					ledgerRows
+						.filter((row) => row.side === 'payable')
+						.reduce((sum, row) => sum + (row.amountINR as number), 0),
+			} as never,
+			NO_OPENINGS,
+		),
 	);
 
 	it('counts the unpaid posted purchase bills and our set-off entries', async () => {
 		expect(await service.payableINR('biz_1')).toBe(124_500);
-		ledgerRows.push({ id: 'led_1', side: 'payable', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' });
-		ledgerRows.push({ id: 'led_2', side: 'receivable', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' });
+		const setOff = { businessId: 'biz_1', kind: 'setOff', amountINR: -18_400, documentId: 'jv_1' };
+		ledgerRows.push({ ...setOff, id: 'led_1', side: 'payable' });
+		ledgerRows.push({ ...setOff, id: 'led_2', side: 'receivable' });
 		expect(await service.payableINR('biz_1')).toBe(106_100);
-	});
-
-	it('reverses a set-off once, in both accounts', async () => {
-		const reversed = await service.reverseSetOff('biz_1', 'jv_1', 'Typed against the wrong business', 'adm');
-		expect(reversed.map((row) => [row.side, row.amountINR, row.reversalOf])).toEqual([
-			['receivable', 18_400, 'led_2'],
-			['payable', 18_400, 'led_1'],
-		]);
-		expect(await service.payableINR('biz_1')).toBe(124_500);
-		await expect(service.reverseSetOff('biz_1', 'jv_1', 'Again', 'adm')).rejects.toMatchObject({
-			response: { issues: [{ code: 'setoff_already_reversed' }] },
-		});
 	});
 });

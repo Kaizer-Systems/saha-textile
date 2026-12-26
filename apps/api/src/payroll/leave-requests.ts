@@ -27,6 +27,7 @@ import {
 import {
 	checkLeave,
 	everyPlaceOf,
+	istDay,
 	leaveMost,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
@@ -37,6 +38,7 @@ import {
 	type LeaveType,
 	type LocationRepository,
 	type RoleRepository,
+	type Shift,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
@@ -54,15 +56,15 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
-import { AttendanceDaysService, blankDay, istDay } from './attendance-days';
+import { AttendanceDaysService, blankDay, changedDay, isLeave } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** The day after the last any leave can be asked for. */
 const FAR = '2999-12-31';
-const isLeave = (p: { status: string; leaveKey?: string | null }) =>
-	!!p.leaveKey && (p.status === 'leave' || p.status === 'half');
+/** Leave for oneself and for another are dated back as far as each may (Settings › Date rules). */
+const leaveField = (self: boolean) => (self ? 'attendance.leaveDay' : 'attendance.leaveDayFor');
 /** One request's days share the type, the asker and the moment (as the worklist groups them). */
 const requestKey = (d: AttendanceDay) => {
 	const p = d.pending as NonNullable<AttendanceDay['pending']>;
@@ -168,6 +170,7 @@ export class LeaveRequestsService {
 				locationName: location?.name ?? e.locationId,
 			},
 			today,
+			open: await this.attendance.openDays(leaveField(outcome === 'self'), principal, e, now),
 			outcome,
 			approvers: await this.approvers(e.locationId, outcome === 'direct' ? null : viewer),
 			types: leave.map(({ type, rule, taken, waiting, left }) => ({
@@ -220,7 +223,7 @@ export class LeaveRequestsService {
 	/** Leave for yourself: it always waits for your manager. */
 	async askMine(principal: AuthenticatedPrincipal | undefined, write: LeaveRequestWrite, now = new Date()) {
 		const { e, userId } = await this.attendance.me(principal, now);
-		return this.request(e, userId, write, false, now);
+		return this.request(principal, { e, userId, self: true, direct: false }, write, now);
 	}
 
 	/** Leave for someone else: at once for those who may change days, else it waits on the worklist. */
@@ -231,15 +234,14 @@ export class LeaveRequestsService {
 		now = new Date(),
 	) {
 		const { e, viewer, direct } = await this.someone(principal, employeeId, now);
-		return this.request(e, viewer, write, direct, now);
+		return this.request(principal, { e, userId: viewer, self: false, direct }, write, now);
 	}
 
 	/** Every rule the form shows, checked again here, then each day counted kept (or asked for) as one request. */
 	private async request(
-		e: Employee,
-		userId: string,
+		principal: AuthenticatedPrincipal | undefined,
+		{ e, userId, self, direct }: { e: Employee; userId: string; self: boolean; direct: boolean },
 		write: LeaveRequestWrite,
-		direct: boolean,
 		now: Date,
 	): Promise<AttendanceDay[]> {
 		const today = istDay(now);
@@ -253,8 +255,11 @@ export class LeaveRequestsService {
 		const to = (picks.at(-1) as LeavePick).day;
 		const offDays: string[] = [];
 		const lockedMonths: string[] = [];
+		const shifts = new Map<string, Shift>();
 		for (const month of monthsOf(from, to)) {
-			const calendar = (await this.attendance.monthContext(month)).calendarFor(e);
+			const inMonth = await this.attendance.monthContext(month);
+			const calendar = inMonth.calendarFor(e);
+			shifts.set(month, inMonth.shiftFor(e));
 			offDays.push(
 				...calendar.offDays,
 				...calendar.holidays.map((h) => h.day),
@@ -279,6 +284,7 @@ export class LeaveRequestsService {
 			{
 				today,
 				roll: { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null },
+				open: await this.attendance.openDays(leaveField(self), principal, e, now),
 				offDays,
 				asked: [...saved.values()].filter((d) => !!d.pending).map((d) => d.day),
 				lockedMonths,
@@ -303,7 +309,11 @@ export class LeaveRequestsService {
 			out.push(
 				await this.attendance.saveOrConflict(
 					direct
-						? { ...base, ...change, changedBy: userId, pending: null }
+						? {
+								...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
+								changedBy: userId,
+								pending: null,
+							}
 						: { ...base, pending: { ...change, askedBy: userId, askedAt } },
 					before ? before.version : null,
 				),

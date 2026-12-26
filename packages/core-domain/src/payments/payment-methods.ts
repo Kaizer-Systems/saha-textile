@@ -263,6 +263,22 @@ export function payoutProviders<T extends Node & { merchantId: string | null; te
 	return out;
 }
 
+/**
+ * The providers whose payout file is a gateway's: every online gateway's row (one switched off, or with no bank yet,
+ * still pays out what it took), then the UPI providers.
+ */
+export function gatewayPayers<
+	T extends Node & { merchantId: string | null; terminalId: string | null },
+>(rows: readonly T[]): { row: T; path: string[]; machines: T[] }[] {
+	return [
+		...rows
+			.filter((row) => row.gateway)
+			.sort((a, b) => a.order - b.order)
+			.map((row) => ({ row, path: [row.name.en], machines: [] })),
+		...payoutProviders(rows, 'upi').map((provider) => ({ ...provider, machines: [] })),
+	];
+}
+
 /** A bank account a transfer can land in, as Accounts › Banks lists it. */
 export interface BankChoice {
 	id: string;

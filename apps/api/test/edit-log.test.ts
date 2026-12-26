@@ -48,7 +48,7 @@ function setup() {
 						diffs: [],
 						metadata: {},
 					},
-				],
+				].map((row, at) => ({ id: `aud_${at}`, ...row })),
 				total: 5,
 				page: 1,
 				pageSize: 200,
@@ -66,6 +66,30 @@ function setup() {
 }
 
 describe('the edit log', () => {
+	it('holds every entry of a document, however many there are', async () => {
+		const all = Array.from({ length: 431 }, (_, n) => ({
+			id: `aud_${n}`,
+			createdAt: new Date(Date.UTC(2026, 10, 25, 0, 0, 431 - n)).toISOString(),
+			actorUserId: null,
+			action: `creditNote.save${n}`,
+			diffs: [],
+			metadata: {},
+		}));
+		const audit = {
+			list: async ({ page, pageSize }: { page: number; pageSize: number }) => ({
+				items: all.slice((page - 1) * pageSize, page * pageSize),
+				total: all.length,
+			}),
+		};
+		const service = new EditLogService(audit as never, {} as never, {} as never, {} as never);
+		const rows = await service.entries('creditNote', 'cn_1');
+		expect([rows.length, rows[0]?.action, rows.at(-1)?.action]).toEqual([
+			431,
+			'creditNote.save430',
+			'creditNote.save0',
+		]);
+	});
+
 	it('lists rows oldest first with each person’s name and role, and the system’s rows with none', async () => {
 		const { service } = setup();
 		const rows = await service.entries('creditNote', 'cn_1');

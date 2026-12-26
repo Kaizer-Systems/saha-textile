@@ -2,31 +2,36 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
-	PurchaseEntryWrite,
 	PurchaseOrder,
 	PurchaseOrderListQuery,
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	PurchaseReceiveDraft,
 	Supplier,
 } from '@saha-textile/contracts';
-import { shopOnDocument } from '@saha-textile/contracts';
+import { BOOKS_INR_MAX, BOOKS_PAISE_MAX, shopOnDocument } from '@saha-textile/contracts';
 import {
 	placeAddress,
+	istDay,
+	billedUnits,
+	describeUnits,
+	formatRupees,
+	fromPaise,
+	hsnRateOn,
+	purchaseOrderLate,
+	purchaseOrderStatusOf,
+	roundPaise,
+	supplierOnPaper,
+	toPaise,
+	addDays,
+	daysBetween,
 	type DocumentRendererPort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierRepository,
-	billedUnits,
-	describeUnits,
-	formatRupees,
-	fromPaise,
-	purchaseOrderLate,
-	purchaseOrderStatusOf,
-	roundPaise,
-	toPaise,
 } from '@saha-textile/core-domain';
 
 import {
@@ -37,9 +42,13 @@ import {
 	SUPPLIER_ITEM_CODE_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { purchaseOrderData } from '../documents/purchase-order';
+import { hsnRates } from '../gst/gst-law-entries';
 import { InboxService } from '../mailboxes/inbox.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { blockedReason } from './purchase-items.service';
@@ -69,10 +78,34 @@ export class PurchaseOrdersService {
 		@Optional() @Inject(InboxService) private readonly inbox: InboxService | null = null,
 		@Optional() @Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort | null = null,
 		@Optional() @Inject(DocumentFormatsService) private readonly formats: DocumentFormatsService | null = null,
+		/** The GST rates of HSN codes, for the estimate. A service built by hand estimates without them. */
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** The date rules: the day the goods are wanted by. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private withLate(order: PurchaseOrder, today: string): PurchaseOrder {
 		return { ...order, late: purchaseOrderLate({ status: order.status, expectedBy: order.expectedBy, today }) };
+	}
+
+	/**
+	 * A-51: an order that a draft or checked entry still names is not cancelled or closed short: the goods on that
+	 * entry would then be posted against an order that no longer waits for them. Refused in words, naming the bills.
+	 */
+	private async refuseWhileEntriesWait(order: PurchaseOrder, action: 'cancel' | 'close'): Promise<void> {
+		const waiting = await this.entries.waitingOnOrder(order.id);
+		if (!waiting.length) return;
+		const bills = waiting.map((entry) => entry.billNumber).join(', ');
+		throw refuse(
+			'order_has_waiting_entries',
+			`A purchase entry still waits on ${order.number} (bill ${bills}). Post it or delete it before you ${
+				action === 'cancel' ? 'cancel' : 'close'
+			} the order.`,
+			null,
+			// What the screen names it by; the filter keeps a value of at most 120 characters.
+			{ number: order.number, bills: bills.length > 120 ? `${bills.slice(0, 119)}…` : bills },
+		);
 	}
 
 	private async load(id: string): Promise<PurchaseOrder> {
@@ -113,20 +146,26 @@ export class PurchaseOrdersService {
 	/** Lines from what the form sends: item facts, the last price paid, the supplier's own code. */
 	private async lines(supplierId: string, write: PurchaseOrderWrite, existing: PurchaseOrder | null) {
 		const ids = [...new Set(write.lines.map((line) => line.variantId))];
-		const [facts, last, codes] = await Promise.all([
+		const [facts, last, codes, rates] = await Promise.all([
 			this.stock.items(ids),
 			this.entries.lastPurchases(ids, null),
 			this.itemCodes.codesFor(supplierId, ids),
+			this.templates ? hsnRates(this.templates) : [],
 		]);
+		const today = this.support.today();
 		return write.lines.map((line, index) => {
 			const fact = facts.get(line.variantId);
-			if (!fact) throw refuse('unknown_item', `Line ${index + 1}: this item no longer exists.`, String(index));
+			if (!fact)
+				throw refuse('line_item_gone', `Line ${index + 1}: this item no longer exists.`, String(index), {
+					line: index + 1,
+				});
 			const blocked = blockedReason(fact);
 			if (blocked) {
 				throw refuse(
-					'blocked_product',
+					blocked === 'bundle' ? 'item_is_bundle' : 'item_discontinued',
 					`${fact.sku} ${blocked === 'bundle' ? 'is a bundle and has no stock of its own' : 'is discontinued'}.`,
 					String(index),
+					{ sku: fact.sku },
 				);
 			}
 			const before = existing?.lines.find((old) => old.lineId === line.lineId);
@@ -141,7 +180,11 @@ export class PurchaseOrdersService {
 				supplierItemCode: line.supplierItemCode ?? codes.get(fact.variantId) ?? null,
 				quantity: line.quantity,
 				agreedPriceINR: line.agreedPriceINR,
-				gstRatePct: line.gstRatePct,
+				// The rate the item's own HSN has today at the price agreed; none while either is missing.
+				gstRatePct:
+					line.gstRatePct ??
+					(line.agreedPriceINR === null ? null : hsnRateOn(rates, fact.hsnCode, line.agreedPriceINR, today)),
+				productHsn: fact.hsnCode,
 				lastCostINR: last.get(fact.variantId)?.unitPriceExGstINR ?? null,
 				receivedQuantity: before?.receivedQuantity ?? 0,
 				receivedOn: before?.receivedOn ?? [],
@@ -150,17 +193,30 @@ export class PurchaseOrdersService {
 		});
 	}
 
-	/** The estimate: lines before GST, and GST at each line's example rate (none for composition). */
+	/**
+	 * The estimate: lines before GST, and GST at each line's rate (none for composition). A line with no price agreed
+	 * yet, or no rate known, adds nothing.
+	 */
 	private estimate(lines: PurchaseOrder['lines'], taxed: boolean) {
 		const values = lines.map((line) => ({
-			paise: roundPaise(billedUnits(line.quantity, line.soldBy) * toPaise(line.agreedPriceINR)),
-			gstRatePct: line.gstRatePct,
+			paise: roundPaise(billedUnits(line.quantity, line.soldBy) * toPaise(line.agreedPriceINR ?? 0)),
+			gstRatePct: line.gstRatePct ?? 0,
 		}));
 		const gst = taxed
 			? values.reduce((sum, value) => sum + roundPaise((value.paise * value.gstRatePct) / 100), 0)
 			: 0;
+		const ordered = values.reduce((sum, value) => sum + value.paise, 0);
+		// B-06: an order whose value the books could not hold on the entry made from it is refused at Save. Each line's
+		// quantity and price are bounded by the write's own contract, so the sum is exact when it is read.
+		if (ordered + gst > BOOKS_PAISE_MAX)
+			throw refuse(
+				'order_too_large',
+				`This order comes to more than the books hold on one entry (${formatRupees(BOOKS_INR_MAX)}). Check its quantities and prices.`,
+				'lines',
+				{ limitINR: BOOKS_INR_MAX },
+			);
 		return {
-			orderedValueINR: fromPaise(values.reduce((sum, value) => sum + value.paise, 0)),
+			orderedValueINR: fromPaise(ordered),
 			estimatedGstINR: fromPaise(gst),
 		};
 	}
@@ -173,10 +229,14 @@ export class PurchaseOrdersService {
 	): Promise<PurchaseOrder> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw missing('Supplier');
-		if (!supplier.active) throw refuse('supplier_inactive', `${supplier.legalName} is inactive.`, 'supplierId');
+		if (!supplier.active)
+			throw refuse('supplier_inactive', `${supplier.legalName} is inactive.`, 'supplierId', {
+				supplier: supplier.legalName,
+			});
 		const today = this.support.today();
-		if (write.expectedBy < today)
-			throw refuse('expected_in_past', 'The expected day cannot be in the past.', 'expectedBy');
+		await checkDay(this.dates, 'purchaseOrder.expectedBy', write.expectedBy, principal ?? undefined, {
+			path: 'expectedBy',
+		});
 		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(supplier.id, write, null);
 		const now = new Date().toISOString();
@@ -252,7 +312,7 @@ export class PurchaseOrdersService {
 		const order = await this.load(id);
 		if (order.status !== 'draft')
 			throw refuse(
-				'wrong_status',
+				'order_change_draft_only',
 				'Only a draft order can change. A sent order is closed short or cancelled instead.',
 			);
 		if (write.supplierId !== order.supplierId)
@@ -261,6 +321,10 @@ export class PurchaseOrdersService {
 				'An order keeps its supplier: copy it as a new draft instead.',
 				'supplierId',
 			);
+		await checkDay(this.dates, 'purchaseOrder.expectedBy', write.expectedBy, principal ?? undefined, {
+			saved: order.expectedBy,
+			path: 'expectedBy',
+		});
 		const supplier = await this.suppliers.findById(order.supplierId);
 		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(order.supplierId, write, order);
@@ -281,7 +345,7 @@ export class PurchaseOrdersService {
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const order = await this.load(id);
-		if (order.status !== 'draft') throw refuse('wrong_status', 'Only a draft order can be deleted.');
+		if (order.status !== 'draft') throw refuse('order_delete_draft_only', 'Only a draft order can be deleted.');
 		await this.orders.remove(id);
 		await this.support.record({
 			actor,
@@ -296,11 +360,7 @@ export class PurchaseOrdersService {
 	async copy(id: string, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		const today = this.support.today();
-		const days = Math.max(
-			1,
-			Math.round((Date.parse(order.expectedBy) - Date.parse(order.createdAt.slice(0, 10))) / 86_400_000),
-		);
-		const expected = new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+		const expected = addDays(today, Math.max(1, daysBetween(istDay(order.createdAt), order.expectedBy)));
 		return this.create(
 			{
 				supplierId: order.supplierId,
@@ -313,7 +373,8 @@ export class PurchaseOrdersService {
 					variantId: line.variantId,
 					quantity: line.quantity,
 					agreedPriceINR: line.agreedPriceINR,
-					gstRatePct: line.gstRatePct,
+					// The copy is a new order: its estimate reads the rates of the day it is made.
+					gstRatePct: null,
 					supplierItemCode: line.supplierItemCode,
 					// A copy is a new order: backorders stay with the order that covers them.
 					backorderLineIds: [],
@@ -324,10 +385,12 @@ export class PurchaseOrdersService {
 	}
 
 	/** po04 "Receive goods": a purchase entry filled with what is still to come (po04b). */
-	async receiveDraft(id: string): Promise<PurchaseEntryWrite> {
+	async receiveDraft(id: string): Promise<PurchaseReceiveDraft> {
 		const order = await this.load(id);
 		if (order.status !== 'sent' && order.status !== 'part_received') {
-			throw refuse('order_not_open', `${order.number} is not waiting for goods.`);
+			throw refuse('order_not_open', `${order.number} is not waiting for goods.`, null, {
+				number: order.number,
+			});
 		}
 		const today = this.support.today();
 		return {
@@ -366,8 +429,9 @@ export class PurchaseOrdersService {
 	async closeShort(id: string, reason: string, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		if (order.status !== 'sent' && order.status !== 'part_received') {
-			throw refuse('wrong_status', 'Only an order waiting for goods can be closed short.');
+			throw refuse('order_short_open_only', 'Only an order waiting for goods can be closed short.');
 		}
+		await this.refuseWhileEntriesWait(order, 'close');
 		const short = order.lines.reduce((sum, line) => sum + Math.max(0, line.quantity - line.receivedQuantity), 0);
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
@@ -399,8 +463,9 @@ export class PurchaseOrdersService {
 			);
 		}
 		if (order.status === 'cancelled' || order.status === 'closed_short' || order.status === 'received') {
-			throw refuse('wrong_status', 'This order is already closed.');
+			throw refuse('order_already_closed', 'This order is already closed.');
 		}
+		await this.refuseWhileEntriesWait(order, 'cancel');
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
 			...order,
@@ -466,21 +531,36 @@ export class PurchaseOrdersService {
 	async send(id: string, body: PurchaseOrderSend, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		if (order.status !== 'draft' && order.status !== 'sent') {
-			throw refuse('wrong_status', 'Goods have arrived or the order is closed: it cannot be sent again.');
+			throw refuse('order_resend_closed', 'Goods have arrived or the order is closed: it cannot be sent again.');
 		}
-		if (order.lines.length === 0) throw refuse('no_lines', 'Add at least one line before sending.');
+		if (order.lines.length === 0) throw refuse('order_no_lines', 'Add at least one line before sending.');
+		// An order goes out with every price agreed; one made from the re-order list may still wait for some.
+		const unpriced = order.lines.find((line) => line.agreedPriceINR === null);
+		if (unpriced)
+			throw refuse(
+				'agreed_price_missing',
+				`${unpriced.sku} has no agreed price yet. Type it, then send.`,
+				'lines',
+				{ sku: unpriced.sku },
+			);
 		// The shop details this order goes out with: its PDF prints them from now on (R3-1).
 		// A re-send keeps the first copy, so the supplier never gets two different letterheads.
 		if (!order.shopSnapshot) {
 			const brand = await this.document.brandFacts();
 			order.shopSnapshot = shopOnDocument(await this.support.shopDetails(), brand.shopName);
 		}
+		// C-04: the supplier as the order goes to them, kept the same way: a re-send and every later print show it.
+		// Copied value: kept as issued on purpose (never refreshed from the supplier record).
+		if (!order.supplierOnPaper) {
+			const supplier = await this.suppliers.findById(order.supplierId);
+			if (supplier) order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
+		}
 		if (body.via === 'email') {
 			if (!this.inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');
 			if (!body.mailboxId || !body.from)
 				throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
 			if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
-			if (!actor) throw refuse('mailbox_required', 'Sign in again to send mail.');
+			if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
 			const file = await this.pdf(id);
 			await this.inbox.send(actor, body.mailboxId, {
 				from: body.from,
@@ -546,7 +626,7 @@ export class PurchaseOrdersService {
 	): Promise<PurchaseOrder[]> {
 		const settings = await this.support.settings();
 		const today = this.support.today();
-		const expected = new Date(Date.parse(`${today}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10);
+		const expected = addDays(today, 14);
 		const made: PurchaseOrder[] = [];
 		for (const group of groups) {
 			made.push(

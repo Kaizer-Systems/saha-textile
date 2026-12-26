@@ -1,6 +1,6 @@
 import { Component, TemplateRef, effect, inject, signal, viewChild } from '@angular/core';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -45,6 +45,7 @@ export class Review {
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	private readonly params = signal<Params>({});
 	readonly reviewsQuery = injectModerationReviewsQuery(() => this.params());
@@ -53,21 +54,22 @@ export class Review {
 
 	private readonly baseConfig: ITableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{
 				title: 'image',
 				dataField: 'product_review_image',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'consumer_name', dataField: 'consumer_name' },
-			{ title: 'product_name', dataField: 'product_name' },
-			{ title: 'review', dataField: 'review' },
-			{ title: 'rating', dataField: 'rating', type: 'rating' },
-			{ title: 'status', dataField: 'status' },
-			{ title: 'photos', dataField: 'photo_count' },
-			{ title: 'created_at', dataField: 'created_at', type: 'date' },
+			{ title: 'consumer_name', dataField: 'consumer_name', holds: 'person' },
+			{ title: 'product_name', dataField: 'product_name', holds: 'name' },
+			{ title: 'review', dataField: 'review', holds: 'text' },
+			{ title: 'rating', dataField: 'rating', holds: 'pill', type: 'rating' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
+			{ title: 'photos', dataField: 'photo_count', holds: 'count' },
+			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],
 		rowActions: [
 			{ label: 'photos', actionToPerform: 'photos', icon: 'ri-image-line', permission: 'review.index' },
@@ -116,11 +118,11 @@ export class Review {
 		try {
 			await firstValueFrom(this.gateway.moderate(row.id, action.actionToPerform));
 			this.notifications.showSuccess(
-				action.actionToPerform === 'approve' ? 'Review approved.' : 'Review rejected.',
+				this.transloco.translate(action.actionToPerform === 'approve' ? 'review_approved' : 'review_rejected'),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: ['moderation-reviews'] });
 		} catch {
-			this.notifications.showError('The review could not be moderated.');
+			this.notifications.showError(this.transloco.translate('review_moderation_failed'));
 		}
 	}
 }

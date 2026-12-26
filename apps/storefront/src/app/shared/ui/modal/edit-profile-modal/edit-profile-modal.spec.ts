@@ -1,6 +1,7 @@
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,29 @@ import { AccountStore } from '@core/state/account.store';
 import { ContactChangeService } from '@data-access/services/contact-change.service';
 
 import { EditProfileModal } from './edit-profile-modal';
+
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 const held = { field: 'email', resendAvailableAt: null };
 const refused = () => throwError(() => ({ error: { code: 'WRONG_PASSWORD' } }));
@@ -42,6 +66,7 @@ const render = (platform = 'browser', result: Promise<unknown> = Promise.resolve
 			{ provide: ContactChangeService, useValue: contact },
 			{ provide: StorefrontAuthGateway, useValue: gateway },
 			{ provide: PLATFORM_ID, useValue: platform },
+			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
 		],
 	});
 	TestBed.overrideComponent(EditProfileModal, { set: { imports: [], template: '' } });
@@ -53,7 +78,10 @@ const settle = async () => {
 	for (let i = 0; i < 6; i += 1) await Promise.resolve();
 };
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+	vi.useRealTimers();
+	lists.set(LISTS);
+});
 
 describe('EditProfileModal form', () => {
 	it('rebuilds from the account, and settles the flicker flag', () => {
@@ -128,6 +156,47 @@ describe('EditProfileModal.openModal', () => {
 	});
 });
 
+describe('EditProfileModal phone codes (Countries we don’t offer)', () => {
+	const codes = (modal: EditProfileModal) => modal.codes().map((option) => option.value);
+	const opened = (phone: string, countryCode: unknown) => {
+		const parts = render();
+		parts.account.user.set({ name: 'Asha', email: 'a@b.co', phone, country_code: countryCode });
+		TestBed.tick();
+		parts.modal.openModal();
+		return parts;
+	};
+
+	it('lists the codes of the countries we offer', () => {
+		const { modal } = opened('9000000000', 91);
+		expect(codes(modal)).toEqual(['91', '65', '1']);
+		expect(modal.form.value).toMatchObject({ country_code: '91', phone: '9000000000' });
+	});
+
+	it('shows an account its own code, also of a country put on the list later', () => {
+		const { modal } = opened('66661212', 378);
+		expect(codes(modal)).toEqual(['378', '91', '65', '1']);
+		expect(modal.form.value).toMatchObject({ country_code: '378', phone: '66661212' });
+	});
+
+	it('leaves the boxes as they are for an account without a number', () => {
+		const { modal } = opened('', '');
+		expect(codes(modal)).toEqual(['91', '65', '1']);
+		const none = opened(null as never, null).modal;
+		expect(none.form.value.phone).toBeNull();
+	});
+
+	it('names the country when the new number is refused', async () => {
+		const { modal, contact } = opened('9000000000', 91);
+		const issue = { code: 'country_not_offered', params: { country: 'San Marino', countryCode: 'SM' } };
+		contact.startPhoneChange.mockReturnValue(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		modal.beginChange('phone');
+		modal.form.patchValue({ country_code: '378', phone: '66661212' });
+		await modal.startChange();
+		expect(modal.refusal()).toBe('country_not_offered');
+		expect(modal.refusalWords()).toEqual({ country: 'San Marino' });
+	});
+});
+
 describe('EditProfileModal contact change', () => {
 	const ready = () => {
 		const parts = render();
@@ -167,7 +236,17 @@ describe('EditProfileModal contact change', () => {
 		modal.beginChange('phone');
 		modal.form.patchValue({ phone: '9111111111', stepUpCode: '123456' });
 		await modal.startChange();
-		expect(contact.startPhoneChange).toHaveBeenCalledWith('9111111111', { otpCode: '123456' });
+		// With the code picked beside it: without it the server read a number from abroad as Indian.
+		expect(contact.startPhoneChange).toHaveBeenCalledWith('+919111111111', { otpCode: '123456' });
+		modal.form.patchValue({ country_code: '65', phone: ' 81234567 ' });
+		await modal.startChange();
+		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+6581234567', { otpCode: '' });
+		modal.form.patchValue({ country_code: null, phone: '9111111111' });
+		await modal.startChange();
+		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+919111111111', { otpCode: '' });
+		modal.form.patchValue({ phone: null });
+		await modal.startChange();
+		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('', { otpCode: '' });
 	});
 
 	it('sends empty text for missing proof and values', async () => {

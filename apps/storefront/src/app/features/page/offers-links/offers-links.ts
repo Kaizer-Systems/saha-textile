@@ -3,7 +3,7 @@ import { Component, PLATFORM_ID, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { indianDay } from '@saha-textile/core-domain/gift-cards';
+import { istDay } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
@@ -161,7 +161,7 @@ export class OffersLinks {
 			result.coupon,
 			(key, params) => this.transloco.translate(key, params),
 			(amount) => wholeMoney(amount),
-			(iso) => shortDay(indianDay(new Date(iso)), lang, true),
+			(iso) => shortDay(istDay(new Date(iso)), lang, true),
 		);
 	}
 

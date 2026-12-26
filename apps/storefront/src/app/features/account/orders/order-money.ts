@@ -1,4 +1,4 @@
-import type { OrderStatus, ShopOrderSummary } from '@saha-textile/contracts';
+import type { OrderStatus, ShopOrderParcel, ShopOrderSummary } from '@saha-textile/contracts';
 
 /**
  * An order's money in the currency it was paid in (never converted again for the reader's chosen currency):
@@ -29,6 +29,7 @@ export function orderPill(status: OrderStatus): string {
 		case 'delivered':
 			return 'delivered';
 		case 'cancelled':
+		case 'not_delivered':
 			return 'cancelled';
 		case 'processing':
 		case 'packed':
@@ -38,6 +39,12 @@ export function orderPill(status: OrderStatus): string {
 		default:
 			return 'pending';
 	}
+}
+
+/** The theme's status pill for one parcel: Delivered its own, come back or lost as Cancelled, on its way as Processing. */
+export function parcelPill(status: ShopOrderParcel['status']): string {
+	if (status === 'delivered') return 'delivered';
+	return status === 'returned' || status === 'lost' ? 'cancelled' : 'processing';
 }
 
 /** The list's Items words (E06): one line of its own, or how many sets and products, with the pieces. */

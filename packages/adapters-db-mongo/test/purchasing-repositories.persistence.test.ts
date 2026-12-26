@@ -73,11 +73,23 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 			id: id(key),
 			legalName: `Integration Weavers ${key} ${RUN}`,
 			shortName: key,
+			kind: 'regular',
 			gstin: `19${RUN.toUpperCase().slice(0, 5)}${key.length}Z1Z5`,
 			pan: `PAN${RUN}`,
 			active: true,
 			roles: { supplier: true, customer: false },
-			address: { city: 'Kolkata' },
+			stateCode: '19',
+			stateName: 'West Bengal',
+			address: { line: '4 Mill Road', city: 'Kolkata', pin: '700001' },
+			contactName: null,
+			phone: null,
+			email: null,
+			paymentTermsDays: 30,
+			usesItemCodes: true,
+			notes: null,
+			taxType: 'intra_state',
+			createdAt: at,
+			updatedAt: at,
 			...over,
 		}) as never;
 
@@ -217,6 +229,11 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		await entries.save(entry('pe_posted', 'posted'), null);
 		await entries.save(entry('pe_draft', 'draft', { billNumber: 'B-draft', totals: { totalINR: 5 } }), null);
 		expect((await entries.findById(id('pe_posted')))?.status).toBe('posted');
+		// Searched by an item's SKU, in any letter case: the rows and the counts above the list.
+		const bySku = await entries.list(listFilter({ q: `itpx-${RUN}-v` }));
+		expect(bySku.items.map((row) => row.id).sort()).toEqual([id('pe_draft'), id('pe_posted')]);
+		expect([bySku.total, bySku.counts['all'], bySku.counts['draft']]).toEqual([2, 2, 1]);
+		expect((await entries.list(listFilter({ q: `ITPX-${RUN}-W` }))).total).toBe(0);
 		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', id('pe_posted'), '2026-11-10')).sameYear).toBeNull();
 		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', null, '2026-11-10')).sameYear?.id).toBe(
 			id('pe_posted'),
@@ -236,9 +253,32 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		expect((await entries.list(listFilter({ to: '2026-11-30' }))).total).toBe(2);
 		expect((await entries.openPayables(id('sup'))).map((row) => row.id)).toEqual([id('pe_posted')]);
 		expect((await entries.openPayables()).length).toBeGreaterThanOrEqual(1);
+		// Paid in full, it is settled; with goods sent back after that, the supplier owes us and it counts again.
+		const settled = { paymentStatus: 'paid', paidINR: 1_180, billNumber: 'B-paid' };
+		await entries.save(entry('pe_paid', 'posted', { ...settled, supplierId: id('sup_paid') }), null);
+		await entries.save(
+			entry('pe_over', 'posted', { ...settled, billNumber: 'B-o', creditedINR: 80, supplierId: id('sup_paid') }),
+			null,
+		);
+		expect((await entries.openPayables(id('sup_paid'))).map((row) => row.id)).toEqual([id('pe_over')]);
 		expect((await entries.postedBetween('2026-11-10', '2026-11-10')).map((row) => row.id)).toContain(
 			id('pe_posted'),
 		);
+		// A bill of 28 March whose goods came on 3 April: found by its goods' day only when asked so.
+		const goodsLater = { billNumber: 'B-goods', billDate: '2027-03-28', goodsReceivedOn: '2027-04-03' };
+		await entries.save(entry('pe_goods', 'posted', { ...goodsLater, supplierId: id('sup_goods') }), null);
+		await entries.save(
+			entry('pe_goods_draft', 'draft', { ...goodsLater, billNumber: 'B-gd', supplierId: id('sup_goods') }),
+			null,
+		);
+		const between = async (from: string, to: string, orReceived?: boolean) =>
+			(await entries.postedBetween(from, to, orReceived))
+				.map((row) => row.id)
+				.filter((one) => [id('pe_goods'), id('pe_goods_draft')].includes(one));
+		expect(await between('2027-04-01', '2027-04-30')).toEqual([]);
+		expect(await between('2027-04-01', '2027-04-30', true)).toEqual([id('pe_goods')]);
+		expect(await between('2027-03-01', '2027-03-31', true)).toEqual([id('pe_goods')]);
+		expect(await between('2027-04-04', '2027-04-30', true)).toEqual([]);
 		expect((await entries.forSupplier(id('sup'))).length).toBe(2);
 		expect(await entries.claimRequestKey(`key_${RUN}`, id('pe_posted'))).toBe('claimed');
 		expect(await entries.claimRequestKey(`key_${RUN}`, id('pe_posted'))).toBe('seen');

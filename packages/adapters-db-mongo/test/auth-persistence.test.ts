@@ -246,8 +246,8 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 			await otps.upsertActive(created);
 
 			const [first, second] = await Promise.all([
-				otps.consume(created.id, now()),
-				otps.consume(created.id, now()),
+				otps.consume(created.id, created.codeHash, now()),
+				otps.consume(created.id, created.codeHash, now()),
 			]);
 			expect([first, second].filter(Boolean)).toHaveLength(1);
 		});
@@ -293,6 +293,7 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 				consumedAt: null,
 				purpose: 'password_reset' as const,
 				channel: null,
+				sentTo: null,
 				usableUntil: null,
 			};
 			await resets.create(token);
@@ -314,6 +315,7 @@ describe.skipIf(!hasMongoEnv())('auth persistence (integration, rs0)', () => {
 				consumedAt: null,
 				purpose: 'password_reset' as const,
 				channel: null,
+				sentTo: null,
 				usableUntil: null,
 			};
 			await resets.create(token);

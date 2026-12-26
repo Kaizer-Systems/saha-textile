@@ -3,7 +3,7 @@ title: Deploy and recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -16,6 +16,7 @@ source_of_truth:
     - docker/production/bin/backup.sh
     - docker/production/first-boot.yaml
     - docker/production/bin/restore.sh
+    - docker/production/bin/boot.sh
     - docker/production/bin/receive-release.sh
     - docker/production/bin/observe.sh
     - .github/workflows/deploy.yml
@@ -50,7 +51,7 @@ This page describes an environment on one server, the arrangement used when the 
 ├── certs/                 Origin Certificate, Origin CA root, origin pull certificate
 ├── data-secrets/          the six files the database, Redis and search containers read
 ├── edge/                  the files the running Nginx reads
-└── status/              last-backup, and last-backup-failed after a failed nightly backup
+└── status/              last-backup, last-backup-failed after a failed nightly backup, last-boot-failed while a part is not back after a restart, clock.json every minute
 ```
 
 Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
@@ -63,7 +64,7 @@ Compose mounts each secret file into its container as the file itself, so the co
 | `env/scaler.env`                              | 1000, the scaler's user     | the scaler                                                                                               |
 | `mongo-*`                                     | 999, MongoDB's user         | MongoDB, which reads the administrator's name and password after dropping to that user                   |
 | `portal-tunnel-token`, `console-tunnel-token` | 65532, cloudflared's user   | the tunnels                                                                                              |
-| every other file                              | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
+| every other file, `portal-service.env` too    | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
 
 No other account can read any of them. `pnpm production:proof` runs as the developer's own user, which cannot give a file away, and Docker Desktop shows every shared file as readable. So the proof checks each secret a container mounts against the user that container runs as. `scripts/deploy/secret-owners.test.mjs` sets the owners as root on a Docker volume and reads every file as each service's user, as on a Linux server.
 
@@ -72,28 +73,29 @@ No other account can read any of them. `pnpm production:proof` runs as the devel
 The deploy workflow ships the release folder through the Cloudflare tunnel to the `deploy` user, whose key can run only `bin/receive-release.sh`. That script signs in to GHCR with the job's own token, runs `bin/deploy.sh <release-folder>` and signs out. `deploy.sh` runs these steps, and every step is safe to repeat.
 
 1. Check the release: images pinned by digest, every required name present, certificates in place, the CCAvenue host allowed by the storefront's CSP, and an `https://` CDN address. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
-2. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
-3. In production, take an encrypted backup (`bin/backup.sh <live release> now`).
-4. Pull the images by digest.
-5. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
-6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
-7. When the release rotates secrets, change each running service (see Rotation below).
-8. Start the replica set once, and keep the API's database user in step with its password.
-9. Make the API's search key on the search server when it is missing: the key with the fixed id the release names (`SEARCH_KEY_UID`), whose value the release already gave the API (it follows from the id and the master key), so it is never stored as a separate secret and every search copy accepts it.
-10. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
+2. On the server, hold its memory to the size the layout plans it at, and check its clock: put in place what keeps it where that is missing, warn past 500 ms, and stop past 5 seconds or, on a new server, until a time server has answered ([The server's clock](./production-topology.md#the-servers-clock)). A layout's servers all do this in the first wave, before any of them starts a data service.
+3. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
+4. In production, take an encrypted backup (`bin/backup.sh <live release> now`).
+5. Pull the images by digest.
+6. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
+7. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
+8. When the release rotates secrets, change each running service (see Rotation below).
+9. Start the replica set once, and keep the API's database user in step with its password.
+10. Make the API's search key on the search server when it is missing: the key with the fixed id the release names (`SEARCH_KEY_UID`), whose value the release already gave the API (it follows from the id and the master key), so it is never stored as a separate secret and every search copy accepts it.
+11. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
     - **System roles and permissions:** first-run setup adds the administrator role, currencies and notification templates when missing and leaves existing rows alone. Then a check confirms that the Administrator role holds every permission code.
     - **Database indexes:** compared with the models and rebuilt where they differ.
     - **Data migrations:** each listed migration runs once and is recorded in `releaseMigrations`.
     - **Postal places:** the order globe's postal places are loaded from the environment's bucket once per map version (see [Postal places](./release-steps.md#postal-places)). With no map files in the bucket, this step is skipped and the release goes ahead.
     - **Search index:** settings and search words are applied. The index is built only when the search version rises: `products_v<N>` is built beside the live one, the deploy waits on the engine's own progress, and changes saved during the build are replayed into it. If search is down and the version is unchanged, this step is skipped and the release goes ahead; product changes wait in the search change queue until search returns.
-11. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
-12. Swap the apps side by side.
-13. Install the back-in-a-moment pages, with the shop's name and logo.
-14. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
-15. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
-16. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
-17. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
-18. Bring the reboot check up to date: `/usr/local/sbin/saha-textile-reboot-check` and its 10-minute timer, which hand the decision to the live release's `bin/reboot-check.sh` (see [Hosting topology](./production-topology.md#droplet-hardening)). This step never fails a deploy either.
+12. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
+13. Swap the apps side by side.
+14. Install the back-in-a-moment pages, with the shop's name and logo.
+15. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
+16. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
+17. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
+18. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
+19. Bring the reboot check up to date: `/usr/local/sbin/saha-textile-reboot-check` and its 10-minute timer, which hand the decision to the live release's `bin/reboot-check.sh` (see [Hosting topology](./production-topology.md#droplet-hardening)). The same goes for `/usr/local/sbin/saha-textile-boot` and its unit, which bring the parts back after a restart ([After a server restarts](#after-a-server-restarts)). This step never fails a deploy either.
 
 ### Side-by-side swap
 
@@ -227,12 +229,14 @@ carries the token as `secrets/cloudflare-dns-token`; only the servers of a sever
 
 ### One change at a time across the environment
 
-Every change a server receives takes the environment's change lock first, then the server's own `change.lock`: a
-release or a wave of one, an undo, a retire, a rollback, a move step, a restart, a scale and a traffic change. So a
+Every change a server receives takes the environment's change lock first, then the server's own `change.flock`: a
+release or a wave of one, an undo, a retire, a rollback, a move step, a restart, a scale, a traffic change, a restore,
+and the server bringing its parts back after it starts. So a
 restart on one server never runs while another server is mid-deploy, and two servers never take their last API copies
 out of traffic at once. The lock lives in the API's database behind its operations address
 (`POST /ops/locks/environment/take|renew|release`, the API's `OPS_TOKEN` as the key, which every server of a shop
-environment receives in `secrets/ops-lock.env` and every server reaches through its link). Each run holds it under its
+environment receives in `secrets/ops-lock.env` and every server reaches through its link, at `http://api:4000` on
+the private network; from outside the edge answers 404 for these routes). Each run holds it under its
 own name (`<server>:<kind>[:<who>]:<process>`) for 120 seconds, renewed every 40 seconds while it runs, and gives it
 back when it ends; a run that dies lets it lapse within two minutes. The audit trail records every take and release.
 
@@ -244,6 +248,8 @@ back when it ends; a run that dies lets it lapse within two minutes. The audit t
   the restart that mends it.
 - Between the waves of a layout deploy the lock is free for a moment; every server of the layout keeps its
   `deploying` mark from staging until it goes live, which refuses restarts, scales and traffic changes there meanwhile.
+- **While a restore has not finished** the server's `restoring` mark refuses every change there
+  ([When a restore stops](../operations/backups-and-restore.md#when-a-restore-stops)).
 
 The calls go from the release's tools container (`bin/env-lock.sh`); the key and the lock's token pass on standard
 input, never on a command line, and never reach a log.
@@ -253,6 +259,24 @@ input, never on a command line, and never reach a log.
 A new container that never becomes healthy is removed and the old one keeps serving. If a later step fails, the previous release is swapped back, with the server's own certificates and data-service files if the release replaced them. The workflow run shows the failure and prints step names only; the container logs stay on the droplet, because the repository is public and anyone signed in to GitHub can read Actions logs.
 
 An API started with unsafe settings exits with code 1 and a list of the problems, naming variables and never values.
+
+## After a server restarts
+
+Docker starts its containers again after a restart of the server, but not one that was stopped by hand, and the server's own nightly reboot stops the app copies first. So after every start `saha-textile-boot.service` runs the live release's `bin/boot.sh`, which makes the server what its live release says, whatever had stopped it: a reboot, a power cut, or a deploy, a restart or a scale that was cut off.
+
+1. It waits for Docker, then takes the same locks as every change.
+2. What an unfinished deploy or rollback had replaced goes back: the server's certificates, and the data services' passwords.
+3. MongoDB, Redis with its Sentinel, and search start first and are waited for. Then the apps start, each with the count its last scale recorded, never fewer than the layout's.
+4. The copies are checked, the edge's lists name them again, and a copy held out of traffic stays out. Copies of a release that never went live leave.
+5. The shop is checked through this server's own edge, as a deploy checks it.
+
+What was stopped on purpose stays stopped: the kept old copy of a moved part, the workers a Redis move has paused, the apps while a restore has not finished, and every part of a server that left the layout.
+
+A part that is not back within `BOOT_TIMEOUT` (600 seconds) is written to `status/last-boot-failed` with its time and name. The script tries again every two minutes a few times, and the ten-minute timer clears the report once every part is back. The server's agent sends the report to the Release Console, which pushes it and lists it among the server's events. On the server, `journalctl -u saha-textile-boot` shows the run, and this brings the parts back by hand:
+
+```bash
+sudo /opt/saha-textile/current/bin/boot.sh
+```
 
 ## Back-in-a-moment pages
 
@@ -315,69 +339,57 @@ flowchart LR
     S -.->|"restore: private key<br/>brought by the operator"| X["mongorestore"]
 ```
 
-- **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the first reboot slot at 04:00 IST; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
+- **Nightly**, plus before every production deploy and just before a restore replaces the data. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the first reboot slot at 04:00 IST; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
 - **Where the result is written:** `/opt/saha-textile/status/last-backup` holds the time of the last backup. A failed nightly backup writes `status/last-backup-failed`, with its time and one line of why (the script's `FAILED:` line, or the step it stopped in); the next backup that works removes it. The run's own lines go to the server's journal (`journalctl -u saha-textile-backup`), step names only.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
+- **A `whole` mark last.** A copy is whole once every step that made it ended well and its mark is written. A copy without the mark is not counted as a backup.
 - **Each server backs up what it runs**: Redis where Redis runs, and the database once per database, however many of its members run. With a layout, the nightly timer is on every server that runs MongoDB or Redis.
-    - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the server saves the database every night.
+    - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's whole copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the server saves the database every night.
     - **Before a production deploy or a move:** the safety copy of the database is taken by the layout's first member's server only (by the one member's, with one), in the data wave, before the release steps change anything; Redis is saved where it runs.
     - **A database of several members is read from a secondary** when there is one (`--readPreference=secondaryPreferred` on the set's members), so the primary keeps serving; the dump of one member reads it on its own port.
     - **Redis from its main only:** with standbys, a server whose Redis is a standby saves no Redis (`INFO replication`).
     - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
-- **Retention:** the bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year; the scripts never delete a backup. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups, and versioning on the bucket is what undoes an accidental delete. Lifecycle rules and versioning are settings of the bucket itself: nothing in the repository sets or checks them.
+- **Retention:** the bucket's lifecycle rules expire `daily/` after 30 days and `monthly/` after a year; the scripts never delete a backup. `monthly/` gets the month's first whole nightly copy, on whatever day it is made ([The monthly copy](../operations/backups-and-restore.md#the-monthly-copy)). A Spaces key is either read-only or read, write and delete, so the server's key could delete backups, and versioning on the bucket is what undoes an accidental delete. Lifecycle rules and versioning are settings of the bucket itself: nothing in the repository sets or checks them.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** lives in Spaces.
 - A total disk loss can lose up to a day of orders.
 
-### Redis Sentinels: the two steps done by hand
+## Redis Sentinels and their passwords
 
-With Redis standbys (`docker/production/layouts/README.md`, "Redis standbys and Sentinels"), two changes are made over
-SSH on each of the three Sentinels' servers, one server at a time. Nothing is printed: each value is read from the
-server's own files.
+With Redis standbys (`docker/production/layouts/README.md`, "Redis standbys and Sentinels") a deploy started with `rotate` changes both passwords everywhere:
 
-1. **After a deploy that changed the Redis password** (`rotate`): the deploy changes the password and the standbys'
-   `masterauth`, but each Sentinel still logs in to Redis with the old one. On each Sentinel's server, once the release
-   is live:
+- **The Redis password.** Each server's data wave changes its own Redis and the password its standby follows the main with. Once the release is live on every server, each Sentinel signs in to every copy with the new one.
+- **The Sentinels' own password** (`REDIS_SENTINEL_PASSWORD`). Each Sentinel starts again in its server's data wave: it takes its passwords from the server's files at every start.
 
-    ```bash
-    cd /opt/saha-textile/current
-    docker compose --project-name saha-textile --env-file release.env -f compose.yaml exec -T redis-sentinel sh -c \
-      'printf "%s" "$(cat /run/secrets/sentinel-redis-password)" | REDISCLI_AUTH="$(cat /run/secrets/redis-sentinel-password)" \
-       redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x SENTINEL SET saha-textile auth-pass'
-    ```
+Every ten minutes a Sentinel that holds a copy for down signs in again. Change the two passwords in two deploys: with three copies of Redis and the third one leading, one deploy for both can make the Sentinels move the main meanwhile.
 
-2. **Changing the Sentinels' own password:** put the new `REDIS_SENTINEL_PASSWORD` in Infisical `/api` and deploy with
-   `rotate`, so the apps and every Sentinel's `secrets/redis-sentinel-password` carry it. Then, on each Sentinel's
-   server, tell the running Sentinel its new password and the other Sentinels' (they all share it), logging in with the
-   old one from the previous release:
+To see that the three Sentinels agree, on any of their servers:
 
-    ```bash
-    cd /opt/saha-textile/current
-    old="$(readlink /opt/saha-textile/previous)/secrets/redis-sentinel-password"
-    docker compose --project-name saha-textile --env-file release.env -f compose.yaml exec -T redis-sentinel sh -c \
-      'read -r old; new="$(cat /run/secrets/redis-sentinel-password)";
-       printf "%s" "$new" | REDISCLI_AUTH="$old" redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x CONFIG SET requirepass &&
-       printf "%s" "$new" | REDISCLI_AUTH="$new" redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x CONFIG SET sentinel-pass' <"$old"
-    ```
+```bash
+cd /opt/saha-textile/current
+sudo docker compose --project-name saha-textile --env-file release.env -f compose.yaml exec -T redis-sentinel sh -c \
+	'REDISCLI_AUTH="$(cat /run/secrets/redis-sentinel-password)" \
+	redis-cli -p "$SENTINEL_PORT" --no-auth-warning SENTINEL ckquorum saha-textile'
+```
 
-    Check each with `SENTINEL ckquorum saha-textile` (it answers `OK 3 usable Sentinels`) before the next server.
+It answers `OK 3 usable Sentinels`. A standby that took over stays the main: nothing moves it back, and deploys go on as before.
 
 ## Restore
 
 ```bash
-CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
+sudo CONFIRM_REPLACE_DATA=yes /opt/saha-textile/current/bin/restore.sh <backup-stamp> <age-identity-file>
 ```
 
-It refuses without the confirmation, replaces the shop database, then rebuilds the search index. The private key belongs in the password manager: bring it for the restore and delete it afterwards. Run a restore drill on a throwaway droplet before a production environment first takes orders, and every quarter after that.
+It refuses without the confirmation. It reads the whole copy before it touches anything, stops the apps, saves the database as it stands, replaces the data, runs the release steps and starts the shop again. The procedure, and what to do when it stops, are in [Backups and restore](../operations/backups-and-restore.md#restore-the-shop-database). The private key belongs in the password manager: bring it for the restore and delete it afterwards. Run a restore drill on a throwaway droplet before a production environment first takes orders, and every quarter after that.
 
 ## Monitoring
 
-| What                    | How                                                                                                                                                                                                                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed                                                                                                                                                                                                                                               |
-| The shop from outside   | One DigitalOcean Uptime check on the storefront                                                                                                                                                                                                                                                      |
-| Backups                 | The two status files of the nightly backup, sent by the server agent to the Release Console, which raises a "backup failed" alert for a failure under a day old ([Knowing a backup worked](../operations/backups-and-restore.md#knowing-a-backup-worked)). Nothing alerts on a backup that never ran |
-| Logs                    | Docker's own logs on the droplet, read over SSH                                                                                                                                                                                                                                                      |
+| What                    | How                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed                                                                                                                                                                                                                                                                                                                                                                                   |
+| The shop from outside   | One DigitalOcean Uptime check on the storefront                                                                                                                                                                                                                                                                                                                                                                                          |
+| Backups                 | The two status files of the nightly backup, sent by the server agent to the Release Console, which raises a "backup failed" alert for a failure under a day old ([Knowing a backup worked](../operations/backups-and-restore.md#knowing-a-backup-worked)). A backup that is too old, or was never made, is a failure too: the server's ten-minute timer writes it to the same file (`bin/backup-check.sh`, limit `BACKUP_MAX_AGE_HOURS`) |
+| Logs                    | Docker's own logs on the droplet, read over SSH; `bin/observe.sh` masks each line it gives out                                                                                                                                                                                                                                                                                                                                           |
 
 The Release Console shows the servers (**Run › Servers**) and the logs and database figures. On a server it has linked, each deploy runs the console's server agent, which sends the server's and its containers' figures to the console, signed, and opens no port (see [Release Console](/tooling/release-console)). The console also reads each server through the read-only `observer` login, whose key can run only `bin/observe.sh` (`containers`, `logs`, `releases`, `disk`), and through the API's read-only `/ops` address. The admin application has no server screens.
 

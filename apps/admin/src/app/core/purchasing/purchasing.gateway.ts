@@ -5,7 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	DraftProductFromLine,
@@ -13,6 +13,7 @@ import type {
 	GstRates,
 	LabelSheetRequest,
 	PurchaseEntry,
+	PurchaseEntryRead,
 	PurchaseEntryListQuery,
 	PurchaseEntryListResponse,
 	PurchaseEntryWrite,
@@ -27,6 +28,7 @@ import type {
 	PurchaseOrderWrite,
 	PurchasePlace,
 	PurchasePost,
+	PurchaseReceiveDraft,
 	PurchaseReturn,
 	PurchaseReturnListQuery,
 	PurchaseReturnListResponse,
@@ -35,14 +37,19 @@ import type {
 	PurchaseReturnUndoChecks,
 	PurchaseReturnUndoWrite,
 	PurchaseReturnWrite,
+	PurchaseReturnWriteOffChecks,
+	PurchaseReturnWriteOffWrite,
 	PurchaseWarning,
 	ReturnableLine,
+	ReturnCreditNoteQuery,
+	ReturnCreditNoteUse,
 	Supplier,
 	SupplierGstinCheck,
 	SupplierListQuery,
 	SupplierListResponse,
 	SupplierPayment,
 	SupplierPaymentWrite,
+	SupplierPayByLaw,
 	SupplierSummary,
 	SupplierWrite,
 	PurchaseDifference,
@@ -156,6 +163,10 @@ export class PurchasingGateway {
 	supplierSummary(id: string): Observable<SupplierSummary> {
 		return this.http.get<SupplierSummary>(this.api(`suppliers/${this.id(id)}/summary`));
 	}
+	/** The last day the law gives to pay each unpaid bill of a micro or small supplier; beside a bill, so quiet. */
+	payByLaw(id: string): Observable<SupplierPayByLaw> {
+		return this.http.get<SupplierPayByLaw>(this.api(`suppliers/${this.id(id)}/pay-by-law`), QUIET);
+	}
 	states(): Observable<Array<{ code: string; name: string }>> {
 		return this.http.get<Array<{ code: string; name: string }>>(this.api('suppliers/states'));
 	}
@@ -215,8 +226,9 @@ export class PurchasingGateway {
 	entries(query: Partial<PurchaseEntryListQuery>): Observable<PurchaseEntryListResponse> {
 		return this.http.get<PurchaseEntryListResponse>(this.api('purchases/entries'), { params: queryParams(query) });
 	}
-	entry(id: string): Observable<PurchaseEntry> {
-		return this.http.get<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}`));
+	/** The entry with where a late one was booked (A-21). */
+	entry(id: string): Observable<PurchaseEntryRead> {
+		return this.http.get<PurchaseEntryRead>(this.api(`purchases/entries/${this.id(id)}`));
 	}
 	saveEntry(id: string | null, body: PurchaseEntryWrite): Observable<PurchaseEntry> {
 		return id
@@ -289,8 +301,8 @@ export class PurchasingGateway {
 	cancelOrder(id: string, reason: string): Observable<PurchaseOrder> {
 		return this.http.post<PurchaseOrder>(this.api(`purchase-orders/${this.id(id)}/cancel`), { reason }, QUIET);
 	}
-	receiveDraft(id: string): Observable<PurchaseEntryWrite> {
-		return this.http.get<PurchaseEntryWrite>(this.api(`purchase-orders/${this.id(id)}/receive-draft`));
+	receiveDraft(id: string): Observable<PurchaseReceiveDraft> {
+		return this.http.get<PurchaseReceiveDraft>(this.api(`purchase-orders/${this.id(id)}/receive-draft`));
 	}
 	orderPdf(id: string): Observable<Blob> {
 		return this.http.get(this.api(`purchase-orders/${this.id(id)}/pdf`), { responseType: 'blob' });
@@ -332,6 +344,13 @@ export class PurchasingGateway {
 	sendReturn(id: string, body: PurchaseReturnSend): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/send`), body, QUIET);
 	}
+	/** What a supplier's credit note already settles, by its number and own date. */
+	returnCreditNote(id: string, query: ReturnCreditNoteQuery): Observable<ReturnCreditNoteUse> {
+		return this.http.get<ReturnCreditNoteUse>(this.api(`purchase-returns/${this.id(id)}/credit-note`), {
+			params: { ...query },
+			...QUIET,
+		});
+	}
 	settleReturn(id: string, body: PurchaseReturnSettle): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/settle`), body, QUIET);
 	}
@@ -344,6 +363,20 @@ export class PurchasingGateway {
 	/** B7-ED5: cancel a sent return with nothing settled; the pop-up words its own refusals. */
 	undoReturn(id: string, body: PurchaseReturnUndoWrite): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/undo`), body, QUIET);
+	}
+	/** What writing off a goods check's return, or undoing that, changes today. */
+	returnWriteOffChecks(id: string): Observable<PurchaseReturnWriteOffChecks> {
+		return this.http.get<PurchaseReturnWriteOffChecks>(
+			this.api(`purchase-returns/${this.id(id)}/write-off`),
+			QUIET,
+		);
+	}
+	/** "The supplier will not take them back"; the pop-up words its own refusals, as for its undo. */
+	writeOffReturn(id: string, body: PurchaseReturnWriteOffWrite): Observable<PurchaseReturn> {
+		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/write-off`), body, QUIET);
+	}
+	undoReturnWriteOff(id: string, body: PurchaseReturnWriteOffWrite): Observable<PurchaseReturn> {
+		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/write-off/undo`), body, QUIET);
 	}
 	/** The debit note or the delivery challan of a sent return (r04). */
 	returnPdf(id: string, document: 'debit-note' | 'challan'): Observable<Blob> {

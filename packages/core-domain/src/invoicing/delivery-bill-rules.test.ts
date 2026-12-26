@@ -11,6 +11,7 @@ import {
 	monthRange,
 	noteDelivery,
 	type ParcelFact,
+	repeatedRows,
 	sameCourier,
 	trackingKey,
 } from './delivery-bill-rules';
@@ -129,6 +130,98 @@ describe('a delivery partner’s list matched to our parcels (DB1)', () => {
 	});
 });
 
+describe('a parcel charged for twice (audit A-53)', () => {
+	const charge = (n: number, patch: Partial<BillParcelRow> = {}) =>
+		row({ trackingNumber: parcel(n).trackingNumber, shipmentId: `shp_${n}`, amountINR: 100 + n, ...patch });
+	const other = (rows: BillParcelRow[], patch: Partial<BillParcels> = {}) =>
+		link({ id: 'bpl_2', expenseBillId: 'eb_2', rows, ...patch });
+
+	it('names each charge for a parcel while two of them have no reason, on one list or on two bills', () => {
+		const list = link({ rows: [charge(1), charge(2), charge(1)] });
+		// [what stands, the rows named with the other bill, matched, with a reason, charged twice]
+		const table: [string, BillParcels, BillParcels[], [number, string | null][], number[]][] = [
+			[
+				'twice on one list',
+				list,
+				[],
+				[
+					[0, null],
+					[2, null],
+				],
+				[1, 0, 2],
+			],
+			[
+				'the second one explained',
+				link({ rows: [charge(1), charge(2), charge(1, { reason: 'weight_difference' })] }),
+				[],
+				[],
+				[2, 1, 0],
+			],
+			['on another bill', link({ rows: [charge(1), charge(2)] }), [other([charge(1)])], [[0, 'eb_2']], [1, 0, 1]],
+			[
+				'on another bill, explained there',
+				link({ rows: [charge(1)] }),
+				[other([charge(1, { reason: 'return_to_us' })])],
+				[],
+				[1, 0, 0],
+			],
+			[
+				'on another bill, explained here',
+				link({ rows: [charge(1, { reason: 'return_to_us' })] }),
+				[other([charge(1)])],
+				[],
+				[0, 1, 0],
+			],
+			[
+				'the other bill kept as one sum',
+				link({ rows: [charge(1)] }),
+				[other([charge(1)], { mode: 'one_sum' })],
+				[],
+				[1, 0, 0],
+			],
+			[
+				'its own link among the others',
+				link({ rows: [charge(1)] }),
+				[link({ rows: [charge(1)] })],
+				[],
+				[1, 0, 0],
+			],
+			['kept as one sum', link({ mode: 'one_sum', rows: [charge(1)] }), [other([charge(1)])], [], [0, 0, 0]],
+		];
+		for (const [what, own, others, named, counts] of table) {
+			const repeats = repeatedRows(own, others);
+			expect(
+				repeats.map((each) => [each.row, each.expenseBillId]),
+				what,
+			).toEqual(named);
+			const totals = billParcelTotals(own, 0, repeats);
+			expect([totals.matched, totals.withReason, totals.repeated], what).toEqual(counts);
+			expect(totals.matched + totals.withReason + totals.repeated + totals.open, what).toBe(totals.rows);
+		}
+		// Two bills matched at the same moment: whichever is read, each names the other, so neither says all is well.
+		const [one, two] = [link({ rows: [charge(1)] }), other([charge(1)])];
+		expect(repeatedRows(one, [one, two])).toEqual([{ row: 0, expenseBillId: 'eb_2' }]);
+		expect(repeatedRows(two, [one, two])).toEqual([{ row: 0, expenseBillId: 'eb_1' }]);
+	});
+
+	it('takes the reason on the row named, and keeps it there when the list is uploaded again', () => {
+		const rows = [charge(1), charge(1)];
+		const given = giveReason(rows, rows[1]?.trackingNumber as string, 'weight_difference', null, 1);
+		expect(given?.map((each) => each.reason)).toEqual([null, 'weight_difference']);
+		expect(giveReason(rows, 'ANOTHER', 'weight_difference', null, 1)).toBeNull();
+		expect(giveReason(rows, rows[1]?.trackingNumber as string, 'weight_difference', null, 5)).toBeNull();
+		const again = matchUpload(
+			rows.map((each) => ({ trackingNumber: each.trackingNumber, amountINR: each.amountINR })),
+			[parcel(1)],
+			given ?? [],
+		);
+		expect(again.map((each) => [each.shipmentId, each.reason])).toEqual([
+			['shp_1', null],
+			['shp_1', 'weight_difference'],
+		]);
+	});
+});
+
 describe('what the card and the month page add up (DB1, DB2, MS1)', () => {
 	it('counts matched rows, rows with a reason, open rows, and the difference from the bill', () => {
 		const match = link({
@@ -142,6 +235,7 @@ describe('what the card and the month page add up (DB1, DB2, MS1)', () => {
 			rows: 3,
 			matched: 1,
 			withReason: 1,
+			repeated: 0,
 			open: 1,
 			rowsINR: 504.5,
 			differenceINR: 4.5,
@@ -152,6 +246,7 @@ describe('what the card and the month page add up (DB1, DB2, MS1)', () => {
 				rows: 0,
 				matched: 0,
 				withReason: 0,
+				repeated: 0,
 				open: 0,
 				rowsINR: 0,
 				differenceINR: 0,

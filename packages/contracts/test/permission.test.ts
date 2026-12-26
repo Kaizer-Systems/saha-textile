@@ -117,14 +117,14 @@ describe('permission registry', () => {
 	});
 
 	describe('AdminInviteRequest', () => {
-		const base = { email: 'someone@example.test', role: 'staff' as const };
+		const base = { email: 'someone@example.test', firstName: 'Meera', roleId: 'role_staff' };
 
 		it('accepts a grant drawn from the registry', () => {
 			const parsed = AdminInviteRequest.parse({
 				...base,
-				permissions: ['admin_user.index', 'admin_user.create'],
+				extras: ['admin_user.index', 'admin_user.create'],
 			});
-			expect(parsed.permissions).toEqual(['admin_user.create', 'admin_user.index']);
+			expect(parsed.extras).toEqual(['admin_user.create', 'admin_user.index']);
 		});
 
 		/**
@@ -132,11 +132,13 @@ describe('permission registry', () => {
 		 * persisted, and authorized nothing — an invite that looked granted and was not.
 		 */
 		it('refuses an invite carrying a mistyped permission', () => {
-			expect(AdminInviteRequest.safeParse({ ...base, permissions: ['prodcut.index'] }).success).toBe(false);
+			expect(AdminInviteRequest.safeParse({ ...base, extras: ['prodcut.index'] }).success).toBe(false);
 		});
 
-		it('still allows an invite with no permissions at all', () => {
-			expect(AdminInviteRequest.parse(base).permissions).toBeUndefined();
+		it('still allows an invite with nothing beyond its role, for a person with one name', () => {
+			const parsed = AdminInviteRequest.parse(base);
+			expect(parsed.extras).toBeUndefined();
+			expect(parsed.surname).toBe('');
 		});
 	});
 

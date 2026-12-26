@@ -1,8 +1,14 @@
 import { gstinCheckCharacter } from '@saha-textile/contracts';
+import { GstinTakenError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refuse } from '../src/purchasing/purchasing-support';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** Suppliers (s01–s03), with self-invoices on the statement (accounts brief D). Fakes for every store. */
 
@@ -71,7 +77,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 	const repo = {
 		list: vi.fn(async () => ({ items: [supplier('sup_a'), supplier('sup_b'), supplier('sup_c')], total: 3 })),
 		countActive: async () => ({ all: 2, inactive: 0 }),
-		findById: async (id: string) =>
+		findById: vi.fn(async (id: string) =>
 			id === 'sup_none'
 				? null
 				: id === 'sup_courier'
@@ -83,6 +89,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 								],
 							})
 						: supplier(id),
+		),
 		findByGstin: async (value: string) => (value === BOSE ? supplier('sup_bose', { gstin: BOSE }) : null),
 		findByPan: async () => [
 			supplier('sup_bose', { gstin: BOSE }),
@@ -152,53 +159,62 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		activity: vi.fn(async () => ['rows']),
 	};
+	const issued = [
+		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
+		{
+			status: 'issued',
+			taxableINR: 4_041.6,
+			paidINR: 0,
+			number: 'SI/2',
+			date: '2026-11-01',
+			id: 'si_do',
+			rule: { name: 'Import of services' },
+			cancelledAt: null,
+			expenseBillId: 'eb_do',
+		},
+		{
+			status: 'issued',
+			taxableINR: 60_000,
+			paidINR: 10_000,
+			number: 'SI/1',
+			date: '2026-11-21',
+			id: 'si_1',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+		{
+			status: 'draft',
+			taxableINR: 5,
+			paidINR: 0,
+			number: null,
+			date: null,
+			id: 'si_2',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+		{
+			status: 'issued',
+			taxableINR: 100,
+			paidINR: 200,
+			number: 'SI/2',
+			date: '2026-11-22',
+			id: 'si_3',
+			rule: { name: 'Rent' },
+			cancelledAt: null,
+		},
+	];
 	const selfInvoices = {
-		forSupplier: async () => [
-			// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
-			{
-				status: 'issued',
-				taxableINR: 4_041.6,
-				paidINR: 0,
-				number: 'SI/2',
-				date: '2026-11-01',
-				id: 'si_do',
-				rule: { name: 'Import of services' },
-				cancelledAt: null,
-				expenseBillId: 'eb_do',
-			},
-			{
-				status: 'issued',
-				taxableINR: 60_000,
-				paidINR: 10_000,
-				number: 'SI/1',
-				date: '2026-11-21',
-				id: 'si_1',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-			{
-				status: 'draft',
-				taxableINR: 5,
-				paidINR: 0,
-				number: null,
-				date: null,
-				id: 'si_2',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-			{
-				status: 'issued',
-				taxableINR: 100,
-				paidINR: 200,
-				number: 'SI/2',
-				date: '2026-11-22',
-				id: 'si_3',
-				rule: { name: 'Rent' },
-				cancelledAt: null,
-			},
-		],
+		openPayables: async () => issued.map((row) => ({ ...row, supplierId: 'sup_a' })),
+		forSupplier: async (id = 'sup_a') => (id === 'sup_b' ? [] : issued),
 	};
 	const vouchers = { forSupplier: async () => [] };
+	// A set-off recorded before set-offs settled bills is only on the business's account.
+	const setOff = { at: '2026-11-22T06:00:00.000Z', documentId: 'jv_1', documentNumber: 'JV/1', note: 'Agreed' };
+	const accounts = {
+		balance: async (id: string) => (id === 'sup_c' ? -20 : 0),
+		balances: async () => new Map([['sup_c', -20]]),
+		list: async (id: string) => ({ rows: id === 'sup_c' ? [{ ...setOff, amountINR: -20 }] : [] }),
+	};
 	const itemCodes = { remember: vi.fn(async () => undefined) };
 	const service = new SuppliersService(
 		repo as never,
@@ -210,6 +226,15 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		selfInvoices as never,
 		vouchers as never,
 		{ list: async () => [] } as never,
+		new SupplierDues(
+			entries as never,
+			{ list: async () => [] },
+			selfInvoices as never,
+			accounts as never,
+			NO_OPENINGS,
+		),
+		accounts as never,
+		NO_OPENINGS,
 	);
 	return { service, repo, saved, records, support, itemCodes };
 }
@@ -219,8 +244,10 @@ describe('suppliers', () => {
 		const { service } = setup();
 		const page = await service.list({ filter: 'all', page: 1, pageSize: 25 } as never);
 		expect(page.items.map((s) => [s.id, s.owedINR, s.purchaseCount, s.lastPurchaseOn])).toEqual([
-			['sup_a', 1_600, 4, '2026-11-10'],
+			// 1,000 + 600 on two purchase entries, 50,000 on one self-invoice and 100 paid over on another.
+			['sup_a', 51_500, 4, '2026-11-10'],
 			['sup_b', 0, 0, null],
+			// They owe us 20 (the set-off kept on their account): nothing is owed to them.
 			['sup_c', 0, 0, null],
 		]);
 		expect(page.counts).toEqual({ all: 2, owed: 1, inactive: 0 });
@@ -230,8 +257,9 @@ describe('suppliers', () => {
 		const { service } = setup();
 		const summary = await service.summary('sup_a');
 		expect(summary).toMatchObject({
-			owedINR: 2_600 + 50_000,
-			owedBills: 3,
+			// A self-invoice paid 100 over is netted, as the statement nets it.
+			owedINR: 2_600 + 50_000 - 100,
+			owedBills: 4,
 			nextDueOn: '2026-10-31',
 			boughtThisYearINR: 3_000,
 			entriesThisYear: 3,
@@ -242,6 +270,14 @@ describe('suppliers', () => {
 		expect(summary.statement.filter((r) => r.kind === 'self_invoice').map((r) => r.documentNumber)).toEqual([
 			'SI/1',
 			'SI/2',
+		]);
+		const theirs = await setup().service.summary('sup_c');
+		const row = theirs.statement.find((r) => r.kind === 'business_set_off');
+		expect([row?.documentNumber, row?.paidOrCreditedINR, theirs.statement.at(-1)?.balanceINR]).toEqual([
+			'JV/1',
+			20,
+			// The self-invoices of this test are every supplier's (60,000 + 100), less its debit notes (125) and the 20.
+			60_100 - 125 - 20,
 		]);
 		const none = await setup().service.summary('sup_b');
 		expect([none.oldestUnpaidDays, none.nextDueOn]).toEqual([null, null]);
@@ -283,8 +319,22 @@ describe('suppliers', () => {
 	});
 
 	it('adds and changes suppliers, refusing a GSTIN another supplier has', async () => {
-		const { service, saved, records } = setup();
+		const { service, saved, records, repo } = setup();
 		await expect(service.create(write(), 'u1')).rejects.toMatchObject({ response: { message: 'gstin_taken' } });
+		// Free when checked, taken by another save in the same moment, and nobody found under it: no name to give.
+		repo.save.mockRejectedValueOnce(new GstinTakenError(SAME_PAN));
+		const late = write({ gstin: SAME_PAN, stateCode: '10' });
+		await expect(service.create(late, 'u1')).rejects.toMatchObject({
+			response: {
+				message: 'gstin_taken_elsewhere',
+				issues: [{ message: `Another business already has GSTIN ${SAME_PAN}.`, params: { gstin: SAME_PAN } }],
+			},
+		});
+		for (const failure of [new Error('db down'), new GstinTakenError(null)]) {
+			repo.save.mockRejectedValueOnce(failure);
+			const none = { kind: 'unregistered', gstin: null };
+			await expect(service.create(write(none), 'u1')).rejects.toBe(failure);
+		}
 		const added = await service.create(write({ gstin: SAME_PAN, stateCode: '10' }), 'u1');
 		expect(added).toMatchObject({ stateCode: '10', pan: 'AAAPB1234C', taxType: 'inter_state', stateName: 'Bihar' });
 		const unregistered = await service.create(
@@ -350,6 +400,56 @@ describe('suppliers', () => {
 		expect(support.activity).toHaveBeenCalledWith('supplier', ['sup_a']);
 		await service.rememberCode('sup_a', 'NW-12', 'var_1');
 		expect(itemCodes.remember).toHaveBeenCalledWith('sup_a', 'NW-12', 'var_1');
+	});
+});
+
+describe('a supplier’s Udyam (MSME) registration', () => {
+	const MSME = { udyam: 'UDYAM-WB-10-0012345', size: 'micro', activity: 'manufacturer', agreedDays: null };
+
+	it('keeps their answer, and a form that does not ask leaves it as it was', async () => {
+		const { service, repo, records } = setup();
+		const [micro, none, unasked] = [
+			supplier('sup_bose', { gstin: BOSE, msme: MSME }),
+			supplier('sup_bose', { gstin: BOSE, msme: null }),
+			supplier('sup_bose', { gstin: BOSE }),
+		];
+		const was = (previous: object) => void repo.findById.mockResolvedValueOnce(previous as never);
+		// Nobody has asked: the record says nothing, and the activity names no change.
+		was(unasked);
+		expect(await service.update('sup_bose', write(), 'u1')).not.toHaveProperty('msme');
+		expect(records.at(-1)?.text).not.toContain('Udyam');
+		was(unasked);
+		expect(await service.update('sup_bose', write({ msme: MSME }), 'u1')).toMatchObject({ msme: MSME });
+		expect(records.at(-1)?.text).toContain(
+			'Udyam registration not asked → UDYAM-WB-10-0012345 (micro manufacturer, no days agreed in writing)',
+		);
+		was(micro);
+		expect(await service.update('sup_bose', write(), 'u1')).toMatchObject({ msme: MSME });
+		expect(records.at(-1)?.text).not.toContain('Udyam');
+		was(micro);
+		await service.update('sup_bose', write({ msme: { ...MSME, agreedDays: 30 } }), 'u1');
+		expect(records.at(-1)?.text).toContain('(micro manufacturer, 30 days agreed in writing)');
+		was(none);
+		expect(await service.update('sup_bose', write(), 'u1')).toMatchObject({ msme: null });
+		was(micro);
+		await service.update('sup_bose', write({ msme: null }), 'u1');
+		expect(records.at(-1)?.text).toContain('no days agreed in writing) → none');
+	});
+
+	it('is never kept for a supplier outside India', async () => {
+		const { service } = setup();
+		const abroad = await service.create(
+			write({
+				kind: 'unregistered',
+				gstin: null,
+				stateCode: '96',
+				address: { line: '101 Avenue of the Americas', city: 'New York', pin: 'NY 10013' },
+				abroad: { countryCode: 'US', currency: 'USD' },
+				msme: MSME,
+			}),
+			null,
+		);
+		expect(abroad.msme).toBeNull();
 	});
 });
 

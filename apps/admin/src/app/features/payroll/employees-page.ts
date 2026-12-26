@@ -4,28 +4,37 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
+	adolescentUnder,
 	creditSoFar,
+	employeeDays,
 	healthByGroup,
 	leaveYearOn,
 	ruleFor,
 	type LeaveType as CoreLeaveType,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import { currentMonth } from './attendance-page';
+import { OpeningPayTable, openingPayKept, openingPayReady } from './opening-pay-table';
+import { payrollRefusal } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 import { RevisePayPopup } from './revise-pay-popup';
 
@@ -46,8 +55,6 @@ export function structureCheck(s: SalaryStructureWrite): { total: number; basicS
 	const basicShare = total ? Math.round(((s.basic + s.da) / total) * 1000) / 10 : 0;
 	return { total, basicShare, meetsHalf: !total || s.basic + s.da >= total / 2 };
 }
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * A rules version's leave type as the core reads it. The API parsed it against the contract, so it is complete; the
@@ -74,7 +81,8 @@ const blank = (): EmployeeWriteInput => ({
 	designation: '',
 	department: '',
 	locationId: '',
-	joinedOn: istToday(),
+	// The box fills it in: India's today by the API's clock.
+	joinedOn: '',
 	pan: '',
 	aadhaar: '',
 	uan: '',
@@ -175,6 +183,15 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		...(e.penaltySet !== undefined ? { penaltySet: e.penaltySet } : {}),
 		...(e.shiftKey ? { shiftKey: e.shiftKey } : {}),
 		...(e.openingLeave?.length ? { openingLeave: e.openingLeave.map((o) => ({ ...o })) } : {}),
+		// GL-1: pay from before the books start, carried as saved.
+		...(e.openingPay?.length
+			? {
+					openingPay: e.openingPay.map((o) => ({
+						...o,
+						months: o.months.map((m) => ({ ...m, heads: { ...m.heads } })),
+					})),
+				}
+			: {}),
 	};
 }
 
@@ -184,12 +201,24 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
  */
 @Component({
 	selector: 'app-employees-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, TitleCaseDirective],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		HasPermissionDirective,
+		TitleCaseDirective,
+		Select2,
+		OpeningPayTable,
+		DateBox,
+		TimeBox,
+	],
 	templateUrl: './employees-page.html',
 })
 export class EmployeesPage {
 	private readonly gateway = inject(PayrollGateway);
 	private readonly locationsGateway = inject(LocationsGateway);
+	private readonly dateRules = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
@@ -228,11 +257,84 @@ export class EmployeesPage {
 	readonly templateId = signal('');
 	readonly templatePay = signal(0);
 	readonly editing = signal<EmployeeView | null>(null);
+	/** The form was opened: its Login list is read then, and only by someone who may change employees. */
+	readonly formOpened = signal(false);
+	readonly logins = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.logins,
+		queryFn: () => firstValueFrom(this.gateway.employeeLogins()),
+		enabled: this.formOpened(),
+	}));
+	/**
+	 * The Login list: no login, then every account by its name and email. An account linked to another employee is
+	 * shown with that person's name and cannot be picked (a login is one person's; the server refuses it as well). A
+	 * login saved on the person that the list does not hold stays offered, so opening the form never drops it. One that
+	 * is switched off says so.
+	 */
+	readonly loginOptions = computed<Select2Option[]>(() => {
+		const mine = this.editing()?.id ?? null;
+		const choices = this.logins.data() ?? [];
+		const current = this.form().userId ?? null;
+		const kept = current && !choices.some((c) => c.userId === current) ? [{ value: current, label: current }] : [];
+		return [
+			{ value: '', label: this.transloco.translate('payroll_emp_login_none') },
+			...kept,
+			...choices.map((c) => {
+				const named = c.email ? `${c.name} · ${c.email}` : c.name;
+				const login = c.active ? named : this.transloco.translate('payroll_emp_login_off', { login: named });
+				const other = c.employeeId && c.employeeId !== mine ? c.employeeName : null;
+				return {
+					value: c.userId,
+					label: other
+						? this.transloco.translate('payroll_emp_login_linked', { login, employee: other })
+						: login,
+					disabled: !!other,
+				};
+			}),
+		];
+	});
+	/** IB-6: why the picked login would not open My attendance: it is switched off, or it may not mark its own days. */
+	readonly loginNote = computed(() => {
+		const picked = this.logins.data()?.find((c) => c.userId === this.form().userId);
+		if (!picked) return null;
+		if (!picked.active) return 'payroll_emp_login_off_note';
+		return picked.marksAttendance ? null : 'payroll_emp_login_no_mark_note';
+	});
+	/** GL-1: the months before the books start to bring this company's own pay in for, read when the form is opened. */
+	readonly openingPay = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.openingPay,
+		queryFn: () => firstValueFrom(this.gateway.openingPay()),
+		enabled: this.formOpened(),
+	}));
+	readonly openingPayReady = computed(() => openingPayReady(this.form().openingPay));
 	/** TX1: this financial year, its declaration in the form, and the saved year worked both ways. */
 	readonly taxYear = yearOf(currentMonth());
 	readonly metroBefore = METRO_BEFORE;
-	/** The day leave is worked out to (the day the person is added). */
-	readonly today = istToday();
+	/** The ages for work, by the law's dates, and India's day: read when the form is opened. */
+	private readonly dayRules = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.employeeDayRules,
+		queryFn: () => firstValueFrom(this.dateRules.employeeDayRules()),
+		enabled: this.formOpened(),
+	}));
+	/** The day leave is worked out to (the day the person is added). A read that fails leaves this computer's day. */
+	readonly today = computed(() => this.dayRules.data()?.today ?? todayInIndia());
+	/** What the person's days say about one another, for the boxes of this form: the API's check goes by the same. */
+	readonly near = computed(() => employeeDays(this.formDays(), this.ages(), this.today()));
+	private readonly ages = computed(() => this.dayRules.data() ?? { youngest: [], adult: [], own: null });
+	private readonly formDays = computed(() => {
+		const { joinedOn, leftOn, dateOfBirth } = this.form();
+		return { joinedOn, leftOn: leftOn ?? null, dateOfBirth: dateOfBirth ?? null };
+	});
+	/** The adult age in the law, for somebody who joins before it. */
+	readonly adolescentUnder = computed(() => adolescentUnder(this.formDays(), this.ages()));
+	/** A joining day set now, with no birth date to check an age by. */
+	readonly ageUnknown = computed(() => {
+		const { joinedOn, dateOfBirth } = this.formDays();
+		return !!joinedOn && !dateOfBirth && joinedOn !== this.editing()?.joinedOn && !!this.ages().youngest.length;
+	});
+	/** The day this year's regime was chosen on, as saved. */
+	readonly savedChoice = computed(
+		() => this.editing()?.taxDeclarations.find((d) => d.year === this.taxYear)?.chosenOn ?? null,
+	);
 	/** TX3: section 126's rows, each group's proof and "Counts" spanning its rows. */
 	readonly healthRows = [
 		{ key: 'health_self', field: 's80dINR', group: 'self', proof: 's80d', groupStart: true, rows: 3 },
@@ -313,13 +415,13 @@ export class EmployeesPage {
 		queryKey: PAYROLL_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
-	private readonly taxRules = computed(() => inForce(this.rules.data() ?? [], istToday())?.incomeTax ?? null);
+	private readonly taxRules = computed(() => inForce(this.rules.data() ?? [], todayInIndia())?.incomeTax ?? null);
 	readonly rentCities = computed(() => this.taxRules()?.rentCities ?? RENT_CITIES_2026);
 
 	/* ------------------------------------------------------------------ brief 26 PN2: shift and penalty rules */
 
 	readonly weekdays = [0, 1, 2, 3, 4, 5, 6] as const;
-	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], istToday()));
+	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], todayInIndia()));
 	/** PN2: the shift of the store the person works at (the default one until it is set). */
 	readonly storeShift = computed(() => {
 		const locationId = this.form().locationId;
@@ -528,7 +630,7 @@ export class EmployeesPage {
 		try {
 			saveBlob(`form16-part-b-${year}.pdf`, await firstValueFrom(this.gateway.form16Pdf(employee.id, year)));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -539,7 +641,7 @@ export class EmployeesPage {
 				await firstValueFrom(this.gateway.revisionLetterPdf(employee.id, from)),
 			);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -549,6 +651,7 @@ export class EmployeesPage {
 		if (employee) {
 			this.form.set(employeeWrite(employee));
 		} else this.form.set({ ...blank(), locationId: this.locations.data()?.find((l) => l.active)?.id ?? '' });
+		this.formOpened.set(true);
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
 
@@ -584,7 +687,7 @@ export class EmployeesPage {
 		try {
 			this.taxView.set(await firstValueFrom(this.gateway.incomeTax(editing.id, currentMonth())));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -592,21 +695,46 @@ export class EmployeesPage {
 		this.form.update((f) => ({ ...f, ...fields }));
 	}
 
+	/** A head typed by hand: the yearly CTC on file no longer gives these heads, so it is let go. */
 	patchStructure(head: (typeof STRUCTURE_HEADS)[number], value: number): void {
-		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value } }));
+		this.form.update((f) => ({ ...f, structure: { ...f.structure, [head]: value }, ctcYearINR: null }));
 	}
 
-	/** S4: fill the structure from a template on the pay typed. */
+	/** The structure picked in Apply a structure, and whether it is built from the yearly CTC. */
+	readonly template = computed(() => this.templates.data()?.find((t) => t.id === this.templateId()) ?? null);
+	readonly templateFromCtc = computed(() => this.template()?.basis === 'ctc');
+
+	/**
+	 * S4, SR1: fill the structure from a template on the amount typed. A structure built from the month's gross splits
+	 * the monthly pay typed. One built from the yearly CTC splits the CTC typed with the employer's PF, ESI and gratuity
+	 * inside it, for the person's own PF and ESI ticks, as Salary structures shows it and a revision works it; the
+	 * person then keeps the structure and the CTC, and a CTC the heads do not fit in is refused. A split of the month's
+	 * gross ends a CTC on file.
+	 */
 	async applyTemplate(): Promise<void> {
-		const template = this.templates.data()?.find((t) => t.id === this.templateId());
+		const template = this.template();
 		if (!template) return;
+		const ctc = this.templateFromCtc();
+		const { pfOn, esiOn } = this.form();
 		try {
 			const preview = await firstValueFrom(
-				this.gateway.previewStructure({ components: template.components, payINR: this.templatePay() }),
+				this.gateway.previewStructure({
+					components: template.components,
+					payINR: this.templatePay(),
+					...(ctc ? { ctc, pfOn, esiOn } : {}),
+				}),
 			);
-			this.form.update((f) => ({ ...f, structure: { ...f.structure, ...preview.structure } }));
+			if (preview.fits === false) {
+				this.notifier.showError(this.transloco.translate('rev_check_rest_below_zero'));
+				return;
+			}
+			this.form.update((f) => ({
+				...f,
+				structure: { ...f.structure, ...preview.structure },
+				...(ctc ? { templateId: template.id, ctcYearINR: this.templatePay() } : { ctcYearINR: null }),
+			}));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -618,7 +746,7 @@ export class EmployeesPage {
 	 */
 	readonly openingRows = computed(() => {
 		const f = this.form();
-		const today = istToday();
+		const today = this.today();
 		const state = this.locations.data()?.find((l) => l.id === f.locationId)?.stateCode;
 		const version = inForce(this.rules.data() ?? [], today);
 		const types = (version?.states?.find((st) => st.stateCode === state)?.leaveTypes ?? []).filter((t) => t.active);
@@ -680,12 +808,17 @@ export class EmployeesPage {
 		if (row) this.setOpening(key, 'credited', row.workedOut);
 	}
 
-	/** Every type's opening leave as shown, the untouched ones at their worked-out figures. */
+	/**
+	 * Every type's opening leave as shown, the untouched ones at their worked-out figures; and the pay from before the
+	 * books start, its empty months left out (sent whenever it was opened with some, so clearing it is saved too).
+	 */
 	private withOpening(): EmployeeWriteInput {
+		const { openingPay, ...rest } = this.form();
+		const form = openingPay ? { ...rest, openingPay: openingPayKept(openingPay) } : rest;
 		const rows = this.openingRows();
-		if (!rows.length) return this.form();
+		if (!rows.length) return form;
 		return {
-			...this.form(),
+			...form,
 			openingLeave: rows.map((r) => ({
 				typeKey: r.key,
 				asOf: r.asOf,
@@ -710,7 +843,7 @@ export class EmployeesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

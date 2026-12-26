@@ -14,10 +14,12 @@ import type {
 	ClaimListQuery,
 	ExpenseClaim,
 	ExpenseClaimWrite,
+	PayrollRun,
 } from '@saha-textile/contracts';
 import {
 	claimApprovalPosting,
 	claimPaymentPosting,
+	hasLeft,
 	istDay,
 	type CashRepository,
 	type LocationRepository,
@@ -27,20 +29,27 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { CASH_REPOSITORY, LOCATION_REPOSITORY, MEDIA_ASSET_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { BillRegister } from '../purchasing/bill-register';
 import { isBank, ledgersUnder } from './cash-books';
+import { CashPayments } from './cash-payments';
 import { CashService, type CashAccess } from './cash.service';
+import { StaffOwed } from './staff-owed';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
 /**
  * Staff expense claims (accounts brief O12): a staff member's own-pocket spend with its bill, approved by a manager
  * and paid back from petty cash, by bank, or with their next salary. Approval posts the expense against what is owed
- * to them; paying back posts that away.
+ * to them; paying back posts that away. One that goes with a salary is taken by the payroll run that is approved with
+ * it, cleared by that run's posting and paid back when the run is.
  */
 @Injectable()
 export class ClaimsService {
@@ -53,7 +62,30 @@ export class ClaimsService {
 		private readonly ledger: LedgerService,
 		private readonly numbers: DocumentNumbersService,
 		private readonly log: EditLogService,
+		/**
+		 * A-68: the one register of supplier papers. A claim's bill photo is held in it, so the same photo cannot be
+		 * claimed twice or also be paid from petty cash. Not optional to the API (a missing provider stops the start);
+		 * only a service built by hand can lack it, and a claim then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
+		/**
+		 * The employee behind a login, whose salary pays a claim back. The app always wires it; a service built by hand
+		 * without it refuses that choice instead of leaving the claim unpaid.
+		 */
+		@Inject(StaffOwed) private readonly staffOwed: Pick<StaffOwed, 'employeeOf'> | null = null,
+		/**
+		 * Audit A-70: the day's limit on cash to one person, for a claim paid back from a cash box. The app always wires
+		 * it; a service built by hand without it refuses that choice.
+		 */
+		@Inject(CashPayments) private readonly payments: Pick<CashPayments, 'answerFor'> | null = null,
+		/** The date rules: nobody claims for a day after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable');
+		return this.billRegister;
+	}
 
 	/** A claim for oneself, or (a manager) for another staff member, at a location the person may see. */
 	async create(
@@ -70,6 +102,10 @@ export class ClaimsService {
 			throw new ForbiddenException(accountsRefusal('claim_for_another'));
 		const staffName = (await this.cash.names([staffUserId]))(staffUserId);
 		if (!staffName) throw refuse('staff_unknown');
+		const stamp = await checkDay(this.dates, 'expenseClaim.spentOn', write.spentOn, principal, {
+			record: { forAnother: staffUserId !== access.userId },
+			now,
+		});
 		const head = ledgersUnder(await this.ledger.chart(), 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
 		const settings = await this.cash.settings();
@@ -79,7 +115,11 @@ export class ClaimsService {
 		if (write.billMediaId && !bill) throw refuse('bill_not_found');
 		const id = `ec_${randomUUID()}`;
 		const at = now.toISOString();
-		const claim = await this.tx.withTransaction(async (context) => {
+		// The bill's photo is held by this claim in the bill register (freed when the claim is rejected): checked here
+		// in words, claimed in the claim's own transaction.
+		const photoKeys = await this.register.photoKeys(write.billMediaId);
+		await this.register.refuseIfSeen(photoKeys, null);
+		const claiming = this.tx.withTransaction(async (context) => {
 			const row: ExpenseClaim = {
 				id,
 				number: await this.numbers.issue(
@@ -113,12 +153,23 @@ export class ClaimsService {
 				version: 0,
 			};
 			await this.repo.insertClaim(row, context);
+			await this.register.hold(
+				{ kind: 'expenseClaim', id, parentId: null, number: row.number, paperNumber: '' },
+				photoKeys,
+				context,
+				now,
+			);
 			return row;
 		});
-		await this.log.append(access.userId, 'cash.claim.create', 'expenseClaim', id, [], {
-			number: claim.number,
-			amountPaise: claim.amountPaise,
-		});
+		const claim = await claiming.catch(this.register.rethrow(null));
+		await this.log.append(
+			access.userId,
+			'cash.claim.create',
+			'expenseClaim',
+			id,
+			[],
+			stamped({ number: claim.number, amountPaise: claim.amountPaise }, stamp),
+		);
 		return claim;
 	}
 
@@ -151,14 +202,38 @@ export class ClaimsService {
 		const chart = await this.ledger.chart();
 		const decided = await this.tx.withTransaction(async (context) => {
 			const claim = await this.claimFor(id, access, context);
-			if (claim.status !== 'waiting') throw new ConflictException(accountsRefusal('expense_claim_decided'));
+			// Approved to go with a salary no payroll has taken yet (the person left before the next one, say): it can
+			// still be paid back another way, once, and the payroll then finds it paid.
+			const payNow =
+				claim.status === 'approved' &&
+				claim.payBack === 'salary' &&
+				!claim.payrollRunId &&
+				write.decision === 'approve' &&
+				write.payBack !== 'salary';
+			if (claim.status !== 'waiting' && !payNow)
+				throw new ConflictException(accountsRefusal('expense_claim_decided'));
 			if (claim.staffUserId === access.userId && !access.superAdmin)
 				throw new ForbiddenException(accountsRefusal('claim_own_approval'));
 			const at = now.toISOString();
 			const base = { ...claim, decidedAt: at, decidedBy: access.userId };
-			if (write.decision === 'reject')
+			if (write.decision === 'reject') {
+				// A rejected claim frees its bill photo in the register, in the same transaction: the spend can be
+				// claimed again correctly, or paid another way.
+				await this.register.release({ kind: 'expenseClaim', id: claim.id }, context);
 				return this.save({ ...base, status: 'rejected', rejectReason: write.reason }, write.version, context);
+			}
 			const today = istDay(now);
+			// First of all that is saved: the person's cash of the day, when this claim is paid back in cash.
+			const cashOverLimit =
+				write.payBack === 'petty' ? await this.cashAnswer(claim, write, access, now, context) : null;
+			const paying = { access, chart, now, late: !!principal?.permissions.includes('accounts.lock') };
+			if (payNow)
+				return this.payNow(
+					{ ...claim, payBack: write.payBack, payrollMonth: null, employeeId: null, cashOverLimit },
+					write,
+					paying,
+					context,
+				);
 			const approval = await this.ledger.post(
 				{
 					kind: 'journal',
@@ -170,45 +245,24 @@ export class ClaimsService {
 					})),
 					source: { type: 'expenseClaim', id: claim.id, number: claim.number },
 					idempotencyKey: `expenseClaim:${claim.id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				access.userId,
 			);
-			const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id };
+			const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id, cashOverLimit };
 			if (write.payBack === 'salary')
 				return this.save(
-					{ ...approved, status: 'approved', payrollMonth: today.slice(0, 7) },
+					{
+						...approved,
+						status: 'approved',
+						payrollMonth: today.slice(0, 7),
+						employeeId: await this.salaried(claim.staffUserId, today),
+					},
 					write.version,
 					context,
 				);
-			const from = await this.payFrom(write, chart, access, context);
-			const payment = await this.ledger.post(
-				{
-					kind: 'payment',
-					date: today,
-					narration: `Expense claim ${claim.number} paid back · ${claim.staffName}`,
-					lines: claimPaymentPosting(from.ledgerId, claim.amountPaise).map((line) => ({
-						...line,
-						locationId: from.locationId ?? claim.locationId,
-					})),
-					source: { type: 'expenseClaimPayment', id: claim.id, number: claim.number },
-					idempotencyKey: `expenseClaimPayment:${claim.id}`,
-				},
-				context,
-				access.userId,
-			);
-			return this.save(
-				{
-					...approved,
-					status: 'paid',
-					payBoxId: from.boxId,
-					bankLedgerId: from.boxId ? null : from.ledgerId,
-					paymentVoucherId: payment.id,
-					paidAt: at,
-				},
-				write.version,
-				context,
-			);
+			return this.payNow(approved, write, paying, context);
 		});
 		await this.log.append(access.userId, `cash.claim.${write.decision}`, 'expenseClaim', id, [], {
 			number: decided.number,
@@ -217,9 +271,137 @@ export class ClaimsService {
 		return decided;
 	}
 
+	/** Audit A-70: cash to the person that day above the limit is paid only with an answer, which the claim keeps. */
+	private async cashAnswer(
+		claim: ExpenseClaim,
+		write: Extract<ClaimDecisionWrite, { decision: 'approve' }>,
+		access: CashAccess,
+		now: Date,
+		context: TransactionContext,
+	) {
+		if (!this.payments) throw refuse('cash_payments_unavailable');
+		const employee = await this.staffOwed?.employeeOf(claim.staffUserId);
+		return this.payments.answerFor(
+			{
+				day: istDay(now),
+				to: {
+					supplierId: null,
+					employeeId: employee?.id ?? null,
+					name: employee?.name ?? claim.staffName,
+					pan: employee?.pan ?? null,
+				},
+				cashINR: claim.amountPaise / 100,
+				pick: write.cashOverLimit,
+				by: access.userId,
+				at: now.toISOString(),
+			},
+			context,
+		);
+	}
+
+	/** An approved claim paid back now, from a petty cash box or a bank: its payment posted once, by its own key. */
+	private async payNow(
+		approved: ExpenseClaim,
+		write: Extract<ClaimDecisionWrite, { decision: 'approve' }>,
+		by: { access: CashAccess; chart: Awaited<ReturnType<LedgerService['chart']>>; now: Date; late: boolean },
+		context: TransactionContext,
+	): Promise<ExpenseClaim> {
+		const from = await this.payFrom(write, approved.amountPaise, by.chart, by.access, context);
+		const payment = await this.ledger.post(
+			{
+				kind: 'payment',
+				date: istDay(by.now),
+				narration: `Expense claim ${approved.number} paid back · ${approved.staffName}`,
+				lines: claimPaymentPosting(from.ledgerId, approved.amountPaise).map((line) => ({
+					...line,
+					locationId: from.locationId ?? approved.locationId,
+				})),
+				source: { type: 'expenseClaimPayment', id: approved.id, number: approved.number },
+				idempotencyKey: `expenseClaimPayment:${approved.id}`,
+				mayPostWhenClosed: by.late,
+			},
+			context,
+			by.access.userId,
+		);
+		return this.save(
+			{
+				...approved,
+				status: 'paid',
+				payBoxId: from.boxId,
+				bankLedgerId: from.boxId ? null : from.ledgerId,
+				paymentVoucherId: payment.id,
+				paidAt: by.now.toISOString(),
+			},
+			write.version,
+			context,
+		);
+	}
+
+	/** The employee whose salary pays a claim back: the login's own, and still paid one. */
+	private async salaried(staffUserId: string, today: string): Promise<string> {
+		const employee = (await this.staffOwed?.employeeOf(staffUserId)) ?? null;
+		if (!employee) throw refuse('claim_staff_has_no_employee');
+		if (hasLeft(employee, today)) throw refuse('claim_staff_has_left');
+		return employee.id;
+	}
+
+	/** Approved claims waiting for a salary to pay them back, for a payroll run to hold. */
+	waitingForSalary(): Promise<ExpenseClaim[]> {
+		return this.repo.claimsForPayroll();
+	}
+
+	/**
+	 * A payroll run approved: each claim on its payslips is taken by it, over the version read inside the approval's own
+	 * transaction, so a claim is paid back by one run. One already taken, or no longer as the run holds it, throws
+	 * `expense_claim_changed` and the approval rolls back.
+	 */
+	async takenByRun(run: Pick<PayrollRun, 'id' | 'month' | 'rows'>, context: TransactionContext): Promise<void> {
+		for (const { claim, held, employeeId } of await this.onRun(run, context)) {
+			const right =
+				claim?.status === 'approved' &&
+				claim.payBack === 'salary' &&
+				!claim.payrollRunId &&
+				claim.employeeId === employeeId &&
+				claim.amountPaise === held.paise;
+			if (!right) throw new Error('expense_claim_changed');
+			await this.repo.saveClaim(
+				{ ...claim, payrollRunId: run.id, payrollMonth: run.month },
+				claim.version,
+				context,
+			);
+		}
+	}
+
+	/** The run's salaries left the bank: the claims it took are paid back, by the same payment. */
+	async paidByRun(
+		run: Pick<PayrollRun, 'id' | 'month' | 'rows'>,
+		paymentVoucherId: string,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		for (const { claim } of await this.onRun(run, context)) {
+			if (claim?.payrollRunId !== run.id || claim.status !== 'approved') throw new Error('expense_claim_changed');
+			await this.repo.saveClaim(
+				{ ...claim, status: 'paid', paymentVoucherId, paidAt: at },
+				claim.version,
+				context,
+			);
+		}
+	}
+
+	/** A run's claims as they stand, beside what its payslips hold of them. */
+	private async onRun(run: Pick<PayrollRun, 'rows'>, context: TransactionContext) {
+		const out = [];
+		for (const row of run.rows)
+			for (const held of row.claims ?? [])
+				out.push({ held, employeeId: row.employeeId, claim: await this.repo.claim(held.claimId, context) });
+		return out;
+	}
+
 	/** Where a claim is paid back from: a box with its sheet open, or a bank. */
 	private async payFrom(
 		write: Extract<ClaimDecisionWrite, { decision: 'approve' }>,
+		amountPaise: number,
 		chart: Awaited<ReturnType<LedgerService['chart']>>,
 		access: CashAccess,
 		context: TransactionContext,
@@ -229,6 +411,8 @@ export class ClaimsService {
 			const box = await this.cash.boxIn(write.payBoxId, access, context);
 			if (!(await this.repo.openSheet(box.id, context)))
 				throw new ConflictException(accountsRefusal('cash_sheet_not_open'));
+			// A-67: paid back only from a box that holds it.
+			await this.cash.takeFromBox(box, amountPaise, access, context);
 			return { ledgerId: box.ledgerId, boxId: box.id, locationId: box.locationId };
 		}
 		if (!write.bankLedgerId || !isBank(chart, write.bankLedgerId)) throw refuse('cash_move_needs_bank');

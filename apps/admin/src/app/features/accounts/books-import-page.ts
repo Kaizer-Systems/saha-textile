@@ -3,28 +3,37 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { IMPORT_FILE_MAX_BYTES } from '@saha-textile/contracts/values';
+import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BOOKS_IMPORT_KEYS, BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { refusalWords } from '@core/accounts/books-refusal';
+import { yearStartMonth } from '@core/accounts/company-year';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { BooksImport, ImportPreview, ImportRow, ImportSource, ImportStart } from '@saha-textile/contracts';
 
 export const IMPORT_STEPS = ['source', 'match', 'check', 'done'] as const;
 export type ImportStep = (typeof IMPORT_STEPS)[number];
 
-/** The next 1 April on or after a day, where a year's books usually start. */
-export function nextYearStart(now = new Date()): string {
-	const day = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-	const y = Number(day.slice(0, 4));
-	return day.slice(5) <= '04-01' ? `${y}-04-01` : `${y + 1}-04-01`;
+/**
+ * The next first day of a books year on or after a day, where a year's books usually start. The year starts in the
+ * company's own month (Settings › Company, as `/me` sent it); no month is written here.
+ */
+export function nextYearStart(now = new Date(), startMonth = yearStartMonth()): string {
+	const day = istDay(now);
+	const year = financialYearOfDay(day, startMonth);
+	return day === year.from ? day : addDays(year.to, 1);
 }
 
 /** A choice key: an existing ledger (`l:<id>`) or a new ledger in a group (`g:<key>`). */
@@ -46,7 +55,7 @@ export function stillToChoose(rows: readonly ImportRow[], chosen: Readonly<Recor
  */
 @Component({
 	selector: 'app-books-import-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
 	templateUrl: './books-import-page.html',
 })
 export class BooksImportPage {
@@ -56,7 +65,10 @@ export class BooksImportPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
+	private readonly auth = inject(AuthStore);
 
+	/** Undo turns the opening entry round, which the API takes from an Administrator who may also lock months. */
+	readonly administrator = computed(() => this.auth.administrator());
 	readonly steps = IMPORT_STEPS;
 	readonly money = rupees;
 	readonly balance = drCr;
@@ -108,10 +120,28 @@ export class BooksImportPage {
 	}
 
 	async read(event: Event): Promise<void> {
-		const file = (event.target as HTMLInputElement).files?.[0];
+		const input = event.target as HTMLInputElement;
+		const file = input.files?.[0];
 		if (!file) return;
+		// A file larger than one import takes is refused here in words, before it is read or anything is sent.
+		if (file.size > IMPORT_FILE_MAX_BYTES) {
+			input.value = '';
+			this.fileName.set('');
+			this.text.set('');
+			this.tooLarge();
+			return;
+		}
 		this.fileName.set(file.name);
 		this.text.set(await file.text());
+	}
+
+	/** The one ceiling of an import, in megabytes, as the contract states it. */
+	private tooLarge(): void {
+		this.notifier.showError(
+			this.transloco.translate('import_problem_file_too_large', {
+				limit: IMPORT_FILE_MAX_BYTES / (1024 * 1024),
+			}),
+		);
 	}
 
 	private input() {
@@ -125,7 +155,16 @@ export class BooksImportPage {
 	}
 
 	private problem(error: unknown): void {
-		this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`));
+		// A request the server or the proxy in front of it found too large carries no refusal of ours.
+		if (apiStatus(error) === 413) return this.tooLarge();
+		const { key, params } = refusalWords(error, 'import_problem_', (word, values) =>
+			this.transloco.translate(word, values),
+		);
+		// The days a refusal names (the start day set on Settings › Company, the first entry), in the reader's words.
+		const days = Object.fromEntries(
+			Object.entries(apiIssueParams(error)).map(([name, day]) => [name, shortDate(String(day))]),
+		);
+		this.notifier.showError(this.transloco.translate(key, { ...params, ...days }));
 	}
 
 	async check(): Promise<void> {

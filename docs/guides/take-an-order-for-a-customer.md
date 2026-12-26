@@ -3,7 +3,7 @@ title: Take an order for a customer
 description: Place an order on a customer's behalf in Create order, choose how it is paid, send a payment request, and record money that arrives by UPI, card, bank transfer or cash.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: create order phone order whatsapp order admin order checkout payment link payment request upi utr bank transfer card cash on delivery on account credit keep the order open add pieces close the order record payment mark received coupon wallet
 source_of_truth:
     - apps/admin/src/app/features/order/create-order
@@ -87,7 +87,7 @@ Under **Payment**, choose one way. A way that cannot be used is greyed and says 
 | **Payment link**        | Nothing. The card shows the amount, who the request goes to and until when it is valid.                                                | **Place order and request payment**                                        | Saves the order as Awaiting payment, holds the pieces, and asks the payment gateway to send the buyer its own request. When the buyer pays, the order becomes Placed by itself.      |
 | **UPI**                 | **Amount received**, **UPI reference (UTR)** (12 digits, from the buyer's payment screen), **Paid on**, and an optional proof note.    | **Place order · paid by UPI**                                              | Saves the order with the payment recorded against it.                                                                                                                                |
 | **Card**                | **Amount received**, the **Approval code** (the 6-digit code on the machine's slip) and **Paid on**.                                   | **Place order · paid by card**                                             | Saves the order with the payment recorded against it.                                                                                                                                |
-| **Bank transfer**       | **Transfer type** (NEFT, RTGS or IMPS), **Amount**, **UTR**, and **Received?**                                                         | **Place order · paid by NEFT** or **Place order · awaiting bank transfer** | With "Yes, it's in our account": recorded as paid. With `Not yet: place the order as Awaiting payment`: the order waits, and you mark the payment received when the money arrives.   |
+| **Bank transfer**       | **Transfer type** (NEFT, RTGS or IMPS), **Amount**, **UTR**, **Received?** and, once it is in, **Received on**                         | **Place order · paid by NEFT** or **Place order · awaiting bank transfer** | With "Yes, it's in our account": recorded as paid. With `Not yet: place the order as Awaiting payment`: the order waits, and you mark the payment received when the money arrives.   |
 | **Cash on delivery**    | **Collected by** (our staff on hand delivery, or the courier's cash-on-delivery service), **Amount to collect**, and an optional note. | **Place order · cash on delivery**                                         | Saves the order as Placed with its payment shown as "Due on delivery". When the cash is collected, record it on the order with the receipt number as the reference.                  |
 | **On account**          | Nothing. The card shows the business's credit after this order and when payment falls due.                                             | **Place order on account**                                                 | Saves the order as Placed and adds it to the business's customer account. Offered to a business only.                                                                                |
 | **Keep the order open** | Nothing.                                                                                                                               | **Keep the order open**                                                    | Saves an open order. Its pieces are held, more can be added, and payments can come in at any time. Shipping is worked out when the order is closed. See [Open orders](#open-orders). |
@@ -127,7 +127,7 @@ After **Place order and request payment**, the Payments card shows the request w
 | Button                   | What it does                                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | **Copy**                 | Copies the link so you can paste it into a chat.                                                                         |
-| **Send as SMS**          | Sends the shop's own SMS with the link. It goes only when pressed, and only to an Indian mobile number.                  |
+| **Send as SMS**          | Sends the shop's own SMS with the link. It goes only when pressed, to a mobile in any country.                           |
 | **Send as email**        | Sends the shop's own email with the link. It goes only when pressed.                                                     |
 | **Check payment status** | Asks the gateway whether the request is paid. A paid request is recorded at once and the order becomes Placed.           |
 | **Request again**        | After a request expired, failed or was cancelled: makes a new one, priced at today's rate. The shop's link points to it. |
@@ -135,7 +135,7 @@ After **Place order and request payment**, the Payments card shows the request w
 
 A pending UPI payment can take up to 15 minutes; the gateway reports the result by itself. When the buyer pays another way instead, press **Record payment**: the open request is cancelled.
 
-A request can be made on any order with money due. Press **Request online payment**, check the **Amount** (at most the amount due, in whole rupees), the **Currency** and who it is sent to, and press **Send the request**.
+A request can be made on any order with money due. Press **Request online payment**, check the **Amount** (at most the amount due, in whole rupees) and who it is sent to, and press **Send the request**.
 
 ### Record a payment taken by hand
 
@@ -143,7 +143,7 @@ A request can be made on any order with money due. Press **Request online paymen
 2. Choose the **Method**.
 3. Check **Amount received**. It is filled with the amount due; change it to what came in.
 4. Type the reference: the UTR, the approval code, the receipt number or the courier's cash-on-delivery remittance number.
-5. Set **Received on**.
+5. Set **Received on**. It cannot be after today or before the day the order was made.
 6. For a bank transfer, choose "It's in our account", or `Not yet: wait for it` to record the transfer as waiting.
 7. Press **Record ₹…**.
 
@@ -151,7 +151,7 @@ The software says what the amount does before you record it: "Pays the amount du
 
 Each payment gets a receipt number. The printer icon beside it prints the receipt.
 
-A transfer recorded as waiting shows **Mark received**. Press it when the money is in the account: the order then moves from Awaiting payment to Placed.
+A transfer recorded as waiting shows **Mark received**. Press it when the money is in the account, copy the UTR from the bank statement and pick the day the money came in under **Received on**: the order then moves from Awaiting payment to Placed.
 
 For money sent from abroad by bank, the pop-up's **From abroad** tab asks for the currency, the amount sent, the bank's exchange rate, the charges taken out, the rupees credited and the bank's FIRA or FIRC number and date.
 
@@ -159,7 +159,7 @@ For money sent from abroad by bank, the pop-up's **From abroad** tab asks for th
 
 An open order suits a buyer who chooses pieces over several days. Its page shows "Open order since …", the pieces held, and a **Balance** card with **Goods so far**, what is paid and **Due now**.
 
-- **Add pieces** opens Create order for this order. Add to the cart and press **Add to order …**. The pieces are held from the moment they are added.
+- **Add pieces** opens Create order for this order. Add to the cart and press **Add to order …**. The pieces are held from the moment they are added. On an order in pounds or another currency, each piece is priced at the rate the order was opened at, whatever the rate is that day.
 - The remove button on a line (**Remove these pieces**) takes those pieces off the order and frees them.
 - **Record payment** and **Request online payment** work at any time. An online request can only be for the amount due.
 - **Close the order** stops adding pieces. The pop-up works out the shipping for one parcel and shows **Order total**, **Paid so far** and **Due to close**. Under **Then**, choose to request the amount online, to close and take the shipping by hand later, or, for a business, to put the amount on its account. Press **Close the order**.
@@ -180,20 +180,21 @@ The same orders are counted under **Needs attention** at the top of **Orders ›
 
 ## When something is refused
 
-| The screen says                                                                           | What it means                                                   | What to do                                                     |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------- |
-| "Choose who the order is for before checkout."                                            | The cart has no buyer.                                          | Find or add the buyer.                                         |
-| "Choose or add the delivery address to see the shipping and the total."                   | No delivery address is chosen.                                  | Pick or add one.                                               |
-| "… can't be sent to this address: remove it from the cart." with "Place order stays off." | The shipping rules do not send that item to the address.        | Go back to the cart and remove it, or use another address.     |
-| "The order couldn't be priced. Check the address and the cart."                           | The address or a line is incomplete.                            | Correct the address; check each cart line.                     |
-| "The total changed while this page was open, from ₹… to ₹…."                              | A price, a coupon or the stock changed. Nothing was placed.     | Check the figures shown and place the order again.             |
-| "PayPal can't take payments from India."                                                  | The billing address is in India and the currency is not rupees. | Press **Switch to ₹**.                                         |
-| "The order is saved, but the payment request didn't go. Send it from the order page."     | The order exists; the gateway did not take the request.         | Open the order and press **Request online payment**.           |
-| "Payment links are switched off in the order settings."                                   | Online requests are off.                                        | Take the payment by hand.                                      |
-| "Whole rupees only. Ask for an amount with no paise, or for all that is due."             | An online request is for whole rupees.                          | Correct the amount.                                            |
-| "The billing contact has no email address or mobile number to send the request to."       | The gateway has nowhere to send its request.                    | Add an email or a mobile number to the buyer, then send again. |
-| "Available once MSG91 is set up"                                                          | The shop's own SMS and email service is not connected.          | Copy the link and send it yourself.                            |
-| The No access page                                                                        | Your role does not hold the permission the page asks for.       | Ask the Administrator.                                         |
+| The screen says                                                                           | What it means                                                   | What to do                                                                                                                |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| "Choose who the order is for before checkout."                                            | The cart has no buyer.                                          | Find or add the buyer.                                                                                                    |
+| "Choose or add the delivery address to see the shipping and the total."                   | No delivery address is chosen.                                  | Pick or add one.                                                                                                          |
+| "… can't be sent to this address: remove it from the cart." with "Place order stays off." | The shipping rules do not send that item to the address.        | Go back to the cart and remove it, or use another address.                                                                |
+| "The order couldn't be priced. Check the address and the cart."                           | The address or a line is incomplete.                            | Correct the address; check each cart line.                                                                                |
+| "The total changed while this page was open, from ₹… to ₹…."                              | A price, a coupon or the stock changed. Nothing was placed.     | Check the figures shown and place the order again.                                                                        |
+| "PUJA500 can't be used · all its uses are taken"                                          | Another order took the last use. Nothing was placed.            | Check the new total and place the order again.                                                                            |
+| "PayPal can't take payments from India."                                                  | The billing address is in India and the currency is not rupees. | Press **Switch to ₹**. If the order is already placed, it is cancelled and the same order is made in ₹, after asking you. |
+| "The order is saved, but the payment request didn't go. Send it from the order page."     | The order exists; the gateway did not take the request.         | Open the order and press **Request online payment**.                                                                      |
+| "Payment links are switched off in the order settings."                                   | Online requests are off.                                        | Take the payment by hand.                                                                                                 |
+| "Whole rupees only. Ask for an amount with no paise, or for all that is due."             | An online request is for whole rupees.                          | Correct the amount.                                                                                                       |
+| "The billing contact has no email address or mobile number to send the request to."       | The gateway has nowhere to send its request.                    | Add an email or a mobile number to the buyer, then send again.                                                            |
+| "Available once MSG91 is set up"                                                          | The shop's own SMS and email service is not connected.          | Copy the link and send it yourself.                                                                                       |
+| The No access page                                                                        | Your role does not hold the permission the page asks for.       | Ask the Administrator.                                                                                                    |
 
 ## Behind this guide
 

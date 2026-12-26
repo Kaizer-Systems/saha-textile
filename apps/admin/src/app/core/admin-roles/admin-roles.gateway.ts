@@ -60,6 +60,9 @@ export abstract class AdminRolesGateway {
 
 	abstract update(roleId: string, input: AdminRoleUpdateInput): Observable<AdminRole>;
 
+	/** How many of the role's people keep a See when the role is saved without these, because an extra needs it. */
+	abstract seeKept(roleId: string, without: readonly string[]): Observable<{ people: number }>;
+
 	abstract remove(roleId: string): Observable<void>;
 
 	abstract listPermissions(): Observable<PermissionListResponse>;

@@ -1,52 +1,58 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalCode, refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
-import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import type { TdsPayableRow, TdsStatementImportResult } from '@saha-textile/contracts';
+import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
-/** India's date today. */
-const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+/** The refusals of the list that installing a rule set puts right (Settings › Accounts templates). */
+const INSTALL_FIXES = new Set([
+	'tds_due_dates_not_installed',
+	'tds_salary_section_not_installed',
+	'income_tax_year_not_installed',
+]);
 
-/** The financial year's quarter a day falls in: `2026-Q3` is October to December 2026. */
-export function quarterOf(day: string): string {
-	const year = Number(day.slice(0, 4));
-	const month = Number(day.slice(5, 7));
-	return month >= 4 ? `${year}-Q${Math.floor((month - 4) / 3) + 1}` : `${year - 1}-Q4`;
+/**
+ * The TDS return period today falls in (`2026-Q3`), among the periods the API offers: it reads income tax's year and
+ * the return periods from rule data, so no quarter or month is worked out here. Empty until the periods are known.
+ */
+export function quarterOf(quarters: readonly TdsQuarter[]): string {
+	return (quarters.find((quarter) => quarter.current) ?? quarters[0])?.quarter ?? '';
 }
 
-/** H7: a financial-year quarter ("2026-Q3") as its first and last days. */
-export function quarterDays(quarter: string): [string, string] {
-	const year = Number(quarter.slice(0, 4));
-	const q = Number(quarter.slice(-1));
-	const pad = (n: number) => String(n).padStart(2, '0');
-	if (q === 4) return [`${year + 1}-01-01`, `${year + 1}-03-31`];
-	const first = 4 + (q - 1) * 3;
-	const last = [30, 30, 31][q - 1];
-	return [`${year}-${pad(first)}-01`, `${year}-${pad(first + 2)}-${last}`];
+/** H7: a return period's first and last days, as the API gave them; null for a period it did not offer. */
+export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [string, string] | null {
+	const found = quarters.find((each) => each.quarter === quarter);
+	return found ? [found.from, found.to] : null;
 }
 
 /**
- * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
- * bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
+ * Accounts › TDS payable (brief 26 B3): each month and section's TDS, a row for each line of the section with company
+ * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {
@@ -62,7 +68,14 @@ export class TdsPayablePage {
 	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
 	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 	readonly day = shortDate;
-	readonly today = indiaToday();
+	/** A row's section as the challan quotes it: "393 · 1009", or the section alone where it has no lines. */
+	readonly sectionOf = (row: TdsPayableRow) => (row.line ? `${row.code} · ${row.line.code}` : row.code);
+	/** A row by its month, section, line and payees: one month and section can have several. */
+	readonly rowKey = (row: TdsPayableRow) =>
+		[row.month, row.code, row.line?.code, row.payee, row.unplaced && 'unplaced'].filter(Boolean).join('_');
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly rows = injectQuery(() => ({
 		queryKey: TDS_KEYS.payable,
 		queryFn: () => firstValueFrom(this.gateway.payable()),
@@ -73,17 +86,55 @@ export class TdsPayablePage {
 	}));
 	readonly banks = computed(() => bankLedgers(this.chart.data()));
 
-	/** The 26Q working: a quarter's deductions. */
-	readonly quarter = signal(quarterOf(this.today));
+	/**
+	 * Why the list could not be shown, in words, and whether installing a rule set puts it right (the TDS due-date
+	 * rules, the TDS sections that name salary TDS's section, the law years): the table then says so and links to
+	 * Settings › Accounts templates, where a waiting law update is installed. Null while the list is fine.
+	 */
+	readonly refused = computed(() => {
+		const error = this.rows.error();
+		if (!error) return null;
+		return { key: this.words(error).key, install: INSTALL_FIXES.has(refusalCode(error)) };
+	});
+
+	/**
+	 * A refusal in words, with its own figure (what the row still owes); the books' refusals (the challan's
+	 * month is locked, no ledger plays a role) keep theirs.
+	 */
+	private words(error: unknown): RefusalWords {
+		return refusalWords(error, 'tds_problem_', (key, params) => this.transloco.translate(key, params));
+	}
+
+	private say(error: unknown): void {
+		const { key, params } = this.words(error);
+		this.notifier.showError(this.transloco.translate(key, params));
+	}
+
+	/** The return periods to choose from, as the API reads them from rule data (newest first). */
+	readonly periods = injectQuery(() => ({
+		queryKey: TDS_KEYS.quarters,
+		queryFn: () => firstValueFrom(this.gateway.quarters()),
+	}));
+	/** The 26Q working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
+	readonly quarter = signal('');
+	private readonly openOnToday = effect(() => {
+		const offered = this.periods.data();
+		if (offered?.length && !this.quarter()) this.quarter.set(quarterOf(offered));
+	});
 	readonly deductions = injectQuery(() => ({
 		queryKey: TDS_KEYS.quarter(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
+		enabled: !!this.quarter(),
 	}));
 	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
-	readonly receivables = injectQuery(() => ({
-		queryKey: TDS_KEYS.receivable(this.quarter()),
-		queryFn: () => firstValueFrom(this.gateway.receivables(...quarterDays(this.quarter()))),
-	}));
+	readonly receivables = injectQuery(() => {
+		const days = quarterDays(this.quarter(), this.periods.data() ?? []);
+		return {
+			queryKey: TDS_KEYS.receivable(this.quarter()),
+			queryFn: () => firstValueFrom(this.gateway.receivables(...(days as [string, string]))),
+			enabled: !!days,
+		};
+	});
 
 	/** H7: what the last 26AS or AIS file ticked, and what it showed that ticked nothing. */
 	readonly imported = signal<{ fileName: string; result: TdsStatementImportResult } | null>(null);
@@ -101,10 +152,7 @@ export class TdsPayablePage {
 			this.imported.set({ fileName: file.name, result });
 			await this.queries.invalidateQueries({ queryKey: ['tds', 'receivable'] });
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			this.notifier.showError(
-				message === 'tds_statement_unreadable' ? this.transloco.translate('tds_statement_unreadable') : message,
-			);
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -116,35 +164,66 @@ export class TdsPayablePage {
 			await firstValueFrom(this.gateway.markIn26as(id, { in26as, on: in26as ? this.today : null }));
 			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.receivable(this.quarter()) });
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}
 	}
 
-	readonly quarters = computed(() => {
-		const fy = Number(quarterOf(this.today).slice(0, 4));
-		return [fy, fy - 1].flatMap((year) => [4, 3, 2, 1].map((q) => `${year}-Q${q}`));
-	});
+	readonly quarters = computed(() => (this.periods.data() ?? []).map((each) => each.quarter));
 
-	/** The challan being recorded. */
-	readonly challan = signal<{ row: TdsPayableRow; amount: string; paidOn: string; cin: string; bank: string } | null>(
-		null,
-	);
+	/** NB-01: a challan recorded wrongly is undone here: its entry is turned round and its deductions are free again. */
+	async undoChallan(challan: { id?: string | null; cin: string }): Promise<void> {
+		const id = challan.id;
+		if (!id) return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_tds_challan_title',
+			body: 'undo_tds_challan_body',
+			params: { cin: challan.cin },
+			act: (reason) => firstValueFrom(this.gateway.undoChallan(id, reason)),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
+	/** The challan being recorded; `interest` is what the challan shows for paying late, empty when on time. */
+	readonly challan = signal<{
+		row: TdsPayableRow;
+		amount: string;
+		interest: string;
+		paidOn: string;
+		cin: string;
+		bank: string;
+	} | null>(null);
+	/** The interest rates the rule data has in force on the challan's day, shown beside the interest box. */
+	readonly rates = injectQuery(() => {
+		const day = this.challan()?.paidOn ?? '';
+		return {
+			queryKey: TDS_KEYS.interestRates(day),
+			queryFn: () => firstValueFrom(this.gateway.interestRates(day)),
+			enabled: !!day,
+		};
+	});
 	readonly busy = signal(false);
+	/** A month's TDS is paid from the first day of that month on. */
+	readonly taxMonth = computed((): DateThing[] => [
+		{ event: 'tax_month', on: this.challan() && `${this.challan()?.row.month}-01` },
+	]);
 
 	open(template: TemplateRef<unknown>, row: TdsPayableRow): void {
 		this.challan.set({
 			row,
 			amount: String(Math.round((row.deductedINR - row.paidINR) * 100) / 100),
-			paidOn: this.today,
+			interest: '',
+			paidOn: '',
 			cin: '',
 			bank: this.banks()[0]?.id ?? '',
 		});
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	setChallan(fields: Partial<{ amount: string; paidOn: string; cin: string; bank: string }>): void {
+	setChallan(fields: Partial<{ amount: string; interest: string; paidOn: string; cin: string; bank: string }>): void {
 		this.challan.update((c) => (c ? { ...c, ...fields } : c));
 	}
 
@@ -162,17 +241,20 @@ export class TdsPayablePage {
 				this.gateway.challan({
 					month: c.row.month,
 					code: c.row.code,
+					line: c.row.line?.code ?? null,
+					payee: c.row.payee,
 					amountINR: Number(c.amount),
 					paidOn: c.paidOn,
 					cin: c.cin.trim(),
 					paidFromLedgerId: c.bank,
+					...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
 				}),
 			);
 			this.modal?.close();
 			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));
 			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`tds_problem_${apiProblem(error, 'failed')}`));
+			this.say(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -192,16 +274,20 @@ export class TdsPayablePage {
 				t('tds_rate'),
 				t('tds_deducted'),
 				t('tds_payment'),
+				t('tds_26q_challan'),
+				t('tds_paid'),
 			],
 			(this.deductions.data() ?? []).map((d) => [
 				d.date,
 				d.partyName,
 				d.partyPan || t('tds_no_pan'),
-				`${d.code} · ${d.name}`,
-				d.baseINR,
+				[d.code, d.line, d.name].filter(Boolean).join(' · '),
+				d.taxedINR ?? d.baseINR,
 				d.ratePercent,
 				d.amountINR,
 				d.source.number,
+				d.challan?.cin ?? '',
+				d.challan?.paidOn ?? '',
 			]),
 		);
 	}

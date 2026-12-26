@@ -1,20 +1,23 @@
+import {
+	indiaClock,
+	indiaWords,
+	type BackupEvent,
+	type DatabaseRings,
+	type GhcrImages,
+	type JobLogFigures,
+	type OpsJobsView,
+	type OpsSwitchesView,
+	type Outdated,
+	type Overview,
+	type OverviewEnvironment,
+	type ReleaseFlags,
+} from '@saha-textile/release-console-contracts';
+
 import { markAt, thin } from '../fleet-figures';
 
 import type { AreaMark } from '../../kit/area';
 import type { Beat } from '../../kit/beats';
 import type { HexGroup } from '../../kit/hex';
-import type {
-	BackupEvent,
-	DatabaseRings,
-	GhcrImages,
-	JobLogFigures,
-	OpsJobsView,
-	OpsSwitchesView,
-	Outdated,
-	Overview,
-	OverviewEnvironment,
-	ReleaseFlags,
-} from '@saha-textile/release-console-contracts';
 
 /**
  * The figures of the remaining screen families' pieces (round of 7 December 2026, part G: G-01 to G-11 but G-06),
@@ -24,14 +27,10 @@ import type {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const percent = (v: number | null) => (v === null ? '—' : `${v}%`);
-/** A time of day on this device's clock, to the second. */
-export const clock = (iso: string): string =>
-	new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-/** A time of day on this device's clock, to the minute ("read 05:44"). */
-export const hhmm = (iso: string): string =>
-	new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-/** A time of day in India time (India keeps no summer time): `01:12`, or `01:12:17` with its seconds. */
-const india = (ms: number, seconds = false) => new Date(ms + 330 * 60_000).toISOString().slice(11, seconds ? 19 : 16);
+/** India's time of day, to the second. */
+export const clock = (iso: string): string => indiaClock(iso, true);
+/** India's time of day, to the minute ("read 05:44"). */
+export const hhmm = (iso: string): string => indiaClock(iso);
 
 /* ===== G-01 Overview ===== */
 
@@ -168,10 +167,13 @@ export function jobLogView(f: JobLogFigures) {
 	const middle = f.bins[Math.floor((f.bins.length - 1) / 2)];
 	return {
 		run: { t: `#${f.run} · ${word}`, tone },
-		lines: { t: `${f.lines} lines${first && last ? ` · ${india(first.t)}–${india(last.t)}` : ''}`, tone: 'm' },
+		lines: {
+			t: `${f.lines} lines${first && last ? ` · ${indiaClock(first.t)}–${indiaClock(last.t)}` : ''}`,
+			tone: 'm',
+		},
 		bins: f.bins.map((b) => ({ lines: b.lines, errors: b.errors })),
-		times: first && last && middle ? [india(first.t), india(middle.t), india(last.t)] : [],
-		errors: f.errors.map((e) => ({ step: e.step, at: india(Date.parse(e.at), true), text: e.text })),
+		times: first && last && middle ? [indiaClock(first.t), indiaClock(middle.t), indiaClock(last.t)] : [],
+		errors: f.errors.map((e) => ({ step: e.step, at: indiaClock(e.at, true), text: e.text })),
 	};
 }
 
@@ -201,11 +203,9 @@ export function dependencyHoneycomb(o: Outdated): { groups: HexGroup[]; counts: 
 	return { groups, counts };
 }
 
-/** "7 Dec 05:44", on this device's clock. */
-export const readOn = (iso: string): string => {
-	const d = new Date(iso);
-	return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${d.toTimeString().slice(0, 5)}`;
-};
+/** "7 Dec 05:44", in India's time. */
+export const readOn = (iso: string): string =>
+	`${indiaWords(iso, { day: 'numeric', month: 'short' })} ${indiaClock(iso)}`;
 
 /* ===== G-04 Images ===== */
 
@@ -348,13 +348,10 @@ function membersRing(members: DatabaseRings['members'], up: string | null) {
 
 /* ===== G-10 Data ===== */
 
-/** The last seven nights as beats (oldest first) and their lines (newest first), on this device's clock. */
+/** The last seven nights as beats (oldest first) and their lines (newest first), in India's time. */
 export function backupNights(events: BackupEvent[]) {
 	const seven = events.slice(0, 7);
-	const day = (iso: string) => {
-		const d = new Date(iso);
-		return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} · ${d.toTimeString().slice(0, 5)}`;
-	};
+	const day = (iso: string) => `${indiaWords(iso, { day: 'numeric', month: 'short' })} · ${indiaClock(iso)}`;
 	return {
 		beats: [
 			...Array.from({ length: 7 - seven.length }, () => 'none' as const),

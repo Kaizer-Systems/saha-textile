@@ -8,7 +8,7 @@
 	<div class="mb-4">
 		<div class="tracking-panel">
 			<ul>
-				@for (step of steps; track step.status) { @if (o.status !== 'cancelled' || reached(step.status)) {
+				@for (step of steps; track step.status) { @if (!endedUndelivered(o.status) || reached(step.status)) {
 				<li [class.active]="reached(step.status)">
 					<div class="panel-content">
 						<div class="icon">
@@ -21,7 +21,8 @@
 						<div class="status">{{ 'shop_order_status_' + step.status | transloco }}</div>
 					</div>
 				</li>
-				} } @if (o.status === 'cancelled') {
+				} } @if (endedUndelivered(o.status)) {
+				<!-- Cancelled, or every parcel came back or was lost: the last box says which. -->
 				<li class="active cancelled-box">
 					<div class="panel-content">
 						<div class="icon">
@@ -31,7 +32,7 @@
 								alt=""
 							/>
 						</div>
-						<div class="status">{{ 'shop_order_status_cancelled' | transloco }}</div>
+						<div class="status">{{ 'shop_order_status_' + o.status | transloco }}</div>
 					</div>
 				</li>
 				}
@@ -48,7 +49,7 @@
 						class="ri-calendar-line"
 						aria-hidden="true"
 					></i>
-					{{ 'my_order_placed_on' | transloco: { date: (o.placedAt | date: 'd MMM yyyy') } }}
+					{{ 'my_order_placed_on' | transloco: { date: (o.placedAt | date: 'd MMM yyyy' : '+0530') } }}
 				</span>
 				}
 				<span class="st-piece-chip">
@@ -80,8 +81,14 @@
 				</span>
 				}
 			</div>
-			<!-- Why the shop cancelled it itself (owner, 27 Nov 2026): not paid in time, or paid after a piece had sold. -->
-			@if (o.cancelReason === 'notPaid') {
+			<!-- Why it was cancelled: a newer order took its place, the shopper's own (owner, 24 Dec 2026) or one our staff made
+				 in rupees (owner, 25 Dec 2026), it was not paid in time, or
+				 it was paid after a piece had sold (owner, 27 Nov 2026). -->
+			@if (o.replacedByOrder; as newer) {
+			<p class="st-order-note">
+				{{ (o.remadeInRupees ? 'my_order_remade_rupees' : 'my_order_replaced') | transloco: { order: newer } }}
+			</p>
+			} @if (o.cancelReason === 'notPaid') {
 			<p class="st-order-note">{{ 'my_order_cancel_not_paid' | transloco }}</p>
 			} @if (o.cancelReason === 'soldOutBeforePayment') {
 			<p class="st-order-note">
@@ -130,7 +137,8 @@
 					<div class="d-none d-md-block">
 						<div class="tracking-panel">
 							<ul>
-								@for (step of parcelSteps; track step.status) {
+								@for (step of parcelSteps; track step.status) { @if (!block.ended || $index <= block.at)
+								{
 								<li [class.active]="$index <= block.at">
 									<div class="panel-content">
 										<div class="icon">
@@ -143,12 +151,26 @@
 										<div class="status">{{ 'shop_order_status_' + step.status | transloco }}</div>
 									</div>
 								</li>
+								} } @if (block.ended) {
+								<!-- The parcel came back to us or the courier lost it: its last box says which. -->
+								<li class="active cancelled-box">
+									<div class="panel-content">
+										<div class="icon">
+											<img
+												src="assets/svg/tracking/cancelled.svg"
+												class="img-fluid"
+												alt=""
+											/>
+										</div>
+										<div class="status">{{ 'shop_order_status_' + status | transloco }}</div>
+									</div>
+								</li>
 								}
 							</ul>
 						</div>
 					</div>
 					<div class="d-md-none">
-						<span [class]="'status-' + pill(status)">
+						<span [class]="'status-' + parcelPill(status)">
 							<span>{{ 'shop_order_status_' + status | transloco }}</span>
 						</span>
 					</div>
@@ -203,8 +225,9 @@
 								<h6>{{ line.title }}</h6>
 								} @if (part.left) {
 								<small class="d-block text-danger fw-normal">
-									{{ notSentKey(part) | transloco: { count: part.quantity, of: part.ofOrdered, why:
-									part.reason ? ('my_order_why_' + part.reason | transloco) : '' } }}
+									{{ notSentKey(part, line.soldBy) | transloco: { count: quantityIn(part.quantity,
+									line.soldBy), of: quantityIn(part.ofOrdered ?? 0, line.soldBy), why: part.reason ?
+									('my_order_why_' + part.reason | transloco) : '' } }}
 								</small>
 								@for (other of o.notSent?.replacedBy ?? []; track other) {
 								<small class="d-block fw-normal">
@@ -261,10 +284,12 @@
 							</td>
 							<td>
 								@if (depth) {
-								<small class="text-content">× {{ part.quantity }}</small>
+								<small class="text-content">
+									× {{ quantityText(part.quantity, line.soldBy, 'unit_m' | transloco) }}
+								</small>
 								} @else {
 								<h6 class="text-content">{{ 'quantity' | transloco }}</h6>
-								<h6>{{ part.quantity }}</h6>
+								<h6>{{ quantityText(part.quantity, line.soldBy, 'unit_m' | transloco) }}</h6>
 								}
 							</td>
 							<td>
@@ -516,7 +541,7 @@
 						>
 							{{ use.orderNumber }}
 						</a>
-						{{ 'my_order_left_went_on' | transloco: { date: (use.at | date: 'd MMM') } }}
+						{{ 'my_order_left_went_on' | transloco: { date: (use.at | date: 'd MMM' : '+0530') } }}
 					</div>
 				</li>
 				} @for (back of gone.givenBack; track $index) {
@@ -527,7 +552,8 @@
 					></i>
 					<div>
 						<b>{{ money(back.amount, o.currency) }}</b>
-						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM') } }}
+						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM' : '+0530') }
+						}}
 					</div>
 				</li>
 				} @if (gone.held > 0) {

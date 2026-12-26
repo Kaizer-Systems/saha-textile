@@ -9,8 +9,10 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { everyItem } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate, ShortDatePipe } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -33,7 +35,7 @@ export type LocationTab = (typeof LOCATION_TABS)[number];
  */
 @Component({
 	selector: 'app-location-page',
-	imports: [TranslocoModule, RouterLink, FormsModule, Pagination],
+	imports: [TranslocoModule, RouterLink, FormsModule, Pagination, ShortDatePipe],
 	templateUrl: './location-page.html',
 })
 export class LocationPageView {
@@ -44,7 +46,19 @@ export class LocationPageView {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 
-	readonly tabs = LOCATION_TABS;
+	private readonly auth = inject(AuthStore);
+	/** Stock at cost and the Stock tab's Value column are drawn only for someone who holds See stock cost. */
+	readonly seesCost = computed(() => this.auth.permissions().includes('stock.cost'));
+	/**
+	 * The tabs this reader may open: Cash sheets reads the cash sheets (See cash) and Profit and loss reads the
+	 * books (See the books); the others are the page's own read. A tab whose read the server would refuse is not
+	 * offered.
+	 */
+	readonly tabs = computed(() => {
+		const held = this.auth.permissions();
+		const needs: Partial<Record<LocationTab, string>> = { cash: 'cash.index', pl: 'accounts.index' };
+		return LOCATION_TABS.filter((tab) => !needs[tab] || held.includes(needs[tab]));
+	});
 	readonly money = rupees;
 	readonly figure = statementFigure;
 	readonly indent = indent;
@@ -74,8 +88,8 @@ export class LocationPageView {
 	readonly sheets = injectQuery(() => {
 		const query = { ...this.month, locationId: this.id(), pageSize: 100 };
 		return {
-			queryKey: CASH_KEYS.sheets(query),
-			queryFn: () => firstValueFrom(this.cash.sheets(query)),
+			queryKey: [...CASH_KEYS.sheets(query), 'every'],
+			queryFn: () => everyItem((page) => this.cash.sheets({ ...query, page })),
 			enabled: !!this.id() && this.tab() === 'cash',
 		};
 	});

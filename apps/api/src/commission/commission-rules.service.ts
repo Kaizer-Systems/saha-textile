@@ -46,6 +46,7 @@ import {
 	evaluateCommission,
 	istDay,
 	payrollMonthOf,
+	roundMoney,
 	validateCommissionRuleSet,
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -62,6 +63,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
 import { counterLines } from '../counter/counter-sales.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -118,6 +120,7 @@ export class CommissionRulesService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -234,6 +237,13 @@ export class CommissionRulesService {
 		if (input.revision !== current.revision) throw await this.clash(current, actor);
 		const check = validateCommissionRuleSet(current.draft);
 		if (!check.canActivate) return { outcome: 'invalid', issues: check.issues };
+		const versions = await this.rules.listVersions(id);
+		// A draft may hold any days; they are judged as the version goes live, against the ones in force now.
+		await this.dates?.checkRange({ from: 'commissionRule.from', to: 'commissionRule.to' }, current.draft.inForce, {
+			person: null,
+			saved: versions.find((v) => v.version === current.activeVersion)?.body.inForce,
+			paths: { from: 'inForce.from', to: 'inForce.to' },
+		});
 
 		const changes: CommissionTestSaleChange[] = [];
 		const testSales: CommissionRuleSet['testSales'] = [];
@@ -247,7 +257,6 @@ export class CommissionRulesService {
 		}
 		if (changes.length > 0) return { outcome: 'testSalesChanged', changes };
 
-		const versions = await this.rules.listVersions(id);
 		const version = Math.max(0, ...versions.map((v) => v.version)) + 1;
 		const now = new Date().toISOString();
 		const acceptedChanges = current.testSales.flatMap((test) => {
@@ -301,29 +310,27 @@ export class CommissionRulesService {
 		return {
 			status: outcome.status,
 			totalINR: outcome.totalINR,
-			lines: outcome.lines.flatMap((line) => {
-				const from = sold.get(line.lineId);
-				if (!from) return [];
+			lines: outcome.lines.map((line) => {
+				// The outcome has the sale's own lines, one for one.
+				const from = sold.get(line.lineId) as CommissionSale['lines'][number];
 				const payDate =
 					line.parts
 						.flatMap((part) => (part.payDate && part.amountINR > 0 ? [part.payDate] : []))
 						.sort()
 						.at(-1) ?? null;
-				return [
-					{
-						lineId: line.lineId,
-						productId: from.productId,
-						title: from.title,
-						quantity: from.quantity,
-						sellingPriceINR: from.sellingPriceINR,
-						taxableINR: line.taxableINR,
-						amountINR: line.amountINR,
-						leftOut: line.leftOut,
-						trace: line.parts.map((part) => part.trace),
-						payDate,
-						payrollMonth: payDate ? payrollMonthOf(payDate, none) : null,
-					},
-				];
+				return {
+					lineId: line.lineId,
+					productId: from.productId,
+					title: from.title,
+					quantity: from.quantity,
+					sellingPriceINR: from.sellingPriceINR,
+					taxableINR: line.taxableINR,
+					amountINR: line.amountINR,
+					leftOut: line.leftOut,
+					trace: line.parts.map((part) => part.trace),
+					payDate,
+					payrollMonth: payDate ? payrollMonthOf(payDate, none) : null,
+				};
 			}),
 			adjustments: outcome.adjustments,
 			noResult: outcome.noResult,
@@ -595,25 +602,29 @@ export class CommissionRulesService {
 		);
 		if (unpriced >= 0)
 			throw issue(`lines.${unpriced}`, 'That product can’t be priced here', 'commission_try_line_unpriced');
-		const soldBy = new Map(priced.lines.map((line) => [line.lineId, line.soldBy] as const));
+		const byMetre = new Set<string>();
 		const sold: OrderLine[] = [];
 		for (const line of counterLines(priced.lines, new Date().toISOString(), null)) {
 			if (line.role === 'bundle') continue;
 			const product = await this.products.findById(line.productId, 'admin');
 			const categoryIds = product?.categoryIds ?? [];
+			if (product?.soldBy === 'metre') byMetre.add(line.productId);
 			sold.push({ ...line, categoryIds, mainCategoryId: mainCategoryId(categoryIds) });
 		}
 		const lines: SoldLine[] = [];
 		for (const line of sold) {
 			// One line at a time: the preview adds up the lines it is given, and a line's taxable value is its own.
 			const preview = await this.invoices.counterPreview([line], input.locationId, input.saleDate);
+			// As the bill's tax invoice holds the line: its own product says whether it is sold by the metre (a set's cloth
+			// too), and its price is the total over the quantity, which for fabric is counted in tenths of a metre.
 			lines.push({
 				lineId: line.lineId as string,
-				title: line.title['en'] ?? line.sku,
+				title: line.title.en,
 				quantity: line.quantity,
-				unit: soldBy.get(line.parentLineId ?? (line.lineId as string)) === 'metre' ? 'MTR' : 'PCS',
-				unitPriceINR: line.unitPriceINR,
+				unit: byMetre.has(line.productId) ? 'MTR' : 'PCS',
+				unitPriceINR: roundMoney(line.lineTotalINR / line.quantity),
 				taxableINR: preview.totals.taxableINR,
+				totalINR: line.lineTotalINR,
 			});
 		}
 		const month = `${input.saleDate.slice(0, 7)}-01`;
@@ -637,7 +648,10 @@ export class CommissionRulesService {
 		});
 	}
 
-	/** What a saved test sale gives with a body; null when it can no longer be worked out (a branch gave no result). */
+	/**
+	 * What a saved test sale gives with a body that passed its checks, so every line has a result; null while no shop
+	 * has a counter to price it at.
+	 */
 	private async testSaleAmount(
 		body: CommissionRuleSetBody,
 		test: CommissionRuleSet['testSales'][number],
@@ -652,8 +666,7 @@ export class CommissionRulesService {
 			paidBy: ['cash'],
 			buyerHasGstin: false,
 		});
-		const outcome = evaluateCommission(body, sale);
-		return outcome.status === 'worked' ? outcome.totalINR : null;
+		return evaluateCommission(body, sale).totalINR;
 	}
 
 	private async require(id: string): Promise<CommissionRuleSet> {

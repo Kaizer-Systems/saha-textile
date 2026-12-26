@@ -154,7 +154,7 @@ describe('CustomerLifecycleService', () => {
 			expect(JSON.stringify(entry)).not.toContain('leaver@gmail.example');
 		});
 
-		it('ends sessions and revokes links and codes for every identifier, including a contact change in flight', async () => {
+		it('ends sessions, links, a contact change in flight, and every code sent for the account by its id', async () => {
 			contactChanges.findByCustomerId.mockResolvedValue({
 				customerId: 'cus_life_1',
 				newValue: 'new@example.test',
@@ -165,7 +165,7 @@ describe('CustomerLifecycleService', () => {
 			expect(resets.revokeAllForUser).toHaveBeenCalledWith('cus_life_1', expect.any(String));
 			expect(verifications.revokeAllForUser).toHaveBeenCalledWith('cus_life_1', expect.any(String));
 			expect(otps.revokeOpenFor).toHaveBeenCalledWith(
-				{ userId: 'cus_life_1', identifiers: ['leaver@example.test', '+919800000001', 'new@example.test'] },
+				{ userId: 'cus_life_1', identifiers: [] },
 				expect.any(String),
 			);
 			expect(contactChanges.deleteByCustomerId).toHaveBeenCalledWith('cus_life_1');

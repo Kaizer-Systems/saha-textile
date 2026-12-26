@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AddressesModule } from '../addresses/addresses.module';
 import { ContactChangeService } from './contact-change.service';
 import { StorefrontAddressesController } from './storefront-addresses.controller';
 import { StorefrontContactController } from './storefront-contact.controller';
@@ -19,6 +20,8 @@ import { StorefrontProfileController } from './storefront-profile.controller';
  * would be a second copy of the rules — the divergence this whole surface is shaped to avoid.
  */
 @Module({
+	// The address book's checks, for the older add and change routes of `storefront/account/addresses`.
+	imports: [AddressesModule],
 	controllers: [StorefrontAddressesController, StorefrontProfileController, StorefrontContactController],
 	providers: [ContactChangeService],
 })

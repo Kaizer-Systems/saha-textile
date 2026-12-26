@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, type Type } from '@angular/core';
@@ -6,12 +8,17 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { BANK_CHIPS as CONTRACT_CHIPS } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BANK_CHIPS, BanksGateway } from '@core/accounts/banks.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 
@@ -76,6 +83,7 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, id: stri
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient()),
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },
@@ -96,6 +104,9 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, id: stri
 	fixture.detectChanges();
 	return { fixture, page: fixture.componentInstance, navigate };
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('the bank accounts list (BA1)', () => {
 	it('shows each account with what lands there, filters by chip, and opens or adds', async () => {
@@ -207,10 +218,23 @@ describe('adding and changing a bank account (BA2)', () => {
 			'bank_1',
 			expect.objectContaining({ version: 2, shortName: 'HDFC Bank · Barasat' }),
 		);
-		expect(page.problem()).toBe('bank_problem_bank_account_exists');
+		expect(page.problem()?.key).toBe('bank_problem_bank_account_exists');
 		page.cancel();
 		expect(navigate).toHaveBeenLastCalledWith(['/accounts/banks', 'bank_1']);
 		expect([bankProblemKey('boom'), BANK_KINDS.length]).toEqual(['bank_problem_failed', 6]);
+	});
+
+	it.each(['en', 'bn'] as const)('says why an opening day is refused, and which days work, in %s', async (lang) => {
+		const edit = vi.fn(() => throwError(() => dayRefused('bankAccount.openingOn')));
+		const { fixture, page } = mount(BankFormPage, { one: vi.fn(() => of(account())), edit }, 'bank_1');
+		const words = speak(lang);
+		await settle(fixture);
+		await page.save();
+		await settle(fixture);
+		expect((fixture.nativeElement as HTMLElement).querySelector('.alert-danger')?.textContent?.trim()).toBe(
+			`${words['date_field_bankAccount_openingOn']} ${DAY_REFUSED_SAID[lang]}`,
+		);
+		expect(page.busy()).toBe(false);
 	});
 });
 
@@ -265,7 +289,9 @@ describe('the bank gateway', () => {
 	it('calls each bank route and keeps the chips equal to the contract’s', () => {
 		expect([...BANK_CHIPS]).toEqual([...CONTRACT_CHIPS]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(BanksGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/banks`;

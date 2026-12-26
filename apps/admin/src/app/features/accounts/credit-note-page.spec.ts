@@ -6,18 +6,20 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CreditNotePage } from './credit-note-page';
 
-import type { CreditNote, CreditNoteRefundSplit, SetOffView } from '@saha-textile/contracts';
+import type { CreditNoteRefundSplit, CreditNoteView, SetOffView } from '@saha-textile/contracts';
 
 /** W24: a business account that owes on two invoices, the older first. */
 const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
@@ -46,7 +48,8 @@ const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
 	...patch,
 });
 
-const note = (patch: Partial<CreditNote> = {}) =>
+/** A note as its page opens it; its refund, while due, may give back all of it unless a test says less. */
+const note = (patch: Partial<CreditNoteView> = {}) =>
 	({
 		id: 'cn_1',
 		orderId: 'ord_1',
@@ -68,19 +71,21 @@ const note = (patch: Partial<CreditNote> = {}) =>
 		sgstINR: 0,
 		igstINR: 0,
 		totalINR: 0,
+		refundableINR: patch.refund?.status === 'due' ? (patch.totalINR ?? 0) : 0,
+		refundedINR: patch.refund && patch.refund.status !== 'due' ? (patch.totalINR ?? 0) : 0,
 		lines: [
 			{ lineId: 'delivery', delivery: true, ratePercent: 0 },
 			{ lineId: 'a', delivery: false, ratePercent: 5 },
 		],
 		...patch,
-	}) as unknown as CreditNote;
+	}) as unknown as CreditNoteView;
 
 function setup(
 	options: {
 		fail?: boolean;
 		checks?: Record<string, unknown>;
 		id?: string | null;
-		current?: CreditNote;
+		current?: CreditNoteView;
 		permissions?: string[];
 		/** W10: what the refund-split read answers, or 'down' when it fails. */
 		split?:
@@ -102,6 +107,8 @@ function setup(
 			| 'down';
 		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
 		setOff?: SetOffView | 'down';
+		/** The chart of accounts can't be read. */
+		chartDown?: boolean;
 		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
 		voucher?: unknown;
 		undone?: unknown;
@@ -123,6 +130,7 @@ function setup(
 				monthFiled: false,
 				booksClosed: false,
 				refundPaid: false,
+				refundSending: false,
 				superAdmin: true,
 				allowed: true,
 				month: '2026-11',
@@ -210,7 +218,10 @@ function setup(
 		],
 		providers: [
 			provideRouter([]),
-			provideTanStackQuery(new QueryClient()),
+			// A read that fails is not asked again, so its words show at once.
+			provideTanStackQuery(
+				new QueryClient(options.chartDown ? { defaultOptions: { queries: { retry: false } } } : {}),
+			),
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'cn_1' })) },
@@ -239,12 +250,15 @@ function setup(
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: LedgerGateway,
-				useValue: { chart: () => of(chart), voucher: () => of(options.voucher ?? null) },
+				useValue: {
+					chart: () => (options.chartDown ? throwError(() => new Error('down')) : of(chart)),
+					voucher: () => of(options.voucher ?? null),
+				},
 			},
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(options.permissions ?? ['refund.action']),
+					permissions: signal(options.permissions ?? ['accounts.index', 'refund.action']),
 					user: signal({ id: 'adm_1' }),
 				},
 			},
@@ -257,8 +271,36 @@ function setup(
 }
 
 describe('a credit note’s page (B4, B5, B8, B9)', () => {
+	it('says what the note changed: only lowered what is owed, kept on the buyer’s account, or a refund due', async () => {
+		const read = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			expect(page.effect()).toEqual({ state: 'due', amountINR: 0 });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return page.effect();
+		};
+		const due = { status: 'due' } as never;
+		const owing = note({ status: 'issued', refund: due, totalINR: 1_200, refundableINR: 0 });
+		expect(await read(owing)).toEqual({ state: 'lowered', amountINR: 1_200 });
+		const kept = note({ refundTo: 'customer_account' as never, totalINR: 900 });
+		expect(await read(kept)).toEqual({ state: 'kept', amountINR: 900 });
+		expect(await read(note({ totalINR: 700 }))).toEqual({ state: 'due', amountINR: 700 });
+	});
+
+	it('says why a way back has no account: may not read them, could not be read, or none is set up', async () => {
+		const refunding = { current: note({ status: 'issued', refund: { status: 'due' } as never, totalINR: 500 }) };
+		expect(setup({ ...refunding, permissions: ['orders.index'] }).page.noLedgers()).toBe('not_allowed');
+		const reading = setup(refunding);
+		expect(reading.page.noLedgers()).toBeNull();
+		reading.fixture.detectChanges();
+		await vi.waitFor(() => expect(reading.page.noLedgers()).toBe('none'));
+		const down = setup({ ...refunding, chartDown: true });
+		down.fixture.detectChanges();
+		await vi.waitFor(() => expect(down.page.noLedgers()).toBe('failed'));
+	});
+
 	it('loads the note and works out what the page shows', async () => {
-		const { fixture, page } = setup();
+		const { fixture, page } = setup({ permissions: ['accounts.index', 'accounts.post', 'refund.action'] });
 		expect([page.draft(), page.goodsKind(), page.taxHeads()]).toEqual([false, true, ['CGST', 'SGST']]);
 		expect(page.history()).toEqual([]);
 		expect([page.goods(), page.inputTax()]).toEqual([[], 0]);
@@ -536,11 +578,12 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const refused = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
 		refused.gateway.refund.mockReturnValueOnce(
-			throwError(() => ({ error: { error: { message: 'refund_way_not_offered' } } })) as never,
+			throwError(() => ({ error: { error: { message: 'refund_payment_way_missing' } } })) as never,
 		);
+		const words = speak('en');
 		await refused.page.openRefund('refund' as never, due);
 		await refused.page.refund(due);
-		expect(refused.notifier.showError).toHaveBeenCalledWith('rf_problem_refund_way_not_offered');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(words['rf_problem_refund_payment_way_missing']);
 		expect(refused.page.busy()).toBe(false);
 	});
 
@@ -583,7 +626,7 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	});
 
 	it('offers Refund now on an issued note with a refund due, paying by gateway or by hand from a cash or bank ledger', async () => {
-		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const due = note({ status: 'issued', totalINR: 6_680, refund: { status: 'due' } as never });
 		const onlineRow: NonNullable<CreditNoteRefundSplit['rest']>[number] = {
 			paymentId: 'pm_on',
 			method: 'gateway',
@@ -797,6 +840,128 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	});
 });
 
+describe('a refund of less than the note’s total', () => {
+	/** ₹4,680 returned on an order that still owed ₹2,000: ₹2,680 can go back. */
+	const partly = (refund: unknown, patch: Partial<CreditNoteView> = {}) =>
+		note({ status: 'issued', number: 'CN/26-27/000012', totalINR: 4_680, refund: refund as never, ...patch });
+
+	it('names what can go back on the button and in the pop-up, and sets off no more than that', async () => {
+		const due = partly({ status: 'due' }, { refundableINR: 2_680 });
+		const { fixture, page } = setup({ current: due, setOff: owes() });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		await page.openRefund('refund' as never, due);
+		expect(page.refundINR()).toBe(2_680);
+		// ₹2,680 against the oldest invoice of ₹4,200, never the note’s ₹4,680 over two.
+		expect(page.setOffPlan()).toMatchObject({
+			offINR: 2_680,
+			restINR: 0,
+			shares: [{ amountINR: 2_680, leftINR: 1_520 }],
+		});
+	});
+
+	it('says a refund is being sent, opens it as it was asked for, and offers no set-off until it is finished', async () => {
+		const ways = [
+			{ paymentId: 'pm_1', way: { how: 'gateway' } },
+			{ paymentId: 'pm_2', way: { how: 'cash', ledgerId: 'led_till', reference: 'CASH-12' } },
+			{ paymentId: 'pm_3', way: { how: 'card_machine', reference: 'RRN12345' } },
+			{ paymentId: 'pm_4', way: { how: 'wallet', buyerAsked: { how: 'phone', words: 'Keep it in my wallet' } } },
+		];
+		const sending = {
+			at: '2026-12-24T05:00:00.000Z',
+			by: 'adm_1',
+			claims: [],
+			write: { how: 'each', payments: ways },
+		};
+		const due = partly({ status: 'due', sending }, { refundableINR: 4_000 });
+		const paid = (paymentId: string, method: string, reference: string | null) => ({
+			paymentId,
+			method,
+			gateway: reference ? 'ccavenue' : null,
+			reference,
+			instrumentName: null,
+			paidINR: 1_000,
+			backINR: 1_000,
+		});
+		const { fixture, page, gateway } = setup({
+			current: due,
+			setOff: owes(),
+			split: {
+				walletINR: 0,
+				restINR: 4_000,
+				walletAskable: true,
+				rest: [
+					paid('pm_1', 'gateway', '113000123'),
+					paid('pm_2', 'cash', null),
+					paid('pm_3', 'card', null),
+					paid('pm_4', 'gateway', '113000124'),
+				] as never,
+				paidINR: { giftCard: 0, wallet: 0, rest: 4_000 },
+			},
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).querySelector('#cn_refund_sending')).toBeTruthy();
+		await page.openRefund('refund' as never, due);
+		expect([page.setOffShown(), page.settingOff()]).toEqual([false, false]);
+		await page.refund(due);
+		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', sending.write);
+	});
+
+	it('offers no refund on a note that only lowered what is owed, and says so in What it changed', async () => {
+		const { fixture, page } = setup({ current: partly({ status: 'due' }, { refundableINR: 0 }) });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		expect([page.canRefund(), page.onlyLowered(), page.refundINR()]).toEqual([false, true, 0]);
+		expect(page.effect()).toEqual({ state: 'lowered', amountINR: 4_680 });
+		expect(setup({ current: note() }).page.effect()).toEqual({ state: 'due', amountINR: 0 });
+	});
+
+	it('offers Refund now on a person’s note once kept “on the account”, which nothing holds (F-17)', async () => {
+		const kept = partly({ status: 'kept', method: null }, { refundTo: 'customer_account', refundableINR: 4_680 });
+		const { fixture, page } = setup({ current: kept });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.canRefund()).toBe(true));
+		expect(page.refundINR()).toBe(4_680);
+	});
+
+	it('says before a debit note what the buyer will owe again: what was given back, never what their account keeps', async () => {
+		const owed = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return page.wentBackINR();
+		};
+		const gaveBack = [
+			{ way: 'upi', amountINR: 1_200.1 },
+			{ way: 'wallet', amountINR: 800.2 },
+			{ way: 'account', amountINR: 500 },
+		];
+		expect(await owed(partly({ status: 'paid', gaveBack }, { refundedINR: 2_500.3 }))).toBe(2_000.3);
+		expect(await owed(partly({ status: 'paid' }, { refundedINR: 4_680 }))).toBe(4_680);
+		expect(await owed(partly({ status: 'due' }, { refundableINR: 4_680 }))).toBe(0);
+	});
+
+	it('names what went back once it is paid, and the note’s total on a draft or a note undone', async () => {
+		const shown = async (current: CreditNoteView) => {
+			const { fixture, page } = setup({ current });
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+			return [page.refundINR(), page.refundRow()?.amountINR];
+		};
+		const paid = { status: 'paid', paidAt: '2026-12-24T05:00:00.000Z', method: 'upi', reference: 'U1' };
+		expect(await shown(partly(paid, { refundedINR: 2_680 }))).toEqual([2_680, 2_680]);
+		const reversed = { status: 'due', undone: [{ how: 'never_left', amountINR: 2_680, voucherIds: [] }] };
+		expect(await shown(partly(reversed, { refundableINR: 2_680 }))).toEqual([2_680, 2_680]);
+		expect(await shown(partly({ status: 'due' }, { debitNoteId: 'dn_1', refundableINR: 0 }))).toEqual([
+			4_680,
+			undefined,
+		]);
+		expect(await shown(note({ totalINR: 4_680 }))).toEqual([4_680, undefined]);
+	});
+});
+
 describe('Reverse this refund (B7-ED5)', () => {
 	const paidRefund = {
 		status: 'paid',
@@ -926,5 +1091,25 @@ describe('Reverse this refund (B7-ED5)', () => {
 		unread.fixture.detectChanges();
 		await vi.waitFor(() => expect(unread.page.note.data()).toBeTruthy());
 		expect(unread.page.refundFrom()).toBe('');
+	});
+});
+
+describe('a credit note’s refund refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { page, gateway, notifier } = setup();
+		const words = speak(lang);
+		const due = note({ status: 'issued', totalINR: 4_680, refund: { status: 'due' } as never });
+		gateway.refund.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await page.refund(due);
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Other refusals read as before: a refund's own, and a note's.
+		for (const code of ['refund_needs_cash_or_bank', 'credit_note_changed']) {
+			gateway.refund.mockReturnValueOnce(throwError(() => refused(code)));
+			await page.refund(due);
+			const key = code === 'credit_note_changed' ? `ret_problem_${code}` : `rf_problem_${code}`;
+			expect(notifier.showError).toHaveBeenLastCalledWith(words[key]);
+		}
 	});
 });

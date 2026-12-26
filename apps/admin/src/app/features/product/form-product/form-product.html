@@ -137,7 +137,7 @@
 										rows="3"
 										formControlName="short_description"
 									></textarea>
-									<p class="help-text">{{ '*Maximum length should be 300 characters.' }}</p>
+									<p class="help-text">{{ 'short_description_help' | transloco }}</p>
 									@if (fields.source('short_description'); as guide) {
 									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
 									}
@@ -432,34 +432,11 @@
 										class="form-control"
 										id="weight"
 										type="number"
-										placeholder="Enter weight Gms (e.g 100)"
+										placeholder="{{ 'weight_grams_placeholder' | transloco }}"
 										formControlName="weight"
 									/>
-									<p class="help-text">{{ '*Specify the weight of this product in Gms.' }}</p>
+									<p class="help-text">{{ 'weight_grams_help' | transloco }}</p>
 								</app-form-fields>
-								@if (form.controls['type'].value === 'simple' && !catalogProduct) {
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'stock_status'"
-									[for]="'stock_status'"
-									[required]="true"
-								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[placeholder]="'select_stock_status' | transloco"
-										[data]="stocks.length ? stocks : []"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										formControlName="stock_status"
-									/>
-									} @if (form.controls['stock_status'].touched &&
-									form.controls['stock_status'].errors?.['required']) {
-									<div class="invalid-feedback">{{ 'stock_is_required' | transloco }}</div>
-									}
-								</app-form-fields>
-								}
-
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"
@@ -602,6 +579,8 @@
 									} @if (form.controls['price'].touched &&
 									form.controls['price'].errors?.['invalidPrice']) {
 									<div class="invalid-feedback">{{ 'please_enter_a_valid_price' | transloco }}</div>
+									} @if (!mayPrice()) {
+									<p class="help-text">{{ 'prod_problem_product_price_not_allowed' | transloco }}</p>
 									}
 								</app-form-fields>
 								} @if (form.controls['type'].value === 'simple' && !catalogProduct) {
@@ -628,108 +607,9 @@
 										/>
 										<span class="input-group-text">%</span>
 									</div>
+									<p class="help-text">{{ 'new_discount_help' | transloco }}</p>
 								</app-form-fields>
-								}
-
-								<div>
-									<app-form-fields
-										[labelClass]="'form-label-title col-sm-3 mb-0'"
-										[gridClass]="'col-sm-9'"
-										[label]="'Sale Start Date'"
-										[for]="'sale_starts_at'"
-										[required]="false"
-									>
-										<div class="dp-hidden position-absolute custom-dp-dropdown">
-											<div class="input-group">
-												<input
-													name="datepicker"
-													class="form-control"
-													ngbDatepicker
-													#datepicker="ngbDatepicker"
-													[autoClose]="'outside'"
-													(dateSelect)="onDateSelection($event)"
-													[displayMonths]="2"
-													[dayTemplate]="t"
-													outsideDays="hidden"
-													[startDate]="fromDate!"
-													tabindex="-1"
-													readonly
-												/>
-												<ng-template
-													#t
-													let-date
-													let-focused="focused"
-												>
-													<span
-														class="custom-day"
-														[class.focused]="focused"
-														[class.range]="isRange(date)"
-														[class.faded]="isHovered(date) || isInside(date)"
-														(mouseenter)="hoveredDate = date"
-														(mouseleave)="hoveredDate = null"
-													>
-														{{ date.day }}
-													</span>
-												</ng-template>
-											</div>
-										</div>
-										<div class="input-group custom-dt-picker">
-											<input
-												#dpFromDate
-												class="form-control"
-												placeholder="yyyy-mm-dd"
-												name="dpFromDate"
-												[value]="formatter.format(fromDate)"
-												(input)="fromDate = validateInput(fromDate, dpFromDate.value)"
-												readonly
-											/>
-											<button
-												[title]="'pick_date' | transloco"
-												class="btn btn-outline-secondary"
-												(click)="datepicker.toggle()"
-												type="button"
-											>
-												<i class="ri-calendar-line"></i>
-											</button>
-										</div>
-										@if (form.controls['sale_starts_at'].touched &&
-										form.controls['sale_starts_at'].errors?.['required']) {
-										<div class="invalid-feedback">{{ 'start_date_is_required' | transloco }}</div>
-										}
-									</app-form-fields>
-									<app-form-fields
-										[labelClass]="'form-label-title col-sm-3 mb-0'"
-										[gridClass]="'col-sm-9'"
-										[label]="'Sale End Date'"
-										[for]="'sale_expired_at'"
-										[required]="false"
-									>
-										<div class="input-group custom-dt-picker">
-											<input
-												#dpToDate
-												class="form-control"
-												placeholder="yyyy-mm-dd"
-												name="dpToDate"
-												[value]="formatter.format(toDate)"
-												(input)="toDate = validateInput(toDate, dpToDate.value)"
-												readonly
-											/>
-											<button
-												[title]="'pick_date' | transloco"
-												class="btn btn-outline-secondary"
-												(click)="datepicker.toggle()"
-												type="button"
-											>
-												<i class="ri-calendar-line"></i>
-											</button>
-										</div>
-										@if (form.controls['sale_expired_at'].touched &&
-										form.controls['sale_expired_at'].errors?.['required']) {
-										<div class="invalid-feedback">{{ 'end_date_is_required' | transloco }}</div>
-										}
-									</app-form-fields>
-								</div>
-								@if (form.controls['type'].value !== 'bundle') {
+								} @if (form.controls['type'].value !== 'bundle') {
 								<app-option-groups
 									[(groups)]="optionGroups"
 									[(templateCode)]="addonTemplateCode"
@@ -835,6 +715,11 @@
 												type="number"
 												formControlName="addon_price_inr"
 											/>
+											@if (!mayPrice()) {
+											<p class="help-text">
+												{{ 'prod_problem_product_price_not_allowed' | transloco }}
+											</p>
+											}
 										</app-form-fields>
 										<h3 class="form-label-title mb-2">{{ 'variants' | transloco }}</h3>
 										<ng-container formArrayName="variations">
@@ -936,7 +821,12 @@
 																		/>
 																		<span class="input-group-text">%</span>
 																	</div>
-																	@if (percentPreview(variation); as preview) {
+																	@if (!mayPrice()) {
+																	<p class="help-text">
+																		{{ 'prod_problem_product_price_not_allowed' |
+																		transloco }}
+																	</p>
+																	} @if (percentPreview(variation); as preview) {
 																	<p class="help-text">
 																		{{ 'price_preview' | transloco: { price:
 																		(preview.price | currencySymbol), percent:
@@ -1193,12 +1083,13 @@
 									[for]="'tags'"
 									[required]="false"
 								>
-									<app-advanced-dropdown
-										[position]="'bottom'"
-										[selectedOption]="selectedTags"
-										[options]="tagsQuery.data()?.data?.length ? tagsQuery.data()?.data : []"
-										(selectedItem)="selectTagItem($event)"
+									<app-tag-box
+										[boxId]="'tags'"
+										[adds]="true"
+										[chosen]="selectedTags"
+										(changed)="selectTagItem($event)"
 									/>
+									<p class="help-text">{{ 'tag_staff_only' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
@@ -1393,9 +1284,7 @@
 										</ng-template>
 									</select2>
 									}
-									<p class="help-text">
-										{{ '*Choose a maximum of 3 products for effective cross-selling display.' }}
-									</p>
+									<p class="help-text">{{ 'cross_sell_help' | transloco }}</p>
 								</app-form-fields>
 
 								<!-- Free with this product (brief P8.0–P8.8): the same search multi-select; hidden products can be picked. -->
@@ -1507,9 +1396,9 @@
 										<table class="all-package theme-table no-footer table">
 											<thead>
 												<tr>
-													<th>{{ 'product' | transloco }}</th>
-													<th>{{ 'quantity' | transloco }}</th>
-													<th>{{ 'bundle_item_size' | transloco }}</th>
+													<th class="holds-name">{{ 'product' | transloco }}</th>
+													<th class="holds-entry">{{ 'quantity' | transloco }}</th>
+													<th class="holds-choice">{{ 'bundle_item_size' | transloco }}</th>
 												</tr>
 											</thead>
 											<tbody>
@@ -1518,8 +1407,15 @@
 												freeSetting(freeId);
 												<tr>
 													<td>
-														{{ freeInfo?.title ?? freeId }}
-														<small class="help-text d-block">{{ freeInfo?.sku }}</small>
+														<span
+															class="name-lines"
+															[title]="freeInfo?.title ?? freeId"
+														>
+															{{ freeInfo?.title ?? freeId }}
+														</span>
+														<small class="help-text d-block text-nowrap">
+															{{ freeInfo?.sku }}
+														</small>
 													</td>
 													<td>
 														<input
@@ -1786,6 +1682,7 @@
 									form.controls['tax_id'].errors?.['required']) {
 									<div class="invalid-feedback">{{ 'tax_is_required' | transloco }}</div>
 									}
+									<p class="help-text">{{ 'not_saved_tax' | transloco }}</p>
 								</app-form-fields>
 								<h5 class="mt-4 mb-3">{{ 'ship_product_charges' | transloco }}</h5>
 								@for (kind of chargeKinds; track kind) { @let own = ownCharges()[kind]; @let inherited =
@@ -1949,29 +1846,7 @@
 									} @if (form.controls['estimated_delivery_text'].errors?.['leadTimeRequired']) {
 									<div class="invalid-feedback">{{ 'lead_time_is_required' | transloco }}</div>
 									}
-									<p class="help-text">
-										{{ '*Specify delivery text e.g Your order is likely to reach you within 5 to 10
-										days.' }}
-									</p>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'return_policy_text'"
-									[for]="'return_policy_text'"
-									[required]="false"
-								>
-									<input
-										class="form-control"
-										id="return_policy_text"
-										type="text"
-										placeholder="{{ 'enter_return_policy_text' | transloco }}"
-										formControlName="return_policy_text"
-									/>
-									<p class="help-text">
-										{{ '*Specify return text e.g Hassle free 7, 15 and 30 days return might be
-										available.' }}
-									</p>
+									<p class="help-text">{{ 'delivery_text_help' | transloco }}</p>
 								</app-form-fields>
 							</div>
 						</ng-template>
@@ -2014,6 +1889,11 @@
 											<span class="switch-state"></span>
 										</label>
 										<p class="help-text">{{ 'show_on_shop_help' | transloco }}</p>
+										@if (!mayPublish()) {
+										<p class="help-text">
+											{{ 'prod_problem_product_publish_not_allowed' | transloco }}
+										</p>
+										}
 									</div>
 								</app-form-fields>
 								<app-form-fields
@@ -2032,119 +1912,7 @@
 											/>
 											<span class="switch-state"></span>
 										</label>
-										<p class="help-text">
-											{{ '*Enabling this option will display a Featured tag on the product.' }}
-										</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'safe_checkout'"
-									[for]="'safe_checkout'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="safe_checkout"
-												formControlName="safe_checkout"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">
-											{{ '*A safe checkout image will appear on the product page. Modify the image
-											in the theme options.' }}
-										</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'secure_checkout'"
-									[for]="'secure_checkout'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="secure_checkout"
-												formControlName="secure_checkout"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">
-											{{ '*A secure checkout image will appear on the product page. Modify the
-											image in the theme options.' }}
-										</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'social_share'"
-									[for]="'social_share'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="social_share"
-												formControlName="social_share"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">
-											{{ '*Enable this option to allow users to share the product on social media
-											platforms.' }}
-										</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'encourage_order'"
-									[for]="'encourage_order'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="encourage_order"
-												formControlName="encourage_order"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">
-											{{ '*A random order count between 1 and 100 will be displayed to motivate
-											user purchases.' }}
-										</p>
-									</div>
-								</app-form-fields>
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'encourage_view'"
-									[for]="'encourage_view'"
-									[required]="false"
-								>
-									<div class="form-check form-switch ps-0">
-										<label class="switch">
-											<input
-												type="checkbox"
-												id="encourage_view"
-												formControlName="encourage_view"
-											/>
-											<span class="switch-state"></span>
-										</label>
-										<p class="help-text">
-											{{ '*this feature encourages users to view products by presenting engaging
-											content or prompts.' }}
-										</p>
+										<p class="help-text">{{ 'featured_help' | transloco }}</p>
 									</div>
 								</app-form-fields>
 								@if (goLiveGaps().length) {
@@ -2163,8 +1931,8 @@
 										}
 									</ul>
 								</div>
-								} @if (catalogProduct && catalogProduct.status !== 'live' && catalogProduct.status !==
-								'discontinued') {
+								} @if (mayPublish() && catalogProduct && catalogProduct.status !== 'live' &&
+								catalogProduct.status !== 'discontinued') {
 								<button
 									type="button"
 									id="go_live_btn"
@@ -2190,6 +1958,10 @@
 										noResultMessage="{{ 'no_data_found' | transloco }}"
 										formControlName="status"
 									/>
+									} @if (!mayPublish()) {
+									<p class="help-text">
+										{{ 'prod_problem_product_publish_not_allowed' | transloco }}
+									</p>
 									}
 								</app-form-fields>
 								@if (isDiscontinuing) {

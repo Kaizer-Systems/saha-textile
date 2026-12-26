@@ -1,15 +1,18 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
+import { EXPORT_ROWS_MAX } from '@saha-textile/contracts/values';
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
+import { ExportMenu, captured, exportColumns, exportRefusal, exportRequest, type ExportSource } from './export-menu';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -17,6 +20,8 @@ vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 }));
 
 /** Export ▾ (brief 25 EX1): CSV, Excel or PDF of what a screen shows, written by the API. */
+
+const t = (key: string) => key;
 
 const SOURCE: ExportSource = {
 	fileName: 'Trial Balance_2026-11-25.csv',
@@ -62,6 +67,7 @@ describe('the export request', () => {
 		const request = exportRequest(
 			{ ...SOURCE, filters: [{ label: 'Location', value: 'Barasat' }], area: 'accounts' },
 			'xlsx',
+			t,
 		);
 		expect(request).toMatchObject({
 			format: 'xlsx',
@@ -82,10 +88,76 @@ describe('the export request', () => {
 	});
 
 	it('falls back to “export” for a name with nothing usable, keeps at most 80 letters, and starts with no filters', () => {
-		const plain = exportRequest({ ...SOURCE, fileName: '—.csv', rows: [['only one']] }, 'pdf');
+		const plain = exportRequest({ ...SOURCE, fileName: '—.csv', rows: [['only one']] }, 'pdf', t);
 		expect([plain.fileName, plain.filters, plain.area]).toEqual(['export', [], 'other']);
 		expect(plain.rows[0]).toEqual({ c0: 'only one', c1: null, c2: null, c3: null, c4: null, c5: null, c6: null });
-		expect(exportRequest({ ...SOURCE, fileName: 'a'.repeat(120) }, 'csv').fileName).toHaveLength(80);
+		expect(exportRequest({ ...SOURCE, fileName: 'a'.repeat(120) }, 'csv', t).fileName).toHaveLength(80);
+	});
+});
+
+describe('the days of an export', () => {
+	const dated: ExportSource = {
+		fileName: 'day-book',
+		title: 'Day book',
+		header: ['Date', 'Sent', 'Note', 'When', 'Amount'],
+		rows: [
+			['2026-05-01', '2026-05-02', 'see 2026-05-01', '2026-05-01 14:05', 5],
+			['2026-05-02', 'Not sent yet', null, '2026-05-02 14:05', 6],
+		],
+		filters: [
+			{ label: 'Period', period: { from: '2026-04-01', to: '2027-03-31' } },
+			{ label: 'Month', date: '2026-05' },
+			{ label: 'From', date: '2026-05-01' },
+			{ label: 'Search', value: '2026-05' },
+		],
+	};
+	const of = (source: ExportSource, format: 'csv' | 'xlsx' | 'pdf', lang: 'en' | 'bn' = 'en') => {
+		setDateLanguage(lang);
+		const words = shippedWords(lang, /^export_span/);
+		const { filters, rows } = exportRequest(source, format, (key, params = {}) =>
+			(words[key] as string).replace(/{{(\w+)}}/g, (_, name: string) => String(params[name])),
+		);
+		setDateLanguage('en');
+		return { filters: filters?.map((f) => f.value), rows: rows.map((row) => Object.values(row)) };
+	};
+
+	it.each(['csv', 'xlsx'] as const)('stay data in a %s file, in every language', (format) => {
+		for (const lang of ['en', 'bn'] as const)
+			expect(of(dated, format, lang)).toEqual({
+				filters: ['2026-04-01 – 2027-03-31', '2026-05', '2026-05-01', '2026-05'],
+				rows: dated.rows,
+			});
+		const open = { ...dated, filters: [{ label: 'Period', period: { from: null, to: null } }] };
+		expect(of(open, format).filters).toEqual(['— – —']);
+	});
+
+	it('are words on a PDF, in the reader’s language, and what a person typed stays as typed', () => {
+		expect(of(dated, 'pdf')).toEqual({
+			filters: ['1 April 2026 to 31 March 2027', 'May 2026', '1 May 2026', '2026-05'],
+			rows: [
+				['1 May 2026', '2 May 2026', 'see 2026-05-01', '2026-05-01 14:05', 5],
+				['2 May 2026', 'Not sent yet', null, '2026-05-02 14:05', 6],
+			],
+		});
+		expect(of(dated, 'pdf', 'bn')).toEqual({
+			filters: ['1 এপ্রিল 2026 থেকে 31 মার্চ 2027', 'মে 2026', '1 মে 2026', '2026-05'],
+			rows: [
+				['1 মে 2026', '2 মে 2026', 'see 2026-05-01', '2026-05-01 14:05', 5],
+				['2 মে 2026', 'Not sent yet', null, '2026-05-02 14:05', 6],
+			],
+		});
+	});
+
+	it.each([
+		['2026-04-01', '2026-09-30', '1 April to 30 September 2026', '1 এপ্রিল থেকে 30 সেপ্টেম্বর 2026'],
+		['2028-02-29', '2028-02-29', '29 February 2028', '29 ফেব্রুয়ারি 2028'],
+		['2026-04-01', '', 'from 1 April 2026', '1 এপ্রিল 2026 থেকে'],
+		['', '2026-04-01', 'up to 1 April 2026', '1 এপ্রিল 2026 পর্যন্ত'],
+		[null, null, 'all dates', 'সব তারিখ'],
+	])('write a period from %s to %s as “%s”', (from, to, english, bengali) => {
+		const source = { ...dated, filters: [{ label: 'Period', period: { from, to } }] };
+		expect(of(source, 'pdf').filters).toEqual([english]);
+		expect(of(source, 'pdf', 'bn').filters).toEqual([bengali]);
 	});
 });
 
@@ -104,7 +176,11 @@ describe('a screen’s CSV code read as an export', () => {
 	});
 });
 
-function mount(source: () => ExportSource | null | Promise<ExportSource | null>, inputs: Record<string, unknown> = {}) {
+function mount(
+	source: () => ExportSource | null | Promise<ExportSource | null>,
+	inputs: Record<string, unknown> = {},
+	lang: 'en' | 'bn' = 'en',
+) {
 	TestBed.resetTestingModule();
 	vi.mocked(saveBlob).mockClear();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -112,8 +188,10 @@ function mount(source: () => ExportSource | null | Promise<ExportSource | null>,
 		imports: [
 			ExportMenu,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
-				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				langs: {
+					[lang]: shippedWords(lang, /^export_problem_|^export_span|^import_problem_export_too_large$/),
+				},
+				translocoConfig: { availableLangs: [lang], defaultLang: lang },
 				preloadLangs: true,
 			}),
 		],
@@ -180,13 +258,24 @@ describe('the Export menu', () => {
 		expect(menu.busy()).toBe(true);
 		const request = http.expectOne((req) => req.method === 'POST' && req.url === exportsUrl);
 		expect(request.request.responseType).toBe('blob');
-		expect(request.request.body).toEqual(exportRequest(SOURCE, 'xlsx'));
+		expect(request.request.body).toEqual(exportRequest(SOURCE, 'xlsx', t));
 		const file = new Blob(['xlsx']);
 		request.flush(file);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(saveBlob).toHaveBeenCalledWith('trial-balance-2026-11-25.xlsx', file);
 		expect(menu.busy()).toBe(false);
 		http.verify();
+	});
+
+	it('writes the period of a PDF in the words the admin ships with', async () => {
+		const period = { from: '2026-04-01', to: '2027-03-31' };
+		const { menu, http } = mount(() => ({ ...SOURCE, filters: [{ label: 'Period', period }] }));
+		const done = menu.run('pdf');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const request = http.expectOne(exportsUrl);
+		expect(request.request.body.filters).toEqual([{ label: 'Period', value: '1 April 2026 to 31 March 2027' }]);
+		request.flush(new Blob(['pdf']));
+		await done;
 	});
 
 	it('asks for nothing when the screen has nothing to export yet', async () => {
@@ -202,12 +291,66 @@ describe('the Export menu', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		http.expectOne(exportsUrl).flush(new Blob(), { status: 400, statusText: 'Bad Request' });
 		await refused;
-		expect(notifier.showError).toHaveBeenLastCalledWith('export_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		const thrown = mount(() => {
-			throw { error: { message: 'export_too_many_rows' } };
+			throw { status: 0 };
 		});
 		await thrown.menu.run('csv');
-		expect(thrown.notifier.showError).toHaveBeenLastCalledWith('export_problem_export_too_many_rows');
+		expect(thrown.notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		expect(thrown.menu.busy()).toBe(false);
+	});
+
+	it.each([
+		['en', 'Too many entries for one file; choose a shorter period.'],
+		['bn', 'একটি ফাইলের জন্য বেশি এন্ট্রি; ছোট সময়কাল বাছুন।'],
+	] as const)(
+		'says a list is too long for one file: over the rows one takes, or refused by the server for its size, in %s',
+		async (lang, tooLong) => {
+			const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
+			const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }), {}, lang);
+			await long.menu.run('csv');
+			long.http.expectNone(exportsUrl);
+			expect(long.notifier.showError).toHaveBeenLastCalledWith(tooLong);
+			// A request over the server's size names no reason; the API's own count of the rows names this one.
+			for (const [status, body] of [
+				[413, {}],
+				[400, { error: { issues: [{ path: 'rows', message: 'export_too_large' }] } }],
+			] as const) {
+				const { menu, http, notifier } = mount(() => SOURCE, {}, lang);
+				const refused = menu.run('xlsx');
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				http.expectOne(exportsUrl).error(body as never, { status, statusText: 'Refused' });
+				await refused;
+				expect(notifier.showError).toHaveBeenLastCalledWith(tooLong);
+				expect(vi.mocked(saveBlob)).not.toHaveBeenCalled();
+			}
+		},
+	);
+
+	it.each([
+		[
+			413,
+			{ code: 'export_pdf_too_large', params: { rows: 333 } },
+			'This list is too long for a PDF, which takes about 333 of its rows. CSV and Excel take them all.',
+		],
+		[
+			503,
+			{ code: 'document_too_large' },
+			"The PDF couldn't be made: it needs more memory than the server has. Download the list as CSV or Excel.",
+		],
+		[
+			503,
+			{ code: 'document_too_slow' },
+			'The PDF took too long to make. Try again, or download the list as CSV or Excel.',
+		],
+	])('says why there is no PDF, and that CSV and Excel take the list (%i %o)', (status, issue, words) => {
+		// The answer as the interceptor hands it on: the file's body read back into the refusal it was.
+		const body = {
+			error: { code: 'refused', message: 'Validation failed', issues: [{ message: 'In English', ...issue }] },
+		};
+		mount(() => SOURCE);
+		expect(exportRefusal(new HttpErrorResponse({ status, error: body }), TestBed.inject(TranslocoService))).toBe(
+			words,
+		);
 	});
 });

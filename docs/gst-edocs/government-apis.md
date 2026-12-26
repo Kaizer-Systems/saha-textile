@@ -3,7 +3,7 @@ title: Government e-invoice and e-way bill APIs
 description: NIC's e-invoice API (auth v1.04, core v1.03), IRIS IRP 6, and NIC's e-way bill API v1.03 as the direct adapters use them.
 status: implemented
 audience: [backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: NIC IRP auth v1.04 generate IRN cancel SEK AppKey RSA AES ECB GENEWAYBILL VEHEWB CANEWB EXTENDVALIDITY IRIS IRP 6 einv-apisandbox
 source_of_truth:
     - packages/adapters-gst-edocs/src/nic-crypto.ts
@@ -49,7 +49,7 @@ The paths are NIC's service prefixes; each IRP publishes its own host, so the ba
 
 - `TranDtls`: `TaxSch` "GST", `SupTyp` (B2B, SEZWP, SEZWOP, EXPWP, EXPWOP, DEXP), `RegRev`, `IgstOnIntra`.
 - `DocDtls`: `Typ` INV, CRN or DBN; `No` up to 16 characters (letters, digits, `/`, `-`; not starting with 0, `/` or `-`); `Dt` dd/mm/yyyy.
-- `SellerDtls`, `BuyerDtls` (`Gstin` or `URP`, `Pos`; exports use state 96 and PIN 999999), optional `DispDtls`, `ShipDtls`.
+- `SellerDtls`, `BuyerDtls` (`Gstin` or `URP`, `Pos`; exports use state 96 and PIN 999999), optional `DispDtls`, and `ShipDtls` when the parcel goes to another address in India (`Gstin` `URP`: the schema takes it, and the rule for a compulsory Ship-to GSTIN is [on hold since 30 July 2026](https://einv-apisandbox.nic.in/release-notes.html)).
 - `ItemList` (1–1000): `SlNo`, `PrdDesc`, `IsServc`, `HsnCd`, `Qty`, `Unit` (UQC), `UnitPrice`, `TotAmt`, `Discount`, `AssAmt`, `GstRt`, `IgstAmt`, `CgstAmt`, `SgstAmt`, `CesAmt`, `TotItemVal`.
 - `ValDtls`: `AssVal`, `CgstVal`, `SgstVal`, `IgstVal`, `CesVal`, `Discount`, `OthChrg`, `RndOffAmt` (±99.99), `TotInvVal`.
 - `EwbDtls` when the e-way bill is made in the same call.

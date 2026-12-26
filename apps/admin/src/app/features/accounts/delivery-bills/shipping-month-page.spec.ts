@@ -45,6 +45,7 @@ const month = (patch: Partial<ShippingMonthView> = {}): ShippingMonthView => ({
 			rows: 12,
 			matched: 10,
 			withReason: 2,
+			repeated: 0,
 		},
 		{
 			expenseBillId: 'eb_2',
@@ -57,6 +58,7 @@ const month = (patch: Partial<ShippingMonthView> = {}): ShippingMonthView => ({
 			rows: 0,
 			matched: 0,
 			withReason: 0,
+			repeated: 0,
 		},
 	],
 	parcels: [
@@ -98,6 +100,7 @@ function setup(view: ShippingMonthView) {
 						ms_how_itemised: 'Itemised',
 						ms_how_itemised_reason: 'Itemised · {{count}} with a reason',
 						ms_how_itemised_reason_one: 'one row with a reason',
+						bp_rows_repeated: ' · {{count}} charged again',
 						ms_how_one_sum: 'One sum',
 						ms_how_not_matched: 'Not matched yet',
 						ms_split_billed: '{{amount}} (split)',
@@ -166,6 +169,10 @@ describe('month-end shipping: charged and paid (MS1)', () => {
 		expect(made.page.howMatched({ ...(itemised as object), withReason: 0 } as never)).toBe('Itemised');
 		// One row reads "1 row", not "1 rows".
 		expect(made.page.howMatched({ ...(itemised as object), withReason: 1 } as never)).toBe('one row with a reason');
+		// A parcel charged for again on the bill waits for its reason, and is said beside how the bill was matched.
+		expect(made.page.howMatched({ ...(itemised as object), repeated: 1 } as never)).toBe(
+			'Itemised · 2 with a reason · 1 charged again',
+		);
 		expect(made.page.howMatched(oneSum as never)).toBe('One sum');
 		expect(made.page.howMatched({ ...(oneSum as object), mode: 'not_matched' } as never)).toBe('Not matched yet');
 		const rows = (made.page.query.data()?.parcels ?? []).map((p) => [
@@ -182,6 +189,21 @@ describe('month-end shipping: charged and paid (MS1)', () => {
 		]);
 		expect(made.page.unbilled().map((p) => p.parcelNumber)).toEqual(['ST-2611-770000/P1']);
 		expect(made.fixture.nativeElement.querySelector('#ms_other_routes')).toBeNull();
+	});
+
+	it('opens the parcels no bill covers yet from the warning, and closes them again', async () => {
+		const made = setup(month());
+		await made.loaded();
+		made.fixture.detectChanges();
+		const list = () => made.fixture.nativeElement.querySelector('#ms_unbilled_list') as HTMLElement | null;
+		const show = made.fixture.nativeElement.querySelector('#ms_unbilled_toggle') as HTMLElement;
+		expect(list()).toBeNull();
+		show.click();
+		made.fixture.detectChanges();
+		expect(list()?.textContent).toContain('ST-2611-770000/P1');
+		show.click();
+		made.fixture.detectChanges();
+		expect(list()).toBeNull();
 	});
 
 	it('adds one row for courier charges in the books on no partner’s bill, so the rows reach the paid total', async () => {

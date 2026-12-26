@@ -8,6 +8,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { productStatusView } from '@core/catalog/product-status';
+import { nameLines } from '@core/purchasing/purchasing-format';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { BundleService } from '@data-access/services/bundle.service';
@@ -71,18 +72,20 @@ export class BundleList {
 			{
 				title: 'image',
 				dataField: 'thumb',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name' },
-			{ title: 'bundle_levels', dataField: 'levels' },
-			{ title: 'set_price', dataField: 'price' },
-			{ title: 'stock', dataField: 'stock' },
-			{ title: 'status', dataField: 'status' },
-			{ title: 'show_on_shop', dataField: 'shop' },
+			{ title: 'name', dataField: 'name', holds: 'name' },
+			{ title: 'bundle_levels', dataField: 'levels', holds: 'count' },
+			{ title: 'set_price', dataField: 'price', holds: 'money' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
+			{ title: 'status', dataField: 'status', holds: 'pill' },
+			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill' },
 		],
-		rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.index' }],
+		// The pencil opens the builder, which asks Edit products as its own reads and its Save do on the server.
+		rowActions: [{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.edit' }],
 		data: [],
 		total: 0,
 	});
@@ -120,7 +123,7 @@ export class BundleList {
 		return {
 			id: row.id,
 			thumb: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
-			name: `${escapeHtml(row.title)}<small class="help-text d-block">${escapeHtml(row.sku)}</small>`,
+			name: `${nameLines(row.title)}<small class="help-text d-block">${escapeHtml(row.sku)}</small>`,
 			levels: set ? `${set.levels}${set.choices ? ` · ${escapeHtml(t('choose_your_set'))}` : ''}` : '0',
 			price:
 				set?.setPriceINR === null || set?.setPriceINR === undefined

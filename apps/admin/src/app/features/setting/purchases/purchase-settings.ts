@@ -3,11 +3,13 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
-import { ShortDateTimePipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -110,7 +112,9 @@ export class PurchaseSettings {
 
 	readonly steps = PURCHASE_STEPS;
 	readonly limits = NUMBER_LIMITS;
-	readonly today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: STOCK_KEYS.settings,
@@ -247,7 +251,7 @@ export class PurchaseSettings {
 			this.fill(next);
 			this.notifier.showSuccess(this.transloco.translate('settings_saved'));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -266,6 +270,7 @@ export class PurchaseSettings {
 			defaultDeliverToLocationId: data.defaultDeliverToLocationId,
 			// Shop details move to their own page (revision 3); this page passes them through unchanged.
 			business: data.business,
+			expectedUpdatedAt: data.updatedAt,
 		});
 		this.typed.set({
 			priceChangeWarnPct: String(data.priceChangeWarnPct),

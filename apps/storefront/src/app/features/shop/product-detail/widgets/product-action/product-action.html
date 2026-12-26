@@ -37,7 +37,7 @@
 		</div>
 	</div>
 </div>
-} @if (product()?.size_guide || (policy && product()?.is_return)) {
+} @if (product()) {
 <div class="size-delivery-info">
 	@if (product()?.size_guide; as guide) {
 	<a
@@ -51,16 +51,17 @@
 		></i>
 		{{ 'size_chart' | transloco }}
 	</a>
-	} @if (policy && product()?.is_return) {
+	} @if (product()?.is_return) {
 	<a
 		href="javascript:void(0)"
 		role="button"
-		(click)="DeliveryReturnModal()?.openModal(policy)"
+		(click)="DeliveryReturnModal()?.openReturns()"
 	>
 		<i class="ri-truck-line"></i>
 		{{ 'delivery_return' | transloco }}
 	</a>
-	} @if (policy && product()?.is_return) {
+	}
+	<!-- On every product, returnable or not. -->
 	<a
 		href="javascript:void(0)"
 		role="button"
@@ -69,7 +70,6 @@
 		<i class="ri-questionnaire-line"></i>
 		{{ 'ask_a_question' | transloco }}
 	</a>
-	}
 </div>
 }
 

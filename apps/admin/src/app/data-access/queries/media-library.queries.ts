@@ -1,11 +1,13 @@
 import { inject } from '@angular/core';
 
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
+import { browseParts } from '@core/media-library/browse-parts';
 import {
 	type EmailPictureQuery,
 	type MediaBrowseQuery,
+	type MediaBrowseResponse,
 	type MediaCleanUpQuery,
 	MediaLibraryGateway,
 } from '@core/media-library/media-library.gateway';
@@ -23,6 +25,37 @@ export function injectMediaBrowseQuery(query: () => Partial<MediaBrowseQuery>, e
 	return injectQuery(() => ({
 		queryKey: mediaBrowseKey(query()),
 		queryFn: () => lastValueFrom(gateway.browse(query())),
+		enabled: enabled(),
+		placeholderData: (previous) => previous,
+	}));
+}
+
+/**
+ * A view as far as the person has scrolled: `parts` parts of it, as one list. One more part is added to what is on the
+ * screen; a view read again, or after a change to the library (its queries are marked out of date), is read whole.
+ */
+export function injectMediaPartsQuery(
+	query: () => Partial<MediaBrowseQuery>,
+	parts: () => number,
+	enabled: () => boolean = () => true,
+) {
+	const gateway = inject(MediaLibraryGateway);
+	const queries = inject(QueryClient);
+	const key = (part: number) => [...mediaBrowseKey(query()), part] as const;
+	return injectQuery(() => ({
+		queryKey: key(parts()),
+		queryFn: () => {
+			// Read a second time (the window comes back, a change): the whole of it, not only its last part.
+			const again = queries.getQueryData(key(parts())) !== undefined;
+			const shown = again ? undefined : queries.getQueryState<MediaBrowseResponse>(key(parts() - 1));
+			return browseParts(
+				(part) => lastValueFrom(gateway.browse(part)),
+				query(),
+				parts(),
+				shown?.data,
+				shown?.isInvalidated,
+			);
+		},
 		enabled: enabled(),
 		// Moving between folders keeps the last view on screen until the next arrives: no flicker.
 		placeholderData: (previous) => previous,

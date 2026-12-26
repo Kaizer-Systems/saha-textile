@@ -1,17 +1,19 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { everyCountry, phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { Select2 } from 'ng-select2-component';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-
-import * as data from '../../../shared/data/country-code';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 /** Which identifier the person is offering. */
 type Channel = 'email' | 'phone';
@@ -38,15 +40,25 @@ type Channel = 'email' | 'phone';
  * — signing in with a one-time code and setting a new password from the account security
  * screen. That alternative is offered on this page rather than left to be discovered.
  *
- * The acknowledgement is unconditional on purpose. The API answers identically for known and
- * unknown identifiers; routing or wording differently here would rebuild the account
- * enumeration oracle that the generic response exists to remove.
+ * The acknowledgement says nothing about the account on purpose. The API answers identically for
+ * known and unknown identifiers; routing or wording differently here would rebuild the account
+ * enumeration oracle that the generic response exists to remove. Only when no reset email can go
+ * to anybody does it refuse, for every identifier alike, and the page says so.
  */
 @Component({
 	selector: 'app-forgot-password',
 	templateUrl: './forgot-password.html',
 	styleUrls: ['./forgot-password.scss'],
-	imports: [Breadcrumb, Alert, ReactiveFormsModule, Button, TranslocoModule, Select2, RouterLink],
+	imports: [
+		Breadcrumb,
+		Alert,
+		ReactiveFormsModule,
+		Button,
+		TranslocoModule,
+		Select2,
+		SearchFromStartDirective,
+		RouterLink,
+	],
 })
 export class ForgotPassword {
 	private authStore = inject(AuthStore);
@@ -54,10 +66,19 @@ export class ForgotPassword {
 
 	public form: FormGroup;
 	public breadcrumb = translatedBreadcrumb('forgot_password');
-	public codes = data.countryCodes;
+
+	private readonly countries = injectCountryList();
+	/**
+	 * Every phone code, also of a country we don't offer: somebody whose country was put on that list after they signed
+	 * up must still get in. The list only keeps such a code from a new entry.
+	 */
+	public readonly codes = computed(() =>
+		phoneCodeOptions(phoneCodesFor({ countries: everyCountry(this.countries()), notOffered: [] }, ['91'])),
+	);
 
 	public readonly submitted = signal(false);
 	public readonly pending = this.authStore.pending;
+	public readonly error = this.authStore.error;
 	public readonly channel = signal<Channel>('email');
 
 	/**
@@ -111,7 +132,6 @@ export class ForgotPassword {
 		this.identifierControl.markAsTouched();
 		if (this.identifierControl.invalid || this.pending()) return;
 
-		await this.authStore.requestPasswordReset(this.identifier());
-		this.submitted.set(true);
+		this.submitted.set(await this.authStore.requestPasswordReset(this.identifier()));
 	}
 }

@@ -7,10 +7,12 @@ import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CASH_SHORT, CASH_SHORT_SAID, refused, speak } from '@core/accounts/cash-short.testing';
 import { ownChoice } from '@core/accounts/refund-choice';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -57,7 +59,7 @@ function setup(fail = false, shown: unknown = view) {
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ReturnsGateway, useValue: gateway },
 			{ provide: NgbModal, useValue: { open: () => ({ close }) } },
-			{ provide: AuthStore, useValue: { permissions: signal(['order.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['order.return']) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
@@ -116,6 +118,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			returnable: true,
 			categoryName: null,
 			unitPriceINR: 1_000,
+			invoiced: { quantity: 3, totalINR: 3_000 },
 			...patch,
 		});
 		const { fixture, card } = setup(false, {
@@ -153,6 +156,32 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(card.nowShown(fabric)).toBe(1.5);
 	});
 
+	it('prices cloth from its invoice line’s total, and by the metre', async () => {
+		// 2.3 m at ₹175.55 a metre: ₹403.77, where ₹17.56 a tenth of a metre made ₹403.88 of it.
+		const cloth = {
+			lineId: 'f',
+			sku: 'COT-9',
+			title: 'Cotton lining',
+			bought: 23,
+			returnedBefore: 0,
+			unit: 'MTR' as const,
+			returnable: true,
+			categoryName: null,
+			unitPriceINR: 17.56,
+			invoiced: { quantity: 23, totalINR: 403.77 },
+		};
+		const { fixture, card } = setup(false, { ...view, returnable: [cloth] });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		card.setQuantity('f', 2.3, 'MTR');
+		expect(card.pickedINR()).toBe(403.77);
+		card.setQuantity('f', 1, 'MTR');
+		expect(card.pickedINR()).toBe(175.55);
+		expect([card.priceOf(cloth), card.worth(cloth, 23)]).toEqual([175.55, 403.77]);
+		const saree = { ...cloth, unit: 'PCS' as const, unitPriceINR: 750, invoiced: { quantity: 3, totalINR: 2_250 } };
+		expect([card.priceOf(saree), card.worth(saree, 2)]).toEqual([750, 1_500]);
+	});
+
 	it('never prices a wrong Return now: the refund table and its share line count it as none (round 10)', async () => {
 		const row = (lineId: string, patch: Record<string, unknown> = {}) => ({
 			lineId,
@@ -164,9 +193,13 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			returnable: true,
 			categoryName: null,
 			unitPriceINR: 3_400,
+			invoiced: { quantity: 2, totalINR: 6_800 },
 			...patch,
 		});
-		const { fixture, card } = setup(false, { ...view, returnable: [row('a'), row('b', { unitPriceINR: 500 })] });
+		const { fixture, card } = setup(false, {
+			...view,
+			returnable: [row('a'), row('b', { unitPriceINR: 500, invoiced: { quantity: 2, totalINR: 1_000 } })],
+		});
 		fixture.componentRef.setInput('payments', [
 			{ id: 'pay_gc', method: 'giftCard', amountINR: 2_000, gateway: null, receiptNumber: 'RC/1' },
 			{ id: 'pay_on', method: 'gateway', amountINR: 4_800, gateway: null, receiptNumber: 'RC/2' },
@@ -299,6 +332,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 				returnable: true,
 				categoryName: null,
 				unitPriceINR: 750,
+				invoiced: { quantity: 3, totalINR: 2_250 },
 			},
 		];
 		const { fixture, card } = setup(false, { ...view, returnable });
@@ -336,6 +370,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 				returnable: true,
 				categoryName: null,
 				unitPriceINR: 750,
+				invoiced: { quantity: 3, totalINR: 2_250 },
 			},
 		];
 		const { fixture, card, gateway } = setup(false, { ...view, returnable });
@@ -400,6 +435,7 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 				returnedBefore: 0,
 				unit: 'PCS',
 				returnable: true,
+				invoiced: { quantity: 2, totalINR: 6_000 },
 			},
 			{
 				lineId: 'b',
@@ -409,6 +445,7 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 				returnedBefore: 0,
 				unit: 'PCS',
 				returnable: true,
+				invoiced: { quantity: 1, totalINR: 1_500 },
 			},
 		],
 		parcels: [
@@ -475,5 +512,23 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 		expect(one.card.split()).toBe(false);
 		one.fixture.componentRef.setInput('waitingPieces', '2 × Tant');
 		expect(one.card.split()).toBe(true);
+	});
+});
+
+describe('a return refused because the cash box is short', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	it.each(CASH_SHORT_SAID)('names the box, the day and the amount (%s)', async (lang, said) => {
+		const { card, gateway, notifier } = setup();
+		const words = speak(lang);
+		gateway.start.mockReturnValueOnce(throwError(() => CASH_SHORT));
+		await card.start();
+		expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining(said));
+		// Another refusal reads as before, naming the piece.
+		gateway.start.mockReturnValueOnce(throwError(() => refused('return_too_many:BAN-3')));
+		await card.start();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			String(words['ret_problem_return_too_many']).replace('{{sku}}', 'BAN-3'),
+		);
 	});
 });

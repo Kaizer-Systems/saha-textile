@@ -84,4 +84,26 @@ describe('the nightly Spaces check (R5-5; media step 5)', () => {
 			sample: ['media/med_stranger/left-behind-200w-aa.webp'],
 		});
 	});
+
+	it('looks only under media/, so the shop’s brand files (payment logos, loaders) are never counted as left behind', async () => {
+		const asked: string[] = [];
+		const stored = [
+			{ key: 'brand/payment-logos/visa-0123abcd.webp', bytes: 900 },
+			{ key: 'media/med_stranger/left-behind-200w-aa.webp', bytes: 777 },
+		];
+		const result = await checkSpaces(
+			{
+				listKeys: (prefix) => {
+					asked.push(prefix);
+					return listing(stored.filter((item) => item.key.startsWith(prefix)))();
+				},
+				referencedIds: async () => [],
+				findManyByIds: async () => [],
+				whereUsed: async () => new Map(),
+			},
+			new Date('2026-12-26T04:15:00.000Z'),
+		);
+		expect(asked).toEqual(['media/']);
+		expect(result.unrecorded.sample).toEqual(['media/med_stranger/left-behind-200w-aa.webp']);
+	});
 });

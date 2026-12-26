@@ -583,7 +583,8 @@ export function mapDemoCatalogue(input: {
 			shortDescription: {},
 			imageMode: 'simple',
 			categoryIds,
-			tags: (product.tags ?? []).map((tag) => tag.slug || tag.name || '').filter(Boolean),
+			// The theme's own tags are left out: staff make the real ones on Products › Tags.
+			tags: [],
 			basePriceINR: onSale ? sale : price,
 			media: { gallery: [...frames], compound: [], altOverrides: {}, versions: {} },
 			attributes,

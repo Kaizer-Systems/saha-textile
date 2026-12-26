@@ -22,7 +22,7 @@ import { HelperError, RunnerClient } from '../runner/runner-client.js';
 import { zoneFor } from '../vendors/cf-writes.js';
 import { doWrites } from '../vendors/do-writes.js';
 
-/** The console's copy of each server's ops key (OPS_TOKEN on the server). */
+/** The console's operations key for each environment (OPS_CONSOLE_TOKEN on its servers). */
 const OPS_KEY: Record<string, string> = {
 	staging: 'CONSOLE_OPS_TOKEN_STAGING',
 	production: 'CONSOLE_OPS_TOKEN_PRODUCTION',
@@ -210,7 +210,7 @@ export class ServerStateController {
 					state: res.status === 404 ? 'none' : 'error',
 					message:
 						res.status === 404
-							? `${api}/ops answered 404: OPS_TOKEN is not set on the server yet.`
+							? `${api}/ops answered 404: neither OPS_CONSOLE_TOKEN nor OPS_TOKEN is set on the server yet.`
 							: `${api}/ops answered ${res.status}.`,
 					queues: [],
 				};

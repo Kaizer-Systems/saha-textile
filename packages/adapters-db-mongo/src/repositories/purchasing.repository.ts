@@ -14,7 +14,8 @@ import {
 	type PurchaseOrder,
 	type PurchaseReturn,
 	type StockCount,
-	type Supplier,
+	Supplier,
+	SupplierMsme,
 	type SupplierPayment,
 } from '@saha-textile/contracts';
 import {
@@ -35,6 +36,8 @@ import {
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type PurchaseReturnRepository,
+	CreditNoteUsedMeanwhileError,
+	type ReturnCreditNote,
 	SHOP_LOW_STOCK_THRESHOLD,
 	StaleVersionError,
 	StockMovementRefusedError,
@@ -53,12 +56,18 @@ import {
 	type SupplierPaymentRepository,
 	type SupplierRepository,
 	type FinancialYearBounds,
+	type PartyIdentity,
 	type SameBillByYear,
 	type TransactionContext,
+	boughtOnLine,
 	COMPANY_NUMBER_SCOPE,
+	GstinTakenError,
+	SupplierIncompleteError,
+	supplierSideMissing,
 	LAW_YEARS,
 	financialYearOfDay,
 	gstYearOf,
+	hsnSoldUnder,
 	istDay,
 	istDayBounds,
 	normalizeBillNumber,
@@ -72,6 +81,7 @@ import {
 	type AggregateDoc,
 	AttributeDefinitionModel,
 	CategoryModel,
+	ExpenseBillModel,
 	type InventoryCostLayerDoc,
 	type InventoryLedgerDoc,
 	InventoryCostLayerModel,
@@ -86,6 +96,7 @@ import {
 	PurchaseInvoiceModel,
 	PurchaseOrderModel,
 	PurchaseReturnModel,
+	SelfInvoiceModel,
 	SequenceModel,
 	IssuedNumberModel,
 	type IssuedNumberDoc,
@@ -95,7 +106,10 @@ import {
 	StockHoldModel,
 	SupplierItemCodeModel,
 	SupplierModel,
+	type SupplierReturnNoteDoc,
+	SupplierReturnNoteModel,
 	SupplierPaymentModel,
+	isGstinClash,
 } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
@@ -230,27 +244,89 @@ const LAW_YEARS_SET = 'RS-YEARS';
 
 /* ------------------------------------------------------------------ suppliers */
 
+/**
+ * A stored party read as a supplier, checked against the Supplier contract (the stored shape never reaches the
+ * services by a cast). The collection also holds businesses that only buy from us and parties saved before the
+ * Businesses form kept the supplier side: those lack the supplier's own fields and raise `SupplierIncompleteError`,
+ * naming what is missing, instead of passing as a supplier with holes.
+ */
+function toSupplier(doc: AggregateDoc): Supplier {
+	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
+	void __v;
+	// The contract asks for every supplier-side field, so a party that lacks one never parses.
+	const parsed = Supplier.safeParse({ id: _id, ...rest });
+	if (parsed.success) return parsed.data;
+	const wrong = parsed.error.issues.map((issue) => issue.path.join('.'));
+	const missing = [...new Set([...supplierSideMissing(rest), ...wrong])];
+	throw new SupplierIncompleteError(String(_id), String(rest.legalName ?? ''), missing);
+}
+
+/** Who a stored party is, for the look-ups that only name it. */
+const toIdentity = (doc: AggregateDoc): PartyIdentity => ({
+	id: String(doc._id),
+	legalName: String(doc.legalName ?? ''),
+	gstin: typeof doc.gstin === 'string' ? doc.gstin : null,
+});
+
+/** The supplier's own fields being there: what the Suppliers list keeps and the "to complete" list leaves out. */
+const SUPPLIER_SIDE_SAVED = {
+	kind: { $type: 'string' },
+	paymentTermsDays: { $type: 'number' },
+	usesItemCodes: { $type: 'bool' },
+	taxType: { $type: 'string' },
+} as const;
+
 export class MongoSupplierRepository implements SupplierRepository {
 	async findById(id: string, context?: TransactionContext): Promise<Supplier | null> {
 		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null })
 			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc>()
 			.exec();
-		return fromDoc<Supplier>(doc);
+		return doc ? toSupplier(doc) : null;
 	}
 
-	async findByGstin(gstin: string): Promise<Supplier | null> {
-		return fromDoc<Supplier>(await SupplierModel.findOne({ gstin, deletedAt: null }).lean<AggregateDoc>().exec());
+	async findByGstin(gstin: string): Promise<PartyIdentity | null> {
+		const doc = await SupplierModel.findOne({ gstin, deletedAt: null }).lean<AggregateDoc>().exec();
+		return doc ? toIdentity(doc) : null;
 	}
 
-	async findByPan(pan: string): Promise<Supplier[]> {
+	async findByPan(pan: string): Promise<PartyIdentity[]> {
 		const docs = await SupplierModel.find({ pan, deletedAt: null }).lean<AggregateDoc[]>().exec();
-		return docs.map((doc) => fromDoc<Supplier>(doc) as Supplier);
+		return docs.map(toIdentity);
+	}
+
+	async registrations(ids: readonly string[]): Promise<Map<string, SupplierMsme | null>> {
+		const docs = await SupplierModel.find({ _id: { $in: [...ids] } }, { msme: 1, abroad: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		// The Act is for enterprises registered in India, so a supplier abroad has nothing to be asked.
+		return new Map(
+			docs
+				.filter((doc) => doc.abroad || doc.msme !== undefined)
+				.map((doc) => [doc._id, doc.abroad ? null : SupplierMsme.nullable().parse(doc.msme)]),
+		);
+	}
+
+	async listIncomplete(): Promise<Array<PartyIdentity & { missing: string[] }>> {
+		const docs = await SupplierModel.find({
+			deletedAt: null,
+			'roles.supplier': { $ne: false },
+			$nor: [SUPPLIER_SIDE_SAVED],
+		})
+			.sort({ legalName: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => ({ ...toIdentity(doc), missing: supplierSideMissing(doc) }));
 	}
 
 	async list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>> {
-		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us.
-		const query: FilterQuery<AggregateDoc> = { deletedAt: null, 'roles.supplier': { $ne: false } };
+		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us and whose
+		// supplier side is saved (a party still to be completed is on the Businesses page, marked so).
+		const query: FilterQuery<AggregateDoc> = {
+			deletedAt: null,
+			'roles.supplier': { $ne: false },
+			...SUPPLIER_SIDE_SAVED,
+		};
 		if (filter.filter === 'inactive') query.active = false;
 		if (filter.filter === 'owed')
 			query._id = { $in: [...owedBySupplier].filter(([, owed]) => owed > 0).map(([id]) => id) };
@@ -265,26 +341,70 @@ export class MongoSupplierRepository implements SupplierRepository {
 		}
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
-			SupplierModel.find(query).sort({ legalName: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			SupplierModel.find(query)
+				.sort({ legalName: 1, _id: 1 })
+				.skip(skip)
+				.limit(limit)
+				.lean<AggregateDoc[]>()
+				.exec(),
 			SupplierModel.countDocuments(query).exec(),
 		]);
-		return { items: docs.map((doc) => fromDoc<Supplier>(doc) as Supplier), total };
+		return { items: docs.map(toSupplier), total };
 	}
 
 	async hasDocuments(id: string): Promise<boolean> {
-		const [entries, orders] = await Promise.all([
+		// Every paper that names the supplier and reads its record again: stock bills and orders, expense bills,
+		// self-invoices.
+		const [entries, orders, expenseBills, selfInvoices] = await Promise.all([
 			PurchaseInvoiceModel.exists({ supplierId: id }).exec(),
 			PurchaseOrderModel.exists({ supplierId: id }).exec(),
+			ExpenseBillModel.exists({ supplierId: id }).exec(),
+			SelfInvoiceModel.exists({ supplierId: id }).exec(),
 		]);
-		return Boolean(entries || orders);
+		return Boolean(entries || orders || expenseBills || selfInvoices);
 	}
 
 	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
-		const { _id, ...rest } = toDoc(supplier);
+		const { _id, prepaidUses: _uses, ...rest } = toDoc(supplier) as AggregateDoc & { prepaidUses?: unknown };
+		try {
+			await SupplierModel.updateOne(
+				{ _id },
+				{ $set: { ...rest, deletedAt: null } },
+				{ upsert: true, session: sessionFrom(context) },
+			).exec();
+		} catch (error) {
+			// Two saves of one GSTIN at once: the index lets one through and the other is told so in words.
+			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);
+			throw error;
+		}
+	}
+
+	async claimPrepayments(id: string, context: TransactionContext): Promise<void> {
 		await SupplierModel.updateOne(
-			{ _id },
-			{ $set: { ...rest, deletedAt: null } },
-			{ upsert: true, session: sessionFrom(context) },
+			{ _id: id },
+			{ $inc: { prepaymentsRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async addPrepaidUse(
+		id: string,
+		use: NonNullable<Supplier['prepaidUses']>[number],
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		await SupplierModel.updateOne(
+			{ _id: id },
+			{ $push: { prepaidUses: use }, $set: { updatedAt: at } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async removePrepaidUse(id: string, useId: string, at: string, context: TransactionContext): Promise<void> {
+		await SupplierModel.updateOne(
+			{ _id: id },
+			{ $pull: { prepaidUses: { id: useId } }, $set: { updatedAt: at } },
+			{ session: sessionFrom(context) },
 		).exec();
 	}
 
@@ -297,8 +417,17 @@ export class MongoSupplierRepository implements SupplierRepository {
 
 	async countActive(): Promise<{ all: number; inactive: number }> {
 		const [all, inactive] = await Promise.all([
-			SupplierModel.countDocuments({ deletedAt: null, 'roles.supplier': { $ne: false } }).exec(),
-			SupplierModel.countDocuments({ deletedAt: null, active: false, 'roles.supplier': { $ne: false } }).exec(),
+			SupplierModel.countDocuments({
+				deletedAt: null,
+				'roles.supplier': { $ne: false },
+				...SUPPLIER_SIDE_SAVED,
+			}).exec(),
+			SupplierModel.countDocuments({
+				deletedAt: null,
+				active: false,
+				'roles.supplier': { $ne: false },
+				...SUPPLIER_SIDE_SAVED,
+			}).exec(),
 		]);
 		return { all, inactive };
 	}
@@ -361,7 +490,7 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseOrderModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -466,7 +595,8 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseInvoiceModel.find(query)
-				.sort({ createdAt: -1 })
+				// Entries saved in one moment (an import) stand by their id, so each is on one page of the list, never two.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -493,8 +623,11 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseInvoiceModel.deleteOne({ _id: id, status: { $in: ['draft', 'checked'] } }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseInvoiceModel.deleteOne(
+			{ _id: id, status: { $in: ['draft', 'checked'] } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async findByBill(
@@ -513,6 +646,19 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		const docs = await PurchaseInvoiceModel.find(query).sort({ billDate: -1 }).lean<AggregateDoc[]>().exec();
 		const bills = docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
 		return sameBillByYear(bills, billDate, await supplierInvoiceYears());
+	}
+
+	async waitingOnOrder(
+		purchaseOrderId: string,
+		context?: TransactionContext,
+	): Promise<Array<Pick<PurchaseEntry, 'id' | 'billNumber' | 'status'>>> {
+		const docs = await PurchaseInvoiceModel.find({ purchaseOrderId, status: { $in: ['draft', 'checked'] } })
+			.select({ _id: 1, billNumber: 1, status: 1, createdAt: 1 })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<Array<{ _id: string; billNumber: string; status: PurchaseEntry['status'] }>>()
+			.exec();
+		return docs.map((doc) => ({ id: doc._id, billNumber: doc.billNumber, status: doc.status }));
 	}
 
 	async findLookalike(
@@ -540,7 +686,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		if (excludeEntryId) match._id = { $ne: excludeEntryId };
 		const rows = await PurchaseInvoiceModel.aggregate<{
 			_id: string;
-			unitPriceExGstINR: number;
+			unitPriceExGstINR: number | null;
 			number: string | null;
 			supplierId: string;
 			supplierName: string;
@@ -566,7 +712,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 				row._id,
 				{
 					variantId: row._id,
-					unitPriceExGstINR: row.unitPriceExGstINR ?? 0,
+					unitPriceExGstINR: row.unitPriceExGstINR ?? null,
 					entryNumber: row.number,
 					supplierId: row.supplierId,
 					supplierName: row.supplierName,
@@ -577,14 +723,32 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 	}
 
 	async openPayables(supplierId?: string): Promise<PurchaseEntry[]> {
-		const query: FilterQuery<AggregateDoc> = { status: 'posted', paymentStatus: { $ne: 'paid' } };
+		const query: FilterQuery<AggregateDoc> = {
+			status: 'posted',
+			// An entry paid beyond what is owed on it is "paid", and what the supplier owes back still counts.
+			$or: [
+				{ paymentStatus: { $ne: 'paid' } },
+				{
+					$expr: {
+						$gt: [
+							{ $add: ['$paidINR', { $ifNull: ['$creditedINR', 0] }] },
+							{ $add: ['$totals.totalINR', 0.005] },
+						],
+					},
+				},
+			],
+		};
 		if (supplierId) query.supplierId = supplierId;
 		const docs = await PurchaseInvoiceModel.find(query).sort({ dueOn: 1 }).lean<AggregateDoc[]>().exec();
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
 	}
 
-	async postedBetween(from: string, to: string): Promise<PurchaseEntry[]> {
-		const docs = await PurchaseInvoiceModel.find({ status: 'posted', billDate: { $gte: from, $lte: to } })
+	async postedBetween(from: string, to: string, orReceived = false): Promise<PurchaseEntry[]> {
+		const between = { $gte: from, $lte: to };
+		const docs = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			...(orReceived ? { $or: [{ billDate: between }, { goodsReceivedOn: between }] } : { billDate: between }),
+		})
 			.sort({ billDate: 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
@@ -685,7 +849,7 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseReturnModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -716,6 +880,41 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 			{ session: sessionFrom(context) },
 		).exec();
 		return result.modifiedCount === 1 ? 'claimed' : 'seen';
+	}
+
+	async creditNote(key: string, context?: TransactionContext): Promise<ReturnCreditNote | null> {
+		const doc = await SupplierReturnNoteModel.findOne({ key })
+			.session(sessionFrom(context) ?? null)
+			.lean<SupplierReturnNoteDoc>()
+			.exec();
+		if (!doc) return null;
+		const { _id, ...note } = doc;
+		void _id;
+		return note;
+	}
+
+	async saveCreditNote(
+		note: ReturnCreditNote,
+		expectedUsedPaise: number | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		if (expectedUsedPaise === null) {
+			await SupplierReturnNoteModel.create([{ _id: `srn_${randomUUID()}`, ...note }], { session }).catch(
+				(error: unknown) => {
+					// Another return used the note first: its record stands, and the caller reads it.
+					if ((error as { code?: number }).code === 11000) throw new CreditNoteUsedMeanwhileError(note.key);
+					throw error;
+				},
+			);
+			return;
+		}
+		const done = await SupplierReturnNoteModel.updateOne(
+			{ key: note.key, usedPaise: expectedUsedPaise },
+			{ $set: { totalPaise: note.totalPaise, usedPaise: note.usedPaise } },
+			{ session },
+		).exec();
+		if (done.matchedCount !== 1) throw new CreditNoteUsedMeanwhileError(note.key);
 	}
 
 	async forSupplier(supplierId: string): Promise<PurchaseReturn[]> {
@@ -752,7 +951,7 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		const query = { ...base, ...(filter.reason ? { reason: filter.reason } : {}) };
 		const { skip, limit } = page(filter);
 		const [docs, total, grouped] = await Promise.all([
-			StockHoldModel.find(query).sort({ since: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			StockHoldModel.find(query).sort({ since: 1, _id: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
 			StockHoldModel.countDocuments(query).exec(),
 			StockHoldModel.aggregate<{ _id: string; units: number }>([
 				{ $match: base },
@@ -770,6 +969,19 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => fromDoc<StockHoldRecord>(doc) as StockHoldRecord);
+	}
+
+	async openByReason(variantIds: readonly string[], at?: StockPlaceFilter) {
+		if (!variantIds.length) return [];
+		const rows = await StockHoldModel.aggregate<{
+			_id: { variantId: string; reason: StockHoldRecord['reason'] };
+			quantity: number;
+		}>([
+			{ $match: { status: 'open', variantId: { $in: [...variantIds] }, ...(at ? placedAt(at) : {}) } },
+			{ $group: { _id: { variantId: '$variantId', reason: '$reason' }, quantity: { $sum: '$quantity' } } },
+			{ $sort: { '_id.variantId': 1, '_id.reason': 1 } },
+		]).exec();
+		return rows.map((row) => ({ variantId: row._id.variantId, reason: row._id.reason, quantity: row.quantity }));
 	}
 
 	async save(hold: StockHoldRecord, context?: TransactionContext): Promise<void> {
@@ -806,7 +1018,7 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
 			StockAdjustmentModel.find(query)
-				.sort({ requestedAt: -1 })
+				.sort({ requestedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -909,7 +1121,7 @@ export class MongoStockCountRepository implements StockCountRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, ...counts] = await Promise.all([
 			StockCountModel.find(query, { lines: 0 })
-				.sort({ startedAt: -1 })
+				.sort({ startedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -931,7 +1143,7 @@ export class MongoStockCountRepository implements StockCountRepository {
 	}
 
 	async lastDifferences(): Promise<string[]> {
-		const last = await StockCountModel.findOne({ status: 'posted' })
+		const last = await StockCountModel.findOne({ status: 'posted', reversal: null })
 			.sort({ postedAt: -1 })
 			.lean<AggregateDoc>()
 			.exec();
@@ -1190,6 +1402,44 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 	}
 }
 
+/**
+ * Saves a settings record only over the copy the editor read, and says whether it did. A first save
+ * (`expectedUpdatedAt` null) inserts; if someone saved first, the insert hits the existing `_id` and is refused the
+ * same way.
+ */
+async function savedOverRead(
+	model: Model<AggregateDoc>,
+	id: string,
+	next: object,
+	expectedUpdatedAt: string | null,
+): Promise<boolean> {
+	try {
+		const result = await model
+			.updateOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ $set: next },
+				{ upsert: expectedUpdatedAt === null },
+			)
+			.exec();
+		return result.matchedCount === 1 || result.upsertedCount === 1;
+	} catch (error) {
+		if ((error as { code?: number }).code !== 11000) throw error;
+		return false;
+	}
+}
+
+/** The refusal of a save over a record someone changed since: who saved the newer copy, and when. */
+const changedSince = (
+	entity: string,
+	id: string,
+	current: { updatedAt?: string | null; updatedBy?: string | null } | null,
+): StaleVersionError =>
+	new StaleVersionError(entity, id, {
+		version: 0,
+		updatedAt: current?.updatedAt ?? '',
+		updatedBy: current?.updatedBy ?? null,
+	});
+
 export class MongoInventorySettingsRepository implements InventorySettingsRepository {
 	async get(): Promise<InventorySettings> {
 		const doc = await InventorySettingsModel.findById('inventory').lean<AggregateDoc>().exec();
@@ -1198,8 +1448,18 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 		return InventorySettings.parse(rest);
 	}
 
-	async save(settings: InventorySettings): Promise<void> {
-		await InventorySettingsModel.updateOne({ _id: 'inventory' }, { $set: settings }, { upsert: true }).exec();
+	async save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void> {
+		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt)) return;
+		throw changedSince('inventory_settings', 'inventory', await this.get());
+	}
+
+	async setCountRollDays(days: number | null, context?: TransactionContext): Promise<void> {
+		const field = 'yearEndCount.rollDays';
+		await InventorySettingsModel.updateOne(
+			{ _id: 'inventory' },
+			days === null ? { $unset: { [field]: 1 } } : { $set: { [field]: days } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
 	}
 }
 
@@ -1212,28 +1472,9 @@ export class MongoShopDetailsRepository implements ShopDetailsRepository {
 		return ShopDetails.parse(rest);
 	}
 
-	/**
-	 * Writes only over the copy the editor read. A first save (`expectedUpdatedAt` null) inserts;
-	 * if someone saved first, the insert hits the existing `_id` and is refused the same way.
-	 */
 	async save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void> {
-		const filter = { _id: 'shop', updatedAt: expectedUpdatedAt };
-		try {
-			const result = await ShopDetailsModel.updateOne(
-				filter,
-				{ $set: details },
-				{ upsert: expectedUpdatedAt === null },
-			).exec();
-			if (result.matchedCount === 1 || result.upsertedCount === 1) return;
-		} catch (error) {
-			if ((error as { code?: number }).code !== 11000) throw error;
-		}
-		const current = await this.get();
-		throw new StaleVersionError('shop_details', 'shop', {
-			version: 0,
-			updatedAt: current?.updatedAt ?? '',
-			updatedBy: current?.updatedBy ?? null,
-		});
+		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt)) return;
+		throw changedSince('shop_details', 'shop', await this.get());
 	}
 }
 
@@ -1251,6 +1492,27 @@ export class MongoStockMovement implements StockMovementPort {
 		const reservedDelta = input.reservedDelta ?? 0;
 		const heldAfter = { $add: [{ $ifNull: ['$stock.held', 0] }, input.heldDelta] };
 		const reservedAfter = { $add: [{ $ifNull: ['$stock.reserved', 0] }, reservedDelta] };
+		// Free pieces the move changes, wherever they are: less than nought when it takes some.
+		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
+		// What the website may sell before the move covers what it takes: free everywhere, less the free pieces at
+		// locations whose stock stays off it (core `websiteFreeToSell`), read in the same update that takes them.
+		const websiteCovers = {
+			$gte: [
+				{
+					$subtract: [
+						'$stock.quantity',
+						{
+							$add: [
+								{ $ifNull: ['$stock.held', 0] },
+								{ $ifNull: ['$stock.reserved', 0] },
+								{ $ifNull: ['$stock.offWebsite', 0] },
+							],
+						},
+					],
+				},
+				-freed,
+			],
+		};
 		const guard =
 			input.quantityDelta < 0 || input.heldDelta !== 0 || reservedDelta !== 0
 				? {
@@ -1267,15 +1529,15 @@ export class MongoStockMovement implements StockMovementPort {
 												{ $add: [heldAfter, reservedAfter] },
 											],
 										},
+										...(input.guardWebsite ? [websiteCovers] : []),
 									],
 								},
 							},
 						],
 					}
 				: {};
-		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them.
-		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
-		// Part 7 (§8): the location's own share must cover the move too; checked first, inside the caller's transaction.
+		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them (the
+		// `offWebsite` below). Part 7 (§8): the location's own share must cover the move too; checked first, inside the caller's transaction.
 		const placedFirst =
 			!!input.guardLocation && !!input.locationId && (await this.guardedAtLocation(input, session));
 		const updated = await ProductVariantModel.findOneAndUpdate(
@@ -1383,7 +1645,19 @@ export class MongoStockMovement implements StockMovementPort {
 			},
 			{ session },
 		).exec();
-		if (moved.matchedCount === 0) throw new StockMovementRefusedError(input.variantId);
+		if (moved.matchedCount === 0) {
+			// Read in the same transaction, so the refusal says what the guard saw: a place with no row holds none.
+			const row = await LocationStockModel.findById(`${input.variantId}:${input.locationId as string}`)
+				.session(session ?? null)
+				.lean<{ onHand?: number; held?: number; reserved?: number }>()
+				.exec();
+			throw new StockMovementRefusedError(input.variantId, {
+				locationId: input.locationId as string,
+				onHand: row?.onHand ?? 0,
+				held: row?.held ?? 0,
+				reserved: row?.reserved ?? 0,
+			});
+		}
 		return true;
 	}
 
@@ -1411,15 +1685,19 @@ export class MongoStockMovement implements StockMovementPort {
 		}));
 	}
 
-	async locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {
+	/** Joins a transaction only when it is given one: some callers read this beside another query of theirs. */
+	async locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]> {
 		if (!variantIds.length) return [];
 		const docs = await LocationStockModel.find({ variantId: { $in: [...variantIds] } })
+			.session(context ? (sessionFrom(context) ?? null) : null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => LocationStock.parse(doc));
 	}
 
 	async recountOffWebsite(locationIds: readonly string[]): Promise<{ variants: number; productIds: string[] }> {
+		// Joins the running transaction, when there is one: the figures are then read and written as one.
+		const session = sessionFrom();
 		const kept = locationIds.length
 			? await LocationStockModel.aggregate<{ _id: string; productId: string; free: number }>([
 					{ $match: { locationId: { $in: [...locationIds] } } },
@@ -1437,12 +1715,15 @@ export class MongoStockMovement implements StockMovementPort {
 							},
 						},
 					},
-				]).exec()
+				])
+					.session(session ?? null)
+					.exec()
 			: [];
 		const want = new Map(kept.map((row) => [row._id, row]));
 		const now = await ProductVariantModel.find(
 			{ $or: [{ _id: { $in: [...want.keys()] } }, { 'stock.offWebsite': { $exists: true, $ne: 0 } }] },
 			{ productId: 1, 'stock.offWebsite': 1 },
+			{ session },
 		)
 			.lean<{ _id: string; productId: string; stock?: { offWebsite?: number } }[]>()
 			.exec();
@@ -1457,6 +1738,7 @@ export class MongoStockMovement implements StockMovementPort {
 						update: { $set: { 'stock.offWebsite': want.get(variant._id)?.free ?? 0 } },
 					},
 				})),
+				{ session },
 			);
 		return {
 			variants: changed.length,
@@ -1571,6 +1853,8 @@ interface ItemRow {
 	variantCount?: number;
 }
 
+type CategoryFacts = { _id: string; name?: Record<string, string>; hsnCode?: string | null };
+
 const productLookup: PipelineStage[] = [
 	{
 		$lookup: {
@@ -1640,7 +1924,7 @@ async function variantsAt(at: StockPlaceFilter): Promise<string[]> {
 export class MongoStockReadRepository implements StockReadRepository {
 	private async labels(
 		rows: readonly ItemRow[],
-	): Promise<{ options: Map<string, string>; categories: Map<string, string> }> {
+	): Promise<{ options: Map<string, string>; categories: Map<string, { name: string; hsnCode: string | null }> }> {
 		const attributeCodes = new Set(
 			rows.flatMap((row) => (row.optionSelections ?? []).map((pick) => pick.attributeCode)),
 		);
@@ -1654,8 +1938,8 @@ export class MongoStockReadRepository implements StockReadRepository {
 						.exec()
 				: Promise.resolve([]),
 			categoryIds.size
-				? CategoryModel.find({ _id: { $in: [...categoryIds] } }, { name: 1 })
-						.lean<Array<{ _id: string; name?: Record<string, string> }>>()
+				? CategoryModel.find({ _id: { $in: [...categoryIds] } }, { name: 1, hsnCode: 1 })
+						.lean<CategoryFacts[]>()
 						.exec()
 				: Promise.resolve([]),
 		]);
@@ -1674,9 +1958,9 @@ export class MongoStockReadRepository implements StockReadRepository {
 		return {
 			options,
 			categories: new Map(
-				categories.map((category: { _id: string; name?: Record<string, string> }) => [
+				categories.map((category: CategoryFacts) => [
 					category._id,
-					category.name?.en ?? '',
+					{ name: category.name?.en ?? '', hsnCode: category.hsnCode ?? null },
 				]),
 			),
 		};
@@ -1686,6 +1970,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 		const { options, categories } = await this.labels(rows);
 		return rows.map((row) => {
 			const sale = row.salePriceINR ?? null;
+			const category = categories.get(row.p.categoryIds?.[0] ?? '');
 			return {
 				variantId: row._id,
 				productId: row.productId,
@@ -1700,9 +1985,9 @@ export class MongoStockReadRepository implements StockReadRepository {
 				soldBy: row.p.soldBy ?? 'piece',
 				madeToOrder: Boolean(row.p.madeToOrder),
 				tracked: row.stock?.tracked !== false,
-				hsnCode: row.taxProfile?.hsnCode ?? row.p.hsnCode ?? null,
+				hsnCode: hsnSoldUnder(row.taxProfile?.hsnCode, row.p.hsnCode, category?.hsnCode),
 				categoryIds: row.p.categoryIds ?? [],
-				categoryName: categories.get(row.p.categoryIds?.[0] ?? '') ?? null,
+				categoryName: category?.name ?? null,
 				sellingPriceINR: sale ?? row.priceINR,
 				mrpINR: row.compareAtPriceINR ?? null,
 				onHand: row.stock?.quantity ?? 0,
@@ -1812,7 +2097,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			const products = await ProductModel.find({ 'title.en': pattern }, { _id: 1 })
-				.limit(500)
 				.lean<Array<{ _id: string }>>()
 				.exec();
 			match.$or = [
@@ -1847,6 +2131,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			},
 			out: { 'stock.tracked': { $ne: false }, free: { $lte: 0 }, 'p.madeToOrder': { $ne: true } },
 			held: { heldUnits: { $gt: 0 } },
+			sold_to_ship: { _id: { $in: [...(filter.sold ?? [])] } },
 			older_180: { _id: { $in: older } },
 		};
 		const { skip, limit } = page(filter);
@@ -1857,6 +2142,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			out: Array<{ n: number }>;
 			held: Array<{ n: number }>;
 			older: Array<{ n: number }>;
+			sold: Array<{ _id: string; metre: boolean }>;
 		}>([
 			...scope,
 			{
@@ -1872,6 +2158,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 					out: [{ $match: conditions.out }, { $count: 'n' }],
 					held: [{ $match: conditions.held }, { $count: 'n' }],
 					older: [{ $match: conditions.older_180 }, { $count: 'n' }],
+					sold: [
+						{ $match: conditions.sold_to_ship },
+						{ $project: { _id: 1, metre: { $eq: ['$p.soldBy', 'metre'] } } },
+					],
 				},
 			},
 		]).exec();
@@ -1882,6 +2172,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 			items,
 			total: n(result?.total),
 			counts: { low: n(result?.low), out: n(result?.out), held: n(result?.held), older180: n(result?.older) },
+			sold: (result as { sold: Array<{ _id: string; metre: boolean }> }).sold.map((row) => ({
+				variantId: row._id,
+				metre: row.metre,
+			})),
 		};
 	}
 
@@ -1933,6 +2227,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			sourceNumber: doc.sourceNumber ?? null,
 			purchaseInvoiceId: doc.purchaseInvoiceId ?? null,
 			sourceLineId: doc.sourceLineId ?? null,
+			entryLineId: boughtOnLine(doc)?.entryLineId ?? null,
 			quantityReceived: doc.quantityReceived,
 			quantityRemaining: doc.quantityRemaining,
 			unitCostINR: doc.unitCostINR,
@@ -1962,7 +2257,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 		if (filter.from || filter.to) {
 			query.createdAt = {
 				...(filter.from ? { $gte: new Date(filter.from) } : {}),
-				...(filter.to ? { $lte: new Date(filter.to) } : {}),
+				...(filter.to ? { $lt: new Date(filter.to) } : {}),
 			};
 		}
 		const { skip, limit } = page(filter);
@@ -2058,7 +2353,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			{ $match: { variantId: { $in: [...variantIds] }, source: 'order_placed' } },
 			{ $group: { _id: '$variantId', at: { $max: '$createdAt' } } },
 		]).exec();
-		return new Map(rows.map((row) => [row._id, new Date(row.at).toISOString().slice(0, 10)]));
+		return new Map(rows.map((row) => [row._id, istDay(row.at)]));
 	}
 
 	async variantsWithLayersBefore(before: string, pageNumber: number, pageSize: number) {

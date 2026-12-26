@@ -42,12 +42,12 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'docf_col_document' | transloco }}</th>
-						<th>{{ 'docf_col_format' | transloco }}</th>
-						<th>{{ 'docf_col_about' | transloco }}</th>
-						<th>{{ 'docf_col_changed' | transloco }}</th>
-						<th>{{ 'status' | transloco }}</th>
-						<th>{{ 'actions' | transloco }}</th>
+						<th class="holds-name">{{ 'docf_col_document' | transloco }}</th>
+						<th class="holds-name">{{ 'docf_col_format' | transloco }}</th>
+						<th class="holds-text">{{ 'docf_col_about' | transloco }}</th>
+						<th class="holds-date">{{ 'docf_col_changed' | transloco }}</th>
+						<th class="holds-pill">{{ 'status' | transloco }}</th>
+						<th class="holds-actions">{{ 'actions' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -63,7 +63,12 @@
 							}
 						</td>
 						<td class="text-nowrap">
-							{{ format.name }}
+							<span
+								class="name-lines"
+								[title]="format.name"
+							>
+								{{ format.name }}
+							</span>
 							<span class="badge bg-light text-dark border">
 								{{ 'docf_output_' + (format.output ?? 'pdf') | transloco }}
 							</span>
@@ -185,19 +190,24 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'docf_col_format' | transloco }}</th>
-						<th>{{ 'docf_col_paper' | transloco }}</th>
-						<th>{{ 'docf_col_about' | transloco }}</th>
-						<th>{{ 'docf_col_changed' | transloco }}</th>
-						<th>{{ 'status' | transloco }}</th>
-						<th>{{ 'actions' | transloco }}</th>
+						<th class="holds-name">{{ 'docf_col_format' | transloco }}</th>
+						<th class="holds-label">{{ 'docf_col_paper' | transloco }}</th>
+						<th class="holds-text">{{ 'docf_col_about' | transloco }}</th>
+						<th class="holds-date">{{ 'docf_col_changed' | transloco }}</th>
+						<th class="holds-pill">{{ 'status' | transloco }}</th>
+						<th class="holds-actions">{{ 'actions' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (format of item.formats; track format.id) {
 					<tr [attr.data-format]="format.id">
 						<td class="text-start">
-							<strong>{{ format.name }}</strong>
+							<strong
+								class="name-lines"
+								[title]="format.name"
+							>
+								{{ format.name }}
+							</strong>
 						</td>
 						<td class="text-nowrap">{{ 'docf_paper_' + format.paper | transloco }}</td>
 						<td>{{ format.about }}</td>

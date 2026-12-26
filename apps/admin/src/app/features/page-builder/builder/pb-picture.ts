@@ -1,10 +1,11 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { lastValueFrom } from 'rxjs';
 
 import { PageBuilderGateway, type WordsMapBand } from '@core/page-builder/page-builder.gateway';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { WORD_SPOTS, linkAllowed } from './builder-state';
 import { fromLocalInput, toLocalInput } from './pb-section-form';
@@ -47,7 +48,7 @@ const written = (text: Record<string, string> | undefined): boolean =>
 @Component({
 	selector: 'app-pb-picture',
 	templateUrl: './pb-picture.html',
-	imports: [TranslocoModule],
+	imports: [DateBox, TranslocoModule],
 })
 export class PbPicture {
 	readonly modal = inject(NgbActiveModal);
@@ -58,15 +59,21 @@ export class PbPicture {
 	/** The words map's bands (P5), as the API measured them. */
 	readonly mapBands = signal<WordsMapBand[]>([]);
 	readonly picture = signal<PiecePicture | null>(null);
+	/** The picture as the popup opened on it: a day it had may stay until the layout goes live. */
+	readonly opened = signal<PiecePicture | null>(null);
 	readonly locale = signal('en');
 	readonly readOnly = signal(false);
 	readonly linkError = signal(false);
+	private readonly days = viewChildren(DateBox);
+	/** The link or a day can't be used, so the picture isn't handed back. */
+	readonly held = computed(() => this.linkError() || this.days().some((box) => box.invalid()));
 	readonly spots = SPOTS;
 	readonly inks = INKS;
 	readonly backings = BACKINGS;
 
 	start(picture: PiecePicture, locale: string, readOnly: boolean): void {
 		this.picture.set(structuredClone(picture));
+		this.opened.set(picture);
 		this.locale.set(locale);
 		this.readOnly.set(readOnly);
 		this.destroyed.onDestroy(() => this.retry && clearTimeout(this.retry));
@@ -232,8 +239,8 @@ export class PbPicture {
 		if (allowed) this.patch({ link: { href: trimmed, external: /^https:/.test(trimmed) }, decorative: false });
 	}
 
-	when(field: 'from' | 'until'): string {
-		const value = this.picture()?.[field];
+	when(field: 'from' | 'until', picture: PiecePicture | null = this.picture()): string {
+		const value = picture?.[field];
 		return value ? toLocalInput(value) : '';
 	}
 
@@ -242,6 +249,6 @@ export class PbPicture {
 	}
 
 	done(): void {
-		if (!this.linkError()) this.modal.close(this.picture());
+		if (!this.held()) this.modal.close(this.picture());
 	}
 }

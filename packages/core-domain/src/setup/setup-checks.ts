@@ -1,7 +1,12 @@
+import type { MessagesNotReady } from '../communications/message-readiness';
+
 /**
  * Brief 26 B7, B8: the setup steps still to finish, whichever order things were set up in. Each is one row on the
  * worklist's "Setup to finish" tab for administrators, naming what is missing; the facts are read where they are kept.
- * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them.
+ * The go-live question on document numbers (opening numbers confirmed, or every series starts at 1) is one of them, so
+ * is the day the books start, until a person has set or confirmed it, so is the Tax invoices switch left off by a
+ * shop that has its GST registration, and so is every message with no approved template or provider id on a channel.
+ * A saved order setting that cannot be read is one more: what needs it waits until it is saved again.
  */
 
 export type SetupCheck =
@@ -13,9 +18,15 @@ export type SetupCheck =
 	| 'gateway_bank_missing'
 	| 'payment_method_bank_missing'
 	| 'messages_not_set_up'
+	| 'message_templates_missing'
 	| 'pf_numbers_missing'
 	| 'esi_numbers_missing'
-	| 'opening_numbers_not_confirmed';
+	| 'opening_numbers_not_confirmed'
+	| 'books_start_not_set'
+	| 'books_start_not_confirmed'
+	| 'opening_pay_missing'
+	| 'tax_invoices_off'
+	| 'order_settings_unreadable';
 
 export interface SetupFacts {
 	locations: readonly {
@@ -44,6 +55,11 @@ export interface SetupFacts {
 	paymentMethodsNeedingBank?: readonly { id: string; name: string }[];
 	/** Messages really go out (MSG91 set up), not only to the server's log. */
 	messages: boolean;
+	/**
+	 * Go-live (L-02): the messages with no approved template, or no provider id, by channel (`messagesNotReady`). They
+	 * are recorded as failed and reach nobody. Left out: not asked here.
+	 */
+	messagesNotReady?: readonly MessagesNotReady[];
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
 	pfMissing: number;
 	esiMissing: number;
@@ -52,6 +68,25 @@ export interface SetupFacts {
 	 * numbering, that every series starts at 1 or that the opening numbers saved are right. Left out: not asked here.
 	 */
 	openingNumbersConfirmed?: boolean;
+	/**
+	 * Go-live (audit DT-03): the day the books start on Settings › Company, and whether a person set or confirmed it (a
+	 * day worked out from the books, or set by bringing the books in, waits for that once). Left out: not asked here.
+	 */
+	booksStart?: { on: string | null; confirmed: boolean };
+	/**
+	 * Go-live (GL-1): how many people this company paid earlier in the financial year the books start in, whose pay and
+	 * TDS of those months are not brought in: this year's tax, Form 16 and bonus are short of them until they are. Asked
+	 * during that year only. Left out: not asked here.
+	 */
+	openingPayMissing?: { count: number; year: string };
+	/**
+	 * Owner, 23 Dec 2026 ("Tax invoices are obviously required"): a shop with an active GST registration and Settings ›
+	 * Features › Tax invoices still off cannot invoice, pack or sell at the counter. `registered`: the company has an
+	 * active GST registration; `on`: the switch. Left out: not asked here.
+	 */
+	taxInvoices?: { registered: boolean; on: boolean };
+	/** The names of saved order settings that cannot be read. Left out: not asked here. */
+	orderSettingsUnreadable?: readonly string[];
 }
 
 export interface SetupItem {
@@ -97,12 +132,45 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 	for (const row of facts.paymentMethodsNeedingBank ?? [])
 		items.push({ check: 'payment_method_bank_missing', key: row.id, params: { name: row.name }, recordId: row.id });
 	if (!facts.messages) items.push({ check: 'messages_not_set_up', key: 'msg91', params: {}, recordId: null });
+	for (const { channel, messages } of facts.messagesNotReady ?? [])
+		items.push({
+			check: 'message_templates_missing',
+			key: channel,
+			// The names are put in the reader's language on the page.
+			params: { channel, count: messages.length, messages: messages.join(',') },
+			recordId: null,
+		});
 	if (facts.pfMissing)
 		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });
 	if (facts.esiMissing)
 		items.push({ check: 'esi_numbers_missing', key: 'esi', params: { count: facts.esiMissing }, recordId: null });
 	if (facts.openingNumbersConfirmed === false)
 		items.push({ check: 'opening_numbers_not_confirmed', key: 'numbering', params: {}, recordId: null });
+	if (facts.booksStart && !facts.booksStart.on)
+		items.push({ check: 'books_start_not_set', key: 'company', params: {}, recordId: null });
+	else if (facts.booksStart?.on && !facts.booksStart.confirmed)
+		items.push({
+			check: 'books_start_not_confirmed',
+			key: 'company',
+			params: { day: facts.booksStart.on },
+			recordId: null,
+		});
+	if (facts.openingPayMissing?.count)
+		items.push({
+			check: 'opening_pay_missing',
+			key: 'payroll',
+			params: { ...facts.openingPayMissing },
+			recordId: null,
+		});
+	if (facts.taxInvoices && facts.taxInvoices.registered && !facts.taxInvoices.on)
+		items.push({ check: 'tax_invoices_off', key: 'features', params: {}, recordId: null });
+	if (facts.orderSettingsUnreadable?.length)
+		items.push({
+			check: 'order_settings_unreadable',
+			key: 'orders',
+			params: { settings: facts.orderSettingsUnreadable.join(', ') },
+			recordId: null,
+		});
 	return items;
 }
 

@@ -2,6 +2,10 @@ import type { OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
+import { refundGateway, RefundMemory } from './selling-refund-memory';
+
+refusalsInWords('gc_refusal_', 'rf_problem_');
 
 /** Gift card money in refund vouchers (brief "Gift cards", 7 Dec 2026): back to the gift card balance as new lots. */
 
@@ -46,16 +50,18 @@ const giftPay = pay({
 });
 
 function setup(payments: OrderPayment[]) {
-	const vouchers: RefundVoucher[] = [];
-	const saved: OrderPayment[] = [];
 	const posted: { lines: { ledger: unknown; creditPaise?: number }[] }[] = [];
-	const order = {
-		id: 'ord_1',
-		orderNumber: 'ST-2612-000001',
-		shipsFromLocationId: 'loc_bar',
-		buyer: { name: 'Priya Sharma', customerId: 'cus_1' },
-		lines: [{ lineId: 'a', quantity: 1, lineTotalINR: 7_500 }],
-	};
+	const memory = new RefundMemory(
+		{
+			id: 'ord_1',
+			orderNumber: 'ST-2612-000001',
+			shipsFromLocationId: 'loc_bar',
+			buyer: { name: 'Priya Sharma', customerId: 'cus_1' },
+			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 1_000 }],
+		},
+		[...payments],
+	);
+	const gateway = refundGateway({});
 	const giftCards = {
 		refundToCards: vi.fn(async (payment: OrderPayment, amountINR: number) => ({
 			lots: [
@@ -76,28 +82,15 @@ function setup(payments: OrderPayment[]) {
 	};
 	let n = 0;
 	const service = new RefundVouchersService(
-		{ changeStatus: async () => undefined, refundSettled: async () => undefined } as never,
-		{ findById: async (id: string) => (id === 'ord_1' ? order : null) } as never,
-		{
-			listByOrder: async () => payments,
-			findById: async (id: string) => payments.find((p) => p.id === id) ?? null,
-			save: async (p: OrderPayment) => (saved.push(p), p),
-		} as never,
+		memory.adminOrders as never,
+		{ findById: async (id: string) => (id === 'ord_1' ? memory.order : null) } as never,
+		memory.paymentStore as never,
 		{ listForOrder: async () => [] } as never,
-		{
-			insert: async (v: RefundVoucher) => void vouchers.push(v),
-			listForOrder: async () => [...vouchers],
-		} as never,
+		memory.voucherStore as never,
 		{ list: async () => [] } as never,
-		{
-			inr: {
-				gateway: 'ccavenue',
-				refundPayment: async () => ({ outcome: 'accepted', refundReference: 'x', refusalReason: null }),
-			},
-			paypal: null,
-		} as never,
+		{ inr: gateway.port, paypal: null } as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
-		{ issue: async () => `RF/26-27/00000${++n}` } as never,
+		{ issue: async () => `RF/26-27/00000${++n}`, refundRegistration: async () => null } as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 			ensureRoleLedger: async (role: string) => `led_${role}`,
@@ -110,7 +103,7 @@ function setup(payments: OrderPayment[]) {
 		null as never,
 		giftCards as never,
 	);
-	return { service, vouchers, saved, posted, giftCards };
+	return { service, memory, vouchers: memory.vouchers, posted, giftCards, asked: gateway.asked };
 }
 
 describe('a gift card payment refunded by a voucher', () => {
@@ -130,12 +123,12 @@ describe('a gift card payment refunded by a voucher', () => {
 		const gift = made2.find((v) => v.paymentId === 'pay_gc') as RefundVoucher;
 		expect(gift).toMatchObject({
 			how: 'gift_card',
-			reference: 'GRFpaygc',
+			reference: expect.stringMatching(/^Grf[0-9a-f]+$/),
 			amountINR: 3_000,
 			giftCardLots: [expect.objectContaining({ until: '2027-03-08' })],
 		});
 		expect(made.giftCards.refundToCards).toHaveBeenCalledWith(
-			giftPay,
+			expect.objectContaining({ id: 'pay_gc', giftCardDraws: giftPay.giftCardDraws }),
 			3_000,
 			{
 				orderId: 'ord_1',
@@ -151,7 +144,7 @@ describe('a gift card payment refunded by a voucher', () => {
 			creditPaise: 300_000,
 		});
 		// The payment keeps what came back on its draw, and reads Refunded.
-		expect(made.saved.find((p) => p.id === 'pay_gc')).toMatchObject({
+		expect(made.memory.payments.find((p) => p.id === 'pay_gc')).toMatchObject({
 			state: 'refunded',
 			giftCardDraws: [{ refundedINR: 3_000 }],
 		});
@@ -231,9 +224,35 @@ describe('the gift card balance as the way back, as the refund popup names it (b
 });
 
 describe('a bought gift card’s money back to its buyer (within 7 days, not added)', () => {
-	// Owed (audit verdict S1, 23 Dec 2026): the give-back is now `giftCardIntents` (vouchers "to send" in the card's own
-	// transaction) and `sendGiftCardRefund`; the plan, the two vouchers and "nothing left" belong to the test pass.
-	it.todo('plans the way back through the gateway first, saves the vouchers to send, then sends them');
+	it('plans the way back through the gateway first, saves the vouchers to send, then sends them', async () => {
+		const wallet = pay({ id: 'pay_w', method: 'wallet', amountINR: 1_000, amount: 1_000, gateway: null });
+		const made = setup([wallet, pay()]);
+		const plan = await made.service.giftCardRefundPlan('ord_1', 5_000);
+		expect(plan.order.id).toBe('ord_1');
+		expect(plan.parts.map(([payment, inr]) => [payment.id, inr])).toEqual([
+			['pay_gw', 4_500],
+			['pay_w', 500],
+		]);
+		// What the gateway payment covers alone takes nothing from the others.
+		expect((await made.service.giftCardRefundPlan('ord_1', 4_500)).parts).toHaveLength(1);
+		const intents = await made.service.giftCardIntents(plan.order, 'gc_9', 5_000, actor, NOW, {} as never);
+		expect(intents.map((v) => [v.paymentId, v.how, v.amountINR, v.status, v.eventKey, v.reason])).toEqual([
+			['pay_gw', 'gateway', 4_500, 'to_send', 'gift_card:gc_9', 'gift_card_refunded'],
+			['pay_w', 'wallet', 500, 'to_send', 'gift_card:gc_9', 'gift_card_refunded'],
+		]);
+		// Nothing was asked of the gateway before its voucher existed.
+		expect(made.asked).toEqual([]);
+		const sent = await made.service.sendGiftCardRefund(intents, actor);
+		expect(sent.map((v) => [v.status, v.actions])).toEqual([
+			['refunded', []],
+			['refunded', []],
+		]);
+		expect(made.asked).toEqual([expect.objectContaining({ amountMinor: 450_000 })]);
+		// The same card is never given back twice.
+		await expect(made.service.giftCardIntents(plan.order, 'gc_9', 100, actor, NOW, {} as never)).rejects.toThrow(
+			'refund_already_started',
+		);
+	});
 
 	it('refuses money typed in by hand, and more than was paid', async () => {
 		const upi = pay({ id: 'pay_upi', method: 'upi', gateway: null });

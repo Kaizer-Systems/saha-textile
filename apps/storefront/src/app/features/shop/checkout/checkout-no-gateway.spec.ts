@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NEVER } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -24,7 +25,13 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectQuery: (options: () => { queryKey: unknown[] }) => {
 		const key = options().queryKey;
 		if (key[1] === 'quote')
-			return { data: quoteData, isError: () => false, isPending: () => false, refetch: vi.fn() };
+			return {
+				data: quoteData,
+				isError: () => false,
+				error: () => null,
+				isPlaceholderData: () => false,
+				refetch: vi.fn(),
+			};
 		if (key[1] === 'currencies')
 			return { data: signal([{ code: 'INR', symbol: '₹', enabled: true, rateFromINR: 1 }]) };
 		return {
@@ -82,7 +89,7 @@ function page() {
 				},
 			},
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: 'INR' }), setCurrency: vi.fn() } },
-			{ provide: CartFacade, useValue: { deleteCart: vi.fn() } },
+			{ provide: CartFacade, useValue: { cartItems$: NEVER, deleteCart: vi.fn() } },
 		],
 	});
 	const fixture = TestBed.createComponent(Checkout);

@@ -22,6 +22,7 @@ import {
 	ActivationReadRequest,
 	type ActivationReadResponse,
 	type AuthSessionResponse,
+	type CustomerAuthState,
 	type EmailVerificationResult,
 	EmailOtpRequest,
 	EmailOtpVerifyRequest,
@@ -32,6 +33,7 @@ import {
 	PasswordResetRequest,
 	SetPasswordRequest,
 	FinaliseSignupRequest,
+	type SignupField,
 	SignupOtpRequestBody,
 	SignupOtpVerifyRequest,
 	SignupSignInExistingRequest,
@@ -64,7 +66,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
 import { TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
-import { AuthService } from './auth.service';
+import { AuthService, codeChannelOf } from './auth.service';
 import { Principal } from './ownership';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -72,6 +74,7 @@ import {
 	DuplicateIdentifierError,
 	mayRemoveCredential,
 	stepUpMethodFor,
+	type PendingSignup,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -283,23 +286,32 @@ export class StorefrontAuthController {
 		 * would have left the unverified door open next to the locked one, and an attacker uses
 		 * whichever door opens.
 		 *
-		 * Nothing here is rate-limited on the address, because nothing here reveals anything about
-		 * one: starting a signup is not an oracle. The cost controls live on the SEND.
+		 * Limited per caller only, so nobody fills the collection. Not on the address, because nothing
+		 * here reveals anything about one, and a limit on it would let a stranger use up somebody
+		 * else's. The cost controls live on the SEND.
 		 */
-		const sessionKey = this.signupKey(request) ?? this.signup.newSessionKey();
-		const record = await this.signup.start({
-			sessionKey,
-			origin: 'password',
-			email: body.email,
-			phone: body.phone,
-			displayName: body.displayName,
-			marketingOptIn: body.marketingOptIn,
-			guestCartId: body.guestCartId ?? null,
-		});
+		const limit = await this.auth.consumeRateLimit('storefront_register', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
-		// httpOnly: a script that could read this could resume somebody else's half-finished signup.
-		void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
-		return this.signup.toState(record);
+		const sessionKey = this.signupKey(request) ?? this.signup.newSessionKey();
+		try {
+			// A second tab's first Verify goes on with the sign-up the first tab has open.
+			const record = await this.signup.start({
+				sessionKey,
+				origin: 'password',
+				email: body.email,
+				phone: body.phone,
+				displayName: body.displayName,
+				marketingOptIn: body.marketingOptIn,
+				guestCartId: body.guestCartId ?? null,
+			});
+
+			// httpOnly: a script that could read this could resume somebody else's half-finished signup.
+			void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
+			return this.signup.toState(record);
+		} catch (error) {
+			return this.refuse(error);
+		}
 	}
 
 	@Post('signup/field')
@@ -326,7 +338,7 @@ export class StorefrontAuthController {
 	): Promise<PendingSignupState> {
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			return this.signup.toState(await this.signup.requestOtp(record, body.field));
+			return this.signup.toState(await this.signup.requestOtp(record, body.field, request.ip));
 		} catch (error) {
 			return this.refuse(error);
 		}
@@ -341,10 +353,14 @@ export class StorefrontAuthController {
 	async verifySignupOtp(
 		@Body(new ZodValidationPipe(SignupOtpVerifyRequest)) body: SignupOtpVerifyRequest,
 		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<SignupOtpVerifyResponse> {
+		// The same two limits as every other code: the caller's here, the address's in `tryOtp`.
+		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			const result = await this.signup.verifyOtp(record, body.field, body.code);
+			const result = await this.signup.verifyOtp(record, body.field, body.code, request.ip);
 			return {
 				state: this.signup.toState(result.record),
 				// Safe to answer now, and ONLY now: the caller just proved they control this address.
@@ -368,6 +384,10 @@ export class StorefrontAuthController {
 	 * owner. The request names only which field. The record is consumed, so the proof opens one
 	 * session once, and NOTHING else from the abandoned signup reaches the account — not the other
 	 * field's value, not a provider identity. Connecting a provider stays behind step-up.
+	 *
+	 * The account opened is the one that holds the value of the record that was SPENT, looked up
+	 * after spending it. The lookup before it only answers a person who has no account to open
+	 * without costing them their proof.
 	 */
 	@Post('signup/sign-in-existing')
 	@Public()
@@ -383,14 +403,10 @@ export class StorefrontAuthController {
 	): Promise<AuthSessionResponse> {
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			const ownerId = await this.signup.provenOwner(record, body.field);
-			if (!ownerId) throw new SignupError('signup_no_existing_account');
+			await this.accountOpenedBy(record, body.field);
 
-			// The same rule as a one-time-code login: only an active account opens.
-			const user = await this.auth.customerAuthRepository.findAuthStateById(ownerId);
-			if (!user || user.status !== 'active') throw new SignupError('account_not_accessible');
-
-			await this.signup.consume(record);
+			const spent = await this.signup.consumeField(record, body.field);
+			const user = await this.accountOpenedBy(spent, body.field);
 			void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
 
 			const { session } = await this.sessions.establish({
@@ -415,6 +431,15 @@ export class StorefrontAuthController {
 		} catch (error) {
 			return this.refuse(error);
 		}
+	}
+
+	/** The account a proven sign-up value opens. The same rule as a one-time-code login: only an active one. */
+	private async accountOpenedBy(record: PendingSignup, field: SignupField): Promise<CustomerAuthState> {
+		const ownerId = await this.signup.provenOwner(record, field);
+		if (!ownerId) throw new SignupError('signup_no_existing_account');
+		const user = await this.auth.customerAuthRepository.findAuthStateById(ownerId);
+		if (!user || user.status !== 'active') throw new SignupError('account_not_accessible');
+		return user;
 	}
 
 	@Post('signup/finalise')
@@ -446,6 +471,10 @@ export class StorefrontAuthController {
 			if (resolution.kind === 'conflict') throw new SignupError('signup_identifier_conflict');
 			if (resolution.kind === 'existing') throw new SignupError('signup_identifier_taken');
 
+			// The name as the form shows it now; one given with the first Verify stands in when the request names none.
+			const displayName = body.displayName ?? record.displayName;
+			if (!displayName) throw new SignupError('signup_name_needed');
+
 			/**
 			 * The terms versions and the offers box's words are checked here too, before the proof is spent (consent
 			 * brief, 23 Dec 2026). The box is read now, when Sign Up is pressed: it used to go only with the first Verify,
@@ -476,16 +505,17 @@ export class StorefrontAuthController {
 			 * would guess.
 			 *
 			 * Every identifier comes from the CONSUMED record. The request carried none, which is why
-			 * a caller cannot name an address at the moment an account is minted.
+			 * a caller cannot name an address at the moment an account is minted. Both are written as
+			 * verified because the record is spent only while both are.
 			 */
 			const customer = await this.transactions.withTransaction(async () => {
 				const created = await this.auth.customerRepository.save({
 					id: `cus_${randomUUID()}`,
 					email: consumed.email.value,
-					emailVerified: true,
+					emailVerified: consumed.email.verified,
 					phone: consumed.phone.value,
-					phoneVerified: true,
-					displayName: consumed.displayName ?? undefined,
+					phoneVerified: consumed.phone.verified,
+					displayName,
 					status: 'active',
 					// Ignored by `save` — identity links are written below, through the repository
 					// that owns them.
@@ -501,7 +531,7 @@ export class StorefrontAuthController {
 
 				/**
 				 * The provider link, written through `AuthIdentityRepository`, which is what sign-in
-				 * reads. `attachProvider` parked the provider and subject on the pending record
+				 * reads. The start of the sign-up parked the provider and subject on the pending record
 				 * precisely so that finalisation could not be TOLD which provider to trust. Nothing
 				 * read them back, so a social signup created no `authIdentities` row at all: the next
 				 * Google or Facebook click did not recognise the account it had just made, and signup
@@ -635,8 +665,13 @@ export class StorefrontAuthController {
 
 			if (customerId) {
 				const state = await this.auth.customerAuthRepository.findAuthStateById(customerId);
+				// The provider proved who this is, so they may be told; an account that is off opens no session and shows
+				// none of its details, as with every other way of signing in.
+				if (state?.status !== 'active') {
+					throw domainRefusal('account_not_accessible', 'That account cannot be used');
+				}
 				const { session } = await this.sessions.establish({
-					user: { id: customerId, role: null, tokenVersion: state?.tokenVersion ?? 0, permissionsVersion: 0 },
+					user: { id: customerId, role: null, tokenVersion: state.tokenVersion, permissionsVersion: 0 },
 					audience: 'storefront',
 					request,
 					reply,
@@ -714,8 +749,8 @@ export class StorefrontAuthController {
 				guestCartId,
 				emailPreVerified: identity.emailVerified,
 				emailLocked: identity.emailVerified,
+				identity,
 			});
-			await this.signup.attachProvider(record, identity);
 
 			void reply.setCookie(cookieNames(this.config).signup, sessionKey, sessionCookieOptions(this.config, 1800));
 			return {
@@ -779,15 +814,25 @@ export class StorefrontAuthController {
 		const destination = body.channel === 'email' ? customer.email : customer.phone;
 		if (!destination) throw domainRefusal('step_up_required', 'That channel is unavailable');
 
-		const limit = await this.auth.consumeRateLimit('otp_request', { identifier: destination, ip: request.ip });
-		if (!limit.allowed) throw tooManyRequests(limit, reply);
+		const { decision, giveBack } = await this.auth.reserveCodeSend({
+			destination,
+			ip: request.ip,
+			accountId: principal.userId,
+		});
+		if (!decision.allowed) throw tooManyRequests(decision, reply);
 
-		await this.auth.issueOtp({
+		const outcome = await this.auth.issueOtp({
 			identifier: destination,
 			purpose: 'step_up',
 			channel: body.channel,
 			userId: principal.userId,
 		});
+		// The person's own address, so saying that nothing could be sent tells nobody anything.
+		if (outcome !== 'sent') {
+			// A send the provider was asked for stays counted: it may have cost.
+			if (outcome === 'notTried') await giveBack();
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
+		}
 		return ACCEPTED;
 	}
 
@@ -886,32 +931,34 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const identifier = this.identifierOf(body);
-		const scopes = { identifier, ip: request.ip };
-		const limit = await this.auth.checkRateLimit('storefront_login', scopes);
-		if (!limit.allowed) {
-			// An address-scoped refusal is about the network, so it may be stated plainly. An
-			// identifier-scoped one keeps the generic credential failure, so an attacker
-			// cannot read the response to learn when their budget resets.
-			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
-			throw new UnauthorizedException('Invalid credentials');
-		}
+		// An address-scoped refusal is about the network, so it may be stated plainly.
+		const limit = await this.auth.checkRateLimit('storefront_login', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
 
 		const user = await this.auth.findCustomerByIdentifier(identifier);
-		const valid = await this.auth.verifyPassword(user, body.password);
+		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email or its mobile number is
+		// used. An address no account answers to is counted under what was typed. The attempt is reserved before the
+		// password is looked at, in one atomic step, so guesses sent together get the limit between them on any number
+		// of API copies; a correct password gives the whole budget back below. A spent budget answers as a wrong
+		// password does, so the response never says when it resets.
+		const counted = user?.id ?? identifier.toLowerCase();
+		const reserved = await this.auth.reserveRateLimitAttempt('storefront_login', counted);
+		// Spent or not, one password hash is computed, so the answer takes as long either way.
+		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
 
 		// One message for every failure mode: unknown address, wrong password,
 		// non-active account, and operator-only address (population-scoped lookup never
 		// resolves adminUsers here — `DEC-ACCOUNT-SEPARATION` D1 / storefront rejection).
 		if (!user || !valid || user.status !== 'active') {
-			// Only failures are counted, so a signed-in customer never spends budget they
+			// Only failures are counted against the address, so a signed-in customer never spends budget they
 			// share with thousands of others behind the same carrier-grade NAT address.
-			await this.auth.recordRateLimitFailure('storefront_login', scopes);
+			await this.auth.recordRateLimitFailure('storefront_login', { ip: request.ip });
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		// Success clears this account's budget — never the shared address budget, which an
 		// attacker could otherwise wipe by logging into an account they control.
-		await this.auth.clearRateLimitIdentifier('storefront_login', identifier);
+		await this.auth.clearRateLimitIdentifier('storefront_login', counted);
 
 		// A storefront password login must never mint an admin session.
 		await this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
@@ -953,23 +1000,17 @@ export class StorefrontAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<GenericAcceptedResponse> {
 		const identifier = this.identifierOf(body);
+		// A code that cannot go to anybody (switched off, or no template yet) is said before anything is counted or
+		// looked up: the answer is the same for every address.
+		if (!(await this.auth.canSend('otp_login', codeChannelOf(identifier))))
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
 		// Refusal answers exactly like a real send. A 429 here would tell a caller which
 		// addresses have been asked for recently, which is the enumeration this endpoint
 		// exists to avoid.
-		const limit = await this.auth.consumeRateLimit('otp_request', { identifier, ip: request.ip });
-		if (!limit.allowed) return ACCEPTED;
-
-		const user = await this.auth.findCustomerByIdentifier(identifier);
-		if (body.purpose === 'login' && (!user || user.status !== 'active')) return ACCEPTED;
-
-		await this.auth.issueOtp({
-			identifier,
-			purpose: body.purpose,
-			// The code follows the identifier the person actually gave. Sending an email code to
-			// somebody who typed a phone number would tell them an address exists on the account.
-			channel: identifier.includes('@') ? 'email' : 'sms',
-			userId: user?.id ?? null,
-		});
+		const { decision } = await this.auth.reserveCodeSend({ destination: identifier, ip: request.ip });
+		// The account is looked up, and the code made and sent, after this request is answered: the request does the
+		// same work for an address with an account and one without, so its timing says nothing either.
+		if (decision.allowed) await this.auth.queueSignInCode(identifier);
 		return ACCEPTED;
 	}
 
@@ -983,22 +1024,18 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const identifier = this.identifierOf(body);
-		const scopes = { identifier, ip: request.ip };
-		const limit = await this.auth.checkRateLimit('otp_verify', scopes);
-		if (!limit.allowed) {
-			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
+		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
+		if (!limit.allowed) throw tooManyRequests(limit, reply);
+
+		const result = await this.auth.tryOtp({ identifier, purpose: 'login', code: body.code, ip: request.ip });
+		if (!result) throw new UnauthorizedException('Invalid or expired code');
+
+		// The code proved the address or number, so it opens the account that holds it now, and only when that is the
+		// account the code was sent for: an address that moved to another account opens neither.
+		const user = await this.auth.findCustomerByIdentifier(identifier);
+		if (user?.id !== result.userId || user.status !== 'active') {
 			throw new UnauthorizedException('Invalid or expired code');
 		}
-
-		const result = await this.auth.verifyOtp({ identifier, purpose: 'login', code: body.code });
-		if (!result?.userId) {
-			await this.auth.recordRateLimitFailure('otp_verify', scopes);
-			throw new UnauthorizedException('Invalid or expired code');
-		}
-		await this.auth.clearRateLimitIdentifier('otp_verify', identifier);
-
-		const user = await this.auth.customerAuthRepository.findAuthStateById(result.userId);
-		if (!user || user.status !== 'active') throw new UnauthorizedException('Invalid or expired code');
 
 		const { session } = await this.sessions.establish({
 			user: {
@@ -1038,6 +1075,10 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<AuthSessionResponse> {
 		const { session } = await this.sessions.refresh({ request, reply, audience: 'storefront' });
+		// A guest bag this browser still carries joins the account's bag as it does at sign-in: whatever was added
+		// while the browser was not known as the person is never left in a bag they cannot see. The join is claimed
+		// in the store, so two tabs or two API copies rotating together add its lines once.
+		await this.adoptGuestCart(session.userId, request, reply);
 		return {
 			user: await this.auth.publicCustomer(session.userId),
 			session: {
@@ -1068,12 +1109,15 @@ export class StorefrontAuthController {
 		@Req() request: FastifyRequest,
 	): Promise<GenericAcceptedResponse> {
 		const identifier = this.identifierOf(body);
+		// Reset links that cannot go to anybody are said before the address is looked up: the same answer for every one.
+		if (!(await this.auth.canSend('password_reset', 'email')))
+			throw domainRefusal('email_not_sent', 'The email could not be sent');
 		// Refused or not, the answer is identical: this endpoint must never confirm that an
 		// address is known, and a rate-limit response would do exactly that.
 		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
 		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
 		// the same work for a known address and an unknown one, so its timing says nothing either.
-		if (limit.allowed) this.auth.queuePasswordReset(identifier, 'storefront');
+		if (limit.allowed) await this.auth.queuePasswordReset(identifier);
 		return ACCEPTED;
 	}
 
@@ -1088,7 +1132,7 @@ export class StorefrontAuthController {
 		@Body(new ZodValidationPipe(PasswordResetRequest)) body: PasswordResetRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
-		const result = await this.auth.completePasswordReset(body.token, body.newPassword);
+		const result = await this.auth.completePasswordReset(body.token, body.newPassword, 'storefront');
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
 		// A reset answers a suspected compromise: every other signed-in device is signed out.
@@ -1328,8 +1372,12 @@ export class StorefrontAuthController {
 		const user = await this.auth.customerAuthRepository.findAuthStateById(principal.userId);
 		// Already-verified and rate-limited callers get the same answer as a real send.
 		if (user?.email && !user.emailVerified) {
-			const limit = await this.auth.consumeRateLimit('otp_request', { identifier: user.email, ip: request.ip });
-			if (limit.allowed) {
+			const { decision } = await this.auth.reserveCodeSend({
+				destination: user.email,
+				ip: request.ip,
+				accountId: user.id,
+			});
+			if (decision.allowed) {
 				await this.auth.issueEmailVerification(user.id, user.email);
 			}
 		}

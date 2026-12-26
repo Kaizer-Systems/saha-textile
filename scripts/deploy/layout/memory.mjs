@@ -47,16 +47,17 @@ export const MEMORY_SIZES = [
 
 /**
  * Ceilings that never change, per copy, by Compose service: admin is static files, the edge, the link, the portal and
- * the console with their tunnels. `console` follows CONSOLE_MEMORY's default (parts/console.yaml).
+ * the console with their tunnels, and the portal's own program. `console` follows CONSOLE_MEMORY's default (parts/console.yaml).
  */
 export const FIXED_MB = {
 	admin: 64,
 	edge: 128,
 	link: 64,
 	portal: 64,
-	'portal-tunnel': 128,
+	'portal-service': 96,
+	'portal-tunnel': 80,
 	console: 512,
-	'console-tunnel': 128,
+	'console-tunnel': 80,
 	// The server's scaler (parts/scaler.yaml), wherever it runs: a server with a part that scales, and every server of
 	// several for its watcher (R3-E d). Its room comes out of a data part's figure (serverMemory). 96 MB: with its
 	// watchers and /ops it peaks near 75 MB as it starts and holds 43 to 45 MB (lead, 19 Dec).

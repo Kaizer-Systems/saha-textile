@@ -4,29 +4,40 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { VOUCHER_TABS } from './accounts-list-page';
+import { BeforeBooksTab } from './before-books-tab';
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
 
 import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts';
 
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /** Accounts › Vouchers (accounts brief A, Q3, Q4): every voucher in a period, by kind, with a search. */
 @Component({
 	selector: 'app-vouchers-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, RouterLink, ShortDatePipe],
+	imports: [
+		WholeNumbersPipe,
+		BeforeBooksTab,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		RouterLink,
+		ShortDatePipe,
+	],
 	templateUrl: './vouchers-list.html',
 })
 export class VouchersListPage {
@@ -56,7 +67,7 @@ export class VouchersListPage {
 			firstValueFrom(
 				this.gateway.vouchers({
 					from: this.range().from ?? '2000-01-01',
-					to: this.range().to ?? today(),
+					to: this.range().to ?? todayInIndia(),
 					kinds: this.kind() ? [this.kind() as VoucherKind] : [],
 					search: this.search().trim(),
 					page: this.page(),
@@ -86,7 +97,9 @@ export class VouchersListPage {
 			await firstValueFrom(this.gateway.deleteDraft(id));
 			await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.drafts });
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(
+				ledgerRefusal(error, (key, params) => this.transloco.translate(key, params), 'ord_action_failed'),
+			);
 		}
 	}
 

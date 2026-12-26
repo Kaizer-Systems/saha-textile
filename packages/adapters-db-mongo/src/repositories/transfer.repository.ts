@@ -1,5 +1,11 @@
 import { StockTransfer, TRANSFER_CHIPS, type BranchInvoice, type TransferChip } from '@saha-textile/contracts';
-import type { TransactionContext, TransferRepository } from '@saha-textile/core-domain';
+import {
+	firstMomentAfter,
+	monthEnd,
+	type TransactionContext,
+	type TransferRepository,
+	firstMomentOf,
+} from '@saha-textile/core-domain';
 
 import type { AggregateDoc } from '../models/purchasing.model';
 import { StockTransferModel } from '../models/transfer.model';
@@ -14,13 +20,6 @@ const docOf = (transfer: StockTransfer) => {
 	return { _id: id, ...rest };
 };
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The start of an India day as an instant, for a range on `createdAt`. */
-const istStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
-const nextDay = (day: string): string => {
-	const date = new Date(`${day}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + 1);
-	return date.toISOString().slice(0, 10);
-};
 
 const CHIP_FILTERS: Record<TransferChip, Record<string, unknown>> = {
 	all: {},
@@ -60,7 +59,7 @@ export class MongoTransferRepository implements TransferRepository {
 	async list(query: Parameters<TransferRepository['list']>[0]) {
 		const re = query.search ? new RegExp(escapeRegex(query.search), 'i') : null;
 		const base: Record<string, unknown> = {
-			createdAt: { $gte: istStart(query.from), $lt: istStart(nextDay(query.to)) },
+			createdAt: { $gte: firstMomentOf(query.from), $lt: firstMomentAfter(query.to) },
 			...(query.locationIds
 				? {
 						$or: [
@@ -148,7 +147,7 @@ export class MongoTransferRepository implements TransferRepository {
 			timeline: {
 				$elemMatch: {
 					status: 'in_transit',
-					at: { $gte: istStart(`${month}-01`), $lt: istStart(nextMonth(month)) },
+					at: { $gte: firstMomentOf(`${month}-01`), $lt: firstMomentAfter(monthEnd(month)) },
 				},
 			},
 		})
@@ -189,10 +188,4 @@ export class MongoTransferRepository implements TransferRepository {
 			.map(transferOf)
 			.filter((t): t is StockTransfer & { branchInvoice: BranchInvoice } => !!t.branchInvoice);
 	}
-}
-
-/** The first day of the month after `YYYY-MM`. */
-function nextMonth(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 }

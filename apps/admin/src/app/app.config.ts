@@ -26,11 +26,14 @@ import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { HttpAdminAuthGateway } from '@core/auth/http-auth.gateway';
 import { provideAdminSessionBootstrap } from '@core/auth/session-bootstrap';
 import { provideRuntimeConfig } from '@core/config/runtime-config';
+import { CountriesNotOfferedGateway } from '@core/countries-not-offered/countries-not-offered.gateway';
+import { HttpCountriesNotOfferedGateway } from '@core/countries-not-offered/http-countries-not-offered.gateway';
 import { provideActiveLanguages, savedLanguages } from '@core/i18n/active-languages';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { HttpMediaLibraryGateway } from '@core/media-library/http-media-library.gateway';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
@@ -63,6 +66,7 @@ export const appConfig: ApplicationConfig = {
 		{ provide: AdminCommunicationsGateway, useClass: HttpAdminCommunicationsGateway },
 		{ provide: MediaProfilesGateway, useClass: HttpMediaProfilesGateway },
 		{ provide: AdminLanguagesGateway, useClass: HttpAdminLanguagesGateway },
+		{ provide: CountriesNotOfferedGateway, useClass: HttpCountriesNotOfferedGateway },
 		{ provide: MediaLibraryGateway, useClass: HttpMediaLibraryGateway },
 		// Admin roles + permission registry gateway (auth pass 5c.3 UI wiring).
 		{ provide: AdminRolesGateway, useClass: HttpAdminRolesGateway },
@@ -94,6 +98,12 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Last, so nearest the API: a refused download's reason is read before anyone above looks for it.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: RefusalBodyInterceptor,
 			multi: true,
 		},
 		// Transloco — the locked i18n lib (ngx-translate fully removed). Loads

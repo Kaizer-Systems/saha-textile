@@ -312,11 +312,68 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(await repo.listByUser(`${P}buyer`, {} as never)).toMatchObject({ page: 1, pageSize: 20 });
 		});
 
+		it('searches and dates a buyer’s orders in the database, counting every one found', async () => {
+			const buyer = `${P}reader`;
+			const row = (name: string, day: string | null, status: string, orderNumber = `${P}no-${name}`) =>
+				insertRaw(OrderModel, {
+					...(order(name, { userId: buyer, orderNumber, status }) as Record<string, unknown>),
+					_id: `${P}${name}`,
+					...(day ? { createdAt: new Date(day) } : {}),
+				});
+			await row('r1', '2026-11-01T00:00:00.000Z', 'shipped', `${P}no-(1)`);
+			await row('r2', '2026-11-02T00:00:00.000Z', 'awaiting_payment');
+			await row('r3', '2026-11-03T00:00:00.000Z', 'pending');
+			await row('r4', '2026-11-03T00:00:00.000Z', 'delivered');
+			await row('r5', null, 'delivered');
+			const found = async (query: Record<string, unknown>) => {
+				const page = await repo.listByUser(buyer, query);
+				return [page.items.map((one) => one.id.slice(P.length)), page.total];
+			};
+			// The newest first; two of one moment keep their order from page to page.
+			expect(await found({})).toEqual([['r4', 'r3', 'r2', 'r1', 'r5'], 5]);
+			expect(await found({ page: 2, pageSize: 2 })).toEqual([['r2', 'r1'], 5]);
+			// By a part of the number (its signs are signs), of the id, and by the status in today's words.
+			expect(await found({ search: ' NO-(1) ' })).toEqual([['r1'], 1]);
+			expect(await found({ search: 'R4' })).toEqual([['r4'], 1]);
+			expect(await found({ search: 'Awaiting pay', pageSize: 1 })).toEqual([['r3'], 2]);
+			expect(await found({ search: 'nothing' })).toEqual([[], 0]);
+			// From a moment and before another one, and an order without a day is in none.
+			expect(await found({ from: '2026-11-02T00:00:00.000Z' })).toEqual([['r4', 'r3', 'r2'], 3]);
+			expect(await found({ to: '2026-11-02T00:00:00.000Z', search: 'no-' })).toEqual([['r1'], 1]);
+			await OrderModel.deleteMany({ userId: buyer });
+		});
+
 		it('lists purchased orders with their lines', async () => {
 			const rows = await repo.listPurchased();
 			expect(rows.find((row) => row.lines[0]?.productId === `${P}prod`)).toMatchObject({
 				lines: [{ productId: `${P}prod`, quantity: 2 }],
 			});
+		});
+
+		it('counts a cut of fabric as one piece, and nothing of a line left out whole', async () => {
+			await insertRaw(ProductModel, {
+				_id: `${P}cloth`,
+				slug: `${P}cloth`,
+				sku: `${P}cloth`,
+				status: 'live',
+				soldBy: 'metre',
+			});
+			await insertRaw(OrderModel, {
+				_id: `${P}cut`,
+				orderNumber: `${P}cut`,
+				status: 'paid',
+				// 5.5 m, three stoles of which one was left out, and a saree left out whole.
+				lines: [
+					{ productId: `${P}cloth`, quantity: 55 },
+					{ productId: `${P}stole`, quantity: 3, leftOut: [{ quantity: 1 }] },
+					{ productId: `${P}gone`, quantity: 1, leftOut: [{ quantity: 1 }] },
+				],
+			});
+			const rows = await repo.listPurchased();
+			expect(rows.find((row) => row.lines[0]?.productId === `${P}cloth`)?.lines).toEqual([
+				{ productId: `${P}cloth`, quantity: 1 },
+				{ productId: `${P}stole`, quantity: 2 },
+			]);
 		});
 
 		it('gives an order with no date the earliest time', async () => {
@@ -379,14 +436,26 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		});
 
 		it('records a send, and misses a stranger', async () => {
-			const sent = await repo.recordSend(`${P}pc1`, at, '2030-02-01T00:00:00.000Z');
-			expect(sent?.sends).toBe(1);
-			expect(await repo.recordSend(`${P}none`, at, at)).toBeNull();
+			const claim = {
+				newValue: 'other@example.test',
+				sendsBefore: 0,
+				sentAt: at,
+				expiresAt: '2030-02-01T00:00:00.000Z',
+			};
+			// A code for the address the change held before is not a send of this one.
+			expect(await repo.claimSend(`${P}pc1`, { ...claim, newValue: 'new@example.test' })).toBeNull();
+			expect((await repo.claimSend(`${P}pc1`, claim))?.sends).toBe(1);
+			expect(await repo.claimSend(`${P}pc1`, claim)).toBeNull();
+			expect(await repo.claimSend(`${P}none`, claim)).toBeNull();
 		});
 
 		it('consumes once', async () => {
-			expect((await repo.consume(`${P}pc1`))?.id).toBe(`${P}pc1`);
-			expect(await repo.consume(`${P}pc1`)).toBeNull();
+			const proven = { field: 'email' as const, newValue: 'other@example.test' };
+			// The code of an address the change held before, or of the other field, spends nothing.
+			expect(await repo.consume(`${P}pc1`, { ...proven, newValue: 'new@example.test' })).toBeNull();
+			expect(await repo.consume(`${P}pc1`, { ...proven, field: 'phone' })).toBeNull();
+			expect((await repo.consume(`${P}pc1`, proven))?.id).toBe(`${P}pc1`);
+			expect(await repo.consume(`${P}pc1`, proven)).toBeNull();
 		});
 
 		it('deletes by customer', async () => {
@@ -441,7 +510,6 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		it.each([
 			['category', { categoryId: `${P}cat` }],
 			['categories', { categoryIds: [`${P}cat`] }],
-			['tag', { tag: `${P}tag` }],
 			['search', { search: `${P}FILTERED` }],
 		])('filters by %s', async (_label, filter) => {
 			const result = await repo.list({ audience: 'public', ...filter } as never);
@@ -454,12 +522,11 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				featured: true,
 				onSale: true,
 				insight: 'trending',
-				tag: `${P}tag`,
 				page: 1,
 				pageSize: 5,
 			} as never);
 			expect(result).toMatchObject({ total: 1, page: 1, pageSize: 5 });
-			expect(await repo.list({ tag: `${P}tag`, categoryIds: [] } as never)).toMatchObject({
+			expect(await repo.list({ categoryIds: [] } as never)).toMatchObject({
 				page: 1,
 				pageSize: 20,
 			});
@@ -706,6 +773,13 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		it('lists what is active now or at a given time', async () => {
 			expect((await repo.listActive()).map((row) => row.id)).toContain(`${P}dated`);
 			expect((await repo.listActive('2019-01-01T00:00:00.000Z')).map((row) => row.id)).not.toContain(`${P}dated`);
+			await repo.save(promotion('year', { endsAt: '2027-03-31T18:29:00.000Z' }));
+			const at = async (iso: string) => (await repo.listActive(iso)).some((row) => row.id === `${P}year`);
+			// 11:59 pm in India counts to the end of that minute.
+			expect(await Promise.all([at('2027-03-31T18:29:59.999Z'), at('2027-03-31T18:30:00.000Z')])).toEqual([
+				true,
+				false,
+			]);
 		});
 	});
 
@@ -885,8 +959,9 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 		const repo = new MongoPendingSignupRepository();
 
 		it('misses strangers and keeps a sent time', async () => {
-			expect(await repo.recordSend(`${P}none`, 'email', at, at)).toBeNull();
-			expect(await repo.markVerified(`${P}none`, 'email', at)).toBeNull();
+			const claim = { value: 'a@example.test', sendsBefore: 0, sentAt: at, expiresAt: at };
+			expect(await repo.claimSend(`${P}none`, 'email', claim)).toBeNull();
+			expect(await repo.markVerified(`${P}none`, 'email', 'a@example.test', at)).toBeNull();
 			const field = (value: string) => ({ value, verified: false, locked: false, sends: 1, lastSentAt: at });
 			const started = await repo.start({
 				id: `${P}ps`,

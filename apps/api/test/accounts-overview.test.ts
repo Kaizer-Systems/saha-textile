@@ -32,6 +32,9 @@ const WB_MONTHLY = {
 	terms: [{ from: '2017-07-01', kind: 'regular', scheme: 'monthly' }],
 };
 
+/** Rule 47A's limit as RS-GST holds it. */
+const RULE_47A = { key: 'self_invoice_days', testedOn: 'document_date', days: 30, from: '2024-11-01', to: null };
+
 function setup(
 	options: {
 		drafts?: number;
@@ -71,8 +74,15 @@ function setup(
 		null as never,
 		null as never,
 		null as never,
-		(options.dueRules === false ? null : { ruleSetEntries: async () => DUE_DATES_V2.entries }) as never,
-		{ listRegistrations: async () => options.registrations ?? [WB_MONTHLY] } as never,
+		(options.dueRules === false
+			? null
+			: {
+					ruleSetEntries: async (set: string) => (set === 'RS-GST' ? [RULE_47A] : DUE_DATES_V2.entries),
+				}) as never,
+		{
+			listRegistrations: async () => options.registrations ?? [WB_MONTHLY],
+			getProfile: async () => null,
+		} as never,
 	);
 	return { service, ledger, reader };
 }
@@ -126,8 +136,9 @@ describe('the accounts overview', () => {
 		expect(ledger.balances).toHaveBeenCalledWith('2026-11-24', owner);
 		expect(reader.list).toHaveBeenCalledWith(
 			'selfInvoices',
-			expect.objectContaining({ chip: 'due_soon', from: '2017-07-01' }),
-			'2026-11-24',
+			// Every day the books have had: a read of what waits is not about a period.
+			expect.objectContaining({ chip: 'due_soon', from: '1900-01-01' }),
+			{ from: '2024-11-01', to: '2026-10-30' },
 		);
 	});
 

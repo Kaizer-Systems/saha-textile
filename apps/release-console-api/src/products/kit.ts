@@ -21,6 +21,7 @@ import type {
 	Repository,
 	Tone,
 } from '@saha-textile/release-console-contracts';
+import { indiaIso } from '@saha-textile/release-console-contracts';
 
 import type { CheckHistory } from '../families/check-history.js';
 import type { OpsKind } from '../projects/vendor-reads.service.js';
@@ -322,6 +323,7 @@ export function field(
 		required: false,
 		min: null,
 		max: null,
+		calendar: null,
 		readOnly: false,
 		...more,
 	};
@@ -389,6 +391,14 @@ export function bytes(n: number | null | undefined): string {
 	return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`;
 }
 export const usd = (n: number): string => `$${n.toFixed(2)}`;
+/**
+ * India time, as `2026-12-07T03:44:09.000Z` reads it (India keeps no summer time). A day alone, or a text that isn't a
+ * moment with its zone, stays as it is.
+ */
+export function india(iso: string): string {
+	const moment = /T.*(Z|[+-]\d\d:\d\d)$/.test(iso) && !Number.isNaN(Date.parse(iso));
+	return moment ? indiaIso(iso) : iso;
+}
 export function ago(iso: string | null | undefined): string {
 	if (!iso) return '—';
 	const t = Date.parse(iso);
@@ -398,9 +408,9 @@ export function ago(iso: string | null | undefined): string {
 	if (s < 5400) return `${Math.round(s / 60)} min ago`;
 	if (s < 129_600) return `${Math.round(s / 3600)} h ago`;
 	if (s < 86_400 * 60) return `${Math.round(s / 86_400)} days ago`;
-	return iso.slice(0, 10);
+	return india(iso).slice(0, 10);
 }
-export const when = (iso: string | null | undefined): string => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
+export const when = (iso: string | null | undefined): string => (iso ? india(iso).replace('T', ' ').slice(0, 16) : '—');
 export const yes = (b: unknown): string => (b === true ? 'on' : b === false ? 'off' : '—');
 export const toneOf = (status: string): Tone =>
 	/^(active|running|online|ok|healthy|available|ready|enabled|completed|up|live|success|succeeded|on)$/i.test(status)

@@ -1,0 +1,436 @@
+import type { Customer, FixedAsset, GiftCard, SearchTerm, TdsChallan } from '@saha-textile/contracts';
+import { BillSeenBeforeError, DuplicateIdentifierError, type BillKeyHolder } from '@saha-textile/core-domain';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { PendingAccountMessageModel } from '../src/models/pending-account-message.model';
+import { FixedAssetModel, YearCloseModel } from '../src/models/bank.model';
+import { TdsChallanModel, TdsDeductionModel } from '../src/models/cash.model';
+import { GiftCardModel } from '../src/models/gift-card.model';
+import { CustomerModel, SearchTermModel } from '../src/models/index';
+import { SupplierBillKeyModel } from '../src/models/purchasing.model';
+import { SearchOutboxModel } from '../src/models/search-outbox.model';
+import { MongoCustomerRepository } from '../src/repositories/customer.repository';
+import { MongoFixedAssetRepository } from '../src/repositories/fixed-asset.repository';
+import { MongoGiftCardRepository } from '../src/repositories/gift-card.repository';
+import { MongoPendingAccountMessageRepository } from '../src/repositories/pending-account-message.repository';
+import { MongoSearchOutboxRepository } from '../src/repositories/search-outbox.repository';
+import { MongoSearchTermRepository } from '../src/repositories/search-term.repository';
+import { MongoSupplierBillRegister } from '../src/repositories/supplier-bill-register.repository';
+import { MongoTdsRepository } from '../src/repositories/tds.repository';
+import { MongoYearCloseRepository } from '../src/repositories/year-close.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
+
+import { hasMongoEnv } from './mongo-test-env';
+import { allStored, type Doc, ownDatabase, put, refuseNext, stored } from './own-database';
+import { AT, NOW } from './row-fixtures';
+
+/** Queues and registers with one owner at a time: who holds a row, who may take it next, and what is refused. */
+describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () => {
+	ownDatabase('registers');
+	beforeAll(async () => {
+		for (const model of [CustomerModel, SearchTermModel, SupplierBillKeyModel]) await model.createIndexes();
+	}, 120_000);
+	afterEach(() => vi.restoreAllMocks());
+	const transactions = new MongoTransactionManager();
+
+	describe('account messages waiting to be sent', () => {
+		const messages = new MongoPendingAccountMessageRepository();
+		const MINUTE = 60_000;
+		const message = (id: string) => ({ id, kind: 'sign_up' as never, sealedIdentifier: `sealed-${id}` });
+		const fromNow = (ms: number) => new Date(Date.now() + ms);
+		const row = (id: string, heldUntil: Date, sendBy: Date, over: Doc = {}): Doc => ({
+			_id: id,
+			kind: 'sign_up',
+			sealedIdentifier: `sealed-${id}`,
+			askedAt: new Date(AT),
+			sendBy,
+			heldUntil,
+			...over,
+		});
+
+		it('keeps a request with the server’s own times, held for whoever asked', async () => {
+			const before = Date.now();
+			const kept = await messages.add(message('m1'), { sendWithinMs: 10 * MINUTE, holdMs: 2 * MINUTE });
+			expect(kept).toMatchObject({ id: 'm1', kind: 'sign_up', sealedIdentifier: 'sealed-m1', preparedAt: null });
+			expect(Math.abs(Date.parse(kept.askedAt) - before)).toBeLessThan(MINUTE);
+			expect(Date.parse(kept.sendBy) - Date.parse(kept.askedAt)).toBe(10 * MINUTE);
+			const stands = await stored(PendingAccountMessageModel, 'm1');
+			expect((stands?.['heldUntil'] as Date).getTime() - Date.parse(kept.askedAt)).toBe(2 * MINUTE);
+			// Held: nobody else takes it.
+			expect(await messages.claimNext(MINUTE)).toBeNull();
+		});
+
+		it('gives the one that waited longest to one asker, and none that is too late to send', async () => {
+			await put(
+				PendingAccountMessageModel,
+				row('late', fromNow(-9 * MINUTE), fromNow(-MINUTE)),
+				row('second', fromNow(-MINUTE), fromNow(5 * MINUTE)),
+				row('first', fromNow(-3 * MINUTE), fromNow(5 * MINUTE), { preparedAt: new Date(NOW) }),
+				row('held', fromNow(4 * MINUTE), fromNow(5 * MINUTE)),
+			);
+			expect(await messages.claimNext(MINUTE)).toMatchObject({ id: 'first', preparedAt: NOW });
+			await messages.markPrepared('held');
+			const prepared = (await stored(PendingAccountMessageModel, 'held'))?.['preparedAt'] as Date;
+			expect(Math.abs(prepared.getTime() - Date.now())).toBeLessThan(MINUTE);
+			expect(await messages.claimNext(MINUTE)).toMatchObject({ id: 'second', preparedAt: null });
+			expect(await messages.claimNext(MINUTE)).toBeNull();
+			await messages.remove('first');
+			expect((await allStored(PendingAccountMessageModel)).map((one) => one['_id'])).toEqual([
+				'held',
+				'late',
+				'second',
+			]);
+		});
+	});
+
+	describe('products whose stock moved', () => {
+		const queue = new MongoSearchOutboxRepository();
+		const at = new Date(NOW);
+
+		it('hands each one out until it is ended with the mark that was read', async () => {
+			await transactions.withTransaction((context) => queue.requestStockMoved(['p2', 'p1', 'p3'], at, context));
+			await queue.request(['p4'], at);
+			await queue.request([], at);
+			const read = await queue.stockMoved(2);
+			expect(read.map((one) => one.productId)).toEqual(['p1', 'p2']);
+			expect((await queue.stockMoved(9, 'p2')).map((one) => one.productId)).toEqual(['p3']);
+
+			// It moved again after it was read: ending the first move leaves the second to do.
+			await queue.requestStockMoved(['p1'], at);
+			for (const one of read) await queue.endStockMoved(one);
+			expect((await queue.stockMoved(9)).map((one) => one.productId)).toEqual(['p1', 'p3']);
+			// Ending a move leaves the search copies' own work as it was.
+			expect(await stored(SearchOutboxModel, 'p2')).toMatchObject({ stockMovedMark: null, doneAt: null });
+			expect((await queue.due(at, 9)).map((one) => one.productId).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+		});
+	});
+
+	it('refuses a search word whose name another holds, added or renamed', async () => {
+		const words = new MongoSearchTermRepository();
+		const term = (id: string, en: string): SearchTerm => ({
+			id,
+			name: { en },
+			spellings: {},
+			categoryIds: [],
+			productIds: [],
+			status: 'draft',
+			revision: 0,
+		});
+		expect(await words.save(term('w1', 'Kantha'), null)).toMatchObject({ saved: true });
+		expect(await words.save(term('w2', ' kantha '), null)).toEqual({ saved: false, reason: 'name_taken' });
+		await words.save(term('w2', 'Batik'), null);
+		expect(await words.save(term('w2', 'KANTHA'), 1)).toEqual({ saved: false, reason: 'name_taken' });
+		expect(await words.save(term('w2', 'Batik work'), 7)).toEqual({ saved: false, reason: 'stale' });
+		await expect(words.save(term('w1', 'Ikat'), null)).rejects.toMatchObject({ code: 11000 });
+		vi.spyOn(SearchTermModel, 'create').mockRejectedValueOnce({ code: 11000 });
+		await expect(words.save(term('w3', 'Ikat'), null)).rejects.toEqual({ code: 11000 });
+		expect((await words.findManyByIds(['w1', 'w2'])).map((one) => one.name['en']).sort()).toEqual([
+			'Batik',
+			'Kantha',
+		]);
+	});
+
+	it('holds a supplier’s paper for one document, outside a transaction too', async () => {
+		const register = new MongoSupplierBillRegister();
+		const holder = (id: string, over: Partial<BillKeyHolder> = {}): BillKeyHolder => ({
+			kind: 'purchaseEntry',
+			id,
+			parentId: null,
+			number: null,
+			paperNumber: 'INV-7',
+			...over,
+		});
+		await register.hold(holder('pe1'), ['k1', 'k2', 'k1'], AT);
+		await expect(register.hold(holder('pe2'), ['k2'], NOW)).rejects.toThrow(BillSeenBeforeError);
+		// Saved again with its number and one key less: the paper's row follows, claimed when it first was.
+		await register.hold(holder('pe1', { number: 'PE/1' }), ['k2'], NOW);
+		expect(await register.heldByAnother(['k1', 'k2'], null)).toEqual({
+			key: 'k2',
+			holder: holder('pe1', { number: 'PE/1' }),
+			claimedAt: AT,
+		});
+		expect(await register.heldByAnother(['k2'], { kind: 'purchaseEntry', id: 'pe1' })).toBeNull();
+		expect(await register.heldByAnother(['k2'], { kind: 'expenseBill', id: 'pe1' })).toMatchObject({ key: 'k2' });
+		expect(await register.heldByAnother([], null)).toBeNull();
+		vi.spyOn(SupplierBillKeyModel, 'insertMany').mockRejectedValueOnce(new Error('not authorized'));
+		await expect(register.hold(holder('pe3'), ['k9'], NOW)).rejects.toThrow('not authorized');
+		await register.release({ kind: 'purchaseEntry', id: 'pe1' });
+		expect(await allStored(SupplierBillKeyModel)).toEqual([]);
+	});
+
+	describe('a customer’s sign-in address changed for them', () => {
+		const customers = new MongoCustomerRepository();
+		const row = (id: string, over: Doc = {}): Doc => ({ _id: id, status: 'active', tokenVersion: 2, ...over });
+		const said = (customer: Customer | null) =>
+			customer && [customer.email, customer.emailVerified, customer.phone, customer.phoneVerified];
+
+		it('writes over what was read, unproven, and ends the sessions; never over a newer address', async () => {
+			await put(
+				CustomerModel,
+				row('c1', {
+					email: 'a@example.test',
+					emailVerified: true,
+					phone: '+919800000001',
+					phoneVerified: true,
+				}),
+				row('c2', { email: 'b@example.test' }),
+				row('c3', { email: 'c@example.test', status: 'deleted' }),
+			);
+			const email = { from: 'a@example.test', to: 'new@example.test' };
+			expect(said(await customers.changeSignInAddress('c1', { email }))).toEqual([
+				'new@example.test',
+				false,
+				'+919800000001',
+				true,
+			]);
+			expect(await stored(CustomerModel, 'c1')).toMatchObject({ tokenVersion: 3 });
+			expect(await customers.changeSignInAddress('c1', { email })).toBeNull();
+			expect(
+				said(
+					await transactions.withTransaction(() =>
+						customers.changeSignInAddress('c2', {
+							email: { from: 'b@example.test', to: 'b2@example.test' },
+							phone: { from: null, to: '+919800000002' },
+						}),
+					),
+				),
+			).toEqual(['b2@example.test', false, '+919800000002', false]);
+			expect(await customers.changeSignInAddress('c2', {})).toBeNull();
+			const ofDeleted = { from: 'c@example.test', to: 'c2@example.test' };
+			expect(await customers.changeSignInAddress('c3', { email: ofDeleted })).toBeNull();
+		});
+
+		it('names the address another customer signs in with, and passes on any other refusal', async () => {
+			await put(CustomerModel, row('c1', { phone: '+919800000001' }), row('c2', { email: 'b@example.test' }));
+			const phone = { from: null, to: '+919800000001' };
+			await expect(customers.changeSignInAddress('c2', { phone })).rejects.toThrow(DuplicateIdentifierError);
+			refuseNext(CustomerModel, 'findOneAndUpdate', 13, 'not authorized');
+			await expect(customers.changeSignInAddress('c2', { phone })).rejects.toThrow('not authorized');
+			expect(await stored(CustomerModel, 'c2')).toMatchObject({ email: 'b@example.test', tokenVersion: 2 });
+		});
+	});
+
+	it('stops, sends and refunds a gift card once each', async () => {
+		const cards = new MongoGiftCardRepository();
+		const card = (id: string, over: Doc = {}): Doc => ({
+			_id: id,
+			last4: '7Q4R',
+			kind: 'sold',
+			status: 'not_added',
+			amountINR: 5_000,
+			amount: 5_000,
+			leftPaise: 500_000,
+			designId: 'gd',
+			orderId: 'o1',
+			orderNumber: 'ST-o1',
+			boughtBy: null,
+			delivery: 'send',
+			heldBy: null,
+			sentAt: null,
+			blocked: null,
+			refundedAt: null,
+			soldOn: '2026-12-01',
+			expiresOn: '2027-12-01',
+			nextExpiresOn: '2027-12-01',
+			createdAt: AT,
+			updatedAt: AT,
+			...over,
+		});
+		await put(
+			GiftCardModel,
+			card('g1', { codeSealed: 'sealed-code' }),
+			card('g2', { heldBy: { customerId: 'c1', name: 'Asha' } }),
+			card('g3'),
+		);
+		const blocked: NonNullable<GiftCard['blocked']> = { at: NOW, by: 'owner', reason: 'Sent to a wrong address' };
+		const change = async <T>(work: (context: never) => Promise<T>) =>
+			transactions.withTransaction((context) => work(context as never));
+		expect(await change((context) => cards.stopCard('g1', blocked, context))).toMatchObject({
+			id: 'g1',
+			blocked,
+			updatedAt: NOW,
+		});
+		expect(await change((context) => cards.stopCard('g1', blocked, context))).toBeNull();
+
+		await cards.markCardSent('g3', NOW);
+		await cards.markCardSent('g3', '2026-12-25T06:00:00.000Z');
+		expect(await stored(GiftCardModel, 'g3')).toMatchObject({ sentAt: NOW, updatedAt: NOW });
+
+		// A card someone added to their account is not refunded.
+		expect(await cards.markCardRefunded('g2', NOW)).toBe(false);
+		expect(await cards.markCardRefunded('g3', NOW)).toBe(true);
+		expect(await cards.markCardRefunded('g3', NOW)).toBe(false);
+		expect(await change((context) => cards.stopCard('g3', blocked, context))).toBeNull();
+
+		const state = { status: 'expired', nextExpiresOn: null, updatedAt: NOW } as const;
+		expect(await change((context) => cards.saveCardState('g2', state, context))).toMatchObject({
+			status: 'expired',
+			nextExpiresOn: null,
+			heldBy: { customerId: 'c1', name: 'Asha' },
+		});
+		await expect(change((context) => cards.saveCardState('gone', state, context))).rejects.toThrow(
+			'gift_card_not_found',
+		);
+		expect(await cards.sealedCode('g1')).toBe('sealed-code');
+		expect(await cards.sealedCode('g2')).toBeNull();
+		expect(await cards.sealedCode('gone')).toBeNull();
+	});
+
+	it('finds the assets sold under a GST registration, a sale taken back since included', async () => {
+		const asset = (id: string, over: Doc = {}): Doc => ({
+			_id: id,
+			tag: `FA-${id}`,
+			name: `Asset ${id}`,
+			categoryKey: 'furniture',
+			locationId: 'loc',
+			costINR: 60_000,
+			putToUseOn: '2026-04-10',
+			lifeMonths: 120,
+			residualINR: 0,
+			taxRatePct: 10,
+			status: 'active',
+			assetLedgerId: 'led',
+			createdBy: null,
+			createdAt: AT,
+			updatedAt: AT,
+			version: 0,
+			...over,
+		});
+		const sold = (gstRegistrationId: string): Doc => ({
+			voucherId: 'jv',
+			bookedOn: '2026-12-10',
+			gstRegistrationId,
+			before: { accumulatedPaise: 0, depreciatedThrough: null, charges: [] },
+			by: null,
+			at: NOW,
+		});
+		const figures = {
+			depreciationPaise: 0,
+			accumulatedPaise: 0,
+			bookValuePaise: 6_000_000,
+			pricePaise: 6_000_000,
+			cgstPaise: 0,
+			sgstPaise: 0,
+			igstPaise: 0,
+			roundOffPaise: 0,
+			receivedPaise: 6_000_000,
+			extraGstPaise: 0,
+			resultPaise: 0,
+		};
+		const takenBack = {
+			run: 1,
+			soldOn: '2026-12-10',
+			bookedOn: '2026-12-10',
+			figures,
+			sale: null,
+			extraGst: null,
+			gstRegistrationId: 'reg_wb',
+			soldAt: NOW,
+			note: null,
+			takenBackOn: '2026-12-12',
+			voucherId: 'jv2',
+			reason: 'The buyer returned it',
+			by: null,
+			at: NOW,
+		};
+		await put(
+			FixedAssetModel,
+			asset('3', { status: 'disposed', disposal: sold('reg_wb') }),
+			asset('1', { salesTakenBack: [takenBack] }),
+			asset('2', { status: 'disposed', disposal: sold('reg_mh') }),
+			asset('4', { status: 'cancelled' }),
+		);
+		const assets = new MongoFixedAssetRepository();
+		const tags = (rows: FixedAsset[]) => rows.map((one) => one.tag);
+		expect(tags(await assets.soldUnder('reg_wb'))).toEqual(['FA-1', 'FA-3']);
+		expect(tags(await assets.soldUnder('reg_none'))).toEqual([]);
+		// A cancelled one keeps its tag in the count, and is listed only when asked for.
+		expect(tags(await assets.list())).toEqual(['FA-1', 'FA-2', 'FA-3']);
+		expect(tags(await assets.list({ cancelled: true }))).toEqual(['FA-1', 'FA-2', 'FA-3', 'FA-4']);
+	});
+
+	it('lists the closed years by year, and refuses a close saved over a newer one', async () => {
+		const years = new MongoYearCloseRepository();
+		const record = (year: string, revision?: number) => ({
+			year,
+			accrualsConfirmedBy: null,
+			accrualsConfirmedAt: null,
+			suspenseNote: null,
+			closingVoucherId: null,
+			profitPaise: null,
+			closedBy: null,
+			closedAt: null,
+			updatedAt: AT,
+			...(revision === undefined ? {} : { revision }),
+		});
+		await years.save(record('2025-26'));
+		await years.save(record('2024-25'));
+		expect((await years.list()).map((one) => [one.year, one.revision])).toEqual([
+			['2024-25', 1],
+			['2025-26', 1],
+		]);
+		await transactions.withTransaction((context) => years.save(record('2025-26', 1), context));
+		await expect(years.save(record('2025-26', 1))).rejects.toThrow();
+		await expect(years.save(record('2025-26'))).rejects.toThrow();
+		refuseNext(YearCloseModel, 'updateOne', 13, 'not authorized');
+		await expect(years.save(record('2025-26', 2))).rejects.toThrow('not authorized');
+		expect((await years.get('2025-26'))?.revision).toBe(2);
+	});
+
+	it('reads one month of one TDS section, with a mark on it for whoever else matches it', async () => {
+		const store = new MongoTdsRepository();
+		const deduction = (id: string, date: string, code: string): Doc => ({
+			_id: id,
+			date,
+			supplierId: 'sup',
+			partyName: 'Rang Textiles',
+			partyPan: 'AAKFR1234M',
+			key: 'contract',
+			code,
+			name: 'Contract work',
+			baseINR: 5_000,
+			ratePercent: 2,
+			amountINR: 100,
+			noPan: false,
+			source: { type: 'expenseBillPayment', id: `pay_${id}`, number: `PV/${id}` },
+			challanId: null,
+			reversed: false,
+			createdAt: AT,
+			createdBy: null,
+		});
+		await put(
+			TdsDeductionModel,
+			deduction('d2', '2026-12-31', '194C'),
+			deduction('d1', '2026-12-01', '194C'),
+			deduction('d3', '2026-12-05', '194J'),
+			deduction('d4', '2026-11-30', '194C'),
+		);
+		const challan = (id: string, month: string): TdsChallan => ({
+			id,
+			month,
+			code: '194C',
+			amountINR: 100,
+			paidOn: '2027-01-07',
+			cin: `CIN-${id}`,
+			cinKey: `CIN${id}`.toUpperCase(),
+			paidFromLedgerId: 'bank',
+			voucherId: 'jv',
+			createdAt: AT,
+			createdBy: null,
+			undone: null,
+		});
+		await store.insertChallan(challan('ch1', '2026-12'));
+		await store.insertChallan(challan('ch2', '2026-11'));
+		// Read outside a transaction as well as in one.
+		for (const read of [
+			await store.claimMonth('2026-12', '194C', {}),
+			await transactions.withTransaction((context) => store.claimMonth('2026-12', '194C', context)),
+		]) {
+			expect(read.deductions.map((one) => one.id)).toEqual(['d1', 'd2']);
+			expect(read.challans.map((one) => one.id)).toEqual(['ch1']);
+		}
+		const marks = (await allStored(TdsDeductionModel)).map((one) => typeof one['tieRun']);
+		expect(marks).toEqual(['string', 'string', 'undefined', 'undefined']);
+		expect(await allStored(TdsChallanModel)).toHaveLength(2);
+	});
+});

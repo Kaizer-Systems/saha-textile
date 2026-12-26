@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchasingModule } from '../src/purchasing/purchasing.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Owner lock 12 Dec 2026 (item 4, coordinator's choice c): a purchase line's GST rate must be one RS-GST puts in force
@@ -31,9 +34,10 @@ describe('a purchase line’s GST rate on the bill date', () => {
 				message: 'gst_rate_not_in_force',
 				issues: [
 					{
-						path: ['gst_rate_not_in_force', 'l1'],
+						path: ['gst_rate_not_in_force', '1'],
 						code: 'gst_rate_not_in_force',
 						message: expect.stringContaining("12% isn't a GST rate on 2025-09-22"),
+						params: { rate: 12, dayOn: '2025-09-22', rates: expect.stringContaining('5%, ') },
 					},
 				],
 			},
@@ -56,6 +60,14 @@ describe('a purchase line’s GST rate on the bill date', () => {
 		await expect(
 			check.call({ templates }, { ...entry('2025-09-22', 5), freightGstRatePct: 40 }),
 		).resolves.toBeUndefined();
+	});
+
+	it('writes a dash for the rates when the rule set has none on that day', async () => {
+		await expect(
+			check.call({ templates: { ruleSetEntries: async () => [] } }, entry('2025-09-22', 5)),
+		).rejects.toMatchObject({
+			response: { issues: [{ params: { rate: 5, rates: '—' } }, { path: ['gst_rate_not_in_force', 'freight'] }] },
+		});
 	});
 
 	it('checks nothing where no rule set is read (no templates service)', async () => {

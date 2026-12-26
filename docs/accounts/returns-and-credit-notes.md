@@ -3,7 +3,7 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card buyer asked wallet refund to wallet at your request
 source_of_truth:
     - packages/contracts/src/returns.ts
@@ -28,14 +28,14 @@ A return changes nothing in stock or the books until its credit note is issued. 
 
 ## The flow
 
-1. **Start a return** on a delivered order (order page, Returns and credit notes). It is allowed until the return window closes: delivery day plus `accounts.returns.windowDays` (7 by default). Pick pieces (no more than bought less already asked back, and only lines that can be returned), why, how it comes back, and where the refund goes. On a phone or tablet (below 992 pixels, where the popup is 500 pixels wide) each piece is a card with the same fields as the table: what was bought or is in the parcel, what was returned before, the price, and the box for the quantity to return now. A Return now box below 0, not whole pieces (fabric: steps of 0.1 m), or more than was bought (or is in the parcel) less what was returned before is marked in red with the reason under it, in both layouts, and Start stays off until it is put right. The API refuses the same: the quantity must be a whole number from 0 (`ReturnStart`), and no more than bought less returned before (`return_too_many`). The return is numbered as the order's child, `ST-2611-482190/R1`, and starts as Asked.
+1. **Start a return** on a delivered order (order page, Returns and credit notes). It is allowed until the return window closes: delivery day plus `accounts.returns.windowDays` (7 by default). An order delivered outside the company's own country has no return while `accounts.returns.acceptFromAbroad` is off (the default): the card says so and Start a return is off ([the rule](../business-flows/returns-refunds-and-notifications.md#returns)). Pick pieces (no more than bought less already asked back; a line sold as not returnable only when it came damaged, is the wrong item or isn't as described), why, how it comes back, and where the refund goes. On a phone or tablet (below 992 pixels, where the popup is 500 pixels wide) each piece is a card with the same fields as the table: what was bought or is in the parcel, what was returned before, the price, and the box for the quantity to return now. A Return now box below 0, not whole pieces (fabric: steps of 0.1 m), or more than was bought (or is in the parcel) less what was returned before is marked in red with the reason under it, in both layouts, and Start stays off until it is put right. The API refuses the same: the quantity must be a whole number from 0 (`ReturnStart`), and no more than bought less returned before (`return_too_many`). The return is numbered as the order's child, `ST-2611-482190/R1`, and starts as Asked.
 2. **Pickup booked**, then **Received**. A parcel the customer sends goes straight to Received. While its pieces have not arrived (Asked or Pickup booked), a return can be **withdrawn** with a reason (`POST /admin/returns/:id/step` with `{ to: 'cancelled', reason }`, logged as `returns.withdraw`): nothing has moved in stock or the books, and its pieces can be asked back again. Once the pieces are received they are back in the shop, so withdrawing is refused (`return_withdraw_after_receipt`) and the return ends with its credit note; otherwise the pieces would stay outside stock with nothing recording whether they went back to the buyer or were kept. Once the note exists it is undone by the note (Cancel or a debit note); withdrawing is refused (`return_step_refused`).
 3. **Check each piece**: back to stock (for sale), damaged and kept (on hand but held, reason `damaged`, shown in Stock › Held), or written off (not added back).
 4. **Make the credit note**: a draft with the checked pieces' share of their invoice lines, a delivery share line, the s.34 deadline, and the pieces' own cost.
 5. **Issue** (one transaction): the `CN/` number for the invoice's GSTIN, pieces back at the invoice's location in a cost layer at their own cost (held when damaged), the posting, and the return moves to Credit note.
 6. **Refund now**: each payment back its own way, in the refund table ([Refund vouchers](./refund-vouchers.md#the-refund-table-each-payment-back-its-own-way)). The return moves to Refunded.
 
-A **price adjustment** is a credit note without goods: each line lowered by an amount, with the tax taken out at the line's rate. A **parcel brought back** undelivered gets a credit note for all of its invoice's pieces, back to stock.
+A **price adjustment** is a credit note without goods: each line lowered by an amount, with the tax taken out at the line's rate. A **parcel brought back** undelivered gets a credit note for all of its invoice's pieces, back to stock, and is marked `returned` in the same transaction ([How a parcel ends](../business-flows/order-fulfilment.md#how-a-parcel-ends)).
 
 ## Rules
 
@@ -49,7 +49,7 @@ A **price adjustment** is a credit note without goods: each line lowered by an a
 | Kept on the account      | "Kept on the customer's account" is a business buyer's own account. For a buyer without one, starting a return or a price adjustment that way is refused (`refund_customer_account_business_only`); a note of such a buyer that is kept with no method (refund `kept`) is paid out with Refund now, and `GET /admin/accounts/credit-notes/kept-for-persons` (`accounts.index`, read only) lists every such note                                                                   |
 | Delivery share           | A delivery share line at ₹0: a return gives none of the delivery charge back                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Written-off pieces       | Not added back; Issue takes back their input tax (s.17(5)(h)), see Posting                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Fabric by the metre      | Return lines carry the invoice line's unit (`MTR`). Quantities stay in tenths of a metre; the order's returns card, the return page, the credit note page and the counter exchange show and take metres (2.3 typed is 23 kept), and the price reads per metre                                                                                                                                                                                                                     |
+| Fabric by the metre      | Return lines carry the invoice line's unit (`MTR`). Quantities stay in tenths of a metre; the order's returns card, the return page, the credit note page and the counter exchange show and take metres (2.3 typed is 23 kept), and the price reads per metre. What a length is worth is its part of the invoice line's own total (`partOfInvoiceLine`), as its credit note gives, never its rounded price per tenth times the length                                             |
 
 ## Posting
 
@@ -115,12 +115,16 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
 - The credit note prints "Refunded to your shop wallet at your request" under Refund to; its page lists the request in
   What it changed. The return note prints "₹… to your shop wallet, at your request".
 
-A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
+**How much can go back.** A credit note first lowers what its order owes, so Refund now gives back at most what the order holds above its worth (`noteRefundableINR`), less what another note of the same order is sending at a gateway. Every refund works it out again in the transaction that saves it (`credit_note_refund_money_moved` when less than the amount is left). The same limit holds for a set-off against the business's other invoices: with nothing received it is refused (`credit_note_refund_nothing_received`), and it is not ticked in the pop-up. When nothing can go back, the note's page has no Refund now and says that the note lowered what the buyer owes. **Waiting for buyer** on Accounts › Credit notes lists a note only while its order has money to give back.
+
+A business buyer's own account (Customers › the business) gets an entry for each step of a note on an order charged to it (`chargedToAccount`): the credit note (the total off), the refund, a debit note or a Cancel (the total back on). An order the business paid like any other was never charged there, so its note enters only what stays on the account (`accountFollows`): the part set off against the business's unpaid invoices, and the part kept on the account, which comes off again when the note is undone. Shoppers without a business account have none; their credit sits in Sundry debtors.
 
 ## Undoing a credit note
 
 - **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date) and the return goes back to Checked. The number stays, marked cancelled.
-- **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again.
+- **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again. Money already given back on the note is owed again: the order shows it as due, and the pop-up says so first.
+
+Either way the pieces come out of the place the note put them back at. When they are not free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
 
 ## Reversing a refund
 
@@ -137,7 +141,7 @@ The pop-up's checks come from `GET /admin/accounts/credit-notes/:id/refund-undo?
 `POST …/refund-undo` makes the same refusals (`credit_note_refund_undo_refused:<why>`, `…_not_paid`, `…_date_range`, `…_date_needed`, `credit_note_refund_needs_cash_or_bank`).
 
 - **Never went out.** Every entry the refund posted (its own, the wallet share's, each part's) is reversed by `LedgerService.reverseForDocument` under `creditNoteRefund:<id>:undo~<round>:<entry>`. The wallet share goes back out as a `refund_undone` move. The business account is credited again (`reversal`), and the return goes back to Credit note issued.
-- **Came back.** The refund's own entry stays. A new entry on the day it came back records the money: that ledger Dr, Customers Cr, under `creditNoteRefund:<id>:back~<round>`.
+- **Came back.** The refund's own entry stays. A new entry on the day it came back records the money: that ledger Dr, Customers Cr, under `creditNoteRefund:<id>:back~<round>`. The day is picked from the calendar, from the day the refund was paid to today in India; the API refuses any other (`date_before_event`, `date_after_today`), and a day whose books are shut (`date_month_closed`, `date_month_locked`, `date_year_closed`).
 
 Either way the refund is `due` again, with the undo kept in `refund.undone`: how, the day, the reason, who (their name as on that day, kept on purpose), what was undone and the entries it posted.
 
@@ -170,7 +174,9 @@ A debit note also bills money charged after an invoice (Section 34(3); a supplem
 
 The buyer's refund goes to the original payment, as for a parcel brought back. One draft exists per parcel and invoice: a second call returns the first draft, and a parcel already credited as undelivered is refused (`credit_note_parcel_already_credited`).
 
-What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in, a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). The buyer's refund is untouched by it.
+The parcel is marked `lost` in the transaction that drafts the note, and the order's status follows its parcels. A delivered parcel can only be `damaged`: it stays Delivered, and `lost` is refused for it (`credit_note_parcel_delivered_not_lost`). A parcel marked as come back is refused too (`credit_note_parcel_ended_otherwise`) until its credit note is undone and it is set back to Shipped.
+
+What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in (from the day the parcel left to today in India), a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). When that day lies in a month shut for receipts, the answer names the first open day; sent back as `bookOn`, the entry goes on that day and the claim keeps the day the money came. The buyer's refund is untouched by it.
 
 ## Limitations
 

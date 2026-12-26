@@ -9,7 +9,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="co_save"
-			[disabled]="saving() || problems().length > 0"
+			[disabled]="saving() || problems().length > 0 || dayRefused()"
 			(click)="save()"
 		>
 			{{ (booksSetUp() ? 'save' : 'co_save_set_up') | transloco }}
@@ -235,15 +235,44 @@
 							>
 								{{ 'co_books_start' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								type="date"
-								id="co_books_start"
+							<app-date-box
+								field="company.booksStartOn"
+								boxId="co_books_start"
+								[value]="f.booksStartOn ?? ''"
+								(valueChange)="set('booksStartOn', $event || null)"
+								[saved]="query.data()?.booksStartOn"
+								[follows]="startDays().follows"
+								[precedes]="startDays().precedes"
 								[disabled]="!canEdit()"
-								[ngModel]="f.booksStartOn ?? ''"
-								(ngModelChange)="set('booksStartOn', $event || null)"
 							/>
 							<small class="help-text d-block">{{ 'co_books_start_help' | transloco }}</small>
+							@if (!f.booksStartOn && booksStart.data()?.proposed) {
+							<small
+								class="help-text d-block"
+								id="co_books_start_proposed"
+							>
+								{{ 'co_books_start_proposed' | transloco: { day: day(booksStart.data()!.proposed!) } }}
+							</small>
+							} @if (startToConfirm(); as state) {
+							<small
+								class="text-danger d-block"
+								id="co_books_start_unconfirmed"
+							>
+								{{ 'co_books_start_unconfirmed' | transloco }} @if (state.fromBooks && state.fromBooks
+								!== state.booksStartOn) { {{ 'co_books_start_from_books' | transloco: { day:
+								day(state.fromBooks) } }} }
+							</small>
+							@if (canEdit()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="co_books_start_confirm"
+								[disabled]="saving() || edited()"
+								(click)="confirmStart()"
+							>
+								{{ 'co_books_start_confirm' | transloco }}
+							</button>
+							} }
 						</div>
 						<div class="col-md-4">
 							<label
@@ -390,13 +419,13 @@
 							>
 								{{ 'co_deed_from' | transloco }}
 							</label>
-							<input
-								class="form-control form-control-sm"
-								id="co_deed_from"
-								type="date"
+							<app-date-box
+								field="company.deedFrom"
+								boxId="co_deed_from"
+								[value]="f.deedFrom ?? ''"
+								(valueChange)="set('deedFrom', $event || null)"
+								[saved]="query.data()?.deedFrom"
 								[disabled]="!canEdit() || f.earlierDeeds.length > 0"
-								[ngModel]="f.deedFrom"
-								(ngModelChange)="set('deedFrom', $event || null)"
 							/>
 						</div>
 						@if (canEdit()) {
@@ -408,18 +437,18 @@
 								{{ 'co_new_deed' | transloco }}
 							</label>
 							<div class="d-flex gap-2">
-								<input
-									class="form-control form-control-sm"
-									id="co_new_deed_on"
-									type="date"
-									[ngModel]="newDeedOn()"
-									(ngModelChange)="newDeedOn.set($event)"
+								<app-date-box
+									#newDeed
+									field="company.deedFrom"
+									boxId="co_new_deed_on"
+									[(value)]="newDeedOn"
+									[follows]="newDeedAfter()"
 								/>
 								<button
 									type="button"
 									class="btn btn-outline btn-sm text-nowrap"
 									id="co_new_deed_start"
-									[disabled]="!newDeedOn() || (!!f.deedFrom && newDeedOn() <= f.deedFrom)"
+									[disabled]="!newDeedOn() || newDeed.invalid()"
 									(click)="startNewDeed()"
 								>
 									{{ 'co_new_deed_start' | transloco }}
@@ -432,17 +461,17 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'co_partner' | transloco }}</th>
-									<th>PAN</th>
-									<th>{{ 'co_working' | transloco }}</th>
-									<th>{{ 'co_capital' | transloco }}</th>
-									<th>{{ 'co_share' | transloco }}</th>
-									<th>{{ 'co_interest' | transloco }}</th>
-									<th>{{ 'co_remuneration_col' | transloco }}</th>
+									<th class="holds-choice">{{ 'co_partner' | transloco }}</th>
+									<th class="holds-choice">PAN</th>
+									<th class="holds-pick">{{ 'co_working' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_capital' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_share' | transloco }}</th>
+									<th class="holds-entry">{{ 'co_interest' | transloco }}</th>
+									<th class="holds-choice">{{ 'co_remuneration_col' | transloco }}</th>
 									@if (f.kind === 'llp') {
-									<th>{{ 'co_designated' | transloco }}</th>
+									<th class="holds-pick">{{ 'co_designated' | transloco }}</th>
 									}
-									<th></th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -643,11 +672,9 @@
 						</li>
 						}
 					</ul>
-					}
-					<p class="help-text mt-2 mb-0">
-						{{ 'co_remuneration_note' | transloco: { limit: remunerationExample.toLocaleString('en-IN') } }}
-					</p>
-					} @else {
+					} @if (partnerPay(); as pay) {
+					<p class="help-text mt-2 mb-0">{{ 'co_remuneration_note' | transloco: pay }}</p>
+					} } @else {
 					<h6>{{ 'co_directors' | transloco }}</h6>
 					@for (d of f.directors; track d.id) {
 					<div class="row g-2 align-items-end mb-2">
@@ -671,13 +698,16 @@
 							/>
 						</div>
 						<div class="col-md-3">
-							<input
-								class="form-control"
-								type="date"
-								[attr.aria-label]="'co_since' | transloco"
+							<app-date-box
+								field="company.directorSince"
+								[boxId]="'co_since_' + d.id"
+								[label]="'co_since' | transloco"
+								[value]="d.since"
+								(valueChange)="patchDirector(d.id, { since: $event })"
+								[saved]="savedSince().get(d.id)"
+								[filled]="true"
+								[required]="true"
 								[disabled]="!canEdit()"
-								[ngModel]="d.since"
-								(ngModelChange)="patchDirector(d.id, { since: $event })"
 							/>
 						</div>
 						<div class="col-md-2">

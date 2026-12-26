@@ -144,7 +144,7 @@ function setup(over: Partial<JobDeps> = {}) {
 			setZoneSetting: async () => undefined,
 			sslStrictRule: async () => 'created' as const,
 			loginWall: async () => 'created' as const,
-			serviceTokenOf: async () => ({ id: 'st1', expiresAt: '2027-11-23T00:00:00Z' }),
+			serviceTokenOf: async () => ({ id: 'st1', expiresAt: '2027-11-23T20:00:00Z' }),
 			rotateServiceToken: async () => ({ id: 'st1', clientId: 'example-id', clientSecret: 'example-new-secret' }),
 			recordsOf: async () => [{ type: 'A', content: '203.0.113.9', proxied: true }],
 			sslRuleOn: async () => true,
@@ -419,6 +419,8 @@ describe('creating and destroying a server', () => {
 		);
 		expect(renew.state).toBe('done');
 		expect(renew.steps.map((s) => s.key)).toEqual(['token', 'github']);
+		// The day it ends is India's: 20:00 UTC is half past one the next night there.
+		expect(JSON.stringify(renew.steps[0])).toContain('ends 2027-11-24');
 		const finish = await done(
 			jobs,
 			(await jobs.startFix('saha-textile', 'saha-textile', 'do1', { environment: 'staging', kind: 'finish' })).id,

@@ -112,18 +112,27 @@ describe('the payout’s provider, picked from Payment methods', () => {
 		expect(page.methodRowId()).toBe('');
 	});
 
-	it('offers a courier’s providers, none for a gateway, and keeps the typed name and store when none is set up', async () => {
+	it('offers a courier’s providers and a gateway’s, and keeps the typed name and store when none is set up', async () => {
 		const { fixture, page, methods } = mount({ card: [] });
 		page.setKind('cod');
 		await settle(fixture);
 		expect(methods.providers).toHaveBeenCalledWith('cashOnDelivery');
 		expect(page.providers()).toEqual([]);
 		page.setKind('gateway');
-		expect(page.providers()).toEqual([]);
+		await settle(fixture);
+		expect(methods.providers).toHaveBeenCalledWith('gateway');
+		expect([page.providers(), page.typesName(), page.provider()]).toEqual([[], true, 'CCAvenue']);
 		expect(page.fields()).not.toContain('terminalId');
 		page.setKind('card_machine');
 		await settle(fixture);
 		expect((fixture.nativeElement as HTMLElement).querySelector('#stl_store')).not.toBeNull();
 		expect(page.machinesOf([{ instrumentId: 'pm_plutus1' }])).toBe('');
+	});
+
+	it('starts at the provider’s own bank for a gateway Settings › Payment method has no bank for yet', async () => {
+		const cashfree = { ...PINE, id: 'pm_cashfree', path: ['Cashfree'], gateway: 'cashfree', machines: [] };
+		const { fixture, page } = mount({ gateway: [cashfree as never] });
+		await settle(fixture);
+		expect([page.methodRowId(), page.gatewayBank(), page.defaultBank()]).toEqual(['pm_cashfree', '', 'bank_hdfc']);
 	});
 });

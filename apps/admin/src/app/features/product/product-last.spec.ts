@@ -143,7 +143,7 @@ describe('product screens: the last small cases', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => {
 			fixture.detectChanges();
-			expect(fixture.componentInstance.tableConfig().data[0]?.name).toContain('Silk &#38; Cotton');
+			expect(fixture.componentInstance.tableConfig().data[0]?.name).toContain('>Silk &amp; Cotton</span>');
 		});
 		expect(fixture.componentInstance.tableConfig().data[0]?.name).toContain('SET&#60;1&#62;');
 	});

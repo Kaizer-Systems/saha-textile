@@ -375,7 +375,7 @@ const atlases: Record<Application, AtlasItem[]> = {
 			summary: 'Screens that read static files from public/assets/data.',
 			status: 'scaffolded',
 			runtime: 'Services under data-access/services',
-			data: 'Refunds, taxes, order statuses, theme options, the points history, product tags, countries and states, the customer ledger and general settings read JSON files.',
+			data: 'Refunds, taxes, order statuses, theme options, the points history, countries and states, the customer ledger and general settings read JSON files.',
 			sources: ['apps/admin/src/app/data-access/services', 'apps/admin/public/assets/data'],
 			caution: 'Actions on these screens that have no endpoint do nothing on the server.',
 		},

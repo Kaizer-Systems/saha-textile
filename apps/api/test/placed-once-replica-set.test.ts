@@ -23,6 +23,7 @@ import { Coupon, Order, type OrderPayment, PaymentAttempt } from '@saha-textile/
 import type { PaymentReport } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { spendCouponUses } from '../src/admin-orders/coupon-uses';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
 import { giftCardHarness, giftOrder } from './gift-card-store';
 
@@ -170,7 +171,7 @@ describe.skipIf(!hasMongoEnv())('once per order, raced on the replica set', () =
 						.filter((row: OrderPayment) => row.state === 'received')
 						.reduce((sum: number, row: OrderPayment) => sum + row.amountINR, 0);
 					const placed = current.status === 'awaiting_payment' && paid >= current.totalINR;
-					return orders.update(
+					const saved = await orders.update(
 						{
 							...current,
 							status: placed ? 'placed' : current.status,
@@ -179,6 +180,8 @@ describe.skipIf(!hasMongoEnv())('once per order, raced on the replica set', () =
 						revision,
 						context as never,
 					);
+					if (placed) await spendCouponUses(coupons, saved, context as never);
+					return saved;
 				},
 			};
 			const cards = realGiftCards(orders);

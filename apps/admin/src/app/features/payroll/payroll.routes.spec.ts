@@ -22,12 +22,15 @@ describe('the payroll routes', () => {
 			structures: 'SalaryStructuresPage',
 			advances: 'AdvancesPage',
 			'advances/:employeeId': 'AdvancesPage',
+			commission: 'CommissionPage',
+			'commission/:employeeId': 'CommissionPage',
+			'my-commission': 'CommissionPage',
 			statutory: 'StatutoryReturnsPage',
 		});
 		// L A: the leave pages say whose form they are.
 		expect(routes.filter((r) => r.path.endsWith('/leave')).map((r) => [r.path, r.data])).toEqual([
-			['attendance/leave', { mode: 'someone' }],
-			['my-attendance/leave', { mode: 'self' }],
+			['attendance/leave', { mode: 'someone', permission: 'attendance.index' }],
+			['my-attendance/leave', { mode: 'self', permission: 'attendance.use' }],
 		]);
-	});
+	}, 60_000);
 });

@@ -1,0 +1,59 @@
+<!-- Accounts › Reports › Statutory dues: what is overdue, due soon or due later across GST, TDS and payroll. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'reports_title'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'report_statutory_dues' | transloco }}</h5>
+			<small class="text-muted">{{ 'dues_sub' | transloco }}</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<select2
+				class="custom-select"
+				id="dues_within"
+				[data]="withinOptions()"
+				[value]="'' + within()"
+				[attr.aria-label]="'dues_within' | transloco"
+				(update)="pickWithin($event)"
+			/>
+			<a
+				class="btn btn-outline"
+				routerLink="/accounts/reports"
+			>
+				{{ 'accounts_reports' | transloco }}
+			</a>
+		</div>
+	</div>
+	@if (dues.error()) {
+	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
+	} @if (dues.data(); as d) { @if (d.tanMissing; as tan) {
+	<div
+		class="alert alert-warning py-2"
+		id="dues_tan_missing"
+	>
+		@if (tan.applyBy) { {{ 'dues_tan_missing_by' | transloco: { since: month(tan.since), by: day(tan.applyBy) } }} }
+		@else { {{ 'dues_tan_missing' | transloco: { since: month(tan.since) } }} }
+	</div>
+	} @if (d.gstSkipped.length) {
+	<div
+		class="alert alert-warning py-2"
+		id="dues_gst_skipped"
+	>
+		{{ 'dues_gst_skipped' | transloco: { gstins: d.gstSkipped.join(', ') } }}
+		<a
+			class="btn btn-sm btn-outline ms-2"
+			routerLink="/setting/accounts-templates"
+		>
+			{{ 'tds_open_templates' | transloco }}
+		</a>
+	</div>
+	}
+	<app-table
+		[tableConfig]="table()"
+		[topbar]="false"
+		[pagination]="false"
+		[loading]="false"
+	/>
+	}
+</app-page-wrapper>

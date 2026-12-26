@@ -110,7 +110,7 @@ export class NewsletterModal {
 		if (this.busy()) return;
 		this.busy.set(true);
 		try {
-			const notice = await this.signup.join(email);
+			const notice = await this.signup.join(email, 'newsletter_popup');
 			if (!notice) return;
 			this.notice.set(notice);
 			if (notice.joined) this.markSubscribed();

@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { OpsWatchClaim, OpsWatchReport, OpsWatchRotated, OpsWatchState } from '@saha-textile/contracts';
+import {
+	OPS_WATCH_KEPT_MS,
+	OpsWatchClaim,
+	OpsWatchReport,
+	OpsWatchRotated,
+	OpsWatchState,
+} from '@saha-textile/contracts';
 import { scalerStateSchema, watchMatrixSchema } from '@saha-textile/release-console-contracts/scaler';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -27,7 +33,7 @@ interface Clock {
 
 /**
  * The operations address's watcher routes as the API answers them (apps/api/src/ops/ops-watch.service.ts), kept in
- * memory: reports on its clock and answered while 2 minutes fresh, rotations, and one claim per server that lapses
+ * memory: reports on its clock and answered for as long as the API keeps them, rotations, and one claim per server that lapses
  * after 2 minutes and is the same holder's again at once. Every body is checked against the API's contracts.
  */
 function opsApi(clock: Clock) {
@@ -37,6 +43,8 @@ function opsApi(clock: Clock) {
 		rotation: new Map<string, { state: 'in' | 'out'; by: string; at: number }>(),
 		claims: new Map<string, { holder: string; token: string; until: number }>(),
 		calls: [] as string[],
+		/** Which server each caller said it was, by the watcher whose report it sent. */
+		named: new Map<string, string | null>(),
 		fetch: (async () => new Response()) as typeof fetch,
 	};
 	let tokens = 0;
@@ -54,7 +62,7 @@ function opsApi(clock: Clock) {
 			const state = OpsWatchState.parse({
 				at: iso(clock.now),
 				watchers: [...api.reports]
-					.filter(([, report]) => clock.now - report.at <= 120_000)
+					.filter(([, report]) => clock.now - report.at <= OPS_WATCH_KEPT_MS)
 					.map(([watcher, report]) => ({
 						watcher,
 						at: iso(report.at),
@@ -66,6 +74,7 @@ function opsApi(clock: Clock) {
 			return Response.json(state);
 		}
 		if (method === 'PUT') {
+			api.named.set(server, new Headers(init?.headers).get('x-ops-server'));
 			api.reports.set(server, { at: clock.now, ...OpsWatchReport.parse(body) });
 			return new Response(null, { status: 204 });
 		}
@@ -161,7 +170,7 @@ function fleet(
 		const watcher = new Watcher({
 			io,
 			selfPath: '/h/self.json',
-			client: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+			client: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => server.name),
 			desk,
 			fetch: net.from(server.name),
 			now: own,
@@ -208,11 +217,16 @@ function fleet(
 describe('WatchClient', () => {
 	it('answers null or false for every failure, and only a real answer counts', async () => {
 		const answers: Array<Response | Error> = [];
-		const client = new WatchClient(OPS, OPS_TOKEN, async () => {
-			const next = answers.shift() as Response | Error;
-			if (next instanceof Error) throw next;
-			return next;
-		});
+		const client = new WatchClient(
+			OPS,
+			OPS_TOKEN,
+			async () => {
+				const next = answers.shift() as Response | Error;
+				if (next instanceof Error) throw next;
+				return next;
+			},
+			async () => 'web-1',
+		);
 		answers.push(new Error('down'), new Response('not json'), Response.json({ at: 'yesterday' }));
 		expect(await client.state()).toBeNull();
 		expect(await client.state()).toBeNull();
@@ -248,6 +262,12 @@ describe('WatchClient', () => {
 });
 
 describe('the servers’ health watchers (R3-E d)', () => {
+	it('name their own server on every call, so that the API counts each server apart', async () => {
+		const { api, round } = fleet();
+		await round();
+		expect([...api.named]).toEqual(SERVERS.map(({ name }) => [name, name]));
+	});
+
 	it('stay idle on a one-server layout, without the ops key, and before the host helper describes the server', async () => {
 		const clock: Clock = { now: START };
 		const api = opsApi(clock);
@@ -264,7 +284,7 @@ describe('the servers’ health watchers (R3-E d)', () => {
 				activity: async () => undefined,
 			});
 		};
-		const client = new WatchClient(OPS, OPS_TOKEN, api.fetch);
+		const client = new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1');
 		for (const idle of [
 			watcher(null, client),
 			watcher(selfFile(null), client),
@@ -391,6 +411,41 @@ describe('the servers’ health watchers (R3-E d)', () => {
 		const cells = world.row('web-1', 'web-2')?.views ?? {};
 		expect(cells['web-1']).toMatchObject({ ok: false, fresh: true });
 		expect(cells['db-1']).toMatchObject({ ok: false, fresh: false });
+	});
+
+	it('take out a server that froze before its own watcher had reported again, however long it has been silent', async () => {
+		const world = fleet();
+		await world.round();
+		/** Rounds in which web-2's own watcher does not run. */
+		const others = async (times: number) => {
+			for (let i = 0; i < times; i++) {
+				for (const name of ['web-1', 'db-1']) await world.by(name).watcher.tick();
+				world.clock.now += WATCH_EVERY_MS;
+			}
+		};
+		// web-2 restarts: its edge answers, its watcher has not reported yet, and its last report ages past 2 minutes.
+		await others(12);
+		expect(world.row('web-1', 'web-2')).toMatchObject({ verdict: 'well' });
+		world.net.silent.add('web-2');
+		await others(4);
+		expect(world.requests()).toEqual([expect.objectContaining({ server: 'web-2', direction: 'out' })]);
+		// Its own old report is shown as stale and never votes.
+		expect(world.row('web-1', 'web-2')?.views['web-2']).toMatchObject({ ok: true, fresh: false });
+	});
+
+	it('go on checking every server while the operations address does not answer, so the first report after counts', async () => {
+		const world = fleet();
+		await world.round();
+		// web-2 froze with the database's main copy on it: until another one leads, no report is taken or read.
+		world.net.silent.add('web-2');
+		world.api.down = true;
+		await world.round(4);
+		expect(world.requests()).toEqual([]);
+		world.api.down = false;
+		await world.round();
+		expect(world.requests()).toEqual([
+			expect.objectContaining({ server: 'web-2', direction: 'out', why: '2 watchers saw it unwell for 30 s' }),
+		]);
 	});
 
 	it('never take the last address of a name: an unwell server alone in a part is kept, with a warning', async () => {
@@ -532,8 +587,8 @@ describe('the watcher inside the scaler', () => {
 			now: () => clock.now,
 			system: new SystemReader('/none/proc', '/none/cgroup'),
 			edge: new EdgeFigures(),
-			ops: new OpsReader(OPS, undefined, api.fetch),
-			watch: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+			ops: new OpsReader(OPS, undefined, api.fetch, async () => null),
+			watch: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1'),
 			edgeStatusUrl: 'http://edge:8090/edge-status',
 			log: (text) => void logs.push(text),
 		});
@@ -754,8 +809,8 @@ globalThis.fetch = async (input, init = {}) => {
 				now: () => clock.now,
 				system: new SystemReader(join(dir, 'proc'), join(dir, 'cgroup')),
 				edge: new EdgeFigures(),
-				ops: new OpsReader(OPS, undefined, api.fetch),
-				watch: new WatchClient(OPS, OPS_TOKEN, api.fetch),
+				ops: new OpsReader(OPS, undefined, api.fetch, async () => null),
+				watch: new WatchClient(OPS, OPS_TOKEN, api.fetch, async () => 'web-1'),
 				edgeStatusUrl: 'http://edge:8090/edge-status',
 				log: () => undefined,
 			});

@@ -141,15 +141,16 @@ export class AdminContentController {
 		return this.youtube.validate(body.input);
 	}
 
+	// The YouTube tab of Store Front › Storefront settings asks what its page and the page's other two tabs ask.
 	@Get('youtube/settings')
-	@RequirePermissions('setting.index')
+	@RequirePermissions('theme_option.index')
 	@ApiOperation({ operationId: 'getYouTubeSettings', summary: 'YouTube rail settings' })
 	settings(): Promise<YouTubeSettings> {
 		return this.youtube.getSettings();
 	}
 
 	@Get('youtube/status')
-	@RequirePermissions('setting.index')
+	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'getYouTubeStatus',
 		summary: 'When the YouTube cache was last refreshed, and its last error',
@@ -160,14 +161,14 @@ export class AdminContentController {
 
 	@Post('youtube/refresh')
 	@HttpCode(202)
-	@RequirePermissions('setting.edit')
+	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'refreshYouTubeNow', summary: 'Run the daily YouTube refresh now' })
 	async refresh(): Promise<void> {
 		await this.youtube.refreshNow();
 	}
 
 	@Put('youtube/settings')
-	@RequirePermissions('setting.edit')
+	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'updateYouTubeSettings', summary: 'Edit the rail: handle, display count, placements' })
 	updateSettings(
 		@Body(new ZodValidationPipe(YouTubeSettingsUpdate)) body: YouTubeSettingsUpdate,

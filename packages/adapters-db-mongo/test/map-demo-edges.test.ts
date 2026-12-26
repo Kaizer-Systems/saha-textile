@@ -27,7 +27,7 @@ describe('mapDemoCatalogue with sparse rows', () => {
 		expect(photoAssets).toEqual([]);
 	});
 
-	it('reads prices, dates, delivery text and tags', () => {
+	it('reads prices, dates and delivery text, and leaves the theme’s own tags out', () => {
 		const { products, variants } = map([
 			{
 				id: 1,
@@ -48,7 +48,7 @@ describe('mapDemoCatalogue with sparse rows', () => {
 			basePriceINR: 1200,
 			description: { en: 'Soft' },
 			featured: true,
-			tags: ['silk', 'Festive'],
+			tags: [],
 			estimatedDeliveryText: { en: 'Three weeks' },
 			lifecycle: { liveAt: '2026-02-02T00:00:00.000Z' },
 		});

@@ -28,6 +28,21 @@ const states = signal<unknown>([
 	{ id: 2, name: 'Texas', country_id: 840 },
 ]);
 
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'SG', name: 'Singapore', callingCode: '65', phoneCode: '65' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
@@ -76,7 +91,14 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 			{ provide: NgbModal, useValue: modal },
 			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => key,
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
+			},
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => id } } } },
 		],
 	});
@@ -163,10 +185,20 @@ describe('FormCustomer: the last cases', () => {
 					totalAmount: 10,
 					createdAt: '2026-11-20T10:00:00Z',
 				},
+				{
+					id: 'o3',
+					orderNumber: 'ST-2',
+					status: 'placed',
+					totalAmount: 10,
+					createdAt: '2026-11-13T18:30:00Z',
+					orderedOn: '2026-11-14',
+				},
 			],
 			meta: { total: 1, page: 1, pageSize: 15, totalPages: 1, hasNext: false, hasPrev: false },
 		});
 		expect(page.ordersTable().data[0]?.status).toBe('archived_by_hand');
+		// One keyed later has a day and no time.
+		expect(page.ordersTable().data.map((row) => row.date)).toEqual(['20 Nov 2026, 3:30 pm', '14 Nov 2026']);
 	});
 
 	it('keeps several new addresses in order, edits one in place, and moves the default between them', async () => {

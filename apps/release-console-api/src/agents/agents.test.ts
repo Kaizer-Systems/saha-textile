@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRegistry, signedBy } from './agent-registry.js';
 import { AgentsController } from './agents.controller.js';
-import { frameFindings, frameRows, freshMemory, silentFinding, watchFindings } from './fleet-rules.js';
+import { frameFindings, frameRows, freshMemory, silentFinding, watchFindings, withClockNote } from './fleet-rules.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { ConsoleStore } from '../store/console-store.js';
 
-import type { AgentContainer, AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
+import type { AgentContainer, AgentEnvelope, AgentFrame, AlertsView } from '@saha-textile/release-console-contracts';
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -110,7 +110,7 @@ describe('a server’s own rules', () => {
 		expect(frameFindings(frameAt(T0, {}, { diskUsed: null }), mem, T0)).toEqual([]);
 	});
 
-	it('warns when its clock is over 500 ms slow or fast, in chrony’s words, and not on a quiet chrony (F-TIME)', () => {
+	it('warns when its clock is over 500 ms slow or fast, in chrony’s words (F-TIME)', () => {
 		const mem = freshMemory();
 		const clock = (offsetMs: number | null, more: Partial<NonNullable<AgentFrame['clock']>> = {}) =>
 			frameAt(T0, { clock: { offsetMs, stratum: 3, leap: 'Normal', at: '2026-12-05T09:59:00Z', ...more } });
@@ -120,17 +120,130 @@ describe('a server’s own rules', () => {
 				subject: 'staging/app-1',
 				level: 'amber',
 				title: 'app-1’s clock is 613 ms fast',
-				detail: 'chrony’s offset at 09:59 UTC, stratum 3, normal. Alert past 500 ms either way.',
+				detail: 'chrony’s offset at 15:29 India time, stratum 3, normal. Alert past 500 ms either way.',
 			},
 		]);
 		expect(frameFindings(clock(1800, { stratum: null, leap: null }), mem, T0)[0]).toMatchObject({
 			title: 'app-1’s clock is 1,800 ms slow',
-			detail: 'chrony’s offset at 09:59 UTC. Alert past 500 ms either way.',
+			detail: 'chrony’s offset at 15:29 India time. Alert past 500 ms either way.',
 		});
 		expect(frameFindings(clock(500), mem, T0)).toEqual([]);
 		expect(frameFindings(clock(-500), mem, T0)).toEqual([]);
-		expect(frameFindings(clock(null), mem, T0)).toEqual([]);
-		expect(frameFindings(frameAt(T0), mem, T0)).toEqual([]);
+		// An older agent sends no clock at all: that is no fault of this server.
+		expect(frameFindings(frameAt(T0), mem, T0 + 60 * 60_000)).toEqual([]);
+	});
+
+	it.each<[string, Partial<AgentFrame>, string, RegExp]>([
+		['no clock file', { clockGap: 'missing' }, 'app-1’s clock is not reported', /finds no status\/clock\.json/],
+		[
+			'a file that is not its shape',
+			{ clockGap: 'unreadable' },
+			'app-1’s clock is not reported',
+			/is not what the server writes/,
+		],
+		[
+			'a chrony that does not answer',
+			{ clock: { offsetMs: null, stratum: null, leap: null, at: '2026-12-05T09:59:00Z' } },
+			'chrony does not answer on app-1',
+			/^Asked at 15:29 India time\. Nothing is known to keep/,
+		],
+		[
+			'a chrony before its first sync, whose offset reads a perfect 0',
+			{ clock: { offsetMs: 0, stratum: 0, leap: 'Not synchronised', at: '2026-12-05T09:59:00Z' } },
+			'app-1’s clock follows no time server',
+			/had no time server’s answer at 15:29 India time/,
+		],
+		[
+			'stratum 0',
+			{ clock: { offsetMs: 0, stratum: 0, leap: null, at: '2026-12-05T09:59:00Z' } },
+			'app-1’s clock follows no time server',
+			/nothing corrects this clock/,
+		],
+		[
+			'stratum 16, even with an offset past the limit',
+			{ clock: { offsetMs: 9000, stratum: 16, leap: 'Normal', at: '2026-12-05T09:59:00Z' } },
+			'app-1’s clock follows no time server',
+			/nothing corrects this clock/,
+		],
+	])('never takes silence for a clock that is right: %s, once it lasts 3 minutes', (_what, over, title, detail) => {
+		const mem = freshMemory();
+		const quiet = frameAt(T0, over);
+		expect(frameFindings(quiet, mem, T0)).toEqual([]);
+		expect(frameFindings(quiet, mem, T0 + 3 * 60_000 - 1)).toEqual([]);
+		expect(frameFindings(quiet, mem, T0 + 3 * 60_000)).toEqual([
+			{
+				rule: 'server-clock',
+				subject: 'staging/app-1',
+				level: 'amber',
+				title,
+				detail: expect.stringMatching(detail),
+			},
+		]);
+		// chrony answers again: over at once, and the next silence is counted from its own start.
+		const well = frameAt(T0, {
+			clock: { offsetMs: 0.2, stratum: 3, leap: 'Normal', at: '2026-12-05T09:59:00Z' },
+		});
+		expect(frameFindings(well, mem, T0 + 4 * 60_000)).toEqual([]);
+		expect(frameFindings(quiet, mem, T0 + 5 * 60_000)).toEqual([]);
+	});
+
+	it('warns at once when the clock’s report has stopped: over 5 minutes old by the server’s own time, or undated', () => {
+		const from = (at: string) =>
+			frameFindings(
+				frameAt(T0, { clock: { offsetMs: 0.1, stratum: 3, leap: 'Normal', at } }),
+				freshMemory(),
+				// The console's own clock says nothing about the report's age.
+				T0 + 90 * 60_000,
+			);
+		expect(from(new Date(T0 - 5 * 60_000).toISOString())).toEqual([]);
+		expect(from(new Date(T0 - 5 * 60_000 - 1000).toISOString())).toEqual([
+			{
+				rule: 'server-clock',
+				subject: 'staging/app-1',
+				level: 'amber',
+				title: 'app-1’s clock report has stopped',
+				detail: expect.stringMatching(
+					/^status\/clock\.json was last written at \d\d:\d\d India time; the server writes it every minute\.$/,
+				),
+			},
+		]);
+		expect(from('yesterday')[0]?.title).toBe('app-1’s clock report has stopped');
+	});
+
+	it('says which servers have not reported their clock yet, and waits while none has', () => {
+		const clock = { offsetMs: 0, stratum: 3, leap: 'Normal', at: '2026-12-05T09:59:00Z' };
+		const view = (state: 'ok' | 'firing'): AlertsView => ({
+			checkedAt: null,
+			firing: [],
+			recent: [],
+			rules: (['server-disk', 'server-clock'] as const).map((rule) => ({
+				rule,
+				label: rule,
+				watches: '',
+				firesWhen: '',
+				sendsTo: '',
+				state,
+				note: null,
+			})),
+		});
+		const old = frameAt(T0);
+		const row = (v: AlertsView) => v.rules.map((r) => [r.rule, r.state, r.note]);
+		const note = 'not reported yet by staging/app-1: an older agent, which the next release updates';
+		// Nobody to read, or everybody reports (a clock, or why there is none): the list as it is.
+		for (const frames of [[], [frameAt(T0, { clock }), frameAt(T0, { clockGap: 'missing' })]]) {
+			const as = view('ok');
+			expect(withClockNote(as, frames)).toBe(as);
+		}
+		expect(row(withClockNote(view('ok'), [old]))).toEqual([
+			['server-disk', 'ok', null],
+			['server-clock', 'waiting', note],
+		]);
+		expect(row(withClockNote(view('ok'), [old, frameAt(T0, { server: 'db-1', clock })]))[1]).toEqual([
+			'server-clock',
+			'ok',
+			note,
+		]);
+		expect(row(withClockNote(view('firing'), [old]))[1]).toEqual(['server-clock', 'firing', note]);
 	});
 
 	it('reads the watchers’ matrix: a server they took out, an unwell one kept in, and none for one taken out by you', () => {
@@ -255,7 +368,7 @@ describe('a server’s own rules', () => {
 			subject: 'staging/app-1',
 			level: 'amber',
 			title: 'app-1’s agent is silent',
-			detail: expect.stringContaining('10:00 UTC'),
+			detail: expect.stringContaining('since 15:30 India time'),
 		});
 	});
 
@@ -392,6 +505,9 @@ describe('the agents the console keeps', () => {
 	});
 
 	it('keeps live frames 10 minutes, 30-second points a day, then 5-minute and hourly points', () => {
+		// Two hours of frames are about 600 commits, and each one waits for the disk to have it: seconds on a slow
+		// disk. This case is about which points are kept, not what outlasts a power cut, so its database does not wait.
+		store.db().exec('PRAGMA synchronous = OFF');
 		const { privateKey } = agents.enrol('staging', 'app-1', T0);
 		// One frame every 30 s for 2 hours and a bit, starting on the hour.
 		for (let i = 0; i <= 250; i++) {

@@ -16,7 +16,7 @@ import {
 	withinGovTolerance,
 	type EDocSale,
 } from '../src/edocs/edoc-rules';
-import { GST_LAW, LAW_YEARS, LIMITS_V3 } from '../src/templates/law-packs';
+import { GST_LAW, GST_LAW_V2, LAW_YEARS, LIMITS_V3 } from '../src/templates/law-packs';
 
 const sale = (): EDocSale => ({
 	documentType: 'taxInvoice',
@@ -190,11 +190,28 @@ describe('what the law asks of e-invoices on a day (owner lock: PAN turnover aga
 	it('refuses a document older than the reporting days, and none without them', () => {
 		const at = { lawApplies: true, enabledFrom: null, todayIst: '2026-11-23' };
 		const old = sale();
-		expect(eInvoiceProblems({ ...old, date: '2026-10-23' }, { ...at, reportWithinDays: 30 })).toEqual([]);
-		expect(eInvoiceProblems({ ...old, date: '2026-10-22' }, { ...at, reportWithinDays: 30 })).toContain(
+		expect(eInvoiceProblems({ ...old, date: '2026-10-24' }, { ...at, reportWithinDays: 30 })).toEqual([]);
+		expect(eInvoiceProblems({ ...old, date: '2026-10-23' }, { ...at, reportWithinDays: 30 })).toContain(
 			'doc_date_too_old',
 		);
 		expect(eInvoiceProblems({ ...old, date: '2026-01-01' }, { ...at, reportWithinDays: null })).toEqual([]);
+	});
+
+	it.each([
+		// Counted by hand on a calendar: over February, a leap February, a 31-day month and a year's end.
+		['2027-02-28', '2027-03-30', '2027-03-31'],
+		['2028-02-28', '2028-03-29', '2028-03-30'],
+		['2027-01-31', '2027-03-02', '2027-03-03'],
+		['2026-12-26', '2027-01-25', '2027-01-26'],
+		['2027-03-31', '2027-04-30', '2027-05-01'],
+	])('counts thirty true days from %s: still good on %s, too old on %s', (date, last, after) => {
+		const check = (todayIst: string) =>
+			eInvoiceProblems(
+				{ ...sale(), date },
+				{ lawApplies: true, enabledFrom: null, reportWithinDays: 30, todayIst },
+			);
+		expect(check(last)).toEqual([]);
+		expect(check(after)).toEqual(['doc_date_too_old']);
 	});
 });
 
@@ -225,7 +242,13 @@ describe('checks before sending', () => {
 		).toContain('item_value_mismatch');
 	});
 	it('sends an enabled GSTIN’s business invoice through the IRN path for its e-way bill', () => {
-		const ctx = { thresholdINR: 50_000, todayIst: '2026-11-23', eInvoiceEnabled: true, viaIrn: false };
+		const ctx = {
+			thresholdINR: 50_000,
+			todayIst: '2026-11-23',
+			eInvoiceEnabled: true,
+			viaIrn: false,
+			law: GST_LAW_V2.entries,
+		};
 		expect(eWayBillProblems(sale(), road, ctx)).toEqual(
 			expect.arrayContaining(['ewb_below_threshold', 'ewb_use_einvoice_path']),
 		);

@@ -106,6 +106,7 @@ const build = (options: Options = {}) => {
 		findBySlug: vi.fn(async (slug: string) => (row && slug === row.slug ? row : (options.taken ?? null))),
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
 		save: vi.fn(async (saved: unknown) => saved),
+		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
 		tree: vi.fn(async () => TREE as unknown[]),
@@ -697,6 +698,7 @@ describe('saving the product form', () => {
 
 	describe('through the search change queue', () => {
 		const queue = () => ({
+			requestStockMoved: vi.fn(async () => {}),
 			request: vi.fn(async () => {}),
 			markDone: vi.fn(async () => {}),
 			markFailed: vi.fn(async () => {}),
@@ -707,7 +709,9 @@ describe('saving the product form', () => {
 			const { service, search, transactions } = build({ outbox });
 			await service.updateMerchandising('red-saree', form());
 			expect(transactions.withTransaction).toHaveBeenCalled();
-			expect(outbox.request).toHaveBeenCalledTimes(2);
+			// In the transaction with the sets that hold it; then its own entry, sent at once.
+			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date)]]);
+			expect(outbox.request).toHaveBeenCalledTimes(1);
 			expect(search.indexProducts).toHaveBeenCalled();
 			expect(outbox.markDone).toHaveBeenCalledWith(
 				[{ productId: 'prd_1', changedAt: expect.any(Date) }],
@@ -736,7 +740,7 @@ describe('saving the product form', () => {
 
 		it('still saves when even the queue is unreachable', async () => {
 			const outbox = queue();
-			outbox.request.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('mongo blip'));
+			outbox.request.mockRejectedValueOnce(new Error('mongo blip'));
 			const { service } = build({ outbox });
 			await expect(service.updateMerchandising('red-saree', form())).resolves.toMatchObject({ id: 'prd_1' });
 		});
@@ -809,6 +813,18 @@ describe('add-on templates', () => {
 		expect(actions(audit)).toEqual(['catalog.addon-template.save', 'catalog.addon-template.remove']);
 	});
 
+	it('keeps a template that products still use, and says how many (B-18)', async () => {
+		const { service, audit, addons, products } = build();
+		products.usingAddonTemplate.mockResolvedValue({ count: 5, skus: ['A', 'B', 'C', 'D'] });
+		await expect(service.removeAddonTemplate('blouse')).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'addon_template_in_use', path: 'code', params: { count: 5, sku: 'A, B, C' } }],
+			},
+		});
+		expect(addons.remove).not.toHaveBeenCalled();
+		expect(actions(audit)).toEqual([]);
+	});
+
 	it('answers nothing, or refuses, with no store', async () => {
 		const { service } = build({ bare: true });
 		expect(await service.listAddonTemplates()).toEqual([]);
@@ -820,7 +836,7 @@ describe('add-on templates', () => {
 });
 
 describe('catalogue controllers', () => {
-	const signedIn = { userId: 'u1' } as never;
+	const signedIn = { userId: 'u1', permissions: ['product.edit', 'product.price'] } as never;
 
 	it('hands admin product work to the service', async () => {
 		const catalog = {
@@ -830,7 +846,7 @@ describe('catalogue controllers', () => {
 			discontinue: vi.fn(async () => 'gone'),
 			updateMerchandising: vi.fn(async () => 'saved'),
 		};
-		const controller = new AdminProductsController(catalog as never, {} as never, {} as never);
+		const controller = new AdminProductsController(catalog as never, {} as never, {} as never, {} as never);
 		expect(await controller.list({ page: 1 } as never)).toBe('list');
 		expect(await controller.replacementTargets()).toBe('targets');
 		expect(await controller.detail('p')).toBe('detail');
@@ -840,8 +856,42 @@ describe('catalogue controllers', () => {
 		expect(catalog.discontinue).toHaveBeenLastCalledWith('p', null, null);
 		await controller.update('p', { sku: 's' } as never, signedIn);
 		await controller.update('p', { sku: 's' } as never, undefined);
-		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(1, 'p', { sku: 's' }, 'u1');
-		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(2, 'p', { sku: 's' }, null);
+		// The rights a save is checked against field by field travel with it.
+		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(1, 'p', { sku: 's' }, 'u1', {
+			price: true,
+			publish: false,
+		});
+		expect(catalog.updateMerchandising).toHaveBeenNthCalledWith(2, 'p', { sku: 's' }, null, {
+			price: false,
+			publish: false,
+		});
+	});
+
+	it('adds a product with a price only for someone who may change prices', async () => {
+		const builder = { create: vi.fn(async () => 'made') };
+		const controller = new AdminProductsController({} as never, builder as never, {} as never, {} as never);
+		const priced = { sku: 's', basePriceINR: 900 } as never;
+		expect(await controller.create(priced, signedIn)).toBe('made');
+		expect(builder.create).toHaveBeenLastCalledWith(priced, 'u1');
+		const editor = { userId: 'u2', permissions: ['product.create'] } as never;
+		const refused = (() => {
+			try {
+				return controller.create(priced, editor);
+			} catch (error) {
+				return (error as { getStatus(): number; getResponse(): unknown }).getResponse();
+			}
+		})();
+		expect(refused).toMatchObject({
+			issues: [
+				{ code: 'product_price_not_allowed', path: 'basePriceINR', params: { permission: 'product.price' } },
+			],
+		});
+		// Without a price it starts at nothing, and anyone who may add products adds it.
+		const free = { sku: 's', basePriceINR: 0 } as never;
+		await controller.create(free, editor);
+		await controller.create(free, undefined);
+		expect(builder.create).toHaveBeenLastCalledWith(free, null);
+		expect(builder.create).toHaveBeenCalledTimes(3);
 	});
 
 	it('hands add-on and redirect work to the service', async () => {
@@ -884,8 +934,13 @@ describe('catalogue controllers', () => {
 
 	it('serves public product reads', async () => {
 		const catalog = {
-			listProducts: vi.fn(async () => 'list'),
-			getProduct: vi.fn(async () => 'product'),
+			listProducts: vi.fn(async () => ({
+				items: [{ id: 'p', tags: ['ptag_1'] }],
+				total: 1,
+				page: 2,
+				pageSize: 10,
+			})),
+			getProduct: vi.fn(async () => ({ id: 'p', slug: 'red', tags: ['ptag_1', 'ptag_2'] })),
 			listRedirects: vi.fn(async () => [
 				{ sourcePath: '/saved', statusCode: 301, targetPath: '/x', id: 'hidden' },
 			]),
@@ -904,13 +959,18 @@ describe('catalogue controllers', () => {
 		const controller = new ProductsController(catalog as never, publicCatalog as never, insights as never, legacy);
 		expect(await controller.trending('red', { limit: 4 })).toEqual({ kind: 'popular', items: [] });
 		expect(insights.trendingFor).toHaveBeenCalledWith('red', 4);
-		await controller.list('2', '10', 'c', 't', 's');
+		// Tags are for staff only (owner, 2026-12-25): no public answer carries them, and none is asked for by one.
+		expect(await controller.list('2', '10', 'c', 's')).toEqual({
+			items: [{ id: 'p' }],
+			total: 1,
+			page: 2,
+			pageSize: 10,
+		});
 		expect(catalog.listProducts).toHaveBeenLastCalledWith({
 			audience: 'public',
 			page: 2,
 			pageSize: 10,
 			categoryId: 'c',
-			tag: 't',
 			search: 's',
 		});
 		await controller.list();
@@ -925,7 +985,7 @@ describe('catalogue controllers', () => {
 		expect(await controller.gallery('p')).toBe('gallery');
 		expect(await controller.view('p', 'V1')).toBe('page');
 		expect(publicCatalog.page).toHaveBeenCalledWith('p', 'V1');
-		expect(await controller.get('p')).toBe('product');
+		expect(await controller.get('p')).toEqual({ id: 'p', slug: 'red' });
 	});
 
 	it('serves storefront reads', async () => {

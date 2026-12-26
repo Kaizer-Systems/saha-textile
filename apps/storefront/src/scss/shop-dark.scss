@@ -172,6 +172,42 @@ html.dark .form-floating > label {
 	color: var(--st-text-muted);
 }
 
+// Every pop-up's words (titles, labels, questions) and every card's (an order's Summary and Delivery) fall back to it
+// too; a pop-up's helper and success words have Bootstrap's light-page colours, and its select boxes stayed white
+// (owner, 25 Dec 2026).
+html.dark .theme-modal .modal-content,
+html.dark .card {
+	color: var(--st-text-body);
+}
+// The cookie settings popup writes its greys and the pale box at its end by hand, for a white page.
+html.dark .theme-modal .modal-dialog.cookie-settings .cookie-group-quiet {
+	border-color: var(--st-border);
+	background: var(--st-surface);
+}
+html.dark .theme-modal .modal-dialog.cookie-settings .modal-content .modal-header p,
+html.dark .cookie-group-head p,
+html.dark .theme-modal .modal-dialog.cookie-settings .cookie-list :is(span, small),
+html.dark .theme-modal .modal-dialog.cookie-settings .cookie-empty :is(span, em),
+html.dark .theme-modal .modal-dialog.cookie-settings .modal-content .cookie-note {
+	color: var(--st-text-muted);
+}
+html.dark .theme-modal .modal-dialog.cookie-settings .modal-content .cookie-effect {
+	color: var(--st-warning-text);
+}
+html.dark .text-muted {
+	color: var(--st-text-muted) !important;
+}
+html.dark .text-success {
+	color: var(--st-success) !important;
+}
+html.dark .form-select {
+	--bs-body-color: var(--st-text-body);
+	--bs-body-bg: #2a2d2d;
+	--bs-border-color: rgba(221, 221, 221, 0.3);
+	// Bootstrap's own dark-mode arrow.
+	--bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23dee2e6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+}
+
 // Status pills (orders, refunds, wallet, points) in colours that reach 4.5 : 1 on the dark page.
 html.dark .status-danger span,
 html.dark .status-out_of_stock span,

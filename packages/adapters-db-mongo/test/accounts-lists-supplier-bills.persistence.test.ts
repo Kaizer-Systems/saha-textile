@@ -16,7 +16,12 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 	const P = runPrefix('al_sup');
 	const tag = P.replace(/_/g, '');
 	const reader = new MongoAccountsListsReader();
-	const voucher = (name: string, date: string, against: { kind: string; id: string; number: string }) =>
+	const voucher = (
+		name: string,
+		date: string,
+		against: { kind: string; id: string; number: string },
+		reverseChargeTaxINR: number | null = null,
+	) =>
 		insertRaw(PaymentVoucherModel, {
 			_id: `${P}${name}`,
 			number: `PV/98-99/${name}`,
@@ -27,7 +32,7 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 			amountINR: 1_000,
 			mode: 'bank_transfer',
 			reference: `NEFT ${name}`,
-			reverseChargeTaxINR: against.kind === 'selfInvoice' ? 180 : 0,
+			reverseChargeTaxINR,
 			status: 'paid',
 			createdBy: 'adm_accountant',
 			createdAt: `${date}T05:00:00.000Z`,
@@ -39,7 +44,9 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 		await connectMongo();
 		await voucher('purchase', '2098-11-10', { kind: 'purchaseEntry', id: `${P}pe`, number: 'PE/98-99/000001' });
 		await voucher('expense', '2098-11-12', { kind: 'expenseBill', id: `${P}eb`, number: 'EB/98-99/000001' });
-		await voucher('rcm', '2098-11-14', { kind: 'selfInvoice', id: `${P}si`, number: 'SI/98-99/000001' });
+		// The GST on this bill is ours to pay, so its payment is under both chips.
+		await voucher('own_gst', '2098-11-13', { kind: 'expenseBill', id: `${P}eg`, number: 'EB/98-99/000002' }, 50);
+		await voucher('rcm', '2098-11-14', { kind: 'selfInvoice', id: `${P}si`, number: 'SI/98-99/000001' }, 180);
 	});
 	afterAll(async () => {
 		await PaymentVoucherModel.deleteMany({ _id: { $regex: `^${P}` } }).exec();
@@ -47,19 +54,28 @@ describe.skipIf(!hasMongoEnv())('payment vouchers list, Supplier bills (integrat
 	});
 
 	it('lists payments of purchase bills and expense bills under Supplier bills, and counts both', async () => {
-		const bills = await reader.list('paymentVouchers', query('supplier_bills'), '2098-11-24');
+		const bills = await reader.list('paymentVouchers', query('supplier_bills'), null);
 		expect(bills.items.map((row) => [row.number, row.extra['againstKind']])).toEqual([
+			['PV/98-99/own_gst', 'expenseBill'],
 			['PV/98-99/expense', 'expenseBill'],
 			['PV/98-99/purchase', 'purchaseEntry'],
 		]);
-		expect(bills.total).toBe(2);
-		expect(bills.counts).toEqual({ all: 3, reverse_charge: 1, supplier_bills: 2, cancelled: 0 });
+		expect(bills.total).toBe(3);
+		expect(bills.counts).toEqual({ all: 4, reverse_charge: 2, supplier_bills: 3, cancelled: 0 });
 	});
 
-	it('keeps the reverse-charge payment to its own chip, and every payment under All', async () => {
-		const rcm = await reader.list('paymentVouchers', query('reverse_charge'), '2098-11-24');
-		expect(rcm.items.map((row) => row.number)).toEqual(['PV/98-99/rcm']);
-		const all = await reader.list('paymentVouchers', query('all'), '2098-11-24');
-		expect(all.items.map((row) => row.number)).toEqual(['PV/98-99/rcm', 'PV/98-99/expense', 'PV/98-99/purchase']);
+	it('lists the payments we pay the GST on under their own chip, and every payment under All', async () => {
+		const rcm = await reader.list('paymentVouchers', query('reverse_charge'), null);
+		expect(rcm.items.map((row) => [row.number, row.extra['reverseChargeTaxINR']])).toEqual([
+			['PV/98-99/rcm', 180],
+			['PV/98-99/own_gst', 50],
+		]);
+		const all = await reader.list('paymentVouchers', query('all'), null);
+		expect(all.items.map((row) => row.number)).toEqual([
+			'PV/98-99/rcm',
+			'PV/98-99/own_gst',
+			'PV/98-99/expense',
+			'PV/98-99/purchase',
+		]);
 	});
 });

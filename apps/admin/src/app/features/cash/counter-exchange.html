@@ -83,18 +83,26 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'counter_item' | transloco }}</th>
-									<th>{{ 'ord_col_qty' | transloco }}</th>
-									<th class="text-end">{{ 'counter_value' | transloco }}</th>
-									<th>{{ 'counter_goes' | transloco }}</th>
+									<th class="holds-name">{{ 'counter_item' | transloco }}</th>
+									<th class="holds-entry">{{ 'ord_col_qty' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'counter_value' | transloco }}</th>
+									<th class="holds-choice">{{ 'counter_goes' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of rows(); track row.lineId) {
 								<tr>
 									<td>
-										{{ row.title }}
-										<small class="d-block text-muted">{{ row.sku }}</small>
+										<span
+											class="name-lines"
+											[title]="row.title"
+										>
+											{{ row.title }}
+										</span>
+										<small class="d-block text-muted text-nowrap">{{ row.sku }}</small>
+										@if (row.faultOnly) {
+										<small class="d-block text-muted">{{ 'ret_cannot_return' | transloco }}</small>
+										}
 									</td>
 									<td>
 										<input
@@ -110,9 +118,7 @@
 											(ngModelChange)="setBack(row, $event)"
 										/>
 									</td>
-									<td class="text-end">
-										{{ rupees((back()[row.lineId]?.quantity ?? 0) * row.unitPriceINR) }}
-									</td>
+									<td class="text-end">{{ rupees(backWorth(row)) }}</td>
 									<td>
 										<select
 											class="form-select w-auto"
@@ -141,7 +147,7 @@
 							class="form-select w-auto"
 							id="exchange_reason"
 							[ngModel]="reason()"
-							(ngModelChange)="reason.set($event)"
+							(ngModelChange)="setReason($event)"
 						>
 							@for (r of reasons; track r) {
 							<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>
@@ -179,18 +185,23 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'counter_item' | transloco }}</th>
-									<th>{{ 'ord_col_qty' | transloco }}</th>
-									<th class="text-end">{{ 'counter_value' | transloco }}</th>
-									<th></th>
+									<th class="holds-name">{{ 'counter_item' | transloco }}</th>
+									<th class="holds-count">{{ 'ord_col_qty' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'counter_value' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of out(); track row.key; let i = $index) {
 								<tr>
 									<td>
-										{{ row.title }}
-										<small class="d-block text-muted">{{ row.sku }}</small>
+										<span
+											class="name-lines"
+											[title]="row.title"
+										>
+											{{ row.title }}
+										</span>
+										<small class="d-block text-muted text-nowrap">{{ row.sku }}</small>
 									</td>
 									<td>{{ row.quantity | stockQty: row.soldBy }}</td>
 									<td class="text-end">

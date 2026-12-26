@@ -1,21 +1,29 @@
-import { Inject, Injectable } from '@nestjs/common';
-import type {
-	Coupon,
-	MarketingConsent,
-	NewsletterConfirmResult,
-	NewsletterSubscribeRequest,
-	NewsletterSubscribeResult,
-	WelcomeCouponView,
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+	type ConsentLocale,
+	type ConsentWording,
+	type Coupon,
+	type MarketingConsent,
+	type NewsletterConfirmResult,
+	type NewsletterSectionRef,
+	type NewsletterSubscribeRequest,
+	type NewsletterSubscribeResult,
+	type WelcomeCouponView,
+	titleAndLine,
 } from '@saha-textile/contracts';
 import {
 	NEWSLETTER_CONFIRM_DAYS,
+	istDay,
 	maskEmail,
+	newsletterSectionWords,
 	refreshGuestWait,
+	turnedOffSince,
 	welcomeCouponOnOffer,
 	type CouponRepository,
 	type CustomerRepository,
 	type MarketingConsentRepository,
 	type NotificationPort,
+	type PageLayoutRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -27,12 +35,19 @@ import {
 	CUSTOMER_REPOSITORY,
 	MARKETING_CONSENT_REPOSITORY,
 	NOTIFICATION_PORT,
+	PAGE_LAYOUT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { type ConsentRequestMeta, MarketingConsentService } from './marketing-consent.service';
-import { OfferLinks } from './offer-links';
+import { type ConfirmLink, OfferLinks, type ShownNewsletterWords } from './offer-links';
 
 const DAY_MS = 86_400_000;
+
+const invalidLink = () => domainRefusal('newsletter_link_invalid', 'This link no longer works');
+
+/** Whether two consent texts are the same place's, in the same language, word for word. */
+const sameWords = (a: ConsentWording, b: ConsentWording): boolean =>
+	a.key === b.key && a.locale === b.locale && a.text === b.text;
 
 /** The welcome coupon as the confirmed page shows it, read from the coupon when the page opens (no copy). */
 export function welcomeCouponView(coupon: Coupon): WelcomeCouponView {
@@ -54,9 +69,17 @@ export function welcomeCouponView(coupon: Coupon): WelcomeCouponView {
  * The box answers the same for every address a guest types (`check_email`), so it never tells anyone whether an address
  * is on the list or has an account: each gets the same confirmation email. An unconfirmed request is removed after 7
  * days (TTL), and its link runs out then too.
+ *
+ * Each row keeps the words the person saw (owner, 25 Dec 2026: "The words they saw"): the box's title and line, or the
+ * popup's, in the page's language. The request only names them and the server finds the text itself (`shownWords`). A
+ * guest's words are on their waiting row, and the row their tap writes takes them from there; a customer's are named in
+ * the confirm link (see `ConfirmLink`). Copied values, kept as issued on purpose: a row is the proof of what was shown,
+ * so it never follows a later change to our words or to the page.
  */
 @Injectable()
 export class NewsletterService {
+	private readonly logger = new Logger('Newsletter');
+
 	constructor(
 		private readonly consents: MarketingConsentService,
 		private readonly links: OfferLinks,
@@ -66,6 +89,8 @@ export class NewsletterService {
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(PAGE_LAYOUT_REPOSITORY)
+		private readonly layouts: Pick<PageLayoutRepository, 'revision' | 'layout' | 'page'>,
 	) {}
 
 	async subscribe(
@@ -73,7 +98,12 @@ export class NewsletterService {
 		signedIn: string | null,
 		meta: ConsentRequestMeta,
 	): Promise<NewsletterSubscribeResult> {
-		const wording = this.consents.wording('newsletter_box', meta.locale, body.wording?.date);
+		const { wording, shown } = await this.shownWords({
+			place: body.place ?? 'newsletter_box',
+			locale: meta.locale,
+			date: body.wording?.date ?? null,
+			section: body.section ?? null,
+		});
 		if (signedIn) {
 			const customer = await this.customers.findById(signedIn);
 			const email = customer?.email;
@@ -102,6 +132,9 @@ export class NewsletterService {
 			// The address already has an account: its owner confirms for the account's own record.
 			subject = { kind: 'customer', id: owner.id };
 		} else {
+			// Still waiting and joining again: other words (the popup after the box, the other language) are a row too.
+			const before = await this.records.findByGuestEmail(email);
+			const asked = before?.email.state === 'waiting' ? await this.guestWords(before, meta.locale) : null;
 			const result = await this.consents.writeRecord(
 				() => this.records.findByGuestEmail(email),
 				this.consents.recordFor({ guestEmail: email }),
@@ -114,11 +147,12 @@ export class NewsletterService {
 								source: 'newsletter_box',
 								addresses: { email },
 								wording,
+								inOtherWords: asked !== null && !sameWords(asked, wording),
 								...this.consents.proofFor(meta, `newsletter:${email}`),
 							},
 			);
 			const record = result?.record ?? ((await this.records.findByGuestEmail(email)) as MarketingConsent);
-			// Asked again while waiting: the wait (and the new link) starts over.
+			// Asked again in the same words while waiting: the wait (and the new link) starts over.
 			if (!result && record.email.state === 'waiting') {
 				await this.records.save(refreshGuestWait(record, new Date().toISOString()), null, false);
 			}
@@ -133,6 +167,7 @@ export class NewsletterService {
 			fingerprint: this.links.fingerprint(email),
 			issuedAt: Date.now(),
 			couponMentioned: offered,
+			words: owner ? shown : null,
 		});
 		// A transactional email: no offers and no Unsubscribe in it. Its coupon line shows only while a welcome coupon is
 		// offered, and names no code or amount. Copied values, kept as issued on purpose: a sent email never changes.
@@ -154,8 +189,7 @@ export class NewsletterService {
 	/** The confirm link, sent by the page after it opens: email offers on, and the welcome coupon read now. */
 	async confirm(token: string, meta: ConsentRequestMeta): Promise<NewsletterConfirmResult> {
 		const link = this.links.read(token);
-		const invalid = () => domainRefusal('newsletter_link_invalid', 'This link no longer works');
-		if (link?.kind !== 'confirm') throw invalid();
+		if (link?.kind !== 'confirm') throw invalidLink();
 		if (Date.now() - link.issuedAt > NEWSLETTER_CONFIRM_DAYS * DAY_MS) {
 			throw domainRefusal('newsletter_link_expired', 'This link has run out');
 		}
@@ -168,27 +202,34 @@ export class NewsletterService {
 				customer?.status === 'deleted' ||
 				!this.links.fingerprintMatches(customer?.email ?? null, link.fingerprint)
 			)
-				throw invalid();
+				throw invalidLink();
 			email = customer?.email as string;
-			status = await this.confirmForCustomer(link.id, email, meta, null);
+			// A link made before links named their words: the box's own.
+			const { wording } = await this.shownWords(
+				link.words ?? { place: 'newsletter_box', locale: meta.locale, date: null, section: null },
+			);
+			status = await this.confirmForCustomer(link.id, email, meta, link, wording);
 		} else {
 			const guest = await this.records.findById(link.id);
 			// A guest that has since joined an account keeps its record, now the account's.
 			const joined = guest?.customerId ? await this.customers.findById(guest.customerId) : null;
 			const address = joined ? (joined.email ?? null) : (guest?.guestEmail ?? null);
-			if (!guest || !this.links.fingerprintMatches(address, link.fingerprint)) throw invalid();
+			if (!guest || !this.links.fingerprintMatches(address, link.fingerprint)) throw invalidLink();
+			// Stopped since: an old confirm link never turns offers back on, for the guest or for an account opened later.
+			if (guest.email.state === 'off') throw invalidLink();
 			email = address as string;
+			const wording = await this.guestWords(guest, meta.locale);
 			const owner = guest.customerId ? null : await this.customers.findByEmail(email);
 			if (owner) {
 				// The email has an account now: the account's record gets the yes, and the guest's record goes.
 				status = await this.transactions.withTransaction(async () => {
-					const result = await this.confirmForCustomer(owner.id, email, meta, guest);
+					const result = await this.confirmForCustomer(owner.id, email, meta, link, wording);
 					await this.records.remove(guest.id);
 					return result;
 				});
 			} else if (guest.email.state === 'on') {
 				status = 'already';
-			} else if (guest.email.state === 'waiting') {
+			} else {
 				await this.consents.writeRecord(
 					() => this.records.findById(guest.id),
 					null,
@@ -197,14 +238,11 @@ export class NewsletterService {
 						action: 'on',
 						source: 'newsletter_confirm',
 						addresses: { email },
-						wording: this.consents.wording('newsletter_box', meta.locale),
+						wording,
 						...this.consents.proofFor(meta, `confirm:${current.id}`),
 					}),
 				);
 				status = 'confirmed';
-			} else {
-				// Stopped since: an old confirm link never turns offers back on.
-				throw invalid();
 			}
 		}
 
@@ -218,24 +256,85 @@ export class NewsletterService {
 		};
 	}
 
-	/** Email offers on for a customer who confirmed by the newsletter's link. */
+	/**
+	 * The words a box or popup showed, found here from what the request (or the confirm link) names, and the names a
+	 * confirm link carries. Text from a browser is never saved.
+	 *
+	 * - Our own words: that place's version of `date`, the newest when left out. A date we never had is refused.
+	 * - Words staff wrote: the newsletter section of the published revision the box stood on. A revision never changes
+	 *   and every one that went live is kept, so staff publishing the page again a minute before the join changes
+	 *   nothing: the row has the words that were on the screen.
+	 * - A section that cannot be found (never published, or no longer stored) falls back to the box's own words. That
+	 *   loses no sign-up, saves nothing a browser made up, and is logged: no published page should lead here.
+	 */
+	private async shownWords(
+		named: ShownNewsletterWords,
+	): Promise<{ wording: ConsentWording; shown: ShownNewsletterWords }> {
+		const { place, locale, date } = named;
+		const section = place === 'newsletter_box' ? named.section : null;
+		if (section) {
+			const written = await this.sectionWords(section, locale);
+			if (written) return { wording: written, shown: { place, locale, date: null, section } };
+			this.logger.warn(`No published newsletter words for ${JSON.stringify(section)}; the box's own were saved`);
+		}
+		const wording = this.consents.wording(place, locale, date);
+		return { wording, shown: { place, locale, date: wording.date, section: null } };
+	}
+
+	/** The words staff wrote for a box, from the revision it stood on; null when shoppers never saw them. */
+	private async sectionWords(ref: NewsletterSectionRef, locale: ConsentLocale): Promise<ConsentWording | null> {
+		const revision = await this.layouts.revision(ref.revisionId);
+		if (!revision) return null;
+		const layout = await this.layouts.layout(revision.layoutId);
+		const page = layout ? await this.layouts.page(layout.pageType, layout.target) : null;
+		const words = newsletterSectionWords(revision, page?.schedule ?? [], {
+			sectionId: ref.sectionId,
+			locale,
+			now: new Date(),
+		});
+		if (!words) return null;
+		return {
+			key: 'newsletter_box',
+			// The India day these words started being shown.
+			date: istDay(words.since),
+			locale,
+			text: titleAndLine(words.title, words.line),
+		};
+	}
+
+	/** The words a guest said yes to: those of the history row their own switch follows. */
+	private async guestWords(guest: MarketingConsent, locale: ConsentLocale): Promise<ConsentWording> {
+		const row = guest.email.eventId ? await this.records.findEvent(guest.email.eventId) : null;
+		return row?.wording ?? this.consents.wording('newsletter_box', locale);
+	}
+
+	/**
+	 * Email offers on for a customer who confirmed by the newsletter's link. Offers turned off since the link was made
+	 * stay off and the link is refused, as a stopped guest's is. That is read on the record this write starts from, so a
+	 * stop that lands at the same moment counts too.
+	 */
 	private async confirmForCustomer(
 		customerId: string,
 		email: string,
 		meta: ConsentRequestMeta,
-		from: MarketingConsent | null,
+		link: ConfirmLink,
+		wording: ConsentWording,
 	): Promise<NewsletterConfirmResult['status']> {
 		const result = await this.consents.writeRecord(
 			() => this.records.findByCustomer(customerId),
 			this.consents.recordFor({ customerId }),
-			() => ({
-				channels: ['email'],
-				action: 'on',
-				source: 'newsletter_confirm',
-				addresses: { email },
-				wording: this.consents.wording('newsletter_box', meta.locale),
-				...this.consents.proofFor(meta, `confirm:${from?.id ?? customerId}`),
-			}),
+			(record) => {
+				if (turnedOffSince(record, 'email', link.issuedAt)) throw invalidLink();
+				return {
+					channels: ['email'],
+					action: 'on',
+					source: 'newsletter_confirm',
+					addresses: { email },
+					wording,
+					// The link's own record or customer: a guest's id when they opened the account after joining.
+					...this.consents.proofFor(meta, `confirm:${link.id}`),
+				};
+			},
 		);
 		return result ? 'confirmed' : 'already';
 	}

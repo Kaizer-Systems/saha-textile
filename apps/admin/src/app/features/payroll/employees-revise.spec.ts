@@ -9,11 +9,14 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow } from '@shared/ui/time-box/time-box.testing';
 
 import { EmployeesPage, employeeWrite } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { EmployeeView } from '@saha-textile/contracts';
@@ -61,7 +64,7 @@ const person = (over: Record<string, unknown> = {}) =>
 	}) as unknown as EmployeeView;
 
 async function employees(
-	permissions = ['accounts.index', 'accounts.edit'],
+	permissions = ['payroll.index', 'payroll.edit'],
 	route?: unknown,
 	bare = false,
 	extra: { staff?: EmployeeView[]; gateway?: Record<string, unknown>; locations?: unknown[] } = {},
@@ -80,7 +83,7 @@ async function employees(
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -88,6 +91,7 @@ async function employees(
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-12-01').provider,
 			...(route === undefined ? [] : [{ provide: ActivatedRoute, useValue: route }]),
 			{
 				provide: PayrollGateway,
@@ -150,8 +154,28 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		expect(popups[0]?.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1', name: 'Asha Das' }));
 	});
 
+	it('locks the pay of someone whose change a month was approved on, and leads to Revise pay from there', async () => {
+		const gateway = { structures: vi.fn(() => of([{ id: 'tpl_shop', name: 'Shop staff' }])) };
+		const { page, popups, redraw, fixture } = await employees(undefined, undefined, false, {
+			staff: [person({ payByRevision: true }), person({ id: 'e2', name: 'Bina' })],
+			gateway,
+		});
+		const edit = async (id: string) => {
+			const row = (fixture.nativeElement.querySelector(`#emp_revise_${id}`) as HTMLElement).closest('tr');
+			(row?.querySelector('button[title="edit"]') as HTMLButtonElement).click();
+			await redraw();
+			const boxes = page.heads.map((h) => (modal<HTMLInputElement>(`#emp_s_${h}`) as HTMLInputElement).disabled);
+			return [boxes, !!modal('#emp_template'), !!modal('#emp_pay_revise')];
+		};
+		expect(await edit('e2')).toEqual([Array(6).fill(false), true, false]);
+		expect(await edit('e1')).toEqual([Array(6).fill(true), false, true]);
+		modal<HTMLButtonElement>('#emp_pay_revise')?.click();
+		expect(popups.map((popup) => popup.content)).toEqual([RevisePayPopup]);
+		expect(popups[0]?.start).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));
+	});
+
 	it('offers no Revise pay to someone who may not edit', async () => {
-		const { fixture } = await employees(['accounts.index']);
+		const { fixture } = await employees(['payroll.index']);
 		expect(fixture.nativeElement.querySelector('#emp_revise_e1')).toBeNull();
 	});
 
@@ -242,7 +266,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		});
 
 		it('offers no letter to someone who may not read the books', async () => {
-			const { fixture } = await employees(['accounts.edit'], undefined, false, { staff: [revised] });
+			const { fixture } = await employees(['payroll.edit'], undefined, false, { staff: [revised] });
 			expect(fixture.nativeElement.querySelector('#emp_letter_e1')).toBeNull();
 		});
 
@@ -308,7 +332,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				throwError(() => ({ error: { message: 'revision_letter_not_found' } })),
 			);
 			await page.letter(three, '2026-12-01');
-			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_letter_not_found');
+			expect(notifier.showError).toHaveBeenCalledWith('There is no revision saved from that day.');
 			expect(downloads).toHaveLength(1);
 		});
 
@@ -367,7 +391,9 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				throwError(() => ({ error: { message: 'form16_not_ready' } })),
 			);
 			await page.form16(person(), '2025-26');
-			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_form16_not_ready');
+			expect(notifier.showError).toHaveBeenCalledWith(
+				"That year's Form 16 Part B isn't ready: its last month isn't posted yet.",
+			);
 		});
 
 		it('says no year is ready yet, and reads none for no one', async () => {
@@ -475,8 +501,8 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				box.dispatchEvent(new Event('input'));
 				await redraw();
 			};
-			await enter('emp_shift_start', '09:00');
-			await enter('emp_shift_end', '18:00');
+			pickRow(modal('#emp_shift_start'), '09:00');
+			pickRow(modal('#emp_shift_end'), '18:00');
 			await enter('emp_shift_hours', '30');
 			await enter('emp_shift_grace', '300');
 			expect(page.form().shift).toMatchObject({
@@ -587,9 +613,12 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
 		});
 
-		it('says nothing of a login on a new person’s form', async () => {
-			const { fixture, redraw } = await employees();
+		it('says it on a new person’s form too, until a login is picked there', async () => {
+			const { fixture, page, redraw } = await employees();
 			(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+			await redraw();
+			expect(modal('#emp_no_login')?.textContent?.trim()).toBe('payroll_emp_no_login');
+			page.patch({ userId: 'adm_7' });
 			await redraw();
 			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
 		});

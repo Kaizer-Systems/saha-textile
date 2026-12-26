@@ -150,6 +150,37 @@ describe('reading the controllers', () => {
 		assert.equal(routes[0].file, 'admin-orders/admin-orders.controller.ts');
 	});
 
+	test('what each route takes: its body, its query and its address, with the contract that validates each', () => {
+		const { routes } = routesInSource(
+			`const write = new ZodValidationPipe(PayWrite);
+@Controller('pay')
+export class Pay {
+	@Post(':id')
+	pay(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PayRequest)) body: PayRequest,
+		@Query('month', new ZodValidationPipe(PayMonth)) month: PayMonth,
+	) {}
+
+	@Put(':id')
+	edit(@Param(new ZodValidationPipe(PayParams)) params: PayParams, @Body(write) body: PayWrite) {}
+
+	@Delete()
+	drop(@Body() body: unknown, @Query('on', other) on: string) {}
+}
+`,
+			'pay.ts',
+		);
+		assert.deepEqual(
+			routes.map(({ takes }) => takes.map(({ from, part, contract }) => `${from} ${part} ${contract}`)),
+			[
+				['Param id null', 'Body  PayRequest', 'Query month PayMonth'],
+				['Param  PayParams', 'Body  PayWrite'],
+				['Body  null', 'Query on null'],
+			],
+		);
+	});
+
 	test('what cannot be read is reported with its line, never dropped quietly', () => {
 		const source = [
 			"@Controller('tail')",

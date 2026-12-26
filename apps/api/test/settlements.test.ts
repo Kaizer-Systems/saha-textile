@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Settlement, SettlementImportWrite, SettlementRowWrite } from '@saha-textile/contracts';
+import { type PaidByPayout, PayoutHeldError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -35,6 +36,9 @@ interface Payment {
 	gateway: { id: string; reference: string | null } | null;
 	receivedOn: string | null;
 	amountINR: number;
+	currency: string;
+	amount: number;
+	refundedINR?: number;
 	/** Revision 9 (F5): the card machine it was taken on. */
 	instrumentId?: string | null;
 }
@@ -47,6 +51,8 @@ const payment = (id: string, over: Partial<Payment> = {}): Payment => ({
 	gateway: null,
 	receivedOn: '2026-11-10',
 	amountINR: 1000,
+	currency: 'INR',
+	amount: over.amountINR ?? 1000,
 	...over,
 });
 
@@ -104,6 +110,7 @@ const write = (over: Partial<SettlementImportWrite> = {}): SettlementImportWrite
 	fileName: 'payouts.csv',
 	rows: [row()],
 	locationId: null,
+	acceptedPayouts: [],
 	...over,
 });
 
@@ -115,7 +122,8 @@ function build(
 		locations?: unknown[];
 		settlements?: Settlement[];
 		received?: Payment[];
-		settled?: string[];
+		/** C-13: what the payouts in the books paid of each payment. */
+		paidOut?: PaidByPayout[];
 		/** Revision 8: the gateway's own clearing, and where each payment's receipt landed. */
 		own?: { id: string } | null;
 		receipts?: Record<string, string>;
@@ -140,6 +148,13 @@ function build(
 			posted?: Record<string, { ledgerId: string; paise: number } | 'no credit'>;
 			taken?: string[];
 		};
+		/** C-13: undoing a payout: what holds its entry, the fee invoices, and whether somebody undid it just before. */
+		undo?: {
+			entries?: Record<string, { idempotencyKey: string; latestId: string | null }>;
+			hold?: string;
+			feeInvoices?: unknown[];
+			raced?: boolean;
+		};
 	} = {},
 ) {
 	// F-23 (review P7): the chart says which ledgers are bank accounts and cash; every other ledger is a clearing.
@@ -158,24 +173,41 @@ function build(
 		],
 	}));
 	const inserted: Settlement[] = [];
+	const undone = new Map<string, unknown>();
+	const saved = (id: string) => {
+		const found = (options.settlements ?? []).find((s) => s.id === id);
+		return found ? (undone.has(id) ? { ...found, undone: undone.get(id) } : found) : null;
+	};
 	const repo = {
-		payoutReferencesIn: vi.fn(
-			async (_kind: string, _provider: string, refs: string[]) =>
-				new Set(refs.filter((ref) => (options.already ?? []).includes(ref))),
-		),
+		payoutsHolding: vi.fn(async (holds: string[], _context?: unknown) => {
+			const held = holds.filter((hold) => (options.already ?? []).includes(hold.split('|').at(-1) as string));
+			return held.length ? [{ id: 'stl_old', provider: 'CC Avenue', date: '2026-11-20', holds: held }] : [];
+		}),
 		insert: vi.fn(async (entry: Settlement, _context?: unknown) => void inserted.push(entry)),
 		list: vi.fn(async (_query: unknown) => ({
 			items: options.settlements ?? [],
 			total: (options.settlements ?? []).length,
 			counts: { gateway: (options.settlements ?? []).length, cod: 0 },
 		})),
-		get: async (id: string) => (options.settlements ?? []).find((s) => s.id === id) ?? null,
-		settledPaymentIds: vi.fn(async (_ids: string[]) => new Set(options.settled ?? [])),
+		get: async (id: string) => saved(id),
+		markUndone: vi.fn(async (id: string, mark: unknown, _context: unknown) => {
+			if (options.undo?.raced) undone.set(id, { reason: 'theirs' });
+			if (undone.has(id)) return false;
+			undone.set(id, mark);
+			return true;
+		}),
+		feeInvoices: vi.fn(async (_month?: string) => options.undo?.feeInvoices ?? []),
+		paidOutOf: vi.fn(async (ids: string[], _context?: unknown) =>
+			(options.paidOut ?? []).filter((entry) => ids.includes(entry.paymentId)),
+		),
 		refundDocumentsTaken: vi.fn(
 			async (ids: string[]) => new Set(ids.filter((id) => (options.refunds?.taken ?? []).includes(id))),
 		),
 	};
 	const payments = {
+		findById: async (id: string) =>
+			[...(options.payments ?? []), ...PAYMENTS, ...CARD_PAYMENTS].find((p) => p.id === id) ?? null,
+		claimForPayout: vi.fn(async (_ids: string[], _context: unknown) => undefined),
 		findByGatewayReference: vi.fn(
 			async (gateway: string, reference: string) =>
 				PAYMENTS.find((p) => p.gateway?.id === gateway && p.gateway.reference === reference) ?? null,
@@ -194,6 +226,11 @@ function build(
 	const post = vi.fn(async (_request: Record<string, unknown>, _context: unknown, _by: string | null) => ({
 		id: `jv_${post.mock.calls.length}`,
 	}));
+	const undoHold = vi.fn(async (_keys: string[], _on: string, _today: string) => options.undo?.hold ?? null);
+	const undoByKeys = vi.fn(
+		async (keys: string[], _write: unknown, _context: unknown, _by: string | null, _closed: boolean) =>
+			keys.length ? { id: 'jv_undo' } : null,
+	);
 	const service = new SettlementsService(
 		repo as never,
 		{
@@ -220,6 +257,9 @@ function build(
 		{
 			post,
 			chart,
+			undoHold,
+			undoByKeys,
+			voucher: async (id: string) => options.undo?.entries?.[id],
 			voucherByKey: async (key: string) => {
 				const refund = options.refunds?.posted?.[key];
 				if (refund === 'no credit') return { lines: [{ ledgerId: 'led_adv', debitPaise: 1, creditPaise: 0 }] };
@@ -264,10 +304,21 @@ function build(
 				}
 			: null) as never,
 	);
-	return { service, repo, payments, orders, audit, post, inserted, chart };
+	return { service, repo, payments, orders, audit, post, inserted, chart, undoHold, undoByKeys };
 }
 
-const refusal = (code: string) => ({ response: { message: code } });
+/** C-13: an earlier payout's row that paid this payment. */
+const paidBy = (paymentId: string, paise: number, payoutReference = 'UTR_0'): PaidByPayout => ({
+	paymentId,
+	paise,
+	provider: 'CCAvenue',
+	payoutReference,
+	date: '2026-11-15',
+});
+
+const refusal = (code: string, params?: Record<string, string>) => ({
+	response: { message: code, ...(params ? { issues: [{ code, params }] } : {}) },
+});
 
 describe('matching a payout file’s rows to order payments (Q10)', () => {
 	it('finds a gateway’s own payment id, whatever case the provider is typed in, and its order number', async () => {
@@ -456,8 +507,8 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 
 	it('looks up a provider it doesn’t know as a gateway, and a courier’s remittance, by order number only', async () => {
 		const { service, payments } = build();
-		const razorpay = await service.preview(write({ provider: 'Razorpay', rows: [row({ reference: 'ST-1' })] }));
-		expect(razorpay.payouts[0]?.rows[0]?.paymentId).toBe('pay_1');
+		const phonePe = await service.preview(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-1' })] }));
+		expect(phonePe.payouts[0]?.rows[0]?.paymentId).toBe('pay_1');
 		const cod = await service.preview(
 			write({
 				kind: 'cod',
@@ -489,7 +540,17 @@ describe('the preview of a payout file (Q10)', () => {
 				],
 			}),
 		);
-		expect(repo.payoutReferencesIn).toHaveBeenCalledWith('gateway', 'CCAvenue', ['UTR_1', 'UTR_2']);
+		// Known by the gateway and by the bank account, never by the name typed.
+		expect(repo.payoutsHolding).toHaveBeenCalledWith([
+			'gateway|bank:bank_1|UTR_1',
+			'gateway|gateway:ccavenue|UTR_1',
+			'gateway|bank:bank_1|UTR_2',
+			'gateway|gateway:ccavenue|UTR_2',
+		]);
+		expect(preview.payouts.map((p) => p.importedAs)).toEqual([
+			undefined,
+			{ provider: 'CC Avenue', date: '2026-11-20' },
+		]);
 		expect(
 			preview.payouts.map((p) => [
 				p.payoutReference,
@@ -510,6 +571,32 @@ describe('the preview of a payout file (Q10)', () => {
 });
 
 describe('importing a payout file (Q10)', () => {
+	it('leaves out a payout another import saved meanwhile, and runs again when the database refuses it', async () => {
+		const { service, repo, post, inserted } = build();
+		// Free when checked, held by the time it is written.
+		repo.payoutsHolding.mockResolvedValueOnce([]);
+		repo.payoutsHolding.mockImplementationOnce(async (holds: string[]) => [
+			{ id: 'stl_other', provider: 'CCAvenue', date: '2026-11-22', holds },
+		]);
+		expect(await service.import(write(), poster, now)).toEqual({
+			saved: [],
+			skipped: ['UTR_1'],
+			unmatched: [],
+			paidBefore: [],
+		});
+		expect([post.mock.calls.length, inserted]).toEqual([0, []]);
+		// Two saved at the same moment: the second insert is refused, and the payout is then found held.
+		repo.insert.mockImplementationOnce(async () => {
+			repo.payoutsHolding.mockImplementationOnce(async (holds: string[]) => [
+				{ id: 'stl_other', provider: 'CCAvenue', date: '2026-11-22', holds },
+			]);
+			throw new PayoutHeldError();
+		});
+		expect((await service.import(write(), poster, now)).skipped).toEqual(['UTR_1']);
+		repo.insert.mockRejectedValueOnce(new Error('the database went away'));
+		await expect(service.import(write(), poster, now)).rejects.toThrow('the database went away');
+	});
+
 	it('refuses a bank account that doesn’t exist', async () => {
 		const { service } = build();
 		const refused = service.import(write({ bankAccountId: 'bank_9' }), poster, now);
@@ -524,19 +611,20 @@ describe('importing a payout file (Q10)', () => {
 			now,
 		);
 		await expect(empty).rejects.toBeInstanceOf(BadRequestException);
-		await expect(empty).rejects.toMatchObject(refusal('settlement_empty:UTR_1'));
+		await expect(empty).rejects.toMatchObject(refusal('settlement_empty', { payoutReference: 'UTR_1' }));
 		await expect(
 			build().service.import(
 				write({ rows: [row({ grossPaise: 1_000, chargesPaise: 1_000, gstPaise: 180 })] }),
 				poster,
 				now,
 			),
-		).rejects.toMatchObject(refusal('settlement_net_negative:UTR_1'));
+		).rejects.toMatchObject(refusal('settlement_net_negative', { payoutReference: 'UTR_1' }));
 		const { service, inserted } = build({ already: ['UTR_1'] });
 		expect(await service.import(write({ rows: [row({ grossPaise: 0 })] }), poster, now)).toEqual({
 			saved: [],
 			skipped: ['UTR_1'],
 			unmatched: [],
+			paidBefore: [],
 		});
 		expect(inserted).toEqual([]);
 	});
@@ -583,7 +671,9 @@ describe('importing a payout file (Q10)', () => {
 				date: '2026-11-22',
 				narration: 'CCAvenue payout UTR_1',
 				source: { type: 'settlement', id: saved.id, number: 'UTR_1' },
-				idempotencyKey: 'settlement:gateway:CCAvenue:UTR_1',
+				idempotencyKey: `settlement:${saved.id}`,
+				late: 'automatic',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { id: 'led_bank' }, debitPaise: 146_460, locationId: 'loc_bar' },
 					{ ledger: { role: 'gateway_charges' }, debitPaise: 3_000, locationId: 'loc_bar' },
@@ -622,7 +712,7 @@ describe('importing a payout file (Q10)', () => {
 		expect(result.saved[0]).toMatchObject({ kind: 'cod', matched: 1, voucherId: 'jv_1' });
 		expect(post.mock.calls[0]?.[0]).toMatchObject({
 			narration: 'Shiprocket payout UTR_1',
-			idempotencyKey: 'settlement:cod:Shiprocket:UTR_1',
+			idempotencyKey: `settlement:${result.saved[0]?.id}`,
 			lines: [
 				{ ledger: { id: 'led_bank' }, debitPaise: 100_000, locationId: 'loc_shop' },
 				{ ledger: { role: 'cod_receivable' }, creditPaise: 100_000, locationId: 'loc_shop' },
@@ -660,7 +750,7 @@ describe('importing a payout file (Q10)', () => {
 				.filter((l) => l.creditPaise)
 				.map((l) => l.ledger);
 		const unknown = build({ own: { id: 'led_cc_clearing' } });
-		await unknown.service.import(write({ provider: 'Razorpay' }), poster, now);
+		await unknown.service.import(write({ provider: 'PhonePe' }), poster, now);
 		expect(credited(unknown.post)).toEqual([{ role: 'gateway_clearing' }]);
 		const silent = build({ receipts: { 'receipt:pay_1': 'none' } });
 		await silent.service.import(write(), poster, now);
@@ -694,6 +784,7 @@ describe('importing a payout file (Q10)', () => {
 			saved: [],
 			skipped: ['UTR_1'],
 			unmatched: [],
+			paidBefore: [],
 		});
 		// Before the books are set up a payout is saved with no voucher, by nobody when no one is signed in.
 		const { service, post, audit } = build({ ...noPlace, posts: false });
@@ -701,6 +792,179 @@ describe('importing a payout file (Q10)', () => {
 		expect(result.saved[0]).toMatchObject({ voucherId: null, createdBy: null });
 		expect(post).not.toHaveBeenCalled();
 		expect(audit).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }), { session: 'tx' });
+	});
+});
+
+describe('a payout that pays a payment again (C-13)', () => {
+	const beforeIt = { paidOut: [paidBy('pay_1', 100_000)] };
+
+	it('shows the payment, what is paid, what is left and what the row pays, and books it only when chosen', async () => {
+		const { service, inserted, post, payments, audit } = build(beforeIt);
+		const again = row({ payoutReference: 'UTR_9' });
+		const other = row({ payoutReference: 'UTR_99', reference: 'ST-3' });
+		const preview = await service.preview(write({ rows: [again, other] }));
+		const shown = preview.payouts.map((p) => [p.payoutReference, p.accept !== null, p.rows[0]?.beyond]);
+		expect(shown).toEqual([
+			[
+				'UTR_9',
+				true,
+				{
+					currency: 'INR',
+					amount: 1_000,
+					paid: 1_000,
+					left: 0,
+					pays: 1_000,
+					by: [{ provider: 'CCAvenue', payoutReference: 'UTR_0', date: '2026-11-15' }],
+				},
+			],
+			['UTR_99', false, undefined],
+		]);
+		// Not chosen: left out and named, and the rest of the file is booked.
+		const first = await service.import(write({ rows: [again, other] }), poster, now);
+		expect([first.saved.map((s) => s.payoutReference), first.paidBefore]).toEqual([['UTR_99'], ['UTR_9']]);
+		expect(post).toHaveBeenCalledTimes(1);
+		// Chosen from what the check showed: booked, the choice kept in the history and never on the payout's rows.
+		const accept = preview.payouts[0]?.accept as string;
+		const second = await service.import(write({ rows: [again], acceptedPayouts: [accept] }), poster, now);
+		expect([second.saved.map((s) => s.payoutReference), second.paidBefore]).toEqual([['UTR_9'], []]);
+		expect(inserted.at(-1)?.rows[0]).not.toHaveProperty('beyond');
+		expect(payments.claimForPayout).toHaveBeenLastCalledWith(['pay_1'], { session: 'tx' });
+		expect(audit.mock.calls.at(-1)?.[0]['metadata']).toMatchObject({ paidBeyond: 'ST-1' });
+	});
+
+	it('asks nothing about a payment that is gone since its row found it', async () => {
+		const { service, payments } = build(beforeIt);
+		vi.spyOn(payments, 'findById').mockResolvedValue(null);
+		const [payout] = (await service.preview(write())).payouts;
+		expect([payout?.rows[0]?.paymentId, payout?.rows[0]?.beyond, payout?.accept]).toEqual([
+			'pay_1',
+			undefined,
+			null,
+		]);
+	});
+
+	it('takes the rest of a payment paid in part without a question, and asks about one row more', async () => {
+		const { service } = build({ paidOut: [paidBy('pay_1', 60_000)] });
+		const part = (payoutReference: string, date: string) =>
+			row({ payoutReference, date, grossPaise: 40_000, chargesPaise: 0, gstPaise: 0 });
+		const file = write({ rows: [part('UTR_A', '2026-11-22'), part('UTR_B', '2026-11-23')] });
+		expect((await service.preview(file)).payouts.map((p) => p.rows[0]?.beyond?.left ?? null)).toEqual([null, 0]);
+		const answer = await service.import(file, poster, now);
+		expect([answer.saved.map((s) => s.payoutReference), answer.paidBefore]).toEqual([['UTR_A'], ['UTR_B']]);
+	});
+
+	it('leaves out a payout whose payment another file paid between the check and the booking, chosen or not', async () => {
+		const { service, repo, post } = build();
+		repo.paidOutOf.mockResolvedValueOnce([]);
+		repo.paidOutOf.mockResolvedValueOnce([paidBy('pay_1', 100_000)]);
+		expect(await service.import(write(), poster, now)).toMatchObject({ saved: [], paidBefore: ['UTR_1'] });
+		// Chosen with one payout before it, two by the time it is written: more than was shown.
+		const { service: again, repo: books } = build(beforeIt);
+		const accept = (await again.preview(write())).payouts[0]?.accept as string;
+		books.paidOutOf.mockResolvedValueOnce([paidBy('pay_1', 100_000)]);
+		books.paidOutOf.mockResolvedValueOnce([paidBy('pay_1', 100_000), paidBy('pay_1', 100_000, 'UTR_7')]);
+		const late = await again.import(write({ acceptedPayouts: [accept] }), poster, now);
+		expect([late.saved, late.paidBefore, post.mock.calls.length]).toEqual([[], ['UTR_1'], 0]);
+	});
+
+	it('names the row’s reference in the history when the payment’s order is gone', async () => {
+		const gone = { rows: [row({ reference: 'PP_9' })], provider: 'PayPal' };
+		const { service, audit } = build({ paidOut: [paidBy('pay_gone', 100_000)] });
+		const accept = (await service.preview(write(gone))).payouts[0]?.accept as string;
+		await service.import(write({ ...gone, acceptedPayouts: [accept] }), poster, now);
+		expect(audit.mock.calls[0]?.[0]['metadata']).toMatchObject({ paidBeyond: 'PP_9' });
+	});
+});
+
+describe('undoing a payout imported by mistake (C-13, NB-04)', () => {
+	const payout = (over: Partial<Settlement> = {}) =>
+		({
+			id: 'stl_1',
+			kind: 'gateway',
+			provider: 'CCAvenue',
+			gateway: 'ccavenue',
+			payoutReference: 'UTR_1',
+			date: '2026-11-20',
+			rows: [],
+			voucherId: 'jv_1',
+			...over,
+		}) as unknown as Settlement;
+	const entries = {
+		jv_1: { idempotencyKey: 'settlement:gateway:CCAvenue:UTR_1', latestId: null },
+		// Edited on the voucher page once: its second version stands.
+		jv_2: { idempotencyKey: 'settlement:stl_2', latestId: 'jv_3' },
+		jv_3: { idempotencyKey: 'edit:jv_2:1', latestId: null },
+	};
+	const asked = { reason: 'the wrong file' };
+
+	it('turns its own entry round today and marks it once, by the key that entry has', async () => {
+		const { service, repo, audit, undoHold, undoByKeys } = build({ settlements: [payout()], undo: { entries } });
+		const undone = await service.undo('stl_1', asked, poster, now);
+		expect(undoHold).toHaveBeenCalledWith(['settlement:gateway:CCAvenue:UTR_1'], '2026-11-28', '2026-11-28');
+		expect(undoByKeys).toHaveBeenCalledWith(
+			['settlement:gateway:CCAvenue:UTR_1'],
+			{ on: '2026-11-28', reason: 'Payout UTR_1 undone: the wrong file' },
+			{ session: 'tx' },
+			'adm_1',
+			false,
+		);
+		const mark = { on: '2026-11-28', reason: 'the wrong file', at, by: 'adm_1', voucherId: 'jv_undo' };
+		expect(undone.undone).toEqual(mark);
+		expect(audit.mock.calls[0]?.[0]).toMatchObject({ action: 'settlement.undo', entityId: 'stl_1' });
+		// Pressed again: the same answer, and nothing is turned round twice.
+		expect((await service.undo('stl_1', asked, poster, now)).undone).toEqual(mark);
+		expect([undoByKeys.mock.calls.length, repo.markUndone.mock.calls.length]).toEqual([1, 1]);
+	});
+
+	it('follows an entry edited since to the version that stands, and undoes a payout the books never took', async () => {
+		const edited = build({ settlements: [payout({ voucherId: 'jv_2' })], undo: { entries } });
+		await edited.service.undo('stl_1', { ...asked, on: '2026-11-27' }, undefined, now);
+		expect(edited.undoHold).toHaveBeenCalledWith(['edit:jv_2:1'], '2026-11-27', '2026-11-28');
+		const unposted = build({ settlements: [payout({ voucherId: null })] });
+		const done = await unposted.service.undo('stl_1', asked, poster);
+		expect([done.undone?.voucherId, unposted.undoByKeys.mock.calls[0]?.[0]]).toEqual([null, []]);
+	});
+
+	it('answers the second of two people with the first one’s undo, and passes on any other failure', async () => {
+		const raced = build({ settlements: [payout()], undo: { entries, raced: true } });
+		expect((await raced.service.undo('stl_1', asked, poster, now)).undone).toEqual({ reason: 'theirs' });
+		expect(raced.audit).not.toHaveBeenCalled();
+		const failing = build({ settlements: [payout()], undo: { entries } });
+		failing.undoByKeys.mockRejectedValueOnce(new BadRequestException('voucher_problem:period_locked'));
+		await expect(failing.service.undo('stl_1', asked, poster, now)).rejects.toThrow(
+			'voucher_problem:period_locked',
+		);
+	});
+
+	it('is refused while a bank line is matched, and while its provider’s fee invoice of the month is', async () => {
+		const held = build({ settlements: [payout()], undo: { entries, hold: 'undo_bank_matched' } });
+		await expect(held.service.undo('stl_1', asked, poster, now)).rejects.toMatchObject(
+			refusal('undo_bank_matched'),
+		);
+		const invoice = { number: 'CCA/11', status: 'matched', methodRowId: 'pm_cca' };
+		const methods = {
+			rows: [
+				{ id: 'pm_cca', parentId: null, kind: 'gateway', gateway: 'ccavenue' },
+				{ id: 'pm_paypal', parentId: null, kind: 'gateway', gateway: 'paypal' },
+			],
+			clearing: {},
+		};
+		const matched = (feeInvoices: unknown[]) =>
+			build({ settlements: [payout()], methods, undo: { entries, feeInvoices } });
+		const counted = matched([invoice]);
+		await expect(counted.service.undo('stl_1', asked, poster, now)).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'settlement_fee_invoice_matched', params: { number: 'CCA/11', month: '2026-11' } }],
+			},
+		});
+		expect(counted.repo.feeInvoices).toHaveBeenCalledWith('2026-11');
+		// Only saved, of another gateway, or of a row that is gone: nothing rests on this payout.
+		const free = matched([
+			{ ...invoice, status: 'saved' },
+			{ ...invoice, methodRowId: 'pm_paypal' },
+			{ ...invoice, methodRowId: 'pm_gone' },
+		]);
+		expect((await free.service.undo('stl_1', asked, poster, now)).undone?.by).toBe('adm_1');
 	});
 });
 
@@ -714,7 +978,7 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 		rows: [],
 	} as unknown as Settlement;
 
-	it('flags gateway payments 7 to 90 days old, by the day in India, that no payout has paid', async () => {
+	it('flags gateway payments 7 to 90 days old, by the day in India, that no payout has paid, or only in part', async () => {
 		const { service, repo, payments } = build({
 			settlements: [settlement],
 			received: [
@@ -722,8 +986,9 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 				payment('pay_b', { orderId: 'ord_2', reference: 'ST-2', receivedOn: '2026-11-13', amountINR: 450 }),
 				payment('pay_c', { gateway: { id: 'paypal', reference: null }, reference: 'PP_ref' }),
 				payment('pay_paid', { gateway: { id: 'ccavenue', reference: 'tr_p' } }),
+				payment('pay_part', { gateway: { id: 'ccavenue', reference: 'tr_q' } }),
 			],
-			settled: ['pay_paid'],
+			paidOut: [paidBy('pay_paid', 100_000), paidBy('pay_part', 60_000)],
 		});
 		const query = {
 			kind: 'gateway',
@@ -737,7 +1002,7 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 		const list = await service.list(query, new Date('2026-11-27T20:00:00.000Z'));
 		expect(repo.list).toHaveBeenCalledWith(query, []);
 		expect(payments.listGatewayReceived).toHaveBeenCalledWith('2026-08-30', '2026-11-21');
-		expect(repo.settledPaymentIds).toHaveBeenCalledWith(['pay_a', 'pay_b', 'pay_c', 'pay_paid']);
+		expect(repo.paidOutOf).toHaveBeenCalledWith(['pay_a', 'pay_b', 'pay_c', 'pay_paid', 'pay_part']);
 		expect(list).toEqual({
 			items: [{ ...settlement, stores: [], machines: [] }],
 			total: 1,
@@ -750,6 +1015,7 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 					reference: 'tr_a',
 					receivedOn: '2026-11-12',
 					amountINR: 1000,
+					paidINR: 0,
 				},
 				{
 					paymentId: 'pay_b',
@@ -758,6 +1024,7 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 					reference: 'ST-2',
 					receivedOn: '2026-11-13',
 					amountINR: 450,
+					paidINR: 0,
 				},
 				{
 					paymentId: 'pay_c',
@@ -766,11 +1033,21 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 					reference: 'PP_ref',
 					receivedOn: '2026-11-10',
 					amountINR: 1000,
+					paidINR: 0,
+				},
+				{
+					paymentId: 'pay_part',
+					orderId: 'ord_1',
+					gateway: 'ccavenue',
+					reference: 'tr_q',
+					receivedOn: '2026-11-10',
+					amountINR: 400,
+					paidINR: 600,
 				},
 			],
 		});
 		const today = await service.list(query);
-		expect(today.unsettled).toHaveLength(3);
+		expect(today.unsettled).toHaveLength(4);
 	});
 
 	it('opens one payout, and refuses one that doesn’t exist', async () => {
@@ -809,10 +1086,16 @@ describe('the settlement routes', () => {
 			['import', body, undefined],
 			['get', 'stl_1'],
 		]);
+		expect(c.undo('stl_1', { reason: 'the wrong file' }, poster)).toEqual([
+			'undo',
+			'stl_1',
+			{ reason: 'the wrong file' },
+			poster,
+		]);
 		const perm = (m: keyof SettlementsController) =>
 			new Reflector().get(PERMISSIONS_KEY, SettlementsController.prototype[m]);
 		expect([perm('list'), perm('get')]).toEqual([['accounts.index'], ['accounts.index']]);
-		expect([perm('preview'), perm('import')]).toEqual([['accounts.edit'], ['accounts.edit']]);
+		expect([perm('preview'), perm('import'), perm('undo')]).toEqual(Array(3).fill(['accounts.edit']));
 		expect(Reflect.getMetadata('providers', BanksModule)).toContain(SettlementsService);
 		expect(Reflect.getMetadata('controllers', BanksModule)).toContain(SettlementsController);
 	});
@@ -877,7 +1160,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		});
 		expect(post.mock.calls[0]?.[0]).toMatchObject({
 			narration: 'HDFC POS payout UTR_441',
-			idempotencyKey: 'settlement:card_machine:HDFC POS:UTR_441',
+			idempotencyKey: `settlement:${inserted[0]?.id}`,
 			lines: [
 				{ ledger: { id: 'led_bank' }, debitPaise: 1_817_255, locationId: 'loc_gar' },
 				{ ledger: { role: 'bank_charges' }, debitPaise: 27_750, locationId: 'loc_gar' },
@@ -1009,7 +1292,7 @@ describe('a card machine provider’s or a courier’s payout, picked from Payme
 			expect.objectContaining({ ledger: { id: 'led_pine' }, creditPaise: 1_200_000 }),
 			expect.objectContaining({ ledger: { role: 'upi_card_clearing' }, creditPaise: 650_000 }),
 		]);
-		expect(inserted[0]).toMatchObject({ methodRowId: 'pm_pine', provider: 'Pine Labs' });
+		expect(inserted[0]).toMatchObject({ methodRowId: 'pm_pine', provider: 'pm_pine', gateway: null });
 	});
 
 	it('posts a courier’s remittance against its own clearing, else where money lands', async () => {
@@ -1059,7 +1342,12 @@ describe('a provider’s charges by its State, its card types and its stores (br
 			placesBefore: [{ usedAt: { online: false, locationIds: ['loc_bar'] }, until: '2026-11-15' }],
 		}),
 		node('pm_gw', { kind: 'gateway' }),
-		node('pm_cca', { kind: 'gateway', parentId: 'pm_gw', name: { en: 'CCAvenue', bn: '' } }),
+		node('pm_cca', {
+			kind: 'gateway',
+			parentId: 'pm_gw',
+			gateway: 'ccavenue',
+			name: { en: 'CCAvenue', bn: '' },
+		}),
 	];
 	const LOCS = [
 		{
@@ -1105,7 +1393,7 @@ describe('a provider’s charges by its State, its card types and its stores (br
 		await gone.service.import(write(), undefined);
 		expect(lines(gone.post).map((l) => l.ledger)).toContainEqual({ role: 'input_igst' });
 		const unnamed = charged({ supplierId: 'sup_wb', chargesLedgerId: 'led_fees' });
-		await unnamed.service.import(write({ provider: 'Razorpay' }), undefined);
+		await unnamed.service.import(write({ provider: 'PhonePe' }), undefined);
 		expect(lines(unnamed.post).map((l) => l.ledger)).toContainEqual({ role: 'gateway_charges' });
 		// No supplier set to look up: the split stays as before, the ledger still the row's.
 		const noSuppliers = build({
@@ -1405,7 +1693,7 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 		const { service, post, inserted } = build({
 			refunds: REFUNDS,
 			receipts: { 'receipt:pay_1': 'led_ccav' },
-			payments: [payment('pay_1', { gateway: { id: 'ccavenue', reference: 'tr_1' } })],
+			payments: [payment('pay_1', { gateway: { id: 'ccavenue', reference: 'tr_1' }, amountINR: 2_500 })],
 		});
 		const done = await service.import(
 			write({ rows: [row({ grossPaise: 250_000 }), refundRow({ reference: 'ST-2', refundPaise: 20_000 })] }),
@@ -1442,7 +1730,9 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 		const { service, post } = build({ refunds: REFUNDS });
 		await expect(
 			service.import(write({ rows: [row(), refundRow({ reference: 'ST-404' })] }), poster, now),
-		).rejects.toMatchObject(refusal('settlement_refund_unmatched:UTR_1:ST-404'));
+		).rejects.toMatchObject(
+			refusal('settlement_refund_unmatched', { payoutReference: 'UTR_1', reference: 'ST-404' }),
+		);
 		expect(post).not.toHaveBeenCalled();
 		const again = build({ refunds: REFUNDS, already: ['UTR_1'] });
 		const done = await again.service.import(

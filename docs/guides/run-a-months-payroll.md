@@ -3,8 +3,8 @@ title: Run a month's payroll
 description: Take a month from its attendance to paid salaries - answer every day, lock the attendance, prepare the run, edit a payslip, approve, post, pay, print the payslips and file the statutory returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
-search_keywords: payroll run month attendance lock the month days need an answer closed by the company mark everyone present biometric upload prepare payslip edit payslip checks approve publish post mark paid paid from print payslips statutory returns PF ESI professional tax labour welfare fund TDS 24Q mark filed bonus sales commission
+last_verified: '2026-12-26'
+search_keywords: payroll run month attendance lock the month days need an answer closed by the company mark everyone present biometric upload prepare out of date prepare again payslip edit payslip checks approve publish post undo posting mark paid paid from paid in cash print payslips statutory returns record payment challan paid late PF ESI professional tax labour welfare fund TDS 24Q mark filed bonus sales commission
 source_of_truth:
     - apps/admin/src/app/features/payroll/attendance-page.html
     - apps/admin/src/app/features/payroll/attendance-page.ts
@@ -34,16 +34,16 @@ This guide is for the people who take the month through those steps: the manager
 
 Preparing, approving and paying are three separate permissions, so the person who works the figures out is not the person who signs them off.
 
-| To do this                                                   | Permission on the Roles screen                     | Code                              | Starting role that holds it |
-| ------------------------------------------------------------ | -------------------------------------------------- | --------------------------------- | --------------------------- |
-| See the attendance of your locations and mark a day          | Attendance › See the attendance of their locations | `attendance.index`                | Store manager               |
-| Change a day at once, mark a closure, lock the month         | Attendance › Change days and lock the month        | `attendance.edit`                 | Store manager               |
-| Approve a change or leave that someone asked for             | Attendance › Approve changes and leave             | `attendance.approve`              | Store manager               |
-| Read every location's attendance for payroll                 | Attendance › Read and export for payroll           | `attendance.export`               | Accountant, Auditor         |
-| Open **Payroll › Payroll runs** and the payslips             | Payroll › See payroll                              | `payroll.index`                   | Accountant, Auditor         |
-| Prepare a run and edit a payslip                             | Payroll › Prepare payroll                          | `payroll.edit`                    | Accountant                  |
-| Approve a run                                                | Payroll › Approve payroll, with Pay payroll        | `payroll.approve`, `payroll.post` | Administrator only          |
-| Post a run, mark it paid, pay the bonus, mark a return filed | Payroll › Pay payroll                              | `payroll.post`                    | Accountant                  |
+| To do this                                                                        | Permission on the Roles screen                     | Code                 | Starting role that holds it        |
+| --------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------- | ---------------------------------- |
+| See the attendance of your locations and mark a day                               | Attendance › See the attendance of their locations | `attendance.index`   | Store manager                      |
+| Change a day at once, mark a closure, lock the month                              | Attendance › Change days and lock the month        | `attendance.edit`    | Store manager                      |
+| Approve a change or leave that someone asked for                                  | Attendance › Approve changes and leave             | `attendance.approve` | Store manager                      |
+| Read the attendance and export it for payroll                                     | Attendance › Read and export for payroll           | `attendance.export`  | Store manager, Accountant, Auditor |
+| Open **Payroll › Payroll runs** and the payslips                                  | Payroll › See payroll                              | `payroll.index`      | Accountant, Auditor                |
+| Prepare a run and edit a payslip                                                  | Payroll › Prepare payroll                          | `payroll.edit`       | Accountant                         |
+| Approve a run                                                                     | Payroll › Approve payroll                          | `payroll.approve`    | Administrator only                 |
+| Post a run, mark it paid, pay the bonus, record a return's payment, mark it filed | Payroll › Pay payroll                              | `payroll.post`       | Accountant                         |
 
 **Approve payroll** is in no starting role except Administrator. Give it as an extra permission to the person who signs payroll off ([Add a person and set what they may do](./add-a-person-and-set-what-they-may-do.md)).
 
@@ -80,20 +80,22 @@ The page then reads **Locked for the payroll run**. A person who holds **Change 
 
 1. Open **Payroll › Payroll runs** and choose the month. Under the title the page says when the attendance was locked, or links to the attendance page if it is open.
 2. Press **Prepare**. The software works out every employee's pay from the salary structure, the paid days, the State's rules, advances being recovered and the month's sales commission.
-3. Read the table. Each row shows the **Employee**, **Location**, **State rules**, **Days**, **Gross**, each deduction, **Advance** and **Net**. The last row is the **Total**.
+3. Read the table. Each row shows the **Employee**, **Location**, **State rules**, **Days**, **Gross**, each deduction, **Advance** and **Net**, and the month's **Sales commission** when there is any. A person employed for a part of the month has the day they joined or left under the name. The last row is the **Total**.
 4. Read the notes above the table:
     - "State rules missing" names a State the payroll rules do not cover. Add it in **Settings › Payroll rules**, then prepare again. The run cannot be approved until then.
+    - "Paid for days before joining or after leaving" names the people whose days don't fit their dates. Put their days right in the month's attendance, then prepare again. The run cannot be approved until then.
+    - "This draft is out of date" means something it was worked out from has changed since: attendance, a salary, a leaving date, an advance, a declaration or the rules. It names each person it would change, with the net pay before and after. Press **Prepare again**; the run cannot be approved until then.
     - A note about schemes switched off says which statutory schemes the run leaves out.
-5. Press the **Payslip** icon on a row to read that person's payslip in full: earnings, deductions, reimbursements paid beside the pay, **Net pay**, and the rule versions it was worked out by.
+5. Press a person's name to read their payslip in full: earnings, deductions, reimbursements paid beside the pay, **Net pay**, and the rule versions it was worked out by.
 
-**Prepare again** replaces the draft with fresh figures. Use it after a day's attendance, a pay revision or an advance changes. It is offered only while the run is a draft.
+**Prepare again** replaces the draft with fresh figures and keeps the edits made on payslips. Use it after a day's attendance, a pay revision or an advance changes. It is offered only while the run is a draft.
 
 ## Step 4: correct a payslip, if needed
 
 Most months need no edits. When one payslip must differ from the rules, for example a one-off allowance or a deduction agreed with the employee, edit that payslip.
 
 1. On the run, press the **Edit payslip** icon on the row.
-2. Under **Earnings** and **Deductions**, each line shows the figure **By the rules** and the figure on **This payslip**. Type the new figure and say **Why**. Press **Add a line** for a line the rules do not have, and choose whether it is one-off or comes **Every month**. Lines marked "Worked out by the run" follow attendance and pay revisions and are changed there.
+2. Under **Earnings** and **Deductions**, each line shows the figure **By the rules** and the figure on **This payslip**. Type the new figure and say **Why**. Press **Add a line** for a line the rules do not have, and choose whether it is one-off or comes **Every month**. Lines marked "Worked out by the run" follow attendance, pay revisions and the sales commission, and are changed there.
 3. Read **Worked out live**: the gross, the deductions and the net pay follow as you type.
 4. Read **Checks**. A check that blocks must be put right before the run can be approved; "Nothing to put right." means the payslip is clean.
 5. Press **Save**.
@@ -104,7 +106,9 @@ The run's last column, **Edited · checks**, marks each edited payslip.
 
 The approver opens **Payroll › Payroll runs**, reads the table and the edited payslips, and presses **Approve**. The run becomes **Approved**: its figures are fixed and the month's attendance is closed to changes.
 
-**Publish** does the approval and the posting of step 6 in one press. When payslips were edited it first lists what changed, then asks **Keep the new figures for next month?** **Yes** saves the edited figures to those employees' salary from the next month; **No** posts the payslips as edited and leaves next month's salary as it was. One-off lines are never carried.
+**Approve** and **Publish** stay greyed while the draft is out of date, a State's rules are missing, someone is paid for days outside their employment, or a payslip's check blocks.
+
+**Publish** does the approval and the posting of step 6 in one press, so it shows only to someone who holds **Pay payroll** as well. When payslips were edited it first lists what changed, then asks **Keep the new figures for next month?** **Yes** saves the edited figures to those employees' salary from the next month; **No** posts the payslips as edited and leaves next month's salary as it was. One-off lines are never carried.
 
 ## Step 6: post to the books
 
@@ -112,10 +116,13 @@ Press **Post**. The software posts the payroll voucher: salaries debited per loc
 
 Posting is what the month-end and year-end checks look for: a month whose run is not posted shows as open there.
 
+**Undo posting** takes back a run that was posted wrongly, before it is paid. Say why. The entry is turned round, the advances it recovered are owed again, and the run is **Approved** again, ready to post. Its figures stay as approved: a wrong figure is put right in the next month's run.
+
 ## Step 7: pay and mark paid
 
 1. Pay the net salaries from the bank as you usually do.
-2. On the run, choose the bank under **Paid from**, choose the day it was paid, and press **Mark paid**. The software posts the payment: salary payable debited and the bank credited for the net pay.
+2. On the run, choose the bank under **Paid from**, choose the day it was paid, and press **Mark paid**. The software posts the payment: salary payable debited and the bank credited for the net pay, location by location as the run was posted.
+3. **Paid from** also offers cash. When the salary takes someone above the income-tax limit on cash to one person in a day, a pop-up asks **What is this payment?** once for everyone above it. Choose the exception that applies, or **Paid anyway, not deductible**, and press **Pay in cash**.
 
 The run becomes **Paid**, and **Open the payment** opens the entry. Each payslip then says which account it was paid to and on which day.
 
@@ -129,34 +136,47 @@ Posting a month makes its statutory returns due.
 
 1. Open **Payroll › Statutory returns**. The **Due** chip lists each return with the period it is **For**, its **Due** date, the **Amount** and a **File** to upload to the scheme's portal: the PF ECR, the ESI contribution, professional tax, the labour welfare fund and TDS on salary.
 2. Download the file, upload it to the portal and pay there.
-3. Press **Mark filed** on the row, type the **Reference from the portal (TRRN, challan or acknowledgement number)** and **Filed on**, and press **Mark filed**. The return moves to the **Filed** chip.
+3. Press **Record payment** on the row to enter the challan: **Paid on**, the bank under **Paid from**, the **Challan number, TRRN or CRN**, what it pays of the return, and any **Interest** or **Damages**. Several challans may pay one return, and the row says how much of it is paid. The payment also marks the return filed, on the day paid and with the challan's number, so it moves to the **Filed** chip. **Undo** on the row takes back a challan entered wrongly.
+4. To mark a return filed with no payment entered, as for salary TDS, press **Mark filed** on the row, type the **Reference from the portal (TRRN, challan or acknowledgement number)** and **Filed on**, and press **Mark filed**. It is offered once the return's period is over.
 
-Salary TDS is paid by its challan on **Accounts › TDS payable**, with the other TDS the business deducts.
+The **Paid late** chip lists the employees' own PF and ESI of a year, with the day each was due and the day it was paid.
+
+Salary TDS has no **Record payment** here. It is paid by its challan on **Accounts › TDS payable**, with the other TDS the business deducts.
 
 ## The yearly bonus
 
-When a statutory bonus applies, the run page shows a **Bonus** card for the year with what has been provided and what is due under the Act. Choose the bank under **Paid from** and press **Pay bonus** to pay it; **Open the bonus payment** then opens the entry.
+When a statutory bonus applies, the run page shows a **Bonus** card for the year with what has been provided, what is due under the Act, what is paid and what is left to pay. Choose the bank under **Paid from** and the day, and press **Pay bonus** to pay what is left.
+
+The bonus can be paid before the year is over, on the months posted so far, and the rest later. The card lists each payment, and pressing one opens its entry. The **Undo** icon beside it takes that payment back with a reason, and the amount is left to pay again.
 
 ## What can go wrong
 
-| The screen says                                                                                  | What it means                                                     | What to do                                                               |
-| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| "Some days still have no answer. Mark them, or mark the store closed, before locking the month." | A day has nobody's answer, at this location or another.           | Answer the days the banner lists.                                        |
-| "Some changes still wait for approval. Approve or turn them down first."                         | A change or leave that someone asked for is not decided.          | An approver answers it on the worklist.                                  |
-| "Some days have no mark out. Settle them first."                                                 | A person marked in and never out.                                 | Open the day and set its status.                                         |
-| "Lock the month's attendance first."                                                             | **Prepare** was pressed with the attendance open.                 | Do step 2.                                                               |
-| "Someone on this run works in a State the payroll rules don't cover…"                            | The State has no rules.                                           | Add the State in **Settings › Payroll rules**, then **Prepare again**.   |
-| "An edited payslip has a check that blocks publishing. Put it right first."                      | A payslip's **Checks** hold the approval.                         | Open the payslip's edit page and correct the line.                       |
-| "Only someone with the "Approve payroll" permission can approve payroll."                        | The person pressing **Approve** does not hold it.                 | Ask the approver.                                                        |
-| "Sales commission changed after this payroll was prepared… Prepare the payroll again."           | A return, or another month's run, changed the month's commission. | Press **Prepare again**.                                                 |
-| "This month's payroll is already approved."                                                      | **Prepare** was pressed on a run that is past draft.              | The figures are fixed. Correct a mistake in the next month's run.        |
-| "This month's payroll is already approved, so its attendance can't change."                      | A day was changed after approval.                                 | Carry the correction into the next month.                                |
-| "That step can't come next."                                                                     | The run is not at the step the button belongs to.                 | Reload and read the run's status.                                        |
-| "Pick the bank it was paid from and the day."                                                    | **Mark paid** needs both.                                         | Choose them.                                                             |
-| "Someone else changed this payroll. Reload the page."                                            | Two people acted on the run at the same moment.                   | Reload. The first press counted.                                         |
-| "Set up the books first (Settings › Company)."                                                   | The run has no books to post to.                                  | Ask the Administrator to set the books up.                               |
-| "Its period isn't over yet." / "This return is already marked filed."                            | A statutory return was marked too early, or twice.                | Nothing: wait for the period to end, or leave the filed return as it is. |
-| "Salary TDS is paid by its challan on Accounts › TDS payable."                                   | The TDS return's payment is recorded with the challan.            | Record the challan on **Accounts › TDS payable**.                        |
+| The screen says                                                                                  | What it means                                                                | What to do                                                               |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| "Some days still have no answer. Mark them, or mark the store closed, before locking the month." | A day has nobody's answer, at this location or another.                      | Answer the days the banner lists.                                        |
+| "Some changes still wait for approval. Approve or turn them down first."                         | A change or leave that someone asked for is not decided.                     | An approver answers it on the worklist.                                  |
+| "Some days have no mark out. Settle them first."                                                 | A person marked in and never out.                                            | Open the day and set its status.                                         |
+| "Lock the month's attendance first."                                                             | **Prepare** was pressed with the attendance open.                            | Do step 2.                                                               |
+| "Someone on this run works in a State the payroll rules don't cover…"                            | The State has no rules.                                                      | Add the State in **Settings › Payroll rules**, then **Prepare again**.   |
+| "An edited payslip has a check that blocks publishing. Put it right first."                      | A payslip's **Checks** hold the approval.                                    | Open the payslip's edit page and correct the line.                       |
+| "Something this draft was worked out from has changed since it was prepared…"                    | Attendance, a salary, an advance or the rules changed after **Prepare**.     | Press **Prepare again**, check the table, then approve.                  |
+| "Someone is paid for days after leaving or before joining…"                                      | The days locked don't fit the person's joining or leaving date.              | Put the month's attendance right, then **Prepare again**.                |
+| "Only someone with the "Approve payroll" permission can approve payroll."                        | The person pressing **Approve** does not hold it.                            | Ask the approver.                                                        |
+| "Only someone with the "Pay payroll" permission can post or pay payroll."                        | The person pressing **Post**, **Publish** or **Mark paid** does not hold it. | Ask the person who pays payroll.                                         |
+| "Sales commission changed after this payroll was prepared… Prepare the payroll again."           | A return, or another month's run, changed the month's commission.            | Press **Prepare again**.                                                 |
+| "This month's payroll is already approved."                                                      | **Prepare** was pressed on a run that is past draft.                         | The figures are fixed. Correct a mistake in the next month's run.        |
+| "This month's payroll is already approved, so its attendance can't change."                      | A day was changed after approval.                                            | Carry the correction into the next month.                                |
+| "That step can't come next."                                                                     | The run is not at the step the button belongs to.                            | Reload and read the run's status.                                        |
+| "Pick the bank it was paid from and the day."                                                    | **Mark paid** needs both.                                                    | Choose them.                                                             |
+| "Choose the cash or bank account the money left from."                                           | **Paid from** names an account that is neither bank nor cash.                | Choose a bank account or a cash box.                                     |
+| "A payment can't be dated after today."                                                          | The day paid is in the future.                                               | Choose today or an earlier day.                                          |
+| "The payroll for … was worked out after this one…"                                               | **Undo posting** was pressed on a run that a later month's run rests on.     | Leave the posting; put the difference right in the next month's run.     |
+| "A PF, ESI, professional tax or welfare fund return of this month is filed or paid…"             | **Undo posting** was pressed on a month with a return already filed or paid. | Undo that payment on **Payroll › Statutory returns** first.              |
+| "What is left of the bonus has changed since you opened the page…"                               | Another payment, or another month's run, changed what is left.               | Check the new figure and press **Pay bonus** again.                      |
+| "Someone else changed this payroll. Reload the page."                                            | Two people acted on the run at the same moment.                              | Reload. The first press counted.                                         |
+| "Set up the books first (Settings › Company)."                                                   | The run has no books to post to.                                             | Ask the Administrator to set the books up.                               |
+| "Its period isn't over yet." / "This return is already marked filed."                            | A statutory return was marked too early, or twice.                           | Nothing: wait for the period to end, or leave the filed return as it is. |
+| "Salary TDS is paid by its challan on Accounts › TDS payable."                                   | The TDS return's payment is recorded with the challan.                       | Record the challan on **Accounts › TDS payable**.                        |
 
 ## Behind this guide
 

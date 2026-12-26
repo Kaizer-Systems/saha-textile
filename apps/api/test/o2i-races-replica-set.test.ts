@@ -3,6 +3,7 @@ import {
 	InventoryCostLayerModel,
 	LedgerEntryModel,
 	MongoAdminOrderRepository,
+	MongoCashRepository,
 	MongoCreditNoteRepository,
 	MongoInventoryCostLayerRepository,
 	MongoLedgerRepository,
@@ -254,9 +255,15 @@ describe.skipIf(!hasMongoEnv())('Order to Invoice, raced by two API copies on th
 	/** One API copy: its own services on the shared database. */
 	function copy() {
 		const tx = new MongoTransactionManager();
-		const accountHold = new AccountHoldService(account, {
-			findById: async () => ({ roles: { customer: { creditDays: 30 } } }),
-		} as never);
+		const accountHold = new AccountHoldService(
+			account,
+			{ findById: async () => ({ roles: { customer: { creditDays: 30 } } }) } as never,
+			orders,
+			payments,
+			vouchers,
+			{ listForOrder: async () => [] },
+			new MongoCashRepository(),
+		);
 		const orderStock = { release: async () => undefined, sell: async () => new Map<string, number>() };
 		const stock = {
 			move: async () => undefined,

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { dayBefore, todayInIndia, wholeYear } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -12,7 +13,9 @@ import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { openPdf, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { accountsRange, rangeText } from '../accounts-period';
@@ -29,6 +32,7 @@ import type {
 	StatementKind,
 	StatementNote,
 	StatementNoteRow,
+	StatementNoteText,
 	StatementViewLine,
 	StatementWords,
 } from '@saha-textile/contracts';
@@ -75,17 +79,6 @@ const LONG_MONTHS = [
 export function longDate(day: string): string {
 	const [y, m, d] = day.split('-').map(Number) as [number, number, number];
 	return dateWords(`${d} ${LONG_MONTHS[m - 1]} ${y}`);
-}
-
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-/** Whether a period is one whole year to its last day (the API's own rule, `wholeYear`). */
-export function wholeYear(from: string, to: string): boolean {
-	const [y, m, d] = to.split('-').map(Number) as [number, number, number];
-	const back = new Date(Date.UTC(y - 1, m - 1, d));
-	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
-	return dayBefore(from) === back.toISOString().slice(0, 10);
 }
 
 /**
@@ -158,8 +151,6 @@ export function capitalRows(ca: CapitalAccount, asAt: string): CapitalRow[] {
 	return rows;
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Balance sheet and profit and loss (accounts brief U2, statements brief v2 approved 7 Dec 2026): the page says what
  * the statement is, for whom and for when; a tool row with the theme's period picker (a period for profit and loss,
@@ -169,7 +160,7 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
  */
 @Component({
 	selector: 'app-statement-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker],
 	templateUrl: './statement-page.html',
 	styleUrl: './statement-page.scss',
 })
@@ -192,7 +183,7 @@ export class StatementPage {
 	readonly sheet = computed(() => this.kind() === 'balanceSheet');
 	/** Profit and loss: this financial year to today at first; the balance sheet: as at today. */
 	readonly range = signal(accountsRange({ period: 'this_fy' }));
-	readonly asAt = signal(istToday());
+	readonly asAt = signal(todayInIndia());
 	readonly compare = signal<StatementCompare>('yearBefore');
 	readonly locationId = signal('');
 	readonly showNotes = signal(true);
@@ -331,6 +322,27 @@ export class StatementPage {
 	/** E10: the notes under no line (contingent liabilities), shown below the statement. */
 	notesUnderNoLine(s: FinancialStatement): StatementNote[] {
 		return s.notes.filter((note) => note.kind === 'contingent');
+	}
+
+	/**
+	 * A-27, C-19: the notes in words, from the year's close: warehouses not physically counted and far-off counts
+	 * accepted (a balance sheet at the year's end), and months whose payroll was paid outside the app (profit and loss).
+	 */
+	notesInWords(s: FinancialStatement): StatementNote[] {
+		return s.notes.filter((note) => !!note.texts?.length);
+	}
+
+	/** One line of a note in words, with the reason given at the year's close. */
+	noteSentence(text: StatementNoteText): string {
+		const lang = this.transloco.getActiveLang();
+		return this.transloco.translate(`stmt_say_${text.words}`, {
+			place: text.place ?? '',
+			day: shortDate(text.count?.on),
+			number: text.count?.number ?? '',
+			days: text.count?.days ?? 0,
+			months: text.months.map((month) => monthLabel(month, lang)).join(', '),
+			reason: text.reason,
+		});
 	}
 
 	toggle(key: string): void {

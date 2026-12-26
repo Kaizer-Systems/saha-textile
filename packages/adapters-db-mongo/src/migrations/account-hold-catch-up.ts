@@ -38,6 +38,9 @@ interface InvoiceRow {
  * purpose.
  */
 export async function chargeOnAccountOrdersFromInvoices(now: () => Date = () => new Date()): Promise<string> {
+	// `placedWith` is a declared path of the order's schema, so this filter is kept: a business is charged only for an
+	// order placed on account, as the invoicing service does (`onAccountBusiness`). A filter on an undeclared path is
+	// dropped while strictQuery is on (the connection's setting); `pnpm check:query-fields` refuses one.
 	const docs = OrderModel.find({ placedWith: 'onAccount', status: { $ne: 'cancelled' } })
 		.sort({ _id: 1 })
 		.lean()

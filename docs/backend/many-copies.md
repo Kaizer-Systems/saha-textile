@@ -3,7 +3,7 @@ title: Many copies of the API
 description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/core-domain/src/ports/job-lease.port.ts
     - packages/core-domain/src/ports/change-signal.port.ts
@@ -101,12 +101,20 @@ export class ShopPaymentSweep implements OnModuleInit {
 
 Every run writes one row to `jobRuns`: the job, the copy, its start and finish (database clock), how long it took and
 how it ended (`done`, `failed`, or `lost` when another copy took the lease over meanwhile). Rows are kept 14 days. They
-feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overlap checks.
+feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overlap checks. That page judges a run as
+running, and a job as late, on the database's clock, read in the same query as the leases, never on the answering
+copy's own clock.
 
 - **The copy's name.** In a container a copy asks Docker's name server for its own address's name when it starts, so its
   rows say `api-2` or `worker-1` (`ownCopyName`). Elsewhere, or when no name comes within 2 seconds, they carry the host
-  name. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
+  name; a copy in a container that found no name says so in its log once, at start. What a run said is masked for
+  emails, phone numbers, keys and tokens before it is written, and again when the operations address reads it. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
   apart in the database, the page does not.
+- **A round ended by a stopping copy.** A copy that is told to stop (a deploy's drain, a restart) asks its running
+  rounds to stop, and a job that honours the signal returns what it did so far. Such a round is written as `lost`
+  (cut short) with the copy's name and what the job said, never as `done`, and its lease is given back with the job
+  still due: another copy runs the round within its next poll, not an interval later. Running a finished round again
+  is harmless, because every item is claimed or keyed.
 - **A copy killed part-way** cannot write its row. The lease it never gave back names its run, so the copy that takes the
   lease over writes that row as `lost`, once per run (`recordCutShort`): it finished when the lease lapsed, and its length
   is null because nobody saw it end.
@@ -118,17 +126,23 @@ item.
 
 ### Timed jobs in the API
 
-| Job                     | Schedule        | Lease  | Records                     |
-| ----------------------- | --------------- | ------ | --------------------------- |
-| `shop-payment-round`    | every minute    | 2 min  | every run                   |
-| `gift-card-round`       | every 5 minutes | 5 min  | every run                   |
-| `cash-suspense`         | every hour      | 10 min | every run                   |
-| `paypal-disputes`       | every hour      | 10 min | every run                   |
-| `payroll-drafts`        | every 15 min    | 10 min | every run                   |
-| `undo-send`             | every 2 seconds | 1 min  | only when it sent something |
-| `refund-reask-round`    | every 5 minutes | 15 min | only when it did something  |
-| `held-offer-sms`        | every minute    | 2 min  | only when it did something  |
-| `sandbox-nightly-reset` | 03:00 IST       | 30 min | every run                   |
+| Job                           | Schedule         | Lease  | Records                     |
+| ----------------------------- | ---------------- | ------ | --------------------------- |
+| `shop-payment-round`          | every minute     | 2 min  | every run                   |
+| `gift-card-round`             | every 5 minutes  | 5 min  | every run                   |
+| `cash-suspense`               | every hour       | 10 min | every run                   |
+| `account-message-round`       | every 20 seconds | 1 min  | only when it sent something |
+| `paypal-disputes`             | every hour       | 10 min | every run                   |
+| `payroll-drafts`              | every 15 min     | 10 min | every run                   |
+| `voucher-reversals`           | every hour       | 10 min | only when it did something  |
+| `undo-send`                   | every 2 seconds  | 1 min  | only when it sent something |
+| `refund-reask-round`          | every 5 minutes  | 15 min | only when it did something  |
+| `credit-reminder-round`       | every hour       | 20 min | only when it sent something |
+| `event-message`               | every minute     | 2 min  | only when it did something  |
+| `held-offer-sms`              | every minute     | 2 min  | only when it did something  |
+| `notification-plan-round`     | every minute     | 2 min  | only when it did something  |
+| `countries-not-offered-names` | every 6 hours    | 5 min  | only when it did something  |
+| `sandbox-nightly-reset`       | 03:00 IST        | 30 min | every run                   |
 
 Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the event
 clock, the worker's schedules, see [Queues and the worker](./queues-and-worker.md)).
@@ -151,17 +165,20 @@ A release is the version of the change topic `release`, which the release steps 
 `lease` task runs once after every deploy and every local refresh. A task that fails is logged with its name and never
 stops the start.
 
-| Task                      | `safeTwice` | What it does                                           |
-| ------------------------- | ----------- | ------------------------------------------------------ |
-| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg of a business receipt that lacks one |
-| `company-books-start`     | `versioned` | Proposes the books start for a company without one     |
-| `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape  |
-| `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                  |
-| `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected   |
-| `sale-price-book`         | `read`      | Loads the sale prices this copy prices from            |
+| Task                      | `safeTwice` | What it does                                                                               |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------ |
+| `ledger-receipt-tds-legs` | `keyed`     | Posts the TDS leg of a business receipt that lacks one                                     |
+| `company-books-start`     | `versioned` | Proposes the books start for a company without one                                         |
+| `media-roles`             | `keyed`     | Puts the seeded image roles back to their fixed shape                                      |
+| `media-image-profiles`    | `keyed`     | Puts the built-in image profiles back                                                      |
+| `edocs-status`            | `read`      | Loads whether e-invoice and e-way bill are connected                                       |
+| `country-time-zones`      | `versioned` | Loads every country's time zones from this copy's tz data, where a row is missing or older |
+| `promotional-sms-hours`   | `keyed`     | Adds the starting offer SMS hours and public holidays to a country (or year) that has none |
+| `sale-price-book`         | `read`      | Loads the sale prices this copy prices from                                                |
 
-The worker registers one more after its queues are served: `search-catch-up` (`lease`, 5 minutes), which replays the
-search changes the old release took while the new release's index was built.
+The worker registers two more after its queues are served, each under a `lease` of 5 minutes: `email-pictures-home`,
+which sends back to be made every photo whose making stopped at the `email/` folder, and `search-catch-up`, which
+replays the search changes the old release took while the new release's index was built.
 
 ## Change signals
 
@@ -198,7 +215,8 @@ answer, the request is let through and a warning is logged at most once a minute
 shop. The client is the queues' own Redis connection (one Redis, or the main one the Sentinels name), failing fast: it
 opens once when the long-running API starts and reconnects by itself after Redis restarts; a count sent before it is
 open is let through. On stop it disconnects without sending a command (a `QUIT` would open a connection that never
-opened). `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
+opened). A count that Redis does not answer within half a second (`COUNT_WITHIN_MS`, the general request limit's too)
+is let through, and is never sent again on a later connection. `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
 use of a 60-a-minute limit is refused across two copies, and that uses are let through while Redis is away.
 
 `pause(ms, signal)` (in `cluster-config.ts`) is the wait to use inside a run: it ends at once when the run's `signal`
@@ -230,6 +248,9 @@ out again, and when another copy has already signed in again, its token is used 
 Settings › Test still signs in afresh for the provider, so the keys themselves are checked. Without `EDOC_KEYS_KEY`
 there are no automatic paths and nothing to share; scripts that build an adapter without the share keep the session in
 that instance.
+
+Providers that let every copy hold a token of its own (PayPal, Google for the mailboxes) need no share: each copy signs in
+for itself and keeps its token in memory (`KeptSignIns` in core-domain). A failed sign-in is never kept, on either path.
 
 ## MongoDB members
 

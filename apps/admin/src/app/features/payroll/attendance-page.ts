@@ -4,13 +4,14 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { PAYROLL_KEYS } from '@core/accounts/payroll.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -19,6 +20,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { ToolChoice, ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
 import { type CalendarCell } from './attendance-calendar';
@@ -26,7 +28,7 @@ import { AttendancePenalties } from './attendance-penalties';
 import { monthChoices, weekdayDate } from './attendance-words';
 import { OrgCalendar, type CalAction } from './calendars/org-calendar';
 import { openLeavePanel } from './leave/leave-panel';
-import { monthLabel, monthShortLabel } from './payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal } from './payroll-format';
 
 import type {
 	AttendanceDay,
@@ -71,7 +73,7 @@ export const blankRule = (): ExtraRuleForm => ({
 
 /** This month in India, `YYYY-MM`. */
 export function currentMonth(now = new Date()): string {
-	return new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+	return istDay(now).slice(0, 7);
 }
 
 type Person = AttendanceMonthGrid['people'][number];
@@ -144,9 +146,6 @@ export interface DayForm {
 	was: string;
 }
 
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /** "10:05" on a day in India, as the instant the API keeps. */
 const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time}:00+05:30`).toISOString() : null);
 
@@ -180,6 +179,7 @@ export function fileBase64(file: Blob): Promise<string> {
 		ToolRow,
 		ToolItemDirective,
 		ToolChoice,
+		TimeBox,
 	],
 	templateUrl: './attendance-page.html',
 })
@@ -199,7 +199,10 @@ export class AttendancePage {
 	readonly view = signal<'grid' | 'calendar' | 'penalties'>('grid');
 	readonly views = ['grid', 'calendar', 'penalties'] as const;
 	readonly reports = ATTENDANCE_REPORTS;
-	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
+	private readonly daysOff: readonly DayStatus[] = ['leave', 'half', 'weekly_off', 'holiday'];
+	/** What a day can be made: one still to come only a day off, since nobody has worked or stayed away yet. */
+	readonly statusesOf = (day: string): readonly DayStatus[] =>
+		day > this.today() ? this.daysOff : ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
 
 	/**
@@ -281,9 +284,12 @@ export class AttendancePage {
 	readonly days = computed(() => (/^\d{4}-\d{2}$/.test(this.month()) ? daysOfMonth(this.month()) : []));
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
+	/** Older than whoever reads it may change (Settings › Date rules): the day only shows. */
+	private readonly changeFrom = computed(() => this.grid.data()?.changeFrom ?? '');
+	readonly tooOld = (day: string) => day < this.changeFrom();
 	readonly unmarked = computed(() => (this.grid.data()?.people ?? []).reduce((n, p) => n + p.unmarked, 0));
 	/** Payfix: the day the month was counted to (the server's), else today here. */
-	readonly today = computed(() => this.grid.data()?.today ?? istToday());
+	readonly today = computed(() => this.grid.data()?.today ?? todayInIndia());
 	readonly legend = GRID_LEGEND;
 	/** Payfix (REQUEST-24): a month picked from a list, the newest first: a year back and the month ahead. */
 	readonly monthChoices = computed(() => monthChoices(this.today().slice(0, 7), 12, 1));
@@ -405,7 +411,7 @@ export class AttendancePage {
 
 	/** "Thu 19 Nov 2026 · Not marked": a cell's hover name. */
 	cellTitle(person: Person, c: GridCell): string {
-		const t = (key: string) => this.transloco.translate(key);
+		const t = (key: string, params = {}) => this.transloco.translate(key, params);
 		const what = c.waiting
 			? t('att_waiting')
 			: c.record
@@ -417,7 +423,8 @@ export class AttendancePage {
 						: c.kind === 'not_employed'
 							? t('att_not_employed')
 							: t(c.kind === 'unmarked' ? 'att_not_marked' : `att_status_${c.kind}`);
-		return `${person.name} · ${weekdayDate(c.day)} · ${what}`;
+		const until = this.tooOld(c.day) ? ` · ${t('att_change_from', { day: weekdayDate(this.changeFrom()) })}` : '';
+		return `${person.name} · ${weekdayDate(c.day)} · ${what}${until}`;
 	}
 
 	/** "Mon": the weekday under a day's number in the grid's header. */
@@ -447,7 +454,7 @@ export class AttendancePage {
 			title: `${t('payroll_attendance')}: ${t(`att_report_${report}`)}`,
 			area: 'accounts' as const,
 			filters: [
-				{ label: t('att_month'), value: grid.month },
+				{ label: t('att_month'), date: grid.month },
 				{ label: t('location'), value: this.storeName(grid.locationId) },
 			],
 		};
@@ -469,7 +476,7 @@ export class AttendancePage {
 			};
 		if (report === 'absences') {
 			// Days marked absent, and days on the person's roll nobody marked, up to today (none still to come).
-			const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+			const today = todayInIndia();
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_day')],
@@ -578,7 +585,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -686,9 +693,7 @@ export class AttendancePage {
 				await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			}
 		} catch (error) {
-			const code = apiProblem(error, 'failed');
-			const [what, column = ''] = code.split(':');
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${what}`, { column }));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -821,7 +826,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -836,7 +841,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -867,12 +872,12 @@ export class AttendancePage {
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
 		if (!this.mayAsk() || (this.locked() && !this.mayEdit())) return;
 		const c = this.cell(person, day);
-		if (!c.open) return;
+		if (!c.open || this.tooOld(day)) return;
 		const r = c.record;
 		this.form.set({
 			person,
 			day,
-			status: r?.status === 'incomplete' || !r ? 'present' : r.status,
+			status: r?.status === 'incomplete' || !r ? (this.statusesOf(day)[0] as DayStatus) : r.status,
 			leaveKey: r?.leaveKey ?? this.grid.data()?.leaveTypes[0]?.key ?? '',
 			inTime: r?.inAt ? istTime(r.inAt) : '',
 			outTime: r?.outAt ? istTime(r.outAt) : '',
@@ -897,9 +902,10 @@ export class AttendancePage {
 		this.form.update((f) => (f ? { ...f, ...patch } : f));
 	}
 
-	/** A leave day or half day carries its type; in and out times only for days worked. */
+	/** A leave day or half day carries its type; in and out times only for days worked, once they have come. */
 	readonly needsLeave = (status: DayStatus) => status === 'leave' || status === 'half';
-	readonly worked = (status: DayStatus) => status === 'present' || status === 'half';
+	readonly worked = ({ status, day }: Pick<DayForm, 'status' | 'day'>) =>
+		(status === 'present' || status === 'half') && day <= this.today();
 
 	async saveDay(): Promise<void> {
 		const f = this.form();
@@ -910,8 +916,8 @@ export class AttendancePage {
 				this.gateway.change(f.person.employeeId, f.day, {
 					status: f.status,
 					leaveKey: this.needsLeave(f.status) ? f.leaveKey || null : null,
-					inAt: this.worked(f.status) ? instantOf(f.day, f.inTime) : null,
-					outAt: this.worked(f.status) ? instantOf(f.day, f.outTime) : null,
+					inAt: this.worked(f) ? instantOf(f.day, f.inTime) : null,
+					outAt: this.worked(f) ? instantOf(f.day, f.outTime) : null,
 					reason: f.reason.trim(),
 				}),
 			);
@@ -919,7 +925,7 @@ export class AttendancePage {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

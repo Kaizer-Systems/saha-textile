@@ -1,7 +1,8 @@
+import { splitPhone as readPhone } from '@saha-textile/core-domain/countries';
+
 import { IAccountUser } from '@data-access/interfaces/account.interface';
 import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
-import { countryCodes } from '@shared/data/country-code';
 
 /**
  * Maps the customer OUR API returns onto the shape the ported account views read.
@@ -33,49 +34,16 @@ import { countryCodes } from '@shared/data/country-code';
  */
 
 /**
- * Every dial code the picker knows, longest first.
+ * Splits E.164 into the phone code and national number the ported forms expect separately.
  *
- * Longest-first is the whole algorithm: dial codes are 1–4 digits and overlap by prefix, so a
- * shortest-first scan matches `1` inside `1264` and `9` inside `91`. Matching the longest known
- * code is the standard E.164 reading and the only one that gets `+1 415…` and `+1264 …` both
- * right.
- */
-const DIAL_CODES_LONGEST_FIRST = [
-	// `Select2Data` is a union of options and groups; only options carry a value.
-	...new Set(
-		countryCodes
-			.map((entry) => (entry as { value?: unknown }).value)
-			.filter((value): value is string | number => value !== undefined)
-			.map(String),
-	),
-].sort((left, right) => right.length - left.length);
-
-/**
- * Splits E.164 into the dial code and national number the ported forms expect separately.
- *
- * This used to hard-code `91` for everything and return the WHOLE number as the national part
- * for anything else, so a US number rendered as "+91 14155550123" — the country digits shown as
- * part of the subscriber number under the wrong flag. India is only the default for a value that
- * carries no recognisable code at all.
+ * By the calling codes themselves, not by the countries we offer: an account or address in a country listed later still
+ * shows its own code. India is only the default for a value that carries no recognisable code at all.
  */
 export function splitPhone(e164: string | null): { countryCode: string; national: string } {
-	if (!e164) return { countryCode: '91', national: '' };
-
-	const digits = e164.replace(/[^\d]/g, '');
-	if (!digits) return { countryCode: '91', national: '' };
-
-	const match = DIAL_CODES_LONGEST_FIRST.find((code) => digits.startsWith(code) && digits.length > code.length);
-	if (match) return { countryCode: match, national: digits.slice(match.length) };
-
-	/**
-	 * A value that is EXACTLY a dial code and nothing else: a country with no subscriber number.
-	 * Handled separately from the match above, which deliberately requires digits to remain —
-	 * without this branch the code itself fell through and was returned as the phone number.
-	 */
-	if (DIAL_CODES_LONGEST_FIRST.includes(digits)) return { countryCode: digits, national: '' };
-
-	// No recognisable code — treated as a local Indian number, which is the default market.
-	return { countryCode: '91', national: digits };
+	const split = readPhone(e164);
+	return split
+		? { countryCode: split.phoneCode, national: split.number }
+		: { countryCode: '91', national: (e164 ?? '').replace(/\D/g, '') };
 }
 
 /**
@@ -116,6 +84,7 @@ function toViewAddress(address: ICustomerAddress): IUserAddress {
 		phone: Number(national),
 		country_id: 0,
 		is_default: address.isDefault,
+		saved: address,
 	};
 }
 

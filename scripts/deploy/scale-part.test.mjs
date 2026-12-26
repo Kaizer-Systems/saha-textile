@@ -20,7 +20,7 @@ function runner({ layout } = {}) {
 	const repo = join(dir, 'repo');
 	for (const part of ['scripts/deploy', 'scripts/secrets', 'scripts/server', 'docker/production', 'docker/infisical'])
 		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
-	cpSync(join(ROOT, 'package.json'), join(repo, 'package.json'));
+	for (const file of ['package.json', 'scripts/india-time.mjs']) cpSync(join(ROOT, file), join(repo, file));
 	if (layout)
 		writeFileSync(
 			join(repo, 'docker/production/layouts/production.yaml'),

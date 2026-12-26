@@ -30,6 +30,7 @@ describe('CartService ownership / BOLA', () => {
 		findByGuestToken: vi.fn(),
 		save: vi.fn(async (c: Cart) => c),
 		deleteById: vi.fn(),
+		adoptGuestCart: vi.fn(),
 	};
 	const service = new CartService(repo as never, config);
 
@@ -101,15 +102,19 @@ describe('CartService ownership / BOLA', () => {
 				],
 			}),
 		);
-		repo.findByUserId.mockResolvedValueOnce(null);
-		repo.save.mockImplementation(async (c: Cart) => c);
+		// The store takes the guest bag and makes it the account's in one step (`adoptGuestCart`).
+		repo.adoptGuestCart.mockResolvedValueOnce(cart({ id: 'cart_guest', userId: 'cus_1', guestToken: null }));
 
 		const merged = await service.mergeGuestCartForUser('cus_1', guest.raw);
 		expect(merged).toMatchObject({ id: 'cart_guest', userId: 'cus_1', guestToken: null });
+		expect(repo.adoptGuestCart).toHaveBeenCalledWith(
+			expect.objectContaining({ guestCartId: 'cart_guest', guestTokenHash: guest.hash, userId: 'cus_1' }),
+		);
+		expect(repo.save).not.toHaveBeenCalled();
 		expect(repo.deleteById).not.toHaveBeenCalled();
 	});
 
-	it('sums duplicate lines and deletes the guest cart', async () => {
+	it('sums duplicate lines, in the store’s one step that takes the guest cart', async () => {
 		const guest = service.mintGuestToken();
 		repo.findByGuestToken.mockResolvedValueOnce(
 			cart({
@@ -147,12 +152,33 @@ describe('CartService ownership / BOLA', () => {
 			}),
 		);
 
+		// The store's step, as the stand-in can do it: the account's bag with the guest's lines joined by `merge`.
+		const account = cart({
+			id: 'cart_user',
+			userId: 'cus_1',
+			lines: [
+				{ id: 'line_u', productId: 'p1', variationId: null, quantity: 1, addons: [], bundle: null, free: [] },
+			],
+		});
+		const guestLines: Cart['lines'] = [
+			{ id: 'line_g', productId: 'p1', variationId: null, quantity: 2, addons: [], bundle: null, free: [] },
+		];
+		repo.adoptGuestCart.mockImplementationOnce(
+			async (input: { merge: (into: Cart['lines'], from: Cart['lines']) => Cart['lines'] }) => ({
+				...account,
+				lines: input.merge(account.lines, guestLines),
+			}),
+		);
+
 		const merged = await service.mergeGuestCartForUser('cus_1', guest.raw);
 		expect(merged?.id).toBe('cart_user');
 		expect(merged?.lines).toEqual([
 			{ id: 'line_u', productId: 'p1', variationId: null, quantity: 3, addons: [], bundle: null, free: [] },
 		]);
-		expect(repo.deleteById).toHaveBeenCalledWith('cart_guest');
+		expect(repo.adoptGuestCart).toHaveBeenCalledWith(
+			expect.objectContaining({ guestCartId: 'cart_guest', guestTokenHash: guest.hash, userId: 'cus_1' }),
+		);
+		expect(repo.deleteById).not.toHaveBeenCalled();
 	});
 
 	it('ignores a stolen guest cookie already bound to another user', async () => {

@@ -5,7 +5,7 @@ wide: true
 description: Gateway roles for INR and international checkout, and where each provider reference lives.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: payments CCAvenue Razorpay PayPal HDFC VAS clearing
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -46,6 +46,8 @@ Every gateway page has two parts: **1. Company-provided documentation**, a faith
 ## Gateway roles
 
 Currency selects a gateway role. INR uses the Indian online gateway role, and any other enabled currency uses PayPal. **Settings › Online payment gateways** (`GET` and `POST /admin/payments/routing`) chooses the active INR gateway and switches PayPal on.
+
+The shop's checkout reads those saved switches at every quote and every Pay (core `routePaymentGateway`, through `gatewayForNewPayment`): a gateway that is switched off takes no new payment, the quote says Pay is off (`noGateway`), and a payment never falls through to another gateway. Only new payments are routed. A payment already started is settled, refunded and answered by the gateway its own attempt names, so switching a gateway off never strands money already on its way.
 
 Each gateway takes new payments only when its keys are set on the server and a bank is chosen under **Pays into**. Each gateway's money waits in its own clearing ledger (CCAvenue clearing, PayPal clearing), and each payment records what it should bring into a payout. PayPal refunds go to the customer's wallet, and PayPal disputes are recorded on the order; both are on [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 

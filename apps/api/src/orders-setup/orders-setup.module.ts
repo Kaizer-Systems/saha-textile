@@ -2,9 +2,14 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { BusinessDocuments } from './business-documents';
+import { OpeningBills } from '../party-openings/opening-bills';
+import { SupplierAdvances } from '../purchasing/supplier-advances';
+import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
+import { SupplierDues } from '../purchasing/supplier-dues';
 import { BusinessesService } from './businesses.service';
 import { CouponsService } from './coupons.service';
 import { DocumentNumbersService } from './document-numbers.service';
@@ -22,7 +27,8 @@ import { ZonesService } from './zones.service';
 @Module({
 	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
-	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule],
+	// DateRulesModule: the days of a coupon, of a zone's rules and of the agreement a business's set-offs stand on.
+	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule],
 	controllers: [
 		AdminCouponsController,
 		AdminZonesController,
@@ -37,6 +43,10 @@ import { ZonesService } from './zones.service';
 		DocumentNumbersService,
 		BusinessesService,
 		BusinessDocuments,
+		SupplierDues,
+		SmallSuppliersService,
+		SupplierAdvances,
+		OpeningBills,
 	],
 	exports: [
 		CouponsService,
@@ -45,6 +55,10 @@ import { ZonesService } from './zones.service';
 		OrderSettingsService,
 		DocumentNumbersService,
 		BusinessesService,
+		SupplierDues,
+		SmallSuppliersService,
+		SupplierAdvances,
+		OpeningBills,
 	],
 })
 export class OrdersSetupModule {}

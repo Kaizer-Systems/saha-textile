@@ -52,8 +52,8 @@ describe.skipIf(!hasMongoEnv())('year close (integration, rs0)', () => {
 			updatedAt: at,
 		};
 		await years.save(record);
-		expect(await years.get(YEAR)).toEqual(record);
-		await years.save({ ...record, closingVoucherId: 'jv_close', profitPaise: 60_000 });
+		expect(await years.get(YEAR)).toEqual({ ...record, revision: 1 });
+		await years.save({ ...record, revision: 1, closingVoucherId: 'jv_close', profitPaise: 60_000 });
 		expect(await years.get(YEAR)).toMatchObject({ year: YEAR, closingVoucherId: 'jv_close', profitPaise: 60_000 });
 		expect(await YearCloseModel.countDocuments({ _id: YEAR })).toBe(1);
 	});

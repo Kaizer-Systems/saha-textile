@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -13,15 +14,28 @@ import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway'
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem } from './gst-returns-page';
+import { openFiledOutside } from './filed-outside-popup';
+import {
+	FIGURES_CHANGED,
+	GST_STATUS_PILL,
+	changeLine,
+	gstProblem,
+	gstProblemWords,
+	gstRefusalWords,
+} from './gst-returns-page';
+import { askTakeBackFiling } from './mark-filed-popup';
 
 import type { GstReturnDraft, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** G4's step pills in order; entering the ARN files the return and locks its month at once. */
 export const GST_STEPS = ['prepared', 'checked', 'approved', 'filed', 'locked'] as const;
@@ -29,7 +43,6 @@ export type GstStep = (typeof GST_STEPS)[number];
 const REACHED: Record<GstReturnDraft['status'], number> = { prepared: 0, checked: 1, approved: 2, filed: 4 };
 /** Tables whose tick says what was checked (G4's Checks column). */
 const TICKS = new Set(['4A', '12', '13']);
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** A step pill's icon: done, the one being waited for, or still ahead. */
 export function stepIcon(status: GstReturnDraft['status'], index: number): string {
@@ -51,7 +64,7 @@ export function signedRupees(inr: number): string {
  */
 @Component({
 	selector: 'app-gstr1-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './gstr1-page.html',
 })
 export class Gstr1Page {
@@ -63,6 +76,7 @@ export class Gstr1Page {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly banks = inject(BanksGateway);
+	private readonly auth = inject(AuthStore);
 
 	readonly steps = GST_STEPS;
 	readonly pill = GST_STATUS_PILL;
@@ -90,7 +104,12 @@ export class Gstr1Page {
 		),
 	);
 	readonly arn = signal('');
-	readonly filedOn = signal(today());
+	readonly filedOn = signal('');
+	/** The return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => {
+		const month = this.draft.data()?.month;
+		return [{ event: 'period_over', on: month ? dayAfter(monthEnd(month)) : null }];
+	});
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	/** The month as words, "November 2026". */
 	readonly monthName = computed(() => {
@@ -112,7 +131,7 @@ export class Gstr1Page {
 	}
 
 	day(date: string): string {
-		return shortDate(date.slice(0, 10));
+		return shortDate(date);
 	}
 
 	/** A table's checks: its problems in words, or a tick (naming what was checked where G4 says so). */
@@ -186,7 +205,11 @@ export class Gstr1Page {
 		enabled: this.payOpen(),
 	}));
 	readonly payFrom = signal('');
-	readonly paidOn = signal(today());
+	readonly paidOn = signal('');
+	/** The tax is paid from the first day of the return's month on (a quarterly return's is the quarter's last). */
+	readonly taxMonth = computed((): DateThing[] => [
+		{ event: 'tax_month', on: this.draft.data() && `${this.draft.data()?.month}-01` },
+	]);
 	readonly challan = signal('');
 	private payModal: NgbModalRef | null = null;
 	/** A payment return, approved, not yet paid here. */
@@ -211,8 +234,43 @@ export class Gstr1Page {
 	});
 	readonly rupees = rupees;
 
+	/** NB-01: a payment or distribution posted and not yet filed can be undone here. */
+	readonly canUndoPostings = computed(() => {
+		const d = this.draft.data();
+		return !!d && d.status !== 'filed' && !!(d.challanVoucherId || d.expenseVoucherId || d.distributionVoucherId);
+	});
+
+	/** Why the return can't be marked filed yet, in words. */
+	refusalWords(refusal: string): string {
+		return gstRefusalWords(refusal, this.transloco);
+	}
+
+	readonly administrator = this.auth.administrator;
+
+	/** An Administrator takes back a filing marked by mistake; the return is approved again and its month opens. */
+	async takeBackFiling(draft: GstReturnDraft): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.ledger, queries: this.queries },
+			{ ...draft, monthName: this.monthName() },
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
+	}
+
+	async undoPostings(draft: GstReturnDraft): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_gst_postings_title',
+			body: 'undo_gst_postings_body',
+			params: { month: draft.month },
+			act: (reason) => firstValueFrom(this.gateway.undoPostings(draft.id, { reason, version: draft.version })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
 	openPay(template: TemplateRef<unknown>): void {
 		this.payOpen.set(true);
+		this.paidOn.set('');
 		this.challan.set('');
 		this.payModal = this.modals.open(template, { centered: true });
 	}
@@ -240,10 +298,15 @@ export class Gstr1Page {
 		);
 	}
 
+	/** The figures of a return filed outside the app, typed from it. */
+	openOutside(draft: GstReturnDraft): void {
+		openFiledOutside(this.modals, draft, this.monthName());
+	}
+
 	/** G8: the Mark filed pop-up, as on Periods and locks. */
 	openFile(template: TemplateRef<unknown>): void {
 		this.arn.set('');
-		this.filedOn.set(today());
+		this.filedOn.set('');
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });
 	}
@@ -295,7 +358,7 @@ export class Gstr1Page {
 			const problem = gstProblem(error);
 			// The books moved while the page was open: the warning reads what changed, as on opening.
 			if (problem === FIGURES_CHANGED) await this.changes.refetch();
-			this.notifier.showError(this.transloco.translate(problem));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 			return false;
 		} finally {
 			this.busy.set(false);

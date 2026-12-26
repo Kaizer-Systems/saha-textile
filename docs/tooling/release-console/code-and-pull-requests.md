@@ -3,7 +3,7 @@ title: Code, pull requests and pipelines
 description: The GitHub screens of the Release Console under Ship; the repository's Code screen, pull requests and each one's page, pipelines and job logs, dependencies and images, where their data comes from and how changes are made.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console code files commits branches tags releases compare activity blame search pull requests merge review checks files changed base branch pipelines workflow runs job logs dependencies dependabot images ghcr repository copy git
 source_of_truth:
     - apps/release-console/src/app/screens/code
@@ -85,12 +85,12 @@ Edit, create, upload (up to 100 files of 25 MB each) and delete all end in the s
 
 ### Commits, branches, tags and releases
 
-| Tab          | Shows                                                                                                                                                                                                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Commits**  | The ref's commits, newest first and grouped by day, 100 at a time as the end of the list comes into view, with author and date filters. From a file's History, only that file's commits. A row opens the commit's changes, ⧉ copies its id and `<>` opens the files as they were |
-| **Branches** | GitHub's views (Overview, Yours, Active, Stale for no commit in 90 days, All) with search, each branch's last commit, how far it is behind and ahead of the default branch, its pull request and its checks                                                                      |
-| **Tags**     | Tags with their commit and date and their .zip and .tar.gz                                                                                                                                                                                                                       |
-| **Releases** | Releases with their notes as GitHub draws them, their files and download counts                                                                                                                                                                                                  |
+| Tab          | Shows                                                                                                                                                                                                                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Commits**  | The ref's commits, newest first and grouped by day, 100 at a time as the end of the list comes into view, filtered by author and by days: a first and a last day picked in one calendar, or a first day alone. From a file's History, only that file's commits. A row opens the commit's changes, ⧉ copies its id and `<>` opens the files as they were |
+| **Branches** | GitHub's views (Overview, Yours, Active, Stale for no commit in 90 days, All) with search, each branch's last commit, how far it is behind and ahead of the default branch, its pull request and its checks                                                                                                                                             |
+| **Tags**     | Tags with their commit and date and their .zip and .tar.gz                                                                                                                                                                                                                                                                                              |
+| **Releases** | Releases with their notes as GitHub draws them, their files and download counts                                                                                                                                                                                                                                                                         |
 
 On Branches, a branch under a rule shows ⚙ with the rule's requirements instead of rename and delete, and GitHub's refusal of a change a rule forbids shows in the form.
 

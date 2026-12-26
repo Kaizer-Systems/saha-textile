@@ -113,8 +113,23 @@ function build(lines: BankLine[], vouchers: Voucher[] = [], options: Options = {
 		rules: async () => [],
 		line: async (id: string) => store.get(id) ?? null,
 		saveLine: vi.fn(async (next: BankLine, _context?: unknown) => void store.set(next.id, next)),
-		inPeriod: async (accountId: string, from: string, to: string) =>
-			[...store.values()].filter((l) => l.bankAccountId === accountId && l.date >= from && l.date <= to),
+		inPeriod: async (accountId: string, from: string, to: string, open = false) =>
+			[...store.values()].filter(
+				(l) =>
+					l.bankAccountId === accountId &&
+					l.date >= from &&
+					l.date <= to &&
+					(!open || l.status !== 'accepted'),
+			),
+		statementTo: async (accountId: string, day: string) => {
+			const upTo = [...store.values()].filter((l) => l.bankAccountId === accountId && l.date <= day);
+			return {
+				netPaise: upTo.reduce((sum, l) => sum + l.inPaise - l.outPaise, 0),
+				clearedIds: new Set(
+					upTo.filter((l) => l.status === 'accepted').flatMap((l) => l.match?.voucherIds ?? []),
+				),
+			};
+		},
 		heldVoucherIds: async (accountId: string, statuses: string[]) =>
 			new Set(
 				[...store.values()]
@@ -356,6 +371,7 @@ describe('draft entries on Reconcile (refunds brief D1, D2, L2)', () => {
 			narration: 'IMPS/RFND/SHREYA GHOSH/CHG INCL (bank statement)',
 			source: { type: 'bankLine', id: 'l_105', number: null },
 			idempotencyKey: 'bankLine:l_105',
+			mayPostWhenClosed: false,
 			lines: [
 				{ ledger: { role: 'bank_charges' }, locationId: 'loc_kol', debitPaise: 424, creditPaise: 0 },
 				{ ledger: { role: 'input_cgst' }, locationId: 'loc_kol', debitPaise: 38, creditPaise: 0 },

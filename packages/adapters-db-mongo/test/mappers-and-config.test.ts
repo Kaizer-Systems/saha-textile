@@ -261,6 +261,12 @@ describe('mappers fill the gaps in an old row', () => {
 		// Order to Invoice brief: money left and the shared parcel read back; an older order has neither.
 		const plain = toOrder({ _id: 'o', orderNumber: 'n' } as never);
 		expect(['moneyLeft' in plain, 'sameParcelAs' in plain]).toEqual([false, false]);
+		// Date rules: the day of an order keyed later; every other order has none.
+		expect(['orderedOn' in plain, 'shipOnOrAfter' in plain]).toEqual([false, false]);
+		expect(toOrder({ _id: 'o', orderNumber: 'n', shipOnOrAfter: '2027-02-12' } as never).shipOnOrAfter).toBe(
+			'2027-02-12',
+		);
+		expect(toOrder({ _id: 'o', orderNumber: 'n', orderedOn: '2027-01-30' } as never).orderedOn).toBe('2027-01-30');
 		const left = { amountINR: 2_100, since: '2026-12-22T00:44:00.000Z', choice: 'hold', settledAt: null };
 		const parcel = { orderId: 'ord_a', orderNumber: 'ST-2612-257560' };
 		expect(toOrder({ _id: 'o', orderNumber: 'n', moneyLeft: left, sameParcelAs: parcel } as never)).toMatchObject({
@@ -274,6 +280,19 @@ describe('mappers fill the gaps in an old row', () => {
 		expect(
 			toOrder({ _id: 'o', orderNumber: 'n', giftCardDiscounts: draws, promoBacks: backs } as never),
 		).toMatchObject({ giftCardDiscounts: draws, promoBacks: backs });
+	});
+
+	it('reads the phone a till saved as text as a number, and one that can’t be read as it was typed', () => {
+		const buyerOf = (buyer: unknown) => toOrder({ _id: 'o', orderNumber: 'n', buyer } as never).buyer;
+		const mobile = { countryCallingCode: '91', number: '9831122334' };
+		expect(buyerOf({ name: 'A', mobile: '98311 22334' })).toEqual({ name: 'A', mobile });
+		expect(buyerOf({ name: 'A', mobile: '98311 2233' })).toEqual({
+			name: 'A',
+			mobile: null,
+			mobileAsTyped: '98311 2233',
+		});
+		for (const buyer of [{ name: 'A', mobile }, { name: 'A', mobile: null }, undefined])
+			expect(buyerOf(buyer)).toBe(buyer);
 	});
 
 	it('customer and admin user', () => {

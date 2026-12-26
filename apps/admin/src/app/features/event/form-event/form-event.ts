@@ -9,10 +9,12 @@ import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
-import { Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
+import { type Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { dateText } from '@core/date-rules/date-text';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
@@ -21,13 +23,16 @@ import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
+import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+import { TagBox } from '@features/tag/tag-box/tag-box';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -41,15 +46,22 @@ import type {
 	SaleException,
 	SaleProductLine,
 	SaleRule,
+	SaleTagLine,
 	ShopEvent,
 	ShopEventCategoryProducts,
 	ShopEventProblem,
 	ShopEventReview,
+	ShopEventTagProducts,
 	ShopEventType,
 	ShopEventWrite,
 } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['title', 'message'];
+
+/** A sale line that reaches many products: a category's, or a tag's. Both hold one rule and its exceptions. */
+type SaleGroupLine = SaleCategoryLine | SaleTagLine;
+
+const isTagLine = (line: SaleGroupLine): line is SaleTagLine => 'tagId' in line;
 
 /** A new rule starts at 10% off: a value that can never be refused. */
 const NEW_RULE = (): SaleRule => ({ kind: 'percent', value: 10, skuPrices: {} });
@@ -121,8 +133,10 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		Select2,
 		NgxEditorModule,
 		Button,
+		DateBox,
 		ConfirmationModal,
 		HasPermissionDirective,
+		TagBox,
 		TranslocoModule,
 	],
 })
@@ -149,6 +163,15 @@ export class FormEvent {
 		() => new Map(flatten(this.categoryOptions()).map((row) => [String(row.id), row.name])),
 	);
 
+	private readonly tagsQuery = injectProductTagOptionsQuery();
+	/** Null until the tags are read. */
+	private readonly tagNames = computed(() => {
+		const tags = this.tagsQuery.data();
+		return tags ? new Map(tags.map((tag) => [tag.id, tag.name])) : null;
+	});
+	/** How many products each tag of the sale has, once read ("Tag, 6 products"). */
+	readonly tagCounts = signal<Readonly<Record<string, number>>>({});
+
 	readonly exceptionsModal = viewChild.required<TemplateRef<unknown>>('exceptionsModal');
 	readonly confirm = viewChild.required(ConfirmationModal);
 
@@ -166,10 +189,14 @@ export class FormEvent {
 
 	// Launch picks.
 	readonly launchCategoryIds = signal<string[]>([]);
+	readonly launchTagIds = signal<string[]>([]);
 	readonly launchProductIds = signal<string[]>([]);
 	readonly heldProductIds = signal<string[]>([]);
 	// Sale lines.
 	readonly saleCategories = signal<SaleCategoryLine[]>([]);
+	readonly saleTags = signal<SaleTagLine[]>([]);
+	/** The lines that reach many products, categories first: each is one row with its rule and exceptions. */
+	readonly saleGroups = computed<SaleGroupLine[]>(() => [...this.saleCategories(), ...this.saleTags()]);
 	readonly saleProducts = signal<SaleProductLine[]>([]);
 	/** The sets switch: off (the default) leaves every set at its own price. */
 	readonly saleIncludeSets = signal(false);
@@ -201,8 +228,11 @@ export class FormEvent {
 	private readonly search$ = new Subject<string>();
 	private readonly destroy$ = new Subject<void>();
 
-	/** The category whose exceptions the modal is editing, with its products. */
-	readonly exceptionsFor = signal<{ line: SaleCategoryLine; products: ShopEventCategoryProducts } | null>(null);
+	/** The category or the tag whose exceptions the modal is editing, with its products. */
+	readonly exceptionsFor = signal<{
+		line: SaleGroupLine;
+		products: ShopEventCategoryProducts | ShopEventTagProducts;
+	} | null>(null);
 
 	readonly form = new FormGroup({
 		name: new FormControl('', { nonNullable: true }),
@@ -223,6 +253,12 @@ export class FormEvent {
 	readonly editable = computed(() => ['draft', 'scheduled'].includes(this.status()));
 	readonly runningSale = computed(() => this.status() === 'live' && this.type() === 'sale');
 	readonly readOnly = computed(() => !this.editable() && !this.runningSale());
+	/** The times a published event may keep as they are. A draft keeps none: Publish judges both of its times. */
+	readonly keptTimes = computed(() => {
+		const event = this.event();
+		const kept = (at?: string | null) => (at && event?.status !== 'draft' ? utcToIstInput(at) : null);
+		return { start: kept(event?.startsAt), end: kept(event?.endsAt) };
+	});
 
 	ngOnInit() {
 		this.route.params
@@ -293,9 +329,12 @@ export class FormEvent {
 			);
 		}
 		this.launchCategoryIds.set(event.launch.categoryIds);
+		this.launchTagIds.set(event.launch.tagIds);
 		this.launchProductIds.set(event.launch.productIds);
 		this.heldProductIds.set(event.launch.heldProductIds);
 		this.saleCategories.set(event.sale.categories);
+		this.saleTags.set(event.sale.tags);
+		for (const line of event.sale.tags) this.countTag(line.tagId);
 		this.saleProducts.set(event.sale.products);
 		this.saleIncludeSets.set(event.sale.includeSets ?? false);
 		// Fetched together from the library so the pictures keep their slide order, as on the
@@ -317,6 +356,7 @@ export class FormEvent {
 					);
 		}
 		if (this.readOnly()) this.form.disable();
+		else if (this.runningSale()) this.form.controls.starts_at.disable();
 		this.loadReview();
 	}
 
@@ -337,6 +377,31 @@ export class FormEvent {
 
 	categoryName(id: string): string {
 		return this.categoryNames().get(id) ?? id;
+	}
+
+	/** A tag's name as it is now; one deleted since an ended event says so. */
+	tagName(id: string): string {
+		const names = this.tagNames();
+		return names ? (names.get(id) ?? this.transloco.translate('tag_deleted')) : '';
+	}
+
+	/** A sale row's heading, and what its key is: one category or one tag. */
+	groupId(line: SaleGroupLine): string {
+		return isTagLine(line) ? line.tagId : line.categoryId;
+	}
+
+	groupName(line: SaleGroupLine): string {
+		return isTagLine(line) ? this.tagName(line.tagId) : this.categoryName(line.categoryId);
+	}
+
+	isTag(line: SaleGroupLine): boolean {
+		return isTagLine(line);
+	}
+
+	private countTag(tagId: string) {
+		this.events
+			.tagProducts(tagId)
+			.subscribe(({ products }) => this.tagCounts.update((all) => ({ ...all, [tagId]: products.length })));
 	}
 
 	productName(id: string): string {
@@ -433,6 +498,18 @@ export class FormEvent {
 		this.saleCategories.set([...kept, ...added]);
 	}
 
+	/** As for categories: a tag added starts at 10% off, one taken off the box drops its row. */
+	pickSaleTags(ids: string[]) {
+		const kept = this.saleTags().filter((line) => ids.includes(line.tagId));
+		const added = ids
+			.filter((id) => !kept.some((line) => line.tagId === id))
+			.map((tagId) => ({ tagId, rule: NEW_RULE(), exceptions: [] }));
+		this.saleTags.set([...kept, ...added]);
+		for (const line of added) this.countTag(line.tagId);
+	}
+
+	readonly saleTagIds = computed(() => this.saleTags().map((line) => line.tagId));
+
 	/**
 	 * Kept as computed values: the category dropdown re-runs its selection whenever it is handed
 	 * a new array, so a method returning a fresh one each check looped change detection (NG0103).
@@ -461,6 +538,17 @@ export class FormEvent {
 			lines.map((line) =>
 				line.categoryId === categoryId ? { ...line, rule: { ...line.rule, ...patch } } : line,
 			),
+		);
+	}
+
+	/** A category's or a tag's row changed its rule. */
+	setGroupRule(line: SaleGroupLine, patch: Partial<SaleRule>) {
+		if (!isTagLine(line)) {
+			this.setCategoryRule(line.categoryId, patch);
+			return;
+		}
+		this.saleTags.update((lines) =>
+			lines.map((row) => (row.tagId === line.tagId ? { ...row, rule: { ...row.rule, ...patch } } : row)),
 		);
 	}
 
@@ -496,18 +584,26 @@ export class FormEvent {
 		this.saleCategories.update((lines) => lines.filter((line) => line.categoryId !== categoryId));
 	}
 
+	removeGroupLine(line: SaleGroupLine) {
+		if (isTagLine(line)) this.saleTags.update((lines) => lines.filter((row) => row.tagId !== line.tagId));
+		else this.removeCategoryLine(line.categoryId);
+	}
+
 	removeProductLine(productId: string) {
 		this.saleProducts.update((lines) => lines.filter((line) => line.productId !== productId));
 	}
 
-	exceptionCount(line: SaleCategoryLine): number {
+	exceptionCount(line: SaleGroupLine): number {
 		return line.exceptions.length;
 	}
 
 	// ── Exceptions modal ──────────────────────────────────────────────────────
 
-	openExceptions(line: SaleCategoryLine) {
-		this.events.categoryProducts(line.categoryId).subscribe((products) => {
+	openExceptions(line: SaleGroupLine) {
+		const read: Observable<ShopEventCategoryProducts | ShopEventTagProducts> = isTagLine(line)
+			? this.events.tagProducts(line.tagId)
+			: this.events.categoryProducts(line.categoryId);
+		read.subscribe((products) => {
 			this.exceptionsFor.set({ line: structuredClone(line), products });
 			this.modal
 				.open(this.exceptionsModal(), { centered: true, size: 'lg', windowClass: 'theme-modal' })
@@ -532,7 +628,7 @@ export class FormEvent {
 		this.setException(productId, inSale ? null : { productId, mode: 'held', rule: null });
 	}
 
-	/** "Category rule" or "Own rule". */
+	/** The line's own rule ("Category rule", "Tag rule"), or one of the product's own. */
 	setExceptionMode(productId: string, mode: string) {
 		const current = this.exception(productId);
 		if (mode === 'own') {
@@ -569,11 +665,14 @@ export class FormEvent {
 	}
 
 	saveExceptions() {
-		const state = this.exceptionsFor();
-		if (!state) return;
-		this.saleCategories.update((lines) =>
-			lines.map((line) => (line.categoryId === state.line.categoryId ? state.line : line)),
-		);
+		const edited = this.exceptionsFor()?.line;
+		if (!edited) return;
+		if (isTagLine(edited))
+			this.saleTags.update((lines) => lines.map((line) => (line.tagId === edited.tagId ? edited : line)));
+		else
+			this.saleCategories.update((lines) =>
+				lines.map((line) => (line.categoryId === edited.categoryId ? edited : line)),
+			);
 	}
 
 	// ── Save and Publish ──────────────────────────────────────────────────────
@@ -601,15 +700,22 @@ export class FormEvent {
 			nowLiveDays: Number(raw.now_live_days) || 0,
 			launch: {
 				categoryIds: this.launchCategoryIds(),
+				tagIds: this.launchTagIds(),
 				productIds: this.launchProductIds(),
 				heldProductIds: this.heldProductIds(),
 			},
 			sale: {
 				categories: this.saleCategories(),
+				tags: this.saleTags(),
 				products: this.saleProducts(),
 				includeSets: this.saleIncludeSets(),
 			},
 		};
+	}
+
+	/** Save over the copy this form opened: a newer one, from someone else or the clock, is never written over. */
+	private save({ id, revision }: ShopEvent) {
+		return this.events.save(id, { ...this.body(), revision });
 	}
 
 	submit() {
@@ -620,8 +726,15 @@ export class FormEvent {
 			this.form.controls.name.markAsTouched();
 			return;
 		}
-		const id = this.event()?.id;
-		const call = id ? this.events.save(id, this.body()) : this.events.create(this.type(), this.body());
+		const { starts_at, ends_at } = this.form.controls;
+		// A draft holds any time. A published event isn't sent with one that can't be used: the box says why.
+		if (this.status() !== 'draft' && (starts_at.invalid || ends_at.invalid)) {
+			this.active = 'general';
+			return;
+		}
+		const open = this.event();
+		const id = open?.id;
+		const call = open ? this.save(open) : this.events.create(this.type(), this.body());
 		call.subscribe({
 			next: (event) => {
 				void this.queryClient.invalidateQueries({ queryKey: ['shop-events'] });
@@ -633,9 +746,23 @@ export class FormEvent {
 		});
 	}
 
-	/** The API's refusal carries one issue per problem; they are listed on the Review tab. */
+	/**
+	 * The API's refusal carries one issue per problem; they are listed on the Review tab. A time a published event can't
+	 * take is said in the calendar's own words, with the tab of its box in front.
+	 */
 	private refused(error: unknown) {
+		const day = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+		if (day) {
+			this.active = 'general';
+			this.notifier.showError(day);
+			return;
+		}
 		const issues = (error as { error?: { issues?: { code?: string; path?: unknown[] }[] } })?.error?.issues ?? [];
+		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
+		if (issues.some((issue) => issue.code === 'stale_revision')) {
+			this.notifier.showError(this.transloco.translate('event_changed_first'));
+			return;
+		}
 		if (issues.length) {
 			this.problems.set(
 				issues.map((issue) => ({
@@ -663,12 +790,21 @@ export class FormEvent {
 				});
 			case 'not_ready':
 				return `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`;
+			case 'too_far_ahead':
+				return t('event_problem_too_far_ahead', {
+					field: t(`date_field_saleEvent_${problem.target}`),
+					day: dateText(problem.detail),
+				});
 			case 'overlap':
 				return t('event_problem_overlap', { item: problem.detail });
 			case 'bad_rule':
 			case 'unknown_item':
 				return t(`event_problem_${problem.code}`, {
-					item: this.categoryNames().get(problem.target) ?? this.productName(problem.target),
+					item:
+						this.categoryNames().get(problem.target) ??
+						(problem.target.startsWith('ptag_')
+							? this.tagName(problem.target)
+							: this.productName(problem.target)),
 				});
 			default:
 				return t(`event_problem_${problem.code}`);
@@ -677,9 +813,10 @@ export class FormEvent {
 
 	/** Save first, then Publish, behind a confirmation that states the reach. */
 	askPublish() {
-		const id = this.event()?.id;
-		if (!id) return;
-		this.events.save(id, this.body()).subscribe({
+		const open = this.event();
+		if (!open) return;
+		const { id } = open;
+		this.save(open).subscribe({
 			next: (event) => {
 				this.load(event);
 				this.events.review(id).subscribe((review) => {
@@ -710,7 +847,7 @@ export class FormEvent {
 			void this.queryClient.invalidateQueries({ queryKey: ['shop-events'] });
 			this.load(event);
 		};
-		const fail = () => this.notifier.showError(this.transloco.translate('event_rejected'));
+		const fail = (error: unknown) => this.refused(error);
 		if (action.actionToPerform === 'publish') {
 			this.events.publish(id).subscribe({
 				next: (result) => {
@@ -740,8 +877,9 @@ export class FormEvent {
 	 * the 30-minute link arrives. Unsaved changes are saved first when the event can still change.
 	 */
 	preview(size: 'desktop' | 'phone') {
-		const id = this.event()?.id;
-		if (!id) return;
+		const saved = this.event();
+		if (!saved) return;
+		const { id } = saved;
 		const view = this.page.defaultView;
 		const win =
 			size === 'phone'
@@ -769,7 +907,7 @@ export class FormEvent {
 			open();
 			return;
 		}
-		this.events.save(id, this.body()).subscribe({
+		this.save(saved).subscribe({
 			next: (event) => {
 				this.load(event);
 				this.form.markAsPristine();

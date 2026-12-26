@@ -1,5 +1,7 @@
 import type { TdsReceivable } from '@saha-textile/contracts';
 
+import { isRealDay } from '../days/days';
+
 /**
  * Brief 26 revision 10, H7: reading our TDS statement, Form 26AS from TRACES or the AIS from the income-tax portal, to
  * tick "In 26AS" on the TDS customers deducted from us. A statement row is one deduction a deductor reported.
@@ -40,9 +42,8 @@ export function statementDay(text: string): string | null {
 	else if (numeric) [day, month, year] = [Number(numeric[1]), Number(numeric[2]), Number(numeric[3])];
 	else if (iso) [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
 	else return null;
-	const date = new Date(Date.UTC(year, month - 1, day));
-	if (month < 1 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-	return `${year}-${pad(month)}-${pad(day)}`;
+	const read = `${year}-${pad(month)}-${pad(day)}`;
+	return isRealDay(read) ? read : null;
 }
 
 /** An amount as statements write it ("27,887.00", "₹ 50"); null when it isn't one. */
@@ -200,13 +201,6 @@ export function readTdsStatement(
 	return ais ? { format: 'ais', rows: ais } : 'tds_statement_unreadable';
 }
 
-/** The financial year's quarter a day falls in, as "2026-Q3". */
-function quarterOf(day: string): string {
-	const year = Number(day.slice(0, 4));
-	const month = Number(day.slice(5, 7));
-	return month >= 4 ? `${year}-Q${Math.floor((month - 4) / 3) + 1}` : `${year - 1}-Q4`;
-}
-
 const NOISE = new Set(['m', 's', 'ms', 'the', 'pvt', 'private', 'ltd', 'limited', 'llp', 'co', 'company', 'and']);
 const words = (name: string) =>
 	name
@@ -246,13 +240,17 @@ export type TdsStatementMiss = 'not_final' | 'not_ours' | 'already_ticked';
 
 /**
  * H7: matches a statement's rows to the TDS customers deducted from us, never one either way twice. A row matches a
- * deduction of the same quarter, the same party by name (a business keeps no TAN with us), the same section and the
- * same tax within ₹1 (deductors round it). Rows 26AS hasn't booked as final or provisional (U, O) are listed to
- * chase, as are rows with nothing of ours, and rows whose deduction is already ticked.
+ * deduction of the same TDS return period, the same party by name (a business keeps no TAN with us), the same section
+ * and the same tax within ₹1 (deductors round it). Rows 26AS hasn't booked as final or provisional (U, O) are listed
+ * to chase, as are rows with nothing of ours, and rows whose deduction is already ticked.
+ *
+ * `periodOf` names the return period a day falls in (the caller reads it from the TDS due-date rules, `tdsReturnPeriod`
+ * of RS-TDS-DUE: no quarter is written here); a day it has no period for matches nothing.
  */
 export function matchTdsStatement(
 	receivables: readonly TdsReceivable[],
 	rows: readonly TdsStatementRow[],
+	periodOf: (day: string) => string | null,
 ): {
 	ticked: { receivableId: string; row: TdsStatementRow }[];
 	missed: { row: TdsStatementRow; reason: TdsStatementMiss }[];
@@ -265,11 +263,13 @@ export function matchTdsStatement(
 			missed.push({ row, reason: 'not_final' });
 			continue;
 		}
+		const period = periodOf(row.date);
 		const fits = receivables.filter(
 			(r) =>
 				!r.reversed &&
 				!taken.has(r.id) &&
-				quarterOf(r.date) === quarterOf(row.date) &&
+				period !== null &&
+				periodOf(r.date) === period &&
 				Math.abs(r.amountINR - row.taxINR) <= 1 &&
 				sameSection(r.section, row.section) &&
 				sameParty(r.partyName, row.deductor),

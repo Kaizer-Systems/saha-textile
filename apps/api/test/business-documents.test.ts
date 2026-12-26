@@ -1,7 +1,11 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
+import type { DocumentData } from '../src/documents/document-data';
 import { BusinessDocuments } from '../src/orders-setup/business-documents';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const business = {
 	id: 'biz_1',
@@ -30,24 +34,32 @@ const entry = (over: Record<string, unknown>) => ({
 
 function documents(rows: Record<string, unknown>[], found = true) {
 	const rendered: string[] = [];
+	const printed: DocumentData[] = [];
+	const asked: unknown[][] = [];
 	const service = new BusinessDocuments(
 		{ findById: async () => (found ? business : null) } as never,
-		{ list: async (_id: string, side: string) => ({ rows: rows.filter((row) => row['side'] === side) }) } as never,
+		{
+			forDocument: async (id: string) => rows.filter((row) => row['documentId'] === id),
+			setOffsOf: async () => rows.filter((row) => row['kind'] === 'setOff' || row['kind'] === 'reversal'),
+		} as never,
 		{
 			sellerOf: async () => null,
-			renderActive: async (doc: string) => {
+			issuedReceipt: async (...args: unknown[]) => (asked.push(args), null),
+			renderActive: async (doc: string, data: DocumentData) => {
 				rendered.push(doc);
+				printed.push(data);
 				return new Uint8Array([1]);
 			},
 		} as never,
 	);
-	return { service, rendered };
+	return { service, rendered, printed, asked };
 }
 
 describe('a business account’s documents as PDF', () => {
 	it('prints a receipt on the receipt format, named by its number', async () => {
-		const { service, rendered } = documents([entry({})]);
+		const { service, rendered, asked } = documents([entry({})]);
 		expect((await service.pdf('biz_1', 'doc_1')).fileName).toBe('receipt-RC-26-27-000001.pdf');
+		expect(asked).toEqual([['RC/26-27/000001', 'doc_1']]);
 		expect(rendered).toEqual(['receipt']);
 	});
 
@@ -81,8 +93,78 @@ describe('a business account’s documents as PDF', () => {
 		expect(rendered).toEqual(['journal']);
 	});
 
+	it('prints a set-off entered in the books with both sides, its TDS and its papers, and its undo turned round', async () => {
+		const setOff = {
+			voucherId: 'jv_a',
+			on: '2026-11-20',
+			tdsINR: 20,
+			bills: [
+				{ kind: 'expenseBill', id: 'eb_1', number: 'EB/1', amountINR: 400 },
+				{ kind: 'purchaseEntry', id: 'pe_1', number: 'PE/2', amountINR: 120 },
+			],
+			orders: [{ orderId: 'ord_1', orderNumber: 'ST-1', paymentId: 'pay_1', amountINR: 500 }],
+		};
+		const journal = { documentType: 'journal', documentNumber: 'JV/26-27/000009' };
+		const { service, printed } = documents([
+			entry({ ...journal, kind: 'setOff', documentId: 'jv_setoff_1', note: 'By phone', setOff }),
+			entry({
+				...journal,
+				id: 'led_back',
+				kind: 'reversal',
+				documentId: 'jv_undo',
+				amountINR: 500,
+				note: 'Wrong bill',
+				reversalOf: 'led_1',
+			}),
+		]);
+		const lines = (data?: DocumentData) =>
+			data?.rows?.map((row) => [row.cells['account'], row.cells['debit'], row.cells['credit']]);
+		await service.pdf('biz_1', 'jv_setoff_1');
+		expect(printed[0]?.values['narration']).toBe('Set-off: EB/1, PE/2 against ST-1: By phone');
+		expect(lines(printed[0])).toEqual([
+			['Receivable from Boutique Ltd', '', '₹500.00'],
+			['Payable to Boutique Ltd', '₹520.00', ''],
+			['TDS payable', '', '₹20.00'],
+		]);
+		await service.pdf('biz_1', 'jv_undo');
+		expect(printed[1]?.values['narration']).toBe('Set-off reversed: EB/1, PE/2 against ST-1: Wrong bill');
+		expect(lines(printed[1])).toEqual([
+			['Receivable from Boutique Ltd', '₹500.00', ''],
+			['Payable to Boutique Ltd', '', '₹520.00'],
+			['TDS payable', '₹20.00', ''],
+		]);
+	});
+
+	it('prints the customer side of a journal before the supplier side, whichever was written first', async () => {
+		const journal = {
+			documentType: 'journal',
+			kind: 'setOff',
+			documentId: 'jv_2',
+			documentNumber: 'JV/26-27/000010',
+		};
+		const { service, printed } = documents([
+			entry({ ...journal, id: 'led_1', side: 'payable', amountINR: 500 }),
+			entry({ ...journal, id: 'led_2' }),
+		]);
+		await service.pdf('biz_1', 'jv_2');
+		expect(printed[0]?.rows?.map((row) => row.cells['account'])).toEqual([
+			'Receivable from Boutique Ltd',
+			'Payable to Boutique Ltd',
+		]);
+	});
+
+	it('never prints another business’s document', async () => {
+		const { service, rendered } = documents([entry({ businessId: 'biz_2' })]);
+		await expect(service.pdf('biz_1', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
+		expect(rendered).toEqual([]);
+	});
+
 	it('refuses an unknown business, an unknown document, and an entry that prints with its order', async () => {
-		await expect(documents([], false).service.pdf('biz_x', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await documents([], false)
+			.service.pdf('biz_x', 'doc_1')
+			.catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'business_not_found' }] } });
 		await expect(documents([]).service.pdf('biz_1', 'doc_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			documents([entry({ documentType: 'order' })]).service.pdf('biz_1', 'doc_1'),

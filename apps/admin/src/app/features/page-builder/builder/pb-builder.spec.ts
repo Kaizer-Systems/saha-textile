@@ -31,6 +31,12 @@ function view(over: Record<string, unknown> = {}) {
 	};
 }
 
+/** A refusal as the API's error envelope carries it: the values travel on its one issue. */
+const refused = (status: number, params: Record<string, string>) => ({
+	status,
+	error: { error: { message: 'Validation failed', issues: [{ code: 'refused', message: 'refused', params }] } },
+});
+
 interface Options {
 	platform?: string;
 	locales?: string[];
@@ -381,7 +387,7 @@ describe('the page builder: saving (FX-23)', () => {
 		const { c, gateway, toastr } = setup();
 		await settle();
 		gateway.saveDraft.mockReturnValueOnce(
-			throwError(() => ({ status: 409, error: { error: { savedBy: 'Bina Das', savedAt: '2026-11-24' } } })),
+			throwError(() => refused(409, { savedBy: 'Bina Das', savedAt: '2026-11-24' })),
 		);
 		c.change([section('a')]);
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
@@ -411,9 +417,7 @@ describe('the page builder: saving (FX-23)', () => {
 		expect(c.saveState()).toBe('saving');
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
 		expect(toastr.error).toHaveBeenCalledWith('Too long');
-		gateway.saveDraft.mockReturnValueOnce(
-			throwError(() => ({ status: 423, error: { error: { holderName: 'Ravi', since: 'now' } } })),
-		);
+		gateway.saveDraft.mockReturnValueOnce(throwError(() => refused(423, { holderName: 'Ravi', since: 'now' })));
 		c.change([section('f')]);
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
 		expect(c.saveState()).toBe('locked');

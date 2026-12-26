@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { gstinCheckCharacter } from '../src/company/gst-identity';
-import { gstr1, rateItems, saleClass, type Gstr1Input } from '../src/gst/gstr1-rules';
-import { GST_LAW } from '../src/templates/law-packs';
+import {
+	creditNoteCancelledOutright,
+	gstr1,
+	rateItems,
+	saleClass,
+	type Gstr1Input,
+	type IssuedPaper,
+} from '../src/gst/gstr1-rules';
+import { GST_LAW, GSTR1_DOCUMENT_ROWS } from '../src/templates/law-packs';
 
 import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
 
@@ -177,11 +184,21 @@ function debitNote(spec: Spec & { creditNoteId: string; invoiceId: string }): De
 	};
 }
 
+/** The register's line of a document: its count is the number's last part. */
+const paper = (series: string, doc: { number: string | null; date: string; status: string }): IssuedPaper => ({
+	series,
+	year: '2026-27',
+	count: Number(doc.number?.split('/').at(-1)),
+	number: doc.number ?? '',
+	day: doc.date,
+	cancelled: doc.status === 'cancelled',
+});
+
 const input = (over: Partial<Gstr1Input>): Gstr1Input => ({
 	gstin: SELLER,
 	month: '2026-11',
 	issued: [],
-	documentRows: [],
+	documentRows: GSTR1_DOCUMENT_ROWS.entries,
 	invoices: [],
 	creditNotes: [],
 	debitNotes: [],
@@ -398,6 +415,14 @@ describe('a month’s return', () => {
 			invoices: [i1, i2, i3, i4, i5, i6, i7],
 			creditNotes: [c1, c2, c3, c4, c5],
 			debitNotes: [d1, d2],
+			issued: [
+				...[i1, i2, i3, i4, i5, i6, i7].map((doc) => paper('taxInvoice', doc)),
+				...[c1, c2, c3, c4, c5].map((doc) => ({
+					...paper('creditNote', doc),
+					cancelled: creditNoteCancelledOutright(doc),
+				})),
+				...[d1, d2].map((doc) => paper('debitNote', { ...doc, status: 'issued' })),
+			],
 			originals: new Map([i1, i2, i3, i4, i5, i6].map((i) => [i.id, i])),
 		}),
 	);
@@ -620,15 +645,15 @@ describe('a month’s return', () => {
 					],
 				},
 				{
-					doc_num: 5,
-					docs: [
-						{ num: 1, from: 'CN/26-27/000001', to: 'CN/26-27/000005', totnum: 5, cancel: 0, net_issue: 5 },
-					],
-				},
-				{
 					doc_num: 4,
 					docs: [
 						{ num: 1, from: 'DN/26-27/000001', to: 'DN/26-27/000002', totnum: 2, cancel: 0, net_issue: 2 },
+					],
+				},
+				{
+					doc_num: 5,
+					docs: [
+						{ num: 1, from: 'CN/26-27/000001', to: 'CN/26-27/000005', totnum: 5, cancel: 0, net_issue: 5 },
 					],
 				},
 			],
@@ -732,7 +757,13 @@ describe('the return’s edges', () => {
 		// ₹1,50,000 to an unregistered buyer in Maharashtra: B2CS under the ₹2,50,000 floor to 31 July 2024, B2CL above
 		// the ₹1,00,000 floor from 1 August 2024.
 		const sale = (id: string, date: string) =>
-			invoice({ id, number: `TI/${id}`, date, pos: '27', lines: [{ rate: 5, taxable: 14_285_714, igst: 714_286 }] });
+			invoice({
+				id,
+				number: `TI/${id}`,
+				date,
+				pos: '27',
+				lines: [{ rate: 5, taxable: 14_285_714, igst: 714_286 }],
+			});
 		const out = gstr1(input({ invoices: [sale('1', '2024-07-31'), sale('2', '2024-08-01')] }));
 		expect(out.portal.b2cl.flatMap((group) => group.inv.map((i) => i.inum))).toEqual(['TI/2']);
 		expect(out.problems).toEqual([]);
@@ -741,26 +772,26 @@ describe('the return’s edges', () => {
 		expect(none.problems).toEqual([{ table: '5', problem: 'b2cl_limit_missing', document: 'TI/3' }]);
 	});
 
-	it('counts each series apart, numbers in number order, not letter order', () => {
-		const sale = (id: string, number: string, status: TaxInvoice['status'] = 'issued') =>
-			invoice({ id, number, lines: [{ rate: 5, taxable: 100, cgst: 2.5, sgst: 2.5 }] }, status);
+	it('counts each year of a series apart, numbers in number order, not letter order', () => {
+		const at = (count: number, year: string, cancelled = false): IssuedPaper => ({
+			series: 'taxInvoice',
+			year,
+			count,
+			number: `TI/${year.slice(2)}/${count}`,
+			day: '2026-11-10',
+			cancelled,
+		});
 		const out = gstr1(
 			input({
-				invoices: [
-					sale('a', 'TI/26-27/000010'),
-					sale('b', 'POS/10'),
-					sale('c', 'TI/26-27/000009', 'cancelled'),
-					sale('d', 'POS/9'),
-					sale('e', 'POS/100'),
-				],
+				issued: [at(10, '2026-27'), at(9, '2026-27', true), at(100, '2025-26'), at(9, '2025-26')],
 			}),
 		);
 		expect(out.portal.doc_issue.doc_det).toEqual([
 			{
 				doc_num: 1,
 				docs: [
-					{ num: 1, from: 'TI/26-27/000009', to: 'TI/26-27/000010', totnum: 2, cancel: 1, net_issue: 1 },
-					{ num: 2, from: 'POS/9', to: 'POS/100', totnum: 3, cancel: 0, net_issue: 3 },
+					{ num: 1, from: 'TI/25-26/9', to: 'TI/25-26/100', totnum: 2, cancel: 0, net_issue: 2 },
+					{ num: 2, from: 'TI/26-27/9', to: 'TI/26-27/10', totnum: 2, cancel: 1, net_issue: 1 },
 				],
 			},
 		]);

@@ -8,6 +8,9 @@
 	></button>
 </div>
 <div class="modal-body theme-form theme-form-2">
+	@if (noLedgers() && !payFrom().length) {
+	<div class="alert alert-warning mb-0 py-2">{{ 'rf_ledgers_' + noLedgers() | transloco }}</div>
+	} @else {
 	<div class="row g-2">
 		<div class="col-md-6">
 			<label
@@ -44,6 +47,7 @@
 			/>
 		</div>
 	</div>
+	}
 </div>
 <div class="modal-footer">
 	<button

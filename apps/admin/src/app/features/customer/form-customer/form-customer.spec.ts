@@ -11,6 +11,7 @@ import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gat
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CustomerAddressPopup } from './customer-address-popup';
 import { FormCustomer } from './form-customer';
 
 const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
@@ -27,6 +28,22 @@ const states = signal<unknown>([
 	{ id: 2, name: 'Texas', country_id: 840 },
 ]);
 
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'SG', name: 'Singapore', callingCode: '65', phoneCode: '65' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const NO_LISTS = { version: '', countries: [], notOffered: [] };
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
@@ -74,7 +91,14 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 			{ provide: NgbModal, useValue: modal },
 			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => key,
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
+			},
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => id } } } },
 		],
 	});
@@ -124,6 +148,7 @@ const saved = (overrides: Record<string, unknown> = {}) => ({
 
 afterEach(() => {
 	customer.set(undefined);
+	lists.set(LISTS);
 	client.invalidateQueries.mockClear();
 });
 
@@ -160,6 +185,28 @@ describe('FormCustomer reading', () => {
 		TestBed.tick();
 		expect(page.form.value).toMatchObject({ displayName: '', email: '', status: 'disabled' });
 		expect(page.addresses()).toEqual([]);
+	});
+
+	it('offers the phone codes of the countries we offer, and shows a saved customer their own', () => {
+		const codes = (page: FormCustomer) => page.codes().map((option) => option.value);
+		expect(codes(setup().page)).toEqual(['91', '65', '1']);
+		const { page } = setup('edit', 'c1');
+		customer.set(saved({ phone: '+37866661212' }));
+		TestBed.tick();
+		expect(page.form.value).toMatchObject({ country_code: '378', phone: '66661212' });
+		expect(codes(page)).toEqual(['378', '91', '65', '1']);
+	});
+
+	it('keeps what is being typed when the country list comes later', () => {
+		lists.set(NO_LISTS);
+		const { page } = setup('edit', 'c1');
+		customer.set(saved());
+		TestBed.tick();
+		expect(page.codes()).toHaveLength(1);
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		lists.set(LISTS);
+		TestBed.tick();
+		expect(page.form.value.displayName).toBe('Asha Roy');
 	});
 
 	it('reads a phone with no plus, and an unknown code', () => {
@@ -244,7 +291,7 @@ describe('FormCustomer reading', () => {
 
 	it('lists the countries and the states of a chosen country', async () => {
 		const { page } = setup();
-		expect(await firstValueFrom(page.countries$)).toHaveLength(3);
+		expect(await firstValueFrom(page.countries$)).toHaveLength(2);
 		expect(await firstValueFrom(page.modalStates$)).toHaveLength(2);
 		page.modalCountryChange({ value: 840 } as never);
 		TestBed.tick();
@@ -409,6 +456,18 @@ const checkedAddress = {
 	isDefault: false,
 };
 
+describe('FormCustomer status', () => {
+	it('names each status in the admin’s language', () => {
+		const { page } = setup();
+		expect(page.statusOptions()).toEqual([
+			{ value: 'pending', label: 'cust_status_pending' },
+			{ value: 'active', label: 'active' },
+			{ value: 'disabled', label: 'product_status_disabled' },
+			{ value: 'locked', label: 'ur_status_locked' },
+		]);
+	});
+});
+
 describe('FormCustomer address popup (ad04–ad05)', () => {
 	const opened = (modal: { open: ReturnType<typeof vi.fn> }, result: Promise<unknown>) => {
 		const start = vi.fn();
@@ -423,6 +482,11 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		const start = opened(modal, Promise.resolve(checkedAddress));
 		page.form.patchValue({ displayName: 'Kavita Iyer' });
 		page.openAddressModal();
+		// The size on the dialog itself, which the tablet rule for large pop-ups needs.
+		expect(modal.open).toHaveBeenCalledWith(
+			CustomerAddressPopup,
+			expect.objectContaining({ size: 'lg', windowClass: 'theme-modal' }),
+		);
 		expect(start).toHaveBeenCalledWith(
 			expect.objectContaining({ customerId: 'c1', customerName: 'Kavita Iyer', firstAddress: false }),
 		);

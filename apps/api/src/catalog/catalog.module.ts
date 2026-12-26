@@ -3,14 +3,17 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { BlogModule } from '../blog/blog.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { AdminAddonTemplatesController } from './admin-addon-templates.controller';
 import { AdminBundleBuilderController, AdminBundlePriceMethodsController } from './bundles/admin-bundles.controller';
 import { BundleAdminService } from './bundles/bundle-admin.service';
 import { AdminFaqController, AdminQuestionsController, FaqController, QuestionsController } from './content.controller';
 import { AdminProductsController } from './admin-products.controller';
 import { AdminProductDraftsController } from './admin-product-drafts.controller';
+import { AdminProductTagsController } from './admin-product-tags.controller';
 import { ProductBulkService } from './product-bulk.service';
 import { ProductDraftsService } from './product-drafts.service';
+import { ProductTagsService } from './product-tags.service';
 import { AdminRedirectsController } from './admin-redirects.controller';
 import { AdminSearchTermsController, AdminStorefrontSettingsController } from './admin-search-terms.controller';
 import { AdminTaxonomyController } from './admin-taxonomy.controller';
@@ -20,6 +23,7 @@ import { CatalogSearchController } from './catalog-search.controller';
 import { CatalogService } from './catalog.service';
 import { CategoriesController } from './categories.controller';
 import { ContentService } from './content.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import { LegacyAddressesService } from './legacy-addresses.service';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductsController } from './products.controller';
@@ -33,8 +37,10 @@ import { ShareSettingsService } from './share-settings.service';
 import { TaxonomyService } from './taxonomy.service';
 
 @Module({
-	// AccountsTemplatesModule: the bundle checks' GST bands from RS-HSN-RATES (owner lock 12 Dec 2026).
-	imports: [AuthModule, BlogModule, AccountsTemplatesModule],
+	// AccountsTemplatesModule: the bundle checks' GST bands, and whether a product's HSN has a GST rate today, from
+	// RS-HSN-RATES (owner lock 12 Dec 2026).
+	// DateRulesModule: the days a set is sold on.
+	imports: [AuthModule, BlogModule, AccountsTemplatesModule, DateRulesModule],
 	controllers: [
 		ProductsController,
 		CategoriesController,
@@ -45,6 +51,7 @@ import { TaxonomyService } from './taxonomy.service';
 		AdminBundleBuilderController,
 		AdminBundlePriceMethodsController,
 		AdminProductDraftsController,
+		AdminProductTagsController,
 		AdminTaxonomyController,
 		AdminAddonTemplatesController,
 		StorefrontCatalogController,
@@ -60,11 +67,13 @@ import { TaxonomyService } from './taxonomy.service';
 		BundleAdminService,
 		ProductBulkService,
 		ProductDraftsService,
+		ProductTagsService,
 		TaxonomyService,
 		CatalogService,
 		CatalogPublicService,
 		CatalogRateLimit,
 		ContentService,
+		HsnRateCheck,
 		LegacyAddressesService,
 		RecentPurchasesService,
 		SearchInsightsService,
@@ -72,6 +81,7 @@ import { TaxonomyService } from './taxonomy.service';
 		SearchVocabularyService,
 		ShareSettingsService,
 	],
-	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, ProductBuilderService],
+	// HsnRateCheck: the Worklist's live products whose HSN has no GST rate.
+	exports: [CatalogPublicService, CatalogRateLimit, CatalogService, HsnRateCheck, ProductBuilderService],
 })
 export class CatalogModule {}

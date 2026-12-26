@@ -169,6 +169,8 @@ describe('a payslip’s figures (PS2)', () => {
 			[{ head: 'Income tax (TDS)', thisMonth: '₹1,000.00', yearToDate: '₹1,900.00' }, false, false],
 			[{ head: 'Labour welfare fund', thisMonth: '₹3.00', yearToDate: '₹3.00' }, false, false],
 			[{ head: 'Advance recovery', thisMonth: '₹500.00', yearToDate: '₹500.00' }, false, false],
+			// Nothing taken back this year: a line of nothing, which the format leaves out.
+			[{ head: 'Sales commission taken back', thisMonth: '₹0.00', yearToDate: '₹0.00' }, true, false],
 			[{ head: 'Total deductions', thisMonth: '₹3,603.00', yearToDate: '₹6,303.00' }, false, true],
 		]);
 		expect(cells(data, 'employerShare')).toEqual([
@@ -373,14 +375,14 @@ const PEOPLE = [
 	{ ...MEERA, id: 'emp_priya', name: 'Priya Sen', pan: '', bankAccount: '' },
 ] as Employee[];
 
-function returns() {
+function returns(people: Employee[] = PEOPLE) {
 	const formats = {
 		sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActiveCopies: vi.fn(async (_doc: string, _pages: DocumentData[]) => new Uint8Array([37, 80, 68, 70])),
 	};
 	const service = new PayrollReturnsService(
 		{ list: async () => RUNS, get: async (month: string) => RUNS.find((r) => r.month === month) ?? null } as never,
-		{ list: async () => PEOPLE } as never,
+		{ list: async () => people } as never,
 		{ list: async () => [], insert: vi.fn() } as never,
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat' } : null) } as never,
 		{ get: async () => null } as never,
@@ -432,6 +434,35 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(gross?.['yearToDate']).toBe('₹64,000.00');
 	});
 
+	it('counts the pay brought in from before the books started in the year to date, up to the payslip’s month', async () => {
+		const month = (at: string, basic: number) => ({
+			month: at,
+			paidDays: 30,
+			heads: { basic, da: 0, hra: 0, conveyance: 0, special: 0, other: 0 },
+			pfINR: 0,
+			esiINR: 0,
+			ptINR: 0,
+			tdsINR: 0,
+			bonusWagesINR: 0,
+			bonusProvidedINR: 0,
+		});
+		const brought = [
+			// Last March is another year, October's run counts by itself, and December is after this payslip.
+			{ year: '2025-26', months: [month('2026-03', 50_000)], note: 'Old books' },
+			{
+				year: '2026-27',
+				months: [month('2026-09', 30_000), month('2026-10', 1), month('2026-12', 40_000)],
+				note: 'Old books',
+			},
+		];
+		const people = PEOPLE.map((e) => (e.id === 'emp_meera' ? ({ ...e, openingPay: brought } as Employee) : e));
+		const { service, formats } = returns(people);
+		await service.payslipsPdf('2026-11', 'emp_meera');
+		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
+		// ₹64,000 from the two runs and September's ₹30,000.
+		expect(gross?.['yearToDate']).toBe('₹94,000.00');
+	});
+
 	it('finds no payslip for someone not on the run, or a run with nobody on it, and no date when it isn’t paid', async () => {
 		const { service } = returns();
 		await expect(service.payslipsPdf('2026-11', 'emp_nobody')).rejects.toMatchObject(refusal('payslip_not_found'));
@@ -442,7 +473,7 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(pages(formats)[0]?.date).toBe('');
 	});
 
-	it('sends the PDF from GET runs/:month/payslips.pdf to anyone who may see the accounts', async () => {
+	it('sends the PDF from GET runs/:month/payslips.pdf to anyone who may see payroll', async () => {
 		const file = { fileName: 'payslips-2026-11.pdf', data: new Uint8Array([1, 2]) };
 		const service = { payslipsPdf: vi.fn(async () => file) };
 		const controller = new PayrollSetupController({} as never, {} as never, service as never, {} as never);
@@ -474,7 +505,7 @@ describe('payslips as a PDF (PS4)', () => {
 			body: Buffer.from([1, 2]),
 		});
 		expect(new Reflector().get(PERMISSIONS_KEY, PayrollSetupController.prototype.payslipsPdf)).toEqual([
-			'accounts.index',
+			'payroll.index',
 		]);
 		expect(Reflect.getMetadata('path', PayrollSetupController.prototype.payslipsPdf)).toBe(
 			'runs/:month/payslips.pdf',

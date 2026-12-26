@@ -68,6 +68,13 @@ function assertDeployedConfig(loaded: Partial<RuntimeConfig>): void {
 	}
 }
 
+/**
+ * The page server's `DEPLOY_ENV` values that mean a server, the same three the API holds to its deployment rules
+ * (`isServerEnv` in apps/api/src/config/deployment-hardening.ts): a development server is a server. Only `local`,
+ * or no value, is a run on someone's own computer.
+ */
+const SERVER_ENVIRONMENTS = ['development', 'staging', 'production'];
+
 let markReady: () => void;
 
 /**
@@ -102,7 +109,7 @@ export async function loadRuntimeConfig(): Promise<void> {
 			// JSON via env; only a local run may fall back to the localhost defaults.
 			const raw = process.env['SAHA_TEXTILE_PUBLIC_CONFIG'];
 			const injected = raw ? (JSON.parse(raw) as Partial<RuntimeConfig>) : {};
-			if (['staging', 'production'].includes(process.env['DEPLOY_ENV'] ?? '')) assertDeployedConfig(injected);
+			if (SERVER_ENVIRONMENTS.includes(process.env['DEPLOY_ENV'] ?? '')) assertDeployedConfig(injected);
 			applyConfig(injected);
 			return;
 		}

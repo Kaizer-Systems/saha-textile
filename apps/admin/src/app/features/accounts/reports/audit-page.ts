@@ -2,13 +2,16 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { indiaStampOf } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { dateWords } from '@core/i18n/date-language';
+import { ExportRefusal, everyRow } from '@core/lists/every-row';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -46,7 +49,7 @@ export function whenText(at: string): string {
  */
 @Component({
 	selector: 'app-audit-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
 	templateUrl: './audit-page.html',
 })
 export class AuditPage {
@@ -96,21 +99,37 @@ export class AuditPage {
 		return out;
 	};
 
+	/**
+	 * Every row of the period, chip and search. A period with more changes than the server reads for one report
+	 * (`complete` false) is refused, since its file would be short.
+	 */
 	async export(save: CsvWriter = downloadCsv): Promise<void> {
-		const all = await firstValueFrom(
-			this.gateway.audit({
-				...this.range(),
-				chip: this.chip(),
-				page: 1,
-				pageSize: 500,
-				...(this.q().trim() ? { q: this.q().trim() } : {}),
-			}),
+		const range = this.range();
+		const query = {
+			...range,
+			chip: this.chip(),
+			pageSize: 500,
+			...(this.q().trim() ? { q: this.q().trim() } : {}),
+		};
+		const all = await everyRow(
+			async (page) => {
+				const part = await firstValueFrom(this.gateway.audit({ ...query, page }));
+				if (part.complete === false) throw new ExportRefusal('export_too_large');
+				return part;
+			},
+			(row) => row.id,
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		save(
-			`audit_${this.range().from}_${this.range().to}.csv`,
-			[t('audit_when'), t('audit_who'), t('audit_document'), t('audit_what'), t('audit_detail')],
-			all.rows.map((r) => [r.at, r.who, `${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(), r.action, r.detail]),
+			`audit_${range.from}_${range.to}.csv`,
+			[t('when_india_time'), t('audit_who'), t('audit_document'), t('audit_what'), t('audit_detail')],
+			all.map((r) => [
+				indiaStampOf(r.at),
+				r.who,
+				`${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(),
+				r.action,
+				r.detail,
+			]),
 		);
 	}
 }

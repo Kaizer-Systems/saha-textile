@@ -121,6 +121,8 @@ export class BooksDocumentsService {
 				creditNoteNumber: null,
 				shipmentId: write.shipmentId,
 				buyer: invoice.buyer,
+				// Copied value, kept as issued on purpose: the parcel's address as the invoice keeps it.
+				...(invoice.shippedTo ? { shippedTo: invoice.shippedTo } : {}),
 				placeOfSupply: invoice.placeOfSupply,
 				interState: invoice.interState,
 				reason: write.reason,

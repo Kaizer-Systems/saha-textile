@@ -5,42 +5,40 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { addDays, dayAfter, monthEnd, monthPlus, yearBefore } from '@saha-textile/core-domain/days';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { EWayBillActionsView, ewbWhen } from '@shared/ui/ewb-actions/ewb-actions';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import type { DashboardPeriodQuery, EWayBillEnding } from '@saha-textile/contracts';
 
 type Tab = 'active' | 'endsSoon' | 'ended' | 'cancelled';
-const DAY = 86_400_000;
-const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-/** The date range of a period choice (the shared period picker's presets). */
+/** The date range of a period choice (the shared period picker's presets), counted from today in India. */
 export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?: string; to?: string } {
-	const y = now.getFullYear();
-	const m = now.getMonth();
-	const quarterStart = m - (m % 3);
+	const today = istDay(now);
+	const month = today.slice(0, 7);
+	const quarter = monthPlus(month, -((Number(month.slice(5)) - 1) % 3));
 	switch (q.period) {
 		case 'custom':
 			return { from: q.from, to: q.to };
 		case 'last_30_days':
-			return { from: iso(new Date(now.getTime() - 29 * DAY)), to: iso(now) };
+			return { from: addDays(today, -29), to: today };
 		case 'last_month':
-			return { from: iso(new Date(Date.UTC(y, m - 1, 1))), to: iso(new Date(Date.UTC(y, m, 0))) };
+			return { from: `${monthPlus(month, -1)}-01`, to: monthEnd(monthPlus(month, -1)) };
 		case 'current_quarter':
-			return { from: iso(new Date(Date.UTC(y, quarterStart, 1))), to: iso(now) };
+			return { from: `${quarter}-01`, to: today };
 		case 'last_quarter':
-			return {
-				from: iso(new Date(Date.UTC(y, quarterStart - 3, 1))),
-				to: iso(new Date(Date.UTC(y, quarterStart, 0))),
-			};
+			return { from: `${monthPlus(quarter, -3)}-01`, to: monthEnd(monthPlus(quarter, -1)) };
 		default:
-			return { from: iso(new Date(Date.UTC(y - 1, m, now.getDate() + 1))), to: iso(now) };
+			return { from: dayAfter(yearBefore(today)), to: today };
 	}
 }
 
@@ -51,7 +49,16 @@ export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?:
  */
 @Component({
 	selector: 'app-edoc-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, AdminDatePipe, DecimalPipe, EWayBillActionsView],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		AdminDatePipe,
+		DecimalPipe,
+		EWayBillActionsView,
+	],
 	templateUrl: './edoc-list.html',
 })
 export class EDocListPage {

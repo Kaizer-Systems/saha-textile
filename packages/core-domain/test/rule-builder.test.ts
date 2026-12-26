@@ -31,6 +31,8 @@ describe('shared rule builder: conditions', () => {
 		expect(ruleValueShape('date', 'moreThan')).toBeNull();
 		expect(ruleValueMatchesShape('2026-10-01', 'date')).toBe(true);
 		expect(ruleValueMatchesShape('1 Oct', 'date')).toBe(false);
+		// Shaped like a day, but no calendar has it.
+		expect(ruleValueMatchesShape('2026-02-31', 'date')).toBe(false);
 		expect(ruleValueMatchesShape(['2026-10-01', '2026-10-31'], 'dateRange')).toBe(true);
 		expect(ruleValueMatchesShape(['2026-10-01'], 'dateRange')).toBe(false);
 		expect(ruleValueMatchesShape('x', 'dateRange')).toBe(false);
@@ -160,6 +162,7 @@ describe('shared rule builder: checks', () => {
 				stepId: 's',
 				types: { day: 'date', n: 'number', tags: 'text' },
 				outOfScope: (field) => field === 'n',
+				canBeEmpty: () => false,
 				impossible: () => false,
 				checkResult: (result) => results.push(result),
 				seeId: () => undefined,

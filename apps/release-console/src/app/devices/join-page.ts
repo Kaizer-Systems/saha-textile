@@ -13,6 +13,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { JOIN_POLL_MS } from './add-another';
 import { createPasskey, hasPlatformPasskey, passkeyRefusal, proofWords } from './passkey-browser';
 import { ThisDevice } from './this-device';
+import { AccountJoin } from '../accounts/account-join';
 import { type MoveButton, MoveButtons } from '../console-move/move-buttons';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleSession } from '../data/session';
@@ -48,11 +49,14 @@ export function askerWords(askedBy: string | null): { lead: string; onThe: strin
  * `/join`), over the lock screen. It names itself and makes its own passkey at this address; a device that offers
  * websites no face or finger gives the console PIN instead. Then it waits for the device that asked to approve it,
  * the codes on both screens matching, and opens the console. On its server the address is behind Cloudflare
- * Access, so only a device already enrolled in Zero Trust gets this far.
+ * Access, so only someone past its sign-in page gets this far.
+ *
+ * A person's own joining code (brief "Console Sign-in and Access", 25 Dec 2026) opens here too: its link has `a`, and a
+ * typed code says which of the two it is.
  */
 @Component({
 	selector: 'rc-join-page',
-	imports: [KitDialog, LockPage, MoveButtons, PinBoxes],
+	imports: [AccountJoin, KitDialog, LockPage, MoveButtons, PinBoxes],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	// The kit's console tokens and its fixed overlay come from the console's own frame classes; the frame draws no box.
@@ -61,154 +65,164 @@ export function askerWords(askedBy: string | null): { lead: string; onThe: strin
 			class="xs rc-app"
 			style="display: contents"
 		>
-			<rc-lock-page />
-			<rc-k-dialog
-				title="Join the console"
-				[width]="460"
-				(closed)="leave()"
-			>
-				<form
-					style="display: contents"
-					(submit)="$event.preventDefault(); go()"
+			<rc-lock-page
+				inert
+				[under]="true"
+			/>
+			@if (account(); as token) {
+				<rc-account-join
+					[token]="token"
+					(closed)="leave()"
+				/>
+			} @else {
+				<rc-k-dialog
+					title="Join the console"
+					[width]="460"
+					(closed)="leave()"
 				>
-					@if (ended(); as words) {
-						<div
-							class="t m"
-							style="font-size: 13px"
-							role="status"
-						>
-							{{ words }}
-						</div>
-						<rc-move-buttons [buttons]="leaveButtons" />
-					} @else if (join(); as j) {
-						@let who = asker(j.askedBy);
-						@if (j.state === 'made') {
-							<div>
-								<div class="step">
-									<span class="n">✓</span>
-									<span>
-										{{ withPasskey() ? 'Its passkey is made' : 'The console PIN is checked' }}
-									</span>
-									<span class="xm tm"></span>
-								</div>
-								<div class="step">
-									<span
-										class="n"
-										[style]="waitMark"
-									>
-										◐
-									</span>
-									<span>{{ who.step }} approves it</span>
-									<span class="xm tm"></span>
-								</div>
-							</div>
+					<form
+						style="display: contents"
+						(submit)="$event.preventDefault(); go()"
+					>
+						@if (ended(); as words) {
 							<div
 								class="t m"
 								style="font-size: 13px"
+								role="status"
 							>
-								Keep this page open: the console opens here once {{ who.mid }} approves it, with the
-								same code on both screens.
+								{{ words }}
 							</div>
 							<rc-move-buttons [buttons]="leaveButtons" />
+						} @else if (join(); as j) {
+							@let who = asker(j.askedBy);
+							@if (j.state === 'made') {
+								<div>
+									<div class="step">
+										<span class="n">✓</span>
+										<span>
+											{{ withPasskey() ? 'Its passkey is made' : 'The console PIN is checked' }}
+										</span>
+										<span class="xm tm"></span>
+									</div>
+									<div class="step">
+										<span
+											class="n"
+											[style]="waitMark"
+										>
+											◐
+										</span>
+										<span>{{ who.step }} approves it</span>
+										<span class="xm tm"></span>
+									</div>
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Keep this page open: the console opens here once {{ who.mid }} approves it, with the
+									same code on both screens.
+								</div>
+								<rc-move-buttons [buttons]="leaveButtons" />
+							} @else {
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									{{ who.lead }} asked to add this device. Name it, then
+									{{
+										withPasskey()
+											? 'make its passkey: ' +
+												device.word() +
+												' checks you each time it signs in or approves a change.'
+											: 'give the console PIN: this device offers websites no face or finger, so it uses the PIN.'
+									}}
+								</div>
+								<div class="fld">
+									<label for="rc-join-name">Name</label>
+									<input
+										#nameBox
+										id="rc-join-name"
+										class="in"
+										maxlength="80"
+										[value]="name()"
+										(input)="name.set(nameBox.value)"
+									/>
+								</div>
+								<dl
+									class="xkv"
+									style="font-size: 12.5px; gap: 8px 16px"
+								>
+									<dt>Code</dt>
+									<dd>{{ j.code }} · the same as on the {{ who.onThe }}</dd>
+								</dl>
+								@if (!withPasskey()) {
+									<div class="fld">
+										<label>PIN</label>
+										<rc-pin-boxes
+											label="Console PIN to join"
+											[autofocus]="false"
+											[passkey]="false"
+											[disabled]="busy()"
+											(changed)="pin.set($event)"
+										/>
+									</div>
+								}
+								<div>
+									<div class="step">
+										<span
+											class="n"
+											[style]="waitMark"
+										>
+											1
+										</span>
+										<span>
+											{{ withPasskey() ? 'Make its passkey here' : 'Give the console PIN here' }}
+										</span>
+										<span class="xm tm"></span>
+									</div>
+									<div class="step">
+										<span
+											class="n"
+											[style]="waitMark"
+										>
+											2
+										</span>
+										<span>{{ who.step }} approves it</span>
+										<span class="xm tm"></span>
+									</div>
+								</div>
+								@if (message()) {
+									<span class="err">{{ message() }}</span>
+								}
+								<rc-move-buttons [buttons]="makeButtons()" />
+							}
 						} @else {
 							<div
 								class="t m"
 								style="font-size: 13px"
 							>
-								{{ who.lead }} asked to add this device. Name it, then
-								{{
-									withPasskey()
-										? 'make its passkey: ' +
-											device.word() +
-											' checks you each time it signs in or approves a change.'
-										: 'give the console PIN: this device offers websites no face or finger, so it uses the PIN.'
-								}}
+								Type the code you were sent, or the one on the device that asked to add this one.
 							</div>
 							<div class="fld">
-								<label for="rc-join-name">Name</label>
+								<label for="rc-join-code">Code</label>
 								<input
-									#nameBox
-									id="rc-join-name"
-									class="in"
-									maxlength="80"
-									[value]="name()"
-									(input)="name.set(nameBox.value)"
+									#codeBox
+									id="rc-join-code"
+									class="in mono"
+									autocomplete="off"
+									placeholder="K7Q-2MX"
+									[value]="code()"
+									(input)="code.set(codeBox.value)"
 								/>
+								@if (message()) {
+									<span class="err">{{ message() }}</span>
+								}
 							</div>
-							<dl
-								class="xkv"
-								style="font-size: 12.5px; gap: 8px 16px"
-							>
-								<dt>Code</dt>
-								<dd>{{ j.code }} · the same as on the {{ who.onThe }}</dd>
-							</dl>
-							@if (!withPasskey()) {
-								<div class="fld">
-									<label>PIN</label>
-									<rc-pin-boxes
-										label="Console PIN to join"
-										[autofocus]="false"
-										[passkey]="false"
-										[disabled]="busy()"
-										(changed)="pin.set($event)"
-									/>
-								</div>
-							}
-							<div>
-								<div class="step">
-									<span
-										class="n"
-										[style]="waitMark"
-									>
-										1
-									</span>
-									<span>
-										{{ withPasskey() ? 'Make its passkey here' : 'Give the console PIN here' }}
-									</span>
-									<span class="xm tm"></span>
-								</div>
-								<div class="step">
-									<span
-										class="n"
-										[style]="waitMark"
-									>
-										2
-									</span>
-									<span>{{ who.step }} approves it</span>
-									<span class="xm tm"></span>
-								</div>
-							</div>
-							@if (message()) {
-								<span class="err">{{ message() }}</span>
-							}
-							<rc-move-buttons [buttons]="makeButtons()" />
+							<rc-move-buttons [buttons]="codeButtons()" />
 						}
-					} @else {
-						<div
-							class="t m"
-							style="font-size: 13px"
-						>
-							Type the code shown on the device that asked to add this one.
-						</div>
-						<div class="fld">
-							<label for="rc-join-code">Code</label>
-							<input
-								#codeBox
-								id="rc-join-code"
-								class="in mono"
-								autocomplete="off"
-								placeholder="K7Q-2MX"
-								[value]="code()"
-								(input)="code.set(codeBox.value)"
-							/>
-							@if (message()) {
-								<span class="err">{{ message() }}</span>
-							}
-						</div>
-						<rc-move-buttons [buttons]="codeButtons()" />
-					}
-				</form>
-			</rc-k-dialog>
+					</form>
+				</rc-k-dialog>
+			}
 		</div>
 	`,
 })
@@ -221,6 +235,8 @@ export class JoinPage implements OnInit, OnDestroy {
 	protected readonly waitMark = WAIT_MARK;
 	/** The request this link (or code) opened, with its token: none yet while the code is typed. */
 	protected readonly join = signal<(JoinPublic & { token: string }) | null>(null);
+	/** A person's joining code: they choose their PIN, instead of this device asking to be added. */
+	protected readonly account = signal<string | null>(null);
 	protected readonly code = signal('');
 	protected readonly name = signal(this.device.guess().name);
 	protected readonly pin = signal('');
@@ -254,7 +270,9 @@ export class JoinPage implements OnInit, OnDestroy {
 	]);
 
 	ngOnInit(): void {
-		const token = this.route.snapshot.queryParamMap.get('t');
+		const asked = this.route.snapshot.queryParamMap;
+		const token = asked.get('t');
+		this.account.set(asked.get('a'));
 		if (token) void this.open(token);
 		this.timer = setInterval(() => void this.follow(), JOIN_POLL_MS);
 	}
@@ -302,7 +320,9 @@ export class JoinPage implements OnInit, OnDestroy {
 		try {
 			const j = this.join();
 			if (!j) {
-				await this.open((await this.api.joinByCode(this.code())).token);
+				const { token, kind } = await this.api.joinByCode(this.code());
+				if (kind === 'account') this.account.set(token);
+				else await this.open(token);
 				return;
 			}
 			const guess = this.device.guess();

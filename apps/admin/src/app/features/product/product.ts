@@ -1,7 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -11,10 +11,13 @@ import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { rememberProductQueue } from '@core/catalog/product-queue';
 import { productStatusView } from '@core/catalog/product-status';
 import { injectMissingLanguage } from '@core/i18n/missing-language';
+import { everyItem } from '@core/lists/every-row';
+import { nameLines } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { CatalogProductStatus } from '@data-access/interfaces/catalog-product.interface';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
@@ -27,8 +30,9 @@ import { searchOf } from '@shared/util/search-of';
 
 import { ProductBulkPopup } from './bulk/product-bulk-popup';
 import { ProductSalePopup, SaleClosed, SalePick } from './bulk/product-sale-popup';
+import { ProductTagsPopup } from './bulk/product-tags-popup';
 
-import type { ProductBulkResult, ProductBulkRow } from '@saha-textile/contracts';
+import type { ProductBulkResult, ProductBulkRow, ProductBulkTagsResult } from '@saha-textile/contracts';
 
 interface ProductTableRow {
 	id: string;
@@ -60,8 +64,7 @@ const BULK: Readonly<Record<string, ProductBulkAction>> = {
 	bulk_delete: 'delete',
 };
 
-const escapeHtml = (text: string | null | undefined): string =>
-	(text ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 @Component({
 	selector: 'app-product',
@@ -85,45 +88,52 @@ export class Product {
 	private readonly params = signal<Params>({});
 	/** Opened from Settings › Languages: only live products still missing one language's text. */
 	readonly missing = injectMissingLanguage('products');
+	/** Only products with this tag; empty for all. "6 products" on Products › Tags opens the list with one chosen. */
+	readonly tag = signal(inject(ActivatedRoute).snapshot.queryParamMap?.get('tag') ?? '');
+	readonly tagOptions = injectProductTagOptionsQuery();
 	readonly productsQuery = injectCatalogProductsQuery(() => ({
 		search: searchOf(this.params()),
 		page: Number(this.params()['page']) || 1,
 		pageSize: Number(this.params()['paginate']) || 15,
 		missing: this.missing.code(),
+		tag: this.tag() || undefined,
 	}));
 	/** Products you have a draft of changes for: the "Draft of changes" chip in the list (brief 7f). */
 	readonly drafted = signal<ReadonlySet<string>>(new Set());
 
 	readonly tableConfig = signal<ITableConfig<ProductTableRow>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{
 				title: 'image',
 				dataField: 'product_thumbnail',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'sku', dataField: 'sku', sortable: true, sort_direction: 'desc' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'sku', dataField: 'sku', holds: 'number', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'price',
 				dataField: 'sale_price',
+				holds: 'money',
 				type: 'price',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'stock', dataField: 'stock' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
 			// Approve and Store came from the marketplace template; removed on the owner's say-so (Q3 = B).
 			{
 				title: 'status',
 				dataField: 'status_switch',
+				holds: 'pill',
 				type: 'switch',
 				labelField: 'status_label',
 				labelClassField: 'status_class',
 				lockField: 'status_locked',
 			},
-			{ title: 'show_on_shop', dataField: 'shop' },
+			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill' },
 		],
 		// Go live, Take off the shop and Discontinue ask Put products live or take them off since 23 Dec 2026 (they asked
 		// Edit products), on a row and for the ticked rows alike.
@@ -167,6 +177,13 @@ export class Product {
 				actionToPerform: 'bulk_sale',
 				icon: 'ri-percent-line',
 				permission: 'event.edit',
+				direct: true,
+			},
+			{
+				label: 'tags',
+				actionToPerform: 'bulk_tags',
+				icon: 'ri-price-tag-3-line',
+				permission: 'product.edit',
 				direct: true,
 			},
 			{
@@ -226,7 +243,7 @@ export class Product {
 				return {
 					id: row.id,
 					slug: row.slug,
-					name: `${escapeHtml(row.title)}${drafted.has(row.id) ? `<br>${chip}` : ''}`,
+					name: `${nameLines(row.title)}${drafted.has(row.id) ? chip : ''}`,
 					title: row.title,
 					sku: row.sku,
 					sale_price: row.sellingFromINR,
@@ -254,6 +271,14 @@ export class Product {
 		this.params.set({ ...data });
 	}
 
+	/** The Tag filter: the list starts again at its first page. */
+	setTag(tag: string) {
+		const table = this.table();
+		if (table) table.tableData['page'] = 1;
+		this.params.update((params) => ({ ...params, page: 1 }));
+		this.tag.set(tag);
+	}
+
 	onActionClicked(action: ITableClickedAction) {
 		const name = action.actionToPerform ?? '';
 		// A row button hands over its row; a bulk action, the ticked ids.
@@ -265,6 +290,7 @@ export class Product {
 		else if (name == 'status_switch') this.statusSwitch(row, Number(row.status_switch));
 		else if (name == 'remove') void this.runBulk('delete', [String(row.id)]);
 		else if (name == 'bulk_sale') void this.openSale(ids);
+		else if (name == 'bulk_tags') void this.openTags(ids);
 		else if (BULK[name]) void this.runBulk(BULK[name], ids.map(String));
 	}
 
@@ -328,7 +354,7 @@ export class Product {
 	}
 
 	/** Done and skipped products are unticked; the ones it couldn't do stay ticked, amber, with why. */
-	private report(action: ProductBulkAction, result: ProductBulkResult) {
+	private report(action: ProductBulkAction | 'tags', result: ProductBulkResult) {
 		const word = action.replace(/-/g, '_');
 		const done = result.rows.filter((row) => row.outcome === 'done');
 		const refused = result.rows.filter((row) => row.outcome === 'refused');
@@ -344,23 +370,42 @@ export class Product {
 	}
 
 	private loadDrafted() {
-		this.drafts.list({ scope: 'mine', pageSize: 100 }).subscribe({
-			next: (list) =>
+		everyItem((page) => this.drafts.list({ scope: 'mine', page, pageSize: 100 })).then(
+			(drafts) =>
 				this.drafted.set(
 					new Set(
-						list.items
+						drafts
 							.filter((draft) => draft.kind === 'edit' && draft.productId)
 							.map((draft) => draft.productId as string),
 					),
 				),
-			error: () => undefined,
-		});
+			() => undefined,
+		);
 	}
 
 	private why(row: ProductBulkRow): string {
 		return row.gaps.length
 			? goLiveLabels(row.gaps, (key) => this.transloco.translate(key)).join(', ')
 			: this.transloco.translate(`bulk_why_${row.reason ?? 'failed'}`);
+	}
+
+	/** Tags for the picked products: some to put on, some to take off. */
+	async openTags(ids: (string | number)[]) {
+		const rows = this.table()?.pickedRows<ProductTableRow>(ids) ?? [];
+		if (!rows.length) return;
+		const popup = this.modals.open(ProductTagsPopup, {
+			centered: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'product_tags_title',
+		});
+		void (popup.componentInstance as ProductTagsPopup).start(
+			rows.map((row) => ({ id: String(row.id), label: row.status_label, pill: row.status_class })),
+		);
+		const result = (await popup.result.catch(() => null)) as ProductBulkTagsResult | null;
+		if (!result) return;
+		this.report('tags', result);
+		if (result.rows.every((row) => row.outcome === 'skipped'))
+			this.notifier.showSuccess(this.transloco.translate('tag_bulk_same'));
 	}
 
 	/** Put on sale (brief § 4): the picked products join a sale, or a new draft sale. */

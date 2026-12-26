@@ -231,11 +231,11 @@
 		[for]="'published_at'"
 		[required]="false"
 	>
-		<input
-			class="form-control"
-			id="published_at"
-			type="date"
+		<app-date-box
+			boxId="published_at"
+			field="blogPost.publishedAt"
 			formControlName="published_at"
+			[saved]="loadedDate()"
 		/>
 		<p class="help-text">{{ 'publish_date_help' | transloco }}</p>
 	</app-form-fields>

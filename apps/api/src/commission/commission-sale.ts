@@ -10,7 +10,7 @@ import {
 	type TaxInvoice,
 	type TaxInvoiceLine,
 } from '@saha-textile/contracts';
-import { roundMoney, type CommissionOutcome } from '@saha-textile/core-domain';
+import { documentQuantity, documentUnitPrice, roundMoney, type CommissionOutcome } from '@saha-textile/core-domain';
 
 /**
  * A counter bill as the commission rules read it (Salesman and commission brief, pictures c1, c2). Pure: the sale is
@@ -20,7 +20,10 @@ import { roundMoney, type CommissionOutcome } from '@saha-textile/core-domain';
  */
 
 /** A line as the bill's tax invoice holds it; Try it builds the same from a priced cart. */
-export type SoldLine = Pick<TaxInvoiceLine, 'lineId' | 'title' | 'quantity' | 'unit' | 'unitPriceINR' | 'taxableINR'>;
+export type SoldLine = Pick<
+	TaxInvoiceLine,
+	'lineId' | 'title' | 'quantity' | 'unit' | 'unitPriceINR' | 'taxableINR' | 'totalINR'
+>;
 
 /** The bill's and the salesman's facts the rules read beside the lines, as they were on the sale day. */
 export type CommissionSaleFacts = NonNullable<CommissionEntry['saleFacts']>;
@@ -65,9 +68,6 @@ export function commissionSaleOf(input: {
 		const left = line.quantity - (input.gone?.get(line.lineId) ?? 0);
 		const from = sold.get(line.lineId);
 		if (left <= 0 || !from) return [];
-		// Fabric is kept in tenths of a metre with its price per tenth; the rules read metres and the price per metre.
-		const perUnit = line.unit === 'MTR' ? 10 : 1;
-		const mrp = from.pricing?.mrpUnitINR ?? null;
 		return [
 			{
 				lineId: line.lineId,
@@ -76,11 +76,13 @@ export function commissionSaleOf(input: {
 				categoryIds: from.categoryIds,
 				mainCategoryId: from.mainCategoryId ?? null,
 				soldBy: line.unit === 'MTR' ? ('metre' as const) : ('piece' as const),
-				quantity: left / perUnit,
+				// The invoice keeps fabric in tenths of a metre; the rules read metres, and prices per metre: the price as
+				// the invoice prints it, and the MRP as the order's line keeps it, per piece or per metre.
+				quantity: documentQuantity({ quantity: left, unit: line.unit }),
 				taxableINR:
 					left === line.quantity ? line.taxableINR : roundMoney((line.taxableINR * left) / line.quantity),
-				sellingPriceINR: roundMoney(line.unitPriceINR * perUnit),
-				mrpINR: mrp === null ? null : roundMoney(mrp * perUnit),
+				sellingPriceINR: documentUnitPrice(line),
+				mrpINR: from.pricing?.mrpUnitINR ?? null,
 				onSaleEvent: !!from.pricing?.saleEventId,
 				saleEventId: from.pricing?.saleEventId ?? null,
 				giftCard: false,

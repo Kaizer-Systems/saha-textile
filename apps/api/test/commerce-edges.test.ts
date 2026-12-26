@@ -91,6 +91,21 @@ const cartHarness = (pepper: string | undefined = 'pepper') => {
 		findByGuestToken: vi.fn(async () => null as unknown),
 		save: vi.fn(async (row: unknown) => row),
 		deleteById: vi.fn(async () => {}),
+		// The store's one step, as the stand-in can do it: the account's bag with the guest's lines added by `merge`.
+		adoptGuestCart: vi.fn(
+			async (input: {
+				guestCartId: string;
+				guestTokenHash: string;
+				userId: string;
+				merge: (account: unknown[], guest: unknown[]) => unknown[];
+			}) => {
+				const guest = (await carts.findByGuestToken()) as { lines: unknown[] };
+				const account = (await carts.findByUserId()) as { lines: unknown[] } | null;
+				return account
+					? { ...account, lines: input.merge(account.lines, guest.lines) }
+					: { ...guest, id: input.guestCartId, userId: input.userId, guestToken: null };
+			},
+		),
 	};
 	const service = new CartService(
 		carts as never,
@@ -176,6 +191,7 @@ describe('CartService', () => {
 			expect(await h.service.mergeGuestCartForUser('cus_1', 'raw')).toMatchObject({ id: 'c1' });
 			h.carts.findByGuestToken.mockResolvedValue(owned({ id: 'g', userId: 'other' }));
 			expect(await h.service.mergeGuestCartForUser('cus_1', 'raw')).toMatchObject({ id: 'c1' });
+			expect(h.carts.adoptGuestCart).not.toHaveBeenCalled();
 		});
 
 		it('adopts the guest cart when the user has none', async () => {
@@ -201,12 +217,18 @@ describe('CartService', () => {
 				owned({
 					id: 'g',
 					userId: null,
+					guestToken: 'x',
 					lines: [line({ id: 'g1', addons: [...addons].reverse() }), line({ id: 'g2', productId: 'p2' })],
 				}),
 			);
 			const merged = await h.service.mergeGuestCartForUser('cus_1', 'raw');
 			expect(merged?.lines.map((row) => row.quantity)).toEqual([4, 2, 2]);
-			expect(h.carts.deleteById).toHaveBeenCalledWith('g');
+			// The guest bag is taken and its lines added in the store's one step, never as a save and a delete.
+			expect(h.carts.adoptGuestCart).toHaveBeenCalledWith(
+				expect.objectContaining({ guestCartId: 'g', guestTokenHash: 'x', userId: 'cus_1' }),
+			);
+			expect(h.carts.save).not.toHaveBeenCalled();
+			expect(h.carts.deleteById).not.toHaveBeenCalled();
 		});
 	});
 });
@@ -225,16 +247,18 @@ describe('PrivacyController', () => {
 
 	it('answers all optional categories off when nothing is stored', async () => {
 		const { controller } = harness();
-		const state = await controller.getConsent({} as never, undefined);
+		const state = await controller.getConsent({} as never, undefined, {});
 		expect(state).toMatchObject({ policyVersion: null, categories: { marketing: false } });
 	});
 
 	it('reads the latest for a person or a guest', async () => {
 		const { controller, consent } = harness();
 		consent.findLatestForUser.mockResolvedValue(latest);
-		expect((await controller.getConsent({} as never, shopper)).policyVersion).toBe('v1');
+		expect((await controller.getConsent({} as never, shopper, {})).policyVersion).toBe('v1');
 		consent.findLatestForGuest.mockResolvedValue(latest);
-		expect((await controller.getConsent({ cookies: { st_guest: 'g' } } as never, undefined)).updatedAt).toBe('at');
+		expect((await controller.getConsent({ cookies: { st_guest: 'g' } } as never, undefined, {})).updatedAt).toBe(
+			'at',
+		);
 	});
 
 	it('records a decision for a person or a guest', async () => {
@@ -278,6 +302,11 @@ describe('promotions', () => {
 			build({ startsAt: '2000-01-01', endsAt: '2099-01-01' }).validateCoupon(' x '),
 		).resolves.toBeDefined();
 		await expect(build({}).validateCoupon('x')).resolves.toBeDefined();
+		vi.useFakeTimers({ now: new Date('2027-03-31T18:29:59.999Z') });
+		await expect(build({ endsAt: '2027-03-31T18:29:00Z' }).validateCoupon('x')).resolves.toBeDefined();
+		vi.setSystemTime(new Date('2027-03-31T18:30:00.000Z'));
+		await expect(build({ endsAt: '2027-03-31T18:29:00Z' }).validateCoupon('x')).rejects.toThrow('not currently');
+		vi.useRealTimers();
 	});
 
 	it('serves the controller', async () => {
@@ -477,5 +506,19 @@ describe('readinessProbes', () => {
 		});
 		outbox.stats.mockRejectedValueOnce(new Error('mongo down'));
 		await expect(index().check()).resolves.toMatchObject({ detail: 'index ready; change queue unreadable' });
+	});
+
+	it('answers without the search change queue when the database takes longer than a second over it', async () => {
+		vi.useFakeTimers();
+		try {
+			// The database's main copy is on a frozen server: the read waits for a new one to be elected.
+			const outbox = { stats: () => new Promise<never>(() => undefined), lastCheck: async () => null };
+			const answer = readinessProbes({ isReachable: async () => true }, search, outbox)[1]!.check();
+			await vi.advanceTimersByTimeAsync(1_000);
+			await expect(answer).resolves.toEqual({ up: true, detail: 'index ready; change queue unreadable' });
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

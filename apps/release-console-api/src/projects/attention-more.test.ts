@@ -145,7 +145,24 @@ describe('what needs the owner', () => {
 				},
 			],
 		} as unknown as LocalAlerts;
-		const service = new AttentionService(projects, { runs } as unknown as VendorReadsService, alerts, jobs);
+		// Staging's shop saved settings its release cannot read; the local one is not running.
+		const ops = vi.fn(async (_p: string, _r: string, env: string, _kind: string) =>
+			env === 'staging'
+				? {
+						state: 'ok' as const,
+						readAt: '',
+						data: {
+							at: '',
+							switches: [],
+							unreadableSettings: [
+								{ setting: 'orders.settings', names: ['paymentLinkDays', 'openOrders'] },
+								{ setting: 'orders.numbering', names: [] },
+							],
+						},
+					}
+				: { state: 'error' as const, message: 'The operations address did not answer.' },
+		);
+		const service = new AttentionService(projects, { runs, ops } as unknown as VendorReadsService, alerts, jobs);
 		const items = await service.forProject('acme');
 		expect(items.map((i) => i.kind)).toEqual(
 			expect.arrayContaining([
@@ -156,7 +173,27 @@ describe('what needs the owner', () => {
 				'local-alert',
 			]),
 		);
-		expect(items.find((i) => i.kind === 'local-alert')?.detail).toBe('92% used. This Mac · since 04:05.');
+		expect(items.filter((i) => i.kind === 'setting-unreadable')).toEqual([
+			{
+				projectId: 'acme',
+				repositoryId: 'shop',
+				kind: 'setting-unreadable',
+				title: 'Staging: orders.settings can’t be read',
+				detail: 'Saved in the shop but not readable by its release (paymentLinkDays, openOrders), so whatever needs it waits until it is saved again.',
+			},
+			{
+				projectId: 'acme',
+				repositoryId: 'shop',
+				kind: 'setting-unreadable',
+				title: 'Staging: orders.numbering can’t be read',
+				detail: 'Saved in the shop but not readable by its release, so whatever needs it waits until it is saved again.',
+			},
+		]);
+		expect(ops.mock.calls).toEqual([
+			['acme', 'shop', 'local', 'switches'],
+			['acme', 'shop', 'staging', 'switches'],
+		]);
+		expect(items.find((i) => i.kind === 'local-alert')?.detail).toBe('92% used. This Mac · since 09:35.');
 		expect(items.filter((i) => i.kind === 'local-alert').map((i) => i.title)).toEqual(['Disk nearly full', 'Woke']);
 		expect(await service.counts()).toEqual([{ projectId: 'acme', name: 'Acme', count: items.length }]);
 		// The app icon's number, as the page sets it and every push carries it.
@@ -169,7 +206,7 @@ describe('what needs the owner', () => {
 		};
 		const remote = new AttentionService(
 			{ ...projects, project: () => cloudOnly } as unknown as ProjectsService,
-			{ runs } as unknown as VendorReadsService,
+			{ runs, ops } as unknown as VendorReadsService,
 			alerts,
 			{ deployTokens: async () => [] } as unknown as DropletJobs,
 		);
@@ -178,6 +215,24 @@ describe('what needs the owner', () => {
 });
 
 describe('the project routes', () => {
+	it('gives the freezes that are on for an environment of the repository, and knows no other', () => {
+		const on = [{ env: 'Staging', until: '2026-12-28T24:00', why: 'Sale' }];
+		const freezesNow = vi.fn(() => on);
+		const staging = { name: 'staging', label: 'Staging' };
+		const c = new ProjectsController(
+			{ repository: () => ({ repo: { environments: [staging] } }), freezesNow } as unknown as ProjectsService,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			readServerEnv({}),
+		);
+		expect(c.freezes('acme', 'shop', 'staging')).toBe(on);
+		expect(freezesNow).toHaveBeenCalledWith('acme', staging);
+		expect(() => c.freezes('acme', 'shop', 'moon')).toThrow('No environment moon.');
+	});
+
 	it('forgets the cached list after a key is linked, and reads only jobs or messages', async () => {
 		const forget = vi.fn();
 		const ops = vi.fn(async () => ({ state: 'ok' }));

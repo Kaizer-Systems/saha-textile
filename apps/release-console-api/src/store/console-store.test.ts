@@ -60,4 +60,19 @@ describe('console database', () => {
 		expect(store.auditEntries(null)).toHaveLength(3);
 		store.onModuleDestroy();
 	});
+
+	it('finds the newest of one action, however many other lines came after it', () => {
+		process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-action-'));
+		const store = new ConsoleStore();
+		store.audit('a', 'freeze', 'older');
+		store.audit('b', 'freeze', 'another project');
+		store.audit('a', 'freeze', 'newer');
+		for (let i = 0; i < 3; i += 1) store.audit('a', 'other', String(i));
+		const found = (project: string | null, limit: number) =>
+			store.auditEntries(project, limit, 'freeze').map((e) => e.detail);
+		expect(found('a', 1)).toEqual(['newer']);
+		expect(found('a', 2)).toEqual(['newer', 'older']);
+		expect(found(null, 9)).toEqual(['newer', 'another project', 'older']);
+		store.onModuleDestroy();
+	});
 });

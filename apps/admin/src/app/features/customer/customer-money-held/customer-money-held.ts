@@ -12,6 +12,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { WORKLIST_KEYS } from '@core/worklist/worklist.gateway';
 import { type GiveBackWay } from '@features/order/details/order-give-back';
 import { openGiveBack } from '@features/order/details/order-money-held';
+import { heldMoneyRights } from '@features/order/details/order-money-rights';
 
 import type { MoneyHeldRow } from '@saha-textile/contracts';
 
@@ -43,11 +44,11 @@ export class CustomerMoneyHeld {
 	readonly who = computed(() => this.name() ?? ((this.rows()[0]?.buyerName ?? '').split(' ')[0] as string));
 	/** The order whose pop-up is opening, so its icons wait. */
 	readonly busy = signal('');
-	/** Give back: Order › Edit and Refund › Action, as the order page's Held card and the server ask. */
-	readonly canGiveBack = computed(() => {
-		const held = this.auth.permissions();
-		return held.includes('order.edit') && held.includes('refund.action');
-	});
+	/**
+	 * Give back: See orders and Give money back, by the one rule the order page's Held card uses, which is what the
+	 * server's give-back route asks (`POST /admin/orders/:id/money-left/refund`).
+	 */
+	readonly canGiveBack = computed(() => heldMoneyRights(this.auth.permissions(), null).giveBack);
 	/** Round 4 Q1 (approved): "Use it for another item" also needs Order › Create, as Create order itself does. */
 	readonly canUseForAnother = computed(() => this.canGiveBack() && this.auth.permissions().includes('order.create'));
 

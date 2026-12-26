@@ -1,8 +1,10 @@
 import type { Attendance, Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
 import { PayslipEditsInput } from '@saha-textile/contracts';
+import type { SwitchedScheme } from '@saha-textile/core-domain';
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { accountsRefusal } from '../src/ledger/accounts-refusal';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { applyEdits, byRulesOf, PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
@@ -78,7 +80,16 @@ const EXTRA = [
 	{ ...PRIYA, id: 'emp_half' },
 	{ ...PRIYA, id: 'emp_none' },
 ];
-const ctx = { e: PRIYA, month: '2026-11', rules: RULES.pay, stateRules: RULES.states[0] ?? null };
+/** No scheme switched off in Settings › Features. */
+const NONE_OFF: ReadonlySet<SwitchedScheme> = new Set();
+const ctx = {
+	e: PRIYA,
+	month: '2026-11',
+	rules: RULES.pay,
+	stateRules: RULES.states[0] ?? null,
+	off: NONE_OFF,
+	incomeTax: RULES.incomeTax,
+};
 const ATTENDANCE: Attendance = {
 	month: '2026-11',
 	daysInMonth: 30,
@@ -123,7 +134,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 			get: async (id: string) => PEOPLE.find((p) => p.id === id) ?? null,
 			save: async (e: Employee) => e,
 		} as never,
-		{ get: async () => ATTENDANCE } as never,
+		{ get: async () => ATTENDANCE, save: async (sheet: Attendance) => sheet } as never,
 		runs as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
@@ -136,7 +147,7 @@ function service(runOver: Partial<PayrollRun> = {}) {
 	const saved: Employee[] = [];
 	const revisions = {
 		accept: vi.fn(async (id: string) => {
-			if (id === 'emp_refused') throw new BadRequestException({ message: 'revision_not_after_last' });
+			if (id === 'emp_refused') throw new BadRequestException(accountsRefusal('revision_not_after_last'));
 			if (id === 'emp_broken') throw new Error('disk full');
 			return {};
 		}),
@@ -203,7 +214,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 			payroll.step(
 				'2026-11',
 				{ to: 'approved', bankLedgerId: null, paidOn: null, version: again.version },
-				{ userId: 'adm_owner', permissions: ['accounts.lock'] } as never,
+				{ userId: 'adm_owner', permissions: ['payroll.approve', 'payroll.post'] } as never,
 				now,
 			),
 		).rejects.toSatisfy((e) => code(e) === 'payroll_payslip_checks_blocking');
@@ -224,7 +235,7 @@ describe('a payslip edited on a draft (PE2)', () => {
 			undefined,
 			now,
 		);
-		const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
+		const owner = { userId: 'adm_owner', permissions: ['payroll.approve', 'payroll.post'] } as never;
 		const approved = await payroll.step(
 			'2026-11',
 			{ to: 'approved', bankLedgerId: null, paidOn: null, version: run.version },
@@ -281,6 +292,22 @@ describe('a payslip edited on a draft (PE2)', () => {
 		expect((await editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rows[0]?.grossPaise).toBe(
 			first.grossPaise,
 		);
+		// A draft prepared since the run keeps the schemes switched off for it reads them from there; PF switched off
+		// since does not reach it, and one other row on the run is left as it was.
+		store.set('2026-11', {
+			...prepared,
+			switchedOff: ['pf'],
+			rows: [first, { ...first, employeeId: 'emp_other' }],
+		});
+		const switched = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(switched.rows.map((r) => [r.employeeId, r.pfEmployeePaise])).toEqual([
+			['emp_priya', 0],
+			['emp_other', first.pfEmployeePaise],
+		]);
+		// A draft prepared before the run kept them reads the switches as they are now: none here.
+		store.set('2026-11', { ...prepared, switchedOff: undefined });
+		const older = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(older.rows[0]?.pfEmployeePaise).toBe(108_000);
 		store.set('2026-11', { ...(store.get('2026-11') as PayrollRun), status: 'approved' });
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => code(e) === 'payroll_run_approved',
@@ -416,5 +443,82 @@ describe('keeping the new figures as the salary (PE4, PE-D3)', () => {
 		const svc = { keep: vi.fn() };
 		new PayslipEditsController(svc as never).keep('2026-11', { employeeIds: ['emp_priya'] }, undefined);
 		expect(svc.keep).toHaveBeenCalledWith('2026-11', ['emp_priya'], undefined);
+	});
+});
+
+describe('a payslip with income tax, edited for the first time and again', () => {
+	/**
+	 * ₹1,50,000 a month (basic 90,000, HRA 40,000, special 20,000), new regime. The year's ₹18,00,000 less ₹75,000 is
+	 * ₹17,25,000: tax 20,000 + 40,000 + 60,000 + 25,000 = ₹1,45,000, ₹1,50,800 with cess. ₹88,300 was deducted from
+	 * April to October, so ₹62,500 over the five months left is ₹12,500. Edit payslip's own test works the same payslip.
+	 */
+	const paid: PayrollRow = {
+		employeeId: 'emp_priya',
+		name: 'Priya',
+		locationId: 'loc_kolkata',
+		paidDays: 30,
+		stateCode: '19',
+		grossPaise: 15_000_000,
+		pfWagesPaise: 9_000_000,
+		pfEmployeePaise: 180_000,
+		pfEmployerPaise: 180_000,
+		epsPaise: 125_000,
+		esiEmployeePaise: 0,
+		esiEmployerPaise: 0,
+		ptPaise: 20_000,
+		tdsPaise: 1_250_000,
+		advancePaise: 0,
+		netPaise: 13_550_000,
+		headsPaise: { basic: 9_000_000, hra: 4_000_000, special: 2_000_000 },
+		tax: {
+			regime: 'new',
+			yearSalaryPaise: 180_000_000,
+			deductionsPaise: 7_500_000,
+			taxablePaise: 172_500_000,
+			yearTaxPaise: 15_080_000,
+			deductedBeforePaise: 8_830_000,
+			monthsLeft: 5,
+			input: {
+				regime: 'new',
+				ageBand: 'below_60',
+				salaryPaise: 180_000_000,
+				hraPaise: 48_000_000,
+				basicDaPaise: 108_000_000,
+				pfPaise: 2_160_000,
+				professionalTaxPaise: 240_000,
+				rentPaise: 0,
+				metro: false,
+				s80cPaise: 0,
+				s80dPaise: 0,
+				homeLoanInterestPaise: 0,
+			},
+		},
+	};
+	const taxed = {
+		...ctx,
+		e: { ...PRIYA, esiOn: false },
+		stateRules: { ...RULES.states[0], ptSlabs: [{ upToPaise: null, taxPaise: 20_000 }] } as typeof ctx.stateRules,
+	};
+	const raised = edits({ heads: { basic: 10_000_000 }, reasons: { basic: 'Revised' } });
+
+	it('works the year again with the basic raised by ₹10,000, and to the same figures once saved', () => {
+		// ₹17,35,000 taxable: ₹1,47,000, ₹1,52,880 with cess; less ₹88,300 is ₹64,580, ₹12,916 a month.
+		const figures = {
+			grossPaise: 16_000_000,
+			pfEmployeePaise: 180_000,
+			ptPaise: 20_000,
+			tdsPaise: 1_291_600,
+			netPaise: 14_508_400,
+			tax: { taxablePaise: 173_500_000, yearTaxPaise: 15_288_000 },
+		};
+		const first = applyEdits(paid, raised, taxed);
+		expect(first).toMatchObject(figures);
+		expect(first.byRules).toMatchObject({ tdsPaise: 1_250_000, netPaise: 13_550_000, tax: paid.tax });
+		expect(applyEdits(first, raised, taxed)).toMatchObject(figures);
+		expect(applyEdits(first, edits({}), taxed)).toMatchObject({
+			tdsPaise: 1_250_000,
+			netPaise: 13_550_000,
+			tax: paid.tax,
+		});
 	});
 });

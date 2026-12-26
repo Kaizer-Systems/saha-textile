@@ -16,6 +16,7 @@ import {
 	type CashMoveRepository,
 	type CashRepository,
 	type LocationRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -52,6 +53,19 @@ export class CashMovesService {
 		return found;
 	}
 
+	/** A save on a request someone answered meanwhile (two people, a double press) is refused in words. */
+	private saved(saving: Promise<CashMoveRequest>): Promise<CashMoveRequest> {
+		return saving.catch((error: unknown) => {
+			throw (error as Error).message === 'cash_move_changed' ? conflict('cash_move_changed') : error;
+		});
+	}
+
+	/** Read again where it is approved: answered a moment ago (a double press), it says so before the box is judged. */
+	private async stillWaiting(request: CashMoveRequest, context: TransactionContext): Promise<void> {
+		const now = await this.store.get(request.id, context);
+		if (now?.version !== request.version) throw conflict('cash_move_changed');
+	}
+
 	/** ✓ or ✕ on the worklist: a deposit posts at once; a move waits for the other end to confirm what arrived. */
 	async decide(
 		id: string,
@@ -72,9 +86,8 @@ export class CashMovesService {
 		const decided = { ...request, decidedBy: access.userId, decidedAt: now.toISOString() };
 		if (!approve) {
 			if (!reason.trim()) throw refuse('cash_move_reason_needed');
-			const saved = await this.store.save(
-				{ ...decided, status: 'rejected', reason: reason.trim() },
-				request.version,
+			const saved = await this.saved(
+				this.store.save({ ...decided, status: 'rejected', reason: reason.trim() }, request.version),
 			);
 			await this.log.append(access.userId, 'cash.move.reject', 'cashMove', id, [
 				{ field: 'status', before: 'waiting', after: 'rejected' },
@@ -82,7 +95,16 @@ export class CashMovesService {
 			return saved;
 		}
 		if (request.kind === 'box_move') {
-			const saved = await this.store.save({ ...decided, status: 'approved' }, request.version);
+			// A-67: the box must still hold it, beside the other moves approved from it and on their way. The box's turn
+			// and the approval are one transaction, so two approvals at once cannot both take the same cash.
+			const saved = await this.tx.withTransaction(async (context) => {
+				await this.stillWaiting(request, context);
+				await this.cash.takeFromBox(box, request.amountPaise, access, context, {
+					waiting: false,
+					except: request.id,
+				});
+				return this.saved(this.store.save({ ...decided, status: 'approved' }, request.version, context));
+			});
 			await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
 				{ field: 'status', before: 'waiting', after: 'approved' },
 			]);
@@ -92,6 +114,11 @@ export class CashMovesService {
 		if (!(await this.cash.banksHere(box)).some((b) => b.id === request.toId))
 			throw refuse('cash_bank_not_linked_here');
 		const saved = await this.tx.withTransaction(async (context) => {
+			await this.stillWaiting(request, context);
+			await this.cash.takeFromBox(box, request.amountPaise, access, context, {
+				waiting: false,
+				except: request.id,
+			});
 			const voucher = await this.cash.post(
 				{
 					date: istDay(now),
@@ -109,7 +136,9 @@ export class CashMovesService {
 					context,
 				},
 			);
-			return this.store.save({ ...decided, status: 'approved', voucherId: voucher.id }, request.version, context);
+			return this.saved(
+				this.store.save({ ...decided, status: 'approved', voucherId: voucher.id }, request.version, context),
+			);
 		});
 		await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
 			{ field: 'status', before: 'waiting', after: 'approved' },
@@ -153,27 +182,35 @@ export class CashMovesService {
 					})),
 					source: { type: 'cashMove', id: request.id, number: request.slip || null },
 					idempotencyKey: `cashMove:${request.id}`,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				access.userId,
 			);
-			return this.store.save(
-				{
-					...request,
-					status: 'received',
-					receivedBy: access.userId,
-					receivedAt: now.toISOString(),
-					receivedPaise: write.receivedPaise,
-					voucherId: voucher.id,
-				},
-				request.version,
-				context,
+			return this.saved(
+				this.store.save(
+					{
+						...request,
+						status: 'received',
+						receivedBy: access.userId,
+						receivedAt: now.toISOString(),
+						receivedPaise: write.receivedPaise,
+						voucherId: voucher.id,
+					},
+					request.version,
+					context,
+				),
 			);
 		});
 		await this.log.append(access.userId, 'cash.move.receive', 'cashMove', id, [
 			{ field: 'received', before: request.amountPaise / 100, after: write.receivedPaise / 100 },
 		]);
 		return saved;
+	}
+
+	/** V-10: the bank accounts the books show below what they may hold, for the worklist. */
+	bankRows(): Promise<WorklistRow[]> {
+		return this.cash.bankRows();
 	}
 
 	/** The worklist rows: cash above a limit, deposits and moves this person may approve, cash arriving at theirs. */
@@ -215,18 +252,22 @@ export class CashMovesService {
 				r.status === 'waiting' &&
 				inScope(r.locationId) &&
 				!moveApprovalProblem(r, { userId: access.userId, rank, manager: access.manager });
-			if (mayApprove)
+			if (mayApprove) {
+				const box = await this.boxes.box(r.boxId);
+				// A-67: the person approving (a manager) sees what the box should hold beside what is asked from it.
+				const holds = box ? (await this.cash.expectedNow(box)).expected / 100 : 0;
 				out.push({
 					id: `${r.kind === 'box_move' ? 'cash_move' : 'cash_deposit'}:${r.id}`,
 					kind: r.kind === 'box_move' ? 'cash_move' : 'cash_deposit',
 					needs: 'approve',
 					area: 'purchases',
-					params: { from: r.boxName, to: r.toName, amount: r.amountPaise / 100, slip: r.slip },
+					params: { from: r.boxName, to: r.toName, amount: r.amountPaise / 100, slip: r.slip, holds },
 					askedBy: r.madeByName,
 					since: r.madeAt,
 					open: { path: ['/cash/today'], query: { box: r.boxId } },
 					answerable: true,
 				});
+			}
 			if (r.kind === 'box_move' && r.status === 'approved' && inScope(r.toLocationId))
 				out.push({
 					id: `cash_receive:${r.id}`,

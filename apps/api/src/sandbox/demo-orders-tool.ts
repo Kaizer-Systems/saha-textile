@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
+import { istDay } from '@saha-textile/core-domain';
 import type { PaymentRequestPort } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
@@ -103,7 +104,7 @@ export function demoOrdersProblems(options: DemoOrdersOptions, deps: Pick<DemoOr
 	if (!SANDBOX_DATABASE_NAME.test(deps.databaseName)) {
 		problems.push(`Refused: ${deps.databaseName} is not a sandbox database (its name must end in _sandbox).`);
 	}
-	if (options.today.toISOString().slice(0, 10) <= DEMO_ORDERS_WINDOW.to) {
+	if (istDay(options.today) <= DEMO_ORDERS_WINDOW.to) {
 		problems.push(`The demo orders run to ${DEMO_ORDERS_WINDOW.to}; run this after that day.`);
 	}
 	if (!payPalConfigOf(deps.config).configured) {

@@ -24,6 +24,7 @@ import {
 	liveRelations,
 	stepperStep,
 	type AddonTemplateRepository,
+	type AddonTemplateRow,
 	type CategoryPlacementRepository,
 	type CategoryRepository,
 	type FaqRepository,
@@ -43,6 +44,7 @@ import { LanguageStore } from '../languages/language-store';
 import { catalogLocale, localized } from './catalog-locale';
 import { pricedRow, productReadModel, skuView, stockFor, type StockReach } from './catalog-read-model';
 import { MongoListing } from './mongo-listing';
+import { returnableNow } from './returnable-now';
 import {
 	ADDON_TEMPLATE_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
@@ -88,6 +90,17 @@ const RELATED_MINIMUM = 6;
 const GALLERY_FRAME_ROLES = ['gallery', 'zoom', 'card'];
 /** The width chat apps and search draw a link preview at (the Link preview 1.91:1 profile's size). */
 const SHARE_WIDTH = 1200;
+
+/** The option groups without the add-on values made to measure, for a product whose measurement template is gone. */
+function withoutMeasuredOptions(groups: Product['optionGroups']): Product['optionGroups'] {
+	return groups.flatMap((group) => {
+		if (group.semanticRole !== 'named_add_on') return [group];
+		const terms = group.terms.filter((term) => !term.requiresMeasurements);
+		if (!terms.length) return [];
+		const kept = terms.some((term) => term.code === group.defaultTermCode);
+		return [{ ...group, terms, defaultTermCode: kept ? group.defaultTermCode : null }];
+	});
+}
 
 @Injectable()
 export class CatalogPublicService {
@@ -252,7 +265,13 @@ export class CatalogPublicService {
 			groups.filter((group) => group.semanticRole === 'variation_axis').map((group) => group.attributeCode),
 		);
 		const selected = read.selected ? skuView(read.selected, read.madeToOrder) : null;
-		const measurements = await this.measurementsFor(product);
+		const template =
+			product.addonTemplateCode && this.addonTemplates
+				? await this.addonTemplates.findByCode(product.addonTemplateCode)
+				: null;
+		// A template it names that is gone: no limits to hold a measurement to and no price, so its options are not offered.
+		const templateGone = !!product.addonTemplateCode && !!this.addonTemplates && !template;
+		const measurements = templateGone ? null : this.measurementsFor(product, template);
 		const title = localized(product.title);
 		const description = product.description ? localized(product.description) : '';
 		const framesOf = (row: ProductVariant): number[] =>
@@ -272,6 +291,7 @@ export class CatalogPublicService {
 			badges: read.badges,
 			madeToOrder: read.madeToOrder,
 			saleEndsAt: this.sales?.endsAtFor(product.id, new Date(), { isSet: product.type === 'bundle' }) ?? null,
+			returnable: await returnableNow(product, this.categories),
 			estimatedDeliveryText: product.estimatedDeliveryText ? localized(product.estimatedDeliveryText) : null,
 			sareeLengthM: product.sareeLengthM ?? null,
 			blousePieceM: product.blousePieceM ?? null,
@@ -293,6 +313,7 @@ export class CatalogPublicService {
 				? {
 						sku: selected.sku,
 						sellingINR: selected.sellingINR,
+						sale: selected.sale,
 						mrpINR: selected.mrpINR,
 						quantity: selected.quantity,
 						buyable: selected.buyable,
@@ -306,7 +327,7 @@ export class CatalogPublicService {
 			code: product.sku,
 			// A video YouTube no longer plays (weekly check) is left off the page.
 			videos: product.videos.filter((video) => !video.unavailableSince),
-			optionGroups: groups.map((group) => ({
+			optionGroups: (templateGone ? withoutMeasuredOptions(groups) : groups).map((group) => ({
 				code: group.attributeCode,
 				label: localized(group.label),
 				role: group.semanticRole,
@@ -355,6 +376,7 @@ export class CatalogPublicService {
 									.map((selection) => [selection.attributeCode, selection.termCode]),
 							),
 							sellingINR: priced.sellingINR,
+							sale: priced.sale,
 							mrpINR: priced.mrpINR,
 							quantity: priced.quantity,
 							buyable: priced.buyable,
@@ -386,11 +408,7 @@ export class CatalogPublicService {
 		return retired ? { slug: retired.slug, title: localized(retired.title), page: null } : null;
 	}
 
-	private async measurementsFor(product: Product) {
-		const template =
-			product.addonTemplateCode && this.addonTemplates
-				? await this.addonTemplates.findByCode(product.addonTemplateCode)
-				: null;
+	private measurementsFor(product: Product, template: AddonTemplateRow | null) {
 		if (template && template.fields.length > 0) {
 			return {
 				templateCode: template.code,

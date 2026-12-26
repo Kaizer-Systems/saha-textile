@@ -6,7 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { PurchasingGateway, type DraftProductDefaults } from '@core/purchasing/purchasing.gateway';
 import { CategoryService } from '@data-access/services/category.service';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -109,7 +109,7 @@ export class DraftProductPopup {
 		try {
 			this.defaults.set(await firstValueFrom(this.gateway.draftProductDefaults(id)));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -134,10 +134,8 @@ export class DraftProductPopup {
 			);
 			this.modal.close(option);
 		} catch (error) {
-			const fields: Record<string, string> = {};
-			for (const issue of apiIssues(error)) if (issue.target) fields[issue.target] = issue.message;
-			this.fieldErrors.set(fields);
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.fieldErrors.set(fieldRefusals(error, this.transloco));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.saving.set(false);
 		}

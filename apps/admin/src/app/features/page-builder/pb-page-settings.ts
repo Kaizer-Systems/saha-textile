@@ -5,9 +5,9 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { languageName } from '@saha-textile/core-domain/languages';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { type AdminBuilderPage, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
@@ -112,7 +112,7 @@ export class PbPageSettings {
 			this.refreshGaps();
 			this.syncPreview();
 		} catch (error) {
-			this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.notifications.showError(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		}
 	}
 
@@ -180,10 +180,7 @@ export class PbPageSettings {
 		} catch (error) {
 			const missing = refusedSettings(error);
 			if (missing.length) this.refused.set(missing);
-			else
-				this.notifications.showError(
-					readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'),
-				);
+			else this.notifications.showError(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

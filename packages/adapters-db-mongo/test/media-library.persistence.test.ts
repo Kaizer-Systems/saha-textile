@@ -283,12 +283,22 @@ describe.runIf(hasMongoEnv())('media library persistence (rs0)', () => {
 		await links.countOpen('shl_1', NOW);
 		await links.countOpen('shl_1', NOW);
 		expect(await links.findById('shl_1')).toMatchObject({ opens: 2, lastOpenedAt: NOW });
-		await links.save({ ...made, expiresAt: '2027-01-01T00:00:00.000Z' });
+		expect(await links.setExpiry('shl_1', '2027-01-01T00:00:00.000Z')).toBe(true);
 		expect((await links.listForAsset('med_pdf'))[0]?.expiresAt).toBe('2027-01-01T00:00:00.000Z');
+		await links.create({ ...made, id: 'shl_2', codeHash: 'd'.repeat(64) });
+		expect(await links.stop('shl_2', NOW)).toBe(true);
+		expect(await links.stop('shl_2', '2027-01-01T00:00:00.000Z')).toBe(false);
+		// A stopped link takes no new end, and keeps the first stop.
+		expect(await links.setExpiry('shl_2', null)).toBe(false);
+		expect(await links.findById('shl_2')).toMatchObject({
+			stoppedAt: NOW,
+			stoppedBecause: 'stopped',
+			expiresAt: made.expiresAt,
+		});
 		expect(await links.stopForAssets(['med_pdf'], NOW)).toBe(1);
 		expect(await links.findById('shl_1')).toMatchObject({ stoppedAt: NOW, stoppedBecause: 'trash' });
 		expect(await links.stopForAssets(['med_pdf'], NOW)).toBe(0);
-		expect(await links.removeForAssets(['med_pdf'])).toBe(1);
+		expect(await links.removeForAssets(['med_pdf'])).toBe(2);
 		expect(await links.listForAsset('med_pdf')).toEqual([]);
 		expect(await links.removeForAssets([])).toBe(0);
 	});

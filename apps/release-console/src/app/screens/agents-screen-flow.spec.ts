@@ -2,6 +2,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 
+import { indiaClock, type AgentSeen, type AgentsView, type Environment } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,8 +12,6 @@ import { AgentStream } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-
-import type { AgentSeen, AgentsView, Environment } from '@saha-textile/release-console-contracts';
 
 const ENVS = [
 	{ name: 'local', label: 'Local', cloudId: null },
@@ -31,7 +30,7 @@ const seen = (over: Partial<AgentSeen>): AgentSeen => ({
 	frame: frame(11),
 	...over,
 });
-const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
+const clock = (iso: string) => indiaClock(iso, true);
 
 describe('Server agents’ rows (D5, P-d)', () => {
 	it('says each agent’s state, last frame and key', () => {

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,14 +8,16 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { SeoRedirectReason } from '@saha-textile/contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, map, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
 import { ReviewsGateway } from '@core/media/reviews.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { BlogService } from '@data-access/services/blog.service';
 import { FaqService } from '@data-access/services/faq.service';
@@ -26,7 +31,7 @@ import { Blog } from './blog/blog';
 import { Customer } from './customer/customer';
 import { Faq } from './faq/faq';
 import { Product } from './product/product';
-import { Redirect } from './redirect/redirect';
+import { Redirect, REDIRECT_REASONS } from './redirect/redirect';
 import { Review } from './review/review';
 import { Role } from './role/role';
 import { Tag } from './tag/tag';
@@ -62,6 +67,10 @@ vi.mock('@data-access/queries/admin-users.queries', () => ({ injectAdminUsersQue
 vi.mock('@data-access/queries/blog.queries', () => ({ injectBlogsQuery: (p: () => unknown) => query(p) }));
 vi.mock('@data-access/queries/faq.queries', () => ({ injectFaqsQuery: (p: () => unknown) => query(p) }));
 vi.mock('@data-access/queries/product.queries', () => ({ injectCatalogProductsQuery: (p: () => unknown) => query(p) }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/review.queries', () => ({
 	injectModerationReviewsQuery: (p: () => unknown) => query(p),
 }));
@@ -266,29 +275,21 @@ describe('Tag list', () => {
 	};
 	const blogTag = { id: 'btag_1', slug: 'silk', name: { en: 'Silk' }, description: {}, status: 'draft' };
 
-	it('fills the table and opens the right edit screen', () => {
-		const { fixture, page, router } = tagSetup();
+	it('fills the table and opens the edit screen', () => {
+		const { page, router } = tagSetup();
 		expect(page.tableConfig().total).toBe(0);
 		data.set({ data: [{ id: 1 }], total: 1 });
 		TestBed.tick();
 		expect(page.tableConfig().total).toBe(1);
 		page.onTableChange({ page: 1 });
 		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
-		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/tag/edit/1');
-		fixture.componentRef.setInput('tagType', 'post');
-		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
 		expect(router.navigateByUrl).toHaveBeenLastCalledWith('/blog/tag/edit/1');
-		fixture.componentRef.setInput('tagType', null);
-		TestBed.tick();
-		expect(lastParams?.()).toEqual({ page: 1, type: undefined });
-		for (const actionToPerform of ['status', 'delete', 'deleteAll', 'other']) {
-			page.onActionClicked({ actionToPerform, data: {} } as never);
-		}
+		page.onActionClicked({ actionToPerform: 'other', data: {} } as never);
+		expect(router.navigateByUrl).toHaveBeenCalledTimes(1);
 	});
 
 	it('switches, deletes and bulk-deletes blog tags through the blog API', () => {
-		const { fixture, page, blogs } = tagSetup();
-		fixture.componentRef.setInput('tagType', 'post');
+		const { page, blogs } = tagSetup();
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 1, blog: blogTag } } as never);
 		expect(blogs.saveTerm).toHaveBeenCalledWith('tags', 'btag_1', {
 			name: { en: 'Silk' },
@@ -308,8 +309,7 @@ describe('Tag list', () => {
 			status: 400,
 			error: { error: { issues: [{ path: ['name', 'bn'], code: 'go_live_blocked', message: 'x' }] } },
 		});
-		const { fixture, page, toasts } = tagSetup(() => throwError(() => refusal) as never);
-		fixture.componentRef.setInput('tagType', 'post');
+		const { page, toasts } = tagSetup(() => throwError(() => refusal) as never);
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 1, blog: blogTag } } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 0 } } as never);
@@ -424,7 +424,15 @@ describe('Blog list', () => {
 	});
 });
 
+/** Somebody signed in with these rights. */
+const signedIn = (...permissions: string[]) => ({
+	provide: AuthStore,
+	useValue: { permissions: signal(permissions) },
+});
+
 const productDeps = () => [
+	signedIn('product.publish'),
+	{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 	{ provide: ProductService, useValue: { goLive: vi.fn() } },
 	{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 	{
@@ -437,9 +445,10 @@ const productDeps = () => [
 			list: vi.fn(() =>
 				of({
 					items: [
-						{ kind: 'edit', productId: 'p2' },
-						{ kind: 'new', productId: null },
+						{ id: 'd1', kind: 'edit', productId: 'p2' },
+						{ id: 'd2', kind: 'new', productId: null },
 					],
+					total: 2,
 					mine: 2,
 				}),
 			),
@@ -473,8 +482,10 @@ describe('Product list', () => {
 		expect(params?.()).toEqual({ search: undefined, page: 1, pageSize: 15, missing: null });
 	});
 
-	it('maps the catalogue rows', () => {
+	it('maps the catalogue rows', async () => {
 		const { page } = render(Product, productDeps());
+		// The drafts are read page by page, so they come a moment later.
+		await vi.waitFor(() => expect((page as unknown as { drafted: () => Set<string> }).drafted().size).toBe(1));
 		expect(page.tableConfig().total).toBe(0);
 		data.set({
 			items: [
@@ -603,6 +614,7 @@ describe('Review moderation', () => {
 				{ provide: NgbModal, useValue: modal },
 				{ provide: QueryClient, useValue: queries },
 				{ provide: NotificationService, useValue: notification },
+				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 			],
 			'/review',
 			'<ng-template #photosModal></ng-template>',
@@ -663,9 +675,9 @@ describe('Review moderation', () => {
 		const { page, gateway, queries, notification } = setup();
 		await page.onActionClicked({ actionToPerform: 'approve', data: { id: 'r1' } } as never);
 		expect(gateway.moderate).toHaveBeenCalledWith('r1', 'approve');
-		expect(notification.showSuccess).toHaveBeenLastCalledWith('Review approved.');
+		expect(notification.showSuccess).toHaveBeenLastCalledWith('review_approved');
 		await page.onActionClicked({ actionToPerform: 'reject', data: { id: 'r1' } } as never);
-		expect(notification.showSuccess).toHaveBeenLastCalledWith('Review rejected.');
+		expect(notification.showSuccess).toHaveBeenLastCalledWith('review_rejected');
 		expect(queries.invalidateQueries).toHaveBeenCalledTimes(2);
 	});
 
@@ -673,7 +685,7 @@ describe('Review moderation', () => {
 		const { page, gateway, notification } = setup();
 		gateway.moderate.mockReturnValue(throwError(() => new Error('down')) as never);
 		await page.onActionClicked({ actionToPerform: 'approve', data: { id: 'r1' } } as never);
-		expect(notification.showError).toHaveBeenCalledOnce();
+		expect(notification.showError).toHaveBeenCalledExactlyOnceWith('review_moderation_failed');
 	});
 });
 
@@ -682,6 +694,7 @@ describe('Redirects', () => {
 		{ id: '1', sourcePath: '/old', statusCode: 301, targetPath: '/new', reason: 'manual' },
 		{ id: '2', sourcePath: '/gone', statusCode: 410, reason: 'slug_change' },
 	];
+	const langChanges$ = new BehaviorSubject('en');
 	const setup = (url = '/redirect', answer: unknown = of(rows)) => {
 		const api = {
 			list: vi.fn(() => answer),
@@ -706,6 +719,15 @@ describe('Redirects', () => {
 				[
 					{ provide: RedirectService, useValue: api },
 					{ provide: ActivatedRoute, useValue: route },
+					{
+						provide: TranslocoService,
+						useValue: {
+							translate: (key: string, _params?: object, lang = langChanges$.value) => `${lang}:${key}`,
+							langChanges$,
+							selectTranslation: () => langChanges$.pipe(map((lang) => ({ lang }))),
+							getActiveLang: () => langChanges$.value,
+						},
+					},
 				],
 				url,
 			),
@@ -755,6 +777,48 @@ describe('Redirects', () => {
 		expect(page.tableConfig().total).toBe(2);
 		page.setReason('slug_change');
 		expect(page.tableConfig().total).toBe(1);
+	});
+
+	it('says each reason and kind of record in the filter’s words, in the reader’s language', () => {
+		const written = [
+			{ id: '1', sourcePath: '/a', statusCode: 410, reason: 'legacy_woo' },
+			{ id: '2', sourcePath: '/b', statusCode: 410, reason: 'product_archived', entityType: 'product' },
+			{ id: '3', sourcePath: '/c', statusCode: 301, reason: 'slug_change', entityType: 'blog_post' },
+			{ id: '4', sourcePath: '/d', statusCode: 301, reason: 'other_code', entityType: 'other_kind' },
+		];
+		const { page } = setup('/redirect', of(written));
+		const shown = () => page.tableConfig().data?.map((row) => [row.reasonText, row.entityText]);
+		expect(shown()).toEqual([
+			['en:legacy', ''],
+			['en:discontinue', 'en:product'],
+			['en:rename', 'en:blog'],
+			['en:other_code', 'en:other_kind'],
+		]);
+		// The search reads the words on the page.
+		page.onTableChange({ search: 'legacy' });
+		expect(page.tableConfig().data?.map((row) => row.sourcePath)).toEqual(['/a']);
+		langChanges$.next('bn');
+		expect(shown()).toEqual([['bn:legacy', '']]);
+		langChanges$.next('en');
+	});
+
+	it.each(['en', 'bn'])('has a word for every reason the API writes, in %s', (lang) => {
+		const words = JSON.parse(
+			readFileSync(resolve(__dirname, `../../../public/assets/i18n/${lang}.json`), 'utf8'),
+		) as Record<string, string>;
+		expect(REDIRECT_REASONS.map(({ value }) => value).sort()).toEqual([...SeoRedirectReason.options].sort());
+		expect(REDIRECT_REASONS.filter(({ key }) => !words[key])).toEqual([]);
+	});
+
+	it('offers every reason in the filter in words, and follows the language', () => {
+		const { page } = setup();
+		const keys = ['all', ...REDIRECT_REASONS.map(({ key }) => key)];
+		expect(page.reasons().map(({ value }) => value)).toEqual(['', ...REDIRECT_REASONS.map(({ value }) => value)]);
+		expect(page.reasons().map(({ label }) => label)).toEqual(keys.map((key) => `en:${key}`));
+		langChanges$.next('bn');
+		TestBed.tick();
+		expect(page.reasons().map(({ label }) => label)).toEqual(keys.map((key) => `bn:${key}`));
+		langChanges$.next('en');
 	});
 
 	it('edits and deletes a row', () => {
@@ -807,7 +871,8 @@ describe('Add-on templates', () => {
 	];
 	const setup = (url = '/addon-template', answer: unknown = of(rows)) => {
 		const api = { list: vi.fn(() => answer), remove: vi.fn(() => of(undefined)), save: vi.fn(() => of({})) };
-		return { ...render(AddonTemplate, [{ provide: AddonTemplateService, useValue: api }], url), api };
+		const deps = [signedIn('product.edit', 'product.price'), { provide: AddonTemplateService, useValue: api }];
+		return { ...render(AddonTemplate, deps, url), api };
 	};
 
 	it('loads the list, or nothing on failure', () => {

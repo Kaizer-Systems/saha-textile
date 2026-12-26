@@ -69,6 +69,8 @@ export const LeaveFormView = z.object({
 		locationName: z.string(),
 	}),
 	today: IsoDate,
+	/** The first and the last day leave may be asked for, for whoever fills in the form; null: no limit there. */
+	open: z.object({ first: IsoDate.nullable(), last: IsoDate.nullable() }),
 	/** What Save does: asks for yourself, applies at once (may change days), or waits on the worklist. */
 	outcome: z.enum(['self', 'direct', 'worklist']),
 	/** Who answers the request, by name, with the role that lets them. */

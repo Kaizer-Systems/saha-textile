@@ -4,7 +4,7 @@ slug: /payments/ccavenue
 description: "The INR gateway role: HDFC's documentation and the calls this project makes."
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: CCAvenue HDFC VAS integration kit non-seamless initiateTransaction encResp orderStatusTracker refundOrder DoWebTrans working key access code
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -125,7 +125,7 @@ These points come from HDFC PG Helpdesk's written answers. They apply to CCAvenu
 
 ## 2. Endpoints we use
 
-`CcavenuePaymentGateway` (`packages/adapters-payments`) implements `PaymentGatewayPort` (`packages/core-domain/src/ports/payment-gateway.port.ts`), and the API binds it to the `INR_PAYMENT_GATEWAY` token. Its callers are the shop checkout's Pay (`POST /storefront/checkout/place`), the return and order status echo routes (`POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify`), the shop's return page, **Check payment status** and the minute-by-minute sweep. The admin's rupee payment requests use its quick invoice (`generateQuickInvoice`, read back with `invoiceList`). The adapter is tested against the printed samples; no call has run against CCAvenue's test system ([Limitations](#limitations)). The design around these calls is in [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
+`CcavenuePaymentGateway` (`packages/adapters-payments`) implements `PaymentGatewayPort` (`packages/core-domain/src/ports/payment-gateway.port.ts`), and the API binds it to the `INR_PAYMENT_GATEWAY` token. Its callers are the shop checkout's Pay (`POST /storefront/checkout/place`), the return and order status echo routes (`POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify`), the shop's return page, **Check payment status** and the minute-by-minute sweep. The admin's rupee payment requests use its quick invoice (`generateQuickInvoice`, read back with `invoiceList`, which also finds a request by its number when the answer to the first call was lost). The adapter is tested against the printed samples; no call has run against CCAvenue's test system ([Limitations](#limitations)). The design around these calls is in [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
 
 Each entry follows the record that [Route inventory § Adding a route](/api/route-inventory#adding-a-route) requires for a route: actor, method and path, authentication, request and response contracts, idempotency, side effects, and tests. The callback routes appear in OpenAPI and [Scalar](/api/openapi-and-scalar) like every other route. This page is the vendor-side reference.
 
@@ -369,7 +369,7 @@ A deploy swaps old and new copies side by side, so it causes no gap ([Deploys wi
 - No call has run against CCAvenue. The encryption matches OpenSSL and the transcribed kit scheme, using a generated key, and the reply shapes come from the printed samples. A test transaction may show differences.
 - Testing against CCAvenue needs the test Merchant ID, Access Code and Working Key, and the site's URL registered on the test account. On an account with Ignore IP and URL, no IP is registered, and the test can run from a developer machine.
 - A paid callback that meets a "no record" status answer (51419, 51313, 51308) goes to `review`. HDFC states that the Status API can answer "record not found" for a while before the bank shares a transaction's records, so a genuine payment can wait for an operator instead of settling automatically.
-- The status map reads a Status API `Initiated` as `pending`, while HDFC describes `Initiated` as final with a failed outcome. An abandoned attempt therefore stays `pending`, and the sweep keeps asking about it for two days, instead of reading as failed.
+- The status map reads a Status API `Initiated` as `pending`, while HDFC describes `Initiated` as final with a failed outcome. An abandoned attempt therefore stays `pending`, and the sweep keeps asking about it for two days, instead of reading as failed. The report also carries `onlyOpened`, which says the shopper did no more than open the page: the shop then lets their changed checkout [take that order's place](/business-flows/checkout#a-changed-checkout-takes-the-first-orders-place). `Awaited` never carries it.
 - The cipher has no authentication tag and uses a fixed IV. The return route must answer every failure identically and be rate limited, or an attacker could learn from the differences.
 - `orderNo` is optional in `verifyCallback`, because one printed sample shows `encResp` alone. When present it must match.
 - A retry that gives one order id a second `tracking_id` goes to `review`.

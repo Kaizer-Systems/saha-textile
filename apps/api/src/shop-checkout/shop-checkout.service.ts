@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
@@ -8,40 +8,47 @@ import {
 	Optional,
 	UnauthorizedException,
 } from '@nestjs/common';
-import type {
-	CartGiftCard,
-	CheckoutGiftCards,
-	CartView,
-	CartViewLine,
-	CheckoutAddressChoice,
-	CheckoutHandoff,
-	CheckoutPlace,
-	CheckoutQuote,
-	CheckoutRequest,
-	Customer,
-	Order,
-	OrderGiftCard,
-	OrderLine,
-	OrderPayment,
-	PayBlockedReason,
-	ShippingCartTryResult,
+import {
+	PostalAddressInput,
+	type CartGiftCard,
+	type CheckoutGiftCards,
+	type CartView,
+	type CartViewLine,
+	type CheckoutAddressChoice,
+	type CheckoutHandoff,
+	type CheckoutPlace,
+	type CheckoutQuote,
+	type CheckoutRequest,
+	type Customer,
+	type Order,
+	type OrderGiftCard,
+	type OrderLine,
+	type OrderPayment,
+	type PayBlockedReason,
+	type PaymentGateway,
+	type ShippingCartTryResult,
 } from '@saha-textile/contracts';
 import {
 	DuplicateOrderKeyError,
 	applyCoupons,
 	asksForAddressInHomeCountry,
+	checkoutChoicesText,
+	checkoutOrderKeyText,
+	checkoutSeenText,
 	decideInvoiceAddress,
 	firstCurrencyFor,
 	holdIsLive,
 	businessBuyer,
-	gstStateCodeOf,
 	holdUntilFrom,
 	isCompleteIndianAddress,
 	derivePaymentStatus,
 	orderBalance,
+	replacedByNewerOrder,
 	roundMoney,
 	wholeRupees,
 	warnIndiaBillingForeignCurrency,
+	couponBuyerKey,
+	CouponUsedUpError,
 	type AdminOrderRepository,
 	type BusinessBuyerDetails,
 	type CouponContext,
@@ -51,6 +58,7 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type ShippingRuleRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 	walletTake,
 	spreadDiscount,
@@ -59,6 +67,7 @@ import {
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
 import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
+import { takeCouponUses } from '../admin-orders/coupon-uses';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CartLinesService } from '../cart/cart-lines.service';
@@ -75,18 +84,31 @@ import {
 	SHIPPING_RULE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
-import { ShopPaymentsService } from './shop-payments.service';
+import {
+	EarlierOrderMoved,
+	ShopPaymentsService,
+	gatewayForNewPayment,
+	ownOrderBeingPaid,
+	type FreeOrder,
+	type ShortOf,
+} from './shop-payments.service';
+import { isBalanceShort, shortSku } from './pay-refusals';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
+
+/** A comparable value of a text: short, the same on every server, and it says nothing of what it was made from. */
+const valueOf = (text: string): string => createHash('sha256').update(text).digest('base64url');
 
 /** Everything the quote worked out, kept for placing the order from the same figures. */
 interface Built {
@@ -109,6 +131,8 @@ interface Built {
 	cards: CartViewLine[];
 	/** What the gift card balance takes, lot by lot. */
 	giftPlan: GiftCardPlan;
+	/** The gateway a new payment in this currency goes to (Settings › Payment method); null when none takes it. */
+	gateway: PaymentGateway | null;
 }
 
 /**
@@ -140,7 +164,11 @@ export class ShopCheckoutService {
 		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		/** The customer wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
+		/**
+		 * The customer wallet (owner, 29 Nov): its balance at checkout. What the balances paid on an order is read by
+		 * the order money rule when Pay decides whether anything is left for a gateway
+		 * (`ShopPaymentsService.placeWhenNothingDue`), so the payments store below is not read here.
+		 */
 		@Optional()
 		@Inject(WalletService)
 		private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'> | null = null,
@@ -150,7 +178,7 @@ export class ShopCheckoutService {
 		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
 		@Optional()
 		@Inject(PaymentRoutingService)
-		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady' | 'current'> | null = null,
 		/** Gift cards (7 Dec 2026): the gift card balance spent first, and gift cards bought; last, like the above. */
 		@Optional()
 		@Inject(GiftCardsService)
@@ -165,6 +193,9 @@ export class ShopCheckoutService {
 		@Optional()
 		@Inject(MarketingConsentService)
 		private readonly consents: Pick<MarketingConsentService, 'offersOf'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	async quote(
@@ -176,8 +207,28 @@ export class ShopCheckoutService {
 	}
 
 	/**
-	 * Pay. A repeated key (a double press, or Pay again after an unfinished payment) reuses the order:
-	 * its pieces are held again when the hold has ended, and a new attempt starts.
+	 * Pay. One checkout makes one order (audit B-09, A-43):
+	 *
+	 * - the same request sent again (its `idempotencyKey`) answers with its order;
+	 * - another request for the same checkout (Pay in a second tab, Back and Pay again, a second API copy) finds the
+	 *   order this checkout already made by the checkout's key, which is what the shopper saw plus the business
+	 *   details typed at Pay. The database allows one order per checkout until that order is cancelled, whatever its
+	 *   amount (`once-per.ts`), so two requests arriving together still end with one order and one hold on the pieces;
+	 * - an order found either way is used only while the request chooses what it was made with (`asChosen`): an address
+	 *   picked while the page's next price was on its way is refused, as below;
+	 * - only when neither exists is an order made, and then only if the live bag still gives what the shopper saw.
+	 *
+	 * An order found placed already (placed with nothing to pay, or paid from another tab, while its lines are still
+	 * leaving the bag) is the answer as it stands, with no gateway step. A reused order still waiting for payment has
+	 * its pieces held again when the hold has ended, and a new attempt starts. Each press is its
+	 * own attempt at the gateway; when two gateway pages of the one order are both paid, the second payment is kept
+	 * on the order as money paid ahead and the order is flagged `paidTwice` for staff to refund
+	 * (`ShopPaymentsService.record`).
+	 *
+	 * A checkout changed in any way (an address corrected, a line added, another currency) has another key and makes
+	 * its own order. When the earlier one, unpaid, is in another currency, or holds the last pieces, a coupon or the balance
+	 * this one needs, this one takes its place (`takingOver`); otherwise it stays open until it is paid or the unpaid sweep
+	 * cancels it.
 	 */
 	async place(
 		input: CheckoutPlace,
@@ -187,61 +238,243 @@ export class ShopCheckoutService {
 	): Promise<CheckoutHandoff> {
 		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
 		const key = `shop:${principal.userId}:${input.idempotencyKey}`;
-		const existing = await this.orders.findByIdempotencyKey(key);
+		const checkoutKey = valueOf(
+			checkoutOrderKeyText(
+				principal.userId,
+				input.seen,
+				input.buyer.kind === 'business'
+					? { businessName: input.buyer.businessName, gstin: input.buyer.gstin, taxId: input.buyer.taxId }
+					: { businessName: null, gstin: null, taxId: null },
+			),
+		);
+		const keys = { request: key, checkout: checkoutKey };
+		const existing = await this.madeBy(keys);
+		// The same request again for an order that is placed already (a second press after the first placed it with
+		// nothing to pay, or a request sent again after its payment landed): the same answer, and nothing is done twice.
+		if (existing && placedAlready(existing)) return noGatewayStep(existing);
 		const order = existing
-			? await this.reuse(existing, now)
-			: await this.create(input, principal, key, locale, now);
-		// The customer wallet paid it all: placed now, nothing to pay at a gateway.
-		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
-			const placed = await this.payments.placedByWallet(order, now);
-			return { orderId: placed.id, orderNumber: placed.orderNumber, handoff: { kind: 'none' } };
-		}
-		const attempt = await this.payments.start(order, order.locale ?? locale, now);
+			? await this.reuse(existing, input, principal, now)
+			: await this.create(input, principal, keys, locale, now).catch(async (refusal: unknown) => {
+					// Another press of this checkout made its order while this one was on its way (the same request
+					// again, or another tab or API copy), and what stopped this one is that order's own doing: it has
+					// the pieces, the coupon or the balance, or the bag is empty since. This one's work was undone with
+					// its transaction, and it carries on with that order, as it does with one found from the start.
+					const first = await this.madeBy(keys);
+					if (!first) throw refusal;
+					return placedAlready(first) ? first : this.reuse(first, input, principal, now);
+				});
+		// Nothing left to pay places the order now, with no gateway step: one rule, read from the order's own money,
+		// whether the wallet or the gift card balance paid it all or its discounts took its whole price
+		// (`ShopPaymentsService.placeWhenNothingDue`). Only an order with something still due goes to a gateway.
+		const settled =
+			order.status === 'awaiting_payment' ? await this.payments.placeWhenNothingDue(order, now) : order;
+		if (placedAlready(settled)) return noGatewayStep(settled);
+		// Cancelled since this press made it: the shopper's other tab checked out again and took its place.
+		if (settled.status === 'cancelled') throw notPayable(settled);
+		const attempt = await this.payments.start(settled, settled.locale ?? locale, now);
 		if (!attempt.handoff) {
 			throw new ConflictException(codedRefusal('payment_not_started', 'The payment could not start', 'pay'));
 		}
-		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
+		return { orderId: settled.id, orderNumber: settled.orderNumber, handoff: attempt.handoff };
 	}
 
-	/** Whether the wallet's and the gift card balance's shares already pay the whole order. */
-	private async walletCovers(order: Order): Promise<boolean> {
-		if (!this.walletPayments) return false;
-		const paid = (await this.walletPayments.listByOrder(order.id))
-			.filter((p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received')
-			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
-		return paid > 0 && paid >= Math.round(order.totalINR * 100);
+	/** The order this checkout already made, if there is one: by this very request, or by another press for the same. */
+	private async madeBy(keys: { request: string; checkout: string }): Promise<Order | null> {
+		return (
+			(await this.orders.findByIdempotencyKey(keys.request)) ??
+			(await this.orders.findByCheckoutKey(keys.checkout))
+		);
 	}
 
-	private async reuse(order: Order, now: Date): Promise<Order> {
-		if (order.status !== 'awaiting_payment') {
-			throw new ConflictException(
-				codedRefusal('order_not_payable', 'This order is no longer waiting for payment', 'pay', {
-					status: order.status,
-					orderNumber: order.orderNumber,
-				}),
-			);
+	/**
+	 * A step of Pay that keeps the order's pieces, takes its share from the shopper's balances and its coupon uses (B-11).
+	 * When one of them is not to be had, the step is undone, and the shopper's own unpaid orders are asked for it (owner,
+	 * 2026-12-24): they went back from the payment page and changed something.
+	 *
+	 * - One of them has it and nobody has paid that order: the step runs again with it, and this order takes its place
+	 *   in the same transaction.
+	 * - That order is paid, or may be at this moment, or staff made it: Pay names it and changes nothing.
+	 * - None has it: the pieces are sold, or the coupon's last use or the balance went elsewhere and Pay shows the price as
+	 *   it is now. A use or a balance that came back in between is tried again.
+	 *
+	 * An earlier order that moved after it was judged is judged again. Two tabs doing this at once end with one order
+	 * holding the piece and the use, because both write the earlier order.
+	 */
+	private async takingOver<T>(
+		step: (earlier: readonly FreeOrder[]) => Promise<T>,
+		input: CheckoutPlace,
+		principal: AuthenticatedPrincipal,
+		now: Date,
+		/** The order this step is for, when it is made already: it never takes its own place. */
+		own: string | null = null,
+		/** Orders whose place it takes whether it is short of anything or not (the shopper changed the currency). */
+		left: readonly FreeOrder[] = [],
+	): Promise<T> {
+		let earlier = [...left];
+		/** What was short last. */
+		let short: ShortOf = { kind: 'piece' };
+		for (let retry = 0; ; retry += 1) {
+			try {
+				return await step(earlier);
+			} catch (error) {
+				if (retry >= 4) throw error;
+				if (error instanceof EarlierOrderMoved) {
+					const again = await this.payments.earlier(error.orderId, now);
+					if (again.kind === 'beingPaid') throw ownOrderBeingPaid(again.order.orderNumber, short);
+					earlier = earlier.filter((one) => one.order.id !== error.orderId);
+					if (again.kind === 'free') earlier.push(again);
+					continue;
+				}
+				let holders: Order[];
+				if (error instanceof CouponUsedUpError) {
+					short = { kind: 'coupon', code: await this.codeOf(error.couponId, input, principal, now) };
+					const buyer = couponBuyerKey({ userId: principal.userId });
+					const ids = await this.coupons.heldUses(error.couponId, buyer);
+					holders = (await Promise.all(ids.map((id) => this.orders.findById(id)))).flatMap(
+						(order) => order ?? [],
+					);
+				} else if (isBalanceShort(error)) {
+					short = { kind: 'balance' };
+					// The page counted what the shopper's own waiting orders hold. A balance spent anywhere else since
+					// changes what this checkout costs them, and Pay shows it.
+					const { quote } = await this.build(input, principal, now);
+					if (quote.seen !== input.seen) throw amountChanged(input, quote);
+					holders = (await this.payments.waitingShares(principal.userId)).orders;
+				} else {
+					const sku = shortSku(error);
+					if (sku === null) throw error;
+					short = { kind: 'piece' };
+					holders = (await this.orders.listKeepingPieces(principal.userId)).filter((order) =>
+						order.lines.some((line) => line.held && line.sku === sku),
+					);
+				}
+				const asked = new Set([own, ...earlier.map((one) => one.order.id)]);
+				const free = await this.firstFree(
+					holders.filter((order) => !asked.has(order.id)),
+					short,
+					now,
+				);
+				if (free) earlier = [...earlier, free];
+				else if (short.kind === 'piece') throw error;
+			}
+		}
+	}
+
+	/** The code of a coupon that is used up, while the checkout is still what the shopper saw; else Pay shows it anew. */
+	private async codeOf(
+		couponId: string,
+		input: CheckoutPlace,
+		principal: AuthenticatedPrincipal,
+		now: Date,
+	): Promise<string> {
+		const { quote } = await this.build(input, principal, now);
+		// The page still offers a coupon the shopper's own waiting orders hold. Two orders of one shopper never share a
+		// use: one of those gives its use up, or is named.
+		const row = quote.coupons.find((applied) => applied.couponId === couponId);
+		if (!row || quote.seen !== input.seen) throw amountChanged(input, quote);
+		return row.code;
+	}
+
+	/** The first of the shopper's own orders that a newer one may take the place of; or Pay's refusal, naming one. */
+	private async firstFree(holders: readonly Order[], short: ShortOf, now: Date): Promise<FreeOrder | null> {
+		let refused: ConflictException | null = null;
+		for (const holder of holders) {
+			if (holder.channel !== 'shop') {
+				// Staff made it for the shopper: the shop never cancels it.
+				refused ??= ownOrderWaiting(holder.orderNumber, short.kind === 'coupon' ? short.code : null);
+				continue;
+			}
+			const earlier = await this.payments.earlier(holder.id, now);
+			if (earlier.kind === 'free') return earlier;
+			if (earlier.kind === 'beingPaid') refused ??= ownOrderBeingPaid(holder.orderNumber, short);
+		}
+		if (refused) throw refused;
+		return null;
+	}
+
+	/**
+	 * Whether the request chooses what the order was made with. The order is found by what the page showed, and a choice
+	 * made while the next price was still on its way is not in that: carrying on would send the parcel to the address the
+	 * shopper has just changed.
+	 */
+	private async asChosen(order: Order, input: CheckoutPlace, principal: AuthenticatedPrincipal): Promise<boolean> {
+		const { delivery, billing } = await this.chosen(input, principal);
+		const kept = order.addresses as NonNullable<Order['addresses']>;
+		return (
+			checkoutChoicesText({
+				currency: input.currency,
+				couponCodes: input.couponCodes,
+				delivery,
+				billing: input.billing ? billing : null,
+				addressInIndia: input.addressInIndia,
+				wallet: input.useWallet,
+				giftCards: input.useGiftCards ?? false,
+			}) ===
+			checkoutChoicesText({
+				currency: order.currency,
+				couponCodes: order.coupons.map((coupon) => coupon.code),
+				delivery: kept.delivery,
+				billing: kept.billingSameAsDelivery ? null : kept.billing,
+				addressInIndia: kept.addressInIndia,
+				...(await this.payments.balancesOn(order)),
+			})
+		);
+	}
+
+	private async reuse(
+		order: Order,
+		input: CheckoutPlace,
+		principal: AuthenticatedPrincipal,
+		now: Date,
+	): Promise<Order> {
+		if (order.status !== 'awaiting_payment') throw notPayable(order);
+		if (!(await this.asChosen(order, input, principal))) {
+			// A code that was refused, or a balance with nothing to take, is on the request and not on the order. The
+			// price says whether it is the same checkout: when it isn't what the shopper saw, nothing is charged.
+			const { quote } = await this.build(input, principal, now);
+			if (quote.seen !== input.seen) throw amountChanged(input, quote);
 		}
 		if (holdIsLive(order.holdUntil, now) && order.lines.some((line) => line.held)) return order;
 		const at = now.toISOString();
-		return this.transactions.withTransaction(async (context) => {
+		const holdAgain = async (context: TransactionContext, earlier: readonly FreeOrder[]) => {
+			for (const one of earlier)
+				await this.payments.replaceWithin(
+					one,
+					{ orderNumber: order.orderNumber, couponCodes: input.couponCodes },
+					context,
+					now,
+				);
 			const current = (await this.orders.findById(order.id)) ?? order;
 			const held = current.lines.some((line) => line.held);
-			if (!held) await this.stock.reserve(current, current.lines, null, context, at);
+			const placed = held ? current : await this.stock.keepAgain(current, null, context, at);
 			const next: Order = {
-				...current,
+				...placed,
 				holdUntil: holdUntilFrom(now),
 				lastPayAt: at,
-				lines: current.lines.map((line) => ({ ...line, held: keepsStock(line) })),
-				history: [...current.history, historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set' } })],
+				lines: placed.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+				history: [
+					...current.history,
+					historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set', ...inPlaceOf(earlier) } }),
+				],
 			};
-			return this.orders.update(next, current.revision, context, metaOf(next));
-		});
+			const saved = await this.orders.update(next, current.revision, context, metaOf(next));
+			// Its coupon uses went back with its pieces when the hold ended; one it still has is left as it is.
+			await takeCouponUses(this.coupons, saved, context);
+			return saved;
+		};
+		return this.takingOver(
+			(earlier) => this.transactions.withTransaction((context) => holdAgain(context, earlier)),
+			input,
+			principal,
+			now,
+			order.id,
+		);
 	}
 
 	private async create(
 		input: CheckoutPlace,
 		principal: AuthenticatedPrincipal,
-		key: string,
+		keys: { request: string; checkout: string },
 		locale: string,
 		now: Date,
 	): Promise<Order> {
@@ -252,37 +485,19 @@ export class ShopCheckoutService {
 				codedRefusal('pay_blocked', 'Pay is off for this checkout', 'checkout', { reason: quote.payBlocked }),
 			);
 		}
-		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded. The
-		// refusal is the page's own (path `request`): its rate popup explains it, so the shop's error toast stays out.
-		const walletTakes = quote.wallet?.takes ?? 0;
-		const giftCardTakes = quote.giftCards?.takes ?? 0;
-		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
-		if (
-			input.expected &&
-			(moved(input.expected.total, quote.totals.total) ||
-				moved(input.expected.walletTakes, walletTakes) ||
-				moved(input.expected.giftCardTakes ?? 0, giftCardTakes))
-		)
-			throw new ConflictException(
-				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'request', {
-					totalBefore: input.expected.total,
-					totalAfter: quote.totals.total,
-					walletTakesBefore: input.expected.walletTakes,
-					walletTakesAfter: walletTakes,
-					// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
-					inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
-				}),
-			);
-		// "Save to my addresses" with "Name this address" (shop17): saved when Pay is pressed.
-		for (const choice of [input.delivery, input.billing]) {
-			if (choice?.kind === 'new' && choice.saveAs) {
-				await this.addressBook.add(built.customer.id, {
-					...choice.address,
-					label: choice.saveAs,
-					isDefault: false,
-				});
-			}
-		}
+		// What the shopper saw must still hold (audit A-43, L-11; wallet brief W5 / Q7), for every order: the bag's
+		// lines, the addresses, the coupons, the delivery charge, what the wallet and the gift card balance take, the
+		// total and, through it, our rate. The live bag priced again gives another value when any of them changed
+		// while the page was open. The refusal is the page's own (path `request`): its popup shows the new figures,
+		// so the shop's error toast stays out.
+		if (input.seen !== quote.seen) throw amountChanged(input, quote);
+		// The same bag in the currency they paid in before: that order, unpaid, is cancelled in this one's own step.
+		const left = await this.payments.leftForAnotherCurrency(
+			built.customer.id,
+			quote.currency,
+			new Set([...built.goods, ...built.cards].map((line) => line.id)),
+			now,
+		);
 		const at = now.toISOString();
 		const actor = { id: built.customer.id, name: built.customer.displayName ?? built.billing.fullName };
 		// Promotional gift card money is a discount on the goods (brief "In the books"): spread over the lines as their
@@ -297,7 +512,8 @@ export class ShopCheckoutService {
 		for (const [lineId, paise] of promo)
 			built.couponByLine.set(lineId, round2((built.couponByLine.get(lineId) ?? 0) + paise / 100));
 		const promoINR = built.giftPlan.promoPaise / 100;
-		const lines = this.orderLines(built, at);
+		const sold = this.orderLines(built, at);
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const giftCards: OrderGiftCard[] = [];
 		for (const line of built.cards) {
 			const card = line.giftCard as CartGiftCard;
@@ -316,7 +532,7 @@ export class ShopCheckoutService {
 				}),
 			);
 		}
-		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
+		const deliveryCountry = built.delivery.country;
 		// A bag of gift cards alone has no shipping quote (nothing ships); Pay is off for an empty cart.
 		const shipped = built.shipping as ShippingCartTryResult | null;
 		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
@@ -333,7 +549,7 @@ export class ShopCheckoutService {
 			quote.currency === 'INR'
 				? round2(amountINR)
 				: round2(amountINR * built.conversion.rateFromINR * (1 + built.conversion.markupPercent / 100));
-		const base: Omit<Order, 'id' | 'orderNumber'> = {
+		const base: Omit<Order, 'id' | 'orderNumber' | 'history'> = {
 			userId: built.customer.id,
 			currency: quote.currency,
 			locale,
@@ -363,7 +579,8 @@ export class ShopCheckoutService {
 			promotionsApplied: [],
 			totalINR: round2(quote.totals.totalINR - promoINR),
 			totalPaid: round2(quote.totals.total - convertINR(promoINR)),
-			gateway: quote.currency === 'INR' ? 'ccavenue' : 'paypal',
+			// Recorded for the order's own reading; each payment attempt names the gateway that takes it.
+			...(built.gateway ? { gateway: built.gateway } : {}),
 			status: 'awaiting_payment',
 			statusTimeline: [{ status: 'awaiting_payment', at }],
 			channel: 'shop',
@@ -374,7 +591,8 @@ export class ShopCheckoutService {
 				businessId: null,
 				name: built.customer.displayName ?? built.billing.fullName,
 				email: built.customer.email ?? null,
-				mobile: built.billing.mobile ?? null,
+				// The address check asks every address for its mobile.
+				mobile: built.billing.mobile as NonNullable<CheckedPostalAddress['mobile']>,
 				...built.business,
 			},
 			addresses: {
@@ -408,25 +626,52 @@ export class ShopCheckoutService {
 			eWayBill: null,
 			packTicks: [],
 			parcelState: null,
-			history: [historyEntry(actor, at, 'created', { detail: { channel: 'shop', currency: quote.currency } })],
 			revision: 0,
 			createdAt: at,
 			updatedAt: at,
 		};
 		for (let retry = 0; ; retry += 1) {
 			try {
-				return await this.transactions.withTransaction(async (context) => {
+				const make = async (context: TransactionContext, earlier: readonly FreeOrder[]) => {
 					const orderNumber = await this.numbers.orderNumber(context, now);
+					// The shopper's earlier order lets go first, so its pieces are free for this one to keep.
+					for (const one of earlier)
+						await this.payments.replaceWithin(
+							one,
+							{ orderNumber, couponCodes: input.couponCodes },
+							context,
+							now,
+						);
 					// Where it goes from (accounts brief M2; Order to Invoice brief: one place, or two by itself), before its
 					// pieces are kept there.
-					const order: Order = await this.stock.route({
-						...base,
-						id: `ord_${randomUUID()}`,
-						orderNumber,
-						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+					const order: Order = await this.stock.route(
+						{
+							...base,
+							id: `ord_${randomUUID()}`,
+							orderNumber,
+							lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+							history: [
+								historyEntry(actor, at, 'created', {
+									detail: { channel: 'shop', currency: quote.currency, ...inPlaceOf(earlier) },
+								}),
+							],
+						},
+						context,
+					);
+					// Free at each line's own place and the website's to sell, checked in the update that keeps them: two
+					// shoppers taking the last online piece at the same moment end with one order.
+					await this.stock.reserve(order, order.lines, built.customer.id, context, at, {
+						guardLocation: true,
+						guardWebsite: true,
 					});
-					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
-					const created = await this.orders.create(order, key, context, metaOf(order));
+					// The checkout's key goes on the order with it, in this one write: a copy of what the order was made
+					// from, kept as issued on purpose (it names the checkout and never follows the bag afterwards). A
+					// second order for the same checkout meets the database's rule here and this whole step is undone:
+					// its number, its hold on the pieces and anything the wallet or a gift card paid.
+					const created = await this.orders.create(order, keys.request, context, {
+						...metaOf(order),
+						checkoutKey: keys.checkout,
+					});
 					// The gift card balance first (soonest expiry first), then the wallet: each paid with the order, in the
 					// same step (tenders, never discounts; promotional money is the discount above), so the order's money
 					// reads them at once: lists, payment links and Pay all see what is still due.
@@ -447,6 +692,10 @@ export class ShopCheckoutService {
 					}
 					if (quote.wallet && quote.wallet.takesINR > 0)
 						tenders.push(await this.payments.spendWallet(created, quote.wallet, context, now));
+					// Its coupon uses are held from now until it is paid (B-11): two shoppers taking a coupon's last use at
+					// the same moment end with one order at the coupon's price. Near the end of the step on purpose: every
+					// use writes the coupon, which another Pay with the same coupon waits for.
+					await takeCouponUses(this.coupons, created, context);
 					// Promotional money alone is no payment, but the order keeps its draws to give back if never paid.
 					if (!tenders.length && !discounts.length) return created;
 					const balance = orderBalance({ ...money, payments: tenders });
@@ -463,13 +712,46 @@ export class ShopCheckoutService {
 						}),
 					};
 					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
-				});
-			} catch (error) {
-				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && retry < 4) continue;
-				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
-					const first = await this.orders.findByIdempotencyKey(key);
-					if (first) return this.reuse(first, now);
+				};
+				const step = async (earlier: readonly FreeOrder[]) => {
+					try {
+						return await this.transactions.withTransaction((context) => make(context, earlier));
+					} catch (error) {
+						// Another press of this checkout made its order a moment before: that one has the pieces, the coupon
+						// or the balance this one is short of, and it is this checkout's order, not an earlier one to replace.
+						if (await this.orders.findByCheckoutKey(keys.checkout))
+							throw new DuplicateOrderKeyError('checkoutKey');
+						throw error;
+					}
+				};
+				const made = await this.takingOver(step, input, principal, now, null, left);
+				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
+				// that found the order already made saves nothing a second time.
+				for (const choice of [input.delivery, input.billing]) {
+					if (choice?.kind === 'new' && choice.saveAs) {
+						await this.addressBook.add(built.customer.id, {
+							...choice.address,
+							label: choice.saveAs,
+							isDefault: false,
+						});
+					}
 				}
+				return made;
+			} catch (error) {
+				if (isOrderNumberClash(error) && retry < 4) {
+					// B-24: the next try takes another number (a counting format's counter is moved past this one).
+					await this.numbers.skipOrderNumber(now);
+					continue;
+				}
+				// Another press made the order first: `place` carries on with that one. When it was cancelled since, the
+				// checkout is free again: try again.
+				if (
+					error instanceof DuplicateOrderKeyError &&
+					error.key !== 'orderNumber' &&
+					retry < 4 &&
+					!(await this.madeBy(keys))
+				)
+					continue;
 				throw error;
 			}
 		}
@@ -514,10 +796,8 @@ export class ShopCheckoutService {
 				lineTotalINR: line.lineTotalINR,
 				lineTotalPaid: convert(line.lineTotalINR),
 				pricing: {
-					regularUnitINR: fact?.regularSellingINR ?? line.basePriceINR,
+					...saleOnLine(line.sale, line.basePriceINR),
 					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-					saleUnitINR: fact?.currentSaleINR ?? null,
-					saleEventId: null,
 					zoneRule: null,
 					discounted: line.mrpINR !== null && line.basePriceINR < line.mrpINR,
 					// Shop orders take the shop price; zone pricing is for business orders made by staff.
@@ -545,20 +825,18 @@ export class ShopCheckoutService {
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<Built> {
-		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
-		const customer = await this.customers.findById(principal.userId);
-		if (!customer) throw new UnauthorizedException('Account not found');
+		const { customer, delivery, billing } = await this.chosen(input, principal);
 		const view = await this.cart.current({ principal });
 		const settings = await this.settings.get();
 		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
-		const delivery = await this.address(input.delivery, customer, 'delivery');
-		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
-		const billingCountry = billing.countryCode ?? billing.country;
-		const deliveryCountry = delivery.countryCode ?? delivery.country;
+		// Both come from the address check, which gives the country's code as `country` and always a State ('' for none).
+		const billingCountry = billing.country;
+		const deliveryCountry = delivery.country;
 		const business = businessBuyer(
 			input.buyer,
-			// An older saved address may hold only the State's name: its code is worked out from it (review A7).
-			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? gstStateCodeOf(billing.state) },
+			// The State's GST code as the address check gave it from the country data (saved addresses are checked
+			// again on use), never worked out from a typed State name.
+			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? null },
 			shippingSettings.homeCountry,
 		);
 		if ('problem' in business) {
@@ -582,6 +860,7 @@ export class ShopCheckoutService {
 		const decision = decideInvoiceAddress({
 			policy: shippingSettings.abroadPolicy,
 			homeCountry: shippingSettings.homeCountry,
+			buyerGstin: business.details.gstin,
 			billing: { ...billing, country: billingCountry },
 			delivery: { ...delivery, country: deliveryCountry },
 			givenAtCheckout: india,
@@ -625,7 +904,7 @@ export class ShopCheckoutService {
 					lines: parcel.map(({ productId, variationId, quantity }) => ({ productId, variationId, quantity })),
 					delivery: {
 						country: deliveryCountry,
-						state: delivery.state ?? null,
+						state: delivery.state as string,
 						pincode: delivery.postalCode || null,
 					},
 					shopper: {
@@ -646,11 +925,15 @@ export class ShopCheckoutService {
 		const conversion = await this.currency.convert(0, code).catch(() => {
 			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not on sale', 'currency'));
 		});
-		const gatewayId = code === 'INR' ? 'ccavenue' : 'paypal';
+		// Settings › Payment method decides which gateway takes a new payment in this currency (owner OD20; audit
+		// IB-4); a gateway switched off there takes none, whatever keys the server holds.
+		const gatewayId = await gatewayForNewPayment(code, this.routing);
 		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into. Decided once the wallet is known
 		// (below): a wallet that pays the whole order needs no gateway (wallet brief W2).
 		const gatewayMissing =
-			!this.gateways.get(gatewayId) || (!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
+			!gatewayId ||
+			!this.gateways.get(gatewayId) ||
+			(!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
 		const convert = (amountINR: number) =>
 			code === 'INR'
 				? round2(amountINR)
@@ -667,8 +950,10 @@ export class ShopCheckoutService {
 			lineId: line.id,
 			productId: line.productId,
 			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
+			tagIds: facts[index]?.product.tags ?? [],
 			amountINR: line.lineTotalINR,
-			onSale: line.setOnSale || facts[index]?.facts.currentSaleINR != null,
+			// On sale when a sale set the price in the bag, never by reading the sales a second time.
+			onSale: line.setOnSale || !!line.sale,
 			zonePriced: false,
 			isSet: Boolean(line.setHeading),
 		}));
@@ -685,13 +970,18 @@ export class ShopCheckoutService {
 				continue;
 			}
 			definitions.push(coupon);
+			// What this shopper's own orders hold while they wait for payment is left out, of their uses and of all: the
+			// order may be this very checkout's, priced again after Back. Pay takes the use for real, counting them all
+			// (`takingOver`).
+			const buyerKey = couponBuyerKey({ userId: customer.id });
+			const held = (await this.coupons.heldUses(coupon.id, buyerKey)).length;
 			contexts.set(coupon.id, {
 				channel: 'shop',
 				now: now.toISOString(),
 				buyer: { kind: 'person', customerId: customer.id, isFirstOrder: firstOrder, offers },
-				usesByThisBuyer: await this.coupons.usesBy(coupon.id, `customer:${customer.id}`),
+				usesByThisBuyer: (await this.coupons.usesBy(coupon.id, buyerKey)) - held,
 				// The coupon schema defaults the count to 0, so it is always a number.
-				usesInAll: coupon.usedCount,
+				usesInAll: coupon.usedCount - held,
 				deliveryINR: shippingResult?.amountINR ?? 0,
 			});
 		}
@@ -717,10 +1007,11 @@ export class ShopCheckoutService {
 		const totalINR = round2(sale.totalINR + cardsINR);
 
 		const notes: CheckoutQuote['notes'] = [];
-		if (settings.warnIndiaBillingForeignCurrency && warnIndiaBillingForeignCurrency(billingCountry, code)) {
+		// Each setting is read only for a sale it is about: one that cannot be read never stops the others.
+		if (warnIndiaBillingForeignCurrency(billingCountry, code) && settings.warnIndiaBillingForeignCurrency) {
 			notes.push('payFromIndiaInRupees');
 		}
-		if (settings.importDutyNotice === 'buyerPaysOnDelivery' && deliveryCountry !== shippingSettings.homeCountry) {
+		if (deliveryCountry !== shippingSettings.homeCountry && settings.importDutyNotice === 'buyerPaysOnDelivery') {
 			notes.push('importDutyBuyerPays');
 		}
 		// What the shop sells, not every enabled currency: with rupees alone (PayPal's keys missing) there is nothing
@@ -736,11 +1027,13 @@ export class ShopCheckoutService {
 
 		// The customer wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
 		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026), but the step still shows
-		// it greyed and names the dispute (wallet brief W23).
+		// it greyed and names the dispute (wallet brief W23). What the balances paid on the shopper's own unpaid shop orders
+		// is theirs too: the order may be this very checkout's, priced again after its payment did not go through.
+		const waiting = await this.payments.waitingShares(customer.id);
 		const [balanceINR, wholeINR, holds] = this.wallet
 			? await Promise.all([
-					this.wallet.available(customer.id),
-					this.wallet.balance(customer.id),
+					this.wallet.available(customer.id).then((free) => round2(free + waiting.walletINR)),
+					this.wallet.balance(customer.id).then((whole) => round2(whole + waiting.walletINR)),
 					this.wallet.holds(customer.id),
 				])
 			: [0, 0, []];
@@ -759,6 +1052,7 @@ export class ShopCheckoutService {
 						giftCardInBag: cards.length > 0,
 						use: input.useGiftCards ?? false,
 						inrPerUnit,
+						waiting: waiting.draws,
 					},
 					convert,
 					now,
@@ -767,7 +1061,9 @@ export class ShopCheckoutService {
 		const giftINR = giftPlan.view?.takesINR ?? 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, round2(totalINR - giftINR)) : 0;
 		const tendersINR = round2(giftINR + takesINR);
-		if (gatewayMissing && !(tendersINR > 0 && tendersINR >= totalINR)) payBlocked ??= 'noGateway';
+		// A gateway is needed only for what is left after the balances; with nothing left (the balances pay it all, or
+		// the discounts took the whole price) the order is placed without one, so a missing gateway blocks nothing.
+		if (gatewayMissing && round2(totalINR - tendersINR) > 0) payBlocked ??= 'noGateway';
 		const wallet: CheckoutQuote['wallet'] =
 			wholeINR > 0
 				? {
@@ -784,7 +1080,53 @@ export class ShopCheckoutService {
 		// A gift card bought in the shop's currency costs exactly what was typed (its rupees were chosen to convert back).
 		const cardPrice = (line: CartViewLine) =>
 			line.giftCard?.currency === code ? line.giftCard.amount : convert(line.lineTotalINR);
+		// What the shopper saw (core `checkoutSeenText`): everything this quote was priced from and the order will be
+		// made from, as one value the page sends back with Pay. Worked out from the live bag each time, never stored.
+		const seenLine = (line: CartViewLine) => ({
+			lineId: line.id,
+			productId: line.productId,
+			variationId: line.variationId,
+			quantity: line.quantity,
+			unitPriceINR: line.unitPriceINR,
+			lineTotalINR: line.lineTotalINR,
+			lineTotal: line.giftCard ? cardPrice(line) : convert(line.lineTotalINR),
+			couponINR: couponByLine.get(line.id) ?? 0,
+			options: line.options,
+			measurements: line.measurements,
+			parts: line.children.map((child) => ({
+				productId: child.productId,
+				variationId: child.variantId,
+				quantity: child.quantity,
+			})),
+			madeToOrder: line.madeToOrder === true,
+			giftCard: line.giftCard ?? null,
+		});
+		const seen = valueOf(
+			checkoutSeenText({
+				customerId: customer.id,
+				currency: code,
+				lines: [...goods, ...cards].map(seenLine),
+				coupons: run.applied,
+				shipping: {
+					chargeINR: shippingINR,
+					charge: convert(shippingINR),
+					zone:
+						shippingResult?.zone ??
+						(deliveryCountry === shippingSettings.homeCountry ? 'domestic' : 'international'),
+				},
+				totalINR,
+				total: convert(totalINR),
+				wallet: { takesINR, takes: convert(takesINR) },
+				giftCards: { takesINR: giftINR, takes: giftPlan.view?.takes ?? 0 },
+				delivery: { ...delivery, country: deliveryCountry },
+				billing: { ...billing, country: billingCountry },
+				billingSameAsDelivery: input.billing === null,
+				addressInIndia: india,
+				invoiceSource: invoice.source,
+			}),
+		);
 		const quote: CheckoutQuote = {
+			seen,
 			wallet,
 			giftCards: giftPlan.view,
 			currency: code,
@@ -796,6 +1138,8 @@ export class ShopCheckoutService {
 					unitPrice: convert(line.unitPriceINR),
 					lineTotal: convert(line.lineTotalINR),
 					couponAmount: convert(couponByLine.get(line.id) ?? 0),
+					problem: line.problem,
+					available: line.available,
 					cannotShipReason: cannotShip.get(index) ?? null,
 				})),
 				...cards.map((line) => ({
@@ -805,6 +1149,8 @@ export class ShopCheckoutService {
 					unitPrice: cardPrice(line),
 					lineTotal: cardPrice(line),
 					couponAmount: 0,
+					problem: line.problem,
+					available: null,
 					cannotShipReason: null,
 					giftCard: line.giftCard,
 				})),
@@ -850,7 +1196,18 @@ export class ShopCheckoutService {
 			goods,
 			cards,
 			giftPlan,
+			gateway: gatewayMissing ? null : gatewayId,
 		};
+	}
+
+	/** Who is checking out, and the addresses they chose as an order keeps them. */
+	private async chosen(input: CheckoutRequest, principal: AuthenticatedPrincipal | undefined) {
+		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
+		const customer = await this.customers.findById(principal.userId);
+		if (!customer) throw new UnauthorizedException('Account not found');
+		const delivery = await this.address(input.delivery, customer, 'delivery');
+		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
+		return { customer, delivery, billing };
 	}
 
 	private async address(
@@ -864,11 +1221,107 @@ export class ShopCheckoutService {
 				throw new BadRequestException(
 					codedRefusal('address_missing', 'That saved address does not exist', path),
 				);
-			return row as CheckedPostalAddress;
+			// Saved in a country we no longer offer: refused by its name, not as an address to correct.
+			await this.addressBook.refuseNotOffered(row);
+			// A saved address is checked again each time it is used (audit A-57), by the same check a typed address
+			// gets: a row may have been saved before the country rules, or its country data may have changed since.
+			// The order then keeps the State's name and, in India, its GST State code from the country data, never
+			// from what was once typed. A row the check cannot take (no country code, no mobile, a PIN code that is
+			// not in its State) is refused here, in the shopper's reach: they correct it or type a new one.
+			const typed = PostalAddressInput.safeParse({
+				fullName: row.fullName,
+				line1: row.line1,
+				line2: row.line2,
+				landmark: row.landmark,
+				city: row.city,
+				state: row.state,
+				subdivisionCode: row.subdivisionCode,
+				postalCode: row.postalCode,
+				countryCode: row.countryCode,
+				mobile: row.mobile,
+				altMobile: row.altMobile,
+			});
+			const refusal = () =>
+				new BadRequestException(
+					codedRefusal(
+						'saved_address_incomplete',
+						'That saved address needs correcting before it can be used',
+						path,
+					),
+				);
+			if (!typed.success) throw refusal();
+			return this.addressBook.check(typed.data).catch((error: unknown) => {
+				if (error instanceof BadRequestException) throw refusal();
+				throw error;
+			});
 		}
 		const checked = await this.addressBook.check(choice.address);
 		return checked;
 	}
+}
+
+/** An order past waiting for its payment and not cancelled: placed, or further along. */
+function placedAlready(order: Order): boolean {
+	return order.status !== 'awaiting_payment' && order.status !== 'cancelled' && order.status !== 'open';
+}
+
+/** Pay stops: the bag priced again no longer comes to what the shopper saw. The page's popup shows these figures. */
+function amountChanged(input: CheckoutPlace, quote: CheckoutQuote): ConflictException {
+	return new ConflictException(
+		codedRefusal('checkout_amount_changed', 'Your order changed; please check it and pay again', 'request', {
+			totalBefore: input.expected?.total ?? 0,
+			totalAfter: quote.totals.total,
+			walletTakesBefore: input.expected?.walletTakes ?? 0,
+			walletTakesAfter: quote.wallet?.takes ?? 0,
+			// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
+			inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+		}),
+	);
+}
+
+/** What the new order's history says of the orders it took the place of; their own history names this one. */
+function inPlaceOf(earlier: readonly FreeOrder[]): { replaces?: string } {
+	return earlier.length ? { replaces: earlier.map((one) => one.order.orderNumber).join(', ') } : {};
+}
+
+/** Pay's refusal when an order staff made for the shopper has the piece or the coupon, and waits for payment. */
+function ownOrderWaiting(orderNumber: string, coupon: string | null): ConflictException {
+	return new ConflictException(
+		coupon
+			? codedRefusal(
+					'coupon_on_waiting_order',
+					'That coupon is on another of your orders, which waits for payment',
+					'request',
+					{ coupon, orderNumber },
+				)
+			: codedRefusal(
+					'piece_on_waiting_order',
+					'A piece in your bag is on another of your orders, which waits for payment',
+					'request',
+					{ orderNumber },
+				),
+	);
+}
+
+/** Pay stops: the order this press goes on with waits for payment no longer. Named when a newer one took its place. */
+function notPayable(order: Order): ConflictException {
+	const newer = replacedByNewerOrder(order);
+	if (newer)
+		return ownOrderBeingPaid(
+			newer.orderNumber,
+			newer.coupon ? { kind: 'coupon', code: newer.coupon } : { kind: 'piece' },
+		);
+	return new ConflictException(
+		codedRefusal('order_not_payable', 'This order is no longer waiting for payment', 'pay', {
+			status: order.status,
+			orderNumber: order.orderNumber,
+		}),
+	);
+}
+
+/** Pay's answer for an order with no gateway step to take: the shop shows it as placed. */
+function noGatewayStep(order: Order): CheckoutHandoff {
+	return { orderId: order.id, orderNumber: order.orderNumber, handoff: { kind: 'none' } };
 }
 
 /** The shopper, as the order's history names them when the shop changes the order for them. */

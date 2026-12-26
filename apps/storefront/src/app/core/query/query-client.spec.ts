@@ -25,6 +25,7 @@ describe('isPublicQuery', () => {
 		expect(isPublicQuery(['brand'])).toBe(true);
 		// The Page Builder layout: the browser draws what the server drew, never the fixed page first.
 		expect(isPublicQuery(['page-layout', 'home', 'en'])).toBe(true);
+		expect(isPublicQuery(['share-settings'])).toBe(true);
 		expect(isPublicQuery(['orders'])).toBe(false);
 		expect(isPublicQuery([1])).toBe(false);
 	});

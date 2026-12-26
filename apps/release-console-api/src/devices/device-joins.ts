@@ -7,6 +7,7 @@ import {
 	GoneException,
 	Injectable,
 	NotFoundException,
+	UnauthorizedException,
 } from '@nestjs/common';
 import {
 	type CreationTicket,
@@ -20,6 +21,7 @@ import {
 
 import { DevicesStore } from './devices-store.js';
 import { DevicesService } from './devices.service.js';
+import { type Account, AccountsStore } from '../accounts/accounts-store.js';
 import { LockService } from '../lock/lock.service.js';
 import { PushService } from '../push/push.service.js';
 import { PublicAddress, consoleOrigin } from '../server-mode/public-address.js';
@@ -40,6 +42,8 @@ interface Join {
 	code: string;
 	/** The session that asked, and its device's name. */
 	by: string;
+	/** Whose device it will be: the person who asked. */
+	account: string;
 	/** Null when the asking session's device is not listed (signed in with the PIN only). */
 	byName: string | null;
 	until: number;
@@ -58,7 +62,7 @@ interface Join {
 	result: { session: string; device: string } | null;
 }
 
-const codeOf = () => {
+export const codeOf = () => {
 	const pick = () => Array.from({ length: 3 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 	return `${pick()}-${pick()}`;
 };
@@ -74,7 +78,7 @@ export const tidyCode = (typed: string): string => {
 /**
  * Adding another device by QR code (devices brief 2 · A, owner Q1 A, D4): a device already signed in asks for a join;
  * its QR code holds a one-time link to the console's public address (`/join?t=…`), and the short code is for a device
- * without a camera. The new device opens it (behind Cloudflare Access, so it is enrolled in Zero Trust first), makes
+ * without a camera. The new device opens it (behind Cloudflare Access, so it passes Cloudflare's own sign-in first), makes
  * its own passkey at that address, and the device that asked approves it with its own device check, the codes on both
  * screens matching. Approving lists it, signs it in, and tells every other device (a critical push). One use, 5 min.
  */
@@ -82,6 +86,8 @@ export const tidyCode = (typed: string): string => {
 export class DeviceJoins {
 	private readonly joins = new Map<string, Join>();
 	private wrongCodes = 0;
+	/** Told when ten wrong codes end every open join: the accounts' codes end with them (account-codes.ts). */
+	private readonly tooMany: (() => void)[] = [];
 	now: () => number = Date.now;
 
 	constructor(
@@ -91,7 +97,12 @@ export class DeviceJoins {
 		private readonly store: ConsoleStore,
 		private readonly push: PushService,
 		private readonly address: PublicAddress,
+		private readonly accounts: AccountsStore,
 	) {}
+
+	onTooManyWrong(tell: () => void): void {
+		this.tooMany.push(tell);
+	}
 
 	private prune(): void {
 		for (const [id, j] of this.joins) if (j.until + 60_000 < this.now()) this.joins.delete(id);
@@ -104,6 +115,8 @@ export class DeviceJoins {
 	/** Starts a join from a signed-in session: the link for its QR code (the public address when known), and the code. */
 	start(session: string, origin: string | null): JoinStarted {
 		this.prune();
+		const asking = this.lock.accountOf(session);
+		if (!asking) throw new UnauthorizedException('The console is locked.');
 		const id = randomBytes(16).toString('base64url');
 		const token = randomBytes(32).toString('base64url');
 		const device = this.lock.deviceOf(session);
@@ -113,6 +126,7 @@ export class DeviceJoins {
 			token,
 			code: codeOf(),
 			by: session,
+			account: asking.id,
 			byName,
 			until: this.now() + JOIN_MINUTES * 60_000,
 			openedAt: null,
@@ -195,6 +209,7 @@ export class DeviceJoins {
 			if (this.wrongCodes >= MAX_WRONG_CODES) {
 				this.joins.clear();
 				this.wrongCodes = 0;
+				for (const tell of this.tooMany) tell();
 			}
 			throw new NotFoundException('No request has this code. Check it on the device that asked.');
 		}
@@ -206,10 +221,17 @@ export class DeviceJoins {
 	options(token: string, name: string, origin: string | null): CreationTicket {
 		const j = this.open(token);
 		if (j.made) throw new ConflictException('This device was made already; wait for the approval.');
-		return this.service.addOptions(`join:${j.id}`, name, origin);
+		return this.service.addOptions(`join:${j.id}`, name, origin, this.person(j).login);
 	}
 
-	/** The new device, with its new passkey, or the console PIN where it has none: then it waits for the approval. */
+	/** Whose device it will be; the join ends with an account removed meanwhile. */
+	private person(j: Join): Account {
+		const a = this.accounts.get(j.account);
+		if (!a) throw new GoneException('This link has ended. Ask for a new code.');
+		return a;
+	}
+
+	/** The new device, with its new passkey, or its person's PIN where it has none: then it waits for the approval. */
 	made(token: string, body: JoinMade): JoinPublic {
 		const j = this.open(token);
 		if (j.made) throw new ConflictException('This device was made already; wait for the approval.');
@@ -223,8 +245,8 @@ export class DeviceJoins {
 				body.passkey.credential,
 			));
 		} else if (body.pin) {
-			pinSession = this.lock.unlock(body.pin);
-		} else throw new BadRequestException('Make a passkey, or give the console PIN on a device without one.');
+			pinSession = this.lock.unlock({ account: this.person(j).id, pin: body.pin });
+		} else throw new BadRequestException('Make a passkey, or give your PIN on a device without one.');
 		j.made = { name: body.name, proof: body.proof, platform: body.platform, passkey, rpId, pinSession };
 		j.madeAt = new Date(this.now()).toISOString();
 		j.state = 'made';
@@ -240,7 +262,7 @@ export class DeviceJoins {
 		const made = j.made;
 		if (this.stateOf(j) !== 'made' || !made)
 			throw new ConflictException('The new device has not made its passkey yet, or this request has ended.');
-		this.lock.confirm(session, pin, `add the device ${made.name}`);
+		const { id: account } = this.lock.confirm(session, pin, `add the device ${made.name}`);
 		const now = new Date(this.now()).toISOString();
 		const row = this.devices.insert({
 			name: made.name,
@@ -254,13 +276,14 @@ export class DeviceJoins {
 			createdAt: now,
 			lastUsedAt: now,
 			rpId: made.rpId,
+			account,
 		});
 		let newSession: string;
 		if (made.pinSession) {
 			newSession = made.pinSession;
 			// Its new passkey, made on it, proves the device; a device joining with the PIN only says so (review R5 F12).
 			this.lock.bind(newSession, row.id, made.passkey !== null);
-		} else newSession = this.lock.open('passkey', row.id);
+		} else newSession = this.lock.open('passkey', row.id, account);
 		j.result = { session: newSession, device: row.id };
 		j.state = 'approved';
 		this.store.audit(null, 'device-added', `${row.name} · ${row.proof} · approved by ${asker(j)} with its code`);

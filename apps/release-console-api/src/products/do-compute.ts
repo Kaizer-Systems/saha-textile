@@ -13,6 +13,7 @@ import {
 	field,
 	form,
 	formTab,
+	india,
 	int,
 	monitorTab,
 	note,
@@ -431,7 +432,7 @@ const snapshotForm = async (ctx: ProductCtx) => {
 			picker,
 		);
 	const d = await oneDroplet(ctx, picker.value);
-	const day = new Date().toISOString().slice(0, 10);
+	const day = india(new Date().toISOString()).slice(0, 10);
 	return formTab(
 		form({
 			key: 'snapshot',
@@ -1069,7 +1070,7 @@ export const volumeScreen: ProductScreen = {
 						fields: [
 							field('name', 'Snapshot name', 'text', {
 								required: true,
-								value: `${str(v?.['name'])}-${new Date().toISOString().slice(0, 10)}`,
+								value: `${str(v?.['name'])}-${india(new Date().toISOString()).slice(0, 10)}`,
 							}),
 						],
 						cost: v
@@ -1258,7 +1259,7 @@ const takeForm = async (ctx: ProductCtx) => {
 				field('of', 'Of', 'select', { options, value: options[0]?.value ?? null, required: true }),
 				field('name', 'Name', 'text', {
 					required: true,
-					value: `snapshot-${new Date().toISOString().slice(0, 10)}`,
+					value: `snapshot-${india(new Date().toISOString()).slice(0, 10)}`,
 				}),
 			],
 			cost: `$${SNAPSHOT_PER_GB} per GB of used space a month, kept until deleted.`,

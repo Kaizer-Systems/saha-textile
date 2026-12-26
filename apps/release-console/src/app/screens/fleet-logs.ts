@@ -52,7 +52,7 @@ export function mergeLines(streams: { name: string; lines: string[] }[]): Stream
 		let last = 0;
 		s.lines.forEach((raw, j) => {
 			const l = readLogLine(raw);
-			const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z?)\s/.exec(raw)?.[1];
+			const stamp = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)\s/.exec(raw)?.[1];
 			const at = stamp ? Date.parse(stamp) : null;
 			if (at !== null) last = at;
 			out.push({

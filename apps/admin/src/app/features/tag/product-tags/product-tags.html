@@ -1,0 +1,107 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'tags'"
+>
+	<div
+		button
+		*hasPermission="'tag.create'"
+	>
+		<a
+			[routerLink]="['/tag/create']"
+			class="align-items-center btn btn-theme d-flex"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'add_tag' | transloco }}
+		</a>
+	</div>
+	<p class="help-text">{{ 'tag_staff_only' | transloco }}</p>
+	<app-table
+		[tableConfig]="tableConfig()"
+		[hasCheckbox]="true"
+		[selectionKey]="'product-tags'"
+		(tableChanged)="onTableChange($event)"
+		(rowClicked)="edit($event)"
+		(action)="onAction($event)"
+	/>
+</app-page-wrapper>
+
+<!-- The table's own delete question, with what this delete does in place of its fixed sentence. -->
+<ng-template
+	#deletePopup
+	let-modal
+>
+	<div class="modal-body">
+		<i class="ri-delete-bin-line icon-box"></i>
+		<h5
+			class="modal-title"
+			id="tag_delete_title"
+		>
+			{{ 'delete_item' | transloco }}
+		</h5>
+		@if (deleting().length > 5) {
+		<p>{{ 'tag_delete_many' | transloco: { count: deleting().length } }}</p>
+		} @else { @for (tag of deleting(); track tag.id) {
+		<p>
+			@if (tag.products) { {{ 'tag_comes_off' | plural: tag.products : { name: tag.title } }} } @else { {{
+			'tag_on_no_product' | transloco: { name: tag.title } }} }
+		</p>
+		} }
+		<div class="button-box">
+			<button
+				type="button"
+				class="btn btn-md btn-secondary fw-bold"
+				id="tag_delete_no"
+				(click)="modal.dismiss()"
+			>
+				{{ 'no' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-md btn-theme fw-bold"
+				id="tag_delete_yes"
+				(click)="modal.close(true)"
+			>
+				{{ 'yes' | transloco }}
+			</button>
+		</div>
+	</div>
+</ng-template>
+
+<ng-template
+	#inUsePopup
+	let-modal
+>
+	<div class="modal-body">
+		<i class="ri-error-warning-line icon-box"></i>
+		<h5
+			class="modal-title"
+			id="tag_in_use_title"
+		>
+			{{ 'tag_in_use' | transloco }}
+		</h5>
+		@for (row of refused(); track $index) {
+		<p>{{ 'tag_in_use_' + row.use.kind | transloco: { tag: row.tag, use: row.use.name } }}</p>
+		}
+		<div class="button-box">
+			<button
+				type="button"
+				class="btn btn-md btn-secondary fw-bold"
+				id="tag_in_use_close"
+				(click)="modal.dismiss()"
+			>
+				{{ 'close' | transloco }}
+			</button>
+			@if (refused().length === 1) {
+			<button
+				*hasPermission="refused()[0].use.kind === 'coupon' ? 'coupon.edit' : 'event.edit'"
+				type="button"
+				class="btn btn-md btn-theme fw-bold"
+				id="tag_in_use_open"
+				(click)="modal.close(true)"
+			>
+				{{ 'tag_open_' + refused()[0].use.kind | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+</ng-template>

@@ -4,7 +4,7 @@ wide: true
 description: The front door of the admin section, with what the admin application is, its menu group by group with the page that documents each screen, and where a developer starts before changing it.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: admin back office menu sidebar screens map where is dashboard insights users customers products accounts cash payroll purchases stock orders media blog shipping events store front settings
 source_of_truth:
     - apps/admin/src/app
@@ -80,6 +80,7 @@ This section is for the people who use the admin and for the developers who chan
 | [Inbox and mailboxes](./inbox-and-mailboxes.md)      | How staff read and answer the shop's Gmail mailboxes, and how Contact Us messages reach them       |
 | [Communications](./communications.md)                | Which messages and channels can be switched, and which rules the API applies to each switch        |
 | [Notification settings](./notifications-settings.md) | What decides whether one message goes: templates per channel, the levels of switch, the plan limit |
+| [Offer SMS hours](./offer-sms-hours.md)              | When offer SMS may reach each country, and how a change is made                                    |
 
 ### Insights
 
@@ -96,6 +97,7 @@ This section is for the people who use the admin and for the developers who chan
 | [Shipping screens](./shipping.md)                              | How staff set up shipping charges: rule sets, where rules apply, couriers and orders sent abroad    |
 | [Currencies and payment method](./currencies-and-payments.md)  | How exchange rates and the PayPal markup are set, and which gateway takes each currency             |
 | [Language settings](./languages.md)                            | How a language is added, switched or removed for the admin and the shop                             |
+| [Countries we don't offer](./countries-not-offered.md)         | Which countries every country and phone-code list leaves out, and what the API refuses              |
 | [Document formats](./document-formats.md)                      | How every printable document is laid out, built and drawn as HTML and PDF                           |
 | [Document numbering](./document-numbering.md)                  | How each number series counts, what its format is, and how opening numbers are set                  |
 | [Image profiles](./image-profiles.md)                          | What a profile tells the image worker to make, and why an edit never changes a picture already made |
@@ -169,7 +171,7 @@ The groups are listed in the order of the sidebar. The last column of each table
 | **Redirects**                          | Where old shop addresses lead                                                | [Catalogue setup](./catalogue-setup.md#redirects)                                         |
 | **Search words**                       | Words and spellings that find products in the shop's search                  | [Storefront search](../storefront/search.md)                                              |
 | **Categories**                         | The category tree, with each category's HSN, returns and shipping defaults   | [Catalogue setup](./catalogue-setup.md#categories)                                        |
-| **Tags**                               | Product tags                                                                 | [Catalogue setup](./catalogue-setup.md#limitations)                                       |
+| **Tags**                               | Words staff put on products to group them; never shown on the shop           | [Catalogue setup](./catalogue-setup.md#tags)                                              |
 | **Questions and answers**              | Shoppers' questions on products, answered by staff                           | [Reviews, FAQ, questions and home banners](./storefront-content.md#questions-and-answers) |
 
 ### Accounts
@@ -268,34 +270,37 @@ How a paid order becomes a delivered parcel is on [Order fulfilment](../business
 
 ### Settings
 
-| Menu entry                   | What it is for                                                                | Page                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **General**                  | A scaffold form; its Payment method tab chooses the gateway for each currency | [Currencies and Payment method](./currencies-and-payments.md)                                          |
-| **Brand Kit**                | Logos, the shop's name, social profiles, loaders, the admin's theme colour    | [Brand Kit](./brand-kit.md)                                                                            |
-| **Stores**                   | The physical stores shown on Contact Us                                       | [Stores](./stores.md)                                                                                  |
-| **Mailboxes**                | The Gmail mailboxes the Inbox reads                                           | [Inbox and mailboxes](./inbox-and-mailboxes.md)                                                        |
-| **Languages**                | The languages of the admin and the shop                                       | [Languages](./languages.md)                                                                            |
-| **Image profiles**           | The shapes and sizes the image worker makes                                   | [Image profiles](./image-profiles.md)                                                                  |
-| **Communications**           | Which channels carry each message                                             | [Communications](./communications.md)                                                                  |
-| **Gift cards**               | Gift card amounts and rules                                                   | [Gift cards](../business-flows/gift-cards.md)                                                          |
-| **Purchases and stock**      | Settings for buying and stock                                                 | [Purchases and stock](./purchases-and-stock.md)                                                        |
-| **Shop details**             | The shop's legal name, address and GSTIN as documents print them              | [Purchases and stock](./purchases-and-stock.md)                                                        |
-| **Company**                  | The kind of business, its numbers, owners, books start and turnover           | [Accounts templates](../accounts/accounts-templates.md#company-setup)                                  |
-| **GST registrations**        | Each GSTIN with its dated terms                                               | [GST returns](../accounts/gst-returns.md#which-returns-a-gstin-files)                                  |
-| **Document numbering**       | Number series for every document                                              | [Document numbering](./document-numbering.md)                                                          |
-| **Cash boxes**               | Cash boxes, notes and coins, and the cash rules                               | [Cash](../accounts/cash.md)                                                                            |
-| **Payment methods**          | Ways of paying, with their machines, QR codes and couriers                    | [Payment methods](../accounts/payment-methods.md)                                                      |
-| **Audit trail**              | Who changed what, across the admin                                            | [Users, roles and audit](./users-roles-and-audit.md#audit-trail)                                       |
-| **Payroll rules**            | Payroll rules as dated versions                                               | [Payroll rules](../accounts/payroll-rules.md)                                                          |
-| **Accounts templates**       | Charts of accounts, tax rule sets and report templates                        | [Accounts templates](../accounts/accounts-templates.md), [Tax rule sets](../accounts/tax-rule-sets.md) |
-| **Locations**                | Warehouses, stores and offices, and who works where                           | [Locations](./locations.md)                                                                            |
-| **Order routing**            | Where an online order ships from                                              | [Order routing](./order-routing.md)                                                                    |
-| **E-invoice and e-way bill** | How e-documents are made, and the provider                                    | [E-invoice and e-way bill](../gst-edocs/overview.md)                                                   |
-| **Features**                 | Switches for whole features, such as tax invoices                             | [Accounts templates](../accounts/accounts-templates.md#feature-switches)                               |
-| **Document Formats**         | The printed look of every document                                            | [Document formats](./document-formats.md)                                                              |
-| **Notification settings**    | Channel switches and the template of each message                             | [Notification settings](./notifications-settings.md)                                                   |
-| **Insights**                 | Settings of the Insights area                                                 | [Business insights](./insights.md)                                                                     |
-| **Commission rules**         | Rule sets for sales commission and where they apply                           | [Sales commission](../accounts/sales-commission.md#rule-sets)                                          |
+| Menu entry                   | What it is for                                                                         | Page                                                                                                   |
+| ---------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **General**                  | A scaffold form; its Online payment gateways tab chooses the gateway for each currency | [Currencies and Payment method](./currencies-and-payments.md)                                          |
+| **Brand Kit**                | Logos, the shop's name, social profiles, loaders, the admin's theme colour             | [Brand Kit](./brand-kit.md)                                                                            |
+| **Stores**                   | The physical stores shown on Contact Us                                                | [Stores](./stores.md)                                                                                  |
+| **Mailboxes**                | The Gmail mailboxes the Inbox reads                                                    | [Inbox and mailboxes](./inbox-and-mailboxes.md)                                                        |
+| **Languages**                | The languages of the admin and the shop                                                | [Languages](./languages.md)                                                                            |
+| **Countries we don't offer** | The countries left out of every country and phone-code list                            | [Countries we don't offer](./countries-not-offered.md)                                                 |
+| **Image profiles**           | The shapes and sizes the image worker makes                                            | [Image profiles](./image-profiles.md)                                                                  |
+| **Communications**           | Which channels carry each message                                                      | [Communications](./communications.md)                                                                  |
+| **Gift cards**               | Gift card amounts and rules                                                            | [Gift cards](../business-flows/gift-cards.md)                                                          |
+| **Purchases and stock**      | Settings for buying and stock                                                          | [Purchases and stock](./purchases-and-stock.md)                                                        |
+| **Date rules**               | How late an entry may be keyed, how far ahead a plan may be, how far back staff may go | [Date rules](./date-rules.md)                                                                          |
+| **Shop details**             | The shop's legal name, address and GSTIN as documents print them                       | [Purchases and stock](./purchases-and-stock.md)                                                        |
+| **Company**                  | The kind of business, its numbers, owners, books start and turnover                    | [Accounts templates](../accounts/accounts-templates.md#company-setup)                                  |
+| **GST registrations**        | Each GSTIN with its dated terms                                                        | [GST returns](../accounts/gst-returns.md#which-returns-a-gstin-files)                                  |
+| **Document numbering**       | Number series for every document                                                       | [Document numbering](./document-numbering.md)                                                          |
+| **Cash boxes**               | Cash boxes, notes and coins, and the cash rules                                        | [Cash](../accounts/cash.md)                                                                            |
+| **Payment methods**          | Ways of paying, with their machines, QR codes and couriers                             | [Payment methods](../accounts/payment-methods.md)                                                      |
+| **Audit trail**              | Who changed what, across the admin                                                     | [Users, roles and audit](./users-roles-and-audit.md#audit-trail)                                       |
+| **Payroll rules**            | Payroll rules as dated versions                                                        | [Payroll rules](../accounts/payroll-rules.md)                                                          |
+| **Accounts templates**       | Charts of accounts, tax rule sets and report templates                                 | [Accounts templates](../accounts/accounts-templates.md), [Tax rule sets](../accounts/tax-rule-sets.md) |
+| **Locations**                | Warehouses, stores and offices, and who works where                                    | [Locations](./locations.md)                                                                            |
+| **Order routing**            | Where an online order ships from                                                       | [Order routing](./order-routing.md)                                                                    |
+| **E-invoice and e-way bill** | How e-documents are made, and the provider                                             | [E-invoice and e-way bill](../gst-edocs/overview.md)                                                   |
+| **Features**                 | Switches for whole features, such as tax invoices                                      | [Accounts templates](../accounts/accounts-templates.md#feature-switches)                               |
+| **Document Formats**         | The printed look of every document                                                     | [Document formats](./document-formats.md)                                                              |
+| **Notification settings**    | Channel switches and the template of each message                                      | [Notification settings](./notifications-settings.md)                                                   |
+| **Offer SMS hours**          | When offer SMS go to each country                                                      | [Offer SMS hours](./offer-sms-hours.md)                                                                |
+| **Insights**                 | Settings of the Insights area                                                          | [Business insights](./insights.md)                                                                     |
+| **Commission rules**         | Rule sets for sales commission and where they apply                                    | [Sales commission](../accounts/sales-commission.md#rule-sets)                                          |
 
 ## For developers
 
@@ -376,7 +381,7 @@ Hiding an action improves usability but does not secure it. The API authenticate
 
 ## Limitations
 
-- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), product **Tags**, the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server.
+- **Taxes**, **Points** and **Refund** in the menu, the Order statuses screen, **Theme Options**, **Settings › General** (apart from its Payment method tab), the country and state lists and the customer ledger's wallet figures read static JSON files shipped with the admin. Actions on those screens that have no endpoint change nothing on the server. Theme Options and Settings › General say so in a notice at the top, and offer no Save except on the tab that saves.
 - The route guards and the menu shape what a person sees; the API enforces every permission again on each request.
 
 ## Where to go next

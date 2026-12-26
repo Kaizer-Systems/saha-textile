@@ -1,0 +1,225 @@
+<div
+	class="position-relative"
+	ngbDropdown
+	container="body"
+	autoClose="outside"
+	[placement]="placements"
+	#menu="ngbDropdown"
+	(openChange)="opened($event)"
+>
+	<div class="input-group custom-dt-picker">
+		<input
+			class="form-control"
+			type="text"
+			autocomplete="off"
+			ngbDropdownAnchor
+			[attr.id]="boxId() || null"
+			[class.is-invalid]="refusal() || refused()"
+			[attr.aria-label]="label() || null"
+			[attr.aria-invalid]="refusal() || refused() ? true : null"
+			[attr.aria-describedby]="boxId() && (refusal() || consequence()) ? boxId() + '_note' : null"
+			[placeholder]="hint()"
+			[disabled]="off()"
+			[required]="required()"
+			[value]="text()"
+			readonly
+			(blur)="touched()"
+			(click)="open(menu)"
+			(keydown)="keyed($event, menu)"
+		/>
+		@if (!required() && !off() && value()) {
+		<button
+			type="button"
+			class="btn"
+			[title]="'date_clear' | transloco"
+			(click)="clear()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+		}
+		<button
+			type="button"
+			class="btn"
+			[title]="'date_open' | transloco"
+			[disabled]="off()"
+			(click)="toggle(menu, $event)"
+			#opener
+		>
+			<i class="ri-calendar-line"></i>
+		</button>
+	</div>
+	<div
+		ngbDropdownMenu
+		class="mw-100"
+		[style.min-width.px]="290"
+	>
+		<!-- Drawn only while it is open: a closed box is a text box and nothing more. -->
+		@if (menu.isOpen()) {
+		<div #menuBody>
+			@if (none(); as nothing) {
+			<p class="help-text mb-0 px-3 py-2">{{ nothing }}</p>
+			} @else { @for (row of quick(); track row.value) {
+			<button
+				type="button"
+				ngbDropdownItem
+				class="d-flex justify-content-between gap-3"
+				[class.active]="row.value === value()"
+				(click)="pick(row.value, menu)"
+			>
+				{{ row.text }}
+				<small class="text-muted">{{ row.note }}</small>
+			</button>
+			}
+			<p
+				class="help-text mb-2 px-3 pt-2"
+				aria-live="polite"
+			>
+				@if (said(); as text) { {{ text }} } @else if (line(); as limits) {
+				<b>{{ limits.strong }}</b>
+				{{ limits.rest }} }
+			</p>
+			@if (kind() === 'month' || kind() === 'year') {
+			<div
+				class="overflow-auto"
+				[style.max-height.px]="300"
+			>
+				@for (row of periods(); track row.value) {
+				<button
+					type="button"
+					ngbDropdownItem
+					class="d-flex justify-content-between gap-3"
+					[class.active]="row.value === value()"
+					[disabled]="!!row.shut"
+					[attr.aria-disabled]="row.shut || null"
+					(click)="pick(row.value, menu)"
+				>
+					{{ row.text }}
+					<small [class]="row.good ? 'theme-color' : 'text-muted'">{{ row.note }}</small>
+				</button>
+				}
+			</div>
+			} @else {
+			<div class="px-3 pb-2">
+				<div class="input-group custom-dt-picker mb-2">
+					<input
+						class="form-control"
+						type="text"
+						tabindex="-1"
+						[attr.aria-label]="label() || hint()"
+						[placeholder]="hint()"
+						[value]="dayChosen()"
+						readonly
+					/>
+				</div>
+				<div class="custom-dp-dropdown">
+					<ngb-datepicker
+						class="dropdown-menu show position-static w-100 shadow-none"
+						(dateSelect)="pick(dayOf($event), menu)"
+						[dayTemplate]="day"
+						[markDisabled]="isShut()"
+						[minDate]="reach().from"
+						[maxDate]="reach().to"
+						[startDate]="opens()"
+						outsideDays="hidden"
+					/>
+					<ng-template
+						#day
+						let-date
+						let-focused="focused"
+						let-disabled="disabled"
+					>
+						@if (disabled) {
+						<!-- The calendar lets no pointer onto a shut day; its reason needs one. -->
+						<span
+							class="pe-auto"
+							[title]="dayText(date) ?? ''"
+							(click)="told.set(dayText(date))"
+						>
+							<span
+								class="custom-day pe-none text-muted opacity-50"
+								[class.focused]="focused"
+							>
+								{{ date.day }}
+							</span>
+						</span>
+						} @else {
+						<span
+							class="custom-day"
+							[class.focused]="focused"
+							[class.range]="isChosen(date)"
+						>
+							{{ date.day }}
+						</span>
+						}
+					</ng-template>
+				</div>
+				@if (exact() && value()) {
+				<div class="d-flex align-items-center mt-2 gap-2">
+					<span
+						class="form-label-title me-1 mb-0"
+						[attr.id]="boxId() + '_time_label'"
+					>
+						{{ 'date_time' | transloco }}
+					</span>
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="hours()"
+						[value]="value().slice(11, 13)"
+						(update)="pickHour($event.value)"
+					/>
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="minutes()"
+						[value]="value().slice(14, 16)"
+						(update)="pickMinute($event.value)"
+					/>
+				</div>
+				} @else if (times().length) {
+				<div class="d-flex align-items-center mt-2 gap-3">
+					<span
+						class="form-label-title mb-0"
+						[attr.id]="boxId() + '_time_label'"
+					>
+						{{ 'date_time' | transloco }}
+					</span>
+					<!-- It opens over the calendar: below, it would go past the end of the page or of a pop-up. -->
+					<select2
+						class="custom-select keep-case flex-grow-1"
+						listPosition="above"
+						[ariaLabelledby]="boxId() + '_time_label'"
+						[noResultMessage]="'no_data_found' | transloco"
+						[data]="times()"
+						[value]="value().slice(11)"
+						(update)="pickTime($event.value)"
+					/>
+				</div>
+				}
+			</div>
+			} }
+		</div>
+		}
+	</div>
+</div>
+<!-- Only what is wrong with the day, or what follows from it; the limits are in the calendar (Q5 a). -->
+@if (refusal(); as why) {
+<div
+	class="invalid-feedback d-block"
+	[attr.id]="boxId() ? boxId() + '_note' : null"
+>
+	{{ why }}
+</div>
+} @else if (consequence(); as then) {
+<p
+	class="help-text text-warning mb-0"
+	[attr.id]="boxId() ? boxId() + '_note' : null"
+>
+	<i class="ri-error-warning-line"></i>
+	{{ then }}
+</p>
+}

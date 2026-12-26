@@ -2,6 +2,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockService } from '../src/purchasing/stock.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Stock screens (i01–i06) with numbered adjustments (accounts brief D5, E1, E3): every path of the stock service, and a
@@ -79,6 +82,12 @@ function setup(options: Options = {}) {
 	const records: { action: string; text: string }[] = [];
 	const writer = {
 		facts: vi.fn(async (id: string) => byId.get(id) ?? facts[0]),
+		stockAt: vi.fn(async (f: { onHand: number; held: number; reserved: number }) => ({
+			onHand: f.onHand,
+			held: f.held,
+			reserved: f.reserved,
+		})),
+		shortHere: vi.fn(async () => null),
 		valueOf: vi.fn(async (_f: unknown, quantity: number) => ({
 			parts: [],
 			valueINR: quantity * 310,
@@ -99,7 +108,6 @@ function setup(options: Options = {}) {
 				holdId: change.action === 'hold' ? 'hold_new' : null,
 			};
 		}),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const adjustmentBooks = {
 		number: vi.fn(async () => 'SA/26-27/0004'),
@@ -136,7 +144,12 @@ function setup(options: Options = {}) {
 			markSeen: vi.fn(async () => undefined),
 		} as never,
 		{ openPayables: async () => options.payables ?? [] } as never,
-		{ list: async () => ({ items: options.lateOrders ?? [] }) } as never,
+		{
+			list: async ({ page, pageSize }: { page: number; pageSize: number }) => {
+				const late = options.lateOrders ?? [];
+				return { items: late.slice((page - 1) * pageSize, page * pageSize), total: late.length };
+			},
+		} as never,
 		writer as never,
 		{
 			today: () => '2026-11-22',
@@ -289,7 +302,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 		});
 		const other = setup({ hold: { ...hold, variantId: 'var_9' } });
 		await expect(other.service.preview(write({ holdId: 'hold_1' }), owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'hold_not_found' }] },
+			response: { issues: [{ code: 'hold_not_on_item' }] },
 		});
 		await expect(setup().service.preview(write({ holdId: 'gone' }), owner)).rejects.toMatchObject({
 			response: { issues: [{ code: 'hold_not_found' }] },
@@ -297,7 +310,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 	});
 
 	it('posts a write-off at once for an approver: SA number, journal voucher and input tax kept on it', async () => {
-		const { service, saved, records, adjustmentBooks, writer } = setup();
+		const { service, saved, records, adjustmentBooks } = setup();
 		const result = await service.adjust(write(), owner);
 		expect(result.outcome).toBe('applied');
 		expect(adjustmentBooks.posted).toHaveBeenCalledWith(
@@ -315,7 +328,6 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 			valueAtCostINR: 620,
 		});
 		expect(records[0]?.text).toContain('wrote off 2 × PTC-CRM-M (Damaged, ₹620 at cost)');
-		expect(writer.refreshShop).toHaveBeenCalledWith(['prd_1']);
 		const added = setup();
 		await added.service.adjust(write({ action: 'add', reasonCode: 'other', note: 'Found in the back.' }), owner);
 		expect(added.adjustmentBooks.posted).toHaveBeenCalledWith(
@@ -383,7 +395,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 		const done = setup({ previous: { status: 'applied', variantId: 'var_1' } });
 		expect((await done.service.adjust(write(), owner)).outcome).toBe('applied');
 		await expect(setup().service.adjust(write({ quantity: 99 }), owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'adjustment_refused' }] },
+			response: { issues: [{ code: 'adjust_over_stock', params: { soldBy: 'piece', freeQty: 14 } }] },
 		});
 		await expect(
 			setup({ applyFails: new StockMovementRefusedError('moved') as never }).service.adjust(write(), owner),
@@ -488,7 +500,14 @@ describe('held stock, the bell and seen decisions (i06)', () => {
 				{ id: 'po_1', number: 'PO/1', supplierName: 'Bose', expectedBy: '2026-11-01', createdBy: 'adm_1' },
 				{ id: 'po_2', number: 'PO/2', supplierName: 'Bose', expectedBy: '2026-11-01', createdBy: 'usr_9' },
 			],
-			holdsOpen: { items: [{ since: '2026-10-01' }, { since: '2026-11-20' }], total: 2, counts: {} },
+			holdsOpen: {
+				items: [
+					{ id: 'hold_1', since: '2026-10-01' },
+					{ id: 'hold_2', since: '2026-11-20' },
+				],
+				total: 2,
+				counts: {},
+			},
 		});
 		const bell = await service.alerts(owner);
 		expect(bell).toMatchObject({
@@ -505,6 +524,15 @@ describe('held stock, the bell and seen decisions (i06)', () => {
 			billsNearCreditLimit: [],
 			heldOverdue: 0,
 		});
+		// Someone's own late orders are found however many are late before them.
+		const many = Array.from({ length: 330 }, (_, at) => ({
+			id: `po_${at}`,
+			number: `PO/${at}`,
+			supplierName: 'Bose',
+			expectedBy: '2026-11-01',
+			createdBy: at === 329 ? 'adm_1' : 'usr_9',
+		}));
+		expect((await setup({ lateOrders: many }).service.alerts(owner)).lateOrders).toMatchObject([{ id: 'po_329' }]);
 		const marks = setup();
 		await marks.service.markSeen(['adj_1'], owner);
 		await marks.service.markSeen(['adj_1'], undefined);

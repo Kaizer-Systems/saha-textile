@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -26,7 +26,14 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[] }) => {
 		const key = options().queryKey;
-		if (key[1] === 'quote') return { data: quoteData, isError: () => false, refetch: vi.fn() };
+		if (key[1] === 'quote')
+			return {
+				data: quoteData,
+				isError: () => false,
+				error: () => null,
+				isPlaceholderData: () => false,
+				refetch: vi.fn(),
+			};
 		return key[1] === 'currencies' ? { data: currencyData } : { data: cartData, refetch: vi.fn() };
 	},
 }));
@@ -54,7 +61,7 @@ const render = (currency = 'INR') => {
 				useValue: { user: () => ({ address: [{ address_id: 'adr_home', is_default: true, title: 'Home' }] }) },
 			},
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: currency }), setCurrency } },
-			{ provide: CartFacade, useValue: { deleteCart: vi.fn() } },
+			{ provide: CartFacade, useValue: { cartItems$: NEVER, deleteCart: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(Checkout, { set: { imports: [], template: '' } });
@@ -102,6 +109,14 @@ describe('Shop checkout (shop01–shop17)', () => {
 			billing: null,
 			currency: 'INR',
 		});
+	});
+
+	it('gives a length of cloth in metres beside its price for one metre', () => {
+		const { page } = render();
+		cartData.set({ lines: [{ ...CART.lines[0], soldBy: 'metre' }] });
+		expect(page.qtyText({ lineId: 'l1', quantity: 23 })).toMatch(/^2\.3 /);
+		expect(page.qtyText({ lineId: 'l2', quantity: 2 })).toBe('2');
+		cartData.set(CART);
 	});
 
 	it('words the shipping line, the MRP line and the Pay button as drawn (shop01, shop03)', () => {
@@ -162,15 +177,15 @@ describe('Shop checkout (shop01–shop17)', () => {
 			quoteData.set(quote({ payBlocked: reason }));
 			expect(page.payWords()).toBe(words);
 		}
-		expect(page.problemWords('l1')).toBe('');
-		cartData.set({ lines: [{ ...CART.lines[0], problem: 'out_of_stock' }] });
-		expect(page.problemWords('l1')).toBe('cart_line_out_of_stock()');
-		cartData.set({ lines: [{ ...CART.lines[0], problem: 'below_shortest_cut', shortestCutTenths: 25 }] });
-		expect(page.problemWords('l1')).toMatch(/^cart_line_below_shortest_cut\(2\.5/);
-		// Too few left lowers the quantity but doesn't stop Pay, so nothing is marked.
-		cartData.set({ lines: [{ ...CART.lines[0], problem: 'limited' }] });
-		expect(page.problemWords('l1')).toBe('');
+		const words = (over: Record<string, unknown>) =>
+			page.problemWords({ ...quote().lines[0], available: 0, ...over } as never);
+		expect(words({ problem: null })).toBe('');
+		expect(words({ problem: 'out_of_stock' })).toBe('cart_line_out_of_stock(0,)');
+		cartData.set({ lines: [{ ...CART.lines[0], shortestCutTenths: 25 }] });
+		expect(words({ problem: 'below_shortest_cut' })).toMatch(/^cart_line_below_shortest_cut\(0,2\.5/);
 		cartData.set(CART);
+		// Too few left lowers the quantity but doesn't stop Pay, so nothing is marked until Pay is refused for it.
+		expect(words({ problem: 'limited', available: 1 })).toBe('');
 	});
 
 	it('keeps Pay off while a piece can’t be sent, and says so (shop06)', async () => {

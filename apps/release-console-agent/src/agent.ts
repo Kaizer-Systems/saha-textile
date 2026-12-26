@@ -1,6 +1,6 @@
 import { agentFrameSchema, agentNameSchema } from '@saha-textile/release-console-contracts';
 
-import { backupOf } from './backup.js';
+import { backupOf, bootOf } from './backup.js';
 import { type CpuUsage, cpuShare, readCgroup } from './cgroup.js';
 import { type ContainerFigures, type CpuTicks, containerOf, idOf, pidOf, statsOf, volumesOf } from './docker.js';
 import { EdgeReader } from './edge-log.js';
@@ -166,7 +166,8 @@ export class Agent {
 		const backup = this.cfg.statusDir
 			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
 			: null;
-		const clock = this.cfg.statusDir ? clockOf(await this.status('clock.json')) : null;
+		const boot = this.cfg.statusDir ? bootOf(await this.status('last-boot-failed')) : null;
+		const clock = this.cfg.statusDir ? clockOf(await this.status('clock.json')) : {};
 		const scaler = await scalerFields(
 			(path) => this.io.readFile(path),
 			{ scalerDir: this.cfg.scalerDir, hostProc: this.cfg.hostProc },
@@ -196,7 +197,8 @@ export class Agent {
 			links: linksOf(tables, ips),
 			...(volumes ? { volumes } : {}),
 			...(backup ? { backup } : {}),
-			...(clock ? { clock } : {}),
+			...(boot ? { boot } : {}),
+			...clock,
 			...(requests ? { requests } : {}),
 			...(slowQueries ? { slowQueries } : {}),
 		});

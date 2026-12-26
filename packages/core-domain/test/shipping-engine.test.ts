@@ -820,6 +820,7 @@ describe('the invoice address (export off, invoice to an address in India)', () 
 	const base = {
 		policy: 'exportOffIndianInvoice' as const,
 		homeCountry: 'IN',
+		buyerGstin: null,
 		givenAtCheckout: null,
 		addedByStaff: null,
 	};
@@ -849,6 +850,49 @@ describe('the invoice address (export off, invoice to an address in India)', () 
 			status: 'ready',
 			source: 'givenAtCheckout',
 			address: { postalCode: '700019', country: 'IN' },
+		});
+	});
+
+	// CA B1.1: IGST Act s.10(1)(ca), CBIC Circular 209/3/2024-GST.
+	describe('a parcel that goes to another State than the billing address', () => {
+		const inAssam = { ...IN, line1: '5 Zoo Road', city: 'Guwahati', state: 'Assam', postalCode: '781024' };
+		const decide = (over: Partial<Parameters<typeof decideInvoiceAddress>[0]> = {}) =>
+			decideInvoiceAddress({ ...base, billing: IN, delivery: inAssam, ...over });
+
+		it('is invoiced to the delivery address when the buyer has no GST number', () => {
+			expect(decide()).toEqual({ status: 'ready', source: 'delivery', address: inAssam });
+			// The same person, however the name was typed the second time.
+			expect(decide({ delivery: { ...inAssam, fullName: ' rina  BASU ' } })).toMatchObject({
+				source: 'delivery',
+			});
+			// Under "India only" a billing address abroad is no Indian State, so the parcel's State counts there too.
+			expect(decide({ policy: 'indiaOnly' })).toMatchObject({ source: 'delivery' });
+			expect(decide({ policy: 'indiaOnly', billing: { ...UK, fullName: IN.fullName } })).toMatchObject({
+				source: 'delivery',
+			});
+		});
+
+		it('reads the State by its GST code first, and by its name only when no code was kept', () => {
+			const coded = (address: typeof IN, gstStateCode: string) => ({ ...address, state: null, gstStateCode });
+			expect(decide({ billing: coded(IN, '19'), delivery: coded(inAssam, '18') })).toMatchObject({
+				source: 'delivery',
+			});
+			expect(decide({ billing: coded(IN, '19'), delivery: coded(inAssam, '19') })).toMatchObject({
+				source: 'billing',
+			});
+		});
+
+		it('keeps the billing address within one State, and when the parcel’s State is not known', () => {
+			expect(decide({ delivery: { ...inAssam, state: 'West Bengal' } })).toMatchObject({ source: 'billing' });
+			expect(decide({ delivery: { ...inAssam, state: null } })).toMatchObject({ source: 'billing' });
+		});
+
+		it('keeps the billing address for a GST number (B1.4) and for somebody else’s parcel (B1.3), both still open', () => {
+			expect(decide({ buyerGstin: '19AAAAA0000A1ZZ' })).toMatchObject({ source: 'billing', address: IN });
+			expect(decide({ delivery: { ...inAssam, fullName: 'Mitali Basu' } })).toMatchObject({
+				source: 'billing',
+				address: IN,
+			});
 		});
 	});
 

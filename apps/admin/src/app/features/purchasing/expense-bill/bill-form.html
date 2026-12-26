@@ -18,6 +18,17 @@
 				</div>
 			</h5>
 			<small class="text-muted">{{ 'eb_form_line' | transloco }}</small>
+			@if (bill.data()?.booked; as booked) {
+			<!-- A-21: a bill booked late says where it sits in the books; its own dates stay as they are. -->
+			<small
+				class="d-block text-muted"
+				id="eb_booked"
+			>
+				@if (booked.on !== bill.data()?.billDate) { {{ 'eb_booked_on' | transloco: { day: (booked.on |
+				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'eb_input_claimed_in' | transloco: { month:
+				monthWords(booked.inputTaxClaimedOn) } }} }
+			</small>
+			}
 		</div>
 		<div
 			class="d-flex flex-wrap gap-2"
@@ -38,7 +49,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_post"
-				[disabled]="!ready()"
+				[disabled]="!ready() || reverseChargeOpen()"
 				(click)="post()"
 			>
 				<i class="ri-check-line"></i>
@@ -90,7 +101,12 @@
 			}
 		</div>
 	</div>
-	@if (againstBillId()) {
+	@if (status() === 'posted') {
+	<app-pay-by-law
+		[supplierId]="supplierId()"
+		[paperId]="id()"
+	/>
+	} @if (againstBillId()) {
 	<!-- H4: a debit note is a further bill linked to the first. -->
 	<div
 		class="alert alert-info d-flex align-items-center gap-2"
@@ -108,19 +124,19 @@
 		</span>
 	</div>
 	} @if (bill.data()?.selfInvoiceId; as si) {
-	<!-- H2: the self-invoice posting a bill from abroad made. -->
+	<!-- H2, A-03: the self-invoice posting made, of a bill from abroad or under a reverse-charge rule. -->
 	<div
 		class="alert alert-info d-flex align-items-center gap-2"
 		id="eb_self_invoice_made"
 	>
 		<i class="ri-file-list-3-line"></i>
 		<span>
-			{{ 'eb_self_invoice_made' | transloco }}
+			{{ (bill.data()?.selfInvoiceNumber ? 'eb_self_invoice_made' : 'eb_reverse_charge_booked') | transloco }}
 			<a
 				class="text-decoration-underline ms-1"
 				[routerLink]="['/accounts/self-invoices', si]"
 			>
-				{{ bill.data()?.selfInvoiceNumber }}
+				{{ bill.data()?.selfInvoiceNumber ?? bill.data()?.billNumber }}
 			</a>
 		</span>
 	</div>
@@ -141,14 +157,14 @@
 		</a>
 		}
 	</div>
-	} @if (needsSelfInvoice()) {
+	} @if (reverseChargeOpen() && !readOnly()) {
 	<div
 		class="alert alert-warning d-flex align-items-center gap-2"
 		id="eb_self_invoice"
 	>
 		<i class="ri-error-warning-line"></i>
 		<span>
-			{{ 'eb_use_self_invoice' | transloco }}
+			{{ (unregistered() ? 'eb_use_self_invoice' : 'eb_use_reverse_charge') | transloco }}
 			<a
 				class="text-decoration-underline ms-1"
 				routerLink="/accounts/self-invoices/new"
@@ -193,27 +209,32 @@
 					>
 						{{ 'eb_bill_no_and_date' | transloco }}
 					</label>
-					<div class="input-group">
-						<input
-							class="form-control"
-							id="eb_bill_no"
-							maxlength="40"
-							autocomplete="off"
-							[placeholder]="'eb_their_bill' | transloco"
-							[disabled]="readOnly()"
-							[ngModel]="billNumber()"
-							(ngModelChange)="billNumber.set($event)"
-						/>
-						<input
-							class="form-control"
-							id="eb_bill_date"
-							type="date"
-							[max]="today"
-							[attr.aria-label]="'eb_bill_date' | transloco"
-							[disabled]="readOnly()"
-							[ngModel]="billDate()"
-							(ngModelChange)="billDate.set($event)"
-						/>
+					<div class="row g-2">
+						<div class="col-5">
+							<input
+								class="form-control"
+								id="eb_bill_no"
+								maxlength="40"
+								autocomplete="off"
+								[placeholder]="'eb_their_bill' | transloco"
+								[disabled]="readOnly()"
+								[ngModel]="billNumber()"
+								(ngModelChange)="billNumber.set($event)"
+							/>
+						</div>
+						<div class="col-7">
+							<app-date-box
+								boxId="eb_bill_date"
+								field="expenseBill.billDate"
+								[record]="id()"
+								[label]="'eb_bill_date' | transloco"
+								[required]="true"
+								[disabled]="readOnly()"
+								[filled]="!id()"
+								[saved]="bill.data()?.billDate"
+								[(value)]="billDate"
+							/>
+						</div>
 					</div>
 				</div>
 				<div class="col-md-4">
@@ -280,12 +301,12 @@
 					<thead>
 						<tr>
 							<!-- The six columns EB1 draws; a line's remove sits in its Credit cell, so the row fits beside the sidebar. -->
-							<th>{{ 'eb_expense' | transloco }}</th>
-							<th>{{ 'eb_what' | transloco }}</th>
-							<th>SAC</th>
-							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
-							<th>{{ 'eb_gst' | transloco }}</th>
-							<th>{{ 'eb_credit' | transloco }}</th>
+							<th class="holds-choice">{{ 'eb_expense' | transloco }}</th>
+							<th class="holds-choice">{{ 'eb_what' | transloco }}</th>
+							<th class="holds-entry">SAC</th>
+							<th class="holds-entry text-end">{{ 'eb_taxable' | transloco }}</th>
+							<th class="holds-choice">{{ 'eb_gst' | transloco }}</th>
+							<th class="holds-choice">{{ 'eb_credit' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -318,15 +339,17 @@
 									<option [value]="c.key">{{ 'asset_kind_' + c.key | transloco }}</option>
 									}
 								</select>
-								<input
-									class="form-control mb-1"
-									type="date"
-									[id]="'eb_asset_from_' + i"
-									[attr.aria-label]="'eb_asset_put_to_use' | transloco"
+								<app-date-box
+									class="d-block mb-1"
+									field="expenseBill.assetPutToUseOn"
+									[boxId]="'eb_asset_from_' + i"
+									[label]="'eb_asset_put_to_use' | transloco"
 									[title]="'eb_asset_put_to_use' | transloco"
+									[required]="true"
 									[disabled]="readOnly()"
-									[ngModel]="asset.putToUseOn"
-									(ngModelChange)="setAsset(i, { putToUseOn: $event })"
+									[saved]="bill.data()?.lines?.[i]?.asset?.putToUseOn"
+									[value]="asset.putToUseOn"
+									(valueChange)="setAsset(i, { putToUseOn: $event })"
 								/>
 								<select
 									class="form-select"
@@ -406,18 +429,52 @@
 								}
 							</td>
 							<td>
+								@if (!unregistered()) {
 								<select
 									class="form-select"
 									[id]="'eb_rate_' + i"
 									[attr.aria-label]="'eb_gst' | transloco"
 									[disabled]="readOnly()"
 									[ngModel]="line.gstRatePct"
-									(ngModelChange)="setLine(i, { gstRatePct: +$event })"
+									(ngModelChange)="setRate(i, +$event)"
 								>
 									@for (rate of rates(); track rate) {
 									<option [ngValue]="rate">{{ rate }}%</option>
 									}
 								</select>
+								} @if (unregistered() || showsReverseCharge(i)) {
+								<!-- A-03, NB-09: the supplier charges no GST on it; a listed service puts the GST on us. -->
+								<select
+									class="form-select"
+									[class.mt-1]="!unregistered()"
+									[id]="'eb_reverse_charge_' + i"
+									[attr.aria-label]="'eb_reverse_charge' | transloco"
+									[disabled]="readOnly() || !!line.asset"
+									[ngModel]="line.reverseCharge?.pick ?? ''"
+									(ngModelChange)="setReverseCharge(i, { pick: $event })"
+								>
+									<option value="">
+										{{ (asksReverseCharge(i) ? 'eb_reverse_charge_ask' : 'eb_no_gst') | transloco }}
+									</option>
+									@if (readOnly()) { @if (bill.data()?.reverseChargeRule; as rule) {
+									<option [value]="rule.key">{{ rule.name }}</option>
+									} } @for (rule of reverseChargeRules(); track rule.key) {
+									<option [value]="rule.key">{{ rule.name }} · {{ rule.ratePercent }}%</option>
+									}
+									<option value="none">{{ 'eb_reverse_charge_none' | transloco }}</option>
+								</select>
+								@if (line.reverseCharge?.pick === 'none') {
+								<input
+									class="form-control form-control-sm mt-1"
+									maxlength="200"
+									[id]="'eb_reverse_charge_why_' + i"
+									[attr.aria-label]="'eb_reverse_charge_why' | transloco"
+									[placeholder]="'eb_reverse_charge_why' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.reverseCharge?.reason ?? ''"
+									(ngModelChange)="setReverseCharge(i, { reason: $event })"
+								/>
+								} }
 								<small class="text-muted d-block">{{ lineTax(i) }}</small>
 							</td>
 							<td>
@@ -542,11 +599,12 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'pv_number' | transloco }}</th>
-							<th>{{ 'date' | transloco }}</th>
-							<th>{{ 'payment_how' | transloco }}</th>
-							<th>{{ 'payment_reference' | transloco }}</th>
-							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+							<th class="holds-number">{{ 'pv_number' | transloco }}</th>
+							<th class="holds-date">{{ 'date' | transloco }}</th>
+							<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+							<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'doc_amount' | transloco }}</th>
+							<th class="holds-text"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -559,11 +617,54 @@
 							<td>{{ 'payment_mode_' + p.mode | transloco }}</td>
 							<td>{{ p.reference ?? '—' }}</td>
 							<td class="text-end text-nowrap">{{ inr(p.amountINR) }}</td>
+							<td></td>
 						</tr>
-						} @empty {
+						}
+						<!-- R5-10: what the supplier's advance paid of it, each with its own undo. -->
+						@for (s of v.setOffs ?? []; track s.journalVoucherId) {
+						<tr>
+							<td>
+								<a [routerLink]="['/accounts/vouchers', s.journalVoucherId]">
+									{{ 'accounts_doc_advanceSetOff' | transloco }}
+								</a>
+							</td>
+							<td class="text-nowrap">{{ s.date | shortDate }}</td>
+							<td>—</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
+							<td class="text-end">
+								@if (canBooksEdit()) {
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'eb_set_off_undo_' + s.journalVoucherId"
+									[disabled]="busy()"
+									(click)="undoSetOff(s)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+								}
+							</td>
+						</tr>
+						}
+						<!-- A set-off between the business's two accounts: undone on the business's page, never here. -->
+						@for (s of v.businessSetOffs ?? []; track s.setOffId) {
+						<tr [class.text-muted]="!!s.undone">
+							<td>
+								<a [routerLink]="['/businesses', v.supplierId]">{{ s.number }}</a>
+							</td>
+							<td class="text-nowrap">{{ s.date | shortDate }}</td>
+							<td>{{ 'biz_entry_setOff' | transloco }}</td>
+							<td>
+								{{ s.undone ? ('payment_reversed_on' | transloco: { reason: s.undone.reason }) : '—' }}
+							</td>
+							<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
+							<td></td>
+						</tr>
+						} @if (!vouchers.data()?.length && !v.setOffs?.length && !v.businessSetOffs?.length) {
 						<tr>
 							<td
-								colspan="5"
+								colspan="6"
 								class="text-muted"
 							>
 								{{ 'eb_no_payments' | transloco }}
@@ -604,10 +705,11 @@
 				>
 					<thead>
 						<tr>
-							<th>{{ 'eb_their_credit_note' | transloco }}</th>
-							<th>{{ 'date' | transloco }}</th>
-							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
-							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+							<th class="holds-number">{{ 'eb_their_credit_note' | transloco }}</th>
+							<th class="holds-date">{{ 'date' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'eb_taxable' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'doc_amount' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -617,6 +719,19 @@
 							<td class="text-nowrap">{{ n.date | shortDate }}</td>
 							<td class="text-end text-nowrap">{{ inr(n.taxableINR) }}</td>
 							<td class="text-end text-nowrap">{{ inr(n.totalINR) }}</td>
+							<td class="text-end">
+								@if (canBooksEdit()) {
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'eb_note_undo_' + n.id"
+									[disabled]="busy()"
+									(click)="undoCreditNote(n)"
+								>
+									{{ 'undo_this' | transloco }}
+								</button>
+								}
+							</td>
 						</tr>
 						}
 					</tbody>
@@ -664,14 +779,14 @@
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="eb_cn_date"
-						type="date"
-						[min]="v.billDate"
-						[max]="today"
-						[ngModel]="cnDate()"
-						(ngModelChange)="cnDate.set($event)"
+					<app-date-box
+						boxId="eb_cn_date"
+						field="expenseBillNote.date"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="cnDate"
+						#noteDay
 					/>
 				</div>
 			</div>
@@ -679,9 +794,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'eb_against_line' | transloco }}</th>
-							<th class="text-end">{{ 'eb_left_on_line' | transloco }}</th>
-							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
+							<th class="holds-text">{{ 'eb_against_line' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'eb_left_on_line' | transloco }}</th>
+							<th class="holds-entry text-end">{{ 'eb_taxable' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -721,8 +836,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_cn_save"
-				[disabled]="!cnReady()"
-				(click)="recordCreditNote(v)"
+				[disabled]="!cnReady() || noteDay.invalid()"
+				(click)="noteDay.invalid() || recordCreditNote(v)"
 			>
 				{{ 'eb_record_credit_note' | transloco }}
 			</button>
@@ -753,7 +868,7 @@
 					type="button"
 					class="btn btn-sm btn-theme"
 					id="eb_set_off"
-					[disabled]="busy()"
+					[disabled]="busy() || !paidOn() || payDay.invalid()"
 					(click)="setAgainst(v)"
 				>
 					{{ 'eb_set_off_amount' | transloco: { amount: inr(setOffAmount()) } }}
@@ -762,7 +877,7 @@
 			}
 			<div class="alert alert-info d-flex align-items-center gap-2">
 				<i class="ri-information-line"></i>
-				<span>{{ 'eb_pay_voucher_note' | transloco }}</span>
+				<span>{{ (v.reverseCharge ? 'eb_pay_voucher_note' : 'eb_pay_sp_note') | transloco }}</span>
 			</div>
 			<div class="row g-2">
 				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->
@@ -804,7 +919,7 @@
 							inputmode="decimal"
 							autocomplete="off"
 							[ngModel]="amount()"
-							(ngModelChange)="amount.set($event)"
+							(ngModelChange)="setAmount($event)"
 						/>
 					</div>
 				</div>
@@ -815,14 +930,14 @@
 					>
 						{{ 'paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="eb_pay_paid_on"
-						type="date"
-						[min]="v.billDate"
-						[max]="today"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="eb_pay_paid_on"
+						field="expenseBillPayment.paidOn"
+						[record]="v.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#payDay
 					/>
 				</div>
 				<div class="col-md-4">
@@ -859,7 +974,7 @@
 						(ngModelChange)="reference.set($event)"
 					/>
 				</div>
-				@if (choosesBank()) {
+				@if (choosesFrom()) {
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
@@ -874,7 +989,7 @@
 						(ngModelChange)="paidFrom.set($event)"
 					>
 						<option value="">—</option>
-						@for (l of banks(); track l.id) {
+						@for (l of payFrom(); track l.id) {
 						<option [value]="l.id">{{ l.name }}</option>
 						}
 					</select>
@@ -943,7 +1058,10 @@
 				[supplierId]="v.supplierId"
 				[day]="paidOn()"
 				[base]="tdsBase()"
+				[paperId]="v.id"
+				[paperINR]="tdsPaper()"
 				(picked)="pickTds($event)"
+				(asking)="tdsWait.set($event)"
 			/>
 			}
 			<p class="small text-muted mt-3 mb-0">
@@ -963,8 +1081,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="eb_pay_confirm"
-				[disabled]="!canConfirm()"
-				(click)="pay(v)"
+				[disabled]="!canConfirm() || payDay.invalid()"
+				(click)="payDay.invalid() || pay(v)"
 			>
 				{{ 'eb_pay_confirm' | transloco }}
 			</button>

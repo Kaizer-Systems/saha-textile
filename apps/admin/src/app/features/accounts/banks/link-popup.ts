@@ -7,7 +7,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 
 import { GATEWAY_NAMES, TOP_UP_GATEWAYS, type TopUpGateway } from './gateway-names';
@@ -100,7 +101,7 @@ export class LinkPopup {
 			await firstValueFrom(this.gateway.link(start.bankAccountId, start.line.id, voucherIds, topUp));
 			this.modal.close(true);
 		} catch (error) {
-			this.problem.set(statementProblem(apiProblem(error, 'failed')));
+			this.problem.set(statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}

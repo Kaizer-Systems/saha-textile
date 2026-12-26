@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { MessageOutboxStatus } from './notification';
+import { SmsPlace } from './promotional-sms-hours';
 
 /**
  * Marketing consent: offers by email and SMS (consent brief, all 13 cards approved by the owner on 23 Dec 2026).
@@ -65,8 +66,10 @@ export const ConsentWordingKey = z.enum([
 	/** Account › Notifications rows. */
 	'account_email',
 	'account_sms',
-	/** The newsletter box and popup. */
+	/** The newsletter box: its title and line, ours (`CONSENT_WORDINGS`) or staff's (Page Builder's newsletter section). */
 	'newsletter_box',
+	/** The newsletter popup: its own title and line. */
+	'newsletter_popup',
 	/** The stop page's choices and buttons. */
 	'stop_email_only',
 	'stop_sms_only',
@@ -120,6 +123,23 @@ export const CONSENT_WORDINGS: Readonly<Record<ConsentWordingKey, readonly Conse
 				bn: 'আমাদের নিউজলেটারে যোগ দিন: ইমেলে অফার ও খবর।',
 			},
 		},
+		{
+			// From here on the box's own title and line, one under the other (`titleAndLine`).
+			date: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+			text: {
+				en: 'Join Our Newsletter\nNew arrivals and offers, straight to your inbox',
+				bn: 'আমাদের নিউজলেটারে যোগ দিন\nনতুন পণ্য আর অফারের খবর, সরাসরি আপনার ইনবক্সে',
+			},
+		},
+	],
+	newsletter_popup: [
+		{
+			date: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+			text: {
+				en: 'Subscribe to our newsletter\nNew arrivals, festive collections and offers from Saha Textile, straight to your inbox.',
+				bn: 'আমাদের নিউজলেটার সাবস্ক্রাইব করুন\nসাহা টেক্সটাইলের নতুন পণ্য, উৎসবের কালেকশন আর অফার, সরাসরি আপনার ইনবক্সে।',
+			},
+		},
 	],
 	stop_email_only: [
 		{
@@ -165,12 +185,15 @@ export const CONSENT_WORDINGS: Readonly<Record<ConsentWordingKey, readonly Conse
 	],
 };
 
+/** The longest text a history row keeps. */
+export const CONSENT_TEXT_MAX = 500;
+
 /** The words a history row was given in: key, date, language and the exact text. */
 export const ConsentWording = z.object({
 	key: ConsentWordingKey,
 	date: WordingDate,
 	locale: ConsentLocale,
-	text: z.string().min(1).max(500),
+	text: z.string().min(1).max(CONSENT_TEXT_MAX),
 });
 export type ConsentWording = z.infer<typeof ConsentWording>;
 
@@ -191,6 +214,21 @@ export function consentWording(
 	const version = date ? versions.find((row) => row.date === date) : versions[versions.length - 1];
 	if (!version) return null;
 	return { key, date: version.date, locale, text: version.text[locale] || version.text.en };
+}
+
+/**
+ * A title and the line under it as one consent text: plain text, the title first and the line below it, spaces and
+ * line breaks inside each closed up as a browser draws them. A part that shows nothing is left out; a text longer than
+ * a row keeps ends in "…".
+ */
+export function titleAndLine(title: string | null, line: string | null): string {
+	const text = [title, line]
+		.map((words) => (words ?? '').replace(/[\s\p{Cc}]+/gu, ' ').trim())
+		.filter((words) => words.length > 0)
+		.join('\n');
+	if (text.length <= CONSENT_TEXT_MAX) return text;
+	// Never half of a character that takes two units (an emoji).
+	return `${text.slice(0, CONSENT_TEXT_MAX - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -302,11 +340,13 @@ export type TermsAcceptance = z.infer<typeof TermsAcceptance>;
 export const RequestKey = z.uuid();
 export type RequestKey = z.infer<typeof RequestKey>;
 
-/** One switch as the account page shows it: on or off, where it goes, since when. */
+/** One switch as the account page shows it: on or off, where it goes, since when and where it was last set. */
 export const OfferSwitchView = z.object({
 	on: z.boolean(),
 	address: z.string().nullable(),
 	since: IsoDateTime.nullable(),
+	/** The source of the history row that set it ("at sign-up"), read live from the history; null before any change. */
+	source: OfferSource.nullable(),
 });
 export type OfferSwitchView = z.infer<typeof OfferSwitchView>;
 
@@ -393,10 +433,32 @@ export type OffersRestoreResult = z.infer<typeof OffersRestoreResult>;
 /* Shop: the newsletter for guests                                                                */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** `POST /newsletter/subscribe` (public, rate limited, CSRF). Signed in, the account's own email is used. */
+/** Where a person joins the newsletter. Each place shows, and saves, words of its own. */
+export const NewsletterPlace = ConsentWordingKey.extract(['newsletter_box', 'newsletter_popup']);
+export type NewsletterPlace = z.infer<typeof NewsletterPlace>;
+
+/**
+ * A newsletter box whose words staff wrote: the published revision of the Page Builder page it stood on, and its
+ * section there. A revision never changes, so this names the exact words whatever was published since.
+ */
+export const NewsletterSectionRef = z.object({
+	revisionId: Id.max(64),
+	sectionId: z.string().min(1).max(40),
+});
+export type NewsletterSectionRef = z.infer<typeof NewsletterSectionRef>;
+
+/**
+ * `POST /newsletter/subscribe` (public, rate limited, CSRF). Signed in, the account's own email is used.
+ *
+ * The request names the words the page showed and never carries them: the place (the box when left out), then either
+ * `wording.date`, the version of our own words (the newest when left out), or `section`, the box staff wrote (read for
+ * the box only). The server finds the text itself.
+ */
 export const NewsletterSubscribeRequest = z.object({
 	email: z.email().max(254).optional(),
+	place: NewsletterPlace.optional(),
 	wording: ShownWording.optional(),
+	section: NewsletterSectionRef.optional(),
 	locale: ConsentLocale.optional(),
 	requestKey: RequestKey.optional(),
 });
@@ -429,7 +491,8 @@ export type WelcomeCouponView = z.infer<typeof WelcomeCouponView>;
  * `confirmed`: "You're on the list" (email offers on from now). `already`: the link opened again within its days.
  * `coupon`: the welcome coupon offered now, or null. `couponEnded`: the email promised one that is no longer offered
  * ("The welcome coupon in our email has ended, but you're on the list."). A run-out link is refused
- * `newsletter_link_expired`, a broken one `newsletter_link_invalid`.
+ * `newsletter_link_expired`; a broken one, or one made before the person turned email offers off,
+ * `newsletter_link_invalid`.
  */
 export const NewsletterConfirmResult = z.object({
 	status: z.enum(['confirmed', 'already']),
@@ -518,16 +581,23 @@ export const HeldOfferSmsDrop = z.enum([
 	'event_not_published',
 	/** The event ended or was cancelled before the hours opened. */
 	'event_ended',
-	/** The rule data has no promotional hours on any later day. */
+	/**
+	 * No sending hours open for the number on any day searched: no rule in force, or no hours common to all its
+	 * country's time zones (owner, 24 Dec 2026: send only while it is daytime in all of a country's zones).
+	 */
 	'no_promotional_hours',
+	/** The number's country is not known, or the time zone table has no zone for it, so no window can be worked out. */
+	'no_time_zone',
 ]);
 export type HeldOfferSmsDrop = z.infer<typeof HeldOfferSmsDrop>;
 
 /**
- * `heldOfferSms`: one offer SMS that fell outside the promotional hours, held until they next open (owner, 23 Dec 2026:
- * "Holding them would be a small extra build. - do it."). One row per event and person: the row's key is the key the
- * send carries, so it is held once and sent at most once. It keeps no phone number: at the send the person's record is
- * read again, and the number, the links and every check come from that moment.
+ * `heldOfferSms`: one offer SMS batched for the opening of its own sending window (owner, 23 Dec 2026: "Holding them
+ * would be a small extra build. - do it."; 24 Dec 2026: each customer is put in a batch for their own next 9 AM). Every
+ * offer SMS of a published event gets one row, due at once when the person's window is open, else when it next opens.
+ * One row per event and person: the row's key is the key the send carries, so it is held once and sent at most once.
+ * It keeps no phone number: at the send the person's record is read again, and the number, the links and every check
+ * come from that moment.
  */
 export const HeldOfferSms = z.object({
 	id: Id,
@@ -535,8 +605,14 @@ export const HeldOfferSms = z.object({
 	idempotencyKey: z.string().min(1),
 	eventId: Id,
 	consentRecordId: Id,
-	/** When the promotional hours next open, from the dated rule data for that day. */
+	/** When the person's sending window next opens (or the moment of Publish, when it was open then). */
 	dueAt: IsoDateTime,
+	/**
+	 * The number's country and zones the row was batched by. Copied values, kept as issued on purpose: the window this
+	 * send was batched for; refreshed only when the job finds the window shut at the send and batches the row again.
+	 */
+	country: SmsPlace.shape.country.default(null),
+	timeZones: SmsPlace.shape.timeZones.default([]),
 	status: HeldOfferSmsStatus,
 	/** Sent: the sender's answer (the outbox status). Dropped: why. Null while waiting. */
 	outcome: z.union([MessageOutboxStatus, HeldOfferSmsDrop]).nullable().default(null),

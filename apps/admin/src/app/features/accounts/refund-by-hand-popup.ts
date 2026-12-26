@@ -6,11 +6,12 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { orderProblem } from '@core/orders/order-refusal';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { cashAndBankLedgers } from './cash-bank-ledgers';
+import { readPayingLedgers, type NoLedgers } from './cash-bank-ledgers';
 
 import type { Ledger } from '@saha-textile/contracts';
 
@@ -29,6 +30,7 @@ export class RefundByHandPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(RefundVouchersGateway);
 	private readonly ledgers = inject(LedgerGateway);
+	private readonly auth = inject(AuthStore);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 
@@ -36,12 +38,19 @@ export class RefundByHandPopup {
 	readonly ledgerId = signal('');
 	readonly reference = signal('');
 	readonly payFrom = signal<readonly Ledger[]>([]);
+	/** Why there is no account to pay from, once they were read. */
+	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 
 	/** The voucher to pay, and the ledgers to pay it from (read from the chart when the caller has none yet). */
 	async start(voucherId: string, payFrom: readonly Ledger[] = []): Promise<readonly Ledger[]> {
 		this.voucherId.set(voucherId);
-		this.payFrom.set(payFrom.length ? payFrom : cashAndBankLedgers(await firstValueFrom(this.ledgers.chart())));
+		if (payFrom.length) this.payFrom.set(payFrom);
+		else {
+			const { all, why } = await readPayingLedgers(this.ledgers, this.auth.permissions());
+			this.payFrom.set(all);
+			this.noLedgers.set(why);
+		}
 		return this.payFrom();
 	}
 
@@ -56,9 +65,7 @@ export class RefundByHandPopup {
 			);
 			this.modal.close(done);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(refusal ? this.transloco.translate(refusal) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

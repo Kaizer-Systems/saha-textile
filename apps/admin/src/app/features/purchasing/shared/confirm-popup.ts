@@ -73,7 +73,7 @@ export interface ConfirmAsk {
 						/>
 					</div>
 				}
-				<div class="button-box">
+				<div class="button-box flex-wrap">
 					<button
 						type="button"
 						class="btn-md fw-bold btn btn-secondary"

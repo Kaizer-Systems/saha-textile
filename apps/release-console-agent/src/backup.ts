@@ -1,4 +1,4 @@
-import type { AgentBackup } from '@saha-textile/release-console-contracts';
+import type { AgentBackup, AgentBoot } from '@saha-textile/release-console-contracts';
 
 /**
  * The server's nightly backup, as its status files say (docker/production/first-boot.yaml, part `backup`):
@@ -18,11 +18,12 @@ export function stampTime(stamp: string): string | null {
 	return !Number.isNaN(at) && new Date(at).toISOString() === iso.replace('Z', '.000Z') ? iso : null;
 }
 
-/** The backup's state from the two files' text (null for a file that is not there); none when neither is. */
-export function backupOf(last: string | null, failed: string | null): AgentBackup | null {
-	if (last === null && failed === null) return null;
-	const first = (text: string | null) => (text ?? '').split('\n', 1).join('').trim();
-	const line = first(failed);
+/** A status file's first line, trimmed; empty when the file is not there. */
+const first = (text: string | null) => (text ?? '').split('\n', 1).join('').trim();
+
+/** A failure's status file, "<stamp> <one line of why>": when it failed (null for no real stamp) and why. */
+function failureOf(text: string | null): { failedAt: string | null; reason: string | null } {
+	const line = first(text);
 	const space = line.indexOf(' ');
 	const failedAt = stampTime(space < 0 ? line : line.slice(0, space));
 	// The line is trimmed, so a space in it always has words after it.
@@ -33,5 +34,20 @@ export function backupOf(last: string | null, failed: string | null): AgentBacku
 					.trim()
 					.slice(0, 200)
 			: null;
-	return { lastAt: stampTime(first(last)), failedAt, reason };
+	return { failedAt, reason };
+}
+
+/** The backup's state from the two files' text (null for a file that is not there); none when neither is. */
+export function backupOf(last: string | null, failed: string | null): AgentBackup | null {
+	if (last === null && failed === null) return null;
+	return { lastAt: stampTime(first(last)), ...failureOf(failed) };
+}
+
+/**
+ * Parts that did not come back after the server started, as `last-boot-failed` says (docker/production/bin/boot.sh);
+ * none when the file is not there or holds no real stamp.
+ */
+export function bootOf(failed: string | null): AgentBoot | null {
+	const { failedAt, reason } = failureOf(failed);
+	return failedAt ? { failedAt, reason } : null;
 }

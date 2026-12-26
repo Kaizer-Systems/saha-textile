@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
 	PurchaseEntry,
+	PurchaseEntryBooked,
+	PurchaseEntryRead,
 	PurchaseEntryListQuery,
 	PurchaseEntryListResponse,
 	PurchaseEntryWrite,
@@ -22,6 +24,7 @@ import {
 	EITHER_RATE_NOTE,
 	type EntryMathResult,
 	type InventoryCostLayerRepository,
+	type PaymentVoucherRepository,
 	type ProductRepository,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
@@ -34,10 +37,12 @@ import {
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
+	type SupplierRepository,
 	addDays,
 	booksClosedProblem,
 	computeReturnTotals,
 	describeUnits,
+	entryPiecesLeft,
 	entryOutstanding,
 	entryPaymentStatus,
 	formatQuantity,
@@ -45,17 +50,24 @@ import {
 	goodsCheckProblems,
 	purchaseOrderStatusOf,
 	samePersonProblem,
+	supplierOnPaper,
 	voidBlockers,
 	linesNeedingReason,
 	supplierItemName,
 	rateNotInForce,
 	rateNotInForceWords,
 	type TransactionContext,
+	setOffStanding,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments, overLimitFacts } from '../cash/cash-payments';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
+	PAYMENT_VOUCHER_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
@@ -65,15 +77,31 @@ import {
 	STOCK_READ_REPOSITORY,
 	SUPPLIER_ITEM_CODE_REPOSITORY,
 	SUPPLIER_PAYMENT_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { TdsService } from '../ledger/tds.service';
+import { LedgerService, claimKey } from '../ledger/ledger.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { gstLaw } from '../gst/gst-law-entries';
-import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
+import { BillRegister } from './bill-register';
+import {
+	PurchasingSupport,
+	actorOf,
+	canSeeCost,
+	missing,
+	notAllowed,
+	problemIssue,
+	refusalIssue,
+	refuse,
+	refuseAll,
+	refuseProblem,
+} from './purchasing-support';
+import { PurchaseLocations } from './purchase-locations';
 import { SupplierBills } from './supplier-bills';
+import { SupplierDues } from './supplier-dues';
 
 /** Mongo's duplicate-key code: the unique index on supplier, bill number and financial year caught a race. */
 const isDuplicateKey = (error: unknown): boolean =>
@@ -127,11 +155,68 @@ export class PurchaseEntriesService {
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
-		/** Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. */
-		@Optional()
+		/**
+		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
+		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
+		 * off without a word. Only a service built by hand can lack it.
+		 */
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/**
+		 * A-28, A-68: the one register of supplier papers, shared with expense bills, petty cash and claims. Not
+		 * optional to the API (a missing provider stops the start); only a service built by hand can lack it, and a
+		 * save then refuses instead of skipping the check.
+		 */
+		@Inject(BillRegister) private readonly billRegister: BillRegister | null = null,
+		/** A-21: the entry's vouchers, read for where a late entry was booked (a service built by hand shows none). */
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'voucherByKey'> | null = null,
+		/**
+		 * C-04: the supplier as the entry is posted, kept on it for its goods receipt. Not optional to the API (a
+		 * missing provider stops the start); only a service built by hand can lack it, and posting then refuses.
+		 */
+		@Inject(SUPPLIER_REPOSITORY) private readonly supplierStore: Pick<SupplierRepository, 'findById'> | null = null,
+		/**
+		 * A-70: the cash a payment leaves, and the income-tax limit on cash to one person in a day. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses a payment in cash.
+		 */
+		@Inject(CashPayments) private readonly cashPayments: Pick<CashPayments, 'leaves' | 'answerFor'> | null = null,
+		/** The words of a void its place can't cover: how many are there now. A service built by hand says it without. */
+		@Inject(PurchaseLocations)
+		private readonly places: Pick<PurchaseLocations, 'shortHere' | 'defaultId'> | null = null,
+		/**
+		 * R5-07: the paper of a payment, cancelled with the payment. Not optional to the API (a missing provider stops
+		 * the start); a service built by hand without it refuses to reverse a payment.
+		 */
+		@Inject(PAYMENT_VOUCHER_REPOSITORY)
+		private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'forDocument' | 'cancel'> | null = null,
+		/**
+		 * What we owe suppliers, for the list's tiles. Not optional to the API (a missing provider stops the start); a
+		 * service built by hand without it refuses the list.
+		 */
+		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
+		/** The date rules: neither a supplier's bill nor its payment is dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
+
+	private get dues(): Pick<SupplierDues, 'open'> {
+		if (!this.supplierDues) throw refuse('supplier_dues_unavailable', 'What suppliers are owed is not available.');
+		return this.supplierDues;
+	}
+
+	private get cash(): Pick<CashPayments, 'leaves' | 'answerFor'> {
+		if (!this.cashPayments) throw refuse('cash_limit_unavailable', 'A payment in cash cannot be checked here.');
+		return this.cashPayments;
+	}
+
+	private get suppliers(): Pick<SupplierRepository, 'findById'> {
+		if (!this.supplierStore) throw refuse('supplier_store_unavailable', 'Suppliers are not available.');
+		return this.supplierStore;
+	}
+
+	private get register(): BillRegister {
+		if (!this.billRegister) throw refuse('bill_register_unavailable', 'The bill register is not available.');
+		return this.billRegister;
+	}
 
 	/**
 	 * A line, or the freight, whose GST rate RS-GST does not put in force on the supplier's bill date (their time of
@@ -140,17 +225,25 @@ export class PurchaseEntriesService {
 	private async refuseRatesNotInForce(entry: PurchaseEntry): Promise<void> {
 		if (!this.templates) return;
 		const law = await gstLaw(this.templates);
-		const problems = entry.lines.flatMap((line) => {
-			const problem = rateNotInForce(line.gstRatePct, entry.billDate, law);
+		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
+		const rates = [
+			// By its place on the bill, as the builder names a line: a new line has no id the form knows.
+			...entry.lines.map((line, index) => ({ ratePct: line.gstRatePct, on: String(index) })),
+			{ ratePct: entry.freightGstRatePct, on: 'freight' },
+		];
+		const issues = rates.flatMap(({ ratePct, on }) => {
+			const problem = rateNotInForce(ratePct, entry.billDate, law);
 			return problem
-				? [{ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(problem), lineId: line.lineId }]
+				? [
+						refusalIssue('gst_rate_not_in_force', rateNotInForceWords(problem), on, {
+							rate: ratePct,
+							dayOn: entry.billDate,
+							rates: problem.inForce.map((pct) => `${pct}%`).join(', ') || '—',
+						}),
+					]
 				: [];
 		});
-		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
-		const freight = rateNotInForce(entry.freightGstRatePct, entry.billDate, law);
-		if (freight)
-			problems.push({ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(freight), lineId: 'freight' });
-		if (problems.length) throw refuseAll(problems);
+		if (issues.length) throw refuseAll(issues);
 	}
 
 	private async load(id: string): Promise<PurchaseEntry> {
@@ -159,8 +252,24 @@ export class PurchaseEntriesService {
 		return entry;
 	}
 
-	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntry> {
-		return entryView(await this.load(id), canSeeCost(principal));
+	async get(id: string, principal: AuthenticatedPrincipal | undefined): Promise<PurchaseEntryRead> {
+		const entry = await this.load(id);
+		return { ...entryView(entry, canSeeCost(principal)), booked: await this.bookedLate(entry) };
+	}
+
+	/**
+	 * A-21: where a posted entry booked late sits in the books, read from its vouchers each time and never kept on the
+	 * entry: the day its entry in the books is dated when that is not the day the goods were received (its month was
+	 * shut), and the day its input tax was claimed when the tax waited for the first unfiled return.
+	 */
+	private async bookedLate(entry: PurchaseEntry): Promise<PurchaseEntryBooked | null> {
+		if (entry.status !== 'posted' || !this.ledger) return null;
+		const key = `purchaseEntry:${entry.id}`;
+		const voucher = await this.ledger.voucherByKey(key);
+		const claim = await this.ledger.voucherByKey(claimKey(key));
+		const moved = !!voucher && voucher.date !== entry.goodsReceivedOn;
+		const claimed = claim && !claim.reversedById ? claim.date : null;
+		return voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null;
 	}
 
 	private async stale(entry: PurchaseEntry, version: number | undefined): Promise<void> {
@@ -182,16 +291,60 @@ export class PurchaseEntriesService {
 		const { sameYear: same } = await this.bills.seen(entry);
 		if (same) {
 			throw refuse(
-				'duplicate_bill',
+				same.number ? 'duplicate_bill' : 'duplicate_bill_draft',
 				`${entry.supplierName} bill ${same.billNumber} is already entered${same.number ? ` as ${same.number}` : ' as a draft'}.`,
 				same.id,
+				{
+					supplier: entry.supplierName,
+					bill: same.billNumber,
+					...(same.number ? { number: same.number } : {}),
+				},
 			);
 		}
 	}
 
+	/** The entry as the bill register names it: by its PE number once posted, as a draft before. */
+	private holderOf(entry: PurchaseEntry) {
+		return {
+			kind: 'purchaseEntry' as const,
+			id: entry.id,
+			parentId: null,
+			number: entry.number ?? null,
+			paperNumber: entry.billNumber,
+		};
+	}
+
+	/** The supplier's bill as the register keys it: the supplier, its GSTIN as the entry keeps it, number and date. */
+	private billKeys(entry: PurchaseEntry): Promise<string[]> {
+		return this.register.paperKeys({
+			paper: 'bill',
+			supplierId: entry.supplierId,
+			supplierGstin: entry.supplierGstin,
+			number: entry.billNumber,
+			date: entry.billDate,
+		});
+	}
+
+	/**
+	 * A draft's save. The entry and its keys in the bill register are written in one transaction, so the same bill
+	 * cannot also stand as an expense bill or a petty cash bill (A-28, A-68): a key another document holds is refused
+	 * in words before the write, and by the unique index when two saves race. A draft holds its keys (as it always
+	 * held its bill number against another entry); a changed number or date moves them.
+	 */
 	private async saveVersioned(entry: PurchaseEntry, expected: number | null): Promise<PurchaseEntry> {
+		const holder = this.holderOf(entry);
+		const keys = await this.billKeys(entry);
+		await this.register.refuseIfSeen(keys, holder);
 		try {
-			const version = await this.support.guardStale(() => this.entries.save(entry, expected));
+			const version = await this.register.guarded(holder, () =>
+				this.support.guardStale(() =>
+					this.support.inTransaction(async (context) => {
+						const saved = await this.entries.save(entry, expected, context);
+						await this.register.hold(holder, keys, context);
+						return saved;
+					}),
+				),
+			);
 			return { ...entry, version };
 		} catch (error) {
 			if (isDuplicateKey(error)) await this.refuseDuplicate(entry);
@@ -226,7 +379,7 @@ export class PurchaseEntriesService {
 		const existing = await this.load(id);
 		if (existing.status !== 'draft' && existing.status !== 'checked') {
 			throw refuse(
-				'wrong_status',
+				'entry_locked',
 				'A posted or voided entry is locked: fix it with a purchase return or an adjustment.',
 			);
 		}
@@ -259,19 +412,19 @@ export class PurchaseEntriesService {
 
 	private async refuseStepRole(actor: string | null, step: PurchaseStep): Promise<void> {
 		const problem = await this.support.stepRoleProblem(actor, step);
-		if (problem)
-			throw new ForbiddenException({
-				message: problem.code,
-				issues: [{ path: [problem.code], message: problem.detail, code: problem.code }],
-			});
+		if (problem) throw notAllowed(problem.code, problem.detail, null, problem.values);
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const entry = await this.load(id);
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('wrong_status', 'Only a draft can be deleted. A posted entry is voided instead.');
+			throw refuse('entry_delete_draft_only', 'Only a draft can be deleted. A posted entry is voided instead.');
 		}
-		await this.entries.remove(id);
+		// The draft and its keys in the bill register go together, so the bill can be entered again.
+		await this.support.inTransaction(async (context) => {
+			await this.entries.remove(id, context);
+			await this.register.release({ kind: 'purchaseEntry', id }, context);
+		});
 		await this.support.record({
 			actor,
 			action: 'purchase.entry.delete',
@@ -286,10 +439,10 @@ export class PurchaseEntriesService {
 		const actor = actorOf(principal);
 		const entry = await this.load(id);
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('wrong_status', 'This entry is already posted.');
+			throw refuse('entry_already_posted', 'This entry is already posted or voided.');
 		}
 		await this.stale(entry, body.version);
-		if (entry.lines.length === 0) throw refuse('no_lines', 'Add the bill lines before checking the goods.');
+		if (entry.lines.length === 0) throw refuse('entry_no_lines', 'Add the bill lines before checking the goods.');
 		if (entry.totals.printedTotalINR === null) {
 			throw refuse('printed_total_missing', 'Type the bill total as printed first.', 'printedTotalINR');
 		}
@@ -298,6 +451,11 @@ export class PurchaseEntriesService {
 				'total_mismatch',
 				`The lines come to ${formatRupees(entry.totals.totalINR)}; the bill says ${formatRupees(entry.totals.printedTotalINR)} (${formatRupees(Math.abs(entry.totals.differenceINR))} apart).`,
 				'printedTotalINR',
+				{
+					linesINR: entry.totals.totalINR,
+					printedINR: entry.totals.printedTotalINR,
+					apartINR: Math.abs(entry.totals.differenceINR),
+				},
 			);
 		}
 		const settings = await this.support.settings();
@@ -308,12 +466,12 @@ export class PurchaseEntriesService {
 			previousActorId: entry.createdBy,
 			step: 'check',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
 		const problems = goodsCheckProblems(
-			entry.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
+			entry.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity, soldBy: line.soldBy })),
 			body.lines,
 		);
-		if (problems.length) throw refuseAll(problems);
+		if (problems.length) throw refuseAll(problems.map((problem) => problemIssue(problem)));
 
 		const byLine = new Map(body.lines.map((row) => [row.lineId, row]));
 		const lines = entry.lines.map((line) => {
@@ -498,10 +656,9 @@ export class PurchaseEntriesService {
 		const claimedKey = (entry as PurchaseEntry & { postRequestKey?: string | null }).postRequestKey ?? null;
 		if (entry.status === 'posted' && claimedKey === body.requestKey) return entryView(entry, canSeeCost(principal));
 		if (entry.status !== 'checked') {
-			throw refuse(
-				'wrong_status',
-				entry.status === 'draft' ? 'Check the goods before posting.' : 'This entry is already posted.',
-			);
+			throw entry.status === 'draft'
+				? refuse('post_needs_check', 'Check the goods before posting.')
+				: refuse('entry_already_posted', 'This entry is already posted or voided.');
 		}
 		await this.stale(entry, body.version);
 		const built = await this.builder.build(PurchaseEntryBuilder.writeOf(entry), entry, actor, principal);
@@ -513,17 +670,21 @@ export class PurchaseEntriesService {
 			previousActorId: entry.checkedBy,
 			step: 'post',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
+		await checkDay(this.dates, 'purchase.billDate', entry.billDate, principal);
+		const stamp = await checkDay(this.dates, 'purchase.goodsReceivedOn', entry.goodsReceivedOn, principal);
 		// Warnings never block, but posting needs whoever posts to have seen every current one.
 		const accepted = new Set(body.acceptWarningCodes);
 		const unseen = built.entry.warnings.filter((warning) => !accepted.has(warningKey(warning)));
 		if (unseen.length) {
 			throw refuseAll(
-				unseen.map((warning) => ({
-					code: 'warnings_changed',
-					detail: canSeeCost(principal) ? warning.detail : redactWarning(warning).detail,
-					lineId: warning.lineId,
-				})),
+				unseen.map((warning) =>
+					refusalIssue(
+						'warnings_changed',
+						canSeeCost(principal) ? warning.detail : redactWarning(warning).detail,
+						warning.lineId,
+					),
+				),
 			);
 		}
 		// The rebuilt lines carry today's prices and warnings and keep the goods check (nothing changed).
@@ -556,6 +717,9 @@ export class PurchaseEntriesService {
 		const receivedAt =
 			entry.goodsReceivedOn === today ? now : new Date(`${entry.goodsReceivedOn}T12:00:00+05:30`).toISOString();
 
+		// Read before the transaction (the years are rule data): the keys the posted entry holds in the bill register.
+		const billKeys = await this.billKeys(entry);
+		await this.register.refuseIfSeen(billKeys, { kind: 'purchaseEntry', id: entry.id });
 		const posted = await this.support
 			.inTransaction(async (context) => {
 				if ((await this.entries.claimRequestKey(body.requestKey, entry.id, context)) === 'seen') {
@@ -629,7 +793,17 @@ export class PurchaseEntriesService {
 				}
 
 				if (built.order) {
-					const order = built.order;
+					// A-51: the order is read again in this transaction. One cancelled or closed short since the draft was
+					// made waits for no goods, so the entry is not posted against it (nothing read before is trusted here).
+					const order = await this.orders.findById(built.order.id, context);
+					if (!order || (order.status !== 'sent' && order.status !== 'part_received')) {
+						throw refuse(
+							'order_not_open',
+							`${built.order.number} is not waiting for goods: it was cancelled or closed short. Take it off this entry, then post.`,
+							'purchaseOrderId',
+							{ number: built.order.number },
+						);
+					}
 					const arrived = new Map<string, number>();
 					for (const line of postedLines) {
 						if (line.purchaseOrderLineId)
@@ -667,8 +841,12 @@ export class PurchaseEntriesService {
 				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, built.math, number, actor);
 				for (const draft of drafts) await this.returns.save(draft, null, context);
 
+				// C-04: the supplier as the entry is posted, read in this transaction. Copied value: kept as issued on
+				// purpose; the goods receipt prints it from now on, whatever the supplier record says later.
+				const supplier = await this.suppliers.findById(entry.supplierId, context);
 				const next: PurchaseEntry = {
 					...built.entry,
+					supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
 					lines: postedLines,
 					status: 'posted',
 					number,
@@ -685,6 +863,8 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// The bill register names the entry by its PE number from now (same transaction as the number).
+				await this.register.hold(this.holderOf(next), billKeys, context);
 				// Stock and input tax against the supplier, in this same transaction (Postings and Convert brief P1).
 				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
 				// first open day the poster accepted, the entry and its stock keeping their true dates.
@@ -712,13 +892,15 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}`,
-						facts: { number, units: intoStock, skus },
+						facts: stamped({ number, units: intoStock, skus }, stamp),
 					},
 					context,
 				);
 				return { ...next, version };
 			})
 			.catch(async (error: unknown) => {
+				// The bill taken by another document between the check above and the write: the same refusal in words.
+				await this.register.explain(error, { kind: 'purchaseEntry', id: entry.id });
 				if (error instanceof StockMovementRefusedError) {
 					throw refuse('stock_moved_meanwhile', 'Stock changed while posting. Reload and post again.');
 				}
@@ -756,19 +938,43 @@ export class PurchaseEntriesService {
 		await this.searchOutbox?.request([...freeBefore.keys()], new Date()).catch(() => undefined);
 	}
 
-	/** p12: void only while every piece is still on the shelf, untouched, and nothing is paid or sent back. */
+	/**
+	 * p12: void only while every piece is still on the shelf the entry received it at, untouched, and nothing is paid or
+	 * sent back. Pieces transferred away and back are there again; pieces at another location come back first, since the
+	 * void takes the entry's value off the place that received it.
+	 */
 	async void(id: string, body: PurchaseVoid, actor: string | null) {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted')
-			throw refuse('wrong_status', 'Only a posted entry can be voided; a draft is deleted.');
+			throw refuse('void_posted_only', 'Only a posted entry can be voided; a draft is deleted.');
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([entry.billDate], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, `${closed.detail} Voiding would change closed books.`);
-		const [layerRows, returns, payments] = await Promise.all([
+		if (closed)
+			throw refuse(
+				'void_books_closed',
+				`${closed.detail} Voiding would change closed books.`,
+				null,
+				closed.values,
+			);
+		const setOff = setOffStanding(entry.businessSetOffs);
+		if (setOff)
+			throw refuse(
+				'void_set_off',
+				`Set-off ${setOff} settles part of this entry. Undo the set-off on the business’s page first.`,
+				null,
+				{ number: setOff },
+			);
+		const [layerRows, returns, payments, home] = await Promise.all([
 			this.stock.layersForEntry(id),
 			this.returns.forEntry(id),
 			this.payments.forEntry(id),
+			this.places?.defaultId() ?? null,
 		]);
+		if (returns.some((doc) => doc.writeOff))
+			throw refuse(
+				'void_return_written_off',
+				'Pieces of this entry the supplier would not take back are written off. Undo that on the return first.',
+			);
 		const goneBack = new Map<string, number>();
 		for (const doc of returns) {
 			// B7-ED5: a cancelled return's pieces are back, so they count as never gone.
@@ -780,17 +986,27 @@ export class PurchaseEntriesService {
 		const lineBy = new Map(entry.lines.map((line) => [line.lineId, line]));
 		const verdict = voidBlockers({
 			status: entry.status,
-			layers: layerRows.map((layer) => {
-				const returned = goneBack.get(layer.sourceLineId ?? '') ?? 0;
-				return {
-					sku: lineBy.get(layer.sourceLineId ?? '')?.sku ?? layer.variantId,
-					received: layer.quantityReceived,
-					remaining: layer.quantityRemaining,
-					returned,
-					sold: Math.max(0, layer.quantityReceived - layer.quantityRemaining - returned),
-					documents: [],
-				};
-			}),
+			layers: layerRows
+				.filter((layer) => layer.sourceType === 'purchase_invoice')
+				.map((layer) => {
+					const lineId = layer.entryLineId ?? '';
+					const returned = goneBack.get(lineId) ?? 0;
+					// An early layer that names no line stands for itself.
+					const left = lineId
+						? entryPiecesLeft(layerRows, lineId, { here: layer.locationId ?? home, home })
+						: { here: layer.quantityRemaining, elsewhere: 0 };
+					const line = lineBy.get(lineId) ?? { sku: layer.variantId, soldBy: 'piece' as const };
+					return {
+						sku: line.sku,
+						soldBy: line.soldBy,
+						received: layer.quantityReceived,
+						remaining: left.here,
+						returned,
+						elsewhere: left.elsewhere,
+						sold: Math.max(0, layer.quantityReceived - left.here - left.elsewhere - returned),
+						documents: [],
+					};
+				}),
 			reservedBySku: {},
 			activePayments: payments.filter((payment) => !payment.reversedAt).length,
 			sentReturns: returns.filter((doc) => doc.status !== 'draft' && doc.status !== 'cancelled').length,
@@ -799,20 +1015,29 @@ export class PurchaseEntriesService {
 		if (verdict.reason) {
 			if (verdict.reason === 'stock_moved' && verdict.lines.length) {
 				throw refuseAll(
-					verdict.lines.map((line) => ({
-						code: 'void_stock_moved',
-						lineId: line.sku,
-						detail: (
-							[
-								['sold', line.soldUnits],
-								['in a paid checkout', line.reservedUnits],
-								['returned', line.returnedUnits],
-							] as const
-						)
-							.filter(([, units]) => units > 0)
-							.map(([label, units]) => `${label} ${units}`)
-							.join(', '),
-					})),
+					verdict.lines.map(({ sku, soldBy, ...units }) => {
+						const parts = [
+							['sold', units.soldUnits],
+							['in a paid checkout', units.reservedUnits],
+							['returned', units.returnedUnits],
+							['at another location', units.elsewhereUnits],
+						] as const;
+						return refusalIssue(
+							'void_stock_moved',
+							parts
+								.filter(([, count]) => count > 0)
+								.map(([label, count]) => `${label} ${formatQuantity(count, soldBy)}`)
+								.join(', '),
+							sku,
+							{
+								soldBy,
+								soldQty: units.soldUnits,
+								reservedQty: units.reservedUnits,
+								returnedQty: units.returnedUnits,
+								elsewhereQty: units.elsewhereUnits,
+							},
+						);
+					}),
 				);
 			}
 			const reasons: Record<NonNullable<typeof verdict.reason>, string> = {
@@ -829,7 +1054,7 @@ export class PurchaseEntriesService {
 			.inTransaction(async (context) => {
 				for (const layer of layerRows) {
 					if (layer.quantityRemaining <= 0) continue;
-					const line = lineBy.get(layer.sourceLineId ?? '');
+					const line = lineBy.get(layer.entryLineId ?? '');
 					await this.movement.consumeLayer(layer.id, layer.quantityRemaining, context);
 					await this.movement.move(
 						{
@@ -846,8 +1071,9 @@ export class PurchaseEntriesService {
 							actorUserId: actor,
 							approverUserId: null,
 							at: now,
-							// §1: the pieces leave where they sit (where the entry received them).
+							// §1: the pieces leave where they sit (where the entry received them), and are free there.
 							locationId: layer.locationId ?? entry.locationId,
+							guardLocation: true,
 						},
 						context,
 					);
@@ -894,11 +1120,14 @@ export class PurchaseEntriesService {
 					updatedBy: actor,
 				};
 				const version = await this.entries.save(next, entry.version, context);
+				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
+				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
+				const skus = new Set(layerRows.map((layer) => layer.variantId)).size;
 				const units = describeUnits(
 					layerRows.map((layer) => ({
 						units: layer.quantityRemaining,
-						soldBy: lineBy.get(layer.sourceLineId ?? '')?.soldBy ?? 'piece',
+						soldBy: lineBy.get(layer.entryLineId ?? '')?.soldBy ?? 'piece',
 					})),
 				);
 				await this.support.record(
@@ -907,17 +1136,22 @@ export class PurchaseEntriesService {
 						action: 'purchase.entry.void',
 						entityType: 'purchase_entry',
 						entityId: entry.id,
-						text: `${await this.support.nameOf(actor)} voided ${entry.number ?? 'the entry'} (${entry.supplierName}, ${entry.billNumber}): stock −${units} across ${layerRows.length} SKU${layerRows.length === 1 ? '' : 's'}. Reason: "${body.reason}"`,
+						text: `${await this.support.nameOf(actor)} voided ${entry.number ?? 'the entry'} (${entry.supplierName}, ${entry.billNumber}): stock −${units} across ${skus} SKU${skus === 1 ? '' : 's'}. Reason: "${body.reason}"`,
 					},
 					context,
 				);
 				return { ...next, version };
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse(
-						'void_held',
-						'Some of these pieces are held or have moved since. Release them first, then void.',
+					const line = entry.lines.find((row) => row.variantId === error.variantId);
+					const short = await this.places?.shortHere(error, line);
+					throw (
+						short ??
+						refuse(
+							'void_held',
+							'Some of these pieces are held or have moved since. Release them first, then void.',
+						)
 					);
 				}
 				throw error;
@@ -941,16 +1175,23 @@ export class PurchaseEntriesService {
 	 * Records a payment of a posted entry. `withPayment` is work the caller needs done in the payment's own
 	 * transaction, given the payment as saved and the entry it pays: the payment's paper is issued there (numbering
 	 * review, 23 Dec 2026: the payment and its paper were two steps, so a paper that failed left a payment with none).
-	 * If it fails, the payment is not saved either.
+	 * If it fails, the payment is not saved either. `how.mayPostWhenClosed` is the person's right, read from the session,
+	 * to post into a month closed for staff; `write.bookOn` the first open day they accepted when the payment's month is
+	 * shut (the late-document rule: the payment keeps its own day, only its entry in the books moves).
 	 */
 	async recordPayment(
 		id: string,
 		write: SupplierPaymentWrite,
 		actor: string | null,
 		withPayment?: (payment: SupplierPayment, entry: PurchaseEntry, context: TransactionContext) => Promise<void>,
+		how: {
+			mayPostWhenClosed?: boolean;
+			/** Who pays: a cash box is paid from only by someone who works at its location. */
+			principal?: AuthenticatedPrincipal | undefined;
+		} = {},
 	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
-		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
+		if (entry.status !== 'posted') throw refuse('pay_posted_only', 'Payments are recorded against a posted entry.');
 		const left = entryOutstanding(entry);
 		// Brief 26 B2: TDS deducted settles the bill with what is paid.
 		const tds = write.tds ? await this.tdsFor(write.tds, entry.supplierId, write.paidOn) : null;
@@ -960,13 +1201,13 @@ export class PurchaseEntriesService {
 				'overpayment',
 				`Only ${formatRupees(Math.max(0, left))} is left to pay on this bill.`,
 				'amountINR',
+				{ leftINR: Math.max(0, left) },
 			);
 		}
-		if (write.paidOn > this.support.today())
-			throw refuse('paid_in_future', 'A payment cannot be dated in the future.', 'paidOn');
+		const stamp = await checkDay(this.dates, 'purchasePayment.paidOn', write.paidOn, how.principal);
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([write.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail, 'paidOn');
+		if (closed) throw refuseProblem(closed, 'paidOn');
 		await this.refuseStepRole(actor, 'payment');
 		const person = samePersonProblem({
 			required: settings.stepRules.paymentByDifferentPerson,
@@ -974,9 +1215,15 @@ export class PurchaseEntriesService {
 			previousActorId: entry.postedBy,
 			step: 'payment',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
+		const cashFrom = write.mode === 'cash' ? await this.cash.leaves(write.paidFromLedgerId, how.principal) : null;
+		const paidFromLedgerId = cashFrom
+			? 'id' in cashFrom
+				? cashFrom.id
+				: null
+			: await this.books.supplierBank(write.paidFromLedgerId);
 		const now = new Date().toISOString();
-		const payment: SupplierPayment = {
+		const recorded: SupplierPayment = {
 			id: `pay_${randomUUID()}`,
 			supplierId: entry.supplierId,
 			purchaseEntryId: entry.id,
@@ -991,9 +1238,25 @@ export class PurchaseEntriesService {
 			reversedBy: null,
 			reverseReason: null,
 			tdsINR,
+			...(paidFromLedgerId ? { paidFromLedgerId } : {}),
 		};
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
+				// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
+				const cashOverLimit = cashFrom
+					? await this.cash.answerFor(
+							{
+								day: write.paidOn,
+								to: { supplierId: entry.supplierId, name: entry.supplierName },
+								cashINR: write.amountINR,
+								pick: write.cashOverLimit,
+								by: actor,
+								at: now,
+							},
+							context,
+						)
+					: null;
+				const payment: SupplierPayment = cashOverLimit ? { ...recorded, cashOverLimit } : recorded;
 				await this.payments.save(payment, context);
 				// A posted entry always has its number.
 				if (tds)
@@ -1002,7 +1265,10 @@ export class PurchaseEntriesService {
 						actor,
 						context,
 					);
-				await this.books.supplierPaid(payment, entry, context, actor);
+				await this.books.supplierPaid(payment, entry, context, actor, {
+					mayPostWhenClosed: !!how.mayPostWhenClosed,
+					bookOn: write.bookOn ?? null,
+				});
 				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
@@ -1020,7 +1286,7 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: { paymentId: payment.id },
+						facts: stamped({ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) }, stamp),
 					},
 					context,
 				);
@@ -1036,6 +1302,11 @@ export class PurchaseEntriesService {
 		return this.tds.prepare(write, supplierId, day);
 	}
 
+	/**
+	 * A payment reversed: its entry in the books turned round, its TDS taken back, the bill owed again, and the voucher
+	 * issued with it cancelled, all in one transaction. The voucher's own page cancels it through here, so the two
+	 * never part whichever page it starts from. Pressed twice, the second finds the bill changed or the payment reversed.
+	 */
 	async reversePayment(id: string, paymentId: string, reason: string, actor: string | null): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		const payment = await this.payments.findById(paymentId);
@@ -1043,14 +1314,15 @@ export class PurchaseEntriesService {
 		if (payment.reversedAt) throw refuse('already_reversed', 'This payment is already reversed.');
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([payment.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail);
+		if (closed) throw refuseProblem(closed);
 		const now = new Date().toISOString();
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
 				const reversed = { ...payment, reversedAt: now, reversedBy: actor, reverseReason: reason };
 				await this.payments.save(reversed, context);
-				await this.books.supplierPaymentReversed(reversed, context, actor);
+				const turned = await this.books.supplierPaymentReversed(reversed, context, actor);
 				await this.tds?.reverse('supplierPayment', payment.id, context);
+				await this.cancelPaperOf(reversed, turned?.id ?? null, context);
 				const paidINR = Math.max(0, roundMoney(entry.paidINR - payment.amountINR - payment.tdsINR));
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
@@ -1067,6 +1339,31 @@ export class PurchaseEntriesService {
 				);
 				return { ...next, version };
 			}),
+		);
+	}
+
+	/** The voucher issued with a payment, cancelled as the payment is reversed; a payment recorded without one has none. */
+	private async cancelPaperOf(
+		payment: SupplierPayment,
+		reversalVoucherId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		if (!this.paymentVouchers)
+			throw refuse('payment_vouchers_unavailable', 'The payment’s voucher cannot be cancelled here.');
+		const paper = (await this.paymentVouchers.forDocument('purchaseEntry', payment.purchaseEntryId)).find(
+			(voucher) => voucher.supplierPaymentId === payment.id && voucher.status !== 'cancelled',
+		);
+		if (!paper) return;
+		await this.paymentVouchers.cancel(
+			{
+				...paper,
+				status: 'cancelled',
+				cancelledAt: payment.reversedAt,
+				cancelledBy: payment.reversedBy,
+				cancelReason: payment.reverseReason,
+				reversalVoucherId,
+			},
+			context,
 		);
 	}
 
@@ -1109,7 +1406,8 @@ export class PurchaseEntriesService {
 
 	/**
 	 * `reach`: the locations the reader works for, null for every location (V-19). The list and its tiles keep the
-	 * entries received at those locations, and those with no location.
+	 * entries received at those locations, and those with no location. What we owe suppliers, and what of it falls due in
+	 * 7 days, counts every bill of theirs (expense bills and self-invoices too), as the suppliers list does.
 	 */
 	async list(
 		query: PurchaseEntryListQuery,
@@ -1120,15 +1418,15 @@ export class PurchaseEntriesService {
 		const reached = (entry: PurchaseEntry) => !reach || !entry.locationId || reach.includes(entry.locationId);
 		const [page, open, monthly, everything] = await Promise.all([
 			this.entries.list({ ...query, today, reach }),
-			this.entries.openPayables().then((rows) => rows.filter(reached)),
+			this.dues.open(reach),
 			this.entries.postedBetween(monthStart, today).then((rows) => rows.filter(reached)),
 			// The tiles count the whole book in reach, whatever the list is filtered to.
 			this.entries.list({ filter: 'all', page: 1, pageSize: 1, today, reach }),
 		]);
-		const owed = open.map((entry) => ({ entry, left: entryOutstanding(entry) })).filter((row) => row.left > 0.005);
+		const owed = open.papers.filter((paper) => paper.leftINR > 0);
 		const soon = owed
-			.filter((row) => row.entry.dueOn <= addDays(today, 7))
-			.sort((a, b) => a.entry.dueOn.localeCompare(b.entry.dueOn));
+			.filter((paper) => paper.dueOn <= addDays(today, 7))
+			.sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 		const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value * 100, 0)) / 100;
 		return {
 			items: page.items.map((entry) => ({
@@ -1146,6 +1444,7 @@ export class PurchaseEntriesService {
 				pieces: entry.lines
 					.filter((line) => line.soldBy === 'piece')
 					.reduce((total, line) => total + line.quantity, 0),
+				taxableINR: entry.totals.taxableINR,
 				totalINR: entry.totals.totalINR,
 				leftINR: entry.status === 'posted' ? Math.max(0, entryOutstanding(entry)) : 0,
 			})),
@@ -1155,12 +1454,11 @@ export class PurchaseEntriesService {
 				boughtThisMonthINR: sum(monthly.map((entry) => entry.totals.totalINR)),
 				postedThisMonth: monthly.length,
 				piecesThisMonth: monthly.reduce((total, entry) => total + entry.totals.pieces, 0),
-				owedINR: sum(owed.map((row) => row.left)),
+				// One who owes us back is not netted against what the others are owed.
+				owedINR: sum([...open.bySupplier.values()].filter((left) => left > 0)),
 				owedBills: owed.length,
-				dueIn7DaysINR: sum(soon.map((row) => row.left)),
-				dueIn7DaysNext: soon[0]
-					? { supplierName: soon[0].entry.supplierName, dueOn: soon[0].entry.dueOn }
-					: null,
+				dueIn7DaysINR: sum(soon.map((paper) => paper.leftINR)),
+				dueIn7DaysNext: soon[0] ? { supplierName: soon[0].supplierName, dueOn: soon[0].dueOn } : null,
 				drafts: (everything.counts['draft'] ?? 0) + (everything.counts['checked'] ?? 0),
 			},
 		};

@@ -2,11 +2,13 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type {
 	AgeingSide,
 	AuditChip,
+	AuditLog,
 	AuditReport,
 	AuditReportQuery,
 	AuditReportRow,
 	ExpenseBill,
 	LedgerEntry,
+	PartyOpening,
 	OutstandingAgeing,
 	OutstandingAgeingQuery,
 	PurchaseEntry,
@@ -18,14 +20,18 @@ import {
 	ageingBuckets,
 	auditCategories,
 	istDay,
+	auditDetail,
 	isBooksAudit,
 	supplierRowsAsAt,
+	istDayBounds,
+	type SupplierRowAsAt,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
 	type ExpenseBillRepository,
 	type LedgerRepository,
+	type PartyOpeningRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
@@ -41,6 +47,7 @@ import {
 	BUSINESS_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	LEDGER_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -64,16 +71,12 @@ const BOOKS_END = '9999-12-31';
 type AgeingParty = { partyId: string; name: string; rows: { dueOn: string; duePaise: number }[] };
 const CHIPS: readonly AuditChip[] = ['all', 'edits', 'backdated', 'cancelled', 'unlocks', 'takeovers', 'superAdmin'];
 
-/** IST midnight of a day, as an instant. */
-const istStart = (day: string) => new Date(Date.parse(`${day}T00:00:00+05:30`)).toISOString();
-const istEnd = (day: string) => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
-
 /**
  * Outstanding with ageing (accounts brief U5) and the audit report (U8). V-12 (audit, 12 Dec 2026): ageing is as at
  * any day up to today. A business customer owes what its own account says, the oldest due first (so the report,
  * the business page and the statement show one balance); a supplier is owed what each document the Suppliers ledger
  * carried at the end of that day still owed (core `supplierRowsAsAt`: purchase entries, expense bills, self-invoices,
- * the business account's set-offs), so the creditors schedule as at 31 March adds up to that ledger. The audit report
+ * bills still unpaid when the books started, the business account's set-offs), so the creditors schedule as at 31 March adds up to that ledger. The audit report
  * lists every change across the books in a period, by kind, with who made it.
  */
 @Injectable()
@@ -93,6 +96,8 @@ export class BooksReportsService {
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'list'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
+		@Inject(PARTY_OPENING_REPOSITORY)
+		private readonly openings: Pick<PartyOpeningRepository, 'standingPayables'>,
 	) {}
 
 	/** U5: each party's dues by age on `asAt` (today when left out, never after today), largest first. */
@@ -156,33 +161,47 @@ export class BooksReportsService {
 	}
 
 	/**
-	 * V-12 (review P5): every supplier with a purchase entry, an expense bill or a self-invoice in the books, aged on
+	 * V-12 (review P5): every supplier with a purchase entry, an expense bill, a self-invoice or an opening bill, aged on
 	 * what each document still owed at the end of `asAt`; a bill paid beyond what it owed and a set-off settle the oldest
 	 * dues first.
 	 */
 	private async supplierDues(asAt: string): Promise<AgeingParty[]> {
-		const [posted, voided, bills, invoices] = await Promise.all([
+		return (await this.suppliersAsAt(asAt)).map(({ rows, ...party }) => ({ ...party, rows: accountDues(rows) }));
+	}
+
+	/** What each supplier was owed at the end of `asAt`, paper by paper (core `supplierRowsAsAt`). */
+	async suppliersAsAt(asAt: string): Promise<{ partyId: string; name: string; rows: SupplierRowAsAt[] }[]> {
+		const [posted, voided, bills, invoices, openingBills] = await Promise.all([
 			this.entries.postedBetween(BOOKS_BEGIN, BOOKS_END),
 			this.voidedEntries(asAt),
 			this.expenseBills.list({ to: asAt }),
 			this.issuedSelfInvoices(asAt),
+			this.openings.standingPayables(),
 		]);
 		type Held = {
 			name: string;
 			entries: PurchaseEntry[];
 			expenseBills: ExpenseBill[];
 			selfInvoices: SelfInvoice[];
+			openings: PartyOpening[];
 		};
 		const bySupplier = new Map<string, Held>();
 		const held = (supplierId: string, name: string): Held => {
-			const found = bySupplier.get(supplierId) ?? { name, entries: [], expenseBills: [], selfInvoices: [] };
+			const found = bySupplier.get(supplierId) ?? {
+				name,
+				entries: [],
+				expenseBills: [],
+				selfInvoices: [],
+				openings: [],
+			};
 			bySupplier.set(supplierId, found);
 			return found;
 		};
 		for (const e of [...posted, ...voided]) held(e.supplierId, e.supplierName).entries.push(e);
 		for (const b of bills) held(b.supplierId, b.supplierName).expenseBills.push(b);
 		for (const i of invoices) held(i.supplierId, i.supplierName).selfInvoices.push(i);
-		const parties: AgeingParty[] = [];
+		for (const o of openingBills) held(o.businessId, o.partyName).openings.push(o);
+		const parties: { partyId: string; name: string; rows: SupplierRowAsAt[] }[] = [];
 		for (const [supplierId, documents] of bySupplier) {
 			const [payments, returns, vouchers, accountRows] = await Promise.all([
 				this.payments.forSupplier(supplierId),
@@ -190,9 +209,7 @@ export class BooksReportsService {
 				this.vouchers.forSupplier(supplierId),
 				this.accountRows(supplierId, 'payable', asAt),
 			]);
-			const rows = accountDues(
-				supplierRowsAsAt({ ...documents, payments, returns, vouchers, accountRows }, asAt),
-			);
+			const rows = supplierRowsAsAt({ ...documents, payments, returns, vouchers, accountRows }, asAt);
 			parties.push({ partyId: supplierId, name: documents.name, rows });
 		}
 		return parties;
@@ -233,18 +250,29 @@ export class BooksReportsService {
 		return new Set((await this.assignments.listActiveForRole(role.id)).map((a) => a.userId));
 	}
 
-	/** U8: the books' changes in the period, by chip, searched, one page at a time; counts per chip. */
-	async auditReport(query: AuditReportQuery): Promise<AuditReport> {
-		const entries = [];
+	/**
+	 * Every change to the books in a period, as the audit report's rows (unsorted), and whether that is all of them:
+	 * the audit log is read up to `MAX_AUDIT` entries of the period, so `complete` is false when the period holds more.
+	 * A caller that must hand over the whole period (the edit log export) refuses rather than hand over a part.
+	 */
+	async auditRows(period: { from: string; to: string }): Promise<{ rows: AuditReportRow[]; complete: boolean }> {
+		const [from, to] = istDayBounds(period.from, period.to);
+		// By id: an entry written while the log is read moves the others down, and one of them comes on two pages.
+		const entries = new Map<string, AuditLog>();
+		let complete = true;
 		for (let page = 1; ; page += 1) {
 			const found = await this.audit.list({
-				from: istStart(query.from),
-				to: istEnd(query.to),
+				from,
+				to,
 				page,
 				pageSize: 200,
 			});
-			entries.push(...found.items.filter(isBooksAudit));
-			if (page * 200 >= found.total || !found.items.length || page * 200 >= MAX_AUDIT) break;
+			for (const entry of found.items.filter(isBooksAudit)) entries.set(entry.id, entry);
+			if (page * 200 >= found.total || !found.items.length) break;
+			if (page * 200 >= MAX_AUDIT) {
+				complete = false;
+				break;
+			}
 		}
 		const supers = await this.superAdmins();
 		const names = new Map<string, string>();
@@ -257,8 +285,7 @@ export class BooksReportsService {
 			return names.get(id) as string;
 		};
 		const rows: AuditReportRow[] = [];
-		for (const e of entries) {
-			const reason = typeof e.metadata['reason'] === 'string' ? ` · ${e.metadata['reason']}` : '';
+		for (const e of entries.values()) {
 			rows.push({
 				id: e.id,
 				at: e.createdAt,
@@ -266,13 +293,16 @@ export class BooksReportsService {
 				action: e.action,
 				entityType: e.entityType,
 				entityId: e.entityId,
-				detail:
-					e.diffs
-						.map((d) => `${d.field}: ${String(d.before ?? '—')} → ${String(d.after ?? '—')}`)
-						.join('; ') + reason,
+				detail: auditDetail(e),
 				categories: auditCategories(e, supers),
 			});
 		}
+		return { rows, complete };
+	}
+
+	/** U8: the books' changes in the period, by chip, searched, one page at a time; counts per chip. */
+	async auditReport(query: AuditReportQuery): Promise<AuditReport> {
+		const { rows, complete } = await this.auditRows(query);
 		const words = query.q?.toLowerCase();
 		const searched = words
 			? rows.filter((r) =>
@@ -289,6 +319,6 @@ export class BooksReportsService {
 			query.chip === 'all' ? searched : searched.filter((r) => r.categories.includes(query.chip as never));
 		const sorted = [...chosen].sort((a, b) => b.at.localeCompare(a.at));
 		const start = (query.page - 1) * query.pageSize;
-		return { rows: sorted.slice(start, start + query.pageSize), total: sorted.length, counts };
+		return { rows: sorted.slice(start, start + query.pageSize), total: sorted.length, counts, complete };
 	}
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { AuditLog } from '@saha-textile/contracts';
-import type { ReleaseStep } from '@saha-textile/core-domain';
+import { AuditLog, type CreditNote } from '@saha-textile/contracts';
+import { gaveBackINR, noteGaveBack, type ReleaseStep } from '@saha-textile/core-domain';
 
 import { OrderModel } from '../models/index';
 import { PaymentModel } from '../models/orders-build.model';
@@ -43,6 +43,19 @@ interface PaymentRow {
 	receiptNumber?: string | null;
 }
 
+const NOTE_MONEY = { orderId: 1, totalINR: 1, debitNoteId: 1, status: 1, refund: 1 };
+type NoteRow = Pick<CreditNote, 'orderId' | 'totalINR' | 'debitNoteId' | 'status' | 'refund'>;
+
+/**
+ * The money one credit note's refund paid back, in paise. A refund settled before its amount was kept, whose documents
+ * do not prove it (release step 0115), is read by the note's total while the note stands.
+ */
+function notePaidBack(note: NoteRow): number {
+	const back = noteGaveBack(note.refund);
+	if (!back) return note.status === 'issued' && !note.debitNoteId ? paise(note.totalINR) : 0;
+	return paise(gaveBackINR(back.filter((one) => one.way !== 'account' && one.way !== 'set_off')));
+}
+
 /**
  * Orders whose refunds do not tie with their payments (audit verdict, 23 Dec 2026: A-38, A-76, RR-01, RR-02). Reads
  * only: nothing is changed, no posted document is touched. Each row is for the accountant: a refund paid twice is taken
@@ -55,12 +68,16 @@ export async function refundMoneyFaults(): Promise<RefundMoneyRow[]> {
 	)
 		.lean<{ paymentId: string; orderId: string; amountINR: number; chargeINR?: number; status: string }[]>()
 		.exec();
-	const notes = await CreditNoteModel.find(
-		{ status: 'issued', debitNoteId: null, 'refund.status': 'paid' },
-		{ orderId: 1, totalINR: 1 },
+	// What each credit note's refund really gave back: a note undone since too, whose money did go. Money kept on a
+	// business buyer's own account, or set off against their other invoices, is no refund.
+	const notes = (
+		await CreditNoteModel.find({ 'refund.status': { $in: ['paid', 'due'] } }, NOTE_MONEY)
+			.setOptions({ strictQuery: false })
+			.lean<NoteRow[]>()
+			.exec()
 	)
-		.lean<{ orderId: string; totalINR: number }[]>()
-		.exec();
+		.map((note) => ({ orderId: note.orderId, paise: notePaidBack(note) }))
+		.filter((note) => note.paise > 0);
 	const lost = await PaymentDisputeModel.find({ status: 'lost' }, { paymentId: 1 })
 		.lean<{ paymentId: string }[]>()
 		.exec();
@@ -83,8 +100,7 @@ export async function refundMoneyFaults(): Promise<RefundMoneyRow[]> {
 		byOrder.set(voucher.orderId, (byOrder.get(voucher.orderId) ?? 0) + amount);
 	}
 	const notesByOrder = new Map<string, number>();
-	for (const note of notes)
-		notesByOrder.set(note.orderId, (notesByOrder.get(note.orderId) ?? 0) + paise(note.totalINR));
+	for (const note of notes) notesByOrder.set(note.orderId, (notesByOrder.get(note.orderId) ?? 0) + note.paise);
 	const disputed = new Set(lost.map((dispute) => dispute.paymentId));
 	const cancelledIds = new Set(cancelled.map((order) => String(order._id)));
 

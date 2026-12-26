@@ -4,12 +4,14 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { countriesFor } from '@saha-textile/core-domain/countries';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { GeoGateway } from '@core/geo/geo.gateway';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery, injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -18,8 +20,9 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { countryName } from '@shared/util/country-names';
 
-import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierWrite } from '@saha-textile/contracts';
+import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierMsme, SupplierWrite } from '@saha-textile/contracts';
 
 /** "In India" on the Where they are list (brief 26 revision 10, H1); anything else is a country outside India. */
 export const IN_INDIA = 'IN';
@@ -35,6 +38,9 @@ export function billingCurrencies(): { code: string; name: string }[] {
 	const names = new Intl.DisplayNames(['en'], { type: 'currency' });
 	return Intl.supportedValuesOf('currency').map((code) => ({ code, name: String(names.of(code)) }));
 }
+
+/** An Udyam number as the certificate prints it (contracts' UdyamNumber, which the API checks again). */
+const UDYAM = /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/;
 
 const PIN_IN_INDIA = [Validators.required, Validators.pattern(/^\d{6}$/)];
 const POSTAL_CODE_ABROAD = [Validators.pattern(/^[A-Za-z0-9 -]{0,12}$/)];
@@ -103,7 +109,6 @@ export class SupplierForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly auth = inject(AuthStore);
-	private readonly geo = inject(GeoGateway);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	readonly states = toSignal(this.gateway.states(), { initialValue: [] as Array<{ code: string; name: string }> });
@@ -112,13 +117,20 @@ export class SupplierForm {
 	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 
 	/** H1: countries outside India for Where they are, and the currencies a supplier there may bill in. */
-	readonly countries = toSignal(
-		this.geo.countries().pipe(map((rows) => rows.filter((row) => row.code !== IN_INDIA))),
-		{
-			initialValue: [],
-		},
-	);
+	private readonly lists = injectCountryList();
+	/** The saved supplier's own country: stays in the list when it is no longer one we offer. */
+	private readonly savedCountry = signal<string | null>(null);
+	readonly countries = computed(() => {
+		const saved = this.savedCountry();
+		const rows = countriesFor(this.lists(), [saved]).filter((row) => row.code !== IN_INDIA);
+		// Before the server's list has come, the saved country has its line all the same.
+		return !saved || rows.some((row) => row.code === saved)
+			? rows
+			: [{ code: saved, name: countryName(saved, 'en') }, ...rows];
+	});
 	readonly currencies = billingCurrencies();
+	readonly sizes: readonly SupplierMsme['size'][] = ['micro', 'small', 'medium'];
+	readonly activities: readonly SupplierMsme['activity'][] = ['manufacturer', 'service', 'trader'];
 
 	private readonly fb = inject(FormBuilder).nonNullable;
 	readonly form = this.fb.group({
@@ -144,10 +156,21 @@ export class SupplierForm {
 		/** Revision 10 (H1, H3): '' neither, 'advance' or 'prepaid'; for prepaid, the expense its use moves to. */
 		rechargeStyle: [''],
 		usedUpLedgerId: [''],
+		/** Udyam registration: '' while nobody has asked them, 'none', or 'udyam' with what the certificate says. */
+		registration: [''],
+		udyam: ['', Validators.maxLength(25)],
+		msmeSize: [''],
+		msmeActivity: [''],
+		/** Days to pay agreed in writing; empty for no agreement. */
+		agreedDays: ['', [Validators.min(1), Validators.max(365)]],
 	});
+	/** "Not asked yet" is offered only until they have answered. */
+	readonly asked = signal(false);
 	/** H3: the expense ledgers "Used this month" can move a prepaid recharge to (the expense bill form's list). */
 	private readonly bills = inject(ExpenseBillsGateway);
 	readonly expenseLedgers = signal<{ id: string; name: string }[]>([]);
+	/** They could not be read: said under the empty list. */
+	readonly ledgersUnread = signal(false);
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -223,11 +246,12 @@ export class SupplierForm {
 			const supplier = await firstValueFrom(this.gateway.supplier(id));
 			this.fill(supplier);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
 	private fill(supplier: Supplier): void {
+		this.savedCountry.set(supplier.abroad?.countryCode ?? null);
 		this.form.reset({
 			where: supplier.abroad?.countryCode ?? IN_INDIA,
 			currency: supplier.abroad?.currency ?? '',
@@ -250,7 +274,13 @@ export class SupplierForm {
 			active: supplier.active,
 			rechargeStyle: supplier.rechargeStyle ?? '',
 			usedUpLedgerId: supplier.usedUpLedgerId ?? '',
+			registration: supplier.msme === undefined ? '' : supplier.msme ? 'udyam' : 'none',
+			udyam: supplier.msme?.udyam ?? '',
+			msmeSize: supplier.msme?.size ?? '',
+			msmeActivity: supplier.msme?.activity ?? '',
+			agreedDays: supplier.msme?.agreedDays?.toString() ?? '',
 		});
+		this.asked.set(supplier.msme !== undefined);
 		this.loaded = true;
 		void this.onRechargeChange();
 		this.onGstinInput(supplier.gstin ?? '');
@@ -321,12 +351,39 @@ export class SupplierForm {
 		return !this.isAbroad() && this.form.controls.kind.value !== 'unregistered';
 	}
 
+	/** What a registered supplier's certificate says, once all of it is filled in rightly; null until then. */
+	private registered(): SupplierMsme | null {
+		const { udyam, msmeSize, msmeActivity, agreedDays } = this.form.getRawValue();
+		const number = udyam.trim().toUpperCase();
+		if (!UDYAM.test(number) || !msmeSize || !msmeActivity) return null;
+		return {
+			udyam: number,
+			size: msmeSize as SupplierMsme['size'],
+			activity: msmeActivity as SupplierMsme['activity'],
+			agreedDays: agreedDays ? Number(agreedDays) : null,
+		};
+	}
+
+	/** The number typed is not in the certificate's shape. */
+	udyamWrong(): boolean {
+		const typed = this.form.controls.udyam.value.trim();
+		return !!typed && !UDYAM.test(typed.toUpperCase());
+	}
+
+	/** Their answer: left out while nobody has asked, null for a supplier with no registration. */
+	private msme(): Pick<SupplierWrite, 'msme'> {
+		const answer = this.form.controls.registration.value;
+		if (this.isAbroad() || !answer) return {};
+		return { msme: answer === 'udyam' ? this.registered() : null };
+	}
+
 	canSave(): boolean {
 		if (this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (this.isAbroad() && !this.form.controls.currency.value) return false;
 		const { rechargeStyle, usedUpLedgerId } = this.form.controls;
 		if (rechargeStyle.value === 'prepaid' && !usedUpLedgerId.value) return false;
+		if (!this.isAbroad() && this.form.controls.registration.value === 'udyam' && !this.registered()) return false;
 		return this.form.valid || this.form.disabled;
 	}
 
@@ -356,6 +413,7 @@ export class SupplierForm {
 				value.rechargeStyle === 'advance' || value.rechargeStyle === 'prepaid' ? value.rechargeStyle : null,
 			// canSave() holds: a prepaid supplier always names its ledger.
 			usedUpLedgerId: value.rechargeStyle === 'prepaid' ? value.usedUpLedgerId : null,
+			...this.msme(),
 		};
 	}
 
@@ -363,6 +421,7 @@ export class SupplierForm {
 	async onRechargeChange(): Promise<void> {
 		if (this.form.controls.rechargeStyle.value !== 'prepaid' || this.expenseLedgers().length) return;
 		const form = await firstValueFrom(this.bills.form()).catch(() => null);
+		this.ledgersUnread.set(!form);
 		this.expenseLedgers.set(form?.ledgers ?? []);
 	}
 
@@ -380,10 +439,10 @@ export class SupplierForm {
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
 				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);
-				errors[field] = issue.message;
+				errors[field] = issueRefusal(issue, this.transloco);
 			}
 			this.serverErrors.set(errors);
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.saving.set(false);
 		}

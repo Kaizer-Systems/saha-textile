@@ -1,4 +1,5 @@
-import { codeAsTyped, daysApart, formatCode, hundredsAround, indianDay } from '@saha-textile/core-domain/gift-cards';
+import { daysBetween, todayInIndia } from '@saha-textile/core-domain/days';
+import { codeAsTyped, formatCode, hundredsAround } from '@saha-textile/core-domain/gift-cards';
 
 import { refusalCode } from '@core/auth/refusal-code';
 import { intlLocale } from '@core/i18n/locale';
@@ -103,11 +104,8 @@ export function sendMoment(at: string, locale: string): string {
 
 /** Whole days from today (India) to a lot's last day. */
 export function daysLeft(day: string, now: Date = new Date()): number {
-	return daysApart(indianDay(now), day);
+	return daysBetween(todayInIndia(now), day);
 }
-
-/** Today in India, for the date box's earliest day. */
-export const todayInIndia = (now: Date = new Date()): string => indianDay(now);
 
 /** The art's best size of a format for a width, else the next larger, else the largest. */
 export function artUrl(sizes: readonly GiftCardArtSize[], format: GiftCardArtSize['format'], width: number): string {

@@ -11,6 +11,7 @@ import type {
 	AccountStatement,
 	ChartOfAccounts,
 	GstReturnFiling,
+	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucher,
 	JournalVoucherWrite,
@@ -30,6 +31,7 @@ import type {
 	VoucherPage,
 	VoucherReverse,
 	VoucherTaxRate,
+	VouchersBeforeBooks,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -43,6 +45,7 @@ export const LEDGER_KEYS = {
 	history: (id: string) => ['accounts', 'voucher', id, 'history'] as const,
 	taxRate: (id: string, date: string) => ['accounts', 'voucher', id, 'tax-rate', date] as const,
 	drafts: ['accounts', 'drafts'] as const,
+	beforeBooks: (page: number) => ['accounts', 'before-books', page] as const,
 	draft: (id: string) => ['accounts', 'draft', id] as const,
 	periods: ['accounts', 'periods'] as const,
 	checks: (month: string) => ['accounts', 'periods', 'checks', month] as const,
@@ -92,6 +95,10 @@ export class LedgerGateway {
 	voucher(id: string): Observable<VoucherDetail> {
 		return this.http.get<VoucherDetail>(this.api(`/vouchers/${encodeURIComponent(id)}`));
 	}
+	/** V-14: the entries dated before the books start that still stand, and the day the books start. */
+	vouchersBeforeBooks(page: number): Observable<VouchersBeforeBooks> {
+		return this.http.get<VouchersBeforeBooks>(this.api('/vouchers/before-books'), { ...QUIET, params: { page } });
+	}
 	drafts(): Observable<VoucherDraft[]> {
 		return this.http.get<VoucherDraft[]>(this.api('/vouchers/drafts'));
 	}
@@ -131,6 +138,10 @@ export class LedgerGateway {
 	}
 	markFiled(write: GstReturnFilingWrite): Observable<GstReturnFiling> {
 		return this.http.post<GstReturnFiling>(this.api('/gst-filings'), write, QUIET);
+	}
+	/** A filing marked by mistake, taken back by an Administrator with a reason; its months open again. */
+	takeBackFiling(write: GstReturnFilingTakeBack): Observable<{ takenBack: true }> {
+		return this.http.post<{ takenBack: true }>(this.api('/gst-filings/take-back'), write, QUIET);
 	}
 	periodChecks(month: string): Observable<PeriodCheck[]> {
 		return this.http.get<PeriodCheck[]>(this.api('/periods/checks'), { params: { month } });

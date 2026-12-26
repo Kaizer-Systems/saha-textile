@@ -41,6 +41,8 @@ function build(rows: Product[], options: Options = {}) {
 		}),
 		record: vi.fn(async () => undefined),
 		syncSearch: vi.fn(async () => undefined),
+		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		askForSets: vi.fn(async () => undefined),
 		productFaq: vi.fn(async () => []),
 		// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 		mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
@@ -151,11 +153,15 @@ describe('product builder: bundles', () => {
 		draft.bundles.findByProductId.mockResolvedValueOnce({ id: 'bnd_1', status: 'draft' });
 		expect(await draft.service.goLive('kit', 'adm_1')).toEqual({ live: true, gaps: [] });
 		expect(draft.bundles.save).toHaveBeenCalledWith({ id: 'bnd_1', status: 'live' });
+		// The product, its set and the request for the sets it reaches, in one transaction.
+		expect(draft.catalog.inTransaction).toHaveBeenCalledOnce();
+		expect(draft.catalog.askForSets).toHaveBeenCalledWith('prd_b');
 
 		const live = build([kit({ status: 'live' })]);
 		live.bundles.findByProductId.mockResolvedValueOnce({ id: 'bnd_1', status: 'live' });
 		await live.service.goLive('kit', null);
 		expect(live.bundles.save).not.toHaveBeenCalled();
+		expect(live.catalog.askForSets).not.toHaveBeenCalled();
 
 		const none = build([kit({ status: 'live' })]);
 		await none.service.goLive('kit', null);

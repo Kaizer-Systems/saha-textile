@@ -1,19 +1,28 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { ACCOUNT_STAFF_ID_KEY } from './models/admin-user.model';
+import { BOOKS_IMPORT_KEY, PAYOUT_HOLD_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
+import { IS_TEXT } from './models/is-text';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import {
+	CHECKOUT_ORDER_KEY,
+	EMPLOYEE_LOGIN_KEY,
 	INVOICED_LINE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	SOLD_CARD_LINE_KEY,
+	TDS_CHALLAN_KEY,
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { PARTY_OPENING_KEY } from './models/party-openings.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
+import { SUPPLIER_BILL_KEY, SUPPLIER_RETURN_NOTE_KEY } from './models/purchasing.model';
+import { PRODUCT_TAG_NAME_KEY } from './models/product-tag.model';
+import { SEARCH_TERM_NAME_KEY } from './models/search-dictionary.model';
 import { HAS_NUMBER, REGISTRATION_NUMBER_KEY } from './models/self-invoices.model';
 import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
@@ -38,7 +47,7 @@ export interface OncePerRule {
 	guarded?: boolean;
 }
 
-const hasString = (field: string) => ({ [field]: { $type: 'string' } });
+const hasString = (field: string) => ({ [field]: IS_TEXT });
 
 export const ONCE_PER: readonly OncePerRule[] = [
 	{
@@ -62,7 +71,7 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: OPEN_NOTE_KEY.partialFilterExpression,
 	},
 	{
-		rule: 'one commission entry per sale line and step, salesman change, or credit note and entry (Salesman and commission brief)',
+		rule: 'one commission entry per sale line and step, salesman change, or credit note issued or undone and entry (Salesman and commission brief)',
 		collection: COLLECTION_NAMES.CommissionEntry,
 		key: COMMISSION_ENTRY_KEY.key,
 	},
@@ -84,6 +93,16 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: ORDER_REQUEST_NUMBER_KEY.key,
 		partialFilterExpression: ORDER_REQUEST_NUMBER_KEY.partialFilterExpression,
 		guarded: true,
+	},
+	{
+		rule: 'one document per supplier paper: a supplier, paper class, number and GST financial year, or a bill photo, is held by one purchase entry, expense bill, petty cash bill, note or claim (audit A-28, A-68, MC-03)',
+		collection: COLLECTION_NAMES.SupplierBillKey,
+		key: SUPPLIER_BILL_KEY.key,
+	},
+	{
+		rule: 'one record per supplier credit note that settles purchase returns (supplier, number and GST financial year): several returns share it, and their shares never come to more than its total',
+		collection: COLLECTION_NAMES.SupplierReturnNote,
+		key: SUPPLIER_RETURN_NOTE_KEY.key,
 	},
 	{
 		rule: 'one fixed asset per tag (FA-0001; numbering review, 23 Dec 2026, N8: the key was there, unlisted)',
@@ -126,6 +145,17 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: { key: 1 },
 		partialFilterExpression: hasString('key'),
 	},
+	// The rule every document's own undo rests on (NB-01, A-31): a reversal carries a key of its own, so a double
+	// click or two API copies make one. Among them `businessReceipt:<id>:undo` and `:bounced` (a receipt on account
+	// entered wrongly, or bounced), `receipt:<paymentId>:undo` and `:bounced` (an order payment typed by hand), and
+	// `<documentKey>:undo` for a challan, a return's postings, a credit note, a fee invoice, a payroll run.
+	// A fixed asset's own vouchers: `fixedAsset:<id>` (its purchase; one added on the form has the id `fa_<form key>`, so
+	// one opening of the form adds one asset and one entry), `fixedAssetDisposal:<id>:<run>` (sold or scrapped;
+	// the run counts its disposals, so one undone can be made again), `fixedAssetCreditNote:<id>:<run>` (that sale taken
+	// back with a credit note), `fixedAssetCorrection:<id>` (entered by mistake)
+	// and `depreciation:<month>`, then `depreciation:<month>:<run>` (that month posted again after Undo this month).
+	// `bankTransfer:btr_<form key>`: money moved between two banks, by the key the pop-up made when it opened (`FormKey`).
+	// `paymentVoucher:pv_<form key>` and `prepaidUse:ppu_<form key>`: a supplier paid in advance, and "Used this month".
 	{
 		rule: 'one journal voucher per idempotency key',
 		collection: COLLECTION_NAMES.JournalVoucher,
@@ -142,6 +172,17 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one message template per message and channel (templates brief question f, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.NotificationTemplate,
 		key: MESSAGE_CHANNEL_KEY,
+	},
+	{
+		rule: 'one search word for each English name (B-26, 24 Dec 2026)',
+		collection: COLLECTION_NAMES.SearchTerm,
+		key: SEARCH_TERM_NAME_KEY.key,
+		partialFilterExpression: SEARCH_TERM_NAME_KEY.partialFilterExpression,
+	},
+	{
+		rule: 'one product tag for each name, whatever its case and spaces (25 Dec 2026)',
+		collection: COLLECTION_NAMES.ProductTag,
+		key: PRODUCT_TAG_NAME_KEY,
 	},
 	{
 		rule: 'one marketing consent record per customer (consent brief, 23 Dec 2026)',
@@ -203,6 +244,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: HAS_NUMBER,
 	},
 	{
+		rule: 'one opening bill or advance per party, side and number, while it stands',
+		collection: COLLECTION_NAMES.PartyOpening,
+		key: PARTY_OPENING_KEY.key,
+		partialFilterExpression: PARTY_OPENING_KEY.partialFilterExpression,
+	},
+	{
 		rule: 'one PayPal refund per PayPal transaction',
 		collection: COLLECTION_NAMES.PaypalRefund,
 		key: { transactionId: 1 },
@@ -222,7 +269,35 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		collection: COLLECTION_NAMES.TdsDeduction,
 		key: { 'source.type': 1, 'source.id': 1 },
 	},
+	{
+		rule: 'one standing TDS challan per month, section, line, payees and CIN (undone ones no longer count)',
+		collection: TDS_CHALLAN_KEY.collection,
+		key: TDS_CHALLAN_KEY.key,
+		partialFilterExpression: TDS_CHALLAN_KEY.partialFilterExpression,
+		guarded: true,
+	},
+	{
+		rule: 'one standing books import per set of opening balances, start day and location (undone ones no longer count)',
+		collection: COLLECTION_NAMES.BooksImport,
+		key: BOOKS_IMPORT_KEY.key,
+		partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
+	},
+	{
+		// Two references per payout, each held once: at its bank account, and from its gateway or provider's row (core
+		// `payoutHolds`). A provider's name is in neither, so another spelling or a renamed row is still the same payout.
+		rule: 'one payout per reference at a bank account, and per reference of a gateway or provider’s row',
+		collection: COLLECTION_NAMES.Settlement,
+		key: PAYOUT_HOLD_KEY.key,
+		partialFilterExpression: PAYOUT_HOLD_KEY.partialFilterExpression,
+	},
 	{ rule: 'one payroll run per month', collection: COLLECTION_NAMES.PayrollRun, key: { month: 1 } },
+	{
+		rule: 'one login linked to at most one employee',
+		collection: EMPLOYEE_LOGIN_KEY.collection,
+		key: EMPLOYEE_LOGIN_KEY.key,
+		partialFilterExpression: EMPLOYEE_LOGIN_KEY.partialFilterExpression,
+		guarded: true,
+	},
 	{
 		rule: 'one active e-invoice or e-way bill per document',
 		collection: COLLECTION_NAMES.EDocument,
@@ -230,7 +305,28 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		partialFilterExpression: { status: 'active' },
 	},
 	{ rule: 'one order per order number', collection: COLLECTION_NAMES.Order, key: { orderNumber: 1 } },
+	{
+		// `counter:<form key>`: the key the counter made for the bill. An exchange's own record sits on the first bill
+		// (`counterExchanges`), written over that bill's revision in the exchange's transaction.
+		rule: 'one order per order key: Create order, and a counter bill or the new bill of an exchange, pressed twice',
+		collection: COLLECTION_NAMES.Order,
+		key: { idempotencyKey: 1 },
+		partialFilterExpression: hasString('idempotencyKey'),
+	},
+	{
+		rule: 'one shop order per checkout, whatever its amount, until that order is cancelled (audit B-09)',
+		collection: CHECKOUT_ORDER_KEY.collection,
+		key: CHECKOUT_ORDER_KEY.key,
+		partialFilterExpression: CHECKOUT_ORDER_KEY.partialFilterExpression,
+		guarded: true,
+	},
 	{ rule: 'one opening stock sheet per request', collection: COLLECTION_NAMES.OpeningStock, key: { requestKey: 1 } },
+	{
+		rule: 'one stock change per request key: a repeated press of Adjust, a stock count sent for approval, and the one reversal of a posted count (`count-reversal:<count>`)',
+		collection: COLLECTION_NAMES.StockAdjustment,
+		key: { requestKey: 1 },
+		partialFilterExpression: hasString('requestKey'),
+	},
 	{
 		rule: 'one bank statement line per account and line key',
 		collection: COLLECTION_NAMES.BankLine,

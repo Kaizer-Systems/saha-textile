@@ -6,10 +6,12 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { RevisePayPopup, nextMonthStart } from './revise-pay-popup';
 
 import type { EmployeeView, SalaryRevisionInputValue, SalaryRevisionPreview } from '@saha-textile/contracts';
@@ -57,6 +59,7 @@ function mount(gateway: Record<string, unknown> = {}) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const active = { close: vi.fn(), dismiss: vi.fn() };
+	const days = dayLimits('2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } });
 	const calls = {
 		revisionPreview: vi.fn(() => of(preview())),
 		reviseSalary: vi.fn(() => of({})),
@@ -66,13 +69,14 @@ function mount(gateway: Record<string, unknown> = {}) {
 		imports: [
 			RevisePayPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			days.provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbActiveModal, useValue: active },
@@ -91,7 +95,23 @@ function mount(gateway: Record<string, unknown> = {}) {
 		find(id)?.dispatchEvent(new Event('change'));
 		await settle(fixture);
 	};
-	return { fixture, popup: fixture.componentInstance, gateway: calls, notifier, active, find, enter, pick };
+	const start = async (day: string) => {
+		pickDay(find('#rev_from'), day);
+		await settle(fixture);
+	};
+	const { asked } = days;
+	return {
+		fixture,
+		popup: fixture.componentInstance,
+		gateway: calls,
+		notifier,
+		active,
+		asked,
+		find,
+		enter,
+		pick,
+		start,
+	};
 }
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
@@ -107,19 +127,21 @@ describe('a month in words (owner, 5 Dec 2026)', () => {
 	});
 });
 
-describe('the first day of next month in India', () => {
-	it('is next month’s 1st, across the year’s end and already in India’s new day', () => {
-		expect(nextMonthStart(new Date('2026-11-26T06:00:00.000Z'))).toBe('2026-12-01');
-		expect(nextMonthStart(new Date('2026-12-10T06:00:00.000Z'))).toBe('2027-01-01');
-		// 31 Dec, 19:00 UTC is already 1 January in India.
-		expect(nextMonthStart(new Date('2026-12-31T19:00:00.000Z'))).toBe('2027-02-01');
+describe('the first day of next month', () => {
+	it('is next month’s 1st, across the year’s end and from a month’s own last day', () => {
+		expect(['2026-11-26', '2026-12-10', '2027-01-31'].map(nextMonthStart)).toEqual([
+			'2026-12-01',
+			'2027-01-01',
+			'2027-02-01',
+		]);
 	});
 });
 
 describe('Revise pay (SR2)', () => {
 	beforeEach(() => {
+		// The computer's clock is years ahead: every day comes from the API's.
 		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+		vi.setSystemTime(new Date('2031-05-20T06:00:00.000Z'));
 	});
 	afterEach(() => vi.useRealTimers());
 
@@ -224,14 +246,33 @@ describe('Revise pay (SR2)', () => {
 		expect(lastInput(gateway).typed).toEqual({});
 	});
 
-	it('works nothing out for a day not yet whole', async () => {
-		const { fixture, popup, find, enter } = mount();
+	it('asks for that person’s limits, and works nothing out for no day or one a pay change can’t start on', async () => {
+		const { fixture, popup, asked, find, enter, start } = mount();
 		popup.start(ASHA);
 		await settle(fixture);
-		await enter(find('#rev_from'), '');
+		expect(asked).toEqual([{ field: 'payChange.from', about: 'e1' }]);
+		popup.from.set('');
+		await settle(fixture);
 		expect(popup.ready()).toBe(false);
-		await enter(find('#rev_from'), '2026-10-01');
+		await start('2026-10-01');
 		expect([popup.ready(), popup.input().from]).toEqual([true, '2026-10-01']);
+		await start('2027-11-27');
+		expect(popup.ready()).toBe(false);
+		// The page's own HTML changed by hand is not a day picked.
+		const box = find('#rev_from') as HTMLInputElement;
+		box.readOnly = false;
+		await enter(box, '2026-10-01');
+		expect([popup.from(), popup.ready()]).toEqual(['2027-11-27', false]);
+	});
+
+	it('keeps the day picked when India’s day turns while it is open', async () => {
+		const { fixture, popup, start } = mount();
+		popup.start(ASHA);
+		await settle(fixture);
+		await start('2026-10-01');
+		TestBed.inject(QueryClient).setQueryData(PAYROLL_KEYS.employeeDayRules, { today: '2026-12-01' });
+		await settle(fixture);
+		expect(popup.from()).toBe('2026-10-01');
 	});
 
 	it('shows the arrears and each check, a blocking one in red that stops Accept', async () => {
@@ -304,17 +345,21 @@ describe('Revise pay (SR2)', () => {
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('rev_accepted');
 		expect([active.close.mock.calls, popup.busy()]).toEqual([[[true]], false]);
+		// A success message dismisses every open pop-up: the page hears the answer only when this one is closed before it.
+		expect(active.close.mock.invocationCallOrder[0]).toBeLessThan(
+			notifier.showSuccess.mock.invocationCallOrder[0] ?? 0,
+		);
 	});
 
 	it('names a refusal and stays open', async () => {
 		const { fixture, popup, notifier, active } = mount({
-			reviseSalary: vi.fn(() => throwError(() => ({ error: { message: 'revision_before_last' } }))),
+			reviseSalary: vi.fn(() => throwError(() => ({ error: { message: 'revision_not_after_last' } }))),
 		});
 		popup.start(ASHA);
 		popup.reason.set('Annual increment');
 		await settle(fixture);
 		await popup.accept();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_before_last');
+		expect(notifier.showError).toHaveBeenCalledWith('A revision must start after the last one.');
 		expect([active.close.mock.calls.length, popup.busy()]).toEqual([0, false]);
 	});
 
@@ -322,9 +367,12 @@ describe('Revise pay (SR2)', () => {
 		const { fixture, popup, active, find } = mount({ revisionPreview: vi.fn(() => NEVER) });
 		popup.start(ASHA);
 		popup.reason.set('Annual increment');
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		fixture.detectChanges();
-		expect([popup.preview.isFetching(), find<HTMLButtonElement>('#rev_accept')?.disabled]).toEqual([true, true]);
+		// The first day comes with the API's own today; only then is the breakup asked for, and it never answers.
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(popup.preview.isFetching()).toBe(true);
+		});
+		expect(find<HTMLButtonElement>('#rev_accept')?.disabled).toBe(true);
 		expect(text(find('tbody'))).toBe('');
 		find<HTMLButtonElement>('.btn-close')?.click();
 		find<HTMLButtonElement>('.modal-footer .btn-outline')?.click();
@@ -332,7 +380,7 @@ describe('Revise pay (SR2)', () => {
 	});
 
 	it('holds Accept and dims the breakup while what is typed can’t be worked out, or only the last one shows', async () => {
-		const { fixture, popup, gateway, find, enter, pick } = mount();
+		const { fixture, popup, gateway, find, enter, pick, start } = mount();
 		popup.start({ ...ASHA, ctcYearINR: undefined } as unknown as EmployeeView);
 		popup.reason.set('Annual increment');
 		await settle(fixture);
@@ -349,9 +397,9 @@ describe('Revise pay (SR2)', () => {
 		]);
 		await enter(find('#rev_ctc'), '360000');
 		expect([accept.disabled, breakup()]).toEqual([false, false]);
-		await enter(find('#rev_from'), '');
+		await start('2027-11-27');
 		expect([popup.ready(), accept.disabled, breakup()]).toEqual([false, true, true]);
-		await enter(find('#rev_from'), '2026-12-01');
+		await start('2026-12-01');
 		expect([accept.disabled, breakup()]).toEqual([false, false]);
 		// While a new figure is worked out, the last breakup shows dimmed.
 		gateway.revisionPreview.mockReturnValue(NEVER);

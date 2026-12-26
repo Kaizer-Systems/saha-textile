@@ -10,6 +10,9 @@ import {
 	metaOf,
 	paymentDetailOf,
 } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const order = (over: Record<string, unknown> = {}) =>

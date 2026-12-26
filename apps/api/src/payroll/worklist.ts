@@ -24,7 +24,9 @@ import {
 	type WorklistRow,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	minimumWageShortfall,
+	namedSkus,
 	ruleFor,
 	stateRulesFor,
 	type AdjustmentRequestRepository,
@@ -33,7 +35,9 @@ import {
 	type DocumentLockRepository,
 	type EmployeeRepository,
 	type LocationRepository,
+	type LocationUsePort,
 	type PayrollRunRepository,
+	type ProductRepository,
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
@@ -47,7 +51,9 @@ import {
 	DOCUMENT_LOCK_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	LOCATION_USE,
 	PAYROLL_RUN_REPOSITORY,
+	PRODUCT_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
@@ -60,10 +66,15 @@ import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
+import { LedgerService } from '../ledger/ledger.service';
+import { SmallSuppliersService } from '../purchasing/small-suppliers.service';
+import { HsnRateCheck } from '../catalog/hsn-rate-check.service';
+import { listReach } from '../locations/location-reach.guard';
+import { LocationsService } from '../locations/locations.service';
 import { WithinReach } from '../locations/place.decorator';
+import { everyPage } from '../common/every-page';
 
 const paise = (inr: number) => Math.round(inr * 100);
-const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** A leave or a change asked for: one or more waiting days asked together (one leave request is one row). */
 interface Ask {
@@ -144,7 +155,9 @@ export class WorklistService {
 		/** Brief 26 B4, B5: cash above a limit, deposits and moves to approve, cash arriving. */
 		@Optional()
 		@Inject(CashMovesService)
-		private readonly cashMoves: Pick<CashMovesService, 'rows' | 'mine' | 'decide'> | null = null,
+		private readonly cashMoves:
+			| (Pick<CashMovesService, 'rows' | 'mine' | 'decide'> & Partial<Pick<CashMovesService, 'bankRows'>>)
+			| null = null,
 		/** Brief 26 N2: page layouts asked for review or waiting to go live (the Content tab). */
 		@Optional()
 		@Inject(PageGoLiveService)
@@ -175,6 +188,21 @@ export class WorklistService {
 		@Optional()
 		@Inject(MoneyHeldService)
 		private readonly moneyHeld: Pick<MoneyHeldService, 'worklistRows'> | null = null,
+		/** A-13: items short at a location the person works at (the Stock tab). */
+		@Optional() @Inject(LOCATION_USE) private readonly stockAt: Pick<LocationUsePort, 'belowZero'> | null = null,
+		@Optional() @Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'> | null = null,
+		/** IB-3: vouchers whose planned reversal the books have not taken (the Accounts tab). */
+		@Optional()
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'reversalsWaiting'> | null = null,
+		/** Live products whose HSN gives no GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'liveWithoutRate'> | null = null,
+		/** Live products whose measurement template is gone. Not optional where the app wires it. */
+		@Inject(PRODUCT_REPOSITORY)
+		private readonly products: Pick<ProductRepository, 'listLiveWithoutAddonTemplate'> | null = null,
+		/** Small suppliers' bills to pay by their last legal day. Not optional where the app wires it. */
+		@Inject(SmallSuppliersService)
+		private readonly smallSuppliers: Pick<SmallSuppliersService, 'toPaySoon'> | null = null,
 	) {}
 
 	/**
@@ -256,19 +284,111 @@ export class WorklistService {
 		);
 	}
 
+	/** IB-3: each voucher whose "Reverse on" day has gone by with no reversal, opened to be reversed or put right. */
+	private async reversalRows(
+		ledger: Pick<LedgerService, 'reversalsWaiting'>,
+		principal: AuthenticatedPrincipal | undefined,
+		today: string,
+	): Promise<WorklistRow[]> {
+		const waiting = await ledger.reversalsWaiting(principal, today);
+		return waiting.map((v) => ({
+			id: `reversal_waiting:${v.id}`,
+			kind: 'reversal_waiting',
+			needs: 'fix',
+			area: 'accounts',
+			params: { number: v.number, day: v.day, why: v.why },
+			askedBy: null,
+			since: v.day,
+			open: { path: ['/accounts/vouchers', v.id], query: {} },
+			answerable: false,
+		}));
+	}
+
+	/** Live products whose HSN gives no GST rate today, opened at the code. A rate can end after a product went live. */
+	private async unratedRows(hsnRates: Pick<HsnRateCheck, 'liveWithoutRate'>, now: Date): Promise<WorklistRow[]> {
+		const unrated = await hsnRates.liveWithoutRate(WorklistService.SHORT_ROWS, now);
+		return unrated.map(({ product, hsn, skus, onVariant }) => ({
+			id: `hsn_no_rate:${product.id}`,
+			kind: 'hsn_no_rate',
+			needs: 'fix',
+			area: 'accounts',
+			params: { title: product.title.en, sku: namedSkus(skus), hsn },
+			askedBy: null,
+			since: product.lifecycle.liveAt ?? now.toISOString(),
+			open: { path: ['/product/edit', product.id], query: { tab: onVariant ? 'inventory' : 'setup' } },
+			answerable: false,
+		}));
+	}
+
+	/** Live products whose measurement template was deleted, opened at the field that chooses another. */
+	private async templateGoneRows(
+		products: Pick<ProductRepository, 'listLiveWithoutAddonTemplate'>,
+		now: Date,
+	): Promise<WorklistRow[]> {
+		const gone = await products.listLiveWithoutAddonTemplate(WorklistService.SHORT_ROWS);
+		return gone.map((product) => ({
+			id: `addon_template_gone:${product.id}`,
+			kind: 'addon_template_gone',
+			needs: 'fix',
+			area: 'content',
+			params: { title: product.title.en, sku: product.sku, template: product.addonTemplateCode ?? '' },
+			askedBy: null,
+			since: product.lifecycle.liveAt ?? now.toISOString(),
+			open: { path: ['/product/edit', product.id], query: { tab: 'inventory' } },
+			answerable: false,
+		}));
+	}
+
+	/**
+	 * Bills of micro and small suppliers whose last day to be paid by law is near or past, at the locations the person
+	 * works at, for whoever may pay a supplier. A bill leaves once it is paid.
+	 */
+	private async payByLawRows(principal: AuthenticatedPrincipal | undefined, now: Date): Promise<WorklistRow[]> {
+		if (!this.smallSuppliers) return [];
+		const places = this.reach ? listReach(await this.reach.scope(principal)) : null;
+		const bills = await this.smallSuppliers.toPaySoon(places, WorklistService.SHORT_ROWS, now);
+		const page: Record<(typeof bills)[number]['kind'], string> = {
+			purchaseEntry: '/purchase-entries',
+			expenseBill: '/expense-bills',
+			selfInvoice: '/accounts/self-invoices',
+			// A bill from before the books started is on its supplier's page.
+			openingBill: '/suppliers',
+		};
+		return bills.map((bill) => ({
+			id: `pay_by_law:${bill.kind}:${bill.id}`,
+			kind: 'pay_by_law',
+			needs: 'fix',
+			area: 'purchases',
+			params: {
+				name: bill.supplierName,
+				number: bill.billNumber || (bill.number ?? ''),
+				amount: bill.leftINR,
+				day: bill.on,
+				late: bill.daysLate,
+			},
+			askedBy: null,
+			since: bill.acceptedOn,
+			open: { path: [page[bill.kind], bill.kind === 'openingBill' ? bill.supplierId : bill.id], query: {} },
+			answerable: false,
+		}));
+	}
+
 	/** N2: a wide period for lists that page by dates. */
 	private static readonly SINCE = '2020-01-01';
 
 	/** N2: transfers asked for between locations, waiting for approval. */
-	private async transferRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
+	private async transferRows(principal: AuthenticatedPrincipal, today: string): Promise<WorklistRow[]> {
 		if (!this.transfers) return [];
 		// Work to do, so only where the person works: without the place guard's reach the list keeps to those
 		// locations (with it, it would also show the ones they may only look at).
-		const page = await this.transfers.list(
-			{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', page: 1, pageSize: 100 },
-			principal ? { ...principal, reach: undefined } : principal,
+		const { transfers } = this;
+		const waiting = await everyPage((page) =>
+			transfers.list(
+				{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', ...page },
+				{ ...principal, reach: undefined },
+			),
 		);
-		return page.items.map((t) => ({
+		return waiting.map((t) => ({
 			id: `transfer_request:${t.id}`,
 			kind: 'transfer_request',
 			needs: 'approve',
@@ -281,14 +401,48 @@ export class WorklistService {
 		}));
 	}
 
+	/** The items short at a location, the longest first: this many rows at most. */
+	private static readonly SHORT_ROWS = 50;
+
+	/**
+	 * A-13: an item with more pieces kept for orders at a location than the location has, at the locations the person
+	 * works at: someone counts it, moves stock there or sends an order from elsewhere. Worked out from the stock at each
+	 * read, so the row goes the moment the location has enough again; nobody asked for it.
+	 */
+	private async belowZeroRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		if (!this.stockAt || !this.reach) return [];
+		const places = listReach(await this.reach.scope(principal));
+		const [rows, locations] = await Promise.all([
+			this.stockAt.belowZero(places, WorklistService.SHORT_ROWS),
+			this.locations.list(),
+		]);
+		return rows.map((r) => ({
+			id: `stock_below_zero:${r.variantId}:${r.locationId}`,
+			kind: 'stock_below_zero',
+			needs: 'check',
+			area: 'stock',
+			params: {
+				title: r.title,
+				sku: r.sku,
+				location: locations.find((l) => l.id === r.locationId)?.name ?? '',
+				short: r.short,
+				soldBy: r.soldBy,
+			},
+			askedBy: null,
+			since: r.since,
+			open: { path: ['/stock/items', r.variantId], query: {} },
+			answerable: false,
+		}));
+	}
+
 	/** N2: staff expense claims waiting for a decision (decided on their page, where the pay-back is chosen). */
 	private async claimRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
 		if (!this.claims) return [];
-		const page = await this.claims.list(
-			{ from: WorklistService.SINCE, to: today, chip: 'waiting', search: '', page: 1, pageSize: 100 },
-			principal,
+		const { claims } = this;
+		const waiting = await everyPage((page) =>
+			claims.list({ from: WorklistService.SINCE, to: today, chip: 'waiting', search: '', ...page }, principal),
 		);
-		return page.items.map((c) => ({
+		return waiting.map((c) => ({
 			id: `expense_claim:${c.id}`,
 			kind: 'expense_claim',
 			needs: 'approve',
@@ -382,8 +536,7 @@ export class WorklistService {
 			);
 		}
 		if (may('stock.approve')) {
-			const page = await this.stock.list({ status: 'pending', page: 1, pageSize: 100 });
-			for (const a of page.items)
+			for (const a of await everyPage((page) => this.stock.list({ status: 'pending', ...page })))
 				out.push({
 					id: `stock_approval:${a.id}`,
 					kind: 'stock_approval',
@@ -396,13 +549,57 @@ export class WorklistService {
 					answerable: false,
 				});
 		}
+		// Left out when the stock can't be read, never the whole worklist and the bell's count.
+		if (may('stock.adjust'))
+			out.push(
+				...(await this.belowZeroRows(principal).catch((error: unknown) => {
+					this.logger.warn(`Stock rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		const today = istDay(now);
 		// Audit IB-2: this asked for 'transfer.approve', which no role can hold; deciding a transfer is transfer.manage.
-		if (may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));
+		if (principal && may('transfer.manage')) out.push(...(await this.transferRows(principal, today)));
 		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
 			out.push(...(await this.cashMoves.rows(principal, now)));
+		// V-10: left out when the books can't be read, never the whole worklist and the bell's count.
+		if (may('accounts.post') && this.cashMoves?.bankRows)
+			out.push(
+				...(await this.cashMoves.bankRows().catch((error: unknown) => {
+					this.logger.warn(`Bank rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('accounts.post') && this.ledger)
+			out.push(
+				...(await this.reversalRows(this.ledger, principal, today).catch((error: unknown) => {
+					this.logger.warn(`Reversal rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('purchase.payment'))
+			out.push(
+				...(await this.payByLawRows(principal, now).catch((error: unknown) => {
+					this.logger.warn(`Small suppliers' rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('product.edit') && this.hsnRates)
+			out.push(
+				...(await this.unratedRows(this.hsnRates, now).catch((error: unknown) => {
+					this.logger.warn(`Product rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('product.edit') && this.products)
+			out.push(
+				...(await this.templateGoneRows(this.products, now).catch((error: unknown) => {
+					this.logger.warn(`Measurement template rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		out.push(...(await this.layoutRows(principal)), ...(await this.releaseRows(principal)));
 		// W20: each row checks its own permission (posting to the books, or a super admin). A dispute read that fails
 		// leaves its rows out, never the whole worklist and the bell's count.
@@ -437,8 +634,8 @@ export class WorklistService {
 	 * asked, penalty corrections, stock write-offs and counts, transfers and expense claims.
 	 */
 	async mine(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
-		const me = principal?.userId;
-		if (!me) return [];
+		if (!principal?.userId) return [];
+		const me = principal.userId;
 		const out: WorklistRow[] = [];
 		const waiting = (
 			id: string,
@@ -486,8 +683,8 @@ export class WorklistService {
 				),
 			);
 		}
-		const stock = await this.stock.list({ status: 'pending', page: 1, pageSize: 100 });
-		for (const a of stock.items.filter((x) => x.requestedBy === me))
+		const stock = await everyPage((page) => this.stock.list({ status: 'pending', ...page }));
+		for (const a of stock.filter((x) => x.requestedBy === me))
 			out.push(
 				waiting(
 					`stock_approval:${a.id}`,

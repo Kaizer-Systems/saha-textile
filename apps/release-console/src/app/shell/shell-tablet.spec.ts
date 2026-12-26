@@ -162,6 +162,7 @@ describe('the tablet split view’s list (D3b)', () => {
 		const more = c.side();
 		expect(more.title).toBe('More');
 		expect(labels(more)).toEqual([
+			'Profile',
 			'Cloud · DigitalOcean',
 			'Edge · Cloudflare',
 			'Governance',

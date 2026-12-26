@@ -9,7 +9,9 @@
 #     read ended, of which the agent keeps each request's service, status and time and sends counts, p95 and error
 #     share, never an address or a path; and mongo's JSON log the same way, of which it sends only how many "Slow
 #     query" lines came, never a query);
-#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure;
+#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure, the parts
+#     not back after a restart, and the clock (the console's own server keeps the folder in its own root:
+#     AGENT_STATUS_DIR, set by receive-console.sh);
 #   - the server's scaler's /opt/saha-textile/scaler/out, read only: its state, for the frame's three scaler fields;
 #   - the host's /etc/os-release, read only: the system's name and version for the Server page's title.
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
@@ -47,8 +49,9 @@ services:
       - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
       - disk-probe:/host/disk:ro
       # The nightly backup's state (first-boot part backup): last-backup, and last-backup-failed until the next
-      # backup works. Read only; a server without the part shows an empty folder, and the agent sends nothing.
-      - /opt/saha-textile/status:/host/status:ro
+      # backup works; and clock.json, what chrony says of the server's clock, every minute. Read only; a server without
+      # the backup part shows none of it, and the agent sends nothing.
+      - ${AGENT_STATUS_DIR:-/opt/saha-textile/status}:/host/status:ro
       # The server's scaler's state (scaler/out/state.json), read only: the scaler's state in short, the upstream p95 per
       # part. A server without the scaler shows an empty folder, and the agent sends those two fields as null.
       - /opt/saha-textile/scaler/out:/host/scaler:ro

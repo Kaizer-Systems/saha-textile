@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { injectMissingLanguage } from '@core/i18n/missing-language';
@@ -10,6 +10,7 @@ import {
 	HERO_LAYOUT_SLOTS,
 	type HeroLayout,
 } from '@core/media/content-blocks.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
@@ -30,7 +31,11 @@ import { BannerSlotForm } from './banner-slot-form/banner-slot-form';
 })
 export class HomeBanners implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);
+	private readonly auth = inject(AuthStore);
+	/** Choosing the layout saves at once, and saving asks the server for Edit theme options. */
+	readonly mayEdit = computed(() => this.auth.permissions().includes('theme_option.edit'));
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly layouts: HeroLayout[] = ['hero_full', 'hero_main_side', 'hero_main_stack', 'hero_center_sides'];
 	readonly layout = signal<HeroLayout>('hero_full');
@@ -65,9 +70,9 @@ export class HomeBanners implements OnInit {
 	async chooseLayout(layout: HeroLayout): Promise<void> {
 		try {
 			this.layout.set(await firstValueFrom(this.gateway.setHeroLayout(layout)));
-			this.notifications.showSuccess('Hero layout saved.');
+			this.notifications.showSuccess(this.transloco.translate('hero_layout_saved'));
 		} catch {
-			this.notifications.showError('The hero layout could not be saved.');
+			this.notifications.showError(this.transloco.translate('hero_layout_not_saved'));
 		}
 	}
 

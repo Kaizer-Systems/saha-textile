@@ -4,6 +4,7 @@ import { CarouselModule } from 'ngx-owl-carousel-o';
 
 import { injectVideoRailQuery } from '@data-access/queries/youtube.queries';
 import { blogSliderNav } from '@shared/data/owl-carousel';
+import { ServerSlidesDirective } from '@shared/directives/server-slides.directive';
 import { Title } from '@shared/ui/title/title';
 import { VideoCard } from '@shared/ui/video/video-card';
 import { VideoModal } from '@shared/ui/video/video-modal';
@@ -13,7 +14,7 @@ import { type ResolvedPageSectionView, sectionContainer } from '../page-builder.
 /** The channel's latest videos (today's home rail): posters only, the player loads on a tap. */
 @Component({
 	selector: 'app-pb-videos',
-	imports: [CarouselModule, Title, VideoCard, VideoModal],
+	imports: [CarouselModule, ServerSlidesDirective, Title, VideoCard, VideoModal],
 	template: `
 		@if (videos().length) {
 			<div [class]="container()">

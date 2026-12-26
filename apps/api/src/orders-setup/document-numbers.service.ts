@@ -9,6 +9,7 @@ import {
 	NumberAlreadyIssuedError,
 	NumberingSettingsUnreadableError,
 	countFits,
+	firstMomentOf,
 	istDay,
 	moneyPaper,
 	orderMoneyNature,
@@ -296,8 +297,7 @@ export class DocumentNumbersService {
 	async previousInSeries(type: NumberedDocumentType, number: string): Promise<string | false> {
 		const [line] = await this.allocator.findIssued([type], number);
 		if (!line || line.count <= 1) return '';
-		const digits = /\d+$/.exec(number)?.[0] ?? '';
-		const before = `${number.slice(0, number.length - digits.length)}${String(line.count - 1).padStart(digits.length, '0')}`;
+		const before = number.replace(/\d+$/, (digits) => String(line.count - 1).padStart(digits.length, '0'));
 		const sameSeries = (await this.allocator.findIssued([type], before)).some(
 			(other) => other.scope === line.scope && other.year === line.year && other.count === line.count - 1,
 		);
@@ -367,14 +367,15 @@ export class DocumentNumbersService {
 	 * A new order number in the current format (OD18 Final: `ST-YYMM-NNNNNN`, the IST year and month the
 	 * record is created, then crypto-random digits). Uniqueness is the order's unique index on the
 	 * stripped form; the caller retries on a clash. A format that counts takes its count and its register line as a
-	 * series does, in the company's books year.
+	 * series does, in the company's books year. `day` is the order's own, for one keyed after the day it was taken: the
+	 * month or year in its number is that day's.
 	 */
-	async orderNumber(context: TransactionContext, at: Date): Promise<string> {
+	async orderNumber(context: TransactionContext, at: Date, day = istDay(at)): Promise<string> {
 		const settings = await this.settings();
 		const format = settings.order;
-		if (format.kind === 'yearMonthRandom') return renderYearMonthOrderNumber(format, at, () => randomInt(0, 10));
+		if (format.kind === 'yearMonthRandom')
+			return renderYearMonthOrderNumber(format, new Date(firstMomentOf(day)), () => randomInt(0, 10));
 		if (format.kind === 'randomGroups') return renderRandomOrderNumber(format, () => randomInt(0, 10));
-		const day = istDay(at);
 		const year = orderYearOf(day, await this.years());
 		// A sequenced format always has a counter: only the random kinds, answered above, have none.
 		const key = orderSeriesKey(format, year) as NonNullable<ReturnType<typeof orderSeriesKey>>;
@@ -397,9 +398,9 @@ export class DocumentNumbersService {
 	 * was undone, so the same count would come back: its counter is moved past that count here, outside any
 	 * transaction. An order number is not a GST series, so it may skip a number; nothing here touches a series.
 	 */
-	async skipOrderNumber(at: Date): Promise<void> {
+	async skipOrderNumber(at: Date, day = istDay(at)): Promise<void> {
 		const format = (await this.settings()).order;
-		const key = orderSeriesKey(format, orderYearOf(istDay(at), await this.years()));
+		const key = orderSeriesKey(format, orderYearOf(day, await this.years()));
 		if (key) await this.allocator.skip(key);
 	}
 

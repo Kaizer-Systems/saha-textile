@@ -26,6 +26,7 @@ import type {
 	Currency,
 	CustomerBuyerOption,
 	CustomerOwedRow,
+	DisputeHoldReleaseWrite,
 	DisputeLostPreview,
 	EInvoiceWrite,
 	EWayBillWrite,
@@ -45,6 +46,7 @@ import type {
 	OrderListResponse,
 	OrderWalletEntry,
 	PackTickWrite,
+	ParcelBackOnWayWrite,
 	ParcelStatusWrite,
 	ParcelWrite,
 	PaymentDispute,
@@ -60,8 +62,12 @@ import type {
 	PaypalRefundWrite,
 	RaiseEDocumentResult,
 	SavedAddressRow,
+	RupeeOrderWrite,
+	ShipOnOrAfterWrite,
 	StatusChangeWrite,
 	WalletView,
+	ReceiptBounced,
+	ReceiptUndone,
 } from '@saha-textile/contracts';
 
 /** Every order screen reads under this key, so a change refreshes them all. */
@@ -168,6 +174,15 @@ export class OrdersGateway {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/status`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
+	/** "Switch to ₹" (owner, 25 Dec 2026): the unpaid order is cancelled and made again in rupees; answers the new one. */
+	switchToRupees(id: string, body: RupeeOrderWrite): Observable<AdminOrderDetail> {
+		return this.http.post<AdminOrderDetail>(
+			this.api(`/${this.id(id)}/switch-to-rupees`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
 	/** OD11: another parcel for pieces still at the shop. */
 	addParcel(id: string, body: ParcelWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/parcels`), body, PAGE_EXPLAINS_ERRORS);
@@ -182,8 +197,22 @@ export class OrdersGateway {
 		);
 	}
 
+	/** A parcel marked delivered, come back or lost by mistake goes back to "on the way", with the reason. */
+	parcelBackOnWay(id: string, shipmentId: string, body: ParcelBackOnWayWrite): Observable<Order> {
+		return this.http.post<Order>(
+			this.api(`/${this.id(id)}/parcels/${this.id(shipmentId)}/back-on-way`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
 	comment(id: string, body: OrderCommentWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/comments`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** The day the customer asked to have it shipped on or after; null clears it. */
+	setShipOnOrAfter(id: string, body: ShipOnOrAfterWrite): Observable<Order> {
+		return this.http.put<Order>(this.api(`/${this.id(id)}/ship-on-or-after`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** Print pack list (E08 / F-PARCEL): the packing slip on its active format, as a PDF. */
@@ -237,7 +266,7 @@ export class OrdersGateway {
 	wallet(owner: WalletOwnerRef, page = 1, period: WalletPeriod | null = null): Observable<WalletView> {
 		const base = owner.kind === 'business' ? 'businesses' : 'customers';
 		// W21: a statement for a period reads up to the API's largest page, so its Export holds the period.
-		const params = period
+		const params: Record<string, string | number> = period
 			? { page, pageSize: WALLET_STATEMENT_PAGE_SIZE, from: period.from, to: period.to }
 			: { page, pageSize: WALLET_PAGE_SIZE };
 		return this.http.get<WalletView>(
@@ -311,6 +340,11 @@ export class OrdersGateway {
 		return this.http.get(this.dispute(disputeId, `/recoveries/${index}/receipt`), { responseType: 'blob' });
 	}
 
+	/** A-46: the order goes on although this dispute holds it, with the reason. */
+	letDisputeHoldGo(disputeId: string, body: DisputeHoldReleaseWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/let-go'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
 	writeOffDispute(disputeId: string, body: ChargebackWriteOffWrite): Observable<PaymentDispute> {
 		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/write-off'), body, PAGE_EXPLAINS_ERRORS);
 	}
@@ -327,6 +361,24 @@ export class OrdersGateway {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/payments`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
+	/** A-31 "Cheque bounced": a payment typed in by hand whose money came and failed. */
+	paymentBounced(id: string, paymentId: string, body: ReceiptBounced): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/payments/${this.id(paymentId)}/bounced`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** A-31 "Receipt entered wrongly": a payment typed in by hand that never happened. */
+	paymentEnteredWrongly(id: string, paymentId: string, reason: string): Observable<ReceiptUndone> {
+		return this.http.post<ReceiptUndone>(
+			this.api(`/${this.id(id)}/payments/${this.id(paymentId)}/entered-wrongly`),
+			{ reason },
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
 	markReceived(id: string, paymentId: string, body: MarkPaymentReceivedWrite): Observable<Order> {
 		return this.http.post<Order>(
 			this.api(`/${this.id(id)}/payments/${this.id(paymentId)}/received`),
@@ -335,7 +387,7 @@ export class OrdersGateway {
 		);
 	}
 
-	previewRequest(id: string, query: { currency: string; amountINR?: number }): Observable<PaymentRequestPreview> {
+	previewRequest(id: string, query: { amountINR?: number }): Observable<PaymentRequestPreview> {
 		return this.http.get<PaymentRequestPreview>(this.api(`/${this.id(id)}/requests/preview`), {
 			params: queryParams(query),
 		});
@@ -356,6 +408,24 @@ export class OrdersGateway {
 	cancelRequest(id: string, requestId: string): Observable<PaymentRequest> {
 		return this.http.post<PaymentRequest>(
 			this.api(`/${this.id(id)}/requests/${this.id(requestId)}/cancel`),
+			{},
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** Order to Invoice brief, picture 18: "Send a reminder now" for a tax invoice on credit; answers the order again. */
+	sendPaymentReminder(id: string, invoiceId: string): Observable<AdminOrderDetail> {
+		return this.http.post<AdminOrderDetail>(
+			this.api(`/${this.id(id)}/invoices/${this.id(invoiceId)}/reminders`),
+			{},
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
+	/** "Send tax invoice": emails the invoice's PDF to the buyer (one message a day for an invoice); answers the order. */
+	sendTaxInvoice(id: string, invoiceId: string): Observable<AdminOrderDetail> {
+		return this.http.post<AdminOrderDetail>(
+			this.api(`/${this.id(id)}/invoices/${this.id(invoiceId)}/send`),
 			{},
 			PAGE_EXPLAINS_ERRORS,
 		);

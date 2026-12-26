@@ -8,6 +8,8 @@ import { SoftAuthenticator } from './authenticator.fixture.js';
 import { DEFAULT_QUIET, DevicesStore } from './devices-store.js';
 import { DevicesController, pageOrigin } from './devices.controller.js';
 import { CEREMONY_SECONDS, DevicesService, MAX_PENDING } from './devices.service.js';
+import { AccountsStore } from '../accounts/accounts-store.js';
+import { setUpBy, signIn } from '../accounts/person.fixture.js';
 import { KeySourceService } from '../keys/key-source.js';
 import { pushedList } from '../push/push-kinds.js';
 import { LockService, MAX_TRIES } from '../lock/lock.service.js';
@@ -21,7 +23,8 @@ const PIN = '482913';
 
 function setUp(keys: { publicKey: string } | null = null) {
 	const store = new ConsoleStore();
-	const lock = new LockService(store);
+	const accounts = new AccountsStore(store);
+	const lock = new LockService(store, accounts);
 	const devices = new DevicesStore(store);
 	const push = {
 		keys: vi.fn(() => keys),
@@ -35,9 +38,11 @@ function setUp(keys: { publicKey: string } | null = null) {
 		store,
 		push as unknown as PushService,
 		new PublicAddress(new KeySourceService()),
+		accounts,
 	);
-	const session = lock.setup(PIN);
-	return { store, lock, devices, push, service, session };
+	const session = setUpBy(lock, PIN);
+	const me = lock.accountOf(session)?.id as string;
+	return { store, lock, devices, push, service, session, me };
 }
 
 const phone = { name: 'iPhone · installed app', proof: 'Face ID · passkey', platform: 'iphone' as const };
@@ -69,7 +74,7 @@ describe('adding a device (D2.8 + Add this device)', () => {
 		const { options } = t.service.addOptions(t.session, 'iPhone');
 		expect(options).toMatchObject({
 			rp: { id: 'localhost', name: 'Release Console' },
-			user: { name: 'owner · iPhone', displayName: 'Release Console · iPhone' },
+			user: { name: 'asha · iPhone', displayName: 'Release Console · asha · iPhone' },
 			pubKeyCredParams: [
 				{ type: 'public-key', alg: -7 },
 				{ type: 'public-key', alg: -8 },
@@ -223,6 +228,7 @@ describe('signing in with a passkey (the lock screen)', () => {
 			proof: null,
 			platform: null,
 			lastSignIn: null,
+			account: null,
 		});
 		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'unlock' });
 	});
@@ -245,7 +251,7 @@ describe('signing in with a passkey (the lock screen)', () => {
 			t.service.signIn(r.ticket, auth.assert(r.options.challenge, { signature: Buffer.from('x') })),
 		).toThrow(/does not match/);
 		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'unlock-failed' });
-		for (let i = 0; i < MAX_TRIES; i++) expect(() => t.lock.unlock('000000')).toThrow();
+		for (let i = 0; i < MAX_TRIES; i++) expect(() => signIn(t.lock, '000000')).toThrow();
 		r = ask();
 		expect(() => t.service.signIn(r.ticket, auth.assert(r.options.challenge))).toThrow(/too many/);
 	});
@@ -264,7 +270,7 @@ describe('the device check for a change', () => {
 		expect(() => t.lock.confirm(t.session, code, 'restart a container')).not.toThrow();
 		expect(t.service.view(t.session).devices[0]).toMatchObject({ lastWhat: 'restart a container' });
 		// A passkey check on a PIN session proves that session's device (review R5 F12).
-		const pinSession = t.lock.unlock(PIN);
+		const pinSession = signIn(t.lock, PIN);
 		const again = t.service.checkOptions(pinSession, added.id);
 		t.service.check(pinSession, again.ticket, auth.assert(again.options.challenge));
 		expect(t.lock.provenDeviceOf(pinSession)).toBe(added.id);
@@ -318,7 +324,7 @@ describe('removing a device, and a PIN device saying who it is', () => {
 	it('ties a PIN session to a listed device and marks it used', () => {
 		const t = setUp();
 		const linux = t.service.add(t.session, { ...phone, platform: 'linux', pin: PIN, passkey: null });
-		const later = t.lock.unlock(PIN);
+		const later = signIn(t.lock, PIN);
 		expect(() => t.service.seen(later, 'unknown-device-id-x', PIN)).toThrow(/No such device/);
 		// Review R5 F12: saying which device a browser is takes the device check and is audited.
 		expect(() => t.service.seen(later, linux.id, '000000')).toThrow(/Wrong PIN/);
@@ -335,10 +341,10 @@ describe('removing a device, and a PIN device saying who it is', () => {
 		// A device added with the PIN only is not proven either.
 		expect(t.lock.provenDeviceOf(t.session)).toBeNull();
 		// A change made on a session with no device is still confirmed, and no device is marked.
-		expect(() => t.lock.confirm(t.lock.unlock(PIN), PIN, 'x')).not.toThrow();
+		expect(() => t.lock.confirm(signIn(t.lock, PIN), PIN, 'x')).not.toThrow();
 		// Its own passkey proves a device: one made on this session, or a passkey sign-in.
 		const auth = new SoftAuthenticator();
-		const fresh = t.lock.unlock(PIN);
+		const fresh = signIn(t.lock, PIN);
 		const keyed = addWithPasskey(t, auth, fresh);
 		expect(t.lock.provenDeviceOf(fresh)).toBe(keyed.id);
 		const r = t.service.signInOptions(keyed.id);
@@ -393,7 +399,8 @@ describe('the devices’ table', () => {
 		t.devices.setShowNames(true);
 		expect(t.devices.showNames()).toBe(true);
 		expect(t.devices.setting('missing')).toBeNull();
-		expect(t.devices.remove('unknown-device-id-x')).toBe(false);
+		t.devices.remove('unknown-device-id-x');
+		expect(t.devices.all()).toHaveLength(1);
 		// A second store on the same database finds the tables made.
 		expect(new DevicesStore(t.store).all()).toHaveLength(1);
 	});
@@ -485,7 +492,7 @@ describe('passkeys at the console’s two addresses (the Mac behind the tunnel)'
 describe('a phone’s passkey on a device without its own (devices brief 2 · C)', () => {
 	it('is offered only when a listed phone has a passkey here, and swaps its answer for a one-time code', () => {
 		const t = setUp();
-		expect(t.service.phonePasskey()).toEqual({ available: false, name: null });
+		expect(t.service.phonePasskey(t.session)).toEqual({ available: false, name: null });
 		expect(() => t.service.phoneCheckOptions(t.session)).toThrow(/No phone with a passkey here/);
 		// A Mac's passkey is not a phone's; an iPhone's made at the public address works there only.
 		const macAuth = new SoftAuthenticator(-7, 'console.sahatextile.com', PUBLIC);
@@ -497,7 +504,7 @@ describe('a phone’s passkey on a device without its own (devices brief 2 · C)
 			pin: PIN,
 			passkey: { ticket: m.ticket, credential: macAuth.register(m.options.challenge) },
 		});
-		expect(t.service.phonePasskey(PUBLIC).available).toBe(false);
+		expect(t.service.phonePasskey(t.session, PUBLIC).available).toBe(false);
 		const iphone = new SoftAuthenticator(-7, 'console.sahatextile.com', PUBLIC);
 		const { ticket, options } = t.service.addOptions(t.session, 'iPhone', PUBLIC);
 		const listed = t.service.add(t.session, {
@@ -505,9 +512,9 @@ describe('a phone’s passkey on a device without its own (devices brief 2 · C)
 			pin: PIN,
 			passkey: { ticket, credential: iphone.register(options.challenge) },
 		});
-		expect(t.service.phonePasskey()).toEqual({ available: false, name: null });
-		expect(t.service.phonePasskey(PUBLIC)).toEqual({ available: true, name: phone.name });
-		const linux = t.lock.unlock(PIN);
+		expect(t.service.phonePasskey(t.session)).toEqual({ available: false, name: null });
+		expect(t.service.phonePasskey(t.session, PUBLIC)).toEqual({ available: true, name: phone.name });
+		const linux = signIn(t.lock, PIN);
 		const asked = t.service.phoneCheckOptions(linux, PUBLIC);
 		// Over the browser's own QR code: the phone's passkey, by the hybrid way only.
 		expect(asked.options.allowCredentials).toEqual([{ type: 'public-key', id: iphone.id, transports: ['hybrid'] }]);
@@ -520,7 +527,7 @@ describe('a phone’s passkey on a device without its own (devices brief 2 · C)
 		// Another passkey (here the Mac's) is refused; so is a bad signature.
 		const again = t.service.phoneCheckOptions(linux, PUBLIC);
 		expect(() => t.service.phoneCheck(linux, again.ticket, macAuth.assert(again.options.challenge))).toThrow(
-			/not a listed phone/,
+			/not one of your listed phones/,
 		);
 		const bad = t.service.phoneCheckOptions(linux, PUBLIC);
 		expect(() =>

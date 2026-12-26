@@ -1,6 +1,6 @@
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
-	[title]="'pv_title'"
+	[title]="voucher.data()?.paper === 'supplierPayment' ? 'sp_title' : 'pv_title'"
 >
 	@if (voucher.data(); as v) {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
@@ -16,7 +16,8 @@
 				</div>
 			</h5>
 			<small class="text-muted">
-				{{ 'pv_title_line' | transloco: { date: day(v.date), payee: v.payeeName } }}
+				{{ (v.paper === 'supplierPayment' ? 'sp_title_line' : 'pv_title_line') | transloco: { date: day(v.date),
+				payee: v.payeeName } }}
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
@@ -67,6 +68,12 @@
 					<span class="text-muted d-block">{{ 'payment_how' | transloco }}</span>
 					<b>{{ 'payment_mode_' + v.mode | transloco }} @if (v.reference) { · {{ v.reference }} }</b>
 				</div>
+				@if (paidFrom.data()?.[v.paidFromLedgerId ?? '']; as name) {
+				<div class="col-md-3 col-6">
+					<span class="text-muted d-block">{{ 'cn_refund_from' | transloco }}</span>
+					<b>{{ name }}</b>
+				</div>
+				}
 				<div class="col-md-3 col-6">
 					<span class="text-muted d-block">{{ 'pv_rcm_tax' | transloco }}</span>
 					<b>
@@ -78,7 +85,14 @@
 					<span class="text-muted d-block">{{ 'rf_can_cancel' | transloco }}</span>
 					<b>{{ 'pv_never_edited' | transloco }}</b>
 				</div>
-				@if (v.cancelReason) {
+				@if (v.cashOverLimit; as over) {
+				<div class="col-md-6">
+					<span class="text-muted d-block">
+						{{ 'cash_over_limit_on' | transloco: { limit: inr(over.limitINR) } }}
+					</span>
+					<b>{{ over.exception ? over.exception.name : ('cash_not_deductible' | transloco) }}</b>
+				</div>
+				} @if (v.cancelReason) {
 				<div class="col-md-6">
 					<span class="text-muted d-block">{{ 'si_cancelled_because' | transloco }}</span>
 					<b>{{ v.cancelReason }}</b>

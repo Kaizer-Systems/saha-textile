@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import type { TemplateRef } from '@angular/core';
+import { type TemplateRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
@@ -10,7 +10,9 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GiftCardPage } from './gift-card-page';
@@ -76,7 +78,10 @@ const detail = (more: Partial<AdminGiftCardDetail['card']> = {}, can = true): Ad
 		can: { resend: can, block: can, refundToBuyer: can },
 	}) as unknown as AdminGiftCardDetail;
 
-async function render(data: AdminGiftCardDetail | null = detail(), id = 'g1') {
+/** Sending again and blocking ask Edit customers; giving the money back asks Give money back (23 Dec 2026). */
+const EVERY_RIGHT = ['customer.update', 'refund.action'];
+
+async function render(data: AdminGiftCardDetail | null = detail(), id = 'g1', permissions = EVERY_RIGHT) {
 	TestBed.resetTestingModule();
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	if (data) queries.setQueryData(GIFT_CARD_KEYS.card(id), data);
@@ -93,7 +98,7 @@ async function render(data: AdminGiftCardDetail | null = detail(), id = 'g1') {
 		imports: [
 			GiftCardPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {}, bn: {} },
+				langs: GIFT_CARD_REFUSALS,
 				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -109,6 +114,7 @@ async function render(data: AdminGiftCardDetail | null = detail(), id = 'g1') {
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: GiftCardsGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 		],
 	});
 	const fixture = TestBed.createComponent(GiftCardPage);
@@ -161,6 +167,16 @@ describe('one gift card’s page', () => {
 		expect(el.querySelector('#gc_resend')).toBeNull();
 		expect(el.querySelector('#gc_block')).toBeNull();
 		expect(el.querySelector('#gc_refund_buyer')).toBeNull();
+	});
+
+	it('shows each button only to someone who may use it', async () => {
+		const buttons = async (...permissions: string[]) => {
+			const { el } = await render(detail(), 'g1', permissions);
+			return ['#gc_resend', '#gc_block', '#gc_refund_buyer'].map((id) => el.querySelector(id) !== null);
+		};
+		expect(await buttons()).toEqual([false, false, false]);
+		expect(await buttons('customer.update')).toEqual([true, true, false]);
+		expect(await buttons('refund.action')).toEqual([false, false, true]);
 	});
 
 	it('reads nothing without an id, and says nothing until the card is read', async () => {
@@ -216,6 +232,41 @@ describe('one gift card’s page', () => {
 		expect(gateway.refundToBuyer).toHaveBeenCalledWith('g1');
 		page.openRefund(template);
 		await page.refund();
+		expect(modal.close).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('Block and Refund to buyer when the server refuses', () => {
+	const refusal = (code: string) => () => throwError(() => refusedGiftCard(code));
+
+	it('Block stays open with the reason typed and says why; it closes once the card is blocked', async () => {
+		const { page, gateway, notifier, modal } = await render();
+		page.openBlock(template);
+		page.reason.set('Lost in the post');
+		gateway.block.mockImplementationOnce(refusal('gift_card_already_stopped') as never);
+		await page.block();
+		expect(notifier.showError.mock.calls).toEqual([
+			[GIFT_CARD_REFUSALS.en['gc_refusal_gift_card_already_stopped']],
+		]);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		expect(modal.close).not.toHaveBeenCalled();
+		expect([page.reason(), page.busy()]).toEqual(['Lost in the post', false]);
+		await page.block();
+		expect(gateway.block).toHaveBeenLastCalledWith('g1', 'Lost in the post');
+		expect(modal.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('Refund to buyer stays open and says why; it closes once the money went back', async () => {
+		const { page, gateway, notifier, modal } = await render();
+		page.openRefund(template);
+		gateway.refundToBuyer.mockImplementationOnce(refusal('gift_card_refund_not_allowed') as never);
+		await page.refund();
+		expect(notifier.showError.mock.calls).toEqual([
+			[GIFT_CARD_REFUSALS.en['gc_refusal_gift_card_refund_not_allowed']],
+		]);
+		expect(modal.close).not.toHaveBeenCalled();
+		await page.refund();
+		expect(notifier.showSuccess).toHaveBeenCalledWith('gc_refunded');
 		expect(modal.close).toHaveBeenCalledTimes(1);
 	});
 });

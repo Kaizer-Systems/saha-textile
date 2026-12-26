@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Payslips (accounts brief S6), the schemes (S2) and the statutory returns with their portal files (S7). */
 
@@ -142,6 +143,7 @@ function build(
 		insertFails?: unknown;
 		dueRules?: unknown[];
 		noRules?: boolean;
+		rules?: ReturnType<typeof rulesOf>;
 	} = {},
 ) {
 	const runs = options.runs ?? RUNS;
@@ -176,11 +178,13 @@ function build(
 			get: async () =>
 				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
 		} as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{ forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
 		advances as never,
 		formats as never,
 		null,
 		options.noRules ? null : ({ ruleSetEntries: async () => options.dueRules ?? TDS_DUE_DATES.entries } as never),
+		null,
+		dateRulesOver(),
 	);
 	return { service, filings, advances, formats };
 }
@@ -217,7 +221,7 @@ describe('payslips (S6)', () => {
 			],
 			grossPaise: 3_200_000,
 			deductions: [
-				{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, recovery: null },
+				{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, ratePct: 12, recovery: null },
 				{ key: 'pt', paise: 15_000, wagesPaise: null, recovery: null },
 			],
 			totalDeductionsPaise: 195_000,
@@ -229,6 +233,13 @@ describe('payslips (S6)', () => {
 			status: 'paid',
 		});
 		expect(slip.netWords).toMatch(/thirty thousand fifty/i);
+	});
+
+	it('gives PF the rate of the month’s own payroll rules, not one written in words', async () => {
+		const rules = rulesOf({ ...BUILT_IN_PAYROLL_RULES, pfRatePct: 10 });
+		const slip = await build({ rules }).service.payslip('2026-11', 'emp_priya');
+		expect(slip.deductions.find((d) => d.key === 'pf')).toMatchObject({ ratePct: 10 });
+		expect(slip.deductions.filter((d) => d.ratePct !== undefined).map((d) => d.key)).toEqual(['pf']);
 	});
 
 	it('works the heads out for an older row, and counts which recovery of her advance this month is', async () => {
@@ -551,7 +562,7 @@ describe('marking a return filed (S7)', () => {
 			filedAt: after.toISOString(),
 		});
 		const nobody = build();
-		await nobody.service.markFiled('pt', '2026-11', filing, undefined);
+		await nobody.service.markFiled('pt', '2026-11', filing, undefined, new Date('2026-12-16T06:00:00.000Z'));
 		expect(nobody.filings.insert).toHaveBeenCalledWith(expect.objectContaining({ filedBy: null }));
 	});
 
@@ -566,6 +577,35 @@ describe('marking a return filed (S7)', () => {
 		const early = build().service.markFiled('tds', '2026-10', filing, ca, new Date('2026-12-15T06:00:00.000Z'));
 		await expect(early).rejects.toBeInstanceOf(BadRequestException);
 		await expect(early).rejects.toMatchObject(refusal('statutory_not_due_yet'));
+	});
+
+	it('was filed on a day from the return’s last one to today, whoever sends another', async () => {
+		// 15 January 2027. November's PF covers up to 30 November; the TDS quarter to 31 December.
+		for (const [kind, period, filedOn, refused, first] of [
+			['pf', '2026-11', '2027-01-16', 'date_after_today', '2026-11-30'],
+			['pf', '2026-11', '2028-12-14', 'date_after_today', '2026-11-30'],
+			['pf', '2026-11', '2026-11-29', 'date_before_event', '2026-11-30'],
+			['tds', '2026-10', '2026-12-30', 'date_before_event', '2026-12-31'],
+		] as const) {
+			const { service, filings } = build();
+			expect(await refusedDay(service.markFiled(kind, period, { ...filing, filedOn }, ca, after))).toEqual({
+				code: refused,
+				path: 'filedOn',
+				field: 'payroll.statutoryFiledOn',
+				sent: filedOn,
+				first,
+				last: '2027-01-15',
+			});
+			expect(filings.insert).not.toHaveBeenCalled();
+		}
+		const lastDay = await build().service.markFiled(
+			'pf',
+			'2026-11',
+			{ ...filing, filedOn: '2026-11-30' },
+			ca,
+			after,
+		);
+		expect(lastDay.filedOn).toBe('2026-11-30');
 	});
 
 	it('says it was filed already when someone else just did, and passes on any other failure', async () => {

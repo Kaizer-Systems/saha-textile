@@ -1,0 +1,109 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'date_rules'"
+>
+	@if (typed(); as current) {
+	<div class="theme-form theme-form-2 mega-form">
+		<app-form-fields
+			[label]="'date_set_late'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<p class="help-text">{{ 'date_set_late_help' | transloco }}</p>
+		</app-form-fields>
+		@for (box of boxes(); track box.key) {
+		<app-form-fields
+			[label]="'date_set_' + box.key | transloco: box.params"
+			[for]="'date_set_' + box.key"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<div class="input-group">
+				<input
+					class="form-control"
+					inputmode="numeric"
+					numbersOnly
+					[id]="'date_set_' + box.key"
+					[class.is-invalid]="invalid().includes(box.key)"
+					[disabled]="!canEdit()"
+					[ngModel]="current[box.key]"
+					(ngModelChange)="type(box.key, $event)"
+				/>
+				<span class="input-group-text">{{ box.unit | transloco }}</span>
+			</div>
+			@if (invalid().includes(box.key)) {
+			<div class="invalid-feedback d-block">
+				{{ 'whole_number_between' | transloco: { min: box.min, max: box.max } }}
+			</div>
+			} @if (box.help) {
+			<p class="help-text">{{ 'date_set_' + box.key + '_help' | transloco: box.params }}</p>
+			}
+		</app-form-fields>
+		}
+		<app-form-fields
+			[label]="'date_law_title'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<ul
+				class="list-unstyled mb-0"
+				id="date_law_rows"
+			>
+				@for (row of rows(); track row.key) {
+				<li class="d-flex align-items-start mb-1 gap-2">
+					<i
+						class="ri-lock-line mt-1"
+						aria-hidden="true"
+					></i>
+					<span>
+						{{ row.sentence.key | transloco: row.sentence.params }}
+						<small
+							class="text-muted"
+							[title]="row.source ?? ''"
+						>
+							· {{ row.inForce ? ('date_law_in_force' | transloco: { source: (row.from | transloco), day:
+							row.inForce }) : (row.from | transloco) }}
+						</small>
+					</span>
+				</li>
+				}
+			</ul>
+			<p class="help-text">{{ 'date_law_help' | transloco }}</p>
+		</app-form-fields>
+	</div>
+	@if (error(); as message) {
+	<div
+		class="alert alert-warning"
+		role="alert"
+	>
+		{{ message }}
+	</div>
+	} @if (query.data(); as view) { @if (view.settings.updatedAt; as at) {
+	<p class="small text-muted mb-3">
+		{{ (view.updatedByName ? 'shop_details_last_changed' : 'settings_last_changed') | transloco: { date: (at |
+		shortDateTime), name: view.updatedByName } }}
+	</p>
+	} }
+	<div
+		class="d-flex justify-content-end flex-wrap gap-2"
+		*hasPermission="'setting.edit'"
+	>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="date_rules_save"
+			[disabled]="busy() || invalid().length > 0"
+			(click)="save()"
+		>
+			{{ 'save' | transloco }}
+		</button>
+	</div>
+	} @else if (query.isError()) {
+	<div
+		class="alert alert-warning"
+		role="alert"
+	>
+		{{ 'purchasing_action_failed' | transloco }}
+	</div>
+	}
+</app-page-wrapper>

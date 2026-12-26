@@ -3,17 +3,23 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalWords } from '@core/accounts/books-refusal';
 import { SETTLEMENT_KEYS, SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
-import { apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { billSeenKey } from '@core/purchasing/bill-seen';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsHint, accountsRange } from '@features/accounts/accounts-period';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { Pagination } from '@shared/ui/pagination/pagination';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -32,7 +38,7 @@ export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'ca
  */
 @Component({
 	selector: 'app-settlements-page',
-	imports: [PageWrapper, TranslocoModule, HasPermissionDirective, PeriodPicker, Pagination, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, HasPermissionDirective, PeriodPicker, Pagination, RouterLink],
 	templateUrl: './settlements-page.html',
 })
 export class SettlementsPage {
@@ -85,7 +91,7 @@ export class SettlementsPage {
 
 	/** Revision 10, H8: providers' monthly fee invoices, a month at a time. */
 	readonly feeView = signal(false);
-	readonly feeMonth = signal(new Date().toISOString().slice(0, 7));
+	readonly feeMonth = signal(istDay(new Date()).slice(0, 7));
 	readonly fees = injectQuery(() => ({
 		queryKey: SETTLEMENT_KEYS.fees(this.feeMonth()),
 		queryFn: () => firstValueFrom(this.gateway.feeInvoices(this.feeMonth())),
@@ -93,6 +99,7 @@ export class SettlementsPage {
 	}));
 	readonly busy = signal(false);
 
+	readonly bankOfFeeInvoice = bankOfFeeInvoice;
 	/** What a fee invoice adds up to (paise): its lines' charges and GST. */
 	feeTotal(invoice: FeeInvoice): number {
 		return invoice.lines.reduce((sum, line) => sum + Math.round((line.taxableINR + line.gstINR) * 100), 0);
@@ -107,6 +114,19 @@ export class SettlementsPage {
 		await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
 	}
 
+	/** NB-01: a match made wrongly is undone here; the invoice goes back to saved and can be matched again. */
+	async unmatchFee(invoice: FeeInvoice): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_fee_match_title',
+			body: 'undo_fee_match_body',
+			params: { number: invoice.number },
+			act: (reason) => firstValueFrom(this.gateway.unmatchFeeInvoice(invoice.id, reason)),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
 	/** H8 Match: what the invoice still has to post, posted once. */
 	async matchFee(invoice: FeeInvoice): Promise<void> {
 		this.busy.set(true);
@@ -115,10 +135,13 @@ export class SettlementsPage {
 			await this.queries.invalidateQueries({ queryKey: ['settlements', 'fee-invoices'] });
 			this.notifier.showSuccess(this.transloco.translate('fee_matched', { number: invoice.number }));
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code;
-			this.notifier.showError(
-				code ? this.transloco.translate(`accounts_problem_${code}`) : apiProblem(error, 'failed'),
-			);
+			// A charge still to be paid becomes a bill: one already in the books is named in the words.
+			const { key, params } =
+				billSeenKey(apiProblem(error, 'failed')) ??
+				refusalWords(error, 'accounts_problem_', (word, values) => this.transloco.translate(word, values), {
+					failed: 'ord_action_failed',
+				});
+			this.notifier.showError(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}
@@ -164,8 +187,8 @@ export class SettlementsPage {
 		if (done) await this.queries.invalidateQueries({ queryKey: SETTLEMENT_KEYS.all });
 	}
 
-	/** The payout's rows; with `print`, printed through the browser once shown. */
-	open(row: Settlement, print = false): void {
+	/** The payout's rows; with `print`, printed through the browser once shown. C-13: undone there, the list is read again. */
+	async open(row: Settlement, print = false): Promise<void> {
 		const popup = this.modals.open(SettlementView, {
 			centered: true,
 			size: 'lg',
@@ -173,5 +196,8 @@ export class SettlementsPage {
 			ariaLabelledBy: 'stl_view_title',
 		});
 		(popup.componentInstance as SettlementView).start(row, print);
+		if (!(await popup.result.catch(() => false))) return;
+		await this.queries.invalidateQueries({ queryKey: SETTLEMENT_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 }

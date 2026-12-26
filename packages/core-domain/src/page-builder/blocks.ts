@@ -1,5 +1,7 @@
 import type { PageSection, SavedBlock } from '@saha-textile/contracts';
 
+import type { LayoutProblem } from './checks';
+
 /**
  * Saved blocks (Page Builder SG-5, P7, Q18 A). A copy is an ordinary section that remembers where it came from; a
  * linked section draws its block's current content, so one change to the block reaches every layout using it, at
@@ -32,6 +34,15 @@ export function withLinkedBlocks(
 			block: section.block,
 		} as PageSection;
 	});
+}
+
+/** The shown sections linked to a block that is gone: each holds Go Live until it is unlinked or removed. */
+export function goneBlockProblems(sections: readonly PageSection[], blocks: ReadonlySet<string>): LayoutProblem[] {
+	return sections.flatMap((section) =>
+		!section.hidden && section.block?.linked && !blocks.has(section.block.id)
+			? [{ kind: 'block_gone' as const, sectionId: section.id, type: section.type }]
+			: [],
+	);
 }
 
 /** A block's section as stored: its own content, with no id ties to a layout. */

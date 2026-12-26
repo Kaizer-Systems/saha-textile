@@ -3,7 +3,7 @@ title: The server agent
 description: The small read-only agent each server runs for the Release Console; what it reads and sends, how frames are signed and accepted, what it keeps while no console answers, how an agent is linked, re-keyed and revoked, its Access token, its settings and how deploys start it.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console server agent frames ed25519 websocket backlog link agent re-key revoke pin this agent's key fingerprint access service token AGENT_KEY slow queries clock scaler request figures edge log processes fleet_samples
 source_of_truth:
     - apps/release-console-agent/src
@@ -33,7 +33,7 @@ The agent only reads and sends. It opens no port, takes no command, joins no sta
 | The host's cgroup tree, mounted read-only                    | Each container's own CPU, memory, limit and disk counters                                                                                                    |
 | An empty volume of its own on Docker's data disk             | Only that disk's size and free space                                                                                                                         |
 | The host's `/etc/os-release`, mounted read-only              | The system's name and version                                                                                                                                |
-| The host's `/opt/saha-textile/status`, mounted read-only     | The nightly backup's last success and last failure, and the clock (`clock.json`)                                                                             |
+| The host's `/opt/saha-textile/status`, mounted read-only     | The nightly backup's last success and last failure, the parts that are not back after a restart (`last-boot-failed`), and the clock (`clock.json`)           |
 | The host's `/opt/saha-textile/scaler/out`, mounted read-only | The scaler's `state.json`                                                                                                                                    |
 | Docker's socket, read-only                                   | Six GET calls built into the agent and nothing else                                                                                                          |
 
@@ -59,7 +59,18 @@ From MongoDB's log the agent counts the "Slow query" lines (operations slower th
 
 ### The clock
 
-From the host's `/opt/saha-textile/status/clock.json` (first boot writes it every minute from chrony) the agent sends the clock's offset in milliseconds as `chronyc -c tracking` signs it (positive when slow), its stratum and leap status, as each frame's `clock`. Past 500 ms either way the console raises the **Server clock off** alert (rule `server-clock`).
+From the host's `/opt/saha-textile/status/clock.json` (a timer on the server writes it every minute from chrony) the agent sends the clock's offset in milliseconds as `chronyc -c tracking` signs it (positive when slow), its stratum and leap status, and when it was read, as each frame's `clock`. When the file is not there or cannot be read, the frame carries `clockGap` instead (`missing` or `unreadable`). The tools server keeps the file in its own folder (`/opt/saha-textile-release-console/status`, `AGENT_STATUS_DIR`).
+
+The console raises the **Server clock off** alert (rule `server-clock`) when the offset is past 500 ms either way, and when nobody can say what the clock is: a gap, no answer or no time server has to last 3 minutes, so that a restart of chrony is no alarm. Before a time server has answered, chrony gives an offset of 0, so an offset is only believed with a stratum of 1 to 15 and a leap status other than "Not synchronised".
+
+| What the frame says                                          | The alert                                                  |
+| ------------------------------------------------------------ | ---------------------------------------------------------- |
+| An offset past 500 ms                                        | The clock is that much slow or fast                        |
+| `clockGap`                                                   | The clock is not reported                                  |
+| A `clock` with nulls                                         | chrony does not answer                                     |
+| "Not synchronised", or a stratum outside 1 to 15             | The clock follows no time server                           |
+| A `clock` read over 5 minutes ago                            | The clock's report has stopped                             |
+| Neither `clock` nor `clockGap`: an agent too old to send one | None; the rule's line names the server as not reported yet |
 
 ### The scaler
 

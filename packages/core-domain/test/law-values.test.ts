@@ -34,16 +34,16 @@ const on = (key: string, day: string) => entryInForce(gst, key, day) as TaxRuleE
 
 describe('GST time limits counted from the document’s year end', () => {
 	it('s.16(4): 30 November after the year for bills from 2021-22, the September return’s 20 October before', () => {
-		expect(yearEndLimitDay(on('itc_claim_deadline', '2025-06-10'), '2025-06-10')).toBe('2026-11-30');
-		expect(yearEndLimitDay(on('itc_claim_deadline', '2026-03-31'), '2026-03-31')).toBe('2026-11-30');
-		expect(yearEndLimitDay(on('itc_claim_deadline', '2021-04-01'), '2021-04-01')).toBe('2022-11-30');
-		expect(yearEndLimitDay(on('itc_claim_deadline', '2021-03-31'), '2021-03-31')).toBe('2021-10-20');
+		expect(yearEndLimitDay(on('itc_claim_deadline', '2025-06-10'), '2025-06-10', 4)).toBe('2026-11-30');
+		expect(yearEndLimitDay(on('itc_claim_deadline', '2026-03-31'), '2026-03-31', 4)).toBe('2026-11-30');
+		expect(yearEndLimitDay(on('itc_claim_deadline', '2021-04-01'), '2021-04-01', 4)).toBe('2022-11-30');
+		expect(yearEndLimitDay(on('itc_claim_deadline', '2021-03-31'), '2021-03-31', 4)).toBe('2021-10-20');
 		expect(entryInForce(gst, 'itc_claim_deadline', '2017-06-30')).toBeNull();
 	});
 
 	it('s.34(2): September after the year before 2021-22, 30 November from then', () => {
-		expect(yearEndLimitDay(on('credit_note_deadline', '2020-12-01'), '2020-12-01')).toBe('2021-09-30');
-		expect(yearEndLimitDay(on('credit_note_deadline', '2025-12-01'), '2025-12-01')).toBe('2026-11-30');
+		expect(yearEndLimitDay(on('credit_note_deadline', '2020-12-01'), '2020-12-01', 4)).toBe('2021-09-30');
+		expect(yearEndLimitDay(on('credit_note_deadline', '2025-12-01'), '2025-12-01', 4)).toBe('2026-11-30');
 	});
 
 	it('clamps to a shorter month, counts a year starting in another month, and gives nothing without a due', () => {
@@ -51,10 +51,10 @@ describe('GST time limits counted from the document’s year end', () => {
 			due: { returnType: 'GSTR-1', scheme: null, day, monthsAfter, states: [], period: null },
 		});
 		// March's year ends in March; 11 months on is February.
-		expect(yearEndLimitDay(due(31, 11), '2023-06-01')).toBe('2025-02-28');
+		expect(yearEndLimitDay(due(31, 11), '2023-06-01', 4)).toBe('2025-02-28');
 		// A calendar year (January start) ends in December.
 		expect(yearEndLimitDay(due(30, 3), '2025-06-01', 1)).toBe('2026-03-30');
-		expect(yearEndLimitDay({ due: null }, '2025-06-01')).toBeNull();
+		expect(yearEndLimitDay({ due: null }, '2025-06-01', 4)).toBeNull();
 	});
 
 	it('rule 37: a bill’s date plus 180 days', () => {

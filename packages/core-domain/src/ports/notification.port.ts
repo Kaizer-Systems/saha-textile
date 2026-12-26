@@ -1,4 +1,10 @@
-import type { MessageOutboxStatus, NotificationCategory, NotificationChannel } from '@saha-textile/contracts';
+import type {
+	DeliveryReport,
+	DeliveryReportChannel,
+	MessageOutboxStatus,
+	NotificationCategory,
+	NotificationChannel,
+} from '@saha-textile/contracts';
 
 /** One row of a list variable, such as an order email's items (`{{#each items}}`). */
 export type NotificationListRow = Readonly<Record<string, string | number>>;
@@ -59,6 +65,11 @@ export interface NotificationResult {
 	providerMessageId: string | null;
 	/** Outbox row recording this attempt. */
 	outboxEntryId: string;
+	/**
+	 * Set with `failed` when the provider was asked: it refused the message, or gave no answer, so the message may have
+	 * cost something and may even arrive. A `failed` without it never left this server.
+	 */
+	providerAsked?: true;
 }
 
 /**
@@ -73,7 +84,10 @@ export interface NotificationResult {
  *     returns `suppressed_channel_disabled`;
  *   - marketing sends require consent and an approved template, else
  *     `suppressed_no_consent`;
- *   - a reached plan limit returns `suppressed_plan_limit` rather than spending;
+ *   - an SMS to a number of a country we don't offer returns `suppressed_country_not_offered` before any provider call;
+ *   - a reached plan limit returns `suppressed_plan_limit` rather than spending, except for a security message
+ *     (contracts `CommunicationUse.purpose`): it is counted but never held by a limit, nor by a channel the limit
+ *     turned off; only a person switching the channel or the message off stops it;
  *   - every attempt writes an outbox row with a hashed destination;
  *   - OTP codes are never logged, and neither are attachments.
  *
@@ -109,4 +123,25 @@ export type NotificationStop =
 export interface NotificationSendCheck {
 	/** Null when a message of this kind would be tried now; otherwise why not. */
 	stoppedNow(kind: NotificationKind): Promise<NotificationStop | null>;
+}
+
+/**
+ * Whether a kind of message can reach the provider at all, for a page that is about to promise one (a sign-in code, a
+ * reset link): nothing stops it (`stoppedNow`) and its template has an id on the channel. It is asked before anything
+ * is looked up about the person, so the answer is the same for an address with an account and one without.
+ */
+export interface NotificationReadiness {
+	canGo(kind: NotificationKind): Promise<boolean>;
+}
+
+/**
+ * Reads the body of a delivery-report call into the shop's own reports (`DeliveryReport`). Each provider's adapter
+ * has one for the shape its provider sends; the route tries the readers it is given in order.
+ */
+export interface DeliveryReportReader {
+	/**
+	 * The reports the body holds for messages on `channel`, or null when the body is not in this reader's shape. A
+	 * report that says nothing final yet (sent on, opened, queued) is left out, so a call can hold none.
+	 */
+	read(channel: DeliveryReportChannel, body: unknown): DeliveryReport[] | null;
 }

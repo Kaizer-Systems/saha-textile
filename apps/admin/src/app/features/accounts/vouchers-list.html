@@ -23,6 +23,7 @@
 				{{ 'accounts_tab_drafts' | transloco }}
 			</a>
 		</li>
+		<li app-before-books-tab></li>
 	</ul>
 	} @else {
 	<ul class="nav nav-tabs mb-3">
@@ -63,12 +64,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'accounts_kind' | transloco }}</th>
-					<th>{{ 'accounts_narration' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_amount' | transloco }}</th>
-					<th>{{ 'accounts_saved_by' | transloco }}</th>
-					<th></th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-label">{{ 'accounts_kind' | transloco }}</th>
+					<th class="holds-text">{{ 'accounts_narration' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_amount' | transloco }}</th>
+					<th class="holds-person">{{ 'accounts_saved_by' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -78,9 +79,16 @@
 						<a [routerLink]="['/accounts/vouchers/drafts', d.id]">{{ d.date | shortDate }}</a>
 					</td>
 					<td>{{ 'accounts_kind_' + d.kind | transloco }}</td>
-					<td>{{ d.narration || '—' }}</td>
+					<td [innerHTML]="d.narration || '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ rupees(draftTotal(d.lines)) }}</td>
-					<td>{{ d.createdByName || '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="d.createdByName || '—'"
+						>
+							{{ d.createdByName || '—' }}
+						</span>
+					</td>
 					<td class="text-end">
 						<a
 							href="javascript:void(0)"
@@ -143,12 +151,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'accounts_voucher' | transloco }}</th>
-					<th>{{ 'accounts_kind' | transloco }}</th>
-					<th>{{ 'accounts_narration' | transloco }}</th>
-					<th class="text-end">{{ 'accounts_amount' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-number">{{ 'accounts_voucher' | transloco }}</th>
+					<th class="holds-label">{{ 'accounts_kind' | transloco }}</th>
+					<th class="holds-text">{{ 'accounts_narration' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_amount' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -159,7 +167,7 @@
 						<a [routerLink]="['/accounts/vouchers', v.id]">{{ v.number }}</a>
 					</td>
 					<td>{{ 'accounts_kind_' + v.kind | transloco }}</td>
-					<td>{{ v.narration || '—' }}</td>
+					<td [innerHTML]="v.narration || '—' | wholeNumbers"></td>
 					<td class="text-end text-nowrap">{{ rupees(v.totalPaise) }}</td>
 					<td>
 						@if (v.reversedById) {

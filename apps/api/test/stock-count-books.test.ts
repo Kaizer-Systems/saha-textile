@@ -81,11 +81,14 @@ function build(found: unknown, books: { journal?: (id: string) => string | null;
 		{ save: vi.fn() } as never,
 		{ next: async () => 3 } as never,
 		{
-			apply: vi.fn(async (change: { referenceNumber: string; variantId: string }) => {
+			apply: vi.fn(async (change: { referenceNumber: string; variantId: string; quantity: number }) => {
 				writes.push(change);
-				return { layers: [{ quantity: 2, unitCostINR: 400, source: `PE/${change.variantId}` }] };
+				return {
+					layers: [{ quantity: 2, unitCostINR: 400, source: `PE/${change.variantId}` }],
+					touched: [{ layerId: `lay_${change.variantId}`, quantity: change.quantity }],
+					valueINR: change.quantity * (change.variantId === 'v2' ? 12 : 400),
+				};
 			}),
-			refreshShop: vi.fn(),
 			layersAt: async <T>(layers: readonly T[]) => [...layers],
 			// A count of every location corrects the default stock location (§1).
 			placeOf: async (id: string | null | undefined) => id ?? 'loc_main',
@@ -137,6 +140,12 @@ describe('a count’s posting in the books', () => {
 			adjustmentNumber: 'SA/26-27/0014',
 			journalNumbers: ['JV/1', 'JV/2'],
 			itcReversedINR: 40,
+			locationId: 'loc_main',
+			// The layers each difference touched, so an undo puts the pieces back into exactly these.
+			layers: [
+				{ variantId: 'v1', layerId: 'lay_v1', quantity: 2 },
+				{ variantId: 'v2', layerId: 'lay_v2', quantity: 110 },
+			],
 		});
 		// §1: each voucher is booked where the stock was corrected.
 		expect(posted.map(([a]) => (a as { locationId?: string }).locationId)).toEqual(['loc_main', 'loc_main']);
@@ -163,6 +172,8 @@ describe('a count’s posting in the books', () => {
 			adjustmentNumber: 'SA/26-27/0014',
 			journalNumbers: [],
 			itcReversedINR: 0,
+			locationId: 'loc_main',
+			layers: [{ variantId: 'v1', layerId: 'lay_v1', quantity: 1 }],
 		});
 		expect((notSet.support.record.mock.lastCall as unknown as [{ text: string }])[0].text).toContain(
 			'Stock adjustment SA/26-27/0014.',

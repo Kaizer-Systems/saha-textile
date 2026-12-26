@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Business, BusinessReceiptWrite, Order, OrderAddress, OrderPayment } from '@saha-textile/contracts';
 import {
 	businessLine,
+	documentQuantityText,
 	messageForm,
 	plannedNotices,
 	roundMoney,
@@ -135,6 +136,10 @@ const oneLine = (address: OrderAddress | undefined): string =>
 				.join(', ')
 		: '';
 
+/** A line's quantity beside its price: "2", or a length of cloth in metres, which its price is for ("2.3 m"). */
+const noticeQuantity = (line: Pick<Order['lines'][number], 'quantity' | 'soldBy'>): string =>
+	line.soldBy === 'metre' ? documentQuantityText({ quantity: line.quantity, unit: 'MTR' }) : String(line.quantity);
+
 /**
  * The order's rows as the emails list them (order_confirmed, order_refunded_sold_out, order_payment_link). A set's line
  * shows its price from its pieces; its pieces (numbered, "Included"), their free items and its extras follow beneath it,
@@ -157,7 +162,7 @@ export function noticeItems(
 				image: line.imageUrl ?? '',
 				name: line.title.en,
 				options: 'Set',
-				quantity: String(line.quantity),
+				quantity: noticeQuantity(line),
 				price: noticeMoney(total / line.quantity, order.currency),
 				total: noticeMoney(total, order.currency),
 				note: '',
@@ -178,7 +183,7 @@ export function noticeItems(
 				image: line.imageUrl ?? '',
 				name: `${'  '.repeat(depth - 1)}↳ ${number}${line.title.en}`,
 				options,
-				quantity: String(line.quantity),
+				quantity: noticeQuantity(line),
 				price:
 					line.role === 'free'
 						? 'Free'
@@ -193,7 +198,7 @@ export function noticeItems(
 			image: line.imageUrl ?? '',
 			name: line.title.en,
 			options,
-			quantity: String(line.quantity),
+			quantity: noticeQuantity(line),
 			price: noticeMoney(line.unitPricePaid, order.currency),
 			total: noticeMoney(line.lineTotalPaid, order.currency),
 			note: line.madeToOrder ? 'Made to order' : '',

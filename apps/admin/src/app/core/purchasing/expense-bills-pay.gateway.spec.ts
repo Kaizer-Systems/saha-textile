@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from './expense-bills.gateway';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from './expense-bills.gateway';
 
 /** Paying an expense bill (brief 25 EB2): the pay and payment-voucher routes, their key and the payment refusals. */
 
@@ -36,19 +36,6 @@ describe('the expense bills gateway’s payments', () => {
 		gateway.paymentVouchers('eb/1').subscribe();
 		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/payment-vouchers`).flush([]);
 		http.verify();
-	});
-
-	it('words each payment refusal', () => {
-		for (const code of [
-			'expense_bill_paid',
-			'expense_bill_not_posted',
-			'expense_bill_paid_before_bill',
-			'overpayment',
-			'paid_in_future',
-			'payment_needs_a_bank_ledger',
-			'payment_choose_bank_ledger',
-		])
-			expect(expenseBillProblemKey(code)).toEqual({ key: `eb_problem_${code}`, params: {} });
 	});
 });
 

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -11,6 +12,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -20,7 +22,6 @@ import { drCr, rupees } from './ledger-helpers';
 import type { DashboardPeriodQuery } from '@saha-textile/contracts';
 
 const PAGE = 25;
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Accounts › Ledgers › one ledger (accounts brief Q2, as drawn): opening, every entry with its voucher and a
@@ -28,7 +29,16 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
  */
 @Component({
 	selector: 'app-ledger-statement',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, RouterLink, ExportMenu, ShortDatePipe],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		RouterLink,
+		ExportMenu,
+		ShortDatePipe,
+	],
 	templateUrl: './ledger-statement.html',
 })
 export class LedgerStatementPage {
@@ -40,7 +50,7 @@ export class LedgerStatementPage {
 	/** Starts on the period picker's own default (last 12 months), so the picker and the rows agree. */
 	readonly range = signal<{ from: string; to: string }>({
 		from: periodRange({ period: 'last_12_months' }).from as string,
-		to: today(),
+		to: todayInIndia(),
 	});
 	readonly locationId = signal('');
 	readonly search = signal('');
@@ -84,7 +94,7 @@ export class LedgerStatementPage {
 
 	setPeriod(q: DashboardPeriodQuery): void {
 		const r = periodRange(q);
-		this.range.set({ from: r.from ?? `${today().slice(0, 8)}01`, to: r.to ?? today() });
+		this.range.set({ from: r.from ?? `${todayInIndia().slice(0, 8)}01`, to: r.to ?? todayInIndia() });
 		this.page.set(1);
 	}
 
@@ -99,7 +109,7 @@ export class LedgerStatementPage {
 			title: `${t('accounts_ledger')}: ${data.ledger.name}`,
 			area: 'accounts',
 			filters: [
-				{ label: t('al_period'), value: `${data.from} – ${data.to}` },
+				{ label: t('al_period'), period: { from: data.from, to: data.to } },
 				...(location ? [{ label: t('location'), value: this.locationName(location) }] : []),
 				...(this.search().trim() ? [{ label: t('search'), value: this.search().trim() }] : []),
 			],

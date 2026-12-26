@@ -8,12 +8,13 @@ import type {
 	PeriodLock,
 	VoucherDraft,
 } from '@saha-textile/contracts';
-import { StaleRevisionError, type StatementLine } from '@saha-textile/core-domain';
+import { StaleRevisionError, starterTemplates, type StatementLine } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 
+import { dayChecks } from './day-checks';
 import { templatesFor } from './accounts-templates-memory';
 
 class MemoryBooks {
@@ -104,6 +105,16 @@ class MemoryBooks {
 	async deleteDraft(id: string) {
 		this.drafts.delete(id);
 	}
+	/** Taken once: a draft already posted answers with the voucher it became. */
+	async claimDraft(id: string, posted: { voucherId: string; number: string; at: string }) {
+		const draft = this.drafts.get(id);
+		if (!draft) return null;
+		const now = draft.postedVoucherId
+			? draft
+			: { ...draft, postedVoucherId: posted.voucherId, postedNumber: posted.number, updatedAt: posted.at };
+		this.drafts.set(id, now);
+		return now;
+	}
 }
 
 const newGst = () => {
@@ -147,6 +158,7 @@ const setup = (
 	const company = {
 		getProfile: async () => (options.noProfile ? null : { kind: options.kind ?? 'proprietorship' }),
 		getRegistration: async (id: string) => (id === 'reg_wb' ? { id, gstin: '19DBYPS6736R1ZZ', terms: [] } : null),
+		listRegistrations: async () => [{ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', terms: [], active: true }],
 	};
 	const templates = templatesFor(company);
 	const service = new LedgerService(
@@ -204,15 +216,41 @@ const setup = (
 		templates.service,
 		(options.cash ?? null) as never,
 		(options.transfers ?? null) as never,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		// The GSTIN's returns approved here: September's GSTR-1, and GSTR-3B of September and October.
+		{
+			find: async (registrationId: string, returnType: string, month: string) =>
+				approvedReturns.find(
+					(d) => d.gstRegistrationId === registrationId && d.returnType === returnType && d.month === month,
+				) ?? null,
+			listForRegistration: async () => approvedReturns,
+		} as never,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	return { service, books, audit, gst, templates, getLocks: () => locks };
 };
 
+const approvedReturns = [
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-09', status: 'approved' },
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-09', status: 'approved' },
+	{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', status: 'approved' },
+];
 const owner = {
 	userId: 'adm_owner',
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
+	administrator: true,
 	permissions: ['accounts.post', 'accounts.lock'],
 } as never;
 const manager = {
@@ -220,6 +258,7 @@ const manager = {
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
+	administrator: false,
 	permissions: ['accounts.post'],
 } as never;
 const rentPaid = (patch: Record<string, unknown> = {}) => ({
@@ -240,6 +279,7 @@ const rentPaid = (patch: Record<string, unknown> = {}) => ({
 describe('general ledger (accounts brief Q, T, D10)', () => {
 	it('seeds the chart from the kind’s templates on first read, and sets the books up only when asked (T2, T3)', async () => {
 		const { service, templates } = setup({ kind: 'private_limited' });
+		const shipped = starterTemplates('2026-12-24T00:00:00.000Z');
 		const chart = await service.chart();
 		expect(chart.ledgers.find((l) => l.systemKey === 'share_capital')).toMatchObject({
 			groupId: 'grp_capital_account',
@@ -249,29 +289,49 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			parentId: 'grp_current_assets',
 			roles: ['cash_in_hand'],
 		});
+		// Someone who pays without seeing the books reads the cash and bank ledgers alone.
+		const paying = await service.payingChart();
+		expect(paying.groups.map((g) => g.id).sort()).toEqual(['grp_bank_accounts', 'grp_bank_od', 'grp_cash_in_hand']);
+		expect(paying.ledgers.map((l) => l.id)).toEqual(
+			chart.ledgers.filter((l) => paying.groups.some((g) => g.id === l.groupId)).map((l) => l.id),
+		);
 		// A read never sets the books up: the kind stays the company's to choose (AT1).
 		expect(templates.installs.rows).toEqual([]);
 		expect(await templates.service.booksSetUp()).toBe(false);
 		const library = await service.setUpBooks('adm_owner');
-		expect(templates.installs.rows.map(({ code, version }) => [code, version])).toEqual([
-			['CH-COMMON', 13],
-			['RS-DOC-FIELDS', 1],
-			['RS-DUE', 2],
-			['RS-GST', 1],
-			['RS-HSN-RATES', 1],
-			['RS-LABOUR', 1],
-			['RS-LIMITS', 3],
-			['RS-RCM', 1],
-			['RS-STOCK', 1],
-			['RS-TDS', 2],
-			['RS-TDS-DUE', 1],
-			['RS-YEARS', 1],
-			['CH-PVT', 3],
-			['RP-SCH3-BS', 6],
-			['RP-SCH3-PL', 3],
-			['RS-CARO', 1],
-		]);
-		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({ installedVersion: 1, locked: false });
+		// Every template of a private limited company, each at the newest version the app ships.
+		const newest = (code: string) =>
+			Math.max(...(shipped.find((t) => t.code === code)?.versions ?? []).map((v) => v.version));
+		expect(templates.installs.rows.map(({ code, version }) => [code, version])).toEqual(
+			[
+				'CH-COMMON',
+				'RS-CASH-EXCEPTIONS',
+				'RS-DOC-FIELDS',
+				'RS-DUE',
+				'RS-GST',
+				'RS-GST-RETURNS',
+				'RS-GSTR1-DOCS',
+				'RS-HSN-RATES',
+				'RS-ITC-BLOCKED',
+				'RS-LABOUR',
+				'RS-LIMITS',
+				'RS-MSME',
+				'RS-RCM',
+				'RS-STOCK',
+				'RS-TDS',
+				'RS-TDS-CHALLANS',
+				'RS-TDS-DUE',
+				'RS-YEARS',
+				'CH-PVT',
+				'RP-SCH3-BS',
+				'RP-SCH3-PL',
+				'RS-CARO',
+			].map((code) => [code, newest(code)]),
+		);
+		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({
+			installedVersion: newest('RS-RCM'),
+			locked: false,
+		});
 		expect(await templates.service.booksSetUp()).toBe(true);
 		expect((await service.chart()).ledgers.some((l) => l.systemKey === 'directors_remuneration')).toBe(true);
 		// Books already set up: setting them up again is refused (the kind changes only through Convert).
@@ -385,9 +445,79 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-01' }),
 			owner,
 		);
-		expect(await service.runDueReversals('2026-11-30')).toBe(0);
-		expect(await service.runDueReversals('2026-12-01')).toBe(1);
+		expect(await service.runDueReversals('2026-11-30')).toEqual({ done: 0, refused: [] });
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 1, refused: [] });
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 0, refused: [] });
 		expect(books.vouchers).toHaveLength(2);
+		expect(books.vouchers[1]).toMatchObject({
+			date: '2026-12-01',
+			narration: `Automatic reversal of ${books.vouchers[0]?.number}`,
+		});
+		expect(books.vouchers[1]?.ownDate).toBeUndefined();
+	});
+
+	it('reverses a voucher whose planned month is locked on the first open day, and keeps on past one it can’t', async () => {
+		const december: PeriodLock = {
+			month: '2026-12',
+			part: 'journal',
+			state: 'locked',
+			reason: 'Closed',
+			by: 'adm_owner',
+			at: '2026-12-02T00:00:00.000Z',
+			reopenedOn: null,
+		};
+		const { service, books } = setup({ locks: [december] });
+		const accrual = await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-02' }),
+			owner,
+		);
+		const broken = await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-03' }),
+			owner,
+		);
+		books.vouchers = [broken, accrual];
+		(broken.lines[0] as { locationId: string }).locationId = 'loc_gone';
+		// No later month yet: both stay due, and once the day has gone by the person at the location is told.
+		expect(await service.runDueReversals('2026-12-01')).toEqual({
+			done: 0,
+			refused: [
+				{ number: broken.number, why: 'voucher_problem:location_unknown' },
+				{ number: accrual.number, why: 'voucher_problem:period_locked' },
+			],
+		});
+		expect(await service.reversalsWaiting(manager, '2026-12-01')).toEqual([]);
+		expect(await service.reversalsWaiting(manager, '2026-12-02')).toEqual([
+			{ id: accrual.id, number: accrual.number, day: '2026-12-01', why: 'no_open_month' },
+		]);
+		// January is open: the one that can be is reversed on its first day, its own day kept, whoever comes first in line.
+		const { done, refused } = await service.runDueReversals('2027-01-04');
+		expect([done, refused.map((r) => r.number)]).toEqual([1, [broken.number]]);
+		const reversal = books.vouchers.find((v) => v.reversalOfId === accrual.id);
+		expect(reversal).toMatchObject({
+			date: '2027-01-01',
+			ownDate: '2026-12-01',
+			narration: `Automatic reversal of ${accrual.number} · dated 2026-12-01, booked on the first open day`,
+		});
+		expect(await service.reversalsWaiting(owner, '2027-01-04')).toEqual([
+			{ id: broken.id, number: broken.number, day: '2026-12-01', why: 'refused' },
+		]);
+	});
+
+	it('takes a reversal another copy or a person made at the same moment as done, and stops when told to', async () => {
+		const { service, books } = setup();
+		await service.postByHand(
+			rentPaid({ kind: 'journal', reverseOn: '2026-12-01', idempotencyKey: 'accrual-04' }),
+			owner,
+		);
+		const stop = new AbortController();
+		stop.abort();
+		expect(await service.runDueReversals('2026-12-01', stop.signal)).toEqual({ done: 0, refused: [] });
+		for (const met of ['duplicate_voucher_key', 'already_reversed']) {
+			const spy = vi.spyOn(books, 'markReversed').mockRejectedValueOnce(new Error(met));
+			expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 0, refused: [] });
+			spy.mockRestore();
+			books.vouchers.splice(1);
+		}
 	});
 
 	it('locks months part by part; reopening needs a super admin', async () => {
@@ -415,7 +545,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
-	it('saves a half-filled draft, then posts it with its attachment and removes the draft', async () => {
+	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
 		const { service, books } = setup();
 		const draft = await service.saveDraft(
 			null,
@@ -435,7 +565,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			rentPaid({ draftId: draft.id, attachments: draft.attachments, idempotencyKey: 'from-draft-01' }),
 			owner,
 		);
-		expect(books.drafts.size).toBe(0);
+		expect(books.drafts.get(draft.id)).toMatchObject({ postedVoucherId: posted.id, postedNumber: posted.number });
 		const detail = await service.voucher(posted.id);
 		expect(detail.attachmentLinks).toEqual([
 			{ assetId: 'ast_1', name: 'rent-receipt.pdf', url: 'https://cdn.example/media/bill.pdf' },
@@ -521,7 +651,11 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect(
 			(await service.postByHand(rentPaid({ date: '2026-10-15', idempotencyKey: 'oct-cash-01' }), owner)).date,
 		).toBe('2026-10-15');
-		expect((await service.periodGrid('2026-11-23')).filings).toHaveLength(1);
+		const grid = await service.periodGrid('2026-11-23');
+		expect(grid.filings).toHaveLength(1);
+		// October is the GSTIN's latest filing, and November still runs: one to take back, none of it to mark.
+		expect(grid.gstr3bToTakeBack).toEqual([{ gstRegistrationId: 'reg_wb', month: '2026-10' }]);
+		expect(grid.gstr3bToFile.some(({ month }) => month >= '2026-10')).toBe(false);
 	});
 
 	it('adds groups and ledgers, renames and switches off a ledger, and refuses what can’t be', async () => {
@@ -675,7 +809,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toThrow('reverse_on_before_date');
 		books.vouchers.push({ ...rent, id: 'jv_due', idempotencyKey: 'due-key-0001', reverseOn: null });
 		books.dueReversals = async () => books.vouchers.filter((v) => v.id === 'jv_due');
-		expect(await service.runDueReversals('2026-11-30')).toBe(1);
+		expect(await service.runDueReversals('2026-11-30')).toEqual({ done: 1, refused: [] });
 		expect(await service.periodChecks('2026-11')).toEqual(
 			expect.arrayContaining([expect.objectContaining({ key: 'stock_counts' })]),
 		);
@@ -698,20 +832,23 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		const saving = vi.spyOn(books, 'saveDraft');
 		const keyed = await service.saveDraft(null, write, undefined, { key: 'recurring:rec_1:2026-11-05', context });
 		expect(saving).toHaveBeenLastCalledWith(keyed, null, context);
-		expect((await service.saveDraft(keyed.id, write, owner, { key: 'recurring:other' })).key).toBe(
+		// A change says which save it was made on; without it the save is refused.
+		const onSave = (saved: { updatedAt: string }) => ({ ...write, expectedUpdatedAt: saved.updatedAt });
+		await expect(service.saveDraft(keyed.id, write, owner)).rejects.toThrow('draft_changed');
+		expect((await service.saveDraft(keyed.id, onSave(keyed), owner, { key: 'recurring:other' })).key).toBe(
 			'recurring:rec_1:2026-11-05',
 		);
 		saving.mockRestore();
-		await service.saveDraft(draft.id, { ...write, expectedUpdatedAt: draft.updatedAt }, owner);
-		await service.saveDraft(draft.id, write, owner);
+		const second = await service.saveDraft(draft.id, onSave(draft), owner);
+		const third = await service.saveDraft(draft.id, onSave(second), owner);
 		books.saveDraft = async () => {
 			throw new StaleRevisionError('voucherDraft', draft.id);
 		};
-		await expect(service.saveDraft(draft.id, write, owner)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toBeInstanceOf(ConflictException);
 		books.saveDraft = async () => {
 			throw new Error('disk_full');
 		};
-		await expect(service.saveDraft(draft.id, write, owner)).rejects.toThrow('disk_full');
+		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toThrow('disk_full');
 		await service.deleteDraft(draft.id, undefined);
 		await service.lockPeriods(
 			{ months: ['2026-09'], parts: ['sales'], state: 'closed_for_staff', reason: 'September done' },

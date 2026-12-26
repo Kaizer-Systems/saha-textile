@@ -1,7 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { CcavenuePaymentGateway, parsePayPalConfig, PayPalPaymentGateway } from '@saha-textile/adapters-payments';
+import {
+	CcavenuePaymentGateway,
+	parsePayPalConfig,
+	PayPalPaymentGateway,
+	type PayPalGatewayOptions,
+} from '@saha-textile/adapters-payments';
 
 import { installGatewayRedirect, startGatewaySimulator, type RunningSimulator } from '../src/index.ts';
 import type { SimulatorSettings } from '../src/settings.ts';
@@ -47,7 +52,8 @@ export async function simulatorWithAdapters(settings: Partial<SimulatorSettings>
 	});
 	if (!config.configured) throw new Error(`PayPal did not take the settings: ${config.reason}`);
 	/** Another PayPal adapter on the same settings: its own SDK client, as a second server copy has. */
-	const newPayPal = () => new PayPalPaymentGateway({ config, timeoutMs });
+	const newPayPal = (onSignIn?: PayPalGatewayOptions['onSignIn']) =>
+		new PayPalPaymentGateway({ config, timeoutMs, ...(onSignIn ? { onSignIn } : {}) });
 	return { simulator, ccavenue, paypal: newPayPal(), newPayPal };
 }
 

@@ -111,7 +111,7 @@ describe('Go Live: what it lists (E1, E2, SG-1, SG-16)', () => {
 		expect(c.pictureProblems().length).toBeGreaterThanOrEqual(0);
 	});
 
-	it('checks the times: a start, and an end after it', () => {
+	it('waits for each time that is asked for; what is wrong with one its own box says (pb-days.spec.ts)', () => {
 		const { c } = goLive();
 		c.start('lay_1', goLiveView(), ['en'], {});
 		expect(c.timesReady()).toBe(true);
@@ -120,8 +120,6 @@ describe('Go Live: what it lists (E1, E2, SG-1, SG-16)', () => {
 		c.fromLocal.set('2030-01-01T10:00');
 		expect(c.timesReady()).toBe(true);
 		c.ends.set('at');
-		expect(c.timesReady()).toBe(false);
-		c.untilLocal.set('2029-01-01T10:00');
 		expect(c.timesReady()).toBe(false);
 		c.untilLocal.set('2030-02-01T10:00');
 		expect(c.timesReady()).toBe(true);
@@ -223,11 +221,11 @@ describe('Go Live: going (E2, E5, SG-18)', () => {
 		await c.go();
 		expect(modal.close).toHaveBeenCalledWith({ kind: 'moved_on' });
 		gateway.goLive.mockReturnValueOnce(
-			throwError(() => ({ status: 400, error: { code: 'x', message: 'A link went' } })) as never,
+			throwError(() => ({ status: 400, error: { issues: [{ code: 'link_gone', message: 'x' }] } })) as never,
 		);
 		await c.go();
 		expect(c.view()?.layoutName).toBe('Fresh');
-		expect(c.error()).toBe('A link went');
+		expect(c.error()).toBe('pb_go_live_held');
 		gateway.goLive.mockReturnValueOnce(throwError(() => ({ status: 400 })) as never);
 		gateway.goLiveView.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await c.go();

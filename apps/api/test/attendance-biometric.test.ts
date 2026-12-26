@@ -400,6 +400,35 @@ describe('Confirm (B1)', () => {
 	});
 });
 
+describe('a day the calendar doesn’t have', () => {
+	it('is told as left out and marks nobody', async () => {
+		const { service, days } = build();
+		const rows = [
+			'Name,Emp No,Date,First Punch,Last Punch',
+			'Priya,101,31/11/2026,09:58,20:02',
+			'Priya,101,,09:58,20:02',
+			'Priya,101,24/11/2026,09:58,20:02',
+			// Still to come on the 25th: the machine's clock is ahead.
+			'Priya,101,27/11/2026,09:58,20:02',
+		].join('\r\n');
+		const done = await service.biometric(accountant, upload({ fileBase64: file(rows), confirm: true }), now);
+		expect(done).toMatchObject({ outsideMonth: 2, toMark: 1, marked: 1, unknown: [] });
+		expect(days.save).toHaveBeenCalledTimes(1);
+		expect(days.save.mock.calls[0]?.[0]).toMatchObject({ employeeId: 'priya', day: '2026-11-24' });
+		// The same day written the other way round begins like the month, and is no day of it either.
+		const ymd = upload({
+			fileBase64: file(
+				rows
+					.replace('31/11/2026', '2026-11-31')
+					.replace('24/11/2026', '2026-11-24')
+					.replace('27/11/2026', '2026-11-27'),
+			),
+			columns: { ...COLUMNS, dateOrder: 'ymd' },
+		});
+		expect(await build().service.biometric(accountant, ymd, now)).toMatchObject({ outsideMonth: 2, toMark: 1 });
+	});
+});
+
 describe('the upload route (B1)', () => {
 	it('is POST admin/attendance/biometric for those who may change attendance, handing the body on', () => {
 		const attendance = { biometric: vi.fn(() => 'preview') };

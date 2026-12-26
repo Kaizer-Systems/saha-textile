@@ -6,8 +6,22 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const RACES = /\.race\.spec\.ts$/;
 
-/** The admin specs that take an order through its tax invoice: they run in their own project (`admin-tax-invoices`). */
-const TAX_INVOICES = /(orders|split-shipments)\.admin\.spec\.ts$/;
+/**
+ * The admin specs that take an order through its tax invoice, and the one that switches Tax invoices off for the whole
+ * shop: they run in their own project (`admin-tax-invoices`).
+ */
+const TAX_INVOICES =
+	/[\\/](order-days|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
+
+/** The specs that date the books: they run in their own project (`admin-money-screens`), after those that sell. */
+const MONEY_SCREENS =
+	/[\\/](books-dates|business-set-off|eway-times|money-screens|party-money|tds-payments)\.admin\.spec\.ts$/;
+
+/**
+ * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
+ * `pnpm e2e:stack`, which names it in E2E_GATEWAY_SIMULATOR_URL.
+ */
+const NEEDS_GATEWAY = process.env['E2E_GATEWAY_SIMULATOR_URL'] ? [] : [/pay-at-gateway\.admin\.spec\.ts/];
 
 /**
  * End-to-end tests against a running shop. Start the API and the storefront first, or point
@@ -15,6 +29,8 @@ const TAX_INVOICES = /(orders|split-shipments)\.admin\.spec\.ts$/;
  */
 export default defineConfig({
 	testDir: './e2e',
+	// The admin cases share one saved session, and a slow computer needs longer for them than its token lasts.
+	globalSetup: './e2e/admin-session.ts',
 	outputDir: process.env['E2E_OUTPUT'] ?? 'node_modules/.cache/playwright',
 	fullyParallel: true,
 	forbidOnly: !!process.env['CI'],
@@ -50,7 +66,13 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/, TAX_INVOICES],
+			testIgnore: [
+				/dark-mode\.admin\.spec\.ts/,
+				/shop-details\.admin\.spec\.ts/,
+				MONEY_SCREENS,
+				TAX_INVOICES,
+				...NEEDS_GATEWAY,
+			],
 			dependencies: ['admin-setup'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -71,10 +93,11 @@ export default defineConfig({
 			},
 		},
 		// Create order to Delivered on the real screens, as the Order to Invoice flow goes: each piece checked on its
-		// stock-out note, the note's tax invoice making the order Packed. That needs Tax invoices on in Settings ›
-		// Features, and with it on Packed comes only from a note's tax invoice. So these specs switch it on after the
-		// admin specs that pack through the API with it off (business-flows), and after Shop details, whose record the
-		// invoice reads; one file at a time, as both set the shop up first.
+		// stock-out note, the note's tax invoice making the order Packed. As test data these specs give the pieces they
+		// sell an older cost, which the business flows must not meet (they check that their saree leaves stock at the
+		// cost of their own purchase), and the invoice reads Shop details, which the shop-details spec empties. So they
+		// run after both; one file at a time, as both set the shop up first. The spec that switches Tax invoices off is
+		// here for the same reason: with the switch off no order can be packed, so nothing that packs may run beside it.
 		{
 			name: 'admin-tax-invoices',
 			testMatch: TAX_INVOICES,
@@ -86,12 +109,34 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// The light/dark comparison loads each screen twice; it runs after every other project, when no test is placing
-		// orders or changing products, so both loads read the same data.
+		// The set-off spec and the screens of the books, stock and payroll date the books from last month, and those
+		// screens switch payroll on, which every other spec sells without: they run once those are done. So do the
+		// payments with TDS, which date the books and give the company its TAN.
+		{
+			name: 'admin-money-screens',
+			testMatch: MONEY_SCREENS,
+			dependencies: ['admin-tax-invoices'],
+			workers: 1,
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
+		// The light/dark comparison opens each signed-in screen once and switches it in place, so both modes show the
+		// same data; its contrast checks read whole pages in each mode. It runs after every other project, when no test
+		// is placing orders or changing products.
 		{
 			name: 'admin-visual',
 			testMatch: /dark-mode\.admin\.spec\.ts/,
-			dependencies: ['admin', 'admin-shop-details', 'admin-tax-invoices', 'desktop', 'phone'],
+			dependencies: [
+				'admin',
+				'admin-shop-details',
+				'admin-tax-invoices',
+				'admin-money-screens',
+				'desktop',
+				'phone',
+			],
 			use: {
 				...devices['Desktop Chrome'],
 				channel: 'chrome',

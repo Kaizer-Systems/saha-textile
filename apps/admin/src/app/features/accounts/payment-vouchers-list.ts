@@ -3,15 +3,17 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, downloadCsv, openPdf } from '@core/purchasing/purchasing-format';
+import { everyItem } from '@core/lists/every-row';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { downloadCsv, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -28,7 +30,7 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-payment-vouchers-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
 	templateUrl: './payment-vouchers-list.html',
 })
 export class PaymentVouchersListPage {
@@ -37,7 +39,9 @@ export class PaymentVouchersListPage {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly chips: readonly PaymentVoucherListFilter[] = ['all', 'reverse_charge', 'supplier_bills', 'cancelled'];
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly filter = signal<PaymentVoucherListFilter>('all');
 	readonly search = signal('');
 	readonly range = signal(periodRange({ period: 'last_12_months' }));
@@ -83,13 +87,7 @@ export class PaymentVouchersListPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	private async run(work: () => Promise<void>): Promise<void> {
@@ -97,7 +95,7 @@ export class PaymentVouchersListPage {
 		try {
 			await work();
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco, SELF_INVOICE));
 		} finally {
 			this.busy.set(false);
 		}
@@ -116,20 +114,14 @@ export class PaymentVouchersListPage {
 		return out;
 	};
 
-	/** Export CSV: every voucher of the chosen chip, period and search, page by page. */
+	/** Export CSV: every voucher of the chosen chip, period and search. */
 	exportCsv(save: CsvWriter = downloadCsv): Promise<void> {
 		return this.run(async () => {
-			const rows: PaymentVoucher[] = [];
-			for (let page = 1; ; page++) {
-				const part = await firstValueFrom(
-					this.gateway.voucherList({ ...this.listQuery(), page, pageSize: 100 }),
-				);
-				rows.push(...part.items);
-				if (rows.length >= part.total || !part.items.length) break;
-			}
+			const query = { ...this.listQuery(), pageSize: 100 };
+			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }));
 			const t = (key: string) => this.transloco.translate(key);
 			save(
-				`payment-vouchers-${this.listQuery().from}-${this.listQuery().to}.csv`,
+				`payment-vouchers-${query.from}-${query.to}.csv`,
 				[
 					t('pv_number'),
 					t('date'),

@@ -4,6 +4,9 @@ import { DuplicateCouponCodeError, WelcomeCouponTakenError } from '@saha-textile
 import { describe, expect, it, vi } from 'vitest';
 
 import { CouponsService } from '../src/orders-setup/coupons.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const write = { code: 'TEN', title: 'Ten off', kind: 'percentOff', value: 10 } as never;
 
@@ -26,7 +29,9 @@ describe('coupons', () => {
 		const { svc, repo } = setup();
 		await svc.list({ filter: 'all', page: 1, pageSize: 20 } as never);
 		expect(repo.list).toHaveBeenCalled();
-		await expect(svc.get('cpn_none')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await svc.get('cpn_none').catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'coupon_not_found' }] } });
 	});
 
 	it('creates and updates a coupon, needing the revision that was edited', async () => {
@@ -45,7 +50,11 @@ describe('coupons', () => {
 				throw new DuplicateCouponCodeError('TEN');
 			},
 		});
-		await expect(taken.svc.create(write, 'adm')).rejects.toBeInstanceOf(ConflictException);
+		const refused = await taken.svc.create(write, 'adm').catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(refused).toMatchObject({
+			response: { issues: [{ code: 'coupon_code_taken', params: { code: 'TEN' } }] },
+		});
 		const broken = setup({
 			save: async () => {
 				throw new Error('database down');
@@ -96,6 +105,38 @@ describe('coupons', () => {
 			refused: [{ id: 'cpn_none', code: '', reason: 'not_found' }],
 		});
 		expect((await svc.bulk({ action: 'turnOn', ids: [made.id] } as never, null)).done).toEqual([made.id]);
+	});
+});
+
+describe('a coupon that chooses by tag', () => {
+	const byTags = { ...(write as object), scope: { kind: 'tags', tagIds: ['tag_puja', 'tag_silk'] } } as never;
+	const saving = (hold: ((ids: string[]) => Promise<string[]>) | null) => {
+		const steps: string[] = [];
+		const repo = {
+			save: async (coupon: Coupon) => (steps.push('save'), coupon),
+			clearWelcome: async () => void steps.push('clear'),
+		};
+		const transactions = { withTransaction: async <T>(work: () => Promise<T>) => (steps.push('begin'), work()) };
+		const tags = hold && { hold: async (ids: string[]) => (steps.push(`hold:${ids.join()}`), hold(ids)) };
+		return { svc: new CouponsService(repo as never, null, transactions as never, tags as never), steps };
+	};
+
+	it('holds its tags in the save’s own transaction, so none is deleted from under it', async () => {
+		const { svc, steps } = saving(async (ids) => ids);
+		expect((await svc.create(byTags, 'adm')).scope).toMatchObject({
+			kind: 'tags',
+			tagIds: ['tag_puja', 'tag_silk'],
+		});
+		expect(steps).toEqual(['begin', 'hold:tag_puja,tag_silk', 'save']);
+	});
+
+	it('is refused, unsaved, when one of its tags was deleted meanwhile', async () => {
+		const { svc, steps } = saving(async () => ['tag_silk']);
+		await expect(svc.create(byTags, 'adm')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'product_tag_missing', path: 'scope' }] },
+		});
+		expect(steps).not.toContain('save');
 	});
 });
 

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,15 +8,15 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
-
-import { indiaToday } from './order-status-popup';
 
 import type {
 	AdminOrderDetail,
@@ -43,7 +43,14 @@ export const RECOVERY_KINDS: readonly ChargebackRecoveryMethod[] = ['upi', 'card
 @Component({
 	selector: 'app-order-dispute-popup',
 	templateUrl: './order-dispute-popup.html',
-	imports: [NumberDirective, FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, TranslocoModule],
+	imports: [
+		DateBox,
+		NumberDirective,
+		FormsModule,
+		PaymentMethodPickerComponent,
+		PaymentPlaceComponent,
+		TranslocoModule,
+	],
 })
 export class OrderDisputePopup {
 	readonly modal = inject(NgbActiveModal);
@@ -58,11 +65,12 @@ export class OrderDisputePopup {
 	readonly ledgersOf = signal<Ledger[]>([]);
 	readonly notes = signal<OrderDocumentRow[]>([]);
 	readonly preview = signal<DisputeLostPreview | null>(null);
-	readonly today = indiaToday();
+	/** The open step's date box, where it has one: a day that can't be used keeps the step from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	// Stage 1 (W14)
 	readonly caseId = signal('');
 	readonly kind = signal<PaymentDisputeKind>('dispute');
-	readonly openedOn = signal(indiaToday());
+	readonly openedOn = signal('');
 	readonly reason = signal('');
 	readonly amount = signal('');
 	readonly held = signal('');
@@ -74,7 +82,7 @@ export class OrderDisputePopup {
 	readonly note = signal('');
 	// Stage 3 (W16)
 	readonly outcome = signal<'won' | 'lost'>('won');
-	readonly on = signal(indiaToday());
+	readonly on = signal('');
 	readonly back = signal('');
 	readonly feeBack = signal('0');
 	readonly feeGstBack = signal('0');
@@ -239,19 +247,27 @@ export class OrderDisputePopup {
 	});
 
 	readonly canSave = computed(() => {
-		if (this.busy()) return false;
+		if (this.busy() || this.dayBox()?.invalid()) return false;
 		const bankOk = this.moneyFrom() === 'gateway_balance' || !!this.bankLedgerId();
 		switch (this.mode()) {
 			case 'record':
-				return this.caseId().trim().length >= 3 && !!parseRupees(this.amount()) && !!this.rate() && bankOk;
+				return (
+					this.caseId().trim().length >= 3 &&
+					!!this.openedOn() &&
+					!!parseRupees(this.amount()) &&
+					!!this.rate() &&
+					bankOk
+				);
 			case 'confirm':
 				return !!this.rate() && bankOk;
 			case 'close':
-				return this.outcome() === 'lost' ? !!this.preview() : !!parseRupees(this.back());
+				return !!this.on() && (this.outcome() === 'lost' ? !!this.preview() : !!parseRupees(this.back()));
 			case 'recovery': {
 				const amount = parseRupees(this.paid()) ?? 0;
 				const landed = this.fromMethods() ? !!this.chosen()?.ready : !!this.bankLedgerId();
-				return amount > 0 && amount <= this.owing() && landed && this.reference().trim().length >= 4;
+				return (
+					!!this.on() && amount > 0 && amount <= this.owing() && landed && this.reference().trim().length >= 4
+				);
 			}
 			default:
 				return this.writeOffReason().trim().length >= 10;
@@ -322,16 +338,8 @@ export class OrderDisputePopup {
 		try {
 			this.preview.set(await firstValueFrom(this.orders.lostPreview(dispute.id, this.creditNoteId() || null)));
 		} catch (error) {
-			this.error.set(this.problem(error));
+			this.error.set(orderProblem(error, this.transloco));
 		}
-	}
-
-	/** A dispute refusal in its own words (ret_problem_payment_dispute_*), else the server's sentence. */
-	private problem(error: unknown): string {
-		const code = apiIssues(error)[0]?.code ?? '';
-		return code.startsWith('payment_dispute_')
-			? this.t(`ret_problem_${code}`)
-			: apiProblem(error, this.t('ord_action_failed'));
 	}
 
 	private async loadLedgers(): Promise<void> {
@@ -419,7 +427,7 @@ export class OrderDisputePopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			this.error.set(this.problem(error));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

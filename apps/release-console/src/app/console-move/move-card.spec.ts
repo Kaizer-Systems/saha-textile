@@ -11,7 +11,7 @@ import { Viewport } from '../kit/viewport';
 
 import type { ConsoleMoveStatus, MoveCopy } from '@saha-textile/release-console-contracts';
 
-const SINCE = new Date(2026, 11, 6, 9, 31).toISOString();
+const SINCE = new Date('2026-12-06T09:31:00+05:30').toISOString();
 const COPY: MoveCopy = {
 	id: 'copy-20261206-093012-abc123',
 	at: SINCE,

@@ -1,13 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -71,6 +76,7 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -106,10 +112,10 @@ describe('the rule set builder (AT5)', () => {
 		expect([page.latest(), page.nextVersion()]).toEqual([1, 2]);
 		expect(page.appliesTo(entry('a'))).toBe('All');
 		expect(page.appliesTo(entry('b', { kinds: ['llp', 'partnership'] }))).toBe('LLP, Firm');
-		expect([page.isNew('advocate_fees'), page.isNew('security')]).toEqual([false, true]);
 		page.comparing.set(true);
 		await vi.waitFor(() => expect(page.changes.data()).toBeTruthy());
-		page.selected.set('advocate_fees');
+		page.selected.set(0);
+		expect(page.isNew()).toBe(false);
 		fixture.detectChanges();
 		expect(fixture.nativeElement.textContent).toContain('Security');
 	});
@@ -132,7 +138,7 @@ describe('the rule set builder (AT5)', () => {
 			template: { ...rcm, versions: [{ version: 1, content: { kind: 'chart', groups: [], ledgers: [] } }] },
 		});
 		expect(chart.page.content()).toBeNull();
-		expect(chart.page.isNew('advocate_fees')).toBe(true);
+		expect(chart.page.isNew()).toBe(true);
 		chart.page.addEntry();
 		expect(chart.page.content()).toBeNull();
 		await chart.page.saveDraft();
@@ -146,7 +152,7 @@ describe('the rule set builder (AT5)', () => {
 			1,
 			undefined,
 		]);
-		expect(none.page.isNew('advocate_fees')).toBe(true);
+		expect(none.page.isNew()).toBe(true);
 		await none.page.saveDraft();
 		await none.page.publish();
 		expect(none.gateway.publish).not.toHaveBeenCalled();
@@ -156,24 +162,30 @@ describe('the rule set builder (AT5)', () => {
 		const { page, fixture } = await loaded();
 		page.addEntry();
 		expect(page.entry()).toMatchObject({ key: 'new_entry', name: 'New entry', kinds: null, caReview: 'pending' });
-		page.patch('new_entry', { key: 'security', name: 'Security services', code: '998525', ratePercent: 18 });
-		expect(page.selected()).toBe('security');
-		page.role('security', ' security_services ');
+		expect([page.selected(), page.isNew()]).toEqual([2, true]);
+		page.patch({ key: 'security', name: 'Security services', code: '998525', ratePercent: 18 });
+		expect(page.entry()?.key).toBe('security');
+		page.role(' security_services ');
 		expect(page.entry()?.expenseRole).toBe('security_services');
-		page.role('security', 'Not A Role');
-		expect(page.entry()?.expenseRole).toBeNull();
-		page.allKinds('security', false);
+		// Several, by commas: the first is posted to, a bill's line on any of them is asked about.
+		page.role('security_services, courier_charges, Not A Role,security_services');
+		expect(page.entry()).toMatchObject({ expenseRole: 'security_services', alsoRoles: ['courier_charges'] });
+		expect(page.rolesText(page.entry() as TaxRuleEntry)).toBe('security_services, courier_charges');
+		page.role('Not A Role');
+		expect(page.entry()).toMatchObject({ expenseRole: null, alsoRoles: undefined });
+		expect(page.rolesText(page.entry() as TaxRuleEntry)).toBe('');
+		page.allKinds(false);
 		expect(page.entry()?.kinds).toEqual(page.kinds);
-		page.toggleKind(page.entry() as TaxRuleEntry, 'llp', false);
+		page.toggleKind('llp', false);
 		expect(page.entry()?.kinds).not.toContain('llp');
-		page.toggleKind(page.entry() as TaxRuleEntry, 'llp', true);
+		page.toggleKind('llp', true);
 		expect(page.entry()?.kinds).toEqual(page.kinds);
-		page.allKinds('security', true);
-		page.toggleKind(page.entry() as TaxRuleEntry, 'partnership', true);
+		page.allKinds(true);
+		page.toggleKind('partnership', true);
 		expect(page.entry()?.kinds).toEqual(['partnership']);
-		page.patch('security', { caReview: 'reviewed', to: '2030-03-31' });
+		page.patch({ caReview: 'reviewed', to: '2030-03-31' });
 		fixture.detectChanges();
-		page.remove('security');
+		page.remove();
 		expect(page.selected()).toBeNull();
 		expect(page.content()?.entries.map((row) => row.key)).toEqual(['advocate_fees', 'sponsorship']);
 		expect(page.dirty()).toBe(true);
@@ -264,12 +276,12 @@ describe('TDS sections and limits (AT5b, AT5c)', () => {
 			'rs_payment',
 			'rs_section',
 		]);
-		sections.page.selected.set('contractor');
+		sections.page.selected.set(0);
 		sections.fixture.detectChanges();
 		expect(sections.page.limitText(sections.page.entry() as TaxRuleEntry)).toBe('₹30,000 a payment');
 		const caps = await loaded({ template: limits });
 		expect([caps.page.list(), caps.page.nameKey()]).toEqual(['limits', 'rs_what']);
-		caps.page.selected.set('llp_audit');
+		caps.page.selected.set(0);
 		caps.fixture.detectChanges();
 		expect(caps.page.limitText(caps.page.entry() as TaxRuleEntry)).toBe('₹25,00,000');
 		expect(caps.page.limitText(entry('none'))).toBe('—');
@@ -278,13 +290,99 @@ describe('TDS sections and limits (AT5b, AT5c)', () => {
 
 	it('takes a limit typed in rupees, clears an empty box, and never goes below nothing', async () => {
 		const { page } = await loaded({ template: tds });
-		page.limit('contractor', 50_000);
+		page.choose(0);
+		page.limit(50_000);
 		expect(page.entry()?.limitINR).toBe(50_000);
-		page.limit('contractor', '-5');
+		page.limit('-5');
 		expect(page.entry()?.limitINR).toBe(0);
-		page.limit('contractor', '');
+		page.limit('');
 		expect(page.entry()?.limitINR).toBeNull();
-		page.limit('contractor', null);
+		page.limit(null);
 		expect(page.entry()?.limitINR).toBeNull();
+	});
+});
+
+/** F-01: a rule whose law changed has one entry for each period, all with the same key. */
+describe('an entry with the key of another period', () => {
+	const old = entry('interest_late_payment', { from: '2010-07-01', to: '2026-03-31', limitINR: 100 });
+	const now = entry('interest_late_payment', { from: '2026-04-01', limitINR: 200 });
+	const other = entry('contractor', { limitINR: 30_000 });
+	const set = (over: Record<string, unknown> = {}) => ({
+		...rcm,
+		code: 'RS-TDS',
+		versions: [
+			{
+				version: 1,
+				validFrom: '2026-04-01',
+				content: { kind: 'taxRules', list: 'tds', entries: [old, now, other] },
+			},
+		],
+		...over,
+	});
+	type Drawn = Awaited<ReturnType<typeof loaded>>['fixture'];
+	const find = <T extends HTMLElement>(fixture: Drawn, selector: string) =>
+		fixture.nativeElement.querySelector(selector) as T | null;
+	const draw = async (fixture: Drawn) => {
+		fixture.detectChanges();
+		await fixture.whenStable();
+		fixture.detectChanges();
+	};
+	const press = async (fixture: Drawn, row: number) => {
+		(fixture.nativeElement.querySelectorAll('tbody tr')[row] as HTMLElement).click();
+		await draw(fixture);
+	};
+	const type = async (fixture: Drawn, id: string, value: string) => {
+		const box = find<HTMLInputElement>(fixture, `#${id}`) as HTMLInputElement;
+		box.value = value;
+		box.dispatchEvent(new Event('input'));
+		box.dispatchEvent(new Event('change'));
+		await draw(fixture);
+	};
+
+	it('opens the period that was pressed, and a change stays in it', async () => {
+		const { page, fixture } = await loaded({ template: set() });
+		await press(fixture, 1);
+		expect(find<HTMLInputElement>(fixture, '#rs_from_input')?.value).toBe('Wed, 1 Apr 2026');
+		expect(find<HTMLInputElement>(fixture, '#rs_limit_input')?.value).toBe('200');
+		expect(fixture.nativeElement.querySelectorAll('tr.table-active')).toHaveLength(1);
+		await type(fixture, 'rs_limit_input', '250');
+		pickDay(find(fixture, '#rs_to'), '2027-03-31');
+		expect(page.content()?.entries).toEqual([old, { ...now, limitINR: 250, to: '2027-03-31' }, other]);
+	});
+
+	it('takes a third period, which can be given the same key and deleted again; the published ones stay', async () => {
+		const { page, fixture } = await loaded({ template: set() });
+		page.addEntry();
+		await draw(fixture);
+		await type(fixture, 'rs_key', 'interest_late_payment');
+		expect(page.entry()).toMatchObject({ key: 'interest_late_payment', name: 'New entry' });
+		expect(find(fixture, '#rs_key')).not.toBeNull();
+		for (const row of [0, 1]) {
+			await press(fixture, row);
+			expect([find(fixture, '#rs_key'), find(fixture, '#rs_remove')]).toEqual([null, null]);
+		}
+		await press(fixture, 3);
+		find(fixture, '#rs_remove')?.click();
+		expect(page.content()?.entries).toEqual([old, now, other]);
+		expect(page.selected()).toBeNull();
+	});
+
+	it('keeps the form open on its entry when the set is read again, and closes it when the rows have moved', async () => {
+		const { page, fixture, gateway } = await loaded({ template: set() });
+		const again = async (entries: TaxRuleEntry[], updatedAt: string) => {
+			const draft = { content: { kind: 'taxRules', list: 'tds', entries }, validFrom: '2026-04-01' };
+			gateway.get.mockReturnValue(of(set({ draft, updatedAt })));
+			await page.template.refetch();
+			await vi.waitFor(() => {
+				fixture.detectChanges();
+				expect(page.content()?.entries).toEqual(entries);
+			});
+		};
+		page.choose(1);
+		const reviewed: TaxRuleEntry = { ...now, caReview: 'reviewed' };
+		await again([old, reviewed, other], 'u2');
+		expect(page.entry()).toEqual(reviewed);
+		await again([old, other, reviewed], 'u3');
+		expect(page.selected()).toBeNull();
 	});
 });

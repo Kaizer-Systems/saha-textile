@@ -23,6 +23,7 @@ import {
 
 import { AdminSecurityService } from '../auth/admin-security.service';
 import { domainRefusal } from '../auth/domain-refusal';
+import type { PasswordTry } from '../auth/known-device';
 import { AUDIT_LOG_REPOSITORY, COMMUNICATION_SWITCH_REPOSITORY } from '../infra/tokens';
 
 /** English fallbacks; the admin page shows its own translated sentence for each code. */
@@ -72,7 +73,7 @@ export class CommunicationsService {
 	async change(
 		actorUserId: string,
 		body: CommunicationSwitchWrite,
-		requestId: string | null,
+		by: PasswordTry,
 	): Promise<CommunicationSettingsResponse> {
 		const use = COMMUNICATION_USES.find((row) => row.key === body.use);
 		if (!use) throw new NotFoundException('Unknown message');
@@ -87,7 +88,7 @@ export class CommunicationsService {
 		if (!decision.ok) throw domainRefusal(decision.reason, REFUSALS[decision.reason]);
 		if (decision.needsPassword) {
 			if (!body.currentPassword) throw new ForbiddenException('Invalid credentials');
-			await this.security.confirmCurrentPassword(actorUserId, body.currentPassword);
+			await this.security.confirmCurrentPassword(actorUserId, body.currentPassword, by);
 		}
 		// Saving the state a cell already has writes nothing and records nothing.
 		if (decision.from !== body.on) {
@@ -98,7 +99,7 @@ export class CommunicationsService {
 				updatedBy: actorUserId,
 				updatedAt: null,
 			});
-			await this.audit.append(this.entry(actorUserId, use.key, body.channel, decision, body, requestId));
+			await this.audit.append(this.entry(actorUserId, use.key, body.channel, decision, body, by.requestId));
 		}
 		return this.view();
 	}

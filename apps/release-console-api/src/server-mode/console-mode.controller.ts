@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { type ConsoleMode } from '@saha-textile/release-console-contracts';
+import { type ConsoleMode, indiaDay } from '@saha-textile/release-console-contracts';
 
 import { ServerSettings } from './server-env.js';
 import { RunnerClient } from '../runner/runner-client.js';
@@ -21,6 +21,7 @@ export class ConsoleModeController {
 			infisicalWrites: this.settings.infisical?.writesServers === true,
 			access: this.settings.access !== null,
 			fleetFromServer: this.settings.fleet !== null,
+			today: indiaDay(Date.now()),
 		};
 	}
 }

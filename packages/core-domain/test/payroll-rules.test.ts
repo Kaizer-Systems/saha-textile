@@ -208,6 +208,19 @@ describe('a month’s pay: the other cases', () => {
 		});
 	});
 
+	it('judges ESI cover on the full month’s salary, never on what the days paid came to', () => {
+		const at = (monthly: number, paidDays: number, over: Partial<PayInput> = {}) =>
+			monthPay(input(halves(monthly / 2), { paidDays, ...over })).esiEmployeePaise;
+		// ₹30,000 a month is above ₹21,000 for the whole month and for 21, 20 or 10 days of it.
+		expect([30, 21, 20, 10].map((days) => at(30_000, days))).toEqual([0, 0, 0, 0]);
+		// ₹21,000 a month is within it, and pays on what the days earned.
+		expect([30, 20, 10].map((days) => at(21_000, days))).toEqual([rs(158), rs(105), rs(53)]);
+		// Nothing earned pays nothing; arrears and extra-day pay take nobody out.
+		expect(at(21_000, 0)).toBe(0);
+		expect(at(21_000, 30, { extraPaise: rs(1_000) })).toBe(rs(165));
+		expect(at(30_000, 0, { arrears: { grossPaise: rs(5_000), pfWagesPaise: 0 } })).toBe(0);
+	});
+
 	it('caps the employer’s pension share at ₹1,250 should the PF wage ceiling rise', () => {
 		const higher = { ...PAYROLL_RULES_2026, pfWageCapPaise: rs(25_000) };
 		expect(monthPay(input(halves(25_000), { rules: higher }))).toMatchObject({

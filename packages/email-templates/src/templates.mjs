@@ -1,7 +1,8 @@
-// The 29 Saha Textile email templates (22 from the message-templates document + 7 new: order_payment_link,
-// payment_receipt, order_extra_delivery, the gift card's three and the newsletter's confirmation). Each has: name (registered in MSG91 as
-// saha_textile_email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C29, the order it is registered in),
-// subject, preheader, group, the variables our server sends, the body, and sample values used only for previews.
+// The 30 Saha Textile email templates (22 from the message-templates document + 8 new: order_payment_link,
+// payment_receipt, order_extra_delivery, the gift card's three, the newsletter's confirmation and the payment
+// reminder). Each has: name (registered in MSG91 as saha_textile_email_<name>, see register.mjs), c (its row in the
+// MSG91 templates brief, C1–C30, the order it is registered in), subject, preheader, group, the variables our server
+// sends, the body, and sample values used only for previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C, TAP_TO_SELECT } from './layout.mjs';
 
 /** A rows() table whose last row shows only when the variable is set. */
@@ -10,6 +11,18 @@ const lastRowIf = (table, variable) => {
 	return `${table.slice(0, last)}{{#if ${variable}}}${table.slice(last, -'</table>'.length)}{{/if}}</table>`;
 };
 const A = (href, t) => `<a href="${href}" style="color:${C.brand};text-decoration:underline">${t}</a>`;
+/**
+ * How a business on credit can pay an invoice: the pay button while staff have a payment link out for the order
+ * (`pay_url`), else a line saying how to ask for one. Never a gateway's own address: `pay_url` is our /pay/ page.
+ */
+const payOnline =
+	'{{#if pay_url}}' +
+	button('{{pay_url}}', 'Pay online') +
+	'{{else}}' +
+	p('To pay online, reply to this email and we’ll send you a payment link.') +
+	'{{/if}}';
+/** The payment link email's last line: what the gateway takes, for all that is due or for a part of it. */
+const TO_PAY = '{{#if is_part}}To pay now{{else}}Total to pay{{/if}}';
 const IMG = (n) => `[[preview_assets]]/p${n}.jpg`;
 const ITEMS = [
 	{
@@ -265,9 +278,16 @@ export const TEMPLATES = [
 			name: 'first name',
 			order_number: 'order number',
 			items: 'as in order_confirmed',
-			subtotal: 'formatted',
+			subtotal: 'formatted, in the order’s currency, as every row',
+			discount: 'what coupons took off, “−₹500”; empty without one',
 			shipping: 'formatted',
-			total: 'formatted, in the order currency',
+			extra_delivery: 'what a split order’s later parcels add for delivery; empty without any',
+			order_total:
+				'what the order comes to; empty when the link asks for exactly that, so a full payment shows one total',
+			paid: 'what was paid already, less any refund, “−₹5,000”; empty when nothing was',
+			left_later: 'what stays due after this link; empty when it asks for all that is due',
+			total: 'what the link asks: the last line and the button',
+			is_part: 'true when the link asks for a part of the order’s total (something was paid, or stays due)',
 			pays_by: 'e.g. “card, UPI or net banking” or “PayPal balance or card”',
 			pay_url: 'our pay page (sahatextile.com/pay/…)',
 			valid_until: 'date and time',
@@ -278,10 +298,19 @@ export const TEMPLATES = [
 				'Hello {{name}}, here is the order we put together for you. Pay with {{pays_by}} using the button below.',
 			) +
 			items() +
+			// Version 1.1 (templates brief j3, approved 24 Dec 2026): the rows add up to what the gateway takes. Each shows
+			// only when the server gives it a value, so a full payment reads word for word as version 1.0. The last line is
+			// the link's own amount, the same as the button. A link is always in the order's own currency (owner, 25 Dec
+			// 2026), so there is no line for a second one.
 			totals([
 				['Subtotal', '{{subtotal}}'],
+				['Discount', '{{discount}}', false, 'discount'],
 				['Shipping', '{{shipping}}'],
-				['Total to pay', '{{total}}', true],
+				['Extra delivery', '{{extra_delivery}}', false, 'extra_delivery'],
+				['Order total', '{{order_total}}', false, 'order_total'],
+				['Already paid', '{{paid}}', false, 'paid'],
+				['Left to pay later', '{{left_later}}', false, 'left_later'],
+				[TO_PAY, '{{total}}', true],
 			]) +
 			button('{{pay_url}}', 'Pay {{total}}') +
 			small(
@@ -572,30 +601,149 @@ export const TEMPLATES = [
 		sample: { ...ORDER, amount: '₹23,050', method_line: 'the card you paid with' },
 	},
 	{
+		// Templates brief round 11, k (approved 24 Dec 2026): the invoice is made from the checked stock-out note, before
+		// dispatch, one per place the order leaves from. A business on credit gets it unpaid, with what is due and by when
+		// (invoice date + its credit days); a pay button only while staff have a payment link out; the order page line
+		// only when the order has a shop account (a business order has none).
 		name: 'tax_invoice',
 		c: 18,
 		group: 'Orders',
-		subject: 'Tax invoice for your Saha Textile order {{order_number}}',
+		subject:
+			'{{#if is_unpaid}}Saha Textile tax invoice {{invoice_number}}: {{amount}} due by {{due_date}}{{else}}Tax invoice for your Saha Textile order {{order_number}}{{/if}}',
+		// The page title (never shown in the inbox) stays as v1.0's, made from its one subject.
+		title: 'Tax invoice for your Saha Textile order',
 		preheader: 'Your GST invoice is attached as a PDF.',
 		variables: {
 			order_number: 'order number',
 			invoice_number: 'invoice number',
 			invoice_date: 'date',
-			order_url: 'link to the order page',
+			order_url: 'link to the order page; empty for an order with no shop account (a business order)',
+			several_invoices: 'true when the order leaves from more than one of our places (one invoice each)',
+			is_unpaid: 'true for a business on credit whose invoice is not paid yet',
+			amount: 'what is due on this invoice, formatted ₹',
+			credit_days: 'the business’s credit days',
+			due_date: 'invoice date plus the credit days',
+			pay_url: 'the order’s live payment link (sahatextile.com/pay/…), only when staff made one',
 		},
 		body:
 			h1('Your tax invoice') +
 			p(
-				'Your order <b>{{order_number}}</b> has been dispatched. Its tax invoice is attached to this email as a PDF.',
+				'Your order <b>{{order_number}}</b> has been checked and packed. Its tax invoice is attached to this email as a PDF. We’ll email you again when it ships.',
 			) +
+			'{{#if several_invoices}}' +
+			p(
+				'Your order leaves from more than one of our places, so it has one tax invoice for each place. This email carries one of them.',
+			) +
+			'{{/if}}' +
+			'{{#if is_unpaid}}' +
+			panel(
+				rows([
+					['Invoice number', '{{invoice_number}}'],
+					['Invoice date', '{{invoice_date}}'],
+					['Amount due', '<b>{{amount}}</b>'],
+					['Payment', 'Not paid yet, on {{credit_days}} days’ credit'],
+					['Due by', '<b>{{due_date}}</b>'],
+				]),
+			) +
+			payOnline +
+			'{{else}}' +
 			panel(
 				rows([
 					['Invoice number', '{{invoice_number}}'],
 					['Invoice date', '{{invoice_date}}'],
 				]),
 			) +
-			p(`You can also download it any time from ${A('{{order_url}}', 'your order page')}.`),
-		sample: { ...ORDER, invoice_number: 'ST/26-27/000123', invoice_date: '20 Nov 2026' },
+			'{{/if}}' +
+			'{{#if order_url}}' +
+			p(`You can also download it any time from ${A('{{order_url}}', 'your order page')}.`) +
+			'{{/if}}',
+		sample: {
+			...ORDER,
+			invoice_number: 'TI/26-27/000006',
+			invoice_date: '22 Dec 2026',
+			order_url: '',
+			several_invoices: false,
+			is_unpaid: true,
+			amount: '₹11,548',
+			credit_days: 30,
+			due_date: '21 Jan 2027',
+			pay_url: '',
+		},
+	},
+	{
+		// Templates brief round 11, l (schedule set by the owner, 24 Dec 2026; the template left to our judgement): one
+		// email for every reminder of a tax invoice on credit, worded by two flags. Before the due day (weekly from the
+		// first send, then 7 and 3 days before) it reads "is due in {{days}}"; on the day, is_due_today; once past it
+		// (every other day), is_overdue: "was due on …, {{days}} ago". `days` is the whole phrase, "1 day" or "3 days".
+		// The heading before the due day is a plain "Payment reminder", not the drawn "A payment is due soon", because
+		// the first weekly reminders go weeks ahead of the due day, where "soon" reads wrong.
+		name: 'payment_reminder',
+		c: 30,
+		group: 'Orders',
+		isNew: true,
+		// The three subjects share their ending, written once: MSG91 takes at most 255 characters (SUBJECT_MAX).
+		subject:
+			'{{#if is_overdue}}Overdue: {{amount}} for{{else}}{{#if is_due_today}}Due today: {{amount}} for{{else}}Reminder: {{amount}} due on {{due_date}} for{{/if}}{{/if}} Saha Textile invoice {{invoice_number}}',
+		title: 'Payment reminder from Saha Textile',
+		preheader: 'A reminder about an invoice on credit. A copy of the invoice is attached.',
+		variables: {
+			name: 'the business’s name (trade name, else legal name), as the payment receipt uses it',
+			invoice_number: 'invoice number',
+			invoice_date: 'date',
+			order_number: 'order number',
+			amount: 'what is still due on this invoice, formatted ₹',
+			due_date: 'invoice date plus the credit days',
+			days: 'e.g. “3 days”, “1 day”: until the due date, or since it when overdue',
+			is_due_today: 'true on the due date',
+			is_overdue: 'true after the due date',
+			pay_url: 'the order’s live payment link (sahatextile.com/pay/…), only when staff made one',
+		},
+		why: 'You’re getting this email because this address is the accounts contact of a business that buys from Saha Textile on credit.',
+		body:
+			'{{#if is_overdue}}' +
+			h1('A payment is overdue') +
+			p(
+				'Hello {{name}}, payment for invoice <b>{{invoice_number}}</b> was due on <b>{{due_date}}</b>, {{days}} ago.',
+			) +
+			'{{else}}{{#if is_due_today}}' +
+			h1('A payment is due today') +
+			p('Hello {{name}}, payment for invoice <b>{{invoice_number}}</b> is due today, <b>{{due_date}}</b>.') +
+			'{{else}}' +
+			h1('Payment reminder') +
+			p(
+				'Hello {{name}}, payment for invoice <b>{{invoice_number}}</b> is due in {{days}}, on <b>{{due_date}}</b>.',
+			) +
+			'{{/if}}{{/if}}' +
+			panel(
+				lastRowIf(
+					rows([
+						['Invoice number', '{{invoice_number}}'],
+						['Invoice date', '{{invoice_date}}'],
+						['Order', '{{order_number}}'],
+						['Amount due', '<b>{{amount}}</b>'],
+						['Due date', '{{due_date}}'],
+						['Overdue by', '<b>{{days}}</b>'],
+					]),
+					'is_overdue',
+				),
+			) +
+			p('A copy of the invoice is attached to this email as a PDF.') +
+			payOnline +
+			small(
+				'We send these reminders before and after a credit invoice’s due date until it is paid. Already paid? Thank you: a payment can take a day or two to reach our books. Reply with its reference and we’ll match it.',
+			),
+		sample: {
+			name: 'Nandini Boutique',
+			invoice_number: 'TI/26-27/000006',
+			invoice_date: '22 Dec 2026',
+			order_number: 'ST-2612-632974',
+			amount: '₹11,548',
+			due_date: '21 Jan 2027',
+			days: '3 days',
+			is_due_today: false,
+			is_overdue: false,
+			pay_url: '',
+		},
 	},
 	{
 		name: 'payment_receipt',

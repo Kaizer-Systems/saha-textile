@@ -8,7 +8,10 @@ import { IsoDate } from './purchasing';
  * shipping charged against what partners billed. Linking only links: the bill's books stay as posted.
  */
 
-/** Q4 A: why a row of the partner's list matches none of our parcels. */
+/**
+ * Q4 A: why a row of the partner's list matches none of our parcels; and, on a parcel already charged for (twice on one
+ * list, or on another bill too), what the second charge is for.
+ */
 export const ParcelRowReason = z.enum([
 	'return_to_us',
 	'return_pickup',
@@ -62,6 +65,20 @@ export const BillParcels = z.object({
 });
 export type BillParcels = z.infer<typeof BillParcels>;
 
+/**
+ * A row whose parcel is charged for again and nobody has said why: on another row of this list, or on another posted
+ * bill (its id, number and the partner's own bill number). Worked out each time the card is read, never stored, so two
+ * bills matched at the same moment both show it.
+ */
+export const BillParcelRepeat = z.object({
+	/** The row's place in the link's rows, from 0. */
+	row: z.number().int().nonnegative(),
+	expenseBillId: Id.nullable(),
+	number: z.string().nullable(),
+	billNumber: z.string().nullable(),
+});
+export type BillParcelRepeat = z.infer<typeof BillParcelRepeat>;
+
 /** Which headings of a partner's list hold what, picked once per partner and remembered (DB1). */
 export const DeliveryListColumns = z.object({
 	supplierId: Id,
@@ -93,12 +110,15 @@ export const BillParcelsView = z.object({
 		rows: z.number().int().nonnegative(),
 		matched: z.number().int().nonnegative(),
 		withReason: z.number().int().nonnegative(),
+		/** Its parcel is already charged for, and nobody has said what the second charge is for. */
+		repeated: z.number().int().nonnegative(),
 		/** Neither matched nor given a reason yet. */
 		open: z.number().int().nonnegative(),
 		rowsINR: z.number(),
 		/** The rows less the bill's taxable value: 0 when they add up. */
 		differenceINR: z.number(),
 	}),
+	repeats: z.array(BillParcelRepeat),
 	columns: DeliveryListColumns.nullable(),
 });
 export type BillParcelsView = z.infer<typeof BillParcelsView>;
@@ -125,10 +145,14 @@ export const BillParcelsPick = z.object({
 });
 export type BillParcelsPick = z.infer<typeof BillParcelsPick>;
 
-/** Q4 A: a row that matches no parcel gets a reason (other with a note), or loses it. */
+/**
+ * Q4 A: a row that matches no parcel gets a reason (other with a note), or loses it. A parcel charged for again takes
+ * its reason on one row, named by its place in the list (`row`), since both rows carry the same tracking number.
+ */
 export const BillParcelsReason = z
 	.object({
 		trackingNumber: z.string().trim().min(1).max(60),
+		row: z.number().int().nonnegative().optional(),
 		reason: ParcelRowReason.nullable(),
 		note: z.string().trim().max(200).nullable().default(null),
 		version: z.number().int().nonnegative(),
@@ -174,6 +198,8 @@ export const ShippingMonthBill = z.object({
 	rows: z.number().int().nonnegative(),
 	matched: z.number().int().nonnegative(),
 	withReason: z.number().int().nonnegative(),
+	/** Rows whose parcel is already charged for, with no reason given. */
+	repeated: z.number().int().nonnegative(),
 });
 export type ShippingMonthBill = z.infer<typeof ShippingMonthBill>;
 
@@ -188,6 +214,7 @@ export const ShippingMonthParcel = z.object({
 	chargedINR: z.number().nonnegative().nullable(),
 	/** The charge is a split's extra one, and whether it is billed yet. */
 	split: z.enum(['billed', 'due']).nullable(),
+	/** Every charge for it on posted bills, a second one (a weight difference, its way back) included. */
 	onBillINR: z.number().nonnegative().nullable(),
 	/** On a bill kept as one sum: covered, with no figure of its own. */
 	oneSum: z.boolean(),
@@ -210,7 +237,7 @@ export const ShippingMonthView = z.object({
 	parcels: z.array(ShippingMonthParcel),
 	/** Parcels sent in the month that no bill covers yet. */
 	unbilled: z.number().int().nonnegative(),
-	/** Q4 A: rows that match no parcel, totalled by reason. */
+	/** Q4 A: rows with a reason (no parcel of ours, or a second charge for one), totalled by reason. */
 	byReason: z.array(
 		z.object({ reason: ParcelRowReason, rows: z.number().int().nonnegative(), amountINR: z.number() }),
 	),

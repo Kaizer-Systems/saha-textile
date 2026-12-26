@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { AttributeDefinition } from './attribute';
-import { LocaleCode, Slug } from './common';
+import { Id, ListIds, LocaleCode, Slug } from './common';
 import { FreeWith } from './free-with';
 import { BundleStockSummary } from './product-bundle';
 import { ProductShippingDefaults, ProductStatus, ProductType, QuickLength } from './product';
@@ -120,6 +120,19 @@ export const AdminVariantWrite = z
 export type AdminVariantWrite = z.infer<typeof AdminVariantWrite>;
 
 /**
+ * What a save changes of a product's tags, by id: the ones put on and the ones taken off, from the product form or a
+ * set's Details. Never the whole list, so a tag someone else put on or took off while the form was open stays as they
+ * left it.
+ */
+export const ProductTagChange = z
+	.object({ putOn: z.array(Id).default([]), takeOff: z.array(Id).default([]) })
+	.refine((change) => !change.putOn.some((id) => change.takeOff.includes(id)), {
+		path: ['takeOff'],
+		message: 'A tag is put on or taken off, not both',
+	});
+export type ProductTagChange = z.infer<typeof ProductTagChange>;
+
+/**
  * The admin product form. Status is only live or disabled here; discontinuing is its own
  * action. Relations are replaced only when sent.
  */
@@ -160,6 +173,8 @@ export const ProductMerchandisingWrite = z
 		showOnShop: z.boolean().optional(),
 		/** Free with this product (P8). Null removes them; absent keeps them. */
 		freeWith: FreeWith.nullable().optional(),
+		/** The tags this save puts on and takes off; one deleted meanwhile is left out. Absent keeps them all. */
+		tagChange: ProductTagChange.optional(),
 	})
 	.superRefine((body, ctx) => {
 		if (body.madeToOrder && body.status !== 'live') {
@@ -189,6 +204,8 @@ export type ProductMerchandisingWrite = z.infer<typeof ProductMerchandisingWrite
 
 export const AdminProductListQuery = z.object({
 	search: z.string().trim().max(100).optional(),
+	/** Only these products (a commission rule reading the names of the products it holds). */
+	ids: ListIds.optional(),
 	status: ProductStatus.optional(),
 	/** Only items the shop shows that still lack text in this language (Settings › Languages). */
 	missing: LocaleCode.optional(),
@@ -196,6 +213,8 @@ export const AdminProductListQuery = z.object({
 	type: ProductType.optional(),
 	/** "shown" or "hidden" from the shop (Show on shop, D5). */
 	shop: z.enum(['shown', 'hidden']).optional(),
+	/** Only products with this tag, by its id. */
+	tag: Id.optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -277,6 +296,8 @@ export const AdminProductDetail = z.object({
 	featured: z.boolean(),
 	showOnShop: z.boolean().default(true),
 	freeWith: FreeWith.nullable().default(null),
+	/** The ids of the product's tags. */
+	tags: z.array(z.string()).default([]),
 	madeToOrder: z.boolean(),
 	estimatedDeliveryText: z.string().nullable(),
 	lowStockThreshold: z.number().int().nullable(),
@@ -427,6 +448,18 @@ export const CategoryHsnImpact = z.object({
 	own: z.array(z.object({ id: z.string(), sku: z.string(), title: z.string(), hsnCode: z.string() })),
 });
 export type CategoryHsnImpact = z.infer<typeof CategoryHsnImpact>;
+
+/** A category's own HSN with no GST rate today: how many products take it from the category, and how many are on sale. */
+export const HsnWithoutRateNote = z.object({
+	hsn: z.string(),
+	products: z.number().int().nonnegative(),
+	live: z.number().int().nonnegative(),
+});
+export type HsnWithoutRateNote = z.infer<typeof HsnWithoutRateNote>;
+
+/** What a category's save answers. `hsnWithoutRate` warns; the category is saved. */
+export const AdminCategorySaved = z.object({ id: z.string(), hsnWithoutRate: HsnWithoutRateNote.optional() });
+export type AdminCategorySaved = z.infer<typeof AdminCategorySaved>;
 
 const CategoryImageRow = z.object({ id: z.string(), url: z.string() });
 

@@ -8,7 +8,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { FxAdminService } from './fx-admin.service';
 import { PaymentRoutingService } from './payment-routing.service';
-import { NotPlaceBound } from '../locations/place.decorator';
+import { EveryPlaceOnly, NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -72,7 +72,11 @@ export class AdminFxController {
 	}
 }
 
-/** Settings › Payment method (brief pay01): reading needs `setting.index`; saving `setting.edit`. */
+/**
+ * Settings › Payment method (brief pay01): reading needs `setting.index`; saving `setting.edit` and, as a method of the
+ * whole company beside it does (`PaymentMethodsService`), a person who works at every location: it decides which gateway
+ * takes the shop's money and which bank that money goes to.
+ */
 @ApiTags(API_TAGS.currency)
 @Audience('admin')
 @NotPlaceBound('which gateway takes which currency is one setting for the whole company')
@@ -91,6 +95,7 @@ export class AdminPaymentRoutingController {
 		return this.routing.view();
 	}
 
+	@EveryPlaceOnly('act')
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')

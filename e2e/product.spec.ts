@@ -1,4 +1,4 @@
-import { API, buyBoxReady, expect, test } from './support';
+import { API, API_URL, buyBoxReady, expect, test } from './support';
 
 test.describe('a product page', () => {
 	test('shows its options and changes price with a choice', async ({ page, problems }) => {
@@ -40,6 +40,44 @@ test.describe('a product page', () => {
 		await expect
 			.poll(() => page.evaluate(() => localStorage.getItem('ngrx_cart') ?? ''), { timeout: 15_000 })
 			.toContain('katan-banarasi-saree');
+	});
+
+	test('an add waits for the cart’s first read, so a read answered late never empties the cart after it', async ({
+		page,
+	}) => {
+		// Every answer from the cart is the whole cart and replaces the browser's copy. A first read that the server
+		// answered before the add, and that reached the page after the add's answer, put the empty cart back (CI, 24 Dec
+		// 2026). The read's answer is held here on its way to the page, as a slow line or a busy server holds it.
+		const cart = (url: URL) => url.origin === new URL(API_URL).origin && url.pathname === '/cart/current';
+		let deliver = () => {};
+		const held = new Promise<void>((resolve) => (deliver = resolve));
+		await page.route(cart, async (route) => {
+			if (route.request().method() !== 'GET') return route.fallback();
+			const response = await route.fetch();
+			await held;
+			await route.fulfill({ response });
+		});
+		const adds: string[] = [];
+		page.on('request', (request) => {
+			if (request.url().includes('/cart/current/lines')) adds.push(request.method());
+		});
+		const reading = page.waitForRequest((request) => request.method() === 'GET' && cart(new URL(request.url())));
+		await page.goto('/en/product/katan-banarasi-saree');
+		const buyBox = await buyBoxReady(page);
+		await reading;
+		await buyBox
+			.getByRole('button', { name: /add to cart/i })
+			.first()
+			.click();
+		// The click has been handled (the page has drawn since), and the add has not been sent: it waits for its turn.
+		await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+		expect(adds).toEqual([]);
+
+		const saved = page.waitForResponse((response) => response.url().includes('/cart/current/lines'));
+		deliver();
+		expect((await saved).status()).toBe(201);
+		await expect(page.locator('app-header-cart .badge').first()).toContainText('1');
+		expect(await page.evaluate(() => localStorage.getItem('ngrx_cart') ?? '')).toContain('katan-banarasi-saree');
 	});
 
 	test('survives an unknown variant in the address', async ({ page, problems }) => {

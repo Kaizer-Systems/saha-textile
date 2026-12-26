@@ -23,6 +23,7 @@ import {
 import {
 	bundleChecks,
 	hsnRateOn,
+	hsnSoldUnder,
 	istDay,
 	productGallery,
 	type BundlePriceMethodRepository,
@@ -41,6 +42,7 @@ import {
 	SHOP_EVENT_REPOSITORY,
 } from '../../infra/tokens';
 import { CatalogService } from '../catalog.service';
+import { tagsAfter } from '../product-content';
 import type { BundleReader, ResolvedBundle, ResolvedItem } from './bundle-reader';
 
 /**
@@ -183,13 +185,14 @@ export class BundleAdminService {
 		bundle: ProductBundle,
 		now = new Date(),
 	): Promise<BundleCheckView[]> {
+		const soldUnder = await this.hsnOf([...resolved.levels.flatMap((level) => level.items), ...resolved.extras]);
 		const item = (row: ResolvedItem) => ({
 			key: row.key,
 			live: row.live,
 			isBundle: row.isBundle,
 			inStock: row.capacity >= 1,
 			// B2.9: a piece whose GST band (RS-HSN-RATES, by its HSN) differs at its share of the set price is named.
-			hsn: row.product.hsnCode ?? null,
+			hsn: soldUnder.get(row.key) ?? null,
 		});
 		const rates = await hsnRates(this.templates);
 		const today = istDay(now);
@@ -216,6 +219,19 @@ export class BundleAdminService {
 			totalINR: check.totalINR ?? null,
 			separatelyINR: check.separatelyINR ?? null,
 		}));
+	}
+
+	/** The HSN each piece is sold under. A category is read only for a piece with no code on its variant or product. */
+	private async hsnOf(items: readonly ResolvedItem[]): Promise<Map<string, string | null>> {
+		const out = new Map<string, string | null>();
+		for (const { key, product, variantHsn } of items) {
+			const main =
+				variantHsn || product.hsnCode || !product.categoryIds.length
+					? null
+					: await this.catalog.mainCategoryOf(product);
+			out.set(key, hsnSoldUnder(variantHsn, product.hsnCode, main?.hsnCode));
+		}
+		return out;
 	}
 
 	/** The styled photo first, then each level's included pieces' main photos, in level order (A5). */
@@ -267,16 +283,21 @@ export class BundleAdminService {
 			shortDescription: body.shortDescription,
 			description: { en: body.description['en'] ?? '', ...body.description },
 			categoryIds: body.categoryIds,
-			tags: body.tags,
+			tags: tagsAfter(product.tags, body.tagChange),
 			seo: { ...(product.seo ?? {}), title: body.seo.title, description: body.seo.description } as Product['seo'],
 			faqEnabled: body.faqEnabled,
 			featured: body.featured,
 			showOnShop: body.showOnShop,
 			lowStockThreshold: body.lowStockThreshold,
 		};
-		await this.products.save(next);
+		await this.catalog.inTransaction(async () => {
+			await this.products.save(next);
+			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
+			// Its low-stock line decides when the set reads as low.
+			await this.catalog.askForSets(product.id);
+		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
-		await this.catalog.syncSearch(next);
+		await this.catalog.syncSaved(product, next);
 		await this.catalog.record(actor, 'catalog.bundle.details', product.id, { showOnShop: body.showOnShop });
 		return { id: product.id, slug: next.slug };
 	}

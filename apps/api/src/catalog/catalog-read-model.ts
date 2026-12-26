@@ -1,4 +1,4 @@
-import type { Product, ProductVariant } from '@saha-textile/contracts';
+import type { PriceSale, Product, ProductVariant } from '@saha-textile/contracts';
 import {
 	badgeSlots,
 	cardPrice,
@@ -7,10 +7,15 @@ import {
 	sellingPriceINR,
 	websiteFreeToSell,
 	type CardPrice,
+	type KeptPiece,
 } from '@saha-textile/core-domain';
+
+import type { ShopPricedVariant } from '../events/sale-price-book';
 
 export interface PricedRow {
 	sellingINR: number;
+	/** The running sale that set `sellingINR`; left out when none did. */
+	sale?: PriceSale;
 	mrpINR: number | null;
 	buyable: boolean;
 	live: boolean;
@@ -28,20 +33,33 @@ export function freeToSellOf(row: ProductVariant): number {
 
 /**
  * Whose free stock a read counts (§2, decision 4): the website's (the shop, its cart and checkout), or every location's
- * (an admin order or a counter sale, which may be sent or sold from any location, as before).
+ * (an admin order or a counter sale, which may be sent or sold from any location, as before). `kept` is the website's
+ * for one shopper: the pieces their own unpaid orders keep are free for them, and for nobody else.
  */
-export type StockReach = 'website' | 'everywhere';
+export type StockReach = 'website' | 'everywhere' | { kept: readonly KeptPiece[] };
 
-/** The variants as a read counts their stock: for every location, nothing is kept off the website. */
+/** The variants of one product as a read counts their stock: for every location, nothing is kept off the website. */
 export function stockFor(rows: readonly ProductVariant[], reach: StockReach): ProductVariant[] {
 	if (reach === 'website') return [...rows];
+	if (reach !== 'everywhere') {
+		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
+		return rows.map((row) => {
+			const own = reach.kept
+				.filter((piece) => piece.productId === row.productId)
+				.filter((piece) => (piece.variationId ?? base?.id) === row.id)
+				.reduce((sum, piece) => sum + piece.quantity, 0);
+			if (!own) return row;
+			return { ...row, stock: { ...row.stock, reserved: Math.max(0, (row.stock.reserved ?? 0) - own) } };
+		});
+	}
 	return rows.map(({ stock: { offWebsite: _kept, ...stock }, ...row }) => ({ ...row, stock }));
 }
 
-export function pricedRow(row: ProductVariant, madeToOrder: boolean): PricedRow {
+export function pricedRow(row: ShopPricedVariant, madeToOrder: boolean): PricedRow {
 	const free = freeToSellOf(row);
 	return {
 		sellingINR: sellingPriceINR(row.priceINR, row.salePriceINR),
+		...(row.sale ? { sale: row.sale } : {}),
 		mrpINR: mrpPriceINR(row.priceINR, row.compareAtPriceINR, row.salePriceINR),
 		buyable: row.status === 'live' && (free > 0 || madeToOrder),
 		live: row.status === 'live',
@@ -49,12 +67,13 @@ export function pricedRow(row: ProductVariant, madeToOrder: boolean): PricedRow 
 	};
 }
 
-export function skuView(row: ProductVariant, madeToOrder: boolean) {
+export function skuView(row: ShopPricedVariant, madeToOrder: boolean) {
 	const priced = pricedRow(row, madeToOrder);
 	return {
 		sku: row.sku,
 		isBase: row.isBaseVariant,
 		sellingINR: priced.sellingINR,
+		...(priced.sale ? { sale: priced.sale } : {}),
 		mrpINR: priced.mrpINR,
 		quantity: priced.quantity,
 		buyable: priced.buyable,

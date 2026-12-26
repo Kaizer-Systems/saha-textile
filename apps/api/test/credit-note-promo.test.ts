@@ -203,6 +203,7 @@ function setup(o: Options = {}) {
 			listByOrder: async () =>
 				o.payments ?? [{ id: 'pay_upi', orderId: 'ord_1', method: 'upi', state: 'received', amountINR: 3_250 }],
 			save: async () => undefined,
+			claimRefund: async () => true,
 		} as never,
 		{ append: async (row: unknown) => row } as never,
 		{} as never,
@@ -332,6 +333,7 @@ describe('B10-PROMO: a credit note’s refund gives the promotional share of its
 		await elsewhere.service.paidElsewhere(
 			note,
 			{ ...(note.refund as CreditNoteRefund), status: 'paid', method: 'paypal' },
+			{ way: 'paypal', amountINR: note.totalINR },
 			'adm_1',
 			NOW,
 			{} as never,

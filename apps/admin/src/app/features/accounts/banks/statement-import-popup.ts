@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
+import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 
 import type { BankAccountRow, BankLayout } from '@saha-textile/contracts';
@@ -38,7 +39,7 @@ export interface StatementImportStart {
 @Component({
 	selector: 'app-statement-import-popup',
 	templateUrl: './statement-import-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, FormsModule, ShortDatePipe],
 })
 export class StatementImportPopup {
 	readonly modal = inject(NgbActiveModal);

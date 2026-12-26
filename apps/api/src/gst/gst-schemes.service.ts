@@ -21,6 +21,8 @@ import {
 	quarterOf,
 	reportedInIff,
 	termsOn,
+	monthEnd,
+	monthPlus,
 	type CompanyRepository,
 	type ExpenseBillRepository,
 	type CompositionPurchase,
@@ -46,7 +48,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
-import { Gstr3bInputs } from './gstr3b-inputs';
+import { Gstr3bInputs, type Gstr3bBooks } from './gstr3b-inputs';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -56,15 +58,6 @@ const add = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
 	cgst: a.cgst + b.cgst,
 	sgst: a.sgst + b.sgst,
 });
-/** The month `n` months before a `YYYY-MM` month. */
-const monthsBefore = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
-};
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 
 /** GSTR-1 worked out between two days (the returns service's own), leaving out what an IFF already reported. */
 export type Gstr1Between = (
@@ -83,10 +76,13 @@ export interface SchemeWork {
 	setOff: GstSetOff | null;
 	inward6a: Record<string, unknown> | null;
 	isdShares: GstReturnDraft['isdShares'];
+	/** GSTR-3B's own: what it does to each document's credit, and the credit it doesn't claim yet. */
+	credit?: GstReturnDraft['credit'];
+	waiting?: GstReturnDraft['waiting'];
 }
 
 /** A set-off with only cash to pay (PMT-06's deposit, CMP-08's tax): nothing set against credit. */
-const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff => ({
+export const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff => ({
 	liability: cash,
 	credit: zero(),
 	igstUsed: zero(),
@@ -96,6 +92,15 @@ const cashOnly = (cash: TaxHeads, reverseChargeCash: TaxHeads): GstSetOff => ({
 	carried: zero(),
 	reverseChargeCash,
 	deposited: null,
+});
+
+/**
+ * A quarter's credit list, month by month, and what its last month leaves unclaimed: each month is worked out from the
+ * ones before it, so a bill waiting in the first and claimed in the third is not listed.
+ */
+export const quarterCredit = (months: readonly Gstr3bBooks[]): Pick<Gstr3bBooks, 'credit' | 'waiting'> => ({
+	credit: months.flatMap(({ credit }) => credit),
+	waiting: months.at(-1)?.waiting ?? [],
 });
 
 /**
@@ -155,27 +160,58 @@ export class GstSchemesService {
 		registration: GstRegistration,
 		write: GstReturnPrepare,
 		gstr1Portal: Record<string, unknown>,
-		carry: { carriedIn?: TaxHeads; negativeIn?: TaxHeads; interest?: Gstr3bInput['interest'] } = {},
+		carry: Partial<
+			Pick<
+				Gstr3bInput,
+				| 'carriedIn'
+				| 'negativeIn'
+				| 'interest'
+				| 'opening'
+				| 'returnRules'
+				| 'toReclaim'
+				| 'earlierWithoutFigures'
+			>
+		> = {},
 	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
-		const quarter = quarterOf(write.month);
-		const books = quarterBooks(
-			await Promise.all(quarter.months.map((m) => this.inputs.collect(registration.id, m))),
-		);
+		const months = await this.quarterMonths(registration.id, write.month);
 		const result = gstr3b({
 			gstin: registration.gstin,
 			month: write.month,
 			gstr1Portal,
-			...books,
+			...quarterBooks(months),
 			adjustments: write.adjustments,
 			...carry,
 		});
+		return {
+			...result,
+			...quarterCredit(months),
+			deposited: await this.quarterDeposits(registration.id, write.month),
+		};
+	}
+
+	/** A quarter's three months from the books and 2B, each starting from what the one before it did. */
+	async quarterMonths(gstRegistrationId: string, quarterEnd: string): Promise<Gstr3bBooks[]> {
+		return Promise.all(quarterOf(quarterEnd).months.map((m) => this.inputs.collect(gstRegistrationId, m)));
+	}
+
+	/** What the PMT-06 payments of a quarter's first two months put in the GST cash ledger, as posted. */
+	async quarterDeposits(gstRegistrationId: string, quarterEnd: string): Promise<TaxHeads> {
 		let deposited = zero();
-		for (const m of quarter.months.slice(0, 2)) {
-			const paid = await this.drafts.find(registration.id, 'PMT-06', m);
+		for (const m of quarterOf(quarterEnd).months.slice(0, 2)) {
+			const paid = await this.drafts.find(gstRegistrationId, 'PMT-06', m);
 			if (paid?.challanVoucherId && paid.setOff) deposited = add(deposited, paid.setOff.cash);
 		}
-		return { ...result, deposited };
+		return deposited;
+	}
+
+	/** Composition's rate for a quarter: the registration's own, else RS-GST's trader rate in force (owner lock). */
+	async compositionRate(registration: GstRegistration, month: string): Promise<number> {
+		const rate =
+			this.terms(registration, month).compositionRatePercent ??
+			gstPercent('composition_default_rate', `${month}-01`, await gstLaw(this.templates));
+		if (rate === null) throw refuse('composition_rate_missing');
+		return rate;
 	}
 
 	async work(
@@ -212,12 +248,7 @@ export class GstSchemesService {
 				return this.pmt06(registration, write, between);
 			case 'CMP-08': {
 				if (terms.kind !== 'composition') throw refuse('gst_return_not_for_this_gstin');
-				// The registration's own rate, else RS-GST's trader rate in force for the quarter (owner lock).
-				const rate =
-					terms.compositionRatePercent ??
-					gstPercent('composition_default_rate', `${write.month}-01`, await gstLaw(this.templates));
-				if (rate === null) throw refuse('composition_rate_missing');
-				return this.cmp08(registration, write.month, rate);
+				return this.cmp08(registration, write.month, await this.compositionRate(registration, write.month));
 			}
 			case 'GSTR-4': {
 				// GSTR-4 is prepared for the GST year's last month (RS-YEARS).
@@ -327,10 +358,7 @@ export class GstSchemesService {
 		year: { label: string; firstMonth: string },
 	): Promise<SchemeWork> {
 		const start = `${year.firstMonth}-01`;
-		const quarters = [3, 6, 9, 12].map((back) => {
-			const [y, m] = month.split('-').map(Number) as [number, number];
-			return new Date(Date.UTC(y, m - 1 - (12 - back), 1)).toISOString().slice(0, 7);
-		});
+		const quarters = [3, 6, 9, 12].map((back) => monthPlus(month, back - 12));
 		const cmp = await Promise.all(quarters.map((q) => this.drafts.find(registration.id, 'CMP-08', q)));
 		const [entries, rcm, places] = await Promise.all([
 			this.entries.postedBetween(start, monthEnd(month)),
@@ -351,7 +379,8 @@ export class GstSchemesService {
 					sgst: paise(e.totals.sgstINR),
 				})),
 			...rcm.map((r) => ({
-				supplierGstin: null,
+				// Table 4B for a registered supplier's reverse charge, 4C for any other.
+				supplierGstin: r.supplierGstin ?? null,
 				reverseCharge: true,
 				taxable: paise(r.taxableINR),
 				igst: paise(r.igstINR),
@@ -403,8 +432,8 @@ export class GstSchemesService {
 		// Rule 39: the recipients' turnover in the financial year before the month's: its twelve months.
 		const thisYear = financialYear(write.month, await gstLaw(this.templates));
 		if (!thisYear) throw refuse('gst_year_not_in_rules');
-		const lastYearEnds = monthsBefore(thisYear.lastMonth, 12);
-		let weights = await turnover(`${monthsBefore(lastYearEnds, 11)}-01`, monthEnd(lastYearEnds));
+		const lastYearEnds = monthPlus(thisYear.lastMonth, -12);
+		let weights = await turnover(`${monthPlus(lastYearEnds, -11)}-01`, monthEnd(lastYearEnds));
 		if (weights.some((w) => w <= 0)) {
 			const last = previousQuarterEnd(write.month);
 			weights = await turnover(`${quarterOf(last).months[0]}-01`, monthEnd(last));
@@ -435,7 +464,8 @@ export class GstSchemesService {
 		// Bills as far back as their credit may still be claimed (s.16(4), RS-GST).
 		const from = oldestOpenYearStart(monthEnd(write.month), await gstLaw(this.templates));
 		const booked = (await this.expenseBills.list({ status: 'posted', from, to: monthEnd(write.month) }))
-			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin)
+			// Tax we pay under reverse charge is not credit an ISD received (NB-09).
+			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin && !bill.reverseCharge)
 			.map((bill) => ({
 				supplierGstin: bill.supplierGstin as string,
 				billNumber: bill.billNumber,

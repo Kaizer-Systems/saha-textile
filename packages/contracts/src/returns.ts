@@ -2,11 +2,11 @@ import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
 import { PaymentGateway } from './order';
-import { ParcelPiece, PaymentMethod } from './order-payment';
+import { ParcelPiece, PaymentMethod, ShipmentStatus } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
-import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
+import { InvoiceAddress, TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
@@ -24,6 +24,10 @@ export const ReturnReason = z.enum([
 	'other',
 ]);
 export type ReturnReason = z.infer<typeof ReturnReason>;
+
+/** The reasons that are the shop's or the courier's doing, never the buyer's choice. */
+export const FaultReturnReason = ReturnReason.extract(['damaged_on_arrival', 'wrong_item', 'not_as_described']);
+export type FaultReturnReason = z.infer<typeof FaultReturnReason>;
 
 /** How the pieces come back: our pickup (Shiprocket, once connected) or the customer sends them. */
 export const ReturnHow = z.enum(['pickup', 'customer_sends']);
@@ -168,6 +172,12 @@ export const CreditNoteLine = TaxInvoiceLine.extend({
 	 * is credited from the pieces still out and is never offered a cancelled one. Absent on every other line.
 	 */
 	piecesCancelled: z.number().int().positive().optional(),
+	/**
+	 * On a price-adjustment note for a fault of ours: how many of the line's pieces were refunded in full while the buyer
+	 * keeps them. They count as pieces gone for the money, so no later note or return gives them back a second time; stock
+	 * does not move. Absent on every other line.
+	 */
+	piecesKept: z.number().int().positive().optional(),
 });
 export type CreditNoteLine = z.infer<typeof CreditNoteLine>;
 
@@ -198,8 +208,43 @@ export const CreditNoteRefundClaim = z.object({
 });
 export type CreditNoteRefundClaim = z.infer<typeof CreditNoteRefundClaim>;
 
+/**
+ * The ways a credit note's money can really go back: through a gateway or card machine, by UPI, bank transfer or cash
+ * from our own ledgers, to the shop wallet or the gift cards it came from, by staff inside PayPal (`paypal`), taken by a
+ * lost dispute (`dispute`), set off against the business account's other invoices (`set_off`), or kept on the business
+ * buyer's own account (`account`).
+ */
+export const CreditNoteBackWay = z.enum([
+	'gateway',
+	'card_machine',
+	'upi',
+	'bank_transfer',
+	'cash',
+	'wallet',
+	'gift_card',
+	'paypal',
+	'dispute',
+	'set_off',
+	'account',
+]);
+export type CreditNoteBackWay = z.infer<typeof CreditNoteBackWay>;
+
+/** One way a credit note's refund went, and the rupees that went back by it. */
+export const CreditNoteGaveBack = z.object({ way: CreditNoteBackWay, amountINR: z.number().positive() });
+export type CreditNoteGaveBack = z.infer<typeof CreditNoteGaveBack>;
+
 export const CreditNoteRefund = z.object({
 	status: z.enum(['due', 'paid', 'kept']),
+	/**
+	 * What this note's refund really gave back so far, by way, each way once. A note first lowers what its order owes, so
+	 * a refund may give back less than the note's total; this, never the total, is what every reader counts (the order
+	 * money rule, a later refund, an undo, a PayPal record, the business account). It never counts the PayPal mark-up
+	 * (`markupINR`), which is paid on top of the note. Written by one place only (`ReturnsService.saveRefund`), in the
+	 * transaction that moves the money; empty or left out while nothing has gone back. A settled refund without it was
+	 * saved before the amount was kept and its documents do not prove it (release step 0115 lists those): then the note
+	 * is read by its total.
+	 */
+	gaveBack: z.array(CreditNoteGaveBack).optional(),
 	paidAt: IsoDateTime.nullable().default(null),
 	paidBy: Id.nullable().default(null),
 	/**
@@ -319,6 +364,13 @@ export const CourierClaimWrite = CourierClaim.pick({
 	receivedOn: true,
 	ledgerId: true,
 	reference: true,
+}).extend({
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the money came in a month shut for
+	 * receipts. The claim keeps the day it came; only its entry in the books takes this one. Left out, a shut month
+	 * refuses it with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type CourierClaimWrite = z.infer<typeof CourierClaimWrite>;
 
@@ -359,6 +411,12 @@ export const CreditNote = z.object({
 	placeOfSupply: z.string().regex(/^\d{2}$/),
 	interState: z.boolean(),
 	reason: z.string().trim().min(1).max(300),
+	/**
+	 * On a price-adjustment note: whose fault it was, when it was ours (owner, 30 Nov 2026 Q8/Q19 A: a faulty or wrong piece
+	 * delivered abroad stays with the buyer and is refunded with the PayPal mark-up). Said once, on the draft, and kept as
+	 * issued; absent for a price agreed lower for another reason. A return's note reads its reason from the return.
+	 */
+	fault: FaultReturnReason.optional(),
 	refundTo: RefundTo,
 	/** From its return: the buyer's request for the wallet, which Refund now starts from (owner, 7 Dec 2026). */
 	buyerAsked: BuyerAsked.nullable().default(null),
@@ -389,6 +447,18 @@ export const CreditNote = z.object({
 });
 export type CreditNote = z.infer<typeof CreditNote>;
 
+/**
+ * One credit note as its page opens it. Both figures are worked out at each read and never stored: a note first lowers
+ * what its order owes, so its refund can be less than its total, or nothing.
+ */
+export const CreditNoteView = CreditNote.extend({
+	/** What its refund may give back now, by the order money rule; 0 when no refund is open. */
+	refundableINR: z.number().nonnegative(),
+	/** What a settled refund gave back (its total for a refund saved before the amount was kept); 0 while it is due. */
+	refundedINR: z.number().nonnegative(),
+});
+export type CreditNoteView = z.infer<typeof CreditNoteView>;
+
 /** A draft's changes before Issue: fewer pieces on a line, or none (the line leaves the note). */
 export const CreditNoteDraftWrite = z.object({
 	version: z.number().int().nonnegative(),
@@ -397,21 +467,36 @@ export const CreditNoteDraftWrite = z.object({
 });
 export type CreditNoteDraftWrite = z.infer<typeof CreditNoteDraftWrite>;
 
-/** B10: lower a line's price by an amount, tax included. */
-export const PriceAdjustmentWrite = z.object({
-	lines: z
-		.array(
-			z.object({
-				lineId: z.string(),
-				lowerByINR: EnteredINR,
-				/** Cancel pieces only: the invoiced pieces this adjustment cancels (NA-30); never sent by a screen. */
-				piecesCancelled: z.number().int().positive().optional(),
-			}),
-		)
-		.min(1),
-	reason: z.string().trim().min(1).max(300),
-	refundTo: z.enum(['original_payment', 'customer_account']),
-});
+/**
+ * B10: lower a line's price by an amount, tax included; or, when the fault is ours and the buyer keeps the piece, say which
+ * pieces were wrong, and the server gives back exactly what is left of what was invoiced for them. One or the other.
+ */
+export const PriceAdjustmentWrite = z
+	.object({
+		lines: z
+			.array(
+				z.object({
+					lineId: z.string(),
+					lowerByINR: EnteredINR,
+					/** Cancel pieces only: the invoiced pieces this adjustment cancels (NA-30); never sent by a screen. */
+					piecesCancelled: z.number().int().positive().optional(),
+				}),
+			)
+			.default([]),
+		fault: z
+			.object({
+				reason: FaultReturnReason,
+				/** Each invoice line once. */
+				pieces: z
+					.array(z.object({ lineId: z.string(), quantity: z.number().int().positive() }))
+					.min(1)
+					.refine((pieces) => new Set(pieces.map((piece) => piece.lineId)).size === pieces.length),
+			})
+			.optional(),
+		reason: z.string().trim().min(1).max(300),
+		refundTo: z.enum(['original_payment', 'customer_account']),
+	})
+	.refine((write) => (write.fault ? write.lines.length === 0 : write.lines.length > 0), { path: ['lines'] });
 export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
 
 /**
@@ -591,7 +676,10 @@ export type CreditNoteRefundUndoChecks = z.infer<typeof CreditNoteRefundUndoChec
 export const CreditNoteCancelChecks = z.object({
 	monthFiled: z.boolean(),
 	booksClosed: z.boolean(),
+	/** Money has gone back on the note: its refund is paid, or a part was set off or taken by a lost dispute. */
 	refundPaid: z.boolean(),
+	/** A refund of the note was started and has not finished (`refund.sending`): it is finished first. */
+	refundSending: z.boolean(),
 	superAdmin: z.boolean(),
 	allowed: z.boolean(),
 	month: z.string(),
@@ -630,6 +718,11 @@ export const DebitNote = z
 		/** An extra charge's parcel (the split's shipment), so the same charge is never billed twice. */
 		shipmentId: Id.nullable().default(null),
 		buyer: TaxInvoiceParty,
+		/**
+		 * The parcel's address when it is not the billed one, from the invoice this adds to, for the supplementary
+		 * invoice's "Shipped to". Kept as issued on purpose, as the invoice keeps it; absent on every other note.
+		 */
+		shippedTo: InvoiceAddress.optional(),
 		placeOfSupply: z.string().regex(/^\d{2}$/),
 		interState: z.boolean(),
 		reason: z.string().trim().min(5).max(300),
@@ -667,8 +760,17 @@ export const ExtraChargeDebitNoteWrite = z.object({
 });
 export type ExtraChargeDebitNoteWrite = z.infer<typeof ExtraChargeDebitNoteWrite>;
 
-/** Settings › Accounts › Returns (D4): days after delivery a return may be started. */
-export const ReturnSettings = z.object({ windowDays: z.number().int().min(0).max(90).default(7) });
+/** The company's return settings (D4, `accounts.returns`). They have no screen yet. */
+export const ReturnSettings = z.object({
+	/** Days after delivery a return may be started. */
+	windowDays: z.number().int().min(0).max(90).default(7),
+	/**
+	 * Whether pieces are taken back from a parcel delivered outside the company's own country. Off: the returns desk
+	 * refuses them, and a defect or a wrong piece is refunded with a price adjustment while the buyer keeps the piece
+	 * (the owner's Refund & Returns page; confirmed 24 Dec 2026).
+	 */
+	acceptFromAbroad: z.boolean().default(false),
+});
 export type ReturnSettings = z.infer<typeof ReturnSettings>;
 
 /** B1 Documents card: every document of the order, each with what it can open and print. */
@@ -709,6 +811,11 @@ export const OrderReturnsView = z.object({
 	deliveredOn: IsoDate.nullable(),
 	windowEnds: IsoDate.nullable(),
 	windowOpen: z.boolean(),
+	/**
+	 * Set when the order was delivered outside the company's own country and `acceptFromAbroad` is off: nothing of it is
+	 * taken back. Both as ISO codes (an older address may hold the delivery country's name).
+	 */
+	noReturnFromAbroad: z.object({ deliveryCountry: z.string(), homeCountry: z.string() }).optional(),
 	deadline: IsoDate.nullable(),
 	returnable: z.array(
 		z.object({
@@ -722,6 +829,8 @@ export const OrderReturnsView = z.object({
 			returnable: z.boolean(),
 			categoryName: z.string().nullable(),
 			unitPriceINR: z.number().nonnegative(),
+			/** The whole invoice line, read from the invoice each time: what a part of it is worth comes from its total. */
+			invoiced: z.object({ quantity: z.number().int().positive(), totalINR: z.number().nonnegative() }),
 		}),
 	),
 	/**
@@ -734,6 +843,8 @@ export const OrderReturnsView = z.object({
 			number: z.string(),
 			courier: z.string(),
 			delivered: z.boolean(),
+			/** The parcel's own status; a parcel that came back or was lost is neither delivered nor on its way. */
+			status: ShipmentStatus.default('shipped'),
 			deliveredOn: IsoDate.nullable().default(null),
 			windowEnds: IsoDate.nullable().default(null),
 			windowOpen: z.boolean().default(false),

@@ -119,11 +119,13 @@
 								class="form-select"
 								id="si_supplier"
 								[ngModel]="supplierId()"
-								(ngModelChange)="supplierId.set($event)"
+								(ngModelChange)="chooseSupplier($event)"
 							>
 								<option value="">—</option>
 								@for (s of options.data()?.suppliers ?? []; track s.id) {
-								<option [value]="s.id">{{ 'si_supplier_option' | transloco: { name: s.name } }}</option>
+								<option [value]="s.id">
+									{{ s.registered ? s.name : ('si_supplier_option' | transloco: { name: s.name }) }}
+								</option>
 								}
 							</select>
 							<p class="help-text">{{ 'si_supplier_help' | transloco }}</p>
@@ -142,7 +144,7 @@
 								(ngModelChange)="ruleKey.set($event)"
 							>
 								<option value="">—</option>
-								@for (c of options.data()?.choices ?? []; track c.key) {
+								@for (c of choices(); track c.key) {
 								<option [value]="c.key">
 									{{ 'si_what_option' | transloco: { name: c.name, code: c.code } }}
 								</option>
@@ -157,12 +159,15 @@
 							>
 								{{ 'si_for' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="si_for"
-								type="month"
-								[ngModel]="forMonth()"
-								(ngModelChange)="forMonth.set($event)"
+							<app-date-box
+								boxId="si_for"
+								field="selfInvoice.forMonth"
+								[location]="locationId()"
+								[precedes]="supplied()"
+								[required]="true"
+								[filled]="!version()"
+								[saved]="savedDays()?.forMonth"
+								[(value)]="forMonth"
 							/>
 						</div>
 						<div class="col-md-4">
@@ -172,13 +177,14 @@
 							>
 								{{ 'si_received_on' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="si_received_on"
-								type="date"
-								[max]="today"
-								[ngModel]="receivedOn()"
-								(ngModelChange)="receivedOn.set($event)"
+							<app-date-box
+								boxId="si_received_on"
+								field="selfInvoice.receivedOn"
+								[location]="locationId()"
+								[required]="true"
+								[filled]="!version()"
+								[saved]="savedDays()?.receivedOn"
+								[(value)]="receivedOn"
 							/>
 						</div>
 						<div class="col-md-4">

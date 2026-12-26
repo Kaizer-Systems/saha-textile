@@ -10,12 +10,19 @@ import {
 } from '@saha-textile/contracts';
 import {
 	dueFromRules,
+	financialYearOfDay,
 	istDay,
 	overviewFigures,
 	returnsFor,
 	termsOn,
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
+	stillWaiting,
+	GST_LAW_SET,
+	selfInvoicesDueSoon,
+	addDays,
+	dayBefore,
+	monthEnd,
 	type AccountsListsReader,
 	type BankStatementRepository,
 	type CashRepository,
@@ -28,6 +35,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ACCOUNTS_LISTS_READER,
@@ -47,15 +55,6 @@ import { EveryPlaceOnly } from '../locations/place.decorator';
 /** The returns a month's GST is paid with: GSTR-3B, PMT-06 under QRMP outside a quarter's end, CMP-08 under composition. */
 const PAID_WITH = ['GSTR-3B', 'PMT-06', 'CMP-08'] as const;
 
-/** The day before an India day, as YYYY-MM-DD. */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-/** The first day of the month after a YYYY-MM month. */
-const nextMonthStart = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
-};
-
 /** Months whose every part of the books is locked (T1), latest last. */
 function lockedMonths(locks: readonly PeriodLock[]): string[] {
 	const byMonth = new Map<string, PeriodLock[]>();
@@ -74,8 +73,8 @@ const WAITING: ReadonlyArray<{ kind: OverviewWaiting['kind']; tab: AccountsListT
 	{ kind: 'refundsFailed', tab: 'refundVouchers', chip: 'failed' },
 ];
 
-const shiftDays = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** The open start of "every day the books have had" (a day before any books): a read that is not about a period. */
+const EVERY_DAY_FROM = '1900-01-01';
 
 /**
  * Accounts › Overview (accounts brief Q0): cash, bank, who owes whom today, the month's GST and whether the month is
@@ -102,14 +101,14 @@ export class AccountsOverviewService {
 		private readonly payments: Pick<OrderPaymentRepository, 'listGatewayReceived'> | null = null,
 		@Optional()
 		@Inject(SETTLEMENT_REPOSITORY)
-		private readonly settlements: Pick<SettlementRepository, 'settledPaymentIds'> | null = null,
+		private readonly settlements: Pick<SettlementRepository, 'paidOutOf'> | null = null,
 		/** Owner lock (12 Dec 2026): the GST due day comes from RS-DUE by each GSTIN's filing scheme and State. */
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
-		private readonly company: Pick<CompanyRepository, 'listRegistrations'> | null = null,
+		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'> | null = null,
 	) {}
 
 	/**
@@ -140,15 +139,15 @@ export class AccountsOverviewService {
 	): Promise<AccountsOverview> {
 		const today = istDay(now);
 		const month = query.month ?? today.slice(0, 7);
-		const monthEnd = dayBefore(nextMonthStart(month));
-		const [y, m] = today.split('-').map(Number) as [number, number];
-		const yearStart = `${m >= 4 ? y : y - 1}-04-01`;
+		const monthsLast = monthEnd(month);
+		// The year's profit is the books year's, which starts in the company's own month (Settings › Company).
+		const yearStart = financialYearOfDay(today, yearStartMonthOf((await this.company?.getProfile()) ?? null)).from;
 		const balances = (day: string) => this.ledger.balances(day, principal);
 		const [chart, atToday, atMonthEnd, monthBefore, yearBefore, locks, drafts, waiting, cash, banks] =
 			await Promise.all([
 				this.ledger.chart(),
 				balances(today),
-				balances(monthEnd < today ? monthEnd : today),
+				balances(monthsLast < today ? monthsLast : today),
 				balances(dayBefore(`${month}-01`)),
 				balances(dayBefore(yearStart)),
 				this.periods.list(),
@@ -186,11 +185,11 @@ export class AccountsOverviewService {
 		let unpaid = 0;
 		if (this.payments && this.settlements) {
 			const received = await this.payments.listGatewayReceived(
-				shiftDays(today, -UNSETTLED_LOOKBACK_DAYS),
-				shiftDays(today, -UNSETTLED_AFTER_DAYS),
+				addDays(today, -UNSETTLED_LOOKBACK_DAYS),
+				addDays(today, -UNSETTLED_AFTER_DAYS),
 			);
-			const settled = await this.settlements.settledPaymentIds(received.map((p) => p.id));
-			unpaid = received.filter((p) => !settled.has(p.id)).length;
+			// The same rule as the list on Accounts › Settlements: paid only in part still waits (C-13).
+			unpaid = stillWaiting(received, await this.settlements.paidOutOf(received.map((p) => p.id))).length;
 		}
 		const waiting: OverviewWaiting[] = [
 			{ kind: 'bankLinesToMatch', count: toMatch },
@@ -205,7 +204,7 @@ export class AccountsOverviewService {
 		const [boxes, sheets, claims] = await Promise.all([
 			this.cash.boxes(),
 			this.cash.listSheets({
-				from: '2017-07-01',
+				from: EVERY_DAY_FROM,
 				to: today,
 				chip: 'difference',
 				locationIds: null,
@@ -214,7 +213,7 @@ export class AccountsOverviewService {
 				pageSize: 1,
 			}),
 			this.cash.listClaims({
-				from: '2017-07-01',
+				from: EVERY_DAY_FROM,
 				to: today,
 				chip: 'waiting',
 				search: '',
@@ -232,12 +231,15 @@ export class AccountsOverviewService {
 
 	/** Each waiting kind's count over every day the books have had, left out when nothing waits. */
 	private async waiting(today: string): Promise<OverviewWaiting[]> {
+		const dueSoon = this.templates
+			? selfInvoicesDueSoon(await this.templates.ruleSetEntries(GST_LAW_SET), today)
+			: null;
 		const counted = await Promise.all(
 			WAITING.map(async (entry) => {
 				const page = await this.reader.list(
 					entry.tab,
-					AccountsListQuery.parse({ from: '2017-07-01', to: today, chip: entry.chip, pageSize: 1 }),
-					today,
+					AccountsListQuery.parse({ from: EVERY_DAY_FROM, to: today, chip: entry.chip, pageSize: 1 }),
+					dueSoon,
 				);
 				return { kind: entry.kind, count: page.total };
 			}),

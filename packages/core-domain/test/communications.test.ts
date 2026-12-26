@@ -14,6 +14,7 @@ import {
 	communicationUseForTemplate,
 	decideCommunicationChange,
 	isCommunicationCellLocked,
+	isSecurityTemplate,
 } from '../src/index';
 
 /**
@@ -25,15 +26,40 @@ const warning: CommunicationCell = { available: true, on: false, risk: 'warning'
 const danger: CommunicationCell = { available: true, on: false, risk: 'danger', reasonKey: 'r' };
 const unavailable: CommunicationCell = { available: false, on: false, risk: 'none', reasonKey: 'r' };
 const COMMUNICATION_USES: CommunicationUse[] = [
-	{ key: 'signup_code', group: 'account', cells: { email: ON, sms: ON, whatsapp: ON } },
-	{ key: 'signin_code', group: 'account', cells: { email: ON, sms: ON, whatsapp: ON } },
-	{ key: 'password_reset', group: 'account', cells: { email: ON, sms: warning, whatsapp: warning } },
-	{ key: 'email_verification', group: 'account', cells: { email: ON, sms: danger, whatsapp: danger } },
-	{ key: 'staff_invitation', group: 'account', cells: { email: ON, sms: danger, whatsapp: danger } },
-	{ key: 'order_shipped', group: 'orders', cells: { email: ON, sms: ON, whatsapp: ON } },
-	{ key: 'newsletter', group: 'marketing', cells: { email: ON, sms: unavailable, whatsapp: unavailable } },
-	{ key: 'back_in_stock', group: 'shop', cells: { email: ON, sms: ON, whatsapp: ON } },
-	{ key: 'sale_launch_announcement', group: 'marketing', cells: { email: ON, sms: warning, whatsapp: warning } },
+	{ key: 'signup_code', group: 'account', purpose: 'security', cells: { email: ON, sms: ON, whatsapp: ON } },
+	{ key: 'signin_code', group: 'account', purpose: 'security', cells: { email: ON, sms: ON, whatsapp: ON } },
+	{
+		key: 'password_reset',
+		group: 'account',
+		purpose: 'security',
+		cells: { email: ON, sms: warning, whatsapp: warning },
+	},
+	{
+		key: 'email_verification',
+		group: 'account',
+		purpose: 'security',
+		cells: { email: ON, sms: danger, whatsapp: danger },
+	},
+	{
+		key: 'staff_invitation',
+		group: 'account',
+		purpose: 'security',
+		cells: { email: ON, sms: danger, whatsapp: danger },
+	},
+	{ key: 'order_shipped', group: 'orders', purpose: 'business', cells: { email: ON, sms: ON, whatsapp: ON } },
+	{
+		key: 'newsletter',
+		group: 'marketing',
+		purpose: 'business',
+		cells: { email: ON, sms: unavailable, whatsapp: unavailable },
+	},
+	{ key: 'back_in_stock', group: 'shop', purpose: 'business', cells: { email: ON, sms: ON, whatsapp: ON } },
+	{
+		key: 'sale_launch_announcement',
+		group: 'marketing',
+		purpose: 'business',
+		cells: { email: ON, sms: warning, whatsapp: warning },
+	},
 ];
 
 const use = (key: string) => {
@@ -80,6 +106,14 @@ describe('communication cells', () => {
 		expect(communicationGroupForTemplate('new_launch_announcement', COMMUNICATION_USES)).toBe('marketing');
 		expect(communicationGroupForTemplate('something_else', COMMUNICATION_USES)).toBe('account');
 		expect(communicationGroupForTemplate('back_in_stock', [])).toBe('account');
+	});
+
+	it('says which templates are security messages, by the purpose of the message they belong to', () => {
+		for (const key of ['otp_register', 'otp_login', 'password_reset', 'verify_email', 'admin_invite'])
+			expect(isSecurityTemplate(key, COMMUNICATION_USES)).toBe(true);
+		expect(isSecurityTemplate('order_shipped', COMMUNICATION_USES)).toBe(false);
+		// A template of no approved message is not one.
+		expect(isSecurityTemplate('something_else', COMMUNICATION_USES)).toBe(false);
 	});
 });
 

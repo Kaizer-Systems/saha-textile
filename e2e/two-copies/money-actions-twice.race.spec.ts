@@ -140,7 +140,6 @@ test.describe('money actions sent twice across two API copies', () => {
 				`/admin/orders/${orderId}/requests`,
 				{
 					amountINR: (order['balance'] as { dueINR: number }).dueINR,
-					currency: 'USD',
 					validDays: 7,
 					revision: order.revision,
 				},

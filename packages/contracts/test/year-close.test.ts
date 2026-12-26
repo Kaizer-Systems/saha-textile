@@ -71,9 +71,22 @@ const view = {
 describe('the year-close page', () => {
 	it('shows the year, its checks, what may go ahead, and the close once made', () => {
 		// V-15: the banks at the year's end, none when left out; A-27 and C-19: no stock or payroll part where not kept.
-		expect(YearCloseView.parse(view)).toEqual({ ...view, banks: [], stock: null, payroll: [] });
+		// Nothing yet said of a closing out of date, a year finalised, waiting or asked to be reopened, or who holds it.
+		const unsaid = {
+			closingOutOfDate: false,
+			finalised: null,
+			history: [],
+			laterYear: null,
+			lockHolders: [],
+			openingChanged: null,
+			reopenBlocked: null,
+			reopenRequest: null,
+			waitsForYear: null,
+		};
+		expect(YearCloseView.parse(view)).toEqual({ ...view, ...unsaid, banks: [], stock: null, payroll: [] });
 		const closed = {
 			...view,
+			...unsaid,
 			done: 10,
 			canPostClosing: true,
 			canClose: true,

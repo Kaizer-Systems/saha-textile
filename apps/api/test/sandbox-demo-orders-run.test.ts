@@ -522,7 +522,6 @@ describe('the demo orders run: each order, step by step', () => {
 		expect(create[1]).toMatchObject({ indianInvoiceAddress: { countryCode: 'IN', postalCode: '700016' } });
 		expect(api.calls.find((call) => call.path.endsWith('/requests'))?.body).toEqual({
 			amountINR: 5000,
-			currency: 'INR',
 			validDays: 7,
 			revision: 3,
 		});

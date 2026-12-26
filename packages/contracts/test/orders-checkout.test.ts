@@ -130,7 +130,8 @@ describe('document numbers (DEC-NUMBERING)', () => {
 		const settings = DocumentNumberingSettings.parse(DEFAULT_DOCUMENT_NUMBERING);
 		for (const type of NumberedDocumentType.options) expect(settings.series[type]).toBeDefined();
 		expect(settings.series.taxInvoice).toMatchObject({ prefix: 'TI', digits: 6, reset: 'fy' });
-		expect(settings.series.purchaseEntry.digits).toBe(5);
+		// Six digits on every paper: a series stays 16 characters or fewer, the longest a GST document number may be.
+		expect(settings.series.purchaseEntry.digits).toBe(6);
 		expect(settings.order).toMatchObject({ kind: 'yearMonthRandom', prefix: 'ST', randomDigits: 6 });
 	});
 
@@ -221,11 +222,13 @@ describe('businesses', () => {
 	});
 
 	it('records a one-off set-off only with its own signed copy', () => {
-		expect(SetOffWrite.safeParse({ amountINR: 5000, basis: { kind: 'oneOff' }, note: 'agreed' }).success).toBe(
-			false,
-		);
+		const requestKey = 'setoff-0000-0001';
+		expect(
+			SetOffWrite.safeParse({ requestKey, amountINR: 5000, basis: { kind: 'oneOff' }, note: 'agreed' }).success,
+		).toBe(false);
 		expect(
 			SetOffWrite.safeParse({
+				requestKey,
 				amountINR: 5000,
 				basis: { kind: 'oneOff', reference: 'SO-1', signedOn: '2026-11-20', mediaId: 'med_1' },
 				note: 'agreed in writing',

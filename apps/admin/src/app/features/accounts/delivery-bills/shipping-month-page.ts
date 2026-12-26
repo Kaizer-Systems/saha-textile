@@ -88,9 +88,10 @@ export class ShippingMonthPage {
 
 	howMatched(bill: ShippingMonthBill): string {
 		if (bill.mode !== 'itemised') return this.t(`ms_how_${bill.mode}`);
-		return bill.withReason
+		const how = bill.withReason
 			? this.t(counted('ms_how_itemised_reason', bill.withReason), { count: bill.withReason })
 			: this.t('ms_how_itemised');
+		return bill.repeated ? how + this.t('bp_rows_repeated', { count: bill.repeated }) : how;
 	}
 
 	/** What the customer was charged: "₹150 (split)" for a split's extra charge, "(split, due)" until it is billed. */

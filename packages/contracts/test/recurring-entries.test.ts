@@ -83,7 +83,7 @@ describe('a recurring entry', () => {
 			updatedAt: '2026-11-24T10:00:00.000Z',
 			version: 0,
 		};
-		expect(RecurringEntry.parse(saved)).toEqual({ ...saved, lastMadeOn: null, lastDraftId: null });
+		expect(RecurringEntry.parse(saved)).toEqual({ ...saved, lastMadeOn: null, lastDraftId: null, missedOn: [] });
 		expect(
 			RecurringEntry.parse({ ...saved, nextOn: '2027-01-01', lastMadeOn: '2026-12-01', lastDraftId: 'vd_9' }),
 		).toMatchObject({ lastMadeOn: '2026-12-01', lastDraftId: 'vd_9' });

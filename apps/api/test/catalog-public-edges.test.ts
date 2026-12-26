@@ -701,9 +701,11 @@ describe('add-on prices', () => {
 		expect(prices).toEqual([null, 600, 900]);
 	});
 
-	it('charges nothing when no template answers', async () => {
+	it('offers no made-to-measure value once the template is gone: it has no limits and no price (B-18)', async () => {
 		const page = await build({ rows: [stitched] }).service.page('red-saree');
-		expect(page.optionGroups[0]?.terms[1]?.priceDeltaINR).toBeNull();
+		expect(page.optionGroups[0]?.terms.map((row) => row.code)).toEqual(['none']);
+		expect(page.optionGroups[0]?.defaultTermCode).toBe('none');
+		expect(page.measurements).toBeNull();
 	});
 
 	it('names each measurement in the language asked for', async () => {

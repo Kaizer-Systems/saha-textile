@@ -1,5 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { MessageOutboxRepository, QueueStatsPort, ShopEventRepository } from '@saha-textile/core-domain';
+import {
+	endMoment,
+	type MessageOutboxRepository,
+	type QueueStatsPort,
+	type ShopEventRepository,
+} from '@saha-textile/core-domain';
 import type { MessageOutboxEntry, OpsJobs, OpsMessages, OpsSaleEvents } from '@saha-textile/contracts';
 
 import { MESSAGE_OUTBOX_REPOSITORY, QUEUE_STATS, SHOP_EVENT_REPOSITORY } from '../infra/tokens';
@@ -27,7 +32,7 @@ export class OpsService {
 	async saleEvents(now = new Date()): Promise<OpsSaleEvents> {
 		const events = (await this.events.listPublished())
 			.flatMap((event) =>
-				event.type === 'sale' && event.startsAt && event.endsAt && Date.parse(event.endsAt) > now.getTime()
+				event.type === 'sale' && event.startsAt && event.endsAt && endMoment(event.endsAt) > now
 					? [{ id: event.id, startsAt: event.startsAt, endsAt: event.endsAt }]
 					: [],
 			)
@@ -44,12 +49,16 @@ export class OpsService {
 		for (const channel of CHANNELS) {
 			const total = await count(channel);
 			if (!total) continue;
-			const [sent, delivered, failed, queued] = await Promise.all([
+			const [sent, delivered, undelivered, refused, queued] = await Promise.all([
 				count(channel, 'sent'),
 				count(channel, 'delivered'),
+				count(channel, 'undelivered'),
 				count(channel, 'failed'),
 				count(channel, 'queued'),
 			]);
+			// A message the provider accepted and then could not deliver counts as failed, beside those it refused, so the
+			// rest (held back by a switch, consent or the plan) stays `suppressed`.
+			const failed = refused + undelivered;
 			channels.push({
 				channel,
 				total,

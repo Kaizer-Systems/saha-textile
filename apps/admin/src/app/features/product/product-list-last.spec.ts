@@ -1,12 +1,13 @@
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
@@ -14,6 +15,10 @@ import { ProductService } from '@data-access/services/product.service';
 import { Product } from './product';
 
 const h = vi.hoisted(() => ({ page: undefined as unknown }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/product.queries', async () => {
 	const { signal: make } = await import('@angular/core');
 	return {
@@ -31,7 +36,12 @@ const bulkRow = (id: string, outcome: string, reason: string | null = null, gaps
 	copySku: null,
 });
 
-const make = (popupAnswer: unknown = undefined, platform = 'browser') => {
+interface Asked {
+	page: number;
+	pageSize: number;
+}
+const noDrafts = (_: Asked) => ({ items: [] as unknown[], total: 0 });
+const make = (popupAnswer: unknown = undefined, platform = 'browser', draftList = noDrafts) => {
 	const service = {
 		bulk: vi.fn(() => of({ dryRun: true, rows: [bulkRow('p1', 'done')] })),
 		goLive: vi.fn(() => of({ live: true, gaps: [] })),
@@ -46,11 +56,18 @@ const make = (popupAnswer: unknown = undefined, platform = 'browser') => {
 			result: popupAnswer instanceof Error ? Promise.reject(popupAnswer) : Promise.resolve(popupAnswer),
 		})),
 	};
-	const drafts = { list: vi.fn(() => of({ items: [], mine: 0 })) };
+	const drafts = { list: vi.fn((asked: Asked) => of(draftList(asked))) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{ provide: Router, useValue: router },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 			{ provide: ProductService, useValue: service },
 			{ provide: NotificationService, useValue: toasts },
 			{ provide: NgbModal, useValue: modals },
@@ -98,7 +115,7 @@ describe('Product list: the last cases', () => {
 		const { page } = make();
 		TestBed.tick();
 		const [row] = page.tableConfig().data;
-		expect(row?.name).toContain('Silk &#38; Cotton');
+		expect(row?.name).toContain('>Silk &amp; Cotton</span>');
 		expect(row?.shop).toContain('hidden_from_shop');
 		const pickView = page.tableConfig().pickView as (row: unknown) => { image: string | null; detail: string };
 		expect(
@@ -119,6 +136,40 @@ describe('Product list: the last cases', () => {
 			image: null,
 			detail: 'S-2 · ₹900',
 		});
+		h.page = undefined;
+	});
+
+	it('draws the words of a pill as words, whatever signs a language’s own text holds', () => {
+		h.page = { items: [listRow({ showOnShop: true })], total: 1 };
+		const { page } = make();
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((key: string) =>
+			key === 'shown' ? 'Shown <to all> & sold' : key) as never);
+		TestBed.tick();
+		expect(page.tableConfig().data[0]?.shop).toBe(
+			'<div class="status-in_stock"><span>Shown &#60;to all&#62; &#38; sold</span></div>',
+		);
+		h.page = undefined;
+	});
+
+	it('marks every product with a draft of changes, past the first hundred drafts', async () => {
+		h.page = { items: [listRow({ id: 'p130' }), listRow({ id: 'p131' }), listRow({ id: 'p7' })], total: 3 };
+		const all = Array.from({ length: 131 }, (_, at) => ({
+			id: `d${at}`,
+			kind: at === 7 ? 'new' : 'edit',
+			productId: at === 7 ? null : `p${at}`,
+		}));
+		const { page, drafts } = make(undefined, 'browser', ({ page: at, pageSize }) => ({
+			items: all.slice((at - 1) * pageSize, at * pageSize),
+			total: all.length,
+		}));
+		await flush();
+		TestBed.tick();
+		expect(drafts.list).toHaveBeenCalledTimes(2);
+		expect(page.tableConfig().data.map((row) => String(row.name).includes('product_draft_of_changes'))).toEqual([
+			true,
+			false,
+			false,
+		]);
 		h.page = undefined;
 	});
 

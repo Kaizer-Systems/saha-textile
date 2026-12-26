@@ -41,13 +41,13 @@
 	>
 		<thead>
 			<tr>
-				<th></th>
-				<th>{{ 'gh_col_occasion' | transloco }}</th>
-				<th>{{ 'gh_first_in_shop' | transloco }}</th>
-				<th>{{ 'gh_col_designs' | transloco }}</th>
-				<th>{{ 'gh_col_sold' | transloco }}</th>
-				<th>{{ 'gh_col_live' | transloco }}</th>
-				<th></th>
+				<th class="holds-actions"></th>
+				<th class="holds-actions">{{ 'gh_col_occasion' | transloco }}</th>
+				<th class="holds-name">{{ 'gh_first_in_shop' | transloco }}</th>
+				<th class="holds-text">{{ 'gh_col_designs' | transloco }}</th>
+				<th class="holds-count">{{ 'gh_col_sold' | transloco }}</th>
+				<th class="holds-pill">{{ 'gh_col_live' | transloco }}</th>
+				<th class="holds-actions"></th>
 			</tr>
 		</thead>
 		<tbody
@@ -81,7 +81,14 @@
 						{{ name(o, 'bn') }} · {{ 'gh_kind_' + o.kind | transloco }}
 					</span>
 				</td>
-				<td>{{ season(o) }}</td>
+				<td>
+					<span
+						class="name-lines"
+						[title]="season(o)"
+					>
+						{{ season(o) }}
+					</span>
+				</td>
 				<td>
 					{{ (designsOf(o).length === 1 ? 'gh_designs_one' : 'gh_designs_count') | transloco: { count:
 					designsOf(o).length } }}

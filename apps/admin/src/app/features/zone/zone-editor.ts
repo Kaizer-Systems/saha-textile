@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -8,7 +8,8 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import {
 	ZONE_TIERS,
@@ -25,6 +26,7 @@ import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { ZoneConditions } from './zone-conditions';
@@ -39,22 +41,13 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 	]);
 }
 
-/**
- * The rules the server flagged (refusal `zone_rule_problems`, params `{ problems: [{ ruleId, problem }] }`),
- * read from the error body as the API sends it (directly or wrapped once).
- */
+/** The rules the server flagged: it sends one issue for each mistake (`zone_rule_problems`), naming its rule. */
 export function zoneProblemsOf(error: unknown): Map<string, string[]> {
 	const map = new Map<string, string[]>();
-	const outer = (error as { error?: unknown } | null)?.error;
-	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
-	const body = (wrapped && typeof wrapped === 'object' ? wrapped : outer) as { issues?: unknown } | undefined;
-	const issues = Array.isArray(body?.issues) ? body.issues : [];
-	for (const issue of issues as Array<{ params?: { problems?: unknown } }>) {
-		const rows = Array.isArray(issue?.params?.problems) ? issue.params.problems : [];
-		for (const row of rows as Array<{ ruleId?: unknown; problem?: unknown }>) {
-			if (typeof row.ruleId !== 'string' || typeof row.problem !== 'string') continue;
-			map.set(row.ruleId, [...(map.get(row.ruleId) ?? []), row.problem]);
-		}
+	for (const { code, params } of apiIssues(error)) {
+		if (code !== 'zone_rule_problems') continue;
+		const rule = String(params?.['rule'] ?? '');
+		map.set(rule, [...(map.get(rule) ?? []), String(params?.['problem'] ?? '')]);
 	}
 	return map;
 }
@@ -85,7 +78,17 @@ export function localInputToIso(value: string): string | null {
 	templateUrl: './zone-editor.html',
 	// The shipping rule builder's block layout, shared as it is (no new styles).
 	styleUrls: ['../shipping/builder/rule-builder.scss'],
-	imports: [CdkDrag, CdkDragHandle, CdkDropList, RouterModule, Select2, TranslocoModule, ZoneConditions, ZoneFormula],
+	imports: [
+		CdkDrag,
+		CdkDragHandle,
+		CdkDropList,
+		DateBox,
+		RouterModule,
+		Select2,
+		TranslocoModule,
+		ZoneConditions,
+		ZoneFormula,
+	],
 })
 export class ZoneEditor {
 	private readonly route = inject(ActivatedRoute);
@@ -189,7 +192,7 @@ export class ZoneEditor {
 			this.rules.set(zone.rules);
 			this.productOptions.update((rows) => this.withChosen(rows));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -212,6 +215,7 @@ export class ZoneEditor {
 		revealOpened(document, `zone_rule_${rule.id}`);
 	}
 
+	/** The copy keeps the rule's days, so nothing applies longer unnoticed; one that has gone by is refused in its box. */
 	duplicate(rule: ZoneRule): void {
 		const copy: ZoneRule = {
 			...structuredClone(rule),
@@ -284,6 +288,13 @@ export class ZoneEditor {
 
 	readonly toLocal = isoToLocalInput;
 	readonly fromLocal = localInputToIso;
+	private readonly dateBoxes = viewChildren(DateBox);
+	private readonly savedRules = computed(() => new Map(this.zone()?.rules.map((rule) => [rule.id, rule])));
+
+	/** A rule's start or end as it was saved, which it may keep; none for a rule that is new here. */
+	savedAt(rule: ZoneRule, end: 'validFrom' | 'validUntil'): string {
+		return isoToLocalInput(this.savedRules().get(rule.id)?.[end] ?? null);
+	}
 
 	/* ------------------------------------------------------------------ Try it */
 
@@ -323,7 +334,7 @@ export class ZoneEditor {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.trying.set(false);
 		}
@@ -364,7 +375,13 @@ export class ZoneEditor {
 	/* ------------------------------------------------------------------ save and status */
 
 	canSave(): boolean {
-		return !this.saving() && !this.readOnly() && !!this.name().trim() && /^[A-Z][A-Z0-9-]{1,23}$/.test(this.code());
+		return (
+			!this.saving() &&
+			!this.readOnly() &&
+			!!this.name().trim() &&
+			/^[A-Z][A-Z0-9-]{1,23}$/.test(this.code()) &&
+			!this.dateBoxes().some((box) => box.invalid())
+		);
 	}
 
 	async save(): Promise<PriceZone | null> {
@@ -393,7 +410,7 @@ export class ZoneEditor {
 			return saved;
 		} catch (error) {
 			this.readProblems(error);
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 			return null;
 		} finally {
 			this.saving.set(false);
@@ -417,7 +434,7 @@ export class ZoneEditor {
 			this.notifier.showSuccess(this.transloco.translate(`zone_status_saved_${status}`));
 		} catch (error) {
 			this.readProblems(error);
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.saving.set(false);
 		}

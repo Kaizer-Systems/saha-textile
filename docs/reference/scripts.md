@@ -3,7 +3,7 @@ title: Repository scripts
 description: A map of the scripts folder and the server's own scripts, with what each file does, how it is run and the page that explains its subject.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: scripts folder map check guards secrets deploy layout server pipeline geo spaces db accounts-e2e split-server portal release-console test-support test-report fonts speed gate bin deploy.sh receive-release observe
 source_of_truth:
     - scripts
@@ -28,23 +28,28 @@ The repository's own tools live in `scripts/`, and the scripts a server runs liv
 
 Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#repository-guards) says what each rejects.
 
-| File                                    | Command                                                                                        |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                    |
-| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                            |
-| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                    |
-| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                      |
-| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                       |
-| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                   |
-| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                               |
-| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                               |
-| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                               |
-| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                       |
-| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                |
-| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json` |
-| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                   |
+| File                                    | Command                                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-nitro-handlers.mjs`      | `pnpm check:nitro-handlers`                                                                                               |
+| `scripts/check-naming.sh`               | `pnpm check:naming`                                                                                                       |
+| `scripts/check-account-naming.mjs`      | `pnpm check:account-naming`                                                                                               |
+| `scripts/check-browser-auth.mjs`        | `pnpm check:browser-auth`                                                                                                 |
+| `scripts/check-i18n-parity.mjs`         | `pnpm check:i18n-parity`                                                                                                  |
+| `scripts/check-route-contracts.mjs`     | `pnpm check:route-contracts`                                                                                              |
+| `scripts/check-route-authorization.mjs` | `pnpm check:route-authorization`                                                                                          |
+| `scripts/portal/route-inventory.mjs`    | `pnpm check:route-inventory`, `pnpm docs:routes`                                                                          |
+| `scripts/check-permission-registry.mjs` | `pnpm check:permission-registry`                                                                                          |
+| `scripts/check-icon-titles.mjs`         | `pnpm check:icon-titles`                                                                                                  |
+| `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                           |
+| `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                            |
+| `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                                       |
+| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`; with `--list`, every refusal read and its word key                                            |
+| `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                              |
+| `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                   |
+| `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing |
+| `scripts/check-infisical-names.mjs`     | `pnpm check:infisical-names`                                                                                              |
 
-`scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called.
+`scripts/api-controllers.mjs` is the one reader of the API's routes. The route contract check, the route authorization check, the day rules check and the route inventory all find controllers through it: any class under `@Controller` in `apps/api/src`, whatever its file is called.
 
 ## Tests and measurements
 
@@ -67,16 +72,15 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 
 ## Local services and serving
 
-| File                                                                       | What it does                                                                       | Run by                                                                                |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `scripts/mongo-up.sh`, `mongo-status.sh`, `mongo-down.sh`, `mongo-wipe.sh` | The local MongoDB replica set                                                      | `pnpm mongo:up`, `mongo:status`, `mongo:down`, `mongo:wipe`                           |
-| `scripts/redis-up.sh`                                                      | The local Redis                                                                    | `pnpm redis:up`                                                                       |
-| `scripts/setup-local-https.sh`                                             | Local certificates from an authority only this machine trusts                      | `pnpm setup:local-https`                                                              |
-| `scripts/stack.sh`                                                         | The full local stack: `certs`, `env`, `up`, `down`, `logs`, `status`               | `pnpm stack:*`                                                                        |
-| `scripts/serve-built-frontend.mjs`                                         | Builds one app for production, serves it and rebuilds on a change                  | `pnpm start:storefront`, `pnpm start:admin`                                           |
-| `scripts/serve-developer-portal-persistent.mjs`                            | Builds and serves the whole portal behind the local sign-in                        | `pnpm portal:persistent`                                                              |
-| `scripts/developer-portal-local-auth.mjs`                                  | The local sign-in's rules: loopback only, credentials from the portal's local file | Imported by the persistent portal                                                     |
-| `scripts/validate-developer-portal.mjs`                                    | Checks every portal page's front matter, sources, links, wording and freshness     | `pnpm --filter @saha-textile/developer-portal validate`, and before each portal build |
+| File                                                                       | What it does                                                                   | Run by                                                                                |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `scripts/mongo-up.sh`, `mongo-status.sh`, `mongo-down.sh`, `mongo-wipe.sh` | The local MongoDB replica set                                                  | `pnpm mongo:up`, `mongo:status`, `mongo:down`, `mongo:wipe`                           |
+| `scripts/redis-up.sh`                                                      | The local Redis                                                                | `pnpm redis:up`                                                                       |
+| `scripts/setup-local-https.sh`                                             | Local certificates from an authority only this machine trusts                  | `pnpm setup:local-https`                                                              |
+| `scripts/stack.sh`                                                         | The full local stack: `certs`, `env`, `up`, `down`, `logs`, `status`           | `pnpm stack:*`                                                                        |
+| `scripts/serve-built-frontend.mjs`                                         | Builds one app for production, serves it and rebuilds on a change              | `pnpm start:storefront`, `pnpm start:admin`                                           |
+| `scripts/serve-developer-portal-persistent.mjs`                            | Builds and serves the whole portal behind its sign-in                          | `pnpm portal:persistent`                                                              |
+| `scripts/validate-developer-portal.mjs`                                    | Checks every portal page's front matter, sources, links, wording and freshness | `pnpm --filter @saha-textile/developer-portal validate`, and before each portal build |
 
 ## `scripts/secrets`
 
@@ -171,18 +175,20 @@ The Release Console's commands and the code its Mac helper runs. [Release Consol
 
 ## `scripts/portal` and `scripts/ca-questionnaire`
 
-| File                                                    | What it does                                                                                                       | Run by                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| `portal/build-site.mjs`                                 | The portal's one composite build: Docusaurus with Storybook, TypeDoc, the API reference and the database catalogue | The persistent portal and the portal image |
-| `portal/serve.mjs`                                      | Runs the portal's release image on a Mac                                                                           | `pnpm portal:serve`                        |
-| `portal/access-config.mjs`                              | Checks the portal's access settings file against its baseline                                                      | `pnpm portal:access`                       |
-| `portal/access-gate.mjs`, `site-probes.mjs`             | The portal's release gate and the list of addresses it probes                                                      | `pnpm portal:gate`                         |
-| `portal/portal-release.mjs`                             | Writes the folder a portal deploy ships, and runs the gate                                                         | The Deploy tools workflow                  |
-| `portal/sandbox-target.mjs`                             | Decides where the API reference's sandbox requests go                                                              | Imported                                   |
-| `portal/route-inventory.mjs`, `route-inventory-text.md` | Writes the API route inventory page from the controllers and its hand-written text                                 | `pnpm docs:routes`                         |
-| `ca-questionnaire/build-word.mjs`                       | Writes a questionnaire page as a Word form                                                                         | Directly with Node                         |
-| `ca-questionnaire/read-answers.mjs`                     | Reads the answers from a returned Word file                                                                        | Directly with Node                         |
-| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and its answers program read                                 | The portal build and the answers program   |
+| File                                                    | What it does                                                                                                       | Run by                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| `portal/build-site.mjs`                                 | The portal's one composite build: Docusaurus with Storybook, TypeDoc, the API reference and the database catalogue | The persistent portal, the portal image and CI |
+| `portal/sign-in-files.mjs`                              | The sign-in's files, their addresses, and the build step that adds them and the idle lock to the site              | The portal's build and the persistent portal   |
+| `portal/mac-door.mjs`                                   | Asks the portal's own program about each request on a Mac, and starts it                                           | The persistent portal                          |
+| `portal/serve.mjs`                                      | Runs the portal's release image on a Mac                                                                           | `pnpm portal:serve`                            |
+| `portal/access-config.mjs`                              | Checks the portal's access settings file against its baseline                                                      | `pnpm portal:access`                           |
+| `portal/access-gate.mjs`, `site-probes.mjs`             | The portal's release gate and the list of addresses it probes                                                      | `pnpm portal:gate`                             |
+| `portal/portal-release.mjs`                             | Writes the folder a portal deploy ships, and runs the gate                                                         | The Deploy tools workflow                      |
+| `portal/sandbox-target.mjs`                             | Decides where the API reference's sandbox requests go                                                              | Imported                                       |
+| `portal/route-inventory.mjs`, `route-inventory-text.md` | Writes the API route inventory page from the controllers and its hand-written text                                 | `pnpm docs:routes`                             |
+| `ca-questionnaire/build-word.mjs`                       | Writes a questionnaire page as a Word form                                                                         | Directly with Node                             |
+| `ca-questionnaire/read-answers.mjs`                     | Reads the answers from a returned Word file                                                                        | Directly with Node                             |
+| `ca-questionnaire/live-questions.mjs`                   | Writes the questions file the live questionnaire page and the portal service read                                  | The portal build and the portal service        |
 
 ## Fonts and fallback pages
 
@@ -199,25 +205,27 @@ Run these only when a font changes. Each writes files that are committed.
 
 `docker/production/bin/` travels inside every release. On a server the live release's copy is at `/opt/saha-textile/current/bin/`. Two of them are the only commands their SSH keys may run.
 
-| File                 | What it does                                                                                                                                                                            | Run by                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `receive-release.sh` | The deploy user's only command. Takes a release, or one request: `rollback`, `restart`, `scale`, `traffic`, `rotation`, `wave`, `undo`, `retire`, `move`, `status`, `layout`, `address` | The deploy job, over SSH                        |
-| `observe.sh`         | The observer's only command. Answers read-only requests: `containers`, `logs`, `releases`, `disk`, `db-report`                                                                          | The Release Console, over SSH                   |
-| `deploy.sh`          | Deploys one release on one server. `--check-only` checks the folder and starts nothing                                                                                                  | `receive-release.sh`                            |
-| `deploy-wave.sh`     | One wave of a layout's deploy on this server                                                                                                                                            | `receive-release.sh`                            |
-| `rollback.sh`        | Puts the previous release back. Code and settings, not data                                                                                                                             | `receive-release.sh`; by hand                   |
-| `backup.sh`          | The encrypted backup of the database and Redis                                                                                                                                          | The nightly timer, `deploy.sh`, a move; by hand |
-| `restore.sh`         | Replaces the shop's database with one backup and rebuilds search                                                                                                                        | By hand                                         |
-| `restart.sh`         | Restarts one part of the live release, each copy in turn                                                                                                                                | `receive-release.sh`                            |
-| `scale.sh`           | Changes how many copies of one part run                                                                                                                                                 | `receive-release.sh`                            |
-| `traffic.sh`         | Takes one copy out of traffic, or puts it back                                                                                                                                          | `receive-release.sh`                            |
-| `move-step.sh`       | One step of moving a data part between servers                                                                                                                                          | `receive-release.sh`                            |
-| `renew-certs.sh`     | Gets or renews a public certificate for an environment not behind Cloudflare                                                                                                            | A deploy, and the server's daily timer          |
-| `reboot-check.sh`    | Reboots the server in its slot once a pending reboot has waited 7 days                                                                                                                  | The server's 10-minute timer                    |
-| `scaler-host.sh`     | The root half of the server's scaler: writes what runs, and carries out the scaler's requests under the server's lock                                                                   | A systemd unit                                  |
-| `env-lock.sh`        | Takes, renews and gives back the environment's change and backup locks                                                                                                                  | Sourced                                         |
-| `lib.sh`             | Functions the others share: Compose for one release, the edge's lists of copies, the side-by-side swap, secret owners                                                                   | Sourced                                         |
-| `mongo-members.js`   | Prepares the database's login and keeps a replica set's members as the layout lists them                                                                                                | `lib.sh`, in the database's own shell           |
+| File                 | What it does                                                                                                                                                                                                                                                                               | Run by                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `receive-release.sh` | The deploy user's only command. Takes a release, or one request: `rollback`, `restart`, `scale`, `traffic`, `rotation`, `wave`, `undo`, `retire`, `move`, `status`, `layout`, `address`                                                                                                    | The deploy job, over SSH                           |
+| `observe.sh`         | The observer's only command. Answers read-only requests: `containers`, `logs` (each line masked), `releases`, `disk`, `db-report`                                                                                                                                                          | The Release Console, over SSH                      |
+| `deploy.sh`          | Deploys one release on one server. `--check-only` checks the folder and starts nothing                                                                                                                                                                                                     | `receive-release.sh`                               |
+| `deploy-wave.sh`     | One wave of a layout's deploy on this server                                                                                                                                                                                                                                               | `receive-release.sh`                               |
+| `rollback.sh`        | Puts the previous release back. Code and settings, not data                                                                                                                                                                                                                                | `receive-release.sh`; by hand                      |
+| `backup.sh`          | The encrypted backup of the database and Redis                                                                                                                                                                                                                                             | The nightly timer, `deploy.sh`, a move; by hand    |
+| `backup-check.sh`    | Reports a production backup that is too old, or was never made, the way a failed one is reported                                                                                                                                                                                           | `reboot-check.sh`, every 10 minutes                |
+| `restore.sh`         | Replaces the shop's database with one backup: reads the copy to its end, stops the apps, saves the database as it stands, replaces it and starts the shop. `restore.sh pause` and `restore.sh resume` do it for a server that runs only the apps; `restore.sh search` rebuilds search only | By hand                                            |
+| `restart.sh`         | Restarts one part of the live release, each copy in turn                                                                                                                                                                                                                                   | `receive-release.sh`                               |
+| `scale.sh`           | Changes how many copies of one part run                                                                                                                                                                                                                                                    | `receive-release.sh`                               |
+| `traffic.sh`         | Takes one copy out of traffic, or puts it back                                                                                                                                                                                                                                             | `receive-release.sh`                               |
+| `move-step.sh`       | One step of moving a data part between servers                                                                                                                                                                                                                                             | `receive-release.sh`                               |
+| `renew-certs.sh`     | Gets or renews a public certificate for an environment not behind Cloudflare                                                                                                                                                                                                               | A deploy, and the server's daily timer             |
+| `reboot-check.sh`    | Runs `backup-check.sh` and `boot.sh --check`, has a Redis Sentinel that holds a copy for down sign in again, then reboots the server in its slot once a pending reboot has waited 7 days                                                                                                   | The server's 10-minute timer                       |
+| `boot.sh`            | Brings every part of the live release back after any start of the server, checks each, and reports one that is not back                                                                                                                                                                    | `saha-textile-boot.service`, `restore.sh`; by hand |
+| `scaler-host.sh`     | The root half of the server's scaler: writes what runs, and carries out the scaler's requests under the server's lock                                                                                                                                                                      | A systemd unit                                     |
+| `env-lock.sh`        | Takes, renews and gives back the environment's change and backup locks                                                                                                                                                                                                                     | Sourced                                            |
+| `lib.sh`             | Functions the others share: Compose for one release, the edge's lists of copies, the side-by-side swap, secret owners                                                                                                                                                                      | Sourced                                            |
+| `mongo-members.js`   | Prepares the database's login and keeps a replica set's members as the layout lists them                                                                                                                                                                                                   | `lib.sh`, in the database's own shell              |
 
 ## Adding a script
 

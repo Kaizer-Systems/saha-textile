@@ -12,6 +12,9 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 }));
 
 import { AdminCartService } from '../src/admin-orders/admin-cart.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const row = (over: Record<string, unknown> = {}) => ({
 	sku: 'SAR-1',

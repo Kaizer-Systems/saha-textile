@@ -41,11 +41,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'accounts_month' | transloco }}</th>
+							<th class="holds-label">{{ 'accounts_month' | transloco }}</th>
 							@for (c of columns; track c.key) {
-							<th>{{ 'accounts_col_' + c.key | transloco }}</th>
+							<th class="holds-date">{{ 'accounts_col_' + c.key | transloco }}</th>
 							}
-							<th>GSTR-3B</th>
+							<th class="holds-pill">GSTR-3B</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -69,10 +69,16 @@
 								>
 									{{ 'accounts_state_' + state(m, c.parts) | transloco }}
 								</span>
+								@if (reopened(m, c.parts); as again) {
+								<small class="d-block text-muted">
+									{{ 'accounts_reopened_by' | transloco: { name: again.byName, day: (again.reopenedOn
+									| date: 'd MMM y') } }}
+								</small>
+								}
 							</td>
 							}
 							<td>
-								@if (gstr3b(m); as g) { @if (canLock() && g.filed < g.of) {
+								@if (gstr3b(m); as g) { @if (canLock() && toFile(m).length) {
 								<a
 									href="javascript:void(0)"
 									[class.text-success]="g.filed === g.of && g.of > 0"
@@ -84,8 +90,19 @@
 								} @else {
 								<span [class.text-success]="g.filed > 0 && g.filed === g.of">
 									{{ (g.of === 0 ? 'accounts_gst_no_gstin' : g.filed === g.of ? 'accounts_gst_filed' :
-									'accounts_gst_not_filed') | transloco }}
+									g.filed ? 'accounts_gst_some_filed' : 'accounts_gst_not_filed') | transloco: {
+									filed: g.filed, of: g.of } }}
 								</span>
+								} } @if (administrator()) { @for (r of toTakeBack(m); track r.id) {
+								<a
+									href="javascript:void(0)"
+									class="d-block small text-decoration-underline"
+									[id]="'periods_take_back_' + r.id"
+									(click)="takeBackFiling(r, m)"
+								>
+									{{ 'gst_filing_take_back' | transloco }} {{ activeRegistrations().length > 1 ?
+									r.gstin : '' }}
+								</a>
 								} }
 							</td>
 						</tr>
@@ -101,6 +118,15 @@
 				</div>
 				}
 			</div>
+			<p class="small text-muted mt-3 mb-0">
+				{{ 'accounts_gst_filed_where' | transloco }}
+				<a
+					class="text-decoration-underline"
+					routerLink="/accounts/gst/returns"
+				>
+					{{ 'gst_returns_title' | transloco }}
+				</a>
+			</p>
 		</div>
 	</div>
 	@if (canLock()) {
@@ -306,12 +332,14 @@
 				>
 					{{ 'accounts_filed_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="file_filed_on"
-					[ngModel]="filedOn()"
-					(ngModelChange)="filedOn.set($event)"
+				<app-date-box
+					boxId="file_filed_on"
+					field="gstFiling.filedOn"
+					[follows]="periodOver()"
+					[required]="true"
+					[filled]="true"
+					[(value)]="filedOn"
+					#filedDay
 				/>
 			</div>
 		</div>
@@ -368,8 +396,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="file_confirm"
-			[disabled]="filing() || !fileRegistration() || arn().trim().length < 10"
-			(click)="markFiled()"
+			[disabled]="filing() || !fileRegistration() || arn().trim().length < 10 || !filedOn() || filedDay.invalid()"
+			(click)="filedDay.invalid() || markFiled()"
 		>
 			{{ 'accounts_mark_filed_lock' | transloco }}
 		</button>

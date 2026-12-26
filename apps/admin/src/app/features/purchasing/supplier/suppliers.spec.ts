@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,12 +7,13 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
-import { GeoGateway } from '@core/geo/geo.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -39,6 +42,17 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	// The supplier page's tab lists: their contents are drawn by the template, not asserted here.
 	injectQuery: (options: () => unknown) => (options(), { data: () => undefined }),
 }));
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [
+		{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' },
+		{ code: 'US', name: 'United States', callingCode: '1', phoneCode: '1' },
+	],
+	notOffered: [],
+};
+const lists = signal<unknown>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 /** Settings › Shop details: the company's home State a new supplier starts in (audit MC-05). */
 const shop = signal<unknown>({ homeStateCode: '19' });
 vi.mock('@core/purchasing/stock.gateway', () => ({
@@ -64,17 +78,8 @@ function render<T>(
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: Router, useValue: router },
-			{
-				provide: GeoGateway,
-				useValue: {
-					countries: () =>
-						of([
-							{ code: 'IN', name: 'India' },
-							{ code: 'US', name: 'United States' },
-						]),
-				},
-			},
 			{
 				provide: ActivatedRoute,
 				useValue: { snapshot: { paramMap: convertToParamMap(routeId ? { id: routeId } : {}) } },
@@ -261,6 +266,62 @@ describe('SupplierList', () => {
 	});
 });
 
+describe('SupplierForm, their Udyam (MSME) registration', () => {
+	const MSME = { udyam: 'UDYAM-WB-10-0012345', size: 'micro', activity: 'trader', agreedDays: 30 } as const;
+	const filled = {
+		legalName: 'Nadia',
+		line: 'Santipur',
+		pin: '741404',
+		stateCode: '19',
+		kind: 'unregistered',
+	} as const;
+
+	it('is not sent while nobody has asked, and null for a supplier with none', () => {
+		const { page } = render(SupplierForm, {});
+		page.form.patchValue(filled);
+		expect([page.asked(), 'msme' in page.body(), page.canSave()]).toEqual([false, false, true]);
+		page.form.patchValue({ registration: 'none' });
+		expect([page.body().msme, page.canSave()]).toEqual([null, true]);
+	});
+
+	it('waits for the number in its shape, the size and what they do; the days agreed may stay empty', () => {
+		const { page } = render(SupplierForm, {});
+		page.form.patchValue({ ...filled, registration: 'udyam' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, false]);
+		page.form.patchValue({ udyam: 'UDYAM-WB-10' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, true]);
+		page.form.patchValue({ udyam: ' udyam-wb-10-0012345 ' });
+		expect([page.canSave(), page.udyamWrong()]).toEqual([false, false]);
+		page.form.patchValue({ msmeSize: 'micro' });
+		expect(page.canSave()).toBe(false);
+		page.form.patchValue({ msmeActivity: 'manufacturer' });
+		expect(page.canSave()).toBe(true);
+		expect(page.body().msme).toEqual({ ...MSME, activity: 'manufacturer', agreedDays: null });
+		page.form.patchValue({ agreedDays: '45' });
+		expect(page.body().msme?.agreedDays).toBe(45);
+		page.form.patchValue({ agreedDays: '0' });
+		expect(page.canSave()).toBe(false);
+	});
+
+	it('opens on what they answered, and a supplier abroad is never asked', async () => {
+		const read = async (msme: unknown) => {
+			const { page } = render(SupplierForm, { supplier: () => of(row({ msme } as never)) }, 'sup_1');
+			await Promise.resolve();
+			await Promise.resolve();
+			const { registration, udyam, msmeSize, msmeActivity, agreedDays } = page.form.getRawValue();
+			return { page, answer: [page.asked(), registration, udyam, msmeSize, msmeActivity, agreedDays] };
+		};
+		const { page, answer } = await read(MSME);
+		expect(answer).toEqual([true, 'udyam', MSME.udyam, 'micro', 'trader', '30']);
+		expect((await read({ ...MSME, agreedDays: null })).answer.at(-1)).toBe('');
+		expect((await read(null)).answer).toEqual([true, 'none', '', '', '', '']);
+		expect((await read(undefined)).answer.slice(0, 2)).toEqual([false, '']);
+		page.form.patchValue({ where: 'US', currency: 'USD' });
+		page.onWhereChange();
+		expect('msme' in page.body()).toBe(false);
+	});
+});
+
 describe('SupplierForm', () => {
 	it('starts new suppliers on the default terms and takes State and PAN from the GSTIN', () => {
 		const { page } = render(SupplierForm, {});
@@ -382,12 +443,14 @@ describe('SupplierForm', () => {
 		page.form.controls.rechargeStyle.setValue('');
 		await page.save();
 		expect(saveSupplier).toHaveBeenLastCalledWith(null, expect.objectContaining({ rechargeStyle: null }));
-		// The ledgers can't be read: the list stays empty.
+		// The ledgers can't be read: the list stays empty and says so, and choosing prepaid again reads it again.
 		billsForm.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		const down = render(SupplierForm, {});
 		down.page.form.controls.rechargeStyle.setValue('prepaid');
 		await down.page.onRechargeChange();
-		expect(down.page.expenseLedgers()).toEqual([]);
+		expect([down.page.expenseLedgers(), down.page.ledgersUnread()]).toEqual([[], true]);
+		await down.page.onRechargeChange();
+		expect([down.page.expenseLedgers().length, down.page.ledgersUnread()]).toEqual([1, false]);
 	});
 
 	it('loads a prepaid supplier with its expense ledger', async () => {
@@ -424,10 +487,10 @@ describe('supplier page (s03)', () => {
 	});
 
 	it('links each statement row to its document', () => {
-		expect(statementLink(statementRow('bill'))).toEqual(['/purchase-entries', 'doc_1']);
-		expect(statementLink(statementRow('payment'))).toEqual(['/purchase-entries', 'doc_1']);
-		expect(statementLink(statementRow('debit_note'))).toEqual(['/purchase-returns', 'doc_1']);
-		expect(statementLink(statementRow('claim_written_off'))).toEqual(['/purchase-returns', 'doc_1']);
+		expect(statementLink(statementRow('bill'), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
+		expect(statementLink(statementRow('payment'), 'sup_1')).toEqual(['/purchase-entries', 'doc_1']);
+		expect(statementLink(statementRow('debit_note'), 'sup_1')).toEqual(['/purchase-returns', 'doc_1']);
+		expect(statementLink(statementRow('claim_written_off'), 'sup_1')).toEqual(['/purchase-returns', 'doc_1']);
 	});
 
 	it('records a payment against the oldest due unpaid bill, and says when nothing is owed', async () => {
@@ -468,9 +531,10 @@ describe('supplier page (s03)', () => {
 							leftINR: 0,
 						},
 					],
+					total: 3,
 				}),
 			)
-			.mockReturnValueOnce(of({ items: [] }));
+			.mockReturnValueOnce(of({ items: [], total: 0 }));
 		const popup = { start: vi.fn() };
 		const { page, modals, toasts } = render(SupplierPage, { entries }, 'sup_1');
 		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve({ id: 'e1' }) });
@@ -492,7 +556,12 @@ describe('supplier page (s03)', () => {
 		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve({ id: 'pv_1' }) });
 		client.invalidateQueries.mockClear();
 		await page.prepay('advance');
-		expect(popup.start).toHaveBeenCalledWith('advance', { id: 'sup_1', name: 'Banaras Silk Weavers Co-op' }, 0);
+		expect(popup.start).toHaveBeenCalledWith(
+			'advance',
+			{ id: 'sup_1', name: 'Banaras Silk Weavers Co-op' },
+			0,
+			null,
+		);
 		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: EXPENSE_BILL_KEYS.prepayments('sup_1') });
 		expect(toasts.showSuccess).toHaveBeenCalledWith('supplier_prepay_done_advance');
 		summary.set({ supplier: row({ shortName: null }), statement: [] });
@@ -503,6 +572,7 @@ describe('supplier page (s03)', () => {
 			'use',
 			{ id: 'sup_1', name: 'Banaras Silk Weavers Co-operative Society Ltd' },
 			0,
+			null,
 		);
 		expect(toasts.showSuccess).not.toHaveBeenCalled();
 	});
@@ -532,6 +602,7 @@ describe('PaymentPopup (p11)', () => {
 		const { page } = render(PaymentPopup, {});
 		page.start(bills);
 		expect(page.amount()).toBe('183750');
+		page.paidOn.set('2026-12-10');
 		expect(page.canSave()).toBe(true);
 		page.amount.set('200000');
 		expect(page.amountProblem()).toBe('payment_amount_over');
@@ -564,6 +635,7 @@ describe('PaymentPopup (p11)', () => {
 		Object.assign(TestBed.inject(SelfInvoicesGateway), { payPurchaseEntry });
 		const close = TestBed.inject(NgbActiveModal).close as ReturnType<typeof vi.fn>;
 		page.start(bills, 'e1');
+		page.paidOn.set('2026-12-10');
 		page.amount.set('1,00,000');
 		page.mode.set('upi');
 		page.reference.set('  UPI123  ');

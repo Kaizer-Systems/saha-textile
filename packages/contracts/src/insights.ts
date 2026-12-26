@@ -99,7 +99,7 @@ export const INSIGHT_RATIO_MEASURES: readonly InsightMeasure[] = ['aov', 'margin
 /** Measures that reveal cost: `stock.cost` is needed to read them. */
 export const INSIGHT_COST_MEASURES: readonly InsightMeasure[] = ['margin', 'marginPct', 'cost'];
 
-/** The price bands used everywhere a price band is shown. Upper bound exclusive, rupees per piece. */
+/** The price bands used everywhere a price band is shown. Upper bound exclusive, rupees per piece, or per metre of fabric. */
 export const INSIGHT_PRICE_BANDS = [
 	{ key: 'under_1500', below: 1500 },
 	{ key: '1500_3000', below: 3000 },
@@ -583,6 +583,8 @@ export const InsightRestockRow = z.object({
 	variantId: Id,
 	title: I18nString,
 	sku: z.string(),
+	/** `inStock`, `perWeek`, `reorderPoint` and `suggestQty` are pieces, or metres of fabric sold by the metre. */
+	soldBy: z.enum(['piece', 'metre']),
 	inStock: z.number(),
 	perWeek: z.number(),
 	daysLeft: z.number().nullable(),
@@ -617,8 +619,10 @@ export type InsightStockOutsResponse = z.infer<typeof InsightStockOutsResponse>;
 
 export const INSIGHT_AGE_BUCKETS = ['0_30', '31_90', '91_180', 'over_180'] as const;
 export const InsightAgeingResponse = z.object({
-	/** Rupees at cost with `stock.cost`, pieces without. */
+	/** Rupees at cost with `stock.cost`; without it pieces, or metres of fabric. */
 	basis: z.enum(['cost', 'pieces']),
+	/** With `pieces`: some of the values are metres of fabric. */
+	metres: z.boolean(),
 	rows: z.array(z.object({ kindId: z.string(), label: InsightLabel, values: z.array(z.number()).length(4) })),
 });
 export type InsightAgeingResponse = z.infer<typeof InsightAgeingResponse>;
@@ -647,6 +651,7 @@ export const InsightMatrixResponse = InsightFrame.extend({
 	rows: z.array(z.string()),
 	columns: z.array(z.string()),
 	labels: z.record(z.string(), InsightLabel),
+	/** `pieces` sold: pieces, or metres of fabric. */
 	cells: z.array(z.object({ row: z.string(), column: z.string(), value: z.number(), pieces: z.number() })),
 });
 export type InsightMatrixResponse = z.infer<typeof InsightMatrixResponse>;
@@ -655,7 +660,16 @@ export const InsightReorderQuery = z.object({ variant: Id.optional() });
 export type InsightReorderQuery = z.infer<typeof InsightReorderQuery>;
 
 export const InsightReorderResponse = z.object({
-	variant: z.object({ productId: Id, variantId: Id, title: I18nString, sku: z.string() }).nullable(),
+	/** `stock`, `reorderPoint` and `safetyStock` are pieces, or metres when it is sold by the metre. */
+	variant: z
+		.object({
+			productId: Id,
+			variantId: Id,
+			title: I18nString,
+			sku: z.string(),
+			soldBy: z.enum(['piece', 'metre']),
+		})
+		.nullable(),
 	days: z.array(InsightDay),
 	stock: z.array(z.number()),
 	reorderPoint: z.number(),
@@ -675,6 +689,7 @@ export const InsightSupplierResponse = InsightFrame.extend({
 			sellThrough: z.number().nullable(),
 			spent: z.number().nullable(),
 			fillRate: z.number().nullable(),
+			/** Pieces, or metres of fabric. */
 			returnedPieces: z.number(),
 		}),
 	),
@@ -861,7 +876,19 @@ export const InsightUnitEconomicsResponse = InsightFrame.extend({
 	bill: z.number(),
 	gst: z.number(),
 	cost: z.number(),
+	/** Delivery the customer paid for, before GST. */
+	delivery: z.number(),
 	courier: z.number(),
+	/**
+	 * Where `courier` comes from: the couriers' bills for this market's own `parcels`; one `average` over all orders,
+	 * when no bill names a parcel of this market; `none` in the books for these dates; or `hidden` from a person who
+	 * can't see Accounts. In the last two it is 0.
+	 */
+	courierFrom: z.enum(['parcels', 'average', 'none', 'hidden']),
+	/**
+	 * What being paid costs: PayPal's fees as each payment holds them, and for India the books' other gateway charges
+	 * for these dates over its orders (left out, like `courier`, for a person who can't see Accounts).
+	 */
 	fees: z.number(),
 	packing: z.number(),
 	markup: z.number(),
@@ -869,11 +896,25 @@ export const InsightUnitEconomicsResponse = InsightFrame.extend({
 });
 export type InsightUnitEconomicsResponse = z.infer<typeof InsightUnitEconomicsResponse>;
 
+/**
+ * Profit, step by step. Everything given back comes from the credit notes issued in the dates picked, each taken off
+ * once: `returns` for goods that came back, `priceCuts` for a price agreed lower after the sale, `undelivered` for
+ * parcels that never reached the buyer (less what couriers paid for the ones they lost). `gst` and `cost` are already
+ * less the GST and the cost that went back with them, so the steps add up to `profit` exactly.
+ *
+ * `filtered`: the filter bar picks out part of the shop. The books keep couriers and running costs for the whole shop
+ * only, so both are 0 here and `profit` is what that part left before them; payment charges are read from its payments.
+ */
 export const InsightProfitResponse = InsightFrame.extend({
+	filtered: z.boolean(),
 	paid: z.number(),
 	returns: z.number(),
+	priceCuts: z.number(),
+	undelivered: z.number(),
 	gst: z.number(),
 	cost: z.number(),
+	/** Delivery customers paid for, before GST, less what was given back: the one step that adds. */
+	delivery: z.number(),
 	couriers: z.number(),
 	fees: z.number(),
 	packing: z.number(),
@@ -956,6 +997,9 @@ export type InsightSearchMissesResponse = z.infer<typeof InsightSearchMissesResp
 
 /* ---------------------------------------------------------------- settings ---- */
 
+/** How long one season can be: a year, with the day a leap year has more. */
+export const INSIGHT_SEASON_MAX_DAYS = 366;
+
 export const InsightSeason = z.object({ id: Id, name: I18nString, from: InsightDay, to: InsightDay });
 export type InsightSeason = z.infer<typeof InsightSeason>;
 
@@ -1004,7 +1048,7 @@ export const SaveInsightSettingsRequest = InsightSettings.omit({ updatedAt: true
 					path: ['seasons', index, 'to'],
 				});
 			}
-			if (daysBetween(season.from, season.to) > 366) {
+			if (daysBetween(season.from, season.to) > INSIGHT_SEASON_MAX_DAYS) {
 				ctx.addIssue({
 					code: 'custom',
 					message: 'a season can cover at most a year',

@@ -7,6 +7,8 @@ import type {
 	ScheduleEntry,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 /**
  * A page's own settings (Page Builder P3, SG-6, Q17 A): its search title and description, its one main heading and
  * its share picture. They belong to the page, not to a layout, so a seasonal layout never changes how the page reads
@@ -79,7 +81,7 @@ export function comingUp(
 	return page.schedule
 		.flatMap((entry): ComingUpRow[] => {
 			const from = Date.parse(entry.from);
-			const until = entry.until === null ? null : Date.parse(entry.until);
+			const until = entry.until === null ? null : endMoment(entry.until).getTime();
 			if (until !== null && until <= time) return [];
 			const state = from > time ? 'coming' : 'showing';
 			if (state === 'showing' && until === null) return [];
@@ -101,4 +103,4 @@ export function comingUp(
 /** When a row next changes what shows: the end of a switch showing now, the start of one still to come. */
 const nextMoment = (row: ComingUpRow): number =>
 	// A switch showing now is listed only while it has an end (comingUp).
-	Date.parse(row.state === 'showing' ? (row.until as string) : row.from);
+	row.state === 'showing' ? endMoment(row.until as string).getTime() : Date.parse(row.from);

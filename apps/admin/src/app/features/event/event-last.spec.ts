@@ -23,6 +23,10 @@ const h = vi.hoisted(() => ({
 	page: undefined as unknown,
 	missing: null as string | null,
 }));
+vi.mock('@data-access/queries/product-tag.queries', async (original) => ({
+	...(await original<object>()),
+	injectProductTagOptionsQuery: () => ({ data: () => [{ id: 'ptag_1', name: 'Puja 2027' }] }),
+}));
 vi.mock('@data-access/queries/category.queries', async () => {
 	const { signal } = await import('@angular/core');
 	return {
@@ -63,8 +67,8 @@ function shopEvent(over: Partial<ShopEvent> = {}): ShopEvent {
 		popupAssetIds: [],
 		imageVersions: {},
 		nowLiveDays: 3,
-		launch: { categoryIds: [], productIds: [], heldProductIds: [] },
-		sale: { categories: [], products: [], includeSets: false },
+		launch: { categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] },
+		sale: { categories: [], tags: [], products: [], includeSets: false },
 		...over,
 	} as unknown as ShopEvent;
 }
@@ -91,6 +95,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 		previewLink: vi.fn(() => of({ token: 'tok' })),
 		sendTest: vi.fn(() => of({ sent: true })),
 		categoryProducts: vi.fn(() => of({ categoryId: 'cat_1', products: [] })),
+		tagProducts: vi.fn(() => of({ tagId: 'ptag_1', products: [] })),
 		remove: vi.fn(() => of({})),
 	};
 	const products = {
@@ -158,7 +163,7 @@ describe('the event form: the last cases', () => {
 				startsAt: null,
 				endsAt: null,
 				popupAssetIds: ['img_1'],
-				sale: { categories: [], products: [] } as never,
+				sale: { categories: [], tags: [], products: [] } as never,
 			}),
 		);
 		await vi.advanceTimersByTimeAsync(0);

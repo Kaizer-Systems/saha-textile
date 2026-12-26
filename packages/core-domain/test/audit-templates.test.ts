@@ -93,11 +93,17 @@ describe('the starting audit reports', () => {
 		expect(
 			runReport(
 				'auditLines',
-				[row({ action: 'payroll.rules.add' }), row({ action: 'payroll.payslip.edit' })],
+				[
+					row({ action: 'payroll.rules.add' }),
+					row({ action: 'country.not_offered.add' }),
+					row({ action: 'offer_sms_hours.added' }),
+					row({ action: 'offer_sms_hours.zone_set' }),
+					row({ action: 'payroll.payslip.edit' }),
+				],
 				settings as NonNullable<typeof settings>,
 				50,
 			).count,
-		).toBe(1);
+		).toBe(4);
 	});
 });
 
@@ -120,6 +126,15 @@ describe('the software usage and self-approval reports (brief 26 N9-N11)', () =>
 				row({ action: 'signin.failed' }),
 				row({ action: 'signin.locked' }),
 				row({ action: 'signin.success' }),
+				row({ action: 'admin.security.password.refused' }),
+				row({ action: 'customer.step_up.refused' }),
+			]),
+		).toBe(4);
+		expect(
+			run('AR-ACCESS', [
+				row({ action: 'admin.security.password.refused' }),
+				row({ action: 'customer.step_up.refused' }),
+				row({ action: 'signin.failed' }),
 			]),
 		).toBe(2);
 		expect(run('AR-CANCEL', [row({ action: 'order.cancel' }), row({ action: 'creditNote.cancel' })])).toBe(2);

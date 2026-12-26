@@ -99,13 +99,32 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLineModel.deleteOne({ _id: id }).exec();
 	}
 
-	async inPeriod(bankAccountId: string, from: string, to: string): Promise<BankLine[]> {
-		const docs = await BankLineModel.find({ bankAccountId, date: { $gte: from, $lte: to } })
+	async inPeriod(bankAccountId: string, from: string, to: string, open = false): Promise<BankLine[]> {
+		const docs = await BankLineModel.find({
+			bankAccountId,
+			date: { $gte: from, $lte: to },
+			...(open ? { status: { $ne: 'accepted' } } : {}),
+		})
 			.sort({ date: 1, _id: 1 })
-			.limit(5000)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => BankLine.parse(withId(doc)));
+	}
+
+	async statementTo(bankAccountId: string, day: string): Promise<{ netPaise: number; clearedIds: Set<string> }> {
+		const lines = { bankAccountId, date: { $lte: day } };
+		const [sums, cleared] = await Promise.all([
+			BankLineModel.aggregate<{ netPaise: number }>([
+				{ $match: lines },
+				{ $group: { _id: null, netPaise: { $sum: { $subtract: ['$inPaise', '$outPaise'] } } } },
+			]).exec(),
+			BankLineModel.aggregate<{ _id: string }>([
+				{ $match: { ...lines, status: 'accepted' } },
+				{ $unwind: '$match.voucherIds' },
+				{ $group: { _id: '$match.voucherIds' } },
+			]).exec(),
+		]);
+		return { netPaise: sums[0]?.netPaise ?? 0, clearedIds: new Set(cleared.map((row) => row._id)) };
 	}
 
 	async earliestLine(bankAccountId: string): Promise<BankLine | null> {

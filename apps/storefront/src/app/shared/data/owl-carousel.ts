@@ -398,9 +398,11 @@ export const blogSliderNav: OwlOptions = {
 
 // PDP "You May Also Like" rail. ngx-owl-carousel-o drops a top-level `nav` when
 // `responsive` breakpoints omit it, so nav is set on EVERY breakpoint here to
-// guarantee the side arrows render at all viewports.
+// guarantee the side arrows render at all viewports. The count outside the breakpoints is the one the server draws by
+// (it has no width): six, as on Home, so a row of six is drawn with no arrows that a computer would take away again.
 export const relatedProductSliderNav: OwlOptions = {
 	loop: true,
+	items: 6,
 	dots: false,
 	margin: 24,
 	...navArrows,

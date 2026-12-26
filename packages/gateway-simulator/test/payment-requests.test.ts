@@ -49,8 +49,10 @@ describe('a CCAvenue Quick Invoice after the shop is done with it (A-41)', () =>
 		expect((await control(simulator, `/simulator/ccavenue/invoices/${id}/pay`, { at: late })).status).toBe(200);
 		await expect(ccavenue.fetchPaymentRequestStatus(id)).resolves.toMatchObject({
 			state: 'paid',
-			payments: [{ amountMinor: 250_000, at: late }],
+			// Read as paid now: no payment is booked on a day that hasn't come.
+			payments: [{ amountMinor: 250_000, at: expect.any(String) }],
 		});
+		expect(simulator.store.state.invoices[id]?.payments).toMatchObject([{ at: late }]);
 		// Once its validity is over CCAvenue refuses the payment.
 		const after = new Date(Date.now() + 4 * DAY).toISOString();
 		const refused = await control(simulator, `/simulator/ccavenue/invoices/${id}/pay`, { at: after });
@@ -72,6 +74,48 @@ describe('a CCAvenue Quick Invoice after the shop is done with it (A-41)', () =>
 		expect(validUntil(from, undefined, 'days')).toBeNull();
 		expect(validUntil(from, '0', 'days')).toBeNull();
 	});
+});
+
+describe('a request whose answer was lost (R1-04)', () => {
+	it.each([
+		['ccavenue', 'INR', 'generateQuickInvoice'],
+		['paypal', 'USD', 'invoices'],
+	] as const)(
+		'is found again at %s by its number, and paid there reads as paid',
+		async (gateway, currency, operation) => {
+			const parts = await setUp();
+			const port = parts[gateway];
+			const asked = { ...request(currency, 'ST-LOST-1/Q2'), orderNumber: 'ST-LOST-1' };
+			const sought = {
+				reference: asked.reference,
+				orderNumber: asked.orderNumber,
+				askedAt: new Date().toISOString(),
+			};
+			expect(await port.findPaymentRequest(sought)).toBeNull();
+			// PayPal drafts an invoice and then sends it: the answer to the sending is the one that is lost.
+			if (gateway === 'paypal') {
+				const made = await port.createPaymentRequest(asked);
+				expect((await port.findPaymentRequest(sought))?.gatewayRequestId).toBe(made.gatewayRequestId);
+			} else {
+				await control(parts.simulator, '/simulator/faults', { gateway, operation, loseAnswer: true });
+				await expect(port.createPaymentRequest(asked)).rejects.toThrow();
+			}
+			const found = await port.findPaymentRequest(sought);
+			expect(found).toMatchObject({ report: { state: 'open', payments: [] } });
+			// PayPal gives the payer's link again; CCAvenue's lookup has none.
+			if (gateway === 'paypal') expect(found?.url).toContain('http');
+			else expect(found?.url).toBeNull();
+			// Another request of the same order is not taken for it.
+			expect(await port.findPaymentRequest({ ...sought, reference: 'ST-LOST-1/Q3' })).toBeNull();
+			// CCAvenue's lookup names no invoice either, so the payer's page is found on its own side.
+			const [held] = Object.values(parts.simulator.store.state.invoices);
+			await control(parts.simulator, `/simulator/${gateway}/invoices/${held?.id}/pay`, {});
+			expect((await port.findPaymentRequest(sought))?.report).toMatchObject({
+				state: 'paid',
+				payments: [{ amountMinor: 250_000 }],
+			});
+		},
+	);
 });
 
 describe('a PayPal invoice paid by e-cheque (A-42)', () => {

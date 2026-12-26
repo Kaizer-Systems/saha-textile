@@ -763,6 +763,44 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			block('footer', ['rulesUsed', 'pageNumber', 'formatName']),
 		],
 	},
+	/**
+	 * Salesman and commission brief, pictures d1 and d2 (owner, 23 Dec 2026): one person's sales commission for a payroll
+	 * month. Who it is for, each sale's line (the bill, the piece, the rule that worked it out, its pay date, the payroll
+	 * month it reaches and where it stands), then the month's figures closing with what is due in the month. It is a
+	 * statement of what the books hold when it is printed, so ours carries the computer-made line and no signatory.
+	 */
+	commissionStatement: {
+		doc: 'commissionStatement',
+		group: 'payroll',
+		gst: false,
+		blocks: [
+			sellerBlock('payroll'),
+			block('title', ['month'], { locked: ['month'], required: true }),
+			block('facts', ['employeeName', 'employeeCode', 'designation', 'location', 'commissionRuleSet'], {
+				locked: ['employeeName'],
+				required: true,
+			}),
+			block(
+				'table',
+				[
+					'saleDate',
+					'bill',
+					'commissionItem',
+					'taxable',
+					'commissionRule',
+					'amount',
+					'payDate',
+					'payrollMonth',
+					'standing',
+				],
+				{ locked: ['bill', 'amount'], required: true },
+			),
+			block('totals', ['totals']),
+			text,
+			block('signature', ['computerMade', 'signatory'], { ours: ['computerMade'] }),
+			block('footer', ['pageNumber', 'formatName']),
+		],
+	},
 	profitAndLoss: statementSpec('profitAndLoss'),
 	balanceSheet: statementSpec('balanceSheet'),
 	plByLocation: statementSpec('plByLocation'),

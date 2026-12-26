@@ -19,7 +19,7 @@ describe('what gets pushed, in one list (D2.8)', () => {
 		expect(kindOfAlert({ rule: 'server-clock', level: 'amber' })).toEqual({
 			id: 'clock',
 			level: 'warning',
-			words: 'a server’s clock over 500 ms off',
+			words: 'a server’s clock over 500 ms off, or not known',
 		});
 		expect(kindOfAlert({ rule: 'container-restarting', level: 'red' }).words).toBe(
 			'container down or restarting in a loop',

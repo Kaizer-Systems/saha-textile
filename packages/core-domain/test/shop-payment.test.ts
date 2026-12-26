@@ -10,6 +10,8 @@ import {
 } from '../src/orders/shop-payment';
 
 const enabled = ['INR', 'USD', 'GBP', 'EUR'];
+/** Both popups switched on, as a new shop starts. */
+const BOTH = { paypalChooseCurrency: true, inrCardRefused: true };
 
 describe('shop payment rules (OD1, shop04, shop05)', () => {
 	it('holds the pieces for 15 minutes from Pay', () => {
@@ -42,7 +44,7 @@ describe('shop payment rules (OD1, shop04, shop05)', () => {
 	});
 
 	it('PayPal unfinished: choose your currency, ₹ first for buyers billed in India (shop04)', () => {
-		const base = { gateway: 'paypal' as const, failureReason: null, homeCountry: 'IN', enabled };
+		const base = { gateway: 'paypal' as const, failureReason: null, homeCountry: 'IN', enabled, popups: BOTH };
 		expect(paymentPopup({ ...base, state: 'failed', billingCountry: 'IN' })).toEqual({
 			popup: 'chooseCurrency',
 			firstCurrency: 'INR',
@@ -54,7 +56,13 @@ describe('shop payment rules (OD1, shop04, shop05)', () => {
 	});
 
 	it('INR gateway refusing a card from abroad: switch to your region’s currency (shop05); other failures no popup', () => {
-		const base = { gateway: 'ccavenue' as const, state: 'failed' as const, homeCountry: 'IN', enabled };
+		const base = {
+			gateway: 'ccavenue' as const,
+			state: 'failed' as const,
+			homeCountry: 'IN',
+			enabled,
+			popups: BOTH,
+		};
 		expect(
 			paymentPopup({ ...base, billingCountry: 'DE', failureReason: 'International cards are not enabled' }),
 		).toEqual({ popup: 'switchToRegionCurrency', firstCurrency: 'EUR' });
@@ -74,10 +82,35 @@ describe('shop payment rules (OD1, shop04, shop05)', () => {
 				state: 'failed',
 				homeCountry: 'IN',
 				enabled: ['INR'],
+				popups: BOTH,
 				billingCountry: 'DE',
 				failureReason: 'International cards are not enabled',
 			}),
 		).toEqual({ popup: null, firstCurrency: null });
+	});
+
+	it('either popup switched off in Settings › Payment method: the retry message instead, the other as before', () => {
+		const paypal = {
+			gateway: 'paypal' as const,
+			state: 'failed' as const,
+			failureReason: null,
+			billingCountry: 'IN',
+			homeCountry: 'IN',
+			enabled,
+		};
+		const refused = {
+			...paypal,
+			gateway: 'ccavenue' as const,
+			billingCountry: 'DE',
+			failureReason: 'International cards are not enabled',
+		};
+		const none = { popup: null, firstCurrency: null };
+		const noPaypal = { paypalChooseCurrency: false, inrCardRefused: true };
+		expect(paymentPopup({ ...paypal, popups: noPaypal })).toEqual(none);
+		expect(paymentPopup({ ...refused, popups: noPaypal }).popup).toBe('switchToRegionCurrency');
+		const noInr = { paypalChooseCurrency: true, inrCardRefused: false };
+		expect(paymentPopup({ ...refused, popups: noInr })).toEqual(none);
+		expect(paymentPopup({ ...paypal, popups: noInr }).popup).toBe('chooseCurrency');
 	});
 
 	it('reads a foreign-card refusal loosely, and nothing else as one', () => {

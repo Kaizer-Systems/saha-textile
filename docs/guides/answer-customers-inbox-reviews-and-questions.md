@@ -3,7 +3,7 @@ title: Answer customers in the Inbox, reviews and questions
 description: Read and answer customers' mail in the Inbox, including Contact Us messages, approve or reject product reviews with their photos, and answer the questions shoppers ask on a product page.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: customer support inbox mailbox reply reply all forward saved replies undo send contact us message attach bin archive label search reviews approve reject review photos moderation questions and answers answer reject question waiting for an answer
 source_of_truth:
     - apps/admin/src/app/features/inbox
@@ -24,7 +24,7 @@ Mail is answered from the shop's own mailboxes and stays in Gmail. A review and 
 
 ## Who does this and what they need
 
-The **Customer support** role holds everything below except deleting a question. The **Store manager** role holds all of it. The **Content and marketing** role holds the reviews and the questions, and not the Inbox. Permissions are shown as the Roles screen names them.
+The **Customer support** role holds everything below except deleting a question and setting up mailboxes. The **Store manager** role holds all of it except setting up mailboxes, which stays with the Administrator. The **Content and marketing** role holds the reviews and the questions, and not the Inbox. Permissions are shown as the Roles screen names them.
 
 | To do this                                     | Permission                    | Code                          |
 | ---------------------------------------------- | ----------------------------- | ----------------------------- |
@@ -159,7 +159,7 @@ The role also reads orders and customers, adds a note or the invoice address to 
 | "Too late to undo: the message is already on its way."                                                                       | The ten seconds had passed.                                     | Write a follow-up.                                                               |
 | "Gmail did not confirm the send. Check Sent in a minute before sending again."                                               | The answer to the send was lost on the way.                     | Look in **Sent** first. Send again only when the message is not there.           |
 | "Not sent: Gmail did not answer."                                                                                            | The message could not be sent and is still in Drafts.           | Open it from **Drafts** and send again.                                          |
-| "The review could not be moderated."                                                                                         | The decision was not saved.                                     | Reload **Reviews** and try the row again.                                        |
+| "The review could not be approved or rejected. Try again."                                                                   | The decision was not saved.                                     | Reload **Reviews** and try the row again.                                        |
 | **Approve**, **Reject** or **Answer** is missing on a row                                                                    | You can see the list and may not change it.                     | Ask for the permission in the table at the top.                                  |
 
 ## Behind this guide

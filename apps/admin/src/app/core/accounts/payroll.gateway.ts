@@ -10,7 +10,15 @@ import type {
 	Attendance,
 	AttendanceWrite,
 	BonusPay,
+	BonusUndo,
+	DocumentUndo,
 	BonusYear,
+	EmployeeLoginChoice,
+	LateContribution,
+	OverpaymentRecord,
+	OverpaymentSettle,
+	PayrollOverpayment,
+	StatutoryPaymentWriteInput,
 	EmployeeView,
 	Form16Year,
 	EmployeeWriteInput,
@@ -20,9 +28,12 @@ import type {
 	IncrementRowPreview,
 	IncrementRowResult,
 	IncrementRowsInputValue,
+	OpeningPaySetup,
 	PayrollRulesVersion,
+	PtYearCapView,
 	PayrollRulesWriteInput,
 	PayrollRun,
+	PayrollRunView,
 	PayrollStep,
 	PayslipEditsInputValue,
 	Payslip,
@@ -43,10 +54,15 @@ import type { Observable } from 'rxjs';
 export const PAYROLL_KEYS = {
 	all: ['payroll'] as const,
 	employees: ['payroll', 'employees'] as const,
+	logins: ['payroll', 'employees', 'logins'] as const,
+	overpayments: ['payroll', 'overpayments'] as const,
+	openingPay: ['payroll', 'opening-pay'] as const,
+	employeeDayRules: ['payroll', 'employee-day-rules'] as const,
 	attendance: (month: string) => ['payroll', 'attendance', month] as const,
 	runs: ['payroll', 'runs'] as const,
 	run: (month: string) => ['payroll', 'run', month] as const,
 	rules: ['payroll', 'rules'] as const,
+	ptYearCap: (on: string) => ['payroll', 'pt-year-cap', on] as const,
 	schemes: (month: string) => ['payroll', 'schemes', month] as const,
 	structures: ['payroll', 'structures'] as const,
 	payslip: (month: string, employeeId: string) => ['payroll', 'payslip', month, employeeId] as const,
@@ -65,6 +81,16 @@ export class PayrollGateway {
 
 	employees(): Observable<EmployeeView[]> {
 		return this.http.get<EmployeeView[]>(this.api('employees'));
+	}
+
+	/** The logins an employee can be linked to, each with the employee it is linked to already (the form's Login list). */
+	employeeLogins(): Observable<EmployeeLoginChoice[]> {
+		return this.http.get<EmployeeLoginChoice[]>(this.api('employees/logins'), QUIET);
+	}
+
+	/** GL-1: the months before the books start to bring pay in for, and what is brought in beside the opening balances. */
+	openingPay(): Observable<OpeningPaySetup> {
+		return this.http.get<OpeningPaySetup>(this.api('opening-pay'), QUIET);
 	}
 
 	createEmployee(write: EmployeeWriteInput): Observable<EmployeeView> {
@@ -169,8 +195,8 @@ export class PayrollGateway {
 		return this.http.get<PayrollRun[]>(this.api('runs'));
 	}
 
-	run(month: string): Observable<PayrollRun | null> {
-		return this.http.get<PayrollRun | null>(this.api(`runs/${month}`));
+	run(month: string): Observable<PayrollRunView | null> {
+		return this.http.get<PayrollRunView | null>(this.api(`runs/${month}`));
 	}
 
 	prepare(month: string): Observable<PayrollRun> {
@@ -186,6 +212,11 @@ export class PayrollGateway {
 
 	rules(): Observable<PayrollRulesVersion[]> {
 		return this.http.get<PayrollRulesVersion[]>(this.api('rules'));
+	}
+
+	/** PT1: the yearly most of professional tax on a rule version's first day, from the limits rule set. */
+	ptYearCap(on: string): Observable<PtYearCapView> {
+		return this.http.get<PtYearCapView>(this.api('rules/pt-year-cap'), { params: { on } });
 	}
 
 	addRules(write: PayrollRulesWriteInput): Observable<PayrollRulesVersion> {
@@ -207,6 +238,10 @@ export class PayrollGateway {
 
 	payBonus(year: string, write: BonusPay): Observable<BonusYear> {
 		return this.http.post<BonusYear>(this.api(`bonus/${year}/pay`), write, QUIET);
+	}
+
+	undoBonus(year: string, write: BonusUndo): Observable<BonusYear> {
+		return this.http.post<BonusYear>(this.api(`bonus/${year}/undo`), write, QUIET);
 	}
 
 	/** TX1: an employee's year of income tax worked both ways, as saved. */
@@ -251,6 +286,30 @@ export class PayrollGateway {
 		});
 	}
 
+	/** NB-01: undo a posted run's posting (it is approved again). */
+	undoPosting(month: string, write: { reason: string; version: number }): Observable<PayrollRun> {
+		return this.http.post<PayrollRun>(this.api(`runs/${month}/posting/undo`), write, QUIET);
+	}
+
+	/** NB-01: undo a statutory payment recorded wrongly, named by its challan reference. */
+	undoStatutoryPayment(
+		kind: StatutoryKind,
+		period: string,
+		write: { reason: string; reference: string; stateCode: string | null },
+	): Observable<{ undone: boolean }> {
+		return this.http.post<{ undone: boolean }>(this.api(`statutory/${kind}/${period}/paid/undo`), write, QUIET);
+	}
+
+	/** A challan paying a PF, ESI, professional tax or welfare fund return; one challan is kept once. */
+	payStatutory(kind: StatutoryKind, period: string, write: StatutoryPaymentWriteInput): Observable<StatutoryReturn> {
+		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/paid`), write, QUIET);
+	}
+
+	/** The employees' own PF and ESI of a financial year: when each was due and when it was paid. */
+	statutoryLate(year: string): Observable<LateContribution[]> {
+		return this.http.get<LateContribution[]>(this.api('statutory/late'), { params: { year } });
+	}
+
 	markFiled(kind: StatutoryKind, period: string, write: StatutoryFiling): Observable<StatutoryReturn> {
 		return this.http.post<StatutoryReturn>(this.api(`statutory/${kind}/${period}/filed`), write);
 	}
@@ -263,7 +322,36 @@ export class PayrollGateway {
 		return this.http.get<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`));
 	}
 
+	/** Everyone a posted or paid run paid for more days than they were employed that month, newest month first. */
+	overpayments(): Observable<PayrollOverpayment[]> {
+		return this.http.get<PayrollOverpayment[]>(this.api('overpayments'));
+	}
+
+	/** The money paid over for a month already run, recorded once for recovery through the staff advance. */
+	recordOverpayment(month: string, employeeId: string, write: OverpaymentRecord): Observable<AdvanceSchedule> {
+		return this.http.post<AdvanceSchedule>(
+			this.api(`overpayments/${month}/${encodeURIComponent(employeeId)}`),
+			write,
+			QUIET,
+		);
+	}
+
+	/** Money paid over to someone who has left: received back into cash or bank, or written off with its reason. */
+	settleOverpayment(employeeId: string, write: OverpaymentSettle): Observable<AdvanceSchedule> {
+		return this.http.post<AdvanceSchedule>(
+			this.api(`overpayments/settle/${encodeURIComponent(employeeId)}`),
+			write,
+			QUIET,
+		);
+	}
+
 	giveAdvance(employeeId: string, write: Omit<AdvanceGive, 'note'> & { note?: string }): Observable<AdvanceSchedule> {
 		return this.http.post<AdvanceSchedule>(this.api(`advances/${encodeURIComponent(employeeId)}`), write);
+	}
+
+	/** Undo an advance given by mistake; the pop-up says why it is refused, so nothing else does. */
+	undoAdvance(employeeId: string, advanceId: string, write: DocumentUndo): Observable<AdvanceSchedule> {
+		const path = `advances/${encodeURIComponent(employeeId)}/${encodeURIComponent(advanceId)}/undo`;
+		return this.http.post<AdvanceSchedule>(this.api(path), write, QUIET);
 	}
 }

@@ -1,4 +1,6 @@
-import { escapeHtml, pill, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { istDay } from '@saha-textile/core-domain/days';
+
+import { escapeHtml, nameLines, pill, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 
 import type {
 	AdminCheckoutQuote,
@@ -23,8 +25,13 @@ export const ORDER_STATUS_PILL: Readonly<Record<OrderStatus, string>> = {
 	shipped: 'completed',
 	out_for_delivery: 'completed',
 	delivered: 'delivered',
+	not_delivered: 'cancelled',
 	cancelled: 'cancelled',
 };
+
+/** When an order was made: its day and time, or its day alone when it was keyed later (the time isn't known). */
+export const orderMoment = ({ createdAt, orderedOn }: { createdAt?: string; orderedOn?: string }): string =>
+	orderedOn ? shortDate(orderedOn) : shortDateTime(createdAt);
 
 export const PAYMENT_STATUS_PILL: Readonly<Record<OrderPaymentStatus, string>> = {
 	unpaid: 'pending',
@@ -40,6 +47,14 @@ export const PAYMENT_STATUS_PILL: Readonly<Record<OrderPaymentStatus, string>> =
 };
 
 export type Translate = (key: string, params?: Record<string, unknown>) => string;
+
+/** A currency's own sign as the amounts beside it wear it: "£", "$"; its code when it has none. */
+export function currencySymbol(currency: string): string {
+	return new Intl.NumberFormat('en-IN', { style: 'currency', currency })
+		.formatToParts(0)
+		.flatMap((part) => (part.type === 'currency' ? part.value : []))
+		.join('');
+}
 
 /** An amount in any currency, in the page's number style (₹ uses the shop's own rupee format). */
 export function money(amount: number, currency: string, locale = 'en-IN'): string {
@@ -90,13 +105,12 @@ export function paymentLine(detail: OrderListRow['paymentDetail'], t: Translate)
 
 /** "18:44" today, "19 Nov, 18:44" on another day (ol03's reason sentences). */
 function whenShort(at: string, now: Date): string {
-	const day = (value: Date) => new Date(value.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 	const time = new Date(at).toLocaleTimeString('en-GB', {
 		hour: '2-digit',
 		minute: '2-digit',
 		timeZone: 'Asia/Kolkata',
 	});
-	return day(new Date(at)) === day(now) ? time : shortDateTime(at);
+	return istDay(at) === istDay(now) ? time : shortDateTime(at);
 }
 
 /** One reason under Needs attention (ol03): a bold lead and the sentence, dated when the server knows when. */
@@ -192,8 +206,8 @@ export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string,
 		...(invoiceNeeded ? { rowTone: 'danger' as const } : {}),
 		// oo01: "Admin · open" under the number of an open order.
 		number: `<b>${escapeHtml(row.orderNumber)}</b><div class="small text-muted">${escapeHtml(t(`ord_channel_${row.channel}`))}${row.open ? ` · ${escapeHtml(t('ord_channel_open'))}` : ''}</div>`,
-		date: escapeHtml(shortDateTime(row.createdAt)),
-		buyer: `${escapeHtml(row.buyerName)}${businessChip}`,
+		date: escapeHtml(orderMoment(row)),
+		buyer: `${nameLines(row.buyerName)}${businessChip}`,
 		deliversTo: escapeHtml(countryName(row.deliveryCountry, locale)),
 		total: foreign
 			? `${escapeHtml(money(row.total, row.currency, locale))}<div class="small text-muted">${escapeHtml(rupees(row.totalINR))}</div>`

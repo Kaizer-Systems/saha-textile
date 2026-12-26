@@ -4,6 +4,8 @@
  * GST and reports are checked too.
  */
 
+import { indiaDay } from '../india-time.mjs';
+
 import { Admin } from './client.mjs';
 import { secondAdmin, setProductHsn, variantOf } from './stack.mjs';
 
@@ -1274,7 +1276,7 @@ export const scenarios = [
 	{
 		name: 'A return: Ananya sends 1 saree back; checked into stock; credit note issued; refunded from HDFC',
 		async run({ admin, check }) {
-			const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+			const today = indiaDay();
 			const old = await admin.ok('GET', `/admin/orders/${ctx.order1}`);
 			const oldLine = old.order.lines.find((l) => l.lineId && l.role !== 'bundle').lineId;
 			const late = await admin.try('POST', `/admin/orders/${ctx.order1}/returns`, {
@@ -1489,7 +1491,7 @@ export const scenarios = [
 	{
 		name: 'Statements: profit and loss, balance sheet and ratios for the year to date, against hand figures',
 		async run({ admin, check }) {
-			const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+			const today = indiaDay();
 			// Sales ₹17,828.57 less returns ₹4,457.14 = ₹13,371.43; cost of goods ₹9,000: profit ₹4,371.43.
 			const pl = await admin.ok('GET', '/admin/accounts/reports/statements/profitLoss', undefined, {
 				asAt: today,
@@ -1690,7 +1692,7 @@ export const scenarios = [
 			const total = quote.totalINR ?? quote.totals?.totalINR;
 			check(total === 4680, 'The counter quotes ₹4,680', String(total));
 			const before = await admin.ok('GET', '/admin/accounts/balances', undefined, {
-				on: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10),
+				on: indiaDay(),
 			});
 			const sale = await admin.ok('POST', '/admin/counter/sales', {
 				locationId: ctx.storeId,
@@ -1700,6 +1702,7 @@ export const scenarios = [
 				cashHandedINR: 5000,
 				print: 'roll80',
 				expectedTotalINR: total,
+				requestKey: `counter-${crypto.randomUUID()}`,
 			});
 			const invoice = sale.invoice ?? sale;
 			check(
@@ -1711,7 +1714,7 @@ export const scenarios = [
 				invoice.number ?? invoice.invoiceNumber,
 			);
 			const after = await admin.ok('GET', '/admin/accounts/balances', undefined, {
-				on: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10),
+				on: indiaDay(),
 			});
 			const moved = (k) => balanceOf(ctx.chart, after, k) - balanceOf(ctx.chart, before, k);
 			// A bill of supply under composition: the whole ₹4,680 is the sale.

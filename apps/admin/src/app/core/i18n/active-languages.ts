@@ -2,11 +2,15 @@ import { DOCUMENT, inject, Injectable, provideAppInitializer, signal } from '@an
 
 import { TranslocoService } from '@jsverse/transloco';
 import { isLocaleCode, orderLocales, parseLanguageList, PRIMARY_LOCALE } from '@saha-textile/core-domain/languages';
+import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
 
 /** This browser's last copy of the lists, so the admin still opens when the API is slow to answer. */
 const STORAGE_KEY = 'st_admin_languages';
+
+/** The language staff chose in this browser's header menu (`Languages` writes it). */
+export const CHOSEN_LANGUAGE_KEY = 'language';
 
 /** Where the shop stands with a language (contracts' `LanguageShopState`). */
 export type ShopState = 'draft' | 'on' | 'off';
@@ -62,6 +66,24 @@ export function savedLanguageLists(page: Document | undefined = globalThis.docum
 /** The admin's own languages this browser saw last: what Transloco may load before the API answers. */
 export function savedLanguages(page: Document | undefined = globalThis.document): readonly string[] {
 	return savedLanguageLists(page).admin;
+}
+
+/** What the header's language menu left in this browser, not checked yet. */
+interface SavedLanguage {
+	code?: unknown;
+}
+
+/** The language this browser's staff chose, when the admin still offers it; else the first one, English. */
+export function chosenLanguage(offered: readonly string[], page: Document | undefined = globalThis.document): string {
+	let saved: SavedLanguage | null = null;
+	try {
+		saved = JSON.parse(
+			page?.defaultView?.localStorage.getItem(CHOSEN_LANGUAGE_KEY) ?? 'null',
+		) as SavedLanguage | null;
+	} catch {
+		// Refused storage, or not a saved language: English.
+	}
+	return offered.find((code) => code === saved?.code) ?? offered[0] ?? PRIMARY_LOCALE;
 }
 
 interface PublicAnswer {
@@ -157,12 +179,25 @@ export class ActiveLanguages {
 	}
 }
 
-/** Loads the lists before the first screen is drawn, and lets Transloco load the admin's own languages. */
+/**
+ * Loads the lists and the words of the chosen language before the first screen is drawn, and lets Transloco
+ * load the admin's own languages. A page builds many of its texts once, from its data, so the words must be
+ * there first: when they came after the data, a page kept showing their keys. If the words can't be read the
+ * admin still opens, and Transloco asks for them again.
+ */
 export function provideActiveLanguages() {
 	return provideAppInitializer(async () => {
 		const languages = inject(ActiveLanguages);
 		const transloco = inject(TranslocoService);
+		const page = inject(DOCUMENT);
+		const words = () =>
+			firstValueFrom(transloco.load(chosenLanguage(languages.adminList(), page))).catch(() => undefined);
+		// Asked for beside the lists, from this browser's copy, so the start waits for the slower of the two only.
+		const started = words();
 		await languages.load();
 		transloco.setAvailableLangs([...languages.adminList()]);
+		await started;
+		// Transloco keeps what it has loaded: this asks again only when the new list changed the language.
+		await words();
 	});
 }

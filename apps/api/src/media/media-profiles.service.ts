@@ -22,6 +22,7 @@ import {
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
 import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY } from '../infra/tokens';
+import { PHOTO_LIMIT_WORDS } from './media-refusal';
 
 /** English fallbacks; Settings › Image profiles names each refusal in its own words. */
 const REFUSALS: Readonly<Record<ProfileRefusal, string>> = {
@@ -30,7 +31,7 @@ const REFUSALS: Readonly<Record<ProfileRefusal, string>> = {
 	in_use: 'Photos use this profile; switch it off instead',
 	keep_shape_fills: 'A profile that keeps the photo’s own shape has nothing to fill',
 	fill_for_icons_only: 'Brand colour is for icon profiles only',
-	too_large: 'The upload limit cannot be more than 25 MB',
+	too_large: `The upload limit cannot be more than ${PHOTO_LIMIT_WORDS.megabytes} MB`,
 	unknown_family: 'Sizes are given for a size family the profile does not make',
 };
 

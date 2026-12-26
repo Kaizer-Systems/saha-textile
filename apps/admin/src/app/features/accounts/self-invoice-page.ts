@@ -5,28 +5,32 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { wordsOfDay } from '@core/i18n/date-language';
+import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { bankLedgers } from './cash-bank-ledgers';
+import { BookOnDeclined, sendOrBookOn } from './book-on';
+import { bankLedgers, cashLedgers } from './cash-bank-ledgers';
+import { askingOverLimit } from './cash-over-limit';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
-import { TdsDeduct, type TdsPicked } from './tds-deduct';
+import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked, type TdsWait } from './tds-deduct';
 
 import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -40,6 +44,7 @@ import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-
 	imports: [
 		NumberDirective,
 		AttachmentsBox,
+		DateBox,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,
@@ -60,15 +65,15 @@ export class SelfInvoicePage {
 	private readonly auth = inject(AuthStore);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
 	readonly modes = PAYMENT_MODES;
 	readonly busy = signal(false);
 	readonly amount = signal('');
-	readonly paidOn = signal(this.today);
+	readonly paidOn = signal('');
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly reference = signal('');
 	readonly paidFrom = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 	private modal: NgbModalRef | null = null;
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
@@ -137,50 +142,61 @@ export class SelfInvoicePage {
 		);
 	});
 	readonly amountValue = computed(() => parseRupees(this.amount()));
-	/** "Paid from" shows only when a transfer could come from more than one bank. */
-	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	/** Brief 26 B2: TDS deducted with this payment (rent, professional fees); the invoice is settled by both. */
 	readonly tds = signal<TdsPicked | null>(null);
+	/** What a ticked "Deduct TDS" still waits for; nothing is paid until its TDS is known, or the tick is taken off. */
+	readonly tdsWait = signal<TdsWait | null>(null);
 
-	/** B2: what reaches the payee is what is owed less the TDS. */
+	/** The amount a person typed for this payment; null while it is the one the pop-up filled in. */
+	private readonly typed = signal<number | null>(null);
+	setAmount(text: string): void {
+		this.amount.set(text);
+		this.typed.set(parseRupees(text));
+	}
+
+	/** B2: what reaches the payee is what was typed, or what is owed less the TDS. */
 	pickTds(picked: TdsPicked | null): void {
 		this.tds.set(picked);
-		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+		this.amount.set(amountBeside(picked, this.owed(), this.typed()));
 	}
 
 	readonly canConfirm = computed(() => {
 		const value = this.amountValue();
 		return (
 			!this.busy() &&
+			!this.tdsWait() &&
 			value !== null &&
 			value > 0 &&
 			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
-			(!this.choosesBank() || !!this.paidFrom())
+			(!this.choosesFrom() || !!this.from())
 		);
 	});
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
 
+	/** A month in the reader's language, for the return its tax counts in. */
+	monthWords(month: string): string {
+		return monthLabel(month, this.transloco.getActiveLang());
+	}
+
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	monthName(month: string): string {
-		return dateWords(
-			new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-		);
+		return wordsOfDay(month, { month: 'long', year: 'numeric' });
 	}
 
 	private translateProblem(error: unknown): string {
-		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-		const known = selfInvoiceProblemKey(message);
-		return known ? this.transloco.translate(known.key, known.params) : message;
+		// A day offered and declined: why the payment's own month could not take it.
+		if (error instanceof BookOnDeclined) return this.transloco.translate(error.message);
+		return purchaseRefusal(error, this.transloco, SELF_INVOICE);
 	}
 
 	private async refresh(): Promise<void> {
@@ -206,33 +222,50 @@ export class SelfInvoicePage {
 
 	async openPay(template: TemplateRef<unknown>): Promise<void> {
 		this.amount.set(String(this.owed()));
-		this.paidOn.set(this.today);
+		this.typed.set(null);
+		this.paidOn.set('');
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
-		if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
+		this.tdsWait.set(null);
+		await this.loadPayFrom();
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
-	private tdsWrite(): { key: string; baseINR: number } | null {
-		const picked = this.tds();
-		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
+	/** The banks and the cash a payment can come from, read once for the page. */
+	private async loadPayFrom(): Promise<void> {
+		if (this.banks().length) return;
+		const chart = await firstValueFrom(this.ledgers.chart());
+		this.banks.set(bankLedgers(chart));
+		this.cash.set(cashLedgers(chart));
+	}
+
+	private tdsWrite() {
+		return tdsWriteOf(this.tds());
 	}
 
 	pay(invoice: SelfInvoice): Promise<void> {
 		return this.run(async () => {
-			const { voucher } = await firstValueFrom(
-				this.gateway.pay(invoice.id, {
-					amountINR: this.amountValue() ?? 0,
-					paidOn: this.paidOn(),
-					mode: this.mode(),
-					reference: this.reference().trim() || null,
-					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
-					version: invoice.version,
-					tds: this.tdsWrite(),
-				}),
+			// The late-document rule: a payment whose day lies in a shut month is offered the first open day ("Book it on
+			// <day>?", saying why); the voucher keeps its own day, only its entry in the books takes the day accepted.
+			// Cash above the day's limit for one person is asked about first (audit A-70).
+			const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+				firstValueFrom(
+					this.gateway.pay(invoice.id, {
+						amountINR: this.amountValue() ?? 0,
+						paidOn: this.paidOn(),
+						mode: this.mode(),
+						reference: this.reference().trim() || null,
+						paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+						cashOverLimit,
+						version: invoice.version,
+						tds: this.tdsWrite(),
+						bookOn,
+					}),
+				),
 			);
+			const { voucher } = await sendOrBookOn(this.modals, send);
 			this.notifier.showSuccess(this.transloco.translate('si_paid_done', { number: voucher.number }));
 		});
 	}

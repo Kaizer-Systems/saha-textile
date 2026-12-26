@@ -17,6 +17,8 @@ export const ShopOrderLine = z.object({
 	/** Size, colour, add-ons and measurements, as the order kept them. */
 	details: z.array(z.string()),
 	quantity: z.number().int().positive(),
+	/** Cloth: every quantity of the line is in tenths of a metre, and `unitPrice` and `mrp` are for one metre. */
+	soldBy: z.literal('metre').optional(),
 	/** In the order's currency: a set's price from its pieces, a piece's share, 0 for a free item. */
 	unitPrice: z.number().nonnegative(),
 	lineTotal: z.number().nonnegative(),
@@ -54,7 +56,7 @@ export const ShopOrderSummary = z.object({
 	status: OrderStatus,
 	currency: z.string(),
 	total: z.number().nonnegative(),
-	/** What the order holds: sets, products of their own, every physical piece, and free items among them. */
+	/** What the order holds: sets, products of their own, every physical piece (a cut of cloth is one), and free items. */
 	sets: z.number().int().nonnegative(),
 	products: z.number().int().nonnegative(),
 	pieces: z.number().int().nonnegative(),
@@ -71,6 +73,13 @@ export const ShopOrderSummary = z.object({
 		.object({ shipped: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
 		.nullable()
 		.default(null),
+	/**
+	 * The number of the shopper's newer order that took this unpaid one's place, when they changed the checkout and paid
+	 * for the same pieces again (owner, 2026-12-24); null for every other order.
+	 */
+	replacedByOrder: z.string().nullable().default(null),
+	/** That newer order was made by our staff, who switched this one to rupees (owner, 2026-12-25). */
+	remadeInRupees: z.boolean().default(false),
 });
 export type ShopOrderSummary = z.infer<typeof ShopOrderSummary>;
 
@@ -83,6 +92,8 @@ export const ShopOrderParcel = z.object({
 	trackingUrl: z.string().nullable(),
 	shippedOn: z.string(),
 	deliveredOn: z.string().nullable(),
+	/** The day a parcel came back to us or was lost by the courier; null on every other parcel. */
+	endedOn: z.string().nullable().default(null),
 	/** Items in this parcel. */
 	items: z.number().int().nonnegative(),
 	/** How many of each line's pieces it holds ("1 in parcel 1 · 1 waiting to ship"). */
@@ -104,7 +115,8 @@ export const ShopOrderView = ShopOrderSummary.extend({
 		.default(null),
 	/**
 	 * Why the shop cancelled the order itself (owner, 2026-11-27): not paid in time, or a payment that came in after the
-	 * pieces had sold and went back in full. Null for an order that isn't cancelled, or that a person cancelled.
+	 * pieces had sold and went back in full. Null for an order that isn't cancelled, that a person cancelled, or that a
+	 * newer order replaced (`replacedByOrder`).
 	 */
 	cancelReason: z.enum(['notPaid', 'soldOutBeforePayment']).nullable().default(null),
 	/** The titles of the lines that sold before the payment came in, named beside the refund. */

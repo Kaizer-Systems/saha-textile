@@ -9,18 +9,22 @@ import {
 } from '@saha-textile/contracts';
 import {
 	allocateReceipt,
+	cashInShare,
 	checkReceiptSplit,
-	type AdminOrderRepository,
 	roundMoney,
 	type TdsRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal } from '../common/coded-refusal';
-import { ADMIN_ORDER_REPOSITORY, TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
+import { OpeningBills } from '../party-openings/opening-bills';
+import { AccountMoneyService } from '../party-openings/account-money.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { OrderNoticesService } from './order-notices.service';
 
@@ -34,9 +38,11 @@ export class BusinessReceiptsService {
 	constructor(
 		private readonly businesses: BusinessesService,
 		private readonly orders: AdminOrdersService,
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orderRepo: AdminOrderRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly books: BooksPostingService,
+		/** The papers a receipt settles, opening bills among them. */
+		private readonly account: AccountMoneyService,
+		private readonly openings: OpeningBills,
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
 		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
 		@Optional()
@@ -46,22 +52,23 @@ export class BusinessReceiptsService {
 		@Optional()
 		@Inject(TDS_REPOSITORY)
 		private readonly tds: Pick<TdsRepository, 'insertReceivable'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
-	/** The business's orders on account that still owe money, oldest first (the "Settles" table). */
+	/** What the business still owes, oldest first: its opening bills and orders on account (the "Settles" table). */
 	async openOrders(businessId: string): Promise<BusinessOpenOrder[]> {
 		await this.businesses.get(businessId);
-		return (await this.orderRepo.listOpenOnAccount(businessId)).map((row) => ({
-			orderId: row.orderId,
-			orderNumber: row.orderNumber,
-			placedAt: row.placedAt,
-			dueOn: row.dueOn,
-			dueINR: row.dueINR,
-		}));
+		return this.account.papers(businessId);
 	}
 
-	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
-		const open = await this.orderRepo.listOpenOnAccount(businessId);
+	/** What a receipt settles, of what is still owed: as split by hand, or the oldest first. */
+	private async splitOf(businessId: string, input: BusinessReceiptWrite) {
+		const open = await this.account.papers(businessId);
 		// Revision 10, H7: TDS the customer deducted settles their orders with the amount received.
 		const settles = roundMoney(input.amountINR + (input.tdsDeducted?.amountINR ?? 0));
 		const allocations = input.allocations.length ? input.allocations : allocateReceipt(open, settles).allocations;
@@ -71,6 +78,10 @@ export class BusinessReceiptsService {
 				codedRefusal(`receipt_${refusal}`, 'That split does not fit the open orders', 'allocations'),
 			);
 		}
+		return { open, allocations };
+	}
+
+	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
 		// kind); a card machine's receipt needs one, since the fixed list has no machine.
 		// Revision 11 (Q-b): the list follows where the receipt was taken (the person's store, or the one they picked).
@@ -93,14 +104,54 @@ export class BusinessReceiptsService {
 				codedRefusal('receipt_card_needs_machine', 'Choose the card machine it was taken on', 'method'),
 			);
 		const business = await this.businesses.get(businessId);
-		const entry = await this.transactions.withTransaction(async (context) => {
-			const entry = await this.businesses.recordReceipt(businessId, input, actor.id, context);
+		// Money that came before any bill is an advance on the account, so only the books' start and today limit its day.
+		await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, { person: actor.dates ?? null });
+		// Each paper's part that was cash: the TDS they deducted settles it too, and is no cash.
+		const cashOf = (shareINR: number): number =>
+			input.method === 'cash'
+				? cashInShare(
+						Math.round(shareINR * 100),
+						Math.round(input.amountINR * 100),
+						Math.round((input.tdsDeducted?.amountINR ?? 0) * 100),
+					) / 100
+				: 0;
+		const { entry, open, allocations } = await this.transactions.withTransaction(async (context) => {
+			// In the account's turn, so of two receipts at once the second sees what the first one paid.
+			await this.account.takeTurn(businessId, context);
+			const { open, allocations } = await this.splitOf(businessId, input);
+			const openingBills = new Set(open.filter((row) => row.opening).map((row) => row.orderId));
+			// A-65: cash over the limit for one person is refused before anything of the receipt is written.
+			if (input.method === 'cash')
+				await this.cashReceipts?.refuseOver(
+					{
+						day: input.receivedOn,
+						buyer: {
+							customerId: null,
+							businessId,
+							gstin: business.gstin,
+							pan: business.pan,
+							mobile: null,
+						},
+						cashINR: input.amountINR,
+						orders: allocations.map((share) => ({
+							orderId: share.orderId,
+							cashINR: cashOf(share.amountINR),
+						})),
+					},
+					context,
+				);
+			const marked = picked
+				? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId }
+				: input;
+			const entry = await this.businesses.recordReceipt(businessId, marked, actor.id, context);
 			// The money in the books, in this same transaction (Postings and Convert brief P1).
 			await this.books.businessReceipt(
 				{ id: entry.documentId, number: entry.documentNumber, businessName: business.legalName },
-				picked ? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId } : input,
+				marked,
 				context,
 				actor.id,
+				// In a month shut for receipts the books offer the first open day; taken once it is sent back.
+				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn },
 			);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			if (input.tdsDeducted && this.tds)
@@ -120,6 +171,22 @@ export class BusinessReceiptsService {
 					context,
 				);
 			for (const share of allocations) {
+				if (openingBills.has(share.orderId)) {
+					const cashINR = cashOf(share.amountINR);
+					await this.openings.settle(
+						share.orderId,
+						{
+							setOffId: entry.documentId,
+							number: entry.documentNumber as string,
+							date: input.receivedOn,
+							amountINR: share.amountINR,
+							...(cashINR ? { cashINR } : {}),
+						},
+						new Date().toISOString(),
+						context,
+					);
+					continue;
+				}
 				await this.orders.settleFromReceipt(
 					share.orderId,
 					{
@@ -132,7 +199,7 @@ export class BusinessReceiptsService {
 					context,
 				);
 			}
-			return entry;
+			return { entry, open, allocations };
 		});
 		// The receipt email goes once the receipt is saved, never for one that was rolled back.
 		if (this.notices) {

@@ -44,6 +44,10 @@ export default [
 		loadComponent: () => import('./languages/languages').then((m) => m.LanguagesSettings),
 	},
 	{
+		path: 'countries-not-offered',
+		loadComponent: () => import('./countries-not-offered/countries-not-offered').then((m) => m.CountriesNotOffered),
+	},
+	{
 		path: 'image-profiles',
 		// The list is read with See files (`GET /admin/media/profiles`), not See Settings pages.
 		data: asks('attachment.index'),
@@ -72,6 +76,10 @@ export default [
 	{
 		path: 'purchases',
 		loadComponent: () => import('./purchases/purchase-settings').then((m) => m.PurchaseSettings),
+	},
+	{
+		path: 'date-rules',
+		loadComponent: () => import('./date-rules/date-rules-settings').then((m) => m.DateRulesSettingsPage),
 	},
 	{
 		path: 'shop-details',
@@ -202,6 +210,11 @@ export default [
 		path: 'notifications',
 		loadComponent: () =>
 			import('./notification-settings/notification-settings').then((m) => m.NotificationSettings),
+	},
+	{
+		// Brief "SMS countries and offer hours" (24 Dec 2026): when offer SMS go to each country.
+		path: 'offer-sms-hours',
+		loadComponent: () => import('./offer-sms-hours/offer-sms-hours').then((m) => m.OfferSmsHoursSettings),
 	},
 	{
 		path: 'insights',

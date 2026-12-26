@@ -23,7 +23,7 @@ import { Viewport } from '../kit/viewport';
 import type { Device, DevicesView } from '@saha-textile/release-console-contracts';
 
 const ID = 'i'.repeat(22);
-const NOW = new Date('2026-12-06T10:05:00');
+const NOW = new Date('2026-12-06T10:05:00+05:30');
 const device = (over: Partial<Device> = {}): Device => ({
 	id: ID,
 	name: 'iPhone 16 Pro · installed app',
@@ -32,7 +32,7 @@ const device = (over: Partial<Device> = {}): Device => ({
 	passkey: true,
 	push: { on: true, mode: 'all' },
 	createdAt: '2026-12-01T10:00:00.000Z',
-	lastUsedAt: new Date('2026-12-06T10:00:00').toISOString(),
+	lastUsedAt: new Date('2026-12-06T10:00:00+05:30').toISOString(),
 	lastWhat: 'acknowledged A-1042',
 	current: true,
 	...over,
@@ -167,10 +167,10 @@ describe('D2.8’s words', () => {
 		expect(lastUsed(device(), now)).toBe('10:00 · acknowledged A-1042');
 		expect(lastUsed(device({ lastWhat: null }), now)).toBe('10:00');
 		expect(
-			lastUsed(device({ lastUsedAt: new Date('2026-12-05T22:00:00').toISOString(), lastWhat: null }), now),
+			lastUsed(device({ lastUsedAt: new Date('2026-12-05T22:00:00+05:30').toISOString(), lastWhat: null }), now),
 		).toBe('yesterday');
 		expect(
-			lastUsed(device({ lastUsedAt: new Date('2026-12-01T22:00:00').toISOString(), lastWhat: null }), now),
+			lastUsed(device({ lastUsedAt: new Date('2026-12-01T22:00:00+05:30').toISOString(), lastWhat: null }), now),
 		).toBe('5 days ago');
 		expect(lastUsed(device({ lastUsedAt: null }), now)).toBe('—');
 		expect(lastUsed(device({ lastUsedAt: new Date().toISOString(), lastWhat: null }))).toMatch(/^\d\d:\d\d$/);
@@ -243,11 +243,13 @@ describe('Settings › Devices and alerts on a desktop (D2.8)', () => {
 		expect(t.el.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
 			'Remove iPhone 16 Pro · installed app',
 		);
-		// Removing here, then in Zero Trust too, which the dialog links to (brief D4 "Losing a device").
+		// A lost device: its Cloudflare passkey goes too, in the Zero Trust dashboard the dialog links to.
 		const zeroTrust = t.el.querySelector('[role="dialog"] a.tc') as HTMLAnchorElement;
 		expect(zeroTrust.href).toBe(ZERO_TRUST_URL);
 		expect(zeroTrust.target).toBe('_blank');
-		expect(zeroTrust.closest('.t')?.textContent).toContain('Team & Resources › Devices');
+		expect(zeroTrust.closest('.t')?.textContent).toMatch(
+			/delete its Cloudflare\s+passkey too.*Team & Resources › Users/s,
+		);
 		t.c.removing.set(null);
 		(t.el.querySelector('[role="checkbox"]') as HTMLElement).click();
 		t.render();

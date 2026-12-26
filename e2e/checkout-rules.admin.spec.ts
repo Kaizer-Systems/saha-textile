@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test';
 
-import { AdminApi, ensurePounds, ensureSahaTextileShipping } from './business-setup';
-import { API_URL, buyBoxReady, expect, test } from './support';
+import { AdminApi, ensurePounds, ensureSahaTextileShipping, piecesLeft } from './business-setup';
+import { withDatabase } from './database';
+import { ADMIN, API_URL, buyBoxReady, expect, signInWithCode, test } from './support';
+import { emptyBag } from './test-gateway';
 
 /**
  * The shop checkout's rules for every address and currency case (orders brief S1–S8, shipping brief
@@ -9,11 +11,15 @@ import { API_URL, buyBoxReady, expect, test } from './support';
  * bag, when the optional Address in India step shows, the "Paying from India?" note, the currency
  * choice before the INR gateway takes cards issued abroad, and foreign prices with the markup.
  * Runs with the admin's session so it sets up Saha Textile's shipping rules and the pound itself
- * (`business-setup.ts`, whichever spec runs first); Pay is never pressed (no gateway keys on the test
- * stack).
+ * (`business-setup.ts`, whichever spec runs first). The test stack has no gateway keys, so Pay is pressed only for an
+ * order with nothing to pay, which needs no gateway.
  */
 
 const SHOPPER = 'anjali.sharma.002@example.com';
+/** Places an order, so it is a shopper of its own (one-time codes are one at a time, and its bag is emptied). */
+const FREE_ORDER_SHOPPER = 'isha.gupta.049@example.com';
+/** A piece no other spec sells or counts. */
+const FREE_ORDER_PRODUCT = 'prd_1013';
 const SAREE = 'katan-banarasi-saree';
 
 const kolkata = {
@@ -47,16 +53,17 @@ interface Quote {
 	payBlocked: string | null;
 }
 
-async function signInAndFillBag(page: Page): Promise<void> {
+async function signInAndFillBag(page: Page, shopper = SHOPPER, slug = SAREE): Promise<void> {
 	await page.goto('/en/auth/login');
-	await page.waitForLoadState('networkidle');
-	await page.locator('#email').fill(SHOPPER);
-	await page.getByRole('button', { name: /one-time code/i }).click();
-	await page.locator('#login_btn').click();
-	await page.locator('input[formcontrolname="code"]').fill('123456');
-	await page.locator('#login_btn').click();
+	await signInWithCode(page, shopper);
 	await expect(page).not.toHaveURL(/auth\/login/);
-	await page.goto(`/en/product/${SAREE}`);
+	await emptyBag(page);
+	await addToBag(page, slug);
+}
+
+/** One piece more in the bag, from its product page. */
+async function addToBag(page: Page, slug = SAREE): Promise<void> {
+	await page.goto(`/en/product/${slug}`);
 	// A tap before Angular has taken over the buy box is lost: the bag stayed empty under a full local run (24 Nov).
 	const add = (await buyBoxReady(page)).locator('button', { hasText: /add to cart/i }).first();
 	const [saved] = await Promise.all([
@@ -143,5 +150,102 @@ test.describe('Shop checkout rules for every address and currency', () => {
 		await expect(page.locator('button.proceed-btn')).toHaveText(/Pay ₹[\d,]+/);
 		await expect(page.locator('button.proceed-btn')).toBeDisabled();
 		await expect(page.locator('body')).toContainText(/discounted piece|ships free|Every piece ships free/);
+	});
+
+	/** Two coupons that combine take the whole price and the delivery: ₹0. Their codes, new for each case. */
+	const couponsForNothingToPay = async (api: AdminApi): Promise<string[]> => {
+		const run = Date.now().toString(36).toUpperCase();
+		const shared = { usesPerCustomer: null, combines: true };
+		await api.ok('POST', '/admin/coupons', {
+			...shared,
+			code: `ALL${run}`,
+			title: 'Everything off',
+			kind: 'percentOff',
+			value: 100,
+			includeSaleItems: true,
+		});
+		await api.ok('POST', '/admin/coupons', {
+			...shared,
+			code: `SHIP${run}`,
+			title: 'Free delivery',
+			kind: 'freeDelivery',
+			value: 0,
+		});
+		return [`ALL${run}`, `SHIP${run}`];
+	};
+
+	/** The checkout with both codes typed in: no gateway is needed, so this stack's missing keys stop nothing. */
+	const checkoutForNothing = async (tab: Page, codes: string[]): Promise<void> => {
+		await tab.goto('/en/checkout');
+		await tab.waitForLoadState('networkidle');
+		for (const code of codes) {
+			await tab.locator('.coupon-box input').fill(code);
+			await tab.locator('.coupon-box .btn-apply').click();
+			await expect(tab.locator('.coupon-cart')).toContainText(code);
+		}
+		await expect(tab.locator('.summary-total')).toContainText(/₹0(?![\d,])/);
+		await expect(tab.locator('body')).toContainText('Nothing to pay: your discount covers the whole order.');
+		await expect(tab.locator('#chk_pay_not_open')).toHaveCount(0);
+		await expect(tab.locator('button.proceed-btn')).toHaveText('Place order');
+		await expect(tab.locator('button.proceed-btn')).toBeEnabled();
+	};
+
+	const ordersOfFreeShopper = () =>
+		withDatabase(async (db) => {
+			const customer = await db.collection('customers').findOne({ email: FREE_ORDER_SHOPPER });
+			return db
+				.collection('orders')
+				.find({ userId: String(customer?._id) })
+				.toArray();
+		});
+
+	test('an order with nothing to pay: a bag that grew in another tab is shown first, and nothing is placed', async ({
+		page,
+	}) => {
+		const codes = await couponsForNothingToPay(new AdminApi(page.request));
+		await signInAndFillBag(page, FREE_ORDER_SHOPPER);
+		await checkoutForNothing(page, codes);
+		const before = (await ordersOfFreeShopper()).length;
+
+		const other = await page.context().newPage();
+		await addToBag(other);
+		await page.locator('button.proceed-btn').click();
+		const changed = page.locator('.modal.theme-modal .modal-body');
+		await expect(changed.locator('.modal-title')).toHaveText('Your order changed');
+		await expect(changed).toContainText('You now pay ₹0.');
+		await changed.locator('.button-box .btn').click();
+		await expect(changed).toHaveCount(0);
+		expect(await ordersOfFreeShopper(), 'orders placed by the refused press').toHaveLength(before);
+	});
+
+	test('an order with nothing to pay is placed with no payment step, once, whatever tab it is pressed in', async ({
+		page,
+	}) => {
+		// The last piece of its kind: the second press must find the order the first one made, not a piece sold.
+		const piece = await piecesLeft(FREE_ORDER_PRODUCT, 1);
+		const codes = await couponsForNothingToPay(new AdminApi(page.request));
+		await signInAndFillBag(page, FREE_ORDER_SHOPPER, piece.slug);
+		const before = (await ordersOfFreeShopper()).length;
+
+		// The checkout open in two tabs, and Place order pressed in both at the same moment.
+		const other = await page.context().newPage();
+		await Promise.all([page, other].map((tab) => checkoutForNothing(tab, codes)));
+		await Promise.all([page, other].map((tab) => tab.locator('button.proceed-btn').click()));
+		const numbers: Array<string | undefined> = [];
+		for (const tab of [page, other]) {
+			await expect(tab.locator('h3', { hasText: 'Thank you! Your order is placed' })).toBeVisible();
+			numbers.push((await tab.locator('.pos-detail-card').innerText()).match(/ST-\d{4}-\d{6}/)?.[0]);
+		}
+		expect(numbers[0]).toBeTruthy();
+		expect(numbers[1], 'both tabs name the one order').toBe(numbers[0]);
+		const after = await ordersOfFreeShopper();
+		expect(after.length - before, 'orders made by the two presses').toBe(1);
+		const order = after.find((row) => row['orderNumber'] === numbers[0]);
+		expect(order).toMatchObject({ status: 'placed', paymentStatus: 'paid' });
+		await other.close();
+
+		// The admin's order page says why there is no payment on it.
+		await page.goto(`${ADMIN}/order/details/${String(order?._id)}`);
+		await expect(page.locator('body')).toContainText('Nothing to pay: the discounts cover the whole order');
 	});
 });

@@ -1,0 +1,16 @@
+{
+	"about": "The files whose browser date, month and time boxes are still to be replaced by app-date-box or app-period-picker (date rules, Part 9). The list only gets shorter: node scripts/check-date-boxes.mjs --write takes off what is done.",
+	"files": [
+		"apps/admin/src/app/features/accounts/books-export-page.html",
+		"apps/admin/src/app/features/accounts/gst/gst-by-month-page.html",
+		"apps/admin/src/app/features/accounts/reports/caro-stock-page.html",
+		"apps/admin/src/app/features/purchasing/purchase-entry/differences-page.html",
+		"apps/admin/src/app/features/setting/company/convert-page.html",
+		"apps/admin/src/app/features/setting/company/gst-registrations.html",
+		"apps/admin/src/app/features/setting/payment-methods/payment-methods-page.html",
+		"apps/admin/src/app/features/setting/payment-routing/payment-routing.html",
+		"apps/admin/src/app/features/setting/purchases/purchase-settings.html",
+		"apps/admin/src/app/features/stock/reports.html",
+		"apps/storefront/src/app/features/shop/gift-cards/gift-card-page.html"
+	]
+}

@@ -10,6 +10,17 @@ function service() {
 	return { edocs: new EDocsService(repo as never, unused, unused, unused, unused), repo };
 }
 
+describe('an order’s tax invoices and their IRNs (OS-11)', () => {
+	it('names the invoices with no active IRN yet, in the order given', async () => {
+		const findActive = vi.fn(async (_kind: string, id: string) => (id === 'inv_2' ? { id: 'irn_2' } : null));
+		const unused = {} as never;
+		const edocs = new EDocsService({ findActive } as never, unused, unused, unused, unused);
+		const invoices = ['inv_1', 'inv_2', 'inv_3'].map((id) => ({ id }));
+		expect(await edocs.invoicesWithoutIrn(invoices)).toEqual([{ id: 'inv_1' }, { id: 'inv_3' }]);
+		expect(findActive.mock.calls.map(([kind]) => kind)).toEqual(['eInvoice', 'eInvoice', 'eInvoice']);
+	});
+});
+
 describe('the e-document list by validity', () => {
 	it('asks the store with the time now when filtering by validity', async () => {
 		const { edocs, repo } = service();

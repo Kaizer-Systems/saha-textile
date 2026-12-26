@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccessService } from '../src/access/access.service';
 import type { SessionRefusal } from '../src/auth/session-refusal';
-import { ALLOW_WHILE_LOCKED_KEY, SessionGuard } from '../src/auth/session.guard';
+import { ALLOW_WHILE_LOCKED_KEY, PUBLIC_ROUTE_KEY, SessionGuard } from '../src/auth/session.guard';
 import {
 	ADMIN_IDLE_TTL_SECONDS,
 	ADMIN_LOCK_AFTER_SECONDS,
@@ -96,12 +96,14 @@ describe('SessionGuard and the lock', () => {
 			),
 			sessions as unknown as SessionService,
 		);
-	const context = () =>
-		({
+	const context = () => {
+		const request = { cookies: { [names.access]: 'jwt' }, headers: {} };
+		return {
 			getHandler: () => ({}),
 			getClass: () => ({}),
-			switchToHttp: () => ({ getRequest: () => ({ cookies: { [names.access]: 'jwt' }, headers: {} }) }),
-		}) as unknown as ExecutionContext;
+			switchToHttp: () => ({ getRequest: () => request }),
+		} as unknown as ExecutionContext;
+	};
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -145,6 +147,19 @@ describe('SessionGuard and the lock', () => {
 		sessions.findLiveById.mockResolvedValue(idle);
 		await expect(guard().canActivate(context())).rejects.toMatchObject({ reason: 'session_locked' });
 		expect(sessions.lockAdminSession).toHaveBeenCalledWith(idle);
+	});
+
+	it('treats a locked session as nobody signed in on a public route, and an open one as the person', async () => {
+		flags[PUBLIC_ROUTE_KEY] = true;
+		for (const [lockedAt, who] of [
+			[minutesAgo(2), undefined],
+			[null, 'adm_1'],
+		] as const) {
+			sessions.findLiveById.mockResolvedValue(adminSession({ lockedAt }));
+			const asked = context();
+			await expect(guard().canActivate(asked)).resolves.toBe(true);
+			expect(asked.switchToHttp().getRequest<{ principal?: { userId: string } }>().principal?.userId).toBe(who);
+		}
 	});
 
 	it('lets the routes marked for it through while locked (who am I, resume, lock)', async () => {

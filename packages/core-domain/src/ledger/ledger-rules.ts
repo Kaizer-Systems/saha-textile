@@ -13,6 +13,7 @@ import type {
 import { istDay } from '../purchasing/fiscal-year';
 import { rolesOf } from './roles';
 import { GST_LINE_ROLES, INPUT_TAX_HEAD_ROLES, voucherSourceRule } from './voucher-sources';
+import { dayBefore, monthPlus } from '../days/days';
 
 /**
  * Voucher rules (accounts brief Q, T; owner-approved 2026-11-23). Pure: the API refuses a post with them and the
@@ -131,15 +132,12 @@ export function monthTakes(
 	month: string,
 	part: BookPart,
 	mayPostWhenClosed: boolean,
+	/** The day a reopened month is judged on; today in India when left out. */
+	today?: string,
 ): boolean {
-	const state = periodStateOf(locks, month, part);
+	const state = periodStateOf(locks, month, part, today);
 	return state === 'open' || (state === 'closed_for_staff' && mayPostWhenClosed);
 }
-
-const monthAfter = (month: string): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
 
 /** Where a document's voucher goes when its own month can't take all of it (`lateDocumentPlan`). */
 export interface LateDocumentPlan {
@@ -184,7 +182,7 @@ export function lateDocumentPlan(input: {
 	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType } = input;
 	const month = monthOf(day);
 	const filedIn = (m: string, of: readonly GstLine[] = lines) => gstFiledFor(of, ledgers, m, filedGst, sourceType);
-	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed);
+	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed, today);
 	const lastMonth = monthOf(today);
 	if (takes(month)) {
 		if (!filedIn(month)) return { postOn: day, moved: false, claimMonth: null };
@@ -195,10 +193,10 @@ export function lateDocumentPlan(input: {
 		});
 		const rest = lines.filter((line) => !heads.includes(line));
 		if (heads.length && !filedIn(month, rest))
-			for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+			for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
 				if (!filedIn(m, heads) && takes(m)) return { postOn: day, moved: false, claimMonth: m };
 	}
-	for (let m = monthAfter(month); m <= lastMonth; m = monthAfter(m))
+	for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
 		if (takes(m) && !filedIn(m)) return { postOn: `${m}-01`, moved: true, claimMonth: null };
 	return null;
 }
@@ -225,6 +223,8 @@ export function periodStateOf(
  * - So is opening a month closed for staff, as before.
  * - A month whose GST return is filed never reopens for the sides that return shuts, not even for the Administrator:
  *   `reopen_gst_filed`.
+ * - C-10: a month of a finalised year never loosens (`year_finalised`), and a month of a closed year only once the
+ *   year itself was reopened (`year_closed_reopen_year_first`); after that it follows the rules above.
  */
 export function lockChangeRefusal(input: {
 	from: PeriodState;
@@ -233,8 +233,13 @@ export function lockChangeRefusal(input: {
 	month: string;
 	administrator: boolean;
 	filedGst: readonly FiledGstMonth[];
-}): 'reopen_super_admin_only' | 'reopen_gst_filed' | null {
+	/** C-10: how the month's financial year stands (core `yearStanding`); left out, the year is open. */
+	year?: 'open' | 'closed' | 'finalised';
+}): 'reopen_super_admin_only' | 'reopen_gst_filed' | 'year_finalised' | 'year_closed_reopen_year_first' | null {
 	const leavesLocked = input.from === 'locked' && input.to !== 'locked';
+	const loosens = leavesLocked || (input.to === 'open' && input.from !== 'open');
+	if (loosens && input.year === 'finalised') return 'year_finalised';
+	if (loosens && input.year === 'closed') return 'year_closed_reopen_year_first';
 	if (leavesLocked && input.filedGst.some((f) => f.month === input.month && f.parts.includes(input.part)))
 		return 'reopen_gst_filed';
 	if ((leavesLocked || (input.to === 'open' && input.from !== 'open')) && !input.administrator)
@@ -270,9 +275,8 @@ export interface VoucherCheckContext {
 	yearEndAdjustment?: boolean;
 }
 
-/** "2025-04-01" → "2025-03-31". */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+/** The day before the books start, on which the earlier books closed: "2025-04-01" → "2025-03-31". */
+export const booksEve = (booksStartOn: string): string => dayBefore(booksStartOn);
 
 /**
  * V-18 (side point): whether a voucher's lines cancel out on every ledger at every location (cash debited and credited
@@ -290,18 +294,24 @@ export function movesNothing(
 }
 
 /**
- * V-14: whether a voucher's date lies before the books start. The opening balances are the one exception: brought in
- * (an import, or an opening entry) on the books' eve, the day the earlier books closed. Without a start day set, every
- * date is inside the books.
+ * V-14: whether a voucher's date lies before the books start. The books' eve, the day the earlier books closed, takes
+ * two kinds: the opening balances (an import, or an opening entry), and the reversal of an entry older than the books,
+ * so what it undoes never counts in a year of these books. Without a start day set, every date is inside the books.
  */
 export function beforeBooksStart(
-	voucher: { kind: VoucherKind; date: string },
+	voucher: {
+		kind: VoucherKind;
+		date: string;
+		/** For a reversal, the date of the voucher it undoes. */
+		undoes?: string | null;
+	},
 	booksStartOn: string | null | undefined,
 	sourceType?: string,
 ): boolean {
 	if (!booksStartOn || voucher.date >= booksStartOn) return false;
-	const opening = voucher.kind === 'opening' || sourceType === 'import';
-	return !(opening && voucher.date === dayBefore(booksStartOn));
+	const undoesOlder = !!voucher.undoes && voucher.undoes < booksStartOn;
+	const onTheEve = voucher.kind === 'opening' || sourceType === 'import' || undoesOlder;
+	return !(onTheEve && voucher.date === booksEve(booksStartOn));
 }
 
 export function voucherProblems(
@@ -312,6 +322,8 @@ export function voucherProblems(
 		lines: readonly JournalLine[];
 		/** Undoes another voucher: its sides are swapped on purpose, so the cash-side rules don't apply. */
 		reversal?: boolean;
+		/** The date of the voucher a reversal undoes. */
+		undoes?: string | null;
 	},
 	context: VoucherCheckContext,
 ): VoucherProblem[] {

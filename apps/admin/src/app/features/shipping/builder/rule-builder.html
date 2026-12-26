@@ -522,13 +522,13 @@
 						</button>
 						}
 						<div class="table-responsive datatable-wrapper border-table">
-							<table class="all-package theme-table no-footer table">
+							<table class="all-package theme-table no-footer table-sm table">
 								<thead>
 									<tr>
-										<th>{{ 'ship_cart' | transloco }}</th>
-										<th class="text-end">{{ 'ship_should_be' | transloco }}</th>
-										<th class="text-end">{{ 'ship_now' | transloco }}</th>
-										<th></th>
+										<th class="holds-text">{{ 'ship_cart' | transloco }}</th>
+										<th class="holds-money text-end">{{ 'ship_should_be' | transloco }}</th>
+										<th class="holds-money text-end">{{ 'ship_now' | transloco }}</th>
+										<th class="holds-actions"></th>
 									</tr>
 								</thead>
 								<tbody>
@@ -633,9 +633,9 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'ship_cart' | transloco }}</th>
-						<th class="text-end">{{ 'ship_was' | transloco }}</th>
-						<th class="text-end">{{ 'ship_becomes' | transloco }}</th>
+						<th class="holds-text">{{ 'ship_cart' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ship_was' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ship_becomes' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -703,7 +703,7 @@
 			@for (version of detail()?.versions ?? []; track version.version) {
 			<li class="mb-2">
 				<b>{{ 'ship_version_n' | transloco: { version: version.version } }}</b>
-				<span class="text-muted small">· {{ version.activatedAt.slice(0, 16).replace('T', ' ') }}</span>
+				<span class="text-muted small">· {{ version.activatedAt | shortDateTime }}</span>
 				@if (version.version === detail()?.ruleSet?.activeVersion) {
 				<span class="fm-chip ms-1">{{ 'ship_in_use' | transloco }}</span>
 				}

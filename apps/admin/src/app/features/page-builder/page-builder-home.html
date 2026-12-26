@@ -96,11 +96,11 @@
 				>
 					<thead>
 						<tr>
-							<th>{{ 'pb_col_from' | transloco }}</th>
-							<th>{{ 'pb_col_layout' | transloco }}</th>
-							<th>{{ 'pb_col_status' | transloco }}</th>
+							<th class="holds-moment">{{ 'pb_col_from' | transloco }}</th>
+							<th class="holds-name">{{ 'pb_col_layout' | transloco }}</th>
+							<th class="holds-pill">{{ 'pb_col_status' | transloco }}</th>
 							@if (canGoLive()) {
-							<th>
+							<th class="holds-actions">
 								<span class="visually-hidden">{{ 'actions' | transloco }}</span>
 							</th>
 							}
@@ -110,14 +110,27 @@
 						@for (row of when(); track $index) {
 						<tr>
 							<td>
-								@if (row.status === 'live') { {{ 'pb_now_since' | transloco: { when: (row.from | date:
-								'd MMM y' : '+0530') } }} } @else if (row.status === 'waiting' && !row.from) { {{
-								'pb_when_ready' | transloco }} } @else { {{ row.from | date: 'd MMM y, h:mm a' : '+0530'
-								}} }
+								@if (row.status === 'live') {
+								<span
+									class="d-inline"
+									[innerHTML]="'pb_now_since' | transloco: { when: (row.from | date: 'd MMM y' : '+0530') } | wholeNumbers"
+								></span>
+								} @else if (row.status === 'waiting' && !row.from) { {{ 'pb_when_ready' | transloco }} }
+								@else {
+								<span
+									class="d-inline"
+									[innerHTML]="row.from | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"
+								></span>
+								}
 							</td>
 							<td>
 								@if (row.back) { {{ 'pb_back_to' | transloco }} }
-								<strong>{{ row.name }}</strong>
+								<strong
+									class="name-lines"
+									[title]="row.name"
+								>
+									{{ row.name }}
+								</strong>
 							</td>
 							<td>
 								<span [class]="statusClass[row.status]">
@@ -296,34 +309,44 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'pb_col_layout' | transloco }}</th>
-					<th>{{ 'pb_col_from' | transloco }}</th>
-					<th>{{ 'pb_col_until' | transloco }}</th>
-					<th class="text-end">{{ 'pb_col_orders' | transloco }}</th>
-					<th class="text-end">{{ 'pb_col_total' | transloco }}</th>
+					<th class="holds-name">{{ 'pb_col_layout' | transloco }}</th>
+					<th class="holds-moment">{{ 'pb_col_from' | transloco }}</th>
+					<th class="holds-moment">{{ 'pb_col_until' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'pb_col_orders' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'pb_col_total' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of sales() ?? []; track $index) {
 				<tr>
-					<td>{{ row.layoutName }}</td>
-					<td>{{ row.from | date: 'd MMM y, h:mm a' : '+0530' }}</td>
 					<td>
-						@if (row.until) { {{ row.until | date: 'd MMM y, h:mm a' : '+0530' }} } @else { {{
-						'pb_sales_now' | transloco }} }
+						<span
+							class="name-lines"
+							[title]="row.layoutName"
+						>
+							{{ row.layoutName }}
+						</span>
+					</td>
+					<td [innerHTML]="row.from | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"></td>
+					<td>
+						@if (row.until) {
+						<span
+							class="d-inline"
+							[innerHTML]="row.until | date: 'd MMM y, h:mm a' : '+0530' | wholeNumbers"
+						></span>
+						} @else { {{ 'pb_sales_now' | transloco }} }
 					</td>
 					<td class="text-end">{{ row.orders }}</td>
 					<td class="text-end">₹{{ row.totalINR | number: '1.0-0' : 'en-IN' }}</td>
-				</tr>
-				} @empty {
-				<tr>
-					<td colspan="5">{{ 'pb_sales_none' | transloco }}</td>
 				</tr>
 				}
 			</tbody>
 		</table>
 	</div>
-	} @if (page()?.templates?.length) {
+	@if (!sales()?.length) {
+	<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+	<p class="text-muted mb-4 text-center">{{ 'pb_sales_none' | transloco }}</p>
+	} } @if (page()?.templates?.length) {
 	<h5 class="mt-5 mb-3">{{ 'pb_templates_for' | transloco: { page: ('pb_page_' + pageType | transloco) } }}</h5>
 	<div
 		class="row row-cols-xxl-4 row-cols-xl-4 row-cols-lg-3 row-cols-md-2 row-cols-1 g-4 layout-selection-sec"

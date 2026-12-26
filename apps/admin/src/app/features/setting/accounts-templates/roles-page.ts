@@ -71,7 +71,7 @@ export class RolesPage {
 			this.notifier.showSuccess(this.transloco.translate('ar_pointed'));
 		} catch (error) {
 			const code = apiProblem(error, '');
-			const known = ['roles_super_admin_only', 'ledger_changed', 'role_ledger_unknown'];
+			const known = ['roles_super_admin_only', 'ledger_changed', 'role_ledger_unknown', 'role_unknown'];
 			this.notifier.showError(
 				this.transloco.translate(known.includes(code) ? `ar_problem_${code}` : 'at_action_failed'),
 			);

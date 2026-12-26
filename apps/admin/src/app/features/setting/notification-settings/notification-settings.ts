@@ -1,24 +1,32 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import {
 	AdminNotificationsGateway,
 	type NotificationChannelSettings,
+	type NotificationChannelToggleInput,
 	type NotificationTemplate,
 } from '@core/admin-notifications/admin-notifications.gateway';
+import { apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import {
 	injectNotificationChannelsQuery,
 	injectNotificationProviderQuery,
 	injectNotificationTemplatesQuery,
 } from '@data-access/queries/admin-notifications.queries';
+import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import {
 	NOTIFICATION_MESSAGE_GROUPS,
@@ -66,12 +74,23 @@ const placeOf = (key: string, category: NotificationTemplate['category']) =>
 @Component({
 	selector: 'app-notification-settings',
 	templateUrl: './notification-settings.html',
-	imports: [PageWrapper, ReactiveFormsModule, FormFields, Button, HasPermissionDirective, TranslocoModule],
+	imports: [
+		PageWrapper,
+		ReactiveFormsModule,
+		FormFields,
+		Button,
+		HasPermissionDirective,
+		NumberDirective,
+		Select2,
+		TranslocoModule,
+	],
 })
 export class NotificationSettings {
 	private readonly gateway = inject(AdminNotificationsGateway);
 	private readonly queryClient = injectQueryClient();
 	private readonly formBuilder = inject(FormBuilder);
+	private readonly notifier = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
 	readonly providerQuery = injectNotificationProviderQuery();
@@ -83,6 +102,9 @@ export class NotificationSettings {
 	readonly templates = computed(() => this.templatesQuery.data()?.items ?? []);
 
 	readonly badges = TEMPLATE_STATUS_BADGES;
+	readonly periods = translatedOptions(() =>
+		NOTIFICATION_PLAN_PERIODS.map((value) => ({ value, key: `ntpl_period_${value}` })),
+	);
 
 	/** The table: one row per message, in the groups and order of `NOTIFICATION_MESSAGES`. */
 	readonly messageGroups = computed(() => {
@@ -129,12 +151,13 @@ export class NotificationSettings {
 	});
 
 	private readonly toggleMutation = injectMutation(() => ({
-		mutationFn: (input: {
-			channel: NotificationChannelSettings['channel'];
-			category: NotificationChannelSettings['category'];
-			enabled: boolean;
-		}) => lastValueFrom(this.gateway.toggleChannel(input)),
-		onSuccess: () => {
+		mutationFn: (input: NotificationChannelToggleInput) => lastValueFrom(this.gateway.toggleChannel(input)),
+		onError: (error) => {
+			const usedUp = apiIssues(error)[0]?.code === 'notification_limit_reached';
+			this.notifier.showError(this.transloco.translate(usedUp ? 'ntpl_limit_reached' : 'ntpl_not_saved'));
+		},
+		// The table shows what is stored, whether the change was taken or refused.
+		onSettled: () => {
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-notifications', 'channels'] });
 		},
 	}));
@@ -175,6 +198,29 @@ export class NotificationSettings {
 			category: row.category,
 			enabled,
 		});
+	}
+
+	/** The limit typed (whole messages; an empty box is no limit), saved when it is left. */
+	setLimit(row: NotificationChannelSettings, event: Event): void {
+		const typed = (event.target as HTMLInputElement).value.trim();
+		const planLimit = typed === '' ? null : Math.max(0, Math.trunc(Number(typed)));
+		if (Number.isNaN(planLimit) || planLimit === row.planLimit) return;
+		this.toggleMutation.mutate({ channel: row.channel, category: row.category, planLimit });
+	}
+
+	setPeriod(row: NotificationChannelSettings, value: unknown): void {
+		const planPeriod = NOTIFICATION_PLAN_PERIODS.find((period) => period === value);
+		if (!planPeriod || planPeriod === row.planPeriod) return;
+		this.toggleMutation.mutate({ channel: row.channel, category: row.category, planPeriod });
+	}
+
+	setTurnsOff(row: NotificationChannelSettings, event: Event): void {
+		const autoDisableAtLimit = (event.target as HTMLInputElement).checked;
+		this.toggleMutation.mutate({ channel: row.channel, category: row.category, autoDisableAtLimit });
+	}
+
+	day(at: string): string {
+		return shortDate(istDay(at));
 	}
 
 	onEnabledChange(row: NotificationChannelSettings, event: Event): void {

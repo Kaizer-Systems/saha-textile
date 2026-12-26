@@ -365,11 +365,16 @@ describe('purchase orders (po01–po04)', () => {
 
 	it('estimates value and GST from what is typed (metres priced per metre)', () => {
 		const lines = [
-			{ ...lineFromOption(item(), 14, 1050), gstRatePct: 5 },
-			{ ...lineFromOption(item({ variantId: 'f', soldBy: 'metre' }), 1200, 180), gstRatePct: 5 },
+			{ ...lineFromOption(item(), 14, 1050), savedRatePct: 5 },
+			{ ...lineFromOption(item({ variantId: 'f', soldBy: 'metre' }), 1200, 180), savedRatePct: 5 },
 		];
 		expect(lines[1]?.quantity).toBe('120.0');
-		expect(orderEstimate(lines)).toEqual({ linesINR: 36300, gstINR: 1815, totalINR: 38115, rates: [5] });
+		expect(orderEstimate(lines, [], '2026-11-15')).toEqual({
+			linesINR: 36300,
+			gstINR: 1815,
+			totalINR: 38115,
+			rates: [5],
+		});
 	});
 
 	it('shows steps, what is still to come, and a late badge with names escaped', () => {

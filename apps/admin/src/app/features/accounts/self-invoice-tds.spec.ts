@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { TdsGateway } from '@core/accounts/tds.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -72,6 +76,7 @@ async function selfInvoice() {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'si_1' })) } },
@@ -149,8 +154,38 @@ describe('TDS when paying a self-invoice (B2)', () => {
 		expect(modal('#tds_base')?.value).toBe('60000');
 		await pick('rent');
 		expect(tds.quote.mock.calls).toEqual([
-			[{ key: 'rent', baseINR: 60_000, supplierId: 'sup_bose', day: page.paidOn() }],
+			[{ key: 'rent', baseINR: 60_000, supplierId: 'sup_bose', day: page.paidOn(), paperId: 'si_1' }],
 		]);
+	});
+
+	it('keeps the part of the rent a person typed when the TDS is picked, and asks for the whole on the next payment', async () => {
+		const { page, modal, openPay, pick, redraw } = await selfInvoice();
+		await openPay();
+		const amount = modal<HTMLInputElement>('#si_pay_amount') as HTMLInputElement;
+		amount.value = '20000';
+		amount.dispatchEvent(new Event('input'));
+		modal('#tds_on')?.click();
+		await redraw();
+		await pick('rent');
+		expect([page.amount(), page.tds()?.amountINR, page.settles()]).toEqual(['20000', 6_000, false]);
+		await openPay();
+		expect(page.amount()).toBe('60000');
+	});
+
+	it('pays nothing while “Deduct TDS” is ticked without a section, and starts the next payment without waiting', async () => {
+		const { page, modal, openPay, pick, redraw } = await selfInvoice();
+		await openPay();
+		expect(modal<HTMLButtonElement>('#si_pay_confirm')?.disabled).toBe(false);
+		modal('#tds_on')?.click();
+		await redraw();
+		expect([page.tdsWait(), modal<HTMLButtonElement>('#si_pay_confirm')?.disabled]).toEqual(['pick', true]);
+		expect(modal('#tds_wait')).not.toBeNull();
+		await pick('rent');
+		expect([page.tdsWait(), modal<HTMLButtonElement>('#si_pay_confirm')?.disabled]).toEqual([null, false]);
+		await pick('');
+		expect(page.canConfirm()).toBe(false);
+		await openPay();
+		expect([page.tdsWait(), page.canConfirm()]).toEqual([null, true]);
 	});
 
 	it('pays what is owed less the TDS, counts it towards settling, sends it, and starts the next payment without it', async () => {

@@ -228,6 +228,17 @@ function build(options: Options = {}) {
 		adm_owner: { status: 'active', displayName: 'Arindam Basu' },
 	};
 	const users = { findById: async (id: string) => USERS[id] ?? null };
+	// Who holds Approve attendance in effect, as `AccessService` answers.
+	const access = {
+		holdersOf: async () =>
+			['role_manager', 'role_owner'].flatMap((roleId) =>
+				(holders[roleId] ?? []).map(({ userId }) => ({
+					userId,
+					administrator: userId === 'adm_nowhere',
+					roleLabel: roleId,
+				})),
+			),
+	};
 	const insights = { settings: async () => ({ seasons: options.seasons ?? [] }) };
 	const service = new AttendanceCalendarsService(
 		attendance,
@@ -240,11 +251,13 @@ function build(options: Options = {}) {
 		options.approvers === false ? null : (roles as never),
 		options.approvers === false ? null : (assignments as never),
 		options.approvers === false ? null : (users as never),
+		options.approvers === false ? null : (access as never),
 	);
 	return { service, store, audit, USERS };
 }
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
-const owner = { userId: 'adm_owner', permissions: ['attendance.index', 'accounts.index'] } as never;
+/** Sees the calendars and the payroll detail on them. */
+const owner = { userId: 'adm_owner', permissions: ['attendance.index', 'payroll.index'] } as never;
 const rina = { userId: 'adm_rina', permissions: ['attendance.use'] } as never;
 const q = (from: string, to: string, over: Record<string, string> = {}) =>
 	AttendanceOverviewQuery.parse({ from, to, ...over });
@@ -464,14 +477,14 @@ describe('a person’s calendar (K A)', () => {
 		expect(cal.offDays).toContain('2026-12-06');
 		expect(cal.unmarkedDays).toEqual(['2026-11-30', '2026-12-01']);
 		expect(cal.lockedMonths).toEqual(['2026-11']);
-		// Without accounts.index: no pay.
+		// Without See payroll: no pay.
 		expect(cal.months.every((m) => m.payslip === null)).toBe(true);
 		expect(cal.revisions).toEqual([]);
 		expect(cal.approvers).toEqual(['Subhajit Mondal']);
 		expect(cal.holidaysAhead.map((h) => h.day)).toEqual(['2026-12-25', '2027-01-01', '2027-01-23', '2027-01-26']);
 	});
 
-	it('sums each month: came in, late, left early, half days, without pay; and the payslip for the accounts', async () => {
+	it('sums each month: came in, late, left early, half days, without pay; and the payslip for See payroll', async () => {
 		const { service } = build({
 			records,
 			runs: [
@@ -518,6 +531,15 @@ describe('a person’s calendar (K A)', () => {
 			[],
 		);
 		(quiet.USERS as Record<string, unknown>).adm_owner = { status: 'active' };
+		expect((await quiet.service.person(owner, 'gopal', range('2026-12-01', '2026-12-01'), NOW)).approvers).toEqual(
+			[],
+		);
+		// An Administrator answers for every location, whatever their own places say.
+		(quiet.USERS as Record<string, unknown>).adm_nowhere = { status: 'active', displayName: 'Mitali Dutta' };
+		expect((await quiet.service.person(owner, 'gopal', range('2026-12-01', '2026-12-01'), NOW)).approvers).toEqual([
+			'Mitali Dutta',
+		]);
+		Object.assign(quiet.service, { users: null });
 		expect((await quiet.service.person(owner, 'gopal', range('2026-12-01', '2026-12-01'), NOW)).approvers).toEqual(
 			[],
 		);

@@ -5,6 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { PaypalRefundsService } from '../src/returns/paypal-refunds.service';
 import { ReturnsModule } from '../src/returns/returns.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ret_problem_', 'rf_problem_');
 
 /** "Refunded in PayPal" (wallet brief W11, CA A2.5 (a)) with in-memory stores. */
 
@@ -72,6 +75,8 @@ interface Options {
 	locations?: unknown[];
 	insertError?: string;
 	walletError?: string;
+	/** What the order money rule lets the note give back; its total when left out. */
+	refundableINR?: number;
 	/** PayPal's own clearing (brief 26 revision 8), once it has a bank. */
 	clearing?: { id: string } | null;
 }
@@ -142,7 +147,10 @@ function setup(options: Options = {}) {
 			},
 		} as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
-		{ paidElsewhere: async (...args: unknown[]) => (notesSaved.push(args), args[0]) } as never,
+		{
+			paidElsewhere: async (...args: unknown[]) => (notesSaved.push(args), args[0]),
+			refundableINR: async (note: { totalINR: number }) => options.refundableINR ?? note.totalINR,
+		} as never,
 		{ gatewayClearing: async () => options.clearing ?? null },
 	);
 	return { service, records, posted, notesSaved, paymentsSaved, walletMoves, logged, ensured };
@@ -183,11 +191,14 @@ describe('recording a refund made in PayPal', () => {
 		expect(notesSaved[0]?.[1]).toMatchObject({
 			status: 'paid',
 			method: 'paypal',
+			// PayPal's own day in India, not the moment it was recorded.
+			paidAt: new Date(`${record.date}T00:00:00+05:30`).toISOString(),
 			reference: '8AB12345CD678901E',
 			amount: 94.34,
 			voucherId: 'jv_7',
 		});
-		expect(notesSaved[0]?.[4]).toEqual({ tx: 1 });
+		expect(notesSaved[0]?.[2]).toEqual({ way: 'paypal', amountINR: 9_400 });
+		expect(notesSaved[0]?.[5]).toEqual({ tx: 1 });
 		expect(walletMoves).toEqual([]);
 		expect(logged[0]?.slice(0, 4)).toEqual(['adm_1', 'paypalRefund.record', 'order', 'ord_1']);
 		expect(await service.listForOrder('ord_1')).toEqual([record]);
@@ -228,6 +239,29 @@ describe('recording a refund made in PayPal', () => {
 			document: { type: 'paypalRefund', number: '8AB12345CD678901E' },
 		});
 		expect(notesSaved).toEqual([]);
+	});
+
+	it('settles what the note could still give back, or what it really gave the wallet, never its total', async () => {
+		// Part paid: ₹5,400 of the ₹9,400 note was money received above what the order is worth.
+		const due = setup({ refundableINR: 5_400 });
+		expect(await due.service.record('ord_1', write({ rupeesDebitedINR: 5_400 }), 'adm_1', NOW)).toMatchObject({
+			owedINR: 5_400,
+			differenceINR: 0,
+		});
+		expect(due.notesSaved[0]?.[2]).toEqual({ way: 'paypal', amountINR: 5_400 });
+		// The wallet got ₹5,400 of it: that is what comes out of the wallet again.
+		const walleted = (refund: object) =>
+			setup({ note: noteOf({ refund: { status: 'paid', method: 'wallet', ...refund } }) });
+		for (const refund of [{ gaveBack: [{ way: 'wallet', amountINR: 5_400 }], amount: 5_400 }, { amount: 5_400 }]) {
+			const made = walleted(refund);
+			const record = await made.service.record('ord_1', write({ rupeesDebitedINR: 5_400 }), 'adm_1', NOW);
+			expect(record).toMatchObject({ owedINR: 5_400, differenceINR: 0 });
+			expect(made.walletMoves[0]).toMatchObject({ kind: 'paid_in_paypal', amountINR: 5_400 });
+		}
+		// Nothing was received above what the order is worth: there is nothing PayPal could have given back for it.
+		expect(await code(setup({ refundableINR: 0 }).service.record('ord_1', write(), null))).toBe(
+			'credit_note_refund_nothing_received',
+		);
 	});
 
 	it('takes back from the wallet a refund voucher that went there, into the gateway’s own landing ledger', async () => {
@@ -279,6 +313,15 @@ describe('recording a refund made in PayPal', () => {
 			);
 	});
 
+	it('refuses a credit note while its own refund is being sent, and records nothing', async () => {
+		const sending = { at: '2026-12-24T05:00:00.000Z', by: null, write: { how: 'each' }, claims: [] };
+		const { service, records, posted } = setup({ note: noteOf({ refund: { status: 'due', sending } }) });
+		expect(
+			await code(service.record('ord_1', write({ against: { type: 'creditNote', id: 'cn_1' } }), 'adm_1', NOW)),
+		).toBe('credit_note_refund_being_sent');
+		expect([records.length, posted.length]).toEqual([0, 0]);
+	});
+
 	it('refuses a document that is not open for it', async () => {
 		const cases: [Options, PaypalRefundWrite['against']][] = [
 			[{ note: null }, { type: 'creditNote', id: 'cn_1' }],
@@ -286,6 +329,7 @@ describe('recording a refund made in PayPal', () => {
 			[{ note: noteOf({ status: 'draft' }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ note: noteOf({ refund: { status: 'paid', method: 'gateway' } }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ note: noteOf({ refund: null }) }, { type: 'creditNote', id: 'cn_1' }],
+			[{ note: noteOf({ debitNoteId: 'dn_1' }) }, { type: 'creditNote', id: 'cn_1' }],
 			[{ voucher: null }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ orderId: 'ord_2' }) }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ how: 'gateway' }) }, { type: 'refundVoucher', id: 'rf_1' }],

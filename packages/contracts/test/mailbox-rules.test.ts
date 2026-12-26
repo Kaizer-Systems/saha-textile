@@ -67,5 +67,10 @@ describe('the mailbox rules', () => {
 		expect(problems(MailboxVacationWrite, { ...vacation, endTime: vacation.startTime })).toEqual([
 			'end_before_start',
 		]);
+		// Two ways to write one moment: midnight in UTC is half past five in the morning in India.
+		expect(problems(MailboxVacationWrite, { ...vacation, endTime: '2026-12-01T05:30:00+05:30' })).toEqual([
+			'end_before_start',
+		]);
+		expect(problems(MailboxVacationWrite, { ...vacation, endTime: '2026-12-01T05:31:00+05:30' })).toEqual([]);
 	});
 });

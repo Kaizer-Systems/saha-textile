@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto';
+
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+	AuditLogModel,
+	AuthSessionModel,
+	buildMongoConfig,
+	connectMongo,
+	CustomerModel,
+	disconnectMongo,
+	getMongoose,
+	MongoAuditLogRepository,
+	MongoAuthIdentityRepository,
+	MongoAuthSessionRepository,
+	MongoCustomerRepository,
+	MongoEmailVerificationTokenRepository,
+	MongoOtpChallengeRepository,
+	MongoPasswordResetTokenRepository,
+	MongoPendingContactChangeRepository,
+	MongoTransactionManager,
+} from '@saha-textile/adapters-db-mongo';
+import type { NotificationMessage } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_address_change';
+// A busy machine takes longer than the usual five seconds over these.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
+
+/**
+ * Staff change a shopper's sign-in email or mobile, pressed several times at once and on several API copies, on the
+ * replica set (audit A-54, 24 Dec 2026). Each "copy" is its own lifecycle service over the one test database; the
+ * customer row, its unique indexes, the transaction, the audit trail and the session store are real; only the
+ * message sender is a stand-in that keeps what it was given.
+ *
+ * - eight saves of one change at once move the address once: one audit row, one warning to the old address, the
+ *   token version raised once, the "proved" flag cleared, every session ended;
+ * - two customers given the same new email at once: the unique index lets one have it, the other is refused and gets
+ *   no audit row and no warning.
+ *
+ *   node scripts/secrets/test-login.mjs run saha_textile_s21b_address_it -- pnpm --filter @saha-textile/api exec vitest run test/sign-in-address-change-replica-set.test.ts
+ */
+function hasMongoEnv(): boolean {
+	if (process.env.RUN_DB_IT !== '1') return false;
+	try {
+		buildMongoConfig();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const actor = { actorUserId: 'adm_support', requestId: null };
+
+/** One API copy: its own service and repositories over the shared database. */
+function copy(sent: NotificationMessage[]) {
+	return new CustomerLifecycleService(
+		new MongoTransactionManager(),
+		new MongoCustomerRepository(),
+		new MongoAuthIdentityRepository(),
+		new MongoAuthSessionRepository(),
+		new MongoPasswordResetTokenRepository(),
+		new MongoEmailVerificationTokenRepository(),
+		new MongoOtpChallengeRepository(),
+		new MongoPendingContactChangeRepository(),
+		new MongoAuditLogRepository(),
+		null,
+		{
+			send: async (message: NotificationMessage) => {
+				sent.push(message);
+				return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
+			},
+			isChannelEnabled: async () => true,
+		},
+	);
+}
+
+describe.runIf(hasMongoEnv())('a sign-in address changed by staff, pressed twice at once, changes once (rs0)', () => {
+	async function customer(): Promise<{ id: string; email: string; phone: string }> {
+		const id = `cus_${randomUUID()}`;
+		const email = `${id}@example.test`;
+		const phone = `+9198${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+		await CustomerModel.create({
+			_id: id,
+			email,
+			emailVerified: true,
+			phone,
+			phoneVerified: true,
+			displayName: 'Ananya Das',
+			status: 'active',
+			tokenVersion: 0,
+		});
+		return { id, email, phone };
+	}
+
+	async function signedIn(userId: string): Promise<void> {
+		const now = Date.now();
+		await AuthSessionModel.create({
+			_id: `ses_${randomUUID()}`,
+			userId,
+			audience: 'storefront',
+			refreshTokenHash: `refresh-${randomUUID()}`,
+			refreshFamilyId: `fam_${randomUUID()}`,
+			csrfSecretHash: `csrf-${randomUUID()}`,
+			device: { label: 'Phone', userAgentHash: 'ua' },
+			createdAt: new Date(now),
+			lastSeenAt: new Date(now),
+			expiresAt: new Date(now + 3_600_000),
+			absoluteExpiresAt: new Date(now + 86_400_000),
+			revokedAt: null,
+		});
+	}
+
+	beforeAll(async () => {
+		await connectMongo();
+		await getMongoose().connection.db?.dropDatabase();
+		await Promise.all([CustomerModel.syncIndexes(), AuditLogModel.syncIndexes(), AuthSessionModel.syncIndexes()]);
+	});
+
+	afterAll(async () => {
+		await getMongoose().connection.db?.dropDatabase();
+		await disconnectMongo();
+	});
+
+	it('moves the email once when the save is pressed eight times at once', async () => {
+		const { id, email } = await customer();
+		await signedIn(id);
+		await signedIn(id);
+		const sent: NotificationMessage[] = [];
+		const wanted = `moved-${randomUUID().slice(0, 8)}@example.test`;
+
+		const saves = await raceAtOnce(8, () => copy(sent).changeSignInAddress(id, { email: wanted }, actor));
+
+		expect(saves.every((save) => save.ok && save.value.email === wanted)).toBe(true);
+		const row = await CustomerModel.findById(id).lean();
+		expect(row?.email).toBe(wanted);
+		expect(row?.emailVerified).toBe(false);
+		expect(row?.phoneVerified).toBe(true);
+		expect(row?.tokenVersion).toBe(1);
+		expect(await AuditLogModel.countDocuments({ action: 'customer.contact.change', entityId: id })).toBe(1);
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({
+			channel: 'email',
+			destination: email,
+			templateKey: 'contact_change_requested',
+		});
+		expect(JSON.stringify(sent[0]?.variables)).not.toContain(wanted);
+		expect(await AuthSessionModel.countDocuments({ userId: id, revokedAt: null })).toBe(0);
+	});
+
+	it('gives a new email to one of two customers who are given it at the same moment', async () => {
+		const first = await customer();
+		const second = await customer();
+		const sent: NotificationMessage[] = [];
+		const wanted = `shared-${randomUUID().slice(0, 8)}@example.test`;
+
+		const saves = await raceAtOnce(2, (index) =>
+			copy(sent).changeSignInAddress(index === 0 ? first.id : second.id, { email: wanted }, actor),
+		);
+
+		expect(saves.filter((save) => save.ok)).toHaveLength(1);
+		const refused = saves.find((save) => !save.ok);
+		// The unique index decides a race the courtesy check cannot see; a later read gets the plain clash answer.
+		const error = refused && !refused.ok ? refused.error : null;
+		expect(
+			error instanceof ConflictException ||
+				(error instanceof BadRequestException &&
+					JSON.stringify(error.getResponse()).includes('customer_identifier_taken')),
+		).toBe(true);
+		expect(await CustomerModel.countDocuments({ email: wanted })).toBe(1);
+		const holder = await CustomerModel.findOne({ email: wanted }).lean();
+		const other = holder?._id === first.id ? second : first;
+		expect((await CustomerModel.findById(other.id).lean())?.email).toBe(other.email);
+		expect((await CustomerModel.findById(other.id).lean())?.tokenVersion).toBe(0);
+		expect(
+			await AuditLogModel.countDocuments({
+				action: 'customer.contact.change',
+				entityId: { $in: [first.id, second.id] },
+			}),
+		).toBe(1);
+		expect(sent).toHaveLength(1);
+	});
+
+	it('leaves the account alone when the mobile is sent written another way', async () => {
+		const { id, phone } = await customer();
+		await signedIn(id);
+		const sent: NotificationMessage[] = [];
+
+		const spaced = `${phone.slice(0, 3)} ${phone.slice(3)}`;
+		await copy(sent).changeSignInAddress(id, { phone: spaced }, actor);
+
+		expect((await CustomerModel.findById(id).lean())?.tokenVersion).toBe(0);
+		expect(await AuthSessionModel.countDocuments({ userId: id, revokedAt: null })).toBe(1);
+		expect(sent).toHaveLength(0);
+	});
+});

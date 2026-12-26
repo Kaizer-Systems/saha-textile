@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
+import { indiaClock } from '@saha-textile/release-console-contracts';
+
 import { VersionWatch } from '../data/version-watch';
 import { KitBanner } from '../kit/panel';
 
 /** "15:46": the time of day, as the banner says it. */
-export const clock = (iso: string): string =>
-	new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+export const clock = (iso: string): string => indiaClock(iso);
 
 /**
  * "A newer Release Console is running" (brief 7Hu1SuB3A8qiJzeDwvFZLR, B1 and B2): the kit's banner with Reload, or

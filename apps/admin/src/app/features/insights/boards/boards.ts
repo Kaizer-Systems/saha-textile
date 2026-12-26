@@ -19,6 +19,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { INSIGHT_KEYS, type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -188,7 +189,11 @@ export class InsBoards {
 			return saved;
 		} catch (error) {
 			const stale = error instanceof HttpErrorResponse && error.status === 409;
-			this.notifier.showError(this.transloco.translate(stale ? 'ins_board_changed' : 'ins_save_failed'));
+			this.notifier.showError(
+				stale
+					? this.transloco.translate('ins_board_changed')
+					: pageProblem(error, this.transloco, INSIGHTS_PAGES),
+			);
 			if (stale) void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			return null;
 		} finally {
@@ -212,8 +217,8 @@ export class InsBoards {
 			await this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			this.choose(saved.id);
 			this.settingsOpen.set(true);
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 
@@ -225,8 +230,8 @@ export class InsBoards {
 			this.chosen.set(null);
 			this.settingsOpen.set(false);
 			await this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 

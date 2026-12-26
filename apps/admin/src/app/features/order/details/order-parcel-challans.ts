@@ -3,8 +3,9 @@ import { Component, inject, input, signal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { openPdf } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { ParcelChallan } from '@saha-textile/contracts';
@@ -40,7 +41,7 @@ export class OrderParcelChallans {
 		try {
 			openPdf(await firstValueFrom(this.orders.deliveryChallanPdf(this.orderId(), challan.id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

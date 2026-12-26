@@ -1,10 +1,20 @@
-import type { PageSection, PiecePicture, ResolvedImage, ResolvedPageSection } from '@saha-textile/contracts';
+import type {
+	LayoutRevision,
+	PageSection,
+	PiecePicture,
+	ResolvedImage,
+	ResolvedPageSection,
+	ScheduleEntry,
+} from '@saha-textile/contracts';
+
+import { endMoment } from '../days/days';
 
 const at = (iso: string): number => Date.parse(iso);
+const endAt = (iso: string): number => endMoment(iso).getTime();
 
 /** Showing at `now`: started (or no start) and not ended. */
 const showing = (item: { from: string | null; until: string | null }, time: number): boolean =>
-	(item.from === null || at(item.from) <= time) && (item.until === null || time < at(item.until));
+	(item.from === null || at(item.from) <= time) && (item.until === null || time < endAt(item.until));
 
 /** A word in the page's language; English when that language is empty (Go Live makes that rare). */
 const word = (text: Record<string, string> | undefined, locale: string): string | null =>
@@ -59,9 +69,12 @@ export function shopSections(sections: readonly PageSection[], context: ShopLayo
 			description: 'description' in section ? word(section.description, context.locale) : null,
 			subtitle: 'subtitle' in section ? word(section.subtitle, context.locale) : null,
 			source: section.type === 'product_row' ? section.source : null,
+			// A row by tag names none: tags are for staff only, and this answer is public.
 			sourceIds:
 				section.type === 'product_row'
-					? section.sourceIds
+					? section.source === 'tag'
+						? []
+						: section.sourceIds
 					: section.type === 'blog_posts'
 						? section.postIds
 						: [],
@@ -70,6 +83,33 @@ export function shopSections(sections: readonly PageSection[], context: ShopLayo
 		});
 	}
 	return out;
+}
+
+/**
+ * The title and line a newsletter section showed shoppers in one language, and since when: what the shop's page drew,
+ * by the same language rule as `shopSections`. Null for anything shoppers never saw: another kind of section, a hidden
+ * one or one for other languages, a revision that never went live (a draft) or has not started, a box with no words.
+ *
+ * The revision and the section may have ended since: a page can stay open after the words changed, and what it showed
+ * is what its reader agreed to.
+ */
+export function newsletterSectionWords(
+	revision: Pick<LayoutRevision, 'id' | 'sections'>,
+	schedule: readonly ScheduleEntry[],
+	shown: { sectionId: string; locale: string; now: Date },
+): { title: string | null; line: string | null; since: string } | null {
+	const section = revision.sections.find((row) => row.id === shown.sectionId);
+	if (section?.type !== 'newsletter' || section.hidden) return null;
+	if (section.languages !== 'all' && !section.languages.includes(shown.locale)) return null;
+	// The revision's first start, or the section's own when later. Never on the schedule: no start at all (Infinity).
+	const start = Math.min(
+		...schedule.filter((entry) => entry.revisionId === revision.id).map((entry) => at(entry.from)),
+	);
+	const since = section.from === null ? start : Math.max(start, at(section.from));
+	if (since > shown.now.getTime()) return null;
+	const title = word(section.title, shown.locale);
+	const line = word(section.subtitle, shown.locale);
+	return title || line ? { title, line, since: new Date(since).toISOString() } : null;
 }
 
 function shopPicture(
@@ -111,18 +151,18 @@ function shopPicture(
 export function nextContentChangeAt(sections: readonly PageSection[], now: Date): Date | null {
 	const time = now.getTime();
 	const moments: number[] = [];
-	const add = (iso: string | null) => {
-		if (iso && at(iso) > time) moments.push(at(iso));
+	const add = (moment: number | null) => {
+		if (moment !== null && moment > time) moments.push(moment);
+	};
+	const window = (item: { from: string | null; until: string | null }) => {
+		add(item.from === null ? null : at(item.from));
+		add(item.until === null ? null : endAt(item.until));
 	};
 	for (const section of sections) {
-		add(section.from);
-		add(section.until);
+		window(section);
 		if ('pieces' in section) {
 			for (const piece of section.pieces) {
-				for (const picture of piece.pictures) {
-					add(picture.from);
-					add(picture.until);
-				}
+				piece.pictures.forEach(window);
 			}
 		}
 	}

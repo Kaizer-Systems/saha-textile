@@ -2,7 +2,7 @@ import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
@@ -426,7 +426,7 @@ describe('the matching rules page (BA10)', () => {
 			when: 'words',
 			words: ['SMS ALERT', 'CHG'],
 			then: 'bank_charge',
-			gstPercent: 18,
+			lawGstPercent: 18,
 		}),
 		rule({ id: 'rule_interest', when: 'words', words: ['INT CR'], onlyIn: true, then: 'interest' }),
 		rule({ id: 'mr_1', builtIn: false, when: 'words', words: ['CASH DEP'], then: 'leave' }),
@@ -465,6 +465,45 @@ describe('the matching rules page (BA10)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bank_rule_saved');
 		expect(await page.toggle(rules[0] as never)).toBe(false);
 		expect(notifier.showError).toHaveBeenCalledWith('bank_problem_match_rule_unknown');
+	});
+
+	it('leaves a bank charge’s GST to the law unless a person types a rate, on a new rule, a change and a switch', async () => {
+		const saveRule = vi.fn(() => of({}));
+		const said = vi.fn((key: string, params?: Record<string, unknown>) => `${key}:${params?.['rate']}`);
+		const { fixture, page } = mount(MatchingRulesPage, { rules: vi.fn(() => of(RULES)), saveRule });
+		await settle(fixture);
+		vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(said as never);
+		expect(page.thenText(RULES[3] as never)).toBe('bank_rule_then_bank_charge:18');
+		expect(page.thenText({ then: 'bank_charge', gstPercent: 12, gateway: null })).toBe(
+			'bank_rule_then_bank_charge:12',
+		);
+		await page.toggle(RULES[3] as never);
+		expect(saveRule).toHaveBeenLastCalledWith(
+			expect.objectContaining({ id: 'rule_bank_charges', on: false, gstPercent: null }),
+		);
+		page.add();
+		fixture.detectChanges();
+		const box = fixture.nativeElement.querySelector('#bank_rule_gst') as HTMLInputElement;
+		expect([box.value, box.placeholder, box.max]).toEqual(['', '18', '100']);
+		const type = (value: string) => {
+			box.value = value;
+			box.dispatchEvent(new Event('input'));
+		};
+		type('5');
+		expect(page.editing()?.gstPercent).toBe(5);
+		type('');
+		page.wordsText.set('ATM FEE');
+		await page.save();
+		expect(saveRule).toHaveBeenLastCalledWith(expect.objectContaining({ id: null, gstPercent: null }));
+	});
+
+	it('names no rate, and no figure in the box, while the law’s can’t be read', async () => {
+		const { fixture, page } = mount(MatchingRulesPage, { rules: vi.fn(() => of([RULES[4]])) });
+		await settle(fixture);
+		expect(page.lawRate()).toBeNull();
+		page.add();
+		fixture.detectChanges();
+		expect((fixture.nativeElement.querySelector('#bank_rule_gst') as HTMLInputElement).placeholder).toBe('');
 	});
 
 	it('adds a rule of words and changes one, sending its words and its GST only for bank charges', async () => {

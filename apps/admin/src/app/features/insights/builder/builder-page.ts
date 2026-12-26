@@ -8,7 +8,9 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalSentence } from '@core/accounts/books-refusal';
 import { reportFromChart } from '@core/accounts/insight-reports';
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import {
@@ -23,7 +25,6 @@ import {
 } from '@core/insights/insights-constants';
 import { FILTER_KEYS, type InsightFilterKey, InsightsState, savedDates } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -433,8 +434,8 @@ export class InsBuilderPage {
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.charts });
 			this.notifier.showSuccess(this.words('ins_chart_saved', { name: saved.name }));
 			return saved;
-		} catch {
-			this.notifier.showError(this.words('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 			return null;
 		} finally {
 			this.saving.set(false);
@@ -506,8 +507,8 @@ export class InsBuilderPage {
 			);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			void this.router.navigate(['/insights', 'boards'], { queryParams: { board: saved.id } });
-		} catch {
-			this.notifier.showError(this.words('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 
@@ -542,7 +543,7 @@ export class InsBuilderPage {
 			this.notifier.showSuccess(this.words('ins_saved_as_report', { name: saved.name }));
 			void this.router.navigate(['/accounts/reports/saved', saved.id]);
 		} catch (error) {
-			this.notifier.showError(this.words(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`));
+			this.notifier.showError(refusalSentence(error, 'report_problem_', this.transloco));
 		} finally {
 			this.saving.set(false);
 		}

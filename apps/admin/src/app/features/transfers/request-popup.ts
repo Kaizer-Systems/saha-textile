@@ -1,18 +1,15 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { addDays } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { istToday } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import { apiProblem } from '@core/purchasing/purchasing-format';
-import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { NEEDED_BY_DAYS } from './request-review-popup';
 import { quantityText } from './transfer-format';
 
 import type { LocationStockView } from '@saha-textile/contracts';
@@ -37,11 +34,12 @@ export type SendRoute = 'challan' | 'cgst_sgst' | 'igst' | 'sender_unregistered'
 @Component({
 	selector: 'app-request-popup',
 	templateUrl: './request-popup.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
 })
 export class RequestPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(TransfersGateway);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly view = signal<LocationStockView | null>(null);
 	readonly mode = signal<'request' | 'send'>('request');
@@ -49,10 +47,9 @@ export class RequestPopup {
 	readonly to = signal('');
 	readonly from = signal('');
 	readonly quantity = signal(1);
+	/** The day it is needed by, or none; its calendar offers today to the planning horizon (Settings › Date rules). */
 	readonly neededBy = signal('');
-	/** Part 7 (§8b): Needed by from today up to 30 days ahead, as the server takes it. */
-	readonly today = istToday();
-	readonly lastDay = addDays(this.today, NEEDED_BY_DAYS);
+	private readonly dayBox = viewChild(DateBox);
 	readonly note = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
@@ -101,6 +98,7 @@ export class RequestPopup {
 			this.from() !== this.to() &&
 			this.quantity() > 0 &&
 			!this.busy() &&
+			!this.dayBox()?.invalid() &&
 			(this.mode() === 'request' || !this.route()?.endsWith('unregistered')),
 	);
 
@@ -154,7 +152,7 @@ export class RequestPopup {
 			);
 			this.modal.close(sent);
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,5 +1,5 @@
 import type { GstReturnDraft, TaxInvoice } from '@saha-textile/contracts';
-import { DUE_DATES, GST_LAW, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
+import { DUE_DATES, GST_LAW, GST_RETURN_RULES, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
@@ -16,7 +16,7 @@ const at = '2026-12-19T06:00:00.000Z';
 const now = new Date(at);
 const GSTIN = '19DBYPS6736R1ZZ';
 const accountant = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'gst_return.approve'] } as never;
 const terms = (from: string, over: Record<string, unknown> = {}) => ({
 	from,
 	kind: 'regular',
@@ -88,6 +88,8 @@ const NO_BOOKS = {
 	reversedInBooks: { igst: 0, cgst: 0, sgst: 0 },
 	rule37: { igst: 0, cgst: 0, sgst: 0 },
 	reclaimed: { igst: 0, cgst: 0, sgst: 0 },
+	credit: [],
+	waiting: [],
 };
 
 function build(options: { filings?: unknown[] } = {}) {
@@ -144,13 +146,16 @@ function build(options: { filings?: unknown[] } = {}) {
 						? [...GST_LAW.entries]
 						: code === 'RS-HSN-RATES'
 							? [...HSN_RATES.entries]
-							: [...DUE_DATES.entries],
+							: code === 'RS-GST-RETURNS'
+								? [...GST_RETURN_RULES.entries]
+								: [...DUE_DATES.entries],
 		},
 		{ findById: async () => null } as never,
 		{ collect: async () => books.inputs } as never,
 		schemes as never,
 		{ branchInvoicesFrom: async () => [] } as never,
-		{ forMonth: async () => undefined } as never,
+		// The credit the GSTIN's first 3B starts from, recorded as none before.
+		{ forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null }) } as never,
 	);
 	return { service, store, books, drafts, schemes, invoices };
 }
@@ -199,7 +204,9 @@ describe('approving a GST return compares the books with the prepared figures (c
 		const withCredit = { ...NO_BOOKS, itc2b: { igst: 0, cgst: 400, sgst: 400 } };
 		const h = build({ filings: [filed] });
 		h.books.inputs = withCredit;
-		const adjustments = [{ table: '4B', igst: 0, cgst: 10, sgst: 10, reason: 'Credit taken back by hand' }];
+		const adjustments = [
+			{ table: '4B', igst: 0, cgst: 10, sgst: 10, reason: 'Credit taken back by hand', reversal: 'rule_37a' },
+		];
 		const checked = await checkedDraft(h, { returnType: 'GSTR-3B', adjustments });
 		expect(checked.adjustments).toEqual(adjustments);
 		const approved = await h.service.step(checked.id, { to: 'approved', version: checked.version }, ca, now);

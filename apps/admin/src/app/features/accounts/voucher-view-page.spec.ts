@@ -1,19 +1,24 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rupees } from './ledger-helpers';
-import { VoucherViewPage, documentLink, inSentence } from './voucher-view';
+import { VoucherViewPage, documentLink, inSentence, postedWordsOf } from './voucher-view';
 
 /** One voucher with its lines, and Reverse on a date with a reason (accounts brief Q3, Q5). */
 
@@ -24,7 +29,14 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** A refusal as the API sends it: the code in its issue. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+const REFUSED = {
+	accounts_reverse_super_admin: 'Only the super admin can reverse it.',
+	accounts_refused_posted_by_document: 'A document posted this entry.',
+};
 const VOUCHER = {
 	id: 'jv_1',
 	number: 'JV/26-27/000041',
@@ -55,6 +67,7 @@ function mount(
 		id?: string | null;
 		voucher?: unknown;
 		permissions?: string[];
+		administrator?: boolean;
 		reverse?: ReturnType<typeof vi.fn>;
 		history?: unknown;
 	} = {},
@@ -74,12 +87,13 @@ function mount(
 		imports: [
 			VoucherViewPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: LedgerGateway, useValue: calls },
@@ -90,7 +104,10 @@ function mount(
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
-				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.post']) },
+				useValue: {
+					permissions: signal(options.permissions ?? ['accounts.index', 'accounts.post']),
+					administrator: signal(options.administrator ?? true),
+				},
 			},
 			{
 				provide: ActivatedRoute,
@@ -175,9 +192,13 @@ describe('a voucher (Q3)', () => {
 		expect(el(reversal.fixture, '#voucher_reverse_open')).toBeNull();
 	});
 
-	it('offers no Reverse to someone who may not post, and reads nothing without an id', async () => {
+	it('offers no Reverse to someone who may not post or is no Administrator, and reads nothing without an id', async () => {
 		const reader = await opened({ permissions: ['accounts.index'] });
 		expect(el(reader.fixture, '#voucher_reverse_open')).toBeNull();
+		// The API reverses for an Administrator only; who may post still edits an entry of its own.
+		const accountant = await opened({ voucher: { ...VOUCHER, source: null }, administrator: false });
+		expect(el(accountant.fixture, '#voucher_reverse_open')).toBeNull();
+		expect(el(accountant.fixture, '#voucher_edit')).not.toBeNull();
 		const none = await opened({ id: null });
 		expect(none.page.id()).toBe('');
 		expect(none.calls.voucher).not.toHaveBeenCalled();
@@ -300,8 +321,19 @@ describe('an entry a document posted (E3)', () => {
 		expect(documentLink({ type: 'stockTransfer', id: 'tr_1' })).toEqual(['/transfers', 'tr_1']);
 		expect(documentLink({ type: 'purchaseReturn', id: 'pr_1' })).toEqual(['/purchase-returns', 'pr_1']);
 		expect(documentLink({ type: 'creditNoteRefund', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
+		// An opening balance and an advance set against a bill carry the business's id, its supplier page's too.
+		expect(documentLink({ type: 'partyOpening', id: 'biz_1' })).toEqual(['/businesses', 'biz_1']);
+		expect(documentLink({ type: 'advanceUse', id: 'biz_1' })).toEqual(['/suppliers', 'biz_1']);
 		// A supplier payment opens from its purchase entry, whose id the voucher doesn't carry.
 		expect(documentLink({ type: 'supplierPayment', id: 'sp_1' })).toBeNull();
+		expect(documentLink({ type: 'depreciation', id: '2026-10' })).toEqual([
+			'/accounts/assets/depreciation',
+			'2026-10',
+		]);
+		expect(documentLink({ type: 'fixedAsset', id: 'fa_1' })).toEqual(['/accounts/assets', 'fa_1']);
+		expect(documentLink({ type: 'businessSetOff', id: 'jv_setoff_1' })).toEqual(['/businesses']);
+		// An advance's undo is on the person's page; the entry carries the advance's id, so the link opens the list.
+		expect(documentLink({ type: 'payrollAdvance', id: 'adv_1' })).toEqual(['/payroll/advances']);
 	});
 
 	it('links a document with a page of its own but no number by its kind, and names kinds inside a sentence', async () => {
@@ -320,11 +352,80 @@ describe('an entry a document posted (E3)', () => {
 		expect(plain.page.sourceDocument()).toBeNull();
 	});
 
+	it('names a purchase return’s write-off by the return, and a transfer’s later entries by the general words', async () => {
+		const { page } = await opened({
+			voucher: {
+				...VOUCHER,
+				source: { type: 'purchaseReturn', id: 'pr_1', number: null },
+				postedByDocument: true,
+			},
+		});
+		expect(page.sourceDocument()).toMatchObject({ kind: 'accounts_doc_purchaseReturn', number: null });
+		const words = (type: string | null, idempotencyKey: string | null, number: string | null = 'X/1') =>
+			postedWordsOf({ source: type ? { type, id: 'd', number } : null, idempotencyKey } as never);
+		expect([
+			words('purchaseReturn', null, null),
+			words('stockTransfer', 'transfer:1:dispatch'),
+			words('stockTransfer', 'transfer:1:receive'),
+			words('stockTransfer', null),
+			words(null, null),
+		]).toEqual(['purchaseReturnWrittenOff', 'stockTransfer', '', '', '']);
+	});
+
 	it('names the refusal when the server says a document posted it', async () => {
 		const reverse = vi.fn(() => throwError(() => refusal('voucher_posted_by_document')));
 		const { page, notifier } = await opened({ reverse });
 		await page.reverse();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_posted_by_document');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED.accounts_refused_posted_by_document);
+	});
+});
+
+describe('an entry of the asset register, or older than the books (V-14)', () => {
+	const run = {
+		...VOUCHER,
+		source: { type: 'depreciation', id: '2026-02', number: null },
+		postedByDocument: true,
+		undoWay: 'undo',
+	};
+
+	it('names the asset register’s own undo, and offers no Reverse', async () => {
+		const { fixture } = await opened({ voucher: { ...run, booksEve: null } });
+		expect(el(fixture, '#voucher_undo_named')?.textContent?.trim()).toBe('accounts_doc_how_depreciation');
+		expect(el(fixture, 'a#voucher_open_document')?.getAttribute('href')).toBe(
+			'/accounts/assets/depreciation/2026-02',
+		);
+		expect(el(fixture, '#voucher_reverse_open')).toBeNull();
+		expect(text(fixture)).toContain('accounts_doc_depreciation');
+	});
+
+	it('reverses one dated before the books start on their eve, its assets read again', async () => {
+		const { fixture, page, calls, invalidate } = await opened({ voucher: { ...run, booksEve: '2026-03-31' } });
+		expect(el(fixture, '#voucher_older_than_books')).not.toBeNull();
+		expect(el(fixture, '#voucher_through_document')).toBeNull();
+		expect(el(fixture, '#voucher_edit')).toBeNull();
+		el<HTMLButtonElement>(fixture, '#voucher_reverse_open')?.click();
+		expect(page.reverseDate()).toBe('2026-03-31');
+		page.reason.set('The opening balances hold it');
+		await page.reverse();
+		expect(calls.reverse).toHaveBeenCalledWith('jv_1', expect.objectContaining({ date: '2026-03-31' }));
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] });
+	});
+
+	it('takes the first open day when the books’ eve is shut, and says when there is none', async () => {
+		const shut = (params: Record<string, string>) => ({
+			error: { error: { message: 'books_eve_shut', issues: [{ code: 'books_eve_shut', params }] } },
+		});
+		const reverse = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => shut({ eve: '2026-03-31', bookOn: '2026-11-01' })))
+			.mockReturnValueOnce(throwError(() => shut({ eve: '2026-03-31' })));
+		const { page, notifier } = await opened({ voucher: { ...run, booksEve: '2026-03-31' }, reverse });
+		page.startReversal();
+		await page.reverse();
+		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_books_eve_shut');
+		expect(page.reverseDate()).toBe('2026-11-01');
+		await page.reverse();
+		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_books_eve_shut_all');
 	});
 });
 
@@ -335,7 +436,7 @@ describe('reversing a voucher (Q5)', () => {
 		await settle(fixture);
 		const confirm = () => el<HTMLButtonElement>(fixture, '#voucher_reverse_confirm') as HTMLButtonElement;
 		expect(confirm().disabled).toBe(true);
-		await enter(fixture, el(fixture, '#voucher_reverse_date'), '2026-11-30');
+		pickDay(el(fixture, '#voucher_reverse_date'), '2026-11-30');
 		await enter(fixture, el(fixture, '#voucher_reverse_reason'), 'Typo');
 		expect(confirm().disabled).toBe(true);
 		await enter(fixture, el(fixture, '#voucher_reverse_reason'), 'Posted to the wrong ledger');
@@ -367,7 +468,7 @@ describe('reversing a voucher (Q5)', () => {
 		const { fixture, page, notifier } = await opened({ reverse });
 		page.reversing.set(true);
 		await page.reverse();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_reverse_super_admin');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED.accounts_reverse_super_admin);
 		await page.reverse();
 		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_problem_period_locked');
 		await page.reverse();

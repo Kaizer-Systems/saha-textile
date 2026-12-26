@@ -3,18 +3,21 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { addDays, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
+import { refusalSentence } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees, toPaise, type JournalRow } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { RecurringEntry } from '@saha-textile/contracts';
 
@@ -25,11 +28,9 @@ export function entryAmount(entry: Pick<RecurringEntry, 'lines'>): number {
 
 /** Whether an entry's next day falls within a week of `today`. */
 export function dueThisWeek(entry: Pick<RecurringEntry, 'nextOn' | 'active'>, today: string): boolean {
-	const week = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
-	return entry.active && entry.nextOn <= week;
+	return entry.active && entry.nextOn <= addDays(today, 7);
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', credit: '', narration: '' });
 
 /**
@@ -38,7 +39,7 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {
@@ -52,7 +53,9 @@ export class RecurringPage {
 
 	readonly money = rupees;
 	readonly amount = entryAmount;
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly chip = signal<'all' | 'week'>('all');
 	readonly entries = injectQuery(() => ({
 		queryKey: ASSET_KEYS.recurring,
@@ -72,6 +75,9 @@ export class RecurringPage {
 	);
 	readonly weekCount = computed(() => (this.entries.data() ?? []).filter((e) => dueThisWeek(e, this.today)).length);
 
+	/** Entries with days that went by without their draft. */
+	readonly missed = computed(() => (this.entries.data() ?? []).filter((e) => e.missedOn.length));
+
 	// The add or change pop-up.
 	readonly editing = signal<RecurringEntry | null>(null);
 	readonly what = signal('');
@@ -80,7 +86,7 @@ export class RecurringPage {
 	readonly every = signal<'monthDay' | 'monthEnd'>('monthDay');
 	readonly day = signal(1);
 	readonly reverseNextDay = signal(false);
-	readonly startOn = signal(istToday());
+	readonly startOn = signal('');
 	readonly endOn = signal('');
 	readonly active = signal(true);
 	readonly lines = signal<JournalRow[]>([blank(), blank()]);
@@ -99,7 +105,7 @@ export class RecurringPage {
 		this.every.set(entry?.every ?? 'monthDay');
 		this.day.set(entry?.day ?? 1);
 		this.reverseNextDay.set(entry?.reverseNextDay ?? false);
-		this.startOn.set(entry?.startOn ?? istToday());
+		this.startOn.set(entry?.startOn ?? '');
 		this.endOn.set(entry?.endOn ?? '');
 		this.active.set(entry?.active ?? true);
 		this.lines.set(
@@ -132,6 +138,8 @@ export class RecurringPage {
 	readonly ready = computed(
 		() =>
 			this.what().trim().length >= 2 &&
+			!!this.startOn() &&
+			(!this.endOn() || this.endOn() >= this.startOn()) &&
 			this.lines().some((l) => l.ledgerId && l.locationId) &&
 			this.lines().every((l) => !l.ledgerId || l.locationId),
 	);
@@ -171,6 +179,14 @@ export class RecurringPage {
 		await this.run(() => firstValueFrom(this.gateway.removeRecurring(entry.id)), 'recurring_removed');
 	}
 
+	/** A missed day: its draft is made now, dated that day, or the day is let go. */
+	async answerMissed(entry: RecurringEntry, day: string, make: boolean): Promise<void> {
+		await this.run(
+			() => firstValueFrom(this.gateway.answerMissedDay(entry.id, { day, make, version: entry.version })),
+			make ? 'recurring_draft_made' : 'recurring_day_let_go',
+		);
+	}
+
 	private async run(work: () => Promise<unknown>, done: string): Promise<void> {
 		this.busy.set(true);
 		try {
@@ -179,7 +195,7 @@ export class RecurringPage {
 			await this.queries.invalidateQueries({ queryKey: ASSET_KEYS.recurring });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`recurring_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(refusalSentence(error, 'recurring_problem_', this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

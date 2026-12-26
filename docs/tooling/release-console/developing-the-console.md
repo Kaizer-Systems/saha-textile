@@ -3,7 +3,7 @@ title: Developing the Release Console
 description: How the Release Console's code is organised and how to change it; its four packages, running it for development, how a screen is built and where a new screen, vendor, alert rule or push kind goes, and the checks and browser tests that guard it.
 status: implemented
 audience: [frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console develop packages angular nestjs contracts add a screen menu data icons loaders product screen registry vendor adapter kit blocks check:console e2e:console playwright ci console job tests
 source_of_truth:
     - apps/release-console/package.json
@@ -60,16 +60,17 @@ The package exports three entry points: the whole package, `./push-message` and 
 
 ### The app
 
-| Folder under `src/app`                   | Holds                                                                                                      |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `shell`                                  | The top bar, rail, phone tab bar, search palette and the phone's Ship cards                                |
-| `menu`                                   | The menu data, the repository menu built from it, and search                                               |
-| `pages`                                  | The lock page, the console and project pages, the Add a project wizard, Connections, the repository editor |
-| `screens`                                | One file or folder per repository screen; `screen-page.ts` chooses which to draw                           |
-| `kit`                                    | The pieces screens are built from: blocks, panels, dialogs, the honeycomb, rings, charts                   |
-| `shared`                                 | Icons, logos, loaders, the PIN boxes, the confirm dialog, the branch picker, the hover names               |
-| `data`                                   | The API client, the session, the open project and repository, the agents' stream, the version watch        |
-| `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                        |
+| Folder under `src/app`                   | Holds                                                                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `shell`                                  | The top bar, rail, phone tab bar, search palette and the phone's Ship cards                                               |
+| `menu`                                   | The menu data, the repository menu built from it, and search                                                              |
+| `pages`                                  | The sign-in and its movement, the console and project pages, the Add a project wizard, Connections, the repository editor |
+| `screens`                                | One file or folder per repository screen; `screen-page.ts` chooses which to draw                                          |
+| `kit`                                    | The pieces screens are built from: blocks, panels, dialogs, the honeycomb, rings, charts                                  |
+| `shared`                                 | Icons, logos, loaders, a person's round picture, the PIN boxes, the confirm dialog, the branch picker, the hover names    |
+| `data`                                   | The API client, the session, the open project and repository, the agents' stream, the version watch                       |
+| `accounts`                               | Profile, the Accounts card and its dialogs, the page a joining code opens, the audit list                                 |
+| `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                                       |
 
 `src/service-worker` holds the service worker and its push handlers. `src/kit.css` is the only stylesheet.
 
@@ -80,6 +81,7 @@ The package exports three entry points: the whole package, `./push-message` and 
 | Folder under `src`                                     | Holds                                                                           |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
 | `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push |
+| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                      |
 | `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database             |
 | `vendors`                                              | One adapter per vendor behind one shape per slot                                |
 | `products`                                             | The product screens: each screen's tabs and forms                               |
@@ -122,6 +124,20 @@ Screens with their own drawing (the honeycomb, rings, picker cards, live lines) 
 
 On a phone, Fleet's pages are laid out 276 pixels wide and zoomed 1.41305 times.
 
+### Days and times
+
+Every day and time in the console is picked in its own field, `<rc-when-box>` (`shared/when-box.ts`), made of the console's calendar and time list (`shared/calendar.ts`, `shared/time-list.ts`). Nothing is typed into it, and no page uses the browser's date boxes. Its `kind` says what it takes:
+
+| `kind`  | What is picked                                                                                  |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| `day`   | One day                                                                                         |
+| `days`  | A first and a last day; with `openEnd`, a first day alone                                       |
+| `times` | A first and a last day, each with a time from a list of quarter hours, the last of them "24:00" |
+
+`first` and `last` are the days it offers, both included, and `today` is India's today as the console's API says it (`ConsoleMode.today`), never the browser's. A product form gets the field with the type `times`.
+
+What it gives is text in India's time: `2026-12-28`, or `2026-12-28T18:00`, with `T24:00` for the end of a day. `pickedRefused` (`packages/release-console-contracts/src/when-picked.ts`) says why a pick can't be taken. The field and the API ask it with the same limits, so the API refuses what the calendar greys, whoever sends it.
+
 ## Where a change goes
 
 ### A screen in the menu
@@ -147,6 +163,8 @@ A product screen is one object in `apps/release-console-api/src/products`, regis
 
 A tab function receives a context with the read key, a function for the change key (asked for only by a form that changes something), the repository, the open product's `id`, the time range, the helper, the shop's operations address and the audit. A form's send answers a message and, where the vendor works on, the steps the console follows until it is finished.
 
+Vendors answer in UTC. A tab writes a time with the kit's `when` and takes a day from its `india`, which move the moment to India's time first; a day alone stays as it is. Everywhere else, in the app and in the API, a day or an hour comes from the contracts' `india-time.ts` (`indiaDay`, `indiaClock`, `indiaWords`), never from the computer's own clock. Names a machine makes (a release folder, a snapshot, an activity file) hold UTC.
+
 Reads go through the kit's cache (20 seconds per key). A form that changes something forgets the key's cached reads.
 
 ### A vendor
@@ -164,7 +182,7 @@ Each vendor is an adapter in `apps/release-console-api/src/vendors` behind one s
 Add the route to a controller, parse its body with a contracts schema, and decide who may call it:
 
 - reading: nothing to add, the session guard applies;
-- a change beyond the console: take `pin` in the body and call the lock's `confirm`;
+- a change beyond the console: take `pin` in the body and call the lock's `confirm` with the session, so the PIN of the person asking is checked and counted;
 - a change to servers, DNS, Cloudflare or a secret: also mark it `@CloudChange()`, so the console on its own server previews it and waits 5 seconds;
 - a route that answers before unlocking: mark it `@Open()`.
 
@@ -188,7 +206,8 @@ The shop's CI skips the console. A separate job, **Release Console (only when it
 
 `pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper, and checks, on a desktop and a phone screen:
 
-- the lock: a PIN typed into the boxes, a wrong PIN refused, **Lock now**;
+- signing in: an unknown ID, the PIN typed into the boxes, a wrong PIN refused, **Lock now**, and a session that ends in the middle of the work and comes back at the picture and PIN;
+- accounts: a second person added with a code, named in Audit and removed, and a photo on Profile;
 - the Add a project wizard;
 - key states on Connections;
 - Live deploy without the helper;

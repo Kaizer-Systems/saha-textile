@@ -3,6 +3,9 @@ import { StaleVersionError, StockMovementRefusedError } from '@saha-textile/core
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const poster = { userId: 'adm_1', permissions: ['stock_count.post', 'stock.cost', 'stock.approve'] } as never;
 const reviewer = { userId: 'adm_1', permissions: ['stock_count.post', 'stock.cost'] } as never;
@@ -89,10 +92,15 @@ function build(parts: Parts = {}) {
 	};
 	const requests = { save: vi.fn(async () => undefined) };
 	const writer = {
+		shortHere: vi.fn(async () => null),
 		apply: vi.fn(
-			parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => ({ layers: [] })),
+			parts.apply ??
+				(async (_change: { action: string; quantity: number; note: string }) => ({
+					layers: [],
+					touched: [],
+					valueINR: 0,
+				})),
 		),
-		refreshShop: vi.fn(async () => undefined),
 		// No locations kept: every layer counts, and a count of every location corrects none in particular.
 		layersAt: async <T>(layers: readonly T[]) => [...layers],
 		placeOf: async (id: string | null | undefined) => id ?? null,
@@ -287,7 +295,9 @@ describe('stock counts: reading one', () => {
 		expect(view.lines[0]).toMatchObject({ atStart: null, expected: null, difference: null, valueINR: null });
 		expect(view.totals).toMatchObject({ differences: 0, missingValueINR: null, netValueINR: null });
 		expect((await blind.service.get('sc_1', reviewer)).lines[0]?.expected).toBe(5);
-		const posted = build({ found: count({ blind: true, status: 'posted', lines: [line({ counted: 4 })] }) });
+		// A posted count reads as it was saved: what was posted, whatever moved since.
+		const found = line({ counted: 4, expected: 5, difference: -1, valueINR: -100 });
+		const posted = build({ found: count({ blind: true, status: 'posted', lines: [found] }) });
 		const shown = await posted.service.get('sc_1', counter);
 		expect(shown.lines[0]).toMatchObject({ expected: 5, difference: -1, valueINR: null });
 		expect(shown.totals.missingValueINR).toBeNull();
@@ -300,7 +310,7 @@ describe('stock counts: entering counts (g02)', () => {
 	it('refuses a closed count, someone not on it, and items not in it', async () => {
 		await expect(
 			build({ found: count({ status: 'review' }) }).service.enter('sc_1', body as never, counter),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'count_not_open' } });
 		await expect(
 			build({ found: count({ counterIds: ['adm_9'] }) }).service.enter('sc_1', body as never, counter),
 		).rejects.toMatchObject({ response: { message: 'not_a_counter' } });
@@ -355,7 +365,7 @@ describe('stock counts: entering counts (g02)', () => {
 describe('stock counts: finish, recount, reopen', () => {
 	it('finishes only a count being counted', async () => {
 		await expect(build({ found: count({ status: 'review' }) }).service.finish('sc_1', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_not_open' },
 		});
 		const done = await build({
 			found: count({ lines: [line({ counted: 5 }), line({ variantId: 'v2' })] }),
@@ -365,7 +375,7 @@ describe('stock counts: finish, recount, reopen', () => {
 
 	it('sends chosen lines back cleared, only from review, and says how many', async () => {
 		await expect(build().service.recount('sc_1', ['v1'], null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_send_back_review_only' },
 		});
 		const two = build({
 			found: count({
@@ -411,7 +421,7 @@ describe('stock counts: finish, recount, reopen', () => {
 describe('stock counts: posting (c03)', () => {
 	it('refuses a count not under review', async () => {
 		await expect(build().service.post('sc_1', poster)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_finish_first' },
 		});
 	});
 
@@ -463,7 +473,6 @@ describe('stock counts: posting (c03)', () => {
 			['remove', 1, 'torn'],
 			['add', 2, 'Count SC/26-27/000001'],
 		]);
-		expect(writer.refreshShop).toHaveBeenCalledWith(['p1', 'p2']);
 		expect(support.record).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				text: expect.stringMatching(

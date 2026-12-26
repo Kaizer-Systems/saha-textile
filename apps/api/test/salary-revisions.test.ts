@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { SalaryRevisionsController, SalaryRevisionsService } from '../src/payroll/salary-revisions';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /**
  * Brief 26 SR2, SR4: revising one person: by 8%, by an amount, to a new CTC, or head by head; heads typed over with
@@ -109,6 +110,12 @@ function build(person: Employee, options: { saveFails?: Error } = {}) {
 		} as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ append: audit } as never,
+		null,
+		null,
+		null,
+		null,
+		null,
+		dateRulesOver(),
 	);
 	return { service, saved, audit };
 }
@@ -295,7 +302,7 @@ describe('accepting a revision (SR2)', () => {
 		await service.accept(
 			'emp_priya',
 			ask({ way: { kind: 'percent', pct: 8 } }),
-			{ userId: 'adm_acc' } as never,
+			{ userId: 'adm_acc', permissions: [] } as never,
 			now,
 		);
 		expect(saved[0]).toMatchObject({
@@ -312,7 +319,7 @@ describe('accepting a revision (SR2)', () => {
 		);
 	});
 
-	it('adds to a history already kept, names the month arrears go with, and refuses a day not after the last', async () => {
+	it('adds to a history already kept and names the month arrears go with', async () => {
 		const revised = {
 			...PRIYA,
 			templateId: null,
@@ -342,9 +349,51 @@ describe('accepting a revision (SR2)', () => {
 			arrearsPaidIn: '2026-11',
 		});
 		expect(saved[0]?.templateId).toBeNull();
-		await expect(
-			service.accept('emp_priya', ask({ way: { kind: 'percent', pct: 8 }, from: '2025-04-01' }), undefined, now),
-		).rejects.toSatisfy((e) => code(e) === 'revision_not_after_last');
+	});
+
+	it('starts after the last pay change (the joining day before any), by the leaving day, and as far as plans go', async () => {
+		const from = async (person: Employee, day: string) => {
+			const { service, saved } = build(person);
+			const answer = await refusedDay(
+				service.accept(person.id, ask({ way: { kind: 'percent', pct: 8 }, from: day }), undefined, now),
+			);
+			expect(saved).toHaveLength(answer === 'taken' ? 1 : 0);
+			return answer;
+		};
+		const never = { path: 'from', field: 'payChange.from' };
+		// Joined on 1 April 2025, never revised.
+		expect(await from(PRIYA, '2025-04-01')).toMatchObject({
+			...never,
+			code: 'revision_not_after_last',
+			first: '2025-04-02',
+			last: '2027-11-26',
+		});
+		expect(await from(PRIYA, '2025-04-02')).toBe('taken');
+		// Revised from 1 September 2026.
+		const version = { structure: PRIYA_PAY, ctcYearINR: 360_000, reason: '', decrease: false } as const;
+		const kept = { ...version, acceptedBy: null, acceptedAt: at, arrearsPaidIn: null };
+		const revised = {
+			...PRIYA,
+			salaryHistory: [
+				{ ...kept, from: '2025-04-01' },
+				{ ...kept, from: '2026-09-01' },
+			],
+		};
+		expect(await from(revised, '2026-09-01')).toMatchObject({
+			code: 'revision_not_after_last',
+			first: '2026-09-02',
+		});
+		expect(await from(revised, '2026-09-02')).toBe('taken');
+		// Plans go a year ahead of 26 November 2026; somebody who leaves is paid nothing after their last day.
+		expect(await from(PRIYA, '2027-11-26')).toBe('taken');
+		expect(await from(PRIYA, '2027-11-27')).toMatchObject({ code: 'date_beyond_horizon', last: '2027-11-26' });
+		const leaving = { ...PRIYA, leftOn: '2027-01-31' };
+		expect(await from(leaving, '2027-01-31')).toBe('taken');
+		expect(await from(leaving, '2027-02-01')).toMatchObject({
+			...never,
+			code: 'revision_after_leaving',
+			last: '2027-01-31',
+		});
 	});
 
 	it('refuses a blocking check, an unknown person, a save over another; passes any other failure on', async () => {

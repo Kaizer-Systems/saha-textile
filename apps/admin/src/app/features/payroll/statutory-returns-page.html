@@ -25,17 +25,79 @@
 		>
 			{{ 'payroll_statutory_filed' | transloco }} {{ split().filed.length }}
 		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="stat_tab_late"
+			[class.btn-theme]="tab() === 'late'"
+			[class.btn-outline]="tab() !== 'late'"
+			(click)="tab.set('late')"
+		>
+			{{ 'payroll_statutory_late' | transloco }}
+		</button>
 	</div>
+	@if (tab() === 'late') {
+	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+		<small class="text-muted">{{ 'payroll_statutory_late_sub' | transloco }}</small>
+		<select2
+			class="custom-select keep-case"
+			id="stat_late_year"
+			[data]="yearOptions"
+			[value]="lateYear()"
+			(update)="lateYear.set($any($event.value) || years[0])"
+		/>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="stat_late"
+		>
+			<thead>
+				<tr>
+					<th class="holds-text">{{ 'payroll_col_return' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_for' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_due' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_employees_share' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_paid_on' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of late.data() ?? []; track row.kind + row.period) {
+				<tr>
+					<td>{{ 'payroll_return_' + row.kind | transloco }}</td>
+					<td>{{ month(row.period) }}</td>
+					<td>{{ day(row.due) }}</td>
+					<td class="text-nowrap">{{ money(row.employeesSharePaise) }}</td>
+					<td>{{ row.paidOn ? day(row.paidOn) : '—' }}</td>
+					<td>
+						<span class="badge bg-light text-dark border">{{ lateness(row) }}</span>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted"
+					>
+						{{ 'payroll_statutory_late_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_return' | transloco }}</th>
-					<th>{{ 'payroll_col_for' | transloco }}</th>
-					<th>{{ 'payroll_col_due' | transloco }}</th>
-					<th>{{ 'payroll_col_amount' | transloco }}</th>
-					<th>{{ 'payroll_col_file' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_return' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_for' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_due' | transloco }}</th>
+					<th class="holds-money">{{ 'payroll_col_amount' | transloco }}</th>
+					<th class="holds-actions">{{ 'payroll_col_file' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -77,7 +139,36 @@
 						>
 							{{ 'payroll_mark_filed' | transloco }}
 						</button>
-						} }
+						} } @if (r.kind !== 'tds') {
+						<!-- Paying a monthly return: what its challans have paid so far, and a challan to record. -->
+						@if (r.paidPaise) {
+						<small class="d-block text-muted mt-1">
+							{{ 'payroll_statutory_paid_of' | transloco: { paid: money(r.paidPaise), amount:
+							money(r.amountPaise) } }}
+						</small>
+						}
+						<button
+							*hasPermission="'payroll.post'"
+							type="button"
+							class="btn btn-sm btn-outline mt-1"
+							[id]="'stat_pay_' + r.kind + '_' + r.period"
+							(click)="openPay(payModal, r)"
+						>
+							{{ 'payroll_record_payment' | transloco }}
+						</button>
+						} @if (r.paymentReference && r.kind !== 'tds') {
+						<small class="d-block text-muted mt-1">
+							{{ 'undo_statutory_paid' | transloco: { reference: r.paymentReference } }}
+							<button
+								*hasPermission="'payroll.post'"
+								type="button"
+								class="btn btn-sm btn-outline ms-2"
+								(click)="undoPayment(r)"
+							>
+								{{ 'undo_this' | transloco }}
+							</button>
+						</small>
+						}
 					</td>
 				</tr>
 				} @empty {
@@ -93,6 +184,145 @@
 			</tbody>
 		</table>
 	</div>
+	}
+	<ng-template
+		#payModal
+		let-modal
+	>
+		@let p = payment();
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'payroll_record_payment_title' | transloco: { what: payingName() } }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[attr.aria-label]="'close' | transloco"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="row g-3">
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_on"
+					>
+						{{ 'payroll_paid_on' | transloco }}
+					</label>
+					<app-date-box
+						boxId="stat_pay_on"
+						field="payroll.statutoryPaidOn"
+						[record]="paying()?.period"
+						[required]="true"
+						[filled]="true"
+						[value]="p.paidOn"
+						(valueChange)="patchPayment({ paidOn: $event })"
+						#paidOn
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_from"
+					>
+						{{ 'payroll_paid_from' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case"
+						id="stat_pay_from"
+						[data]="bankOptions()"
+						[value]="p.paidFromLedgerId"
+						(update)="patchPayment({ paidFromLedgerId: $any($event.value) ?? '' })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_ref"
+					>
+						{{ 'payroll_challan_reference' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="stat_pay_ref"
+						maxlength="60"
+						[ngModel]="p.reference"
+						(ngModelChange)="patchPayment({ reference: $event })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_amount"
+					>
+						{{ 'payroll_statutory_amount' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="stat_pay_amount"
+						type="number"
+						min="0"
+						[ngModel]="p.amountINR"
+						(ngModelChange)="patchPayment({ amountINR: +$event })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_interest"
+					>
+						{{ 'payroll_statutory_interest' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="stat_pay_interest"
+						type="number"
+						min="0"
+						[ngModel]="p.interestINR"
+						(ngModelChange)="patchPayment({ interestINR: +$event })"
+					/>
+				</div>
+				<div class="col-sm-6">
+					<label
+						class="form-label-title"
+						for="stat_pay_damages"
+					>
+						{{ 'payroll_statutory_damages' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="stat_pay_damages"
+						type="number"
+						min="0"
+						[ngModel]="p.damagesINR"
+						(ngModelChange)="patchPayment({ damagesINR: +$event })"
+					/>
+				</div>
+			</div>
+			<small class="help-text d-block mt-2">{{ 'payroll_record_payment_note' | transloco }}</small>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="stat_pay_save"
+				[disabled]="busy() || !payReady() || paidOn.invalid()"
+				(click)="recordPayment()"
+			>
+				{{ 'payroll_record_payment' | transloco }}
+			</button>
+		</div>
+	</ng-template>
 	<ng-template
 		#fileModal
 		let-modal
@@ -127,12 +357,14 @@
 			>
 				{{ 'payroll_filed_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="stat_on"
-				type="date"
-				[ngModel]="filedOn()"
-				(ngModelChange)="filedOn.set($event)"
+			<app-date-box
+				boxId="stat_on"
+				field="payroll.statutoryFiledOn"
+				[record]="filing()?.periodTo"
+				[required]="true"
+				[filled]="true"
+				[(value)]="filedOn"
+				#filedBox
 			/>
 		</div>
 		<div class="modal-footer">
@@ -146,7 +378,7 @@
 			<button
 				type="button"
 				class="btn btn-theme"
-				[disabled]="busy() || !reference().trim()"
+				[disabled]="busy() || !reference().trim() || !filedOn() || filedBox.invalid()"
 				(click)="markFiled()"
 			>
 				{{ 'payroll_mark_filed' | transloco }}

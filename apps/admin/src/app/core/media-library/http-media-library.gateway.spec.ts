@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { HttpMediaLibraryGateway } from './http-media-library.gateway';
 import { MediaLibraryGateway } from './media-library.gateway';

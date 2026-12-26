@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderInvoiceAddressPopup } from './order-invoice-address-popup';
@@ -28,7 +29,7 @@ function make(error: unknown) {
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: GeoGateway, useValue: { pin: vi.fn(() => of(null)) } },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{ provide: TranslocoService, useValue: { translate: saysRefusals(), getActiveLang: () => 'en' } },
 		],
 	});
 	TestBed.overrideComponent(OrderInvoiceAddressPopup, { set: { imports: [], template: '' } });
@@ -56,12 +57,17 @@ describe('the invoice address popup once the invoice is issued (copy check 10)',
 			},
 		});
 		await c.save();
-		expect(c.error()).toBe('ord_invoice_address_locked');
+		expect(c.error()).toBe(ORDER_REFUSALS.en['ord_invoice_address_locked']);
 	});
 
-	it('keeps any other refusal’s own sentence', async () => {
-		const c = make({ error: { issues: [{ code: 'invoice_address_india', message: 'Must be in India' }] } });
+	it('says which country the address must be in, and shows the server’s sentence for a refusal it doesn’t know', async () => {
+		const c = make({
+			error: { issues: [{ code: 'invoice_address_india', message: 'x', params: { countryCode: 'IN' } }] },
+		});
 		await c.save();
-		expect(c.error()).toBe('Must be in India');
+		expect(c.error()).toBe('The invoice address must be in this country: India.');
+		const other = make({ error: { issues: [{ code: 'brand_new', message: 'Not today' }] } });
+		await other.save();
+		expect(other.error()).toBe('Not today');
 	});
 });

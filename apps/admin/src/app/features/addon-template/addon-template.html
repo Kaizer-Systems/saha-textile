@@ -4,7 +4,12 @@
 >
 	@if (!formOnly()) {
 	<app-missing-language-notice [code]="missing.code()" />
-	<a routerLink="create">{{ 'create' | transloco }}</a>
+	<a
+		*hasPermission="saveNeeds"
+		routerLink="create"
+	>
+		{{ 'create' | transloco }}
+	</a>
 	<app-table
 		[tableConfig]="tableConfig()"
 		(tableChanged)="onTableChange($event)"

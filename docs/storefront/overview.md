@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, what a shopper can do in it, how its code is organised, and which page of this section describes each part.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -16,6 +16,9 @@ source_of_truth:
     - apps/storefront/src/app/shared/data/menu.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/directives/server-slides.directive.ts
+    - apps/storefront/src/app/features/themes/widgets/product/product.scss
+    - e2e/first-paint.spec.ts
     - apps/storefront/src/app/data-access/services
     - apps/storefront/public/assets/data
 ---
@@ -138,6 +141,8 @@ A fixed entry is added in `shared/data/menu.ts` with a translation key in both l
 
 Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. Every slider of cards uses the pipe; single-picture sliders (the hero, the product photo) do not need it.
 
+The server draws a slider without knowing its width, and Owl's list of slides depends on the width: six products fit a computer's row and need no looped copies, while a phone scrolls them and does. `ServerSlidesDirective` (`shared/directives/server-slides.directive.ts`) starts the browser's slider from the list the server wrote and gives it its width before the first paint, so every card stays in the slide it was drawn in and copies are only added or removed around the cards. Until a product row starts, `features/themes/widgets/product/product.scss` lays the server's slides out as the started row, on every page that shows one; its counts and gaps mirror `shared/data/owl-carousel.ts`, and the count outside the breakpoints there is the one the server draws by. The placeholders shown while a row's products are read, as when a shopper comes to Home from another page of the shop, lie by the same rules: one line, as many as the row shows, each as tall as a card with a 3:4 photo, so nothing below moves when the products come. `features/page/about-us/about-us.scss` does the same for the four sliders of About us, by the settings in `about-us.ts`. `e2e/first-paint.spec.ts` compares each row before and after it starts.
+
 ## Account
 
 Sign-up, sign-in and recovery are under `/auth`, and the signed-in pages are under `/account`, behind `AuthGuard`: Dashboard, Sign-in methods, Notifications, Bank Details, My Wallet, Earning Points, My Orders, Gift cards and wallet, and Saved Address. Every screen, its labels, its data and its routes are in [Account area](./account-area.md).
@@ -184,12 +189,11 @@ The shop is built on a theme, and some of the theme's demonstration pages and da
 | About Us (`/about-us`)                             | The theme's stand-in text, figures and team; kept out of search engines                                                                    | Fixed in `features/page/about-us`                     |
 | Offers (`/offer`)                                  | The theme's sample coupons; kept out of search engines. Real coupons are applied at checkout.                                              | `public/assets/data/coupon.json`                      |
 | Contact Us: the details beside the form            | A phone number and an email address from a settings file. The store cards and the message form use the API.                                | `contact_us` in `public/assets/data/site-config.json` |
-| Product page: **Delivery & Return** text           | A shop-wide text from a settings file                                                                                                      | `product.shipping_and_return` in `site-config.json`   |
 | My account: Notifications list                     | Sample notifications, the same for every shopper. The offer switches above the list use the API.                                           | `notification.json`                                   |
 | My account: Bank Details                           | An empty form; **Save** writes nothing                                                                                                     | `payment-account.json`                                |
 | My account: Earning Points                         | A sample balance and entries                                                                                                               | `point.json`                                          |
 | My account: Refund History (`/account/refund`)     | Sample refunds; the page has no menu entry                                                                                                 | `refund.json`                                         |
-| My account: Dashboard tiles                        | **Balance**, **Total Points** and **Total Orders** show 0                                                                                  | Fields the account API does not supply                |
+| My account: Dashboard tiles                        | **Total Points** shows 0. **Balance** and **Total Orders** are the shopper's own wallet balance and number of orders                       | The shop keeps no points                              |
 
 Two settings files ship with the build and are read by every page: `site-config.json` (layout switches, the top bar's line, footer links, support number and email) and `setting.json` (the default currency and the maintenance switch). They are edited in the repository, not in the admin.
 

@@ -544,6 +544,7 @@ describe('stockOuts (E7)', () => {
 describe('ageing (E8)', () => {
 	const data: InsightAgeingResponse = {
 		basis: 'cost',
+		metres: false,
 		rows: [{ kindId: 'k1', label: { en: 'Banarasi', bn: 'বেনারসি' }, values: [1000, 2000, 3000, 4000] }],
 	};
 
@@ -566,6 +567,8 @@ describe('ageing (E8)', () => {
 		expect(fn(ageing(t, w, { ...data, basis: 'pieces' }, 'en'), 'xAxis.axisLabel.formatter')(1500)).toBe(
 			'1,500 ins_pcs',
 		);
+		const fabric = ageing(t, w, { ...data, basis: 'pieces', metres: true }, 'en');
+		expect(fn(fabric, 'xAxis.axisLabel.formatter')(1500)).toBe('1,500 ins_pcs_or_m');
 	});
 
 	it('lists every bucket in the tooltip under the kind', () => {
@@ -820,26 +823,59 @@ describe('profitSteps (E14)', () => {
 	it('goes from what was paid to the profit through every cost', () => {
 		const data: InsightProfitResponse = {
 			...frame,
+			filtered: false,
 			paid: 1000,
 			returns: 100,
+			priceCuts: 25,
+			undelivered: 60,
 			gst: 50,
 			cost: 300,
+			delivery: 15,
 			couriers: 40,
 			fees: 20,
 			packing: 10,
 			running: 30,
-			profit: 450,
+			profit: 380,
 		};
 		expect(profitSteps(w, data)).toEqual([
 			{ name: 'ins_step_paid', value: 1000, total: true },
-			{ name: 'ins_step_returns', value: -100 },
+			{ name: 'ins_step_returns', value: -100, note: 'ins_step_returns_note' },
+			{ name: 'ins_step_price_cuts', value: -25, note: 'ins_step_price_cuts_note' },
+			{ name: 'ins_step_undelivered', value: -60, note: 'ins_step_undelivered_note' },
 			{ name: 'ins_step_gst', value: -50, note: 'ins_step_gst_note' },
 			{ name: 'ins_step_cost', value: -300, note: 'ins_step_cost_note' },
+			{ name: 'ins_step_delivery', value: 15, note: 'ins_step_delivery_note' },
 			{ name: 'ins_step_couriers', value: -40 },
 			{ name: 'ins_step_fees', value: -20, note: 'ins_step_fees_note' },
 			{ name: 'ins_step_packing', value: -10 },
 			{ name: 'ins_step_running', value: -30, note: 'ins_step_running_note' },
-			{ name: 'ins_step_profit', value: 450, total: true },
+			{ name: 'ins_step_profit', value: 380, total: true },
+		]);
+		// Dates with no price cut, no parcel that came back or was lost and no delivery charged: none of the steps is drawn.
+		expect(profitSteps(w, { ...data, priceCuts: 0, undelivered: 0, delivery: 0 }).map((step) => step.name)).toEqual(
+			[
+				'ins_step_paid',
+				'ins_step_returns',
+				'ins_step_gst',
+				'ins_step_cost',
+				'ins_step_couriers',
+				'ins_step_fees',
+				'ins_step_packing',
+				'ins_step_running',
+				'ins_step_profit',
+			],
+		);
+		// Filtered: no couriers and no running costs, and the last step is not called profit.
+		const part = { ...data, filtered: true, priceCuts: 0, undelivered: 0, couriers: 0, running: 0, profit: 535 };
+		expect(profitSteps(w, part).map((step) => [step.name, step.value])).toEqual([
+			['ins_step_paid', 1000],
+			['ins_step_returns', -100],
+			['ins_step_gst', -50],
+			['ins_step_cost', -300],
+			['ins_step_delivery', 15],
+			['ins_step_fees', -20],
+			['ins_step_packing', -10],
+			['ins_step_left', 535],
 		]);
 	});
 });

@@ -55,6 +55,7 @@ const item = (over: Partial<ResolvedItem> = {}): ResolvedItem => ({
 	sku: 'S',
 	variantId: null,
 	variantLabel: null,
+	variantHsn: null,
 	variants: [{ id: 'var_1', label: 'Red', inStock: true, available: 2 }],
 	mrpINR: null,
 	sellingINR: 1000,
@@ -130,6 +131,10 @@ function setup(options: Setup = {}) {
 		thumbnailsFor: vi.fn(async () => new Map(Object.entries(options.thumbnails ?? {}))),
 		saveProductFaq: vi.fn(async () => undefined),
 		syncSearch: vi.fn(async () => undefined),
+		syncSaved: vi.fn(async () => undefined),
+		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		changeTags: vi.fn(async () => undefined),
+		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
 	};
 	const products = {
@@ -397,7 +402,7 @@ describe('bundle details', () => {
 			shortDescription: both,
 			description: { bn: 'Texte' },
 			categoryIds: ['cat_1'],
-			tags: ['wedding'],
+			tagChange: { putOn: ['wedding'], takeOff: [] },
 			seo: { title: both, description: both },
 			faqEnabled: true,
 			faq: [],

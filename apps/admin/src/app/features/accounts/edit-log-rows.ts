@@ -20,11 +20,11 @@ type Translate = (key: string, params?: Record<string, unknown>) => string;
 const DASH = '—';
 const text = (value: unknown): string => (value === null || value === undefined || value === '' ? DASH : String(value));
 
-/** "25 Nov 10:41", as Q11 draws it. */
+/** "25 Nov 10:41", as Q11 draws it, in India time. */
 export function logWhen(iso: string): string {
 	const at = new Date(iso);
-	const day = dateWords(at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
-	const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	const day = dateWords(at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }));
+	const time = at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 	return `${day} ${time}`;
 }
 
@@ -201,7 +201,14 @@ function entryRows(entry: EditLogEntry, t: Translate, inr: (value: number) => st
 				what: t('log_issued'),
 				field: t('log_field_number'),
 				after: text(m['number']),
-				why: m['late'] ? t('si_late') : DASH,
+				why:
+					[
+						m['late'] ? t('si_late') : '',
+						// Issued beside another of the same supplier, rule and month: which one, and the reason given.
+						m['besides'] ? t('log_si_besides', { number: m['besides'], reason: m['reason'] }) : '',
+					]
+						.filter(Boolean)
+						.join(' · ') || DASH,
 			});
 			break;
 		case 'selfInvoice.pay': {

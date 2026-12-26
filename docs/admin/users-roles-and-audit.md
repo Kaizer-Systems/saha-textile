@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -43,15 +43,30 @@ source_of_truth:
 ## One role, extras and a level
 
 - A person holds **one role**. Anything more is an **extra permission** given to that person. An extra only adds; nothing takes a permission away from a role.
+- **An extra comes with its module's See.** A code's See is `<resource>.index` (for `product.edit`, `product.index`), when that code is in the registry and in use. Giving an extra also gives its See when the person does not hold it yet, as ticking a code on a role ticks its See, so an extra never opens a page whose own list the server refuses. The rule is `extrasWithSee` in `packages/core-domain/src/auth/grant-rules.ts`.
 - A person's permissions are their role's codes plus their extras. `resolveEffectivePermissions` in `packages/core-domain` is the one place this is worked out. The session guard calls it for every admin request, so a route with no `@RequirePermissions` reads the same set as a route with one.
 - The **level** (`staff` or `admin`) comes from the role and is written in the same step that gives the role. It is a label and a ceiling on which roles a person may hand out. It is not authority by itself: a store manager has Admin level too. Code that needs "is this person an Administrator" reads `principal.administrator` or `AccessService.isAdministrator`.
 - An **Administrator** is an active account holding the system Administrator role.
-- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts` (199 codes). A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code does not compile.
+- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts`, made from the list in `permission-codes.ts` beside it (199 codes). A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code does not compile.
 - Operators are `admin_user.*`; shop customers are `customer.*`. There is no `admin_user.destroy`: an operator is disabled, never deleted, so the audit trail keeps its subject.
 - `SERVER_ONLY_PERMISSION_CODES` in the same file lists codes that guard a route or a control but have no sidebar entry, each with the surface it guards. A check script keeps the sidebar and the registry in agreement.
-- `PERMISSIONS_NOT_IN_USE` in `packages/contracts/src/role.ts` lists the codes nothing reads. The server refuses to add one to a role, to a person or to an invitation.
+- `PERMISSIONS_NOT_IN_USE` in `packages/contracts/src/permission-codes.ts` lists the codes nothing reads. The server refuses to add one to a role, to a person or to an invitation.
 
 `GET /admin/permissions` (`permission.index`) returns every code with its resource, its action and whether it is server-only. The role form builds its checkbox list from it.
+
+### What a page asks and what its routes ask
+
+A page asks the permission its routes ask, so a person is never shown a form the server will refuse:
+
+- **One route that adds and changes.** `POST /admin/catalog/faq` and `POST /admin/catalog/attributes` each save a new entry and an existing one. The route opens for either permission (`faq.create` or `faq.edit`; `attribute.create` or `attribute.edit`) and the save asks for the one its entry needs: Add when it is not stored yet, Edit when it is. The Add page asks the Add code and the Edit page the Edit code.
+- **A save that asks for several permissions.** Saving an add-on template, or a bundle price method, asks for `product.edit` and `product.price` together, because each carries a price. The add-on template form pages ask for both (`asksEvery`), and the Create link and the row's Edit show only with both; a price method's Save, Add and Delete show only with both. Removing an add-on template asks `product.edit` alone.
+- **Field rules inside a save.** The product save refuses a changed price without `product.price` (`product_price_not_allowed`) and a changed status or Show on shop without `product.publish` (`product_publish_not_allowed`). On the product form the price boxes (a new product's price and discount, the add-on price, each variant's MRP, selling price and percent) are read only without `product.price`, and Show on shop and Status are read only and Go live is not offered without `product.publish`; each says why underneath. The form sends the stored value of a read-only box.
+- **Lookups other pages read.** A read that pages of another module make when they open is open to those pages' own permissions: the locations list (`setting.index`, `accounts.index`, `payroll.index` or `cash.settings`), the company profile (`setting.index`, `accounts.index` or `accounts_template.edit`), the GST registrations (`setting.index` or `accounts.index`), the category tree (`category.index` or `product.index`), Purchases and stock settings (`setting.index`, `purchase.index`, `purchase_order.index` or `supplier.index`) and Shop details (`setting.index`, `supplier.index` or `business.index`), and, for the pickers of a commission rule's conditions, the product list (`product.index`, `payroll.edit` or `payroll.post`) and the events list (`event.index`, `payroll.edit` or `payroll.post`), `payroll.edit` and `payroll.post` being what the commission rule writes ask. Each widens a read only; the writes keep their own codes.
+- **A step on a page that opens with See.** A page that opens with its See permission offers a step only to someone who holds the step's own permission: on today's cash sheet, opening the day, a petty expense, a deposit, the close count and confirming arriving cash need `cash.count`, and a cash sheet's Resolve needs `cash.manage`; Home banners saves need `theme_option.edit`; the Brand Kit's and a document format's Save need `setting.edit`; a gift card's Send again and Block need `customer.update`; a location page's Cash sheets tab needs `cash.index` and its Profit and loss tab `accounts.index`.
+- **Held money.** Giving held money back asks for `order.index` and `refund.action`. The order page's Held card, the Held card on a customer's and a business account's page and the Worklist's held-money row all follow that one rule (`heldMoneyRights`).
+- **A month closed for staff.** Posting into it needs `accounts.lock` (Close and lock months). The Accountant starting role does not hold it; it is given as an extra permission to the people who post adjustments after the month is closed.
+
+The page guard (`core/guards/permission.guard.ts`) is presentation only. The server checks every request again.
 
 ### The grant rules
 
@@ -63,7 +78,7 @@ Every way of handing out authority follows the same rules, written once in `pack
 - nobody changes, strips or switches off a person who holds more than they do;
 - the last active Administrator cannot be demoted, stripped or switched off.
 
-The rules apply to giving a role, giving an extra, making or editing a role, sending and accepting an invitation, and setting where a person works. A refusal answers `400` with a code in `issues[].code`: `grant_beyond_own`, `grant_above_own_level`, `permission_not_in_use`, `administrator_role_by_administrator_only`, `system_role_closed`, `person_above_you` or `last_administrator`.
+The rules apply to giving a role, giving an extra, making or editing a role, sending and accepting an invitation, and setting where a person works. A refusal answers `400` with a code in `issues[].code`: `grant_beyond_own`, `grant_above_own_level`, `permission_not_in_use`, `administrator_role_by_administrator_only`, `system_role_closed`, `person_above_you`, `last_administrator` or `see_needed_by_extra` (a module's See taken away while the person holds another extra of that module).
 
 Each change runs in one database transaction that also writes its audit row. The change reads the actor and the person inside the transaction. A change that is already in place writes nothing, so a double click or a retry makes one change and one audit row.
 
@@ -93,9 +108,9 @@ A route asks its permission through the page guard (`apps/admin/src/app/core/gua
 
 Switching a person off ends their sessions. The server refuses it for one's own account and for the last active Administrator, and the screen shows the reason.
 
-**Add User** (`features/user/person-page`, mode `add`) asks for **Email**, **First name**, **Surname**, one **Role**, optional **Extra permissions** and **Locations**, and **Send invite**. The four letters of the **Staff ID** show as the names are typed (`staffIdLetters` in core); the number is given when the invitation is sent. The role list holds only the roles the signed-in person may give (`mayGiveRole` in core), and under it the page lists what the chosen role gives, module by module. **Add extra permissions** opens a popup of every permission by module: a permission the role gives is ticked and greyed, one not in use is greyed, and one the signed-in person does not hold cannot be ticked. The page sends one invitation (`POST /auth/admin/invites`) that carries the role, the extras and the locations; the account exists only once the person accepts.
+**Add User** (`features/user/person-page`, mode `add`) asks for **Email**, **First name**, **Surname**, one **Role**, optional **Extra permissions** and **Locations**, and **Send invite**. The four letters of the **Staff ID** show as the names are typed (`staffIdLetters` in core); the number is given when the invitation is sent. The role list holds only the roles the signed-in person may give (`mayGiveRole` in core), and under it the page lists what the chosen role gives, module by module. **Add extra permissions** opens a popup of every permission by module: a permission the role gives is ticked and greyed, one not in use is greyed, and one the signed-in person does not hold cannot be ticked. Ticking a permission whose module's See the person will not hold ticks that See too, greyed, with **Comes with the extra**, and the count and the **Add** button include it. A See that another chosen extra needs cannot be taken out of the list; the page says why. The page sends one invitation (`POST /auth/admin/invites`) that carries the role, the extras and the locations; the account exists only once the person accepts.
 
-**Edit User** is the same page for someone who has joined. The email and the **Staff ID** are read only. **Save changes** runs each part as its own request, in this order, and stops at the first refusal with the server's reason in words: names (`PATCH /admin/users/:id/name`), role (`PUT /admin/users/:id/role`), locations (`PUT /admin/locations/users/:id`), status (`PATCH /admin/users/:id/status`). Extras show who gave each and when; the cross takes one away at once (`DELETE /admin/users/:id/extras/:code`), and the popup gives new ones at once (`POST /admin/users/:id/extras`). An account that has no staff ID gets one when its names are saved.
+**Edit User** is the same page for someone who has joined. The email and the **Staff ID** are read only. A reader with `payroll.edit` also sees **Employee**, read only: the employee the login is linked to, or that there is none, since the link is made on the employee's own form ([Employees and pay](../payroll/employees-and-pay.md)). **Save changes** runs each part as its own request, in this order, and stops at the first refusal with the server's reason in words: names (`PATCH /admin/users/:id/name`), role (`PUT /admin/users/:id/role`), locations (`PUT /admin/locations/users/:id`), status (`PATCH /admin/users/:id/status`). Extras show who gave each and when; the cross takes one away at once (`DELETE /admin/users/:id/extras/:code`), and the popup gives new ones at once (`POST /admin/users/:id/extras`), each with its module's See as on Add User. Taking away a See extra while the person holds another extra of that module, and their role does not give the See, is refused in words (`see_needed_by_extra`). An account that has no staff ID gets one when its names are saved.
 
 **What a person can do** (`features/user/person-access`) is read only and comes from `GET /admin/users/:id/authority`: each module with what the person can do and which of it is an extra, where they work and can only look, whether they see their own cash sheet and attendance or everyone's, whether cost is shown, and the steps only an Administrator has.
 
@@ -128,6 +143,14 @@ A role held above its holder's level shows on the account and grants nothing.
 
 Extras are their own records in `adminUserExtraPermissions`: the person, the code, who gave it and when, and who took it away and when. One live record per person and code is a unique index, so two requests giving the same extra end with one record. The `permissions` list on the account itself is not read.
 
+Each extra keeps its module's See:
+
+- **Giving.** `POST /admin/users/:id/extras` gives the codes asked and each See they need that the person does not hold, and checks the giver against all of them. The audit row lists the extras before and after; when a See came along, its metadata says `reason: see_comes_with_an_extra` with the Sees.
+- **A role given or taken away.** When a person's role changes, or their role is taken away, a See they held through the old role that an extra of theirs needs is given to them as an extra in the same transaction, with its own audit row (`reason: see_kept_for_extras`). Only a See the person already held is kept this way (core `seesToKeep`), so nothing opens wider than before.
+- **A role edited.** Saving a role without a See does the same for each of its holders whose extra needs that See: they keep it as an extra, with an audit row of their own (the same reason, with the role's key), and the role's own audit row says how many did (`peopleKeepingSee`). A holder with no such extra loses the See with the role, and nobody is given one they did not hold. The holders are read and written 100 at a time inside the role's one transaction, so a role held by many is saved whole or not at all, and a second save, an extra given or a role changed at the same moment is worked out again on what the first one left.
+- **Taking away.** A See held as an extra cannot be taken away while another extra of that module needs it and the role does not give it (`see_needed_by_extra`); the other extra is taken away first.
+- A See given with an extra is an extra of its own from then on: it stays when the extra that brought it is taken away.
+
 ### Staff ID
 
 Each person has a staff ID: the first two letters of the surname, the first two of the first name and four random digits, in lower case (`pamo4004`). The rule is `staffIdLetters` in `packages/core-domain/src/auth/staff-id.ts`: accents are removed, a one-letter part is topped up from the other part, a single name gives its first four letters, and fewer than four letters in all are filled with `x`.
@@ -135,13 +158,13 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 - An ID is claimed through one reservation (`staffIdReservations`, keyed by the ID) shared by invitations and accounts. It is never changed and never reused.
 - An ID is never made equal to an existing username or to the part of an email before the `@`.
 - The ID is made when an invitation is sent. An account without one gets it when someone with `admin_user.update` saves its first name and surname.
-- The staff ID is a sign-in name beside the email. With a PIN it works only in a browser that has signed in as that person before; in any other browser the password is asked for.
+- The staff ID is a sign-in name beside the email. With a PIN it works only in a browser that has signed in as that person before; in any other browser the password is asked for. That browser also counts the person's wrong tries by itself, so guesses made anywhere else never lock them out of it; see [Admin identity](../backend/security-and-identity.md#admin-identity).
 
 ### Invitations
 
-`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Places on an invitation also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation whose sender has been switched off, or has lost the right to give a part of it, answers `invitation_void`.
+`POST /auth/admin/invites` needs `admin_user.create` and `admin_user_role.assign`. The body is `{ email, firstName, surname, roleId, extras?, places? }`; the surname may be empty for a one-word name. Add User and Edit User read the roles and extras the signed-in person may give from `GET /admin/users/givable` (`admin_user_role.assign`), so an inviter needs no right to see the Roles pages. Places on an invitation also need `location.edit`. The grant rules are checked when the invitation is sent and again when it is accepted. An invitation carries each extra with its module's See where the chosen role does not give it, and at acceptance the See is worked out again from the role as it is then; the inviter must hold every code given. An invitation whose sender has been switched off, or has lost the right to give a part of it, answers `invitation_void`.
 
-- Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together.
+- Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together. When the address got an account after the invitation was sent, nothing is written and the page says "Someone with that email already has an account." (`account_exists`); withdraw the invitation.
 - `GET /auth/admin/invites` lists waiting invitations with the names, staff ID, role and places.
 - `POST /auth/admin/invites/:id/resend` ends the old link and starts a new one in one step. Pressing it twice sends one email.
 - `DELETE /auth/admin/invites/:id` withdraws an invitation.
@@ -161,7 +184,7 @@ What the server allows comes from these marks alone (`placeReach` in `packages/c
 
 The card offers only what the signed-in person may give: **Works here** at locations they work at, **Can only look** at locations they can see, **Works at every location** when they are an Administrator. What the person has can always stay. It never sends `maySwitch` or `maySeeAll`.
 
-Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below.
+Below desktop width the header's location pill shows as a pin with the location's short code; what it lists is under "The header pill" below. On a phone the pill gives way to the icons beside it: a short code that does not fit ends in an ellipsis, and the full name is the pill's hover title.
 
 Record routes check Works here and Can only look through the place guard (`docs/backend/security-and-identity.md`). Locations themselves, their screens and the place mark on every route are in [Locations](./locations.md).
 
@@ -172,9 +195,14 @@ A record belongs to one location, or to several (an order split between two, a t
 - `shared/util/location-reach.ts` (`injectLocationReach`) reads where the signed-in person works and where they can only look from the header pill's answer (`GET /admin/me/location`), which every signed-in person may read. It holds no rule of its own. It also gives the location a new record starts at, and says when a form must ask for one.
 - `[appActsAt]` (`shared/directives/acts-at.directive.ts`) goes on a button or link with the record's location, or on the element that holds a row of them. While the person can only look, the action is dimmed, its hover shows the reason, and a press does nothing. `actsAtNeed="actEvery"` is for a change to every location's part at once, such as cancelling the pieces of a split order.
 - `[appRecordAt]` on a page says the record's locations once; every `appActsAt` inside it, in that template or in a card it holds, can then be written without a value. A pop-up opens outside the page, so an action inside one names its record itself.
-- `placeRefusalKey` gives the words for the guard's two refusals: `location_out_of_scope`, and `location_needed` when a new record names no location.
+- `placeRefusalKey` gives the words for the guard's refusals: `location_out_of_scope`, the same code marked `every` for a figure of the whole company, and `location_needed` when a new record names no location. The admin's one toast for a failed call (`data-access/services/error.service.ts`) asks it first, so a call no screen handles itself still shows these in the reader's language.
+- `seesEvery` says whether the person may look at every open location, and `everyOpen` lists them. A stock count of every location belongs to all of them: its actions are greyed for anyone who does not work at each one.
 
-These pages use it: the order page and its cards, a credit note, a refund voucher, an expense bill, a purchase order, a purchase entry, a purchase return, a stock adjustment, a stock count, the stock approvals list, a cash sheet, an expense claim, the counter exchange and the self-invoice form.
+These pages use it: the order page and its cards, the e-way bill buttons on it, a credit note, a refund voucher, an expense bill, a purchase order, a purchase entry, a purchase return, a stock adjustment, a stock count, the stock approvals list, a cash sheet, an expense claim, the counter exchange and the self-invoice form.
+
+A page whose own read is a figure of the whole company opens only for someone whose locations are every location. Its menu entry carries `every_location: true` in `shared/data/menu.ts`, and the sidebar lists it only when `seesEvery` is true; a menu group is listed while at least one of its pages is. The entries are the Insights tabs, the books' overview, day book, sales and purchases, vouchers, settlements, shipping, GST returns, GSTR-2B, TDS, e-invoices, e-way bills, recurring entries, the reports library and the books import, opening stock, reorder, stock movements and stock reports, and Settings › Insights.
+
+What a page shows of ANOTHER record follows that record's own locations. The order page's "Money left over" card names the buyer's other order the held money went to; its items, total and payments are sent only to a reader who may see that order, and for anyone else the card shows the order's number, the amount and the day, without a link (`outOfReach` on the entry).
 
 A form that makes a record at a location offers only the locations the person works at. `GET /admin/locations` also lists the ones they can only look at, each marked `lookOnly`; `worksAtRows` in `core/locations/locations.gateway.ts` leaves those out. A new self-invoice has "Received at" and the stock adjust pop-up asks for its location, because the server never picks one from the pill.
 
@@ -194,15 +222,16 @@ The list (`features/role/roles-list`) shows each role's name and description, **
 
 The role page (`features/role/role-page`) has **Name**, **Description**, **Level** (**Staff** or **Admin**, fixed once saved) and, on Add Role, **Start from**. A new role's key is made from its name (`Catalog Editor` becomes `catalog-editor`); if that key is taken, a number is put after it. Under **What this role can do** every permission is shown in plain words in 19 modules (`core/admin-roles/permission-modules.ts`; words `perm_module_<key>`, `perm_name_<code>`, `perm_covers_<code>`). Each module shows how many of its permissions are ticked and has a switch for all of them. Permissions marked **Needs care** move money, delete or hand out authority. A permission that is **Not in use yet** cannot be ticked. A permission the editor does not hold cannot be added; one already on the role can be taken off. Ticking any action of a group also ticks its See permission, and taking See off takes the group off. A permission the module list does not name shows in a last group under its code.
 
-A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it and each permission added or removed.
+A role opens read only for a built-in role and for someone without `role.update`. Saving a role that people hold first shows who holds it, each permission added or removed and, when a See is taken out, how many of them keep it because an extra permission of theirs needs it.
 
-| Method and path           | Permission     | Behaviour                                                      |
-| ------------------------- | -------------- | -------------------------------------------------------------- |
-| `GET /admin/roles`        | `role.index`   | Every role.                                                    |
-| `GET /admin/roles/:id`    | `role.index`   | One role.                                                      |
-| `POST /admin/roles`       | `role.create`  | Create. A key already in use answers `409`. Audited.           |
-| `PATCH /admin/roles/:id`  | `role.update`  | Label, description, permissions (at least one field). Audited. |
-| `DELETE /admin/roles/:id` | `role.destroy` | Delete a role nobody holds (`role_in_use` otherwise). Audited. |
+| Method and path                 | Permission                           | Behaviour                                                                                                                   |
+| ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/roles`              | `role.index`                         | Every role.                                                                                                                 |
+| `GET /admin/roles/:id`          | `role.index`                         | One role.                                                                                                                   |
+| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409`. Audited.                                                                        |
+| `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). Audited.                                                              |
+| `GET /admin/roles/:id/see-kept` | `role.update` and `admin_user.index` | `without` (codes, separated by commas). How many holders would keep a See if the role were saved without these. Reads only. |
+| `DELETE /admin/roles/:id`       | `role.destroy`                       | Delete a role nobody holds (`role_in_use` otherwise). Audited.                                                              |
 
 Making or editing a role follows the grant rules: the permissions added must be ones the actor holds and that are in use, and the role's level must be within the actor's own. Removing permissions from a role is not restricted.
 
@@ -214,6 +243,8 @@ Migration `0043-users-and-roles-roles` adds eight starting roles by key, only wh
 
 Migration `0044-users-and-roles-people` turns a permission list held on an account into extras, writes a person's level down to their role's when they hold exactly one role, gives a staff ID to accounts that have a first name and surname, and withdraws waiting invitations that carry no role. Its result lists the accounts it left alone.
 
+Migration `0086-see-with-every-extra` gives each person who holds an extra without its module's See that See as an extra of its own, with no giver, and writes one audit row per person (`reason: see_comes_with_an_extra`, `by: release`). Nobody loses anything, and a second run writes nothing.
+
 Every release checks that an active account holds the Administrator role.
 
 ## Audit trail
@@ -221,6 +252,8 @@ Every release checks that an active account holds the Administrator role.
 **Settings › Audit trail** (`/setting/audit-trail`, `audit.index`) reads the log of what operators changed. It has its own permission so that administering a resource does not imply reading everyone's history.
 
 Filters: **Module**, **Action**, **Who**, and a date range (read in India time). The table shows **When**, **Who**, **Module**, **Action**, **Record** and **What changed**. Clicking a row opens the change in full, with each **Field**, its **Before** and **After**. **Previous** and **Next** page through 50 rows at a time; an Export menu downloads every row the filters match, reading 200 rows per request. The export writes what the table shows: the person by name, the module and action in words and the record by name (never the codes or ids behind them), with **When** as the stored time.
+
+**What changed** ends with the reason. One a person typed is quoted as typed. One the API wrote is a code, shown in words in the reader's language: why a sign-in, an unlock or a password asked for again was refused (`SignInRefusal`), and why an invitation ended or a See was given (`AccessChangeReason`). Both lists are in `packages/contracts/src/audit.ts`, the API can write only what is on them, and a test holds the words (`atr_reason_<code>`) to them.
 
 The modules offered are Orders, Purchases, Stock, Products, Accounts, Payroll, Attendance and leave, Cash, Banks, Customers, Users, Roles, Settings and Sign-in. A module is the part of an action name before its first dot, and choosing one sends `module=<name>`, which matches actions starting with `<name>.`. The screen sends `audience=admin`.
 
@@ -237,8 +270,10 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 ## Limitations
 
 - The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
-- A page that opens only for people with every location (Insights, the reports, GST, the Vouchers lists) is offered in the menu to a person without every location; the server answers `403 location_out_of_scope` with `every: 1`.
-- On the product form, the price boxes and the status controls stay editable for someone without Change prices or Put products live or take them off; the server refuses the change.
+- A whole-company page opened by its address by a person without every location is refused by the server (`403 location_out_of_scope` with `every: 1`), and the page shows the refusal's words; only the menu entry is hidden. The admin search still lists such pages by permission.
+- Product, customer, blog post and event pages have no read-only view: each opens only with its Edit permission. Someone who holds Add products without Edit products can make a product and is refused when the form saves the rest onto it.
+- The Held card on a customer's or a business account's page links each order the held money was used on, also when that order is at a location the reader may not see; the link then leads to "not found".
+- The named order settings (which payment methods the admin checkout offers, open orders and their reminder, payment link days) have server routes and no admin page.
 - The components `features/user/user.ts`, `form-user`, `user-locations`, `features/role/role.ts`, `form-role` and `permissions` have no route.
 - No screen reads `GET /admin/users/roles-above-tier`.
 - The module filter lists fixed names. Actions whose first part is not in the list, such as the `admin.user.role.*` actions written when roles are granted or revoked, show only when no module is chosen.

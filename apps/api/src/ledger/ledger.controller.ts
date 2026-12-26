@@ -5,6 +5,7 @@ import {
 	AccountStatementSearch,
 	BalancesQuery,
 	DocumentLockTarget,
+	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucherWrite,
 	LedgerWrite,
@@ -13,6 +14,7 @@ import {
 	VoucherDraftWrite,
 	VoucherEdit,
 	VoucherListQuery,
+	VouchersBeforeBooksQuery,
 	VoucherReverse,
 	VoucherTaxRateQuery,
 } from '@saha-textile/contracts';
@@ -23,6 +25,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
+import { seesBooks } from './may-post';
 import { AtPlace, EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
@@ -37,10 +40,20 @@ export class LedgerController {
 	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
+	// The books' own pages read it whole. The pay forms of payroll (runs, advances, statutory returns), the Pay pop-up
+	// of an expense bill and the pop-ups that give a buyer's money back list the banks and the cash they pay from: See
+	// payroll, Record payments made to suppliers or Give money back opens it too, and those people are answered with
+	// the cash, bank and overdraft ledgers only.
+	@RequirePermissions([
+		'accounts.index',
+		'payroll.index',
+		'purchase.payment',
+		'purchase_return.settle',
+		'refund.action',
+	])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
-	chart() {
-		return this.ledger.chart();
+	chart(@Principal() principal?: AuthenticatedPrincipal) {
+		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();
 	}
 
 	@EveryPlaceOnly('act')
@@ -170,6 +183,18 @@ export class LedgerController {
 		await this.ledger.deleteDraft(id, principal);
 	}
 
+	@EveryPlaceOnly('see')
+	@Get('vouchers/before-books')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'listVouchersBeforeBooks',
+		summary: 'Entries dated before the books start that still stand, newest first',
+	})
+	beforeBooks(@Query(new ZodValidationPipe(VouchersBeforeBooksQuery)) query: VouchersBeforeBooksQuery) {
+		return this.ledger.vouchersBeforeBooks(query);
+	}
+
 	@AtPlace('voucher', 'see')
 	@Get('vouchers/:id')
 	@Header('Cache-Control', 'no-store')
@@ -263,6 +288,21 @@ export class LedgerController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.ledger.markFiled(body, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post('gst-filings/take-back')
+	@HttpCode(200)
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'takeBackGstReturnFiling',
+		summary: 'Take back a GST filing marked by mistake, the latest first (Administrator); opens its months again',
+	})
+	takeBackFiling(
+		@Body(new ZodValidationPipe(GstReturnFilingTakeBack)) body: GstReturnFilingTakeBack,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.ledger.takeBackFiling(body, principal);
 	}
 
 	@EveryPlaceOnly('see')

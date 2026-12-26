@@ -23,12 +23,12 @@
 				>
 					{{ 'scm_try_sale_date' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="scm_try_date"
-					type="date"
-					[ngModel]="saleDate()"
-					(ngModelChange)="saleDate.set($event)"
+				<app-date-box
+					field="commissionRule.triedOn"
+					boxId="scm_try_date"
+					[filled]="true"
+					[required]="true"
+					[(value)]="saleDate"
 				/>
 			</div>
 		</div>
@@ -43,30 +43,18 @@
 		</div>
 		}
 		<p class="help-text mb-2">{{ 'scm_try_salesman_help' | transloco }}</p>
-		<input
-			#searchBox
-			class="form-control mb-2"
+		<!-- The admin's product picker: the theme dropdown, its search box asking the server by name or SKU. -->
+		<select2
+			class="custom-select mb-2"
 			id="scm_try_search"
-			type="search"
-			autocomplete="off"
+			[data]="productOptions()"
+			[customSearchEnabled]="true"
 			[placeholder]="'ship_try_add_product' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
 			[attr.aria-label]="'ship_try_add_product' | transloco"
-			(input)="search(searchBox.value)"
+			(search)="search($event.search)"
+			(update)="pick($event.value)"
 		/>
-		@if (results().length) {
-		<div class="list-group mb-2">
-			@for (row of results(); track row.id) {
-			<button
-				type="button"
-				class="list-group-item list-group-item-action"
-				(click)="pick(row, searchBox)"
-			>
-				{{ row.title }}
-				<small class="text-muted">{{ row.sku }}</small>
-			</button>
-			}
-		</div>
-		}
 		<ul
 			class="list-unstyled small mb-2"
 			id="scm_try_lines"

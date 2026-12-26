@@ -1,18 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
-import { KitPanel } from '../kit/panel';
+import { todayInIndia, type ProductTable } from '@saha-textile/release-console-contracts';
 
-import type { ProductTable } from '@saha-textile/release-console-contracts';
+import { KitPanel } from '../kit/panel';
 
 /** The week as the release calendar's table heads its columns (Ship › Plan › Release calendar). */
 export const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** Whether a product table is the release calendar's month: one column per weekday, Monday first. */
 export const isCalendar = (t: ProductTable): boolean => t.columns.map((c) => c.label).join() === WEEK.join();
-
-/** Today in India (the owner's clock, as the calendar's quiet hours are), `YYYY-MM-DD`. */
-export const todayInIndia = (now: Date = new Date()): string =>
-	new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
 
 /** A day tile, styled as the approved frame draws it (d-36): blank before the 1st, a day, or today. */
 export interface DayTile {
@@ -83,9 +79,9 @@ export function dayTiles(t: ProductTable, today: string): DayTile[] {
 })
 export class CalendarTiles {
 	readonly table = input.required<ProductTable>();
-	/** Today, `YYYY-MM-DD` (India). */
-	readonly today = input(todayInIndia());
+	/** Today, `YYYY-MM-DD` (India); by the clock when not given, read again with each new table. */
+	readonly today = input<string | null>(null);
 	protected readonly week = WEEK;
 	protected readonly title = computed(() => `${this.table().title} · ${this.table().rows.length}`);
-	protected readonly tiles = computed(() => dayTiles(this.table(), this.today()));
+	protected readonly tiles = computed(() => dayTiles(this.table(), this.today() ?? todayInIndia()));
 }

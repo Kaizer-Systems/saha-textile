@@ -5,6 +5,7 @@
  * Profit and loss account. Year-closing lines never count in balances, so every report reads the year as it was.
  */
 
+import { monthEnd } from '../days/days';
 import { placeIn, type PlaceSet } from '../locations/location-rules';
 import { appropriationLedgerIds } from './profit-share';
 import { rolesOf } from './roles';
@@ -157,6 +158,84 @@ export function yearRefusal(yearEnd: string, booksStartOn: string | null, today:
 	return null;
 }
 
+/** The label of the year after (`1`) or before (`-1`) a year: `2026-27` → `2027-28`. */
+export function yearBeside(label: string, step: 1 | -1): string {
+	const start = Number(label.slice(0, 4)) + step;
+	return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
+
+/**
+ * C-10 (owner, 23 Dec 2026): how a year stands. `open`: never closed, or reopened. `closed`: locked, and the latest
+ * closed year may still be reopened. `finalised`: its accounts were approved, it was audited or its income-tax return
+ * was filed; nothing in it ever changes again, and a correction goes as a prior-period entry in the open year.
+ */
+export type YearStanding = 'open' | 'closed' | 'finalised';
+
+export function yearStanding(
+	record: { closedAt: string | null; finalised?: unknown } | null | undefined,
+): YearStanding {
+	if (!record?.closedAt) return 'open';
+	return record.finalised ? 'finalised' : 'closed';
+}
+
+/**
+ * DT-06: whether a year's close must wait for the year before it: that year lies inside the books (it ends on or
+ * after the books start) and is not closed. This year's opening figures are that year's closing ones; the first year
+ * in the books has none to wait for. The preparing steps never wait.
+ */
+export function waitsForYearBefore(input: {
+	previousYearEnd: string;
+	booksStartOn: string | null;
+	previousStanding: YearStanding;
+}): boolean {
+	if (!input.booksStartOn || input.previousYearEnd < input.booksStartOn) return false;
+	return input.previousStanding === 'open';
+}
+
+/**
+ * C-10: why a year can't be asked to reopen, or null when it can. Only a closed year reopens; a finalised one never;
+ * and the latest closed year first (`laterClosed`: a later year that is closed, whose opening came from this one).
+ */
+export function reopenRefusal(input: {
+	standing: YearStanding;
+	laterClosed: string | null;
+}): 'year_not_closed' | 'year_finalised' | 'year_later_closed' | null {
+	if (input.standing === 'open') return 'year_not_closed';
+	if (input.standing === 'finalised') return 'year_finalised';
+	return input.laterClosed ? 'year_later_closed' : null;
+}
+
+/** C-10: whether a request to reopen still waits for its answer on a day (the last day to answer it is `lapsesOn`). */
+export function reopenRequestStands(request: { lapsesOn?: string | null } | null | undefined, today: string): boolean {
+	return !!request && (!request.lapsesOn || today <= request.lapsesOn);
+}
+
+/**
+ * C-10: why a person can't answer a request to reopen, or null when they can. The answer names the request it read
+ * (an old screen answers nothing newer); a lapsed request is answered by nobody; the asker never answers their own.
+ */
+export function reopenAnswerRefusal(input: {
+	request: { id: string; askedBy: string; lapsesOn?: string | null } | null | undefined;
+	requestId: string;
+	answeredBy: string | null;
+	today: string;
+}): 'year_reopen_no_request' | 'year_reopen_request_lapsed' | 'year_reopen_not_the_asker' | null {
+	const { request } = input;
+	if (!request || request.id !== input.requestId) return 'year_reopen_no_request';
+	if (!reopenRequestStands(request, input.today)) return 'year_reopen_request_lapsed';
+	if (!input.answeredBy || input.answeredBy === request.askedBy) return 'year_reopen_not_the_asker';
+	return null;
+}
+
+/**
+ * C-10: why a year can't be marked finalised, or null when it can: only a closed year, and once. The day itself is
+ * judged by the date rules (`yearClose.finalisedOn`: accounts are approved, audited or filed after the year ends).
+ */
+export function finaliseRefusal(input: { standing: YearStanding }): 'year_not_closed' | 'year_finalised' | null {
+	if (input.standing === 'open') return 'year_not_closed';
+	return input.standing === 'finalised' ? 'year_finalised' : null;
+}
+
 /**
  * A financial year's first and last day and its months (`2026-27` …), for a year that starts on the 1st of
  * `startMonth`: the company's own setting (Settings › Company, "Financial year starts in"), never assumed here.
@@ -167,8 +246,7 @@ export function financialYearSpan(label: string, startMonth: number): { from: st
 		const index = startMonth - 1 + i;
 		return `${start + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 	});
-	const [y, m] = (months[11] as string).split('-').map(Number) as [number, number];
-	return { from: `${months[0]}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), months };
+	return { from: `${months[0]}-01`, to: monthEnd(months[11] as string), months };
 }
 
 /**
@@ -277,14 +355,13 @@ export function closingStale(posted: readonly ClosingLine[], wanted: readonly Cl
 	return false;
 }
 
-/** The financial year a label names: its first and last day and its twelve months (`2026-27`). */
-export function yearSpan(label: string): { from: string; to: string; months: string[] } {
-	const start = Number(label.slice(0, 4));
-	const months = Array.from({ length: 12 }, (_, i) => {
-		const month = ((3 + i) % 12) + 1;
-		return `${month >= 4 ? start : start + 1}-${String(month).padStart(2, '0')}`;
-	});
-	return { from: `${start}-04-01`, to: `${start + 1}-03-31`, months };
+/**
+ * The financial year a label names: its first and last day and its twelve months (`2026-27`), for a year that starts
+ * on the 1st of `startMonth`: the company's own setting, never a month assumed here (the same answer as
+ * `financialYearSpan`, kept under the name older callers use).
+ */
+export function yearSpan(label: string, startMonth: number): { from: string; to: string; months: string[] } {
+	return financialYearSpan(label, startMonth);
 }
 
 /**

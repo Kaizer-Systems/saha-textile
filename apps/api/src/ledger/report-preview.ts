@@ -1,26 +1,37 @@
-import { BadRequestException, Controller, Get, Header, Inject, Injectable, Param, Query } from '@nestjs/common';
+import {
+	BadRequestException,
+	Controller,
+	Get,
+	Header,
+	Inject,
+	Injectable,
+	Optional,
+	Param,
+	Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ReportPreviewQuery, type ReportPreview } from '@saha-textile/contracts';
-import { istDay, latestVersion, reportRows, type ReportColumn } from '@saha-textile/core-domain';
+import {
+	financialYearOfDay,
+	istDay,
+	latestVersion,
+	reportRows,
+	type CompanyRepository,
+	type ReportColumn,
+	dayBefore,
+} from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { BooksViewDays } from '../date-rules/books-view-days';
+import { COMPANY_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
 import { NotPlaceBound } from '../locations/place.decorator';
-
-/** The day before another (both YYYY-MM-DD). */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-/** The first day of the financial year (1 April) a day falls in. */
-const yearStart = (day: string): string => {
-	const year = Number(day.slice(0, 4));
-	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
-};
 
 /**
  * Report templates' "Preview with this company" (accounts templates plan AT6): the draft, or else the newest version,
@@ -32,6 +43,12 @@ export class ReportPreviewService {
 	constructor(
 		@Inject(LedgerService) private readonly ledger: LedgerService,
 		@Inject(AccountsTemplatesService) private readonly templates: AccountsTemplatesService,
+		/** The month the company's books year starts in (Settings › Company); without it, that setting's default. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	async preview(
@@ -43,8 +60,11 @@ export class ReportPreviewService {
 		const template = await this.templates.get(code);
 		const content = template.draft?.content ?? (template.versions.length ? latestVersion(template).content : null);
 		if (content?.kind !== 'report') throw new BadRequestException(accountsRefusal('template_not_a_report'));
+		if (query.asAt) await this.viewed?.check(query.asAt, 'asAt');
 		const asAt = query.asAt ?? today;
-		const start = yearStart(asAt);
+		// The books year the day falls in and the one before it, by the company's own setting; no month is written here.
+		const startMonth = yearStartMonthOf((await this.company?.getProfile()) ?? null);
+		const start = financialYearOfDay(asAt, startMonth).from;
 		const lastEnd = dayBefore(start);
 		const [chart, closing, opening] = await Promise.all([
 			this.ledger.chart(),
@@ -56,7 +76,7 @@ export class ReportPreviewService {
 				? {
 						closing: opening,
 						opening: await this.ledger.balances(
-							dayBefore(`${Number(start.slice(0, 4)) - 1}-04-01`),
+							dayBefore(financialYearOfDay(lastEnd, startMonth).from),
 							principal,
 						),
 					}

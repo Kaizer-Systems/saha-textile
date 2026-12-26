@@ -1,0 +1,156 @@
+import { NumberingSettingsUnreadableError, SENT_MESSAGES } from '@saha-textile/core-domain';
+import { describe, expect, it } from 'vitest';
+
+import { SetupChecksService } from '../src/payroll/setup-checks';
+
+/**
+ * "Setup to finish" on the go-live questions: message templates, the opening numbers, the day the books start, the pay
+ * of the year's earlier months and the Tax invoices switch.
+ */
+
+const NOW = new Date('2026-12-10T06:30:00.000Z');
+const paysIn = [{ bankAccountId: 'bank_1', from: '2026-04-01' }];
+const CONFIG = {
+	deployEnv: 'staging',
+	payments: {
+		ccavenue: { configured: true },
+		paypal: { clientId: 'id', clientSecret: 'made-up', env: 'sandbox' },
+	},
+	notifications: { provider: 'msg91', msg91AuthKey: 'made-up' },
+};
+
+interface Asked {
+	people?: unknown[];
+	openingConfirmed?: () => Promise<unknown>;
+	profile?: { booksStartOn: string | null; booksStartConfirmedAt: string | null } | null;
+	registrations?: { active: boolean }[];
+	features?: { on: { tax_invoices?: boolean } } | null;
+	templates?: unknown[] | null;
+	switches?: unknown[] | null;
+}
+/** Everything else is set up, so only what is asked here can be missing. */
+function build(asked: Asked = {}) {
+	const company = {
+		getProfile: async () => asked.profile ?? null,
+		listRegistrations: async () => asked.registrations ?? [],
+		getFeatures: async () => asked.features ?? null,
+	};
+	const askedOfCompany = 'profile' in asked || 'registrations' in asked || 'features' in asked;
+	return new SetupChecksService(
+		{ list: async () => [] } as never,
+		{ list: async () => asked.people ?? [] } as never,
+		{ list: async () => [] } as never,
+		{ forMonth: async () => ({ states: [{ stateCode: '19' }] }) } as never,
+		CONFIG as never,
+		null,
+		null,
+		{ get: async () => ({ paysInto: { ccavenue: paysIn, razorpay: [], paypal: paysIn } }) } as never,
+		null,
+		asked.openingConfirmed
+			? ({ get: async () => ({ openingConfirmed: await asked.openingConfirmed?.() }) } as never)
+			: null,
+		askedOfCompany ? (company as never) : null,
+		asked.templates ? ({ list: async () => asked.templates } as never) : null,
+		asked.switches ? ({ list: async () => asked.switches } as never) : null,
+	);
+}
+const rows = async (asked: Asked, now = NOW) =>
+	(await build(asked).rows(now)).map((row) => [row.params['check'], row.open.path.join('/')]);
+const STARTED = { booksStartOn: '2026-11-01', booksStartConfirmedAt: '2026-11-01T06:00:00.000Z' };
+
+describe('the go-live question on opening numbers', () => {
+	it('is asked until it is answered, and opens Document numbering', async () => {
+		const asks = [['opening_numbers_not_confirmed', '/setting/document-numbering']];
+		expect(await rows({ openingConfirmed: async () => null })).toEqual(asks);
+		expect(await rows({ openingConfirmed: async () => ({ at: '2026-11-01', by: 'adm_owner' }) })).toEqual([]);
+		// Settings that cannot be read are not an answer: the row sends the Administrator to them.
+		const unreadable = async () => {
+			throw new NumberingSettingsUnreadableError('a made-up series');
+		};
+		expect(await rows({ openingConfirmed: unreadable })).toEqual(asks);
+	});
+
+	it('does not hide a database that fails behind an unanswered question', async () => {
+		const down = async () => {
+			throw new Error('connection reset');
+		};
+		await expect(rows({ openingConfirmed: down })).rejects.toThrow('connection reset');
+	});
+});
+
+describe('the day the books start', () => {
+	it('is asked for while it is not set, then once for a person to confirm it', async () => {
+		expect(await rows({ profile: null })).toEqual([['books_start_not_set', '/setting/company']]);
+		const waiting = { ...STARTED, booksStartConfirmedAt: null };
+		expect(await rows({ profile: waiting })).toEqual([['books_start_not_confirmed', '/setting/company']]);
+		expect(await rows({ profile: STARTED })).toEqual([]);
+	});
+});
+
+describe('pay from before the books start', () => {
+	const person = (id: string, over: object = {}) => ({
+		id,
+		locationId: 'loc_bar',
+		ptState: '19',
+		joinedOn: '2025-06-01',
+		leftOn: null,
+		...over,
+	});
+	const people = [
+		person('emp_asha'),
+		person('emp_rafiq'),
+		person('emp_done', { openingPay: [{ year: '2026-27', months: [] }] }),
+		person('emp_new', { joinedOn: '2026-11-03' }),
+	];
+
+	it('is asked for everyone who worked in those months and has none brought in, in that year only', async () => {
+		const [item, ...others] = await build({ profile: STARTED, people }).items(NOW);
+		expect(others).toEqual([]);
+		expect(item).toMatchObject({ check: 'opening_pay_missing', params: { count: 2, year: '2026-27' } });
+		expect(await rows({ profile: STARTED, people })).toEqual([['opening_pay_missing', '/payroll/employees']]);
+		// 31 March 2027, 20:00 UTC is already 1 April in India: a new financial year, taxed without those months.
+		expect(await rows({ profile: STARTED, people }, new Date('2027-03-31T20:00:00.000Z'))).toEqual([]);
+		expect(await rows({ profile: STARTED, people }, new Date('2027-03-31T18:00:00.000Z'))).toHaveLength(1);
+	});
+});
+
+describe('the Tax invoices switch', () => {
+	it('is asked for once a GST registration is active', async () => {
+		const asks = [['tax_invoices_off', '/setting/features']];
+		const at = (registrations: { active: boolean }[], features: Asked['features']) =>
+			rows({ profile: STARTED, registrations, features });
+		expect(await at([{ active: false }, { active: true }], { on: { tax_invoices: false } })).toEqual(asks);
+		expect(await at([{ active: true }], null)).toEqual(asks);
+		expect(await at([{ active: true }], { on: { tax_invoices: true } })).toEqual([]);
+		expect(await at([{ active: false }], { on: {} })).toEqual([]);
+	});
+});
+
+describe('messages with no approved template', () => {
+	const sent = Object.entries(SENT_MESSAGES).flatMap(([key, channels]) =>
+		channels.map((channel) => ({
+			key,
+			channel,
+			status: 'approved',
+			emailTemplateId: channel === 'email' ? `tpl_${key}` : null,
+			msg91SmsTemplateId: channel === 'sms' ? `sms_${key}` : null,
+			whatsappTemplateId: null,
+		})),
+	);
+
+	it('are one row for each channel, naming them, and open Settings › Notifications', async () => {
+		const ready = sent.filter((row) => row.key !== 'tax_invoice');
+		const [item, ...others] = await build({ templates: ready, switches: [] }).items(NOW);
+		expect(others).toEqual([]);
+		expect(item).toMatchObject({ check: 'message_templates_missing', key: 'email', params: { count: 1 } });
+		expect(await rows({ templates: ready, switches: [] })).toEqual([
+			['message_templates_missing', '/setting/notifications'],
+		]);
+		expect(await rows({ templates: sent, switches: [] })).toEqual([]);
+		expect(await rows({ templates: [], switches: [] })).toHaveLength(2);
+	});
+
+	it('are not asked where the switches of Communications are not wired', async () => {
+		expect(await rows({ templates: [], switches: null })).toEqual([]);
+	});
+});

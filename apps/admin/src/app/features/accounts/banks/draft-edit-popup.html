@@ -37,13 +37,13 @@
 				<table class="theme-table mb-0 table">
 					<thead>
 						<tr>
-							<th>{{ 'accounts_ledger' | transloco }}</th>
+							<th class="holds-choice">{{ 'accounts_ledger' | transloco }}</th>
 							@if (s.showLocation) {
-							<th>{{ 'accounts_location' | transloco }}</th>
+							<th class="holds-choice">{{ 'accounts_location' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
-							<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
-							<th></th>
+							<th class="holds-entry text-end">{{ 'accounts_debit' | transloco }}</th>
+							<th class="holds-entry text-end">{{ 'accounts_credit' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>

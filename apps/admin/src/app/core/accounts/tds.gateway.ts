@@ -2,14 +2,16 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsChoice,
-	TdsDeduction,
+	TdsQuarterRow,
+	TdsInterestRates,
 	TdsPayableRow,
+	TdsQuarter,
 	TdsQuote,
 	TdsQuoteQuery,
 	TdsReceivable,
@@ -26,6 +28,8 @@ export const TDS_KEYS = {
 	all: ['tds'] as const,
 	choices: (day: string) => ['tds', 'choices', day] as const,
 	payable: ['tds', 'payable'] as const,
+	quarters: ['tds', 'quarters'] as const,
+	interestRates: (day: string) => ['tds', 'interest-rates', day] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
 	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
@@ -44,16 +48,35 @@ export class TdsGateway {
 		return this.http.get<TdsQuote>(this.api('quote'), { params: { ...query } });
 	}
 
+	/** The page says in its own table why the list was refused (a rule set to install), so no second, raw toast. */
 	payable(): Observable<TdsPayableRow[]> {
-		return this.http.get<TdsPayableRow[]>(this.api('payable'));
+		return this.http.get<TdsPayableRow[]>(this.api('payable'), QUIET);
+	}
+
+	/** The interest rates on TDS deducted or paid late in force on a day, from the rule data. */
+	interestRates(day: string): Observable<TdsInterestRates> {
+		return this.http.get<TdsInterestRates>(this.api('interest-rates'), { params: { day } });
 	}
 
 	challan(write: TdsChallanWrite): Observable<TdsChallan> {
 		return this.http.post<TdsChallan>(this.api('challans'), write);
 	}
 
-	quarter(quarter: string): Observable<TdsDeduction[]> {
-		return this.http.get<TdsDeduction[]>(this.api('26q'), { params: { quarter } });
+	/** NB-01: undo a challan recorded wrongly. */
+	undoChallan(id: string, reason: string): Observable<TdsChallan> {
+		return this.http.post<TdsChallan>(this.api(`challans/${encodeURIComponent(id)}/undo`), { reason }, QUIET);
+	}
+
+	/**
+	 * The TDS return periods the page offers (this income-tax year's and the one before's), each with its days: the
+	 * API reads the year and the periods from rule data, so no quarter is worked out in the browser.
+	 */
+	quarters(): Observable<TdsQuarter[]> {
+		return this.http.get<TdsQuarter[]>(this.api('quarters'));
+	}
+
+	quarter(quarter: string): Observable<TdsQuarterRow[]> {
+		return this.http.get<TdsQuarterRow[]>(this.api('26q'), { params: { quarter } });
 	}
 
 	/** Revision 10, H7: TDS customers deducted from us, dated from–to. */

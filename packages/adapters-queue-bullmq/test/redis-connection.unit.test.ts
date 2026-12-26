@@ -49,6 +49,8 @@ describe('redisConnectionOptions', () => {
 			name: 'saha-textile-redis',
 			db: 2,
 			failoverDetector: true,
+			sentinelCommandTimeout: 2_000,
+			socketTimeout: 15_000,
 			reconnectOnError: reconnectWhenReadOnly,
 			maxRetriesPerRequest: null,
 		});

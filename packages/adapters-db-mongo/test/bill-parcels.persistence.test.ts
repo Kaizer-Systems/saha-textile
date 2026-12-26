@@ -32,10 +32,11 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 		updatedBy: null,
 		...patch,
 	});
+	// Each parcel has its own number: an order holds a parcel number once (`ORDER_PARCEL_NUMBER_KEY`).
 	const parcel = (name: string, tracking: string, shippedOn: string) => ({
 		id: id(name),
 		orderId: id('ord'),
-		number: `${id('ord')}/P1`,
+		number: `${id('ord')}/P${name.slice(-1)}`,
 		lineIds: [],
 		mode: 'manual' as const,
 		courierName: 'Delhivery',

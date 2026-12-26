@@ -4,8 +4,12 @@ import {
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
 	type CreatePaymentRequestInput,
+	type FoundPaymentRequest,
+	type PaymentRequestReach,
 	type PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
+
+import { paymentTime } from '../payment-time';
 
 import { parseAmount } from './ccavenue-wire';
 
@@ -44,18 +48,28 @@ const amountText = (minor: number): string => (minor / 100).toFixed(2);
 /** CCAvenue's own SMS wording placeholders are its own; ours fills only what is ours. */
 const clip = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text);
 
+/**
+ * The ten digits CCAvenue texts: `customer_mobile_no` is Numeric (10) (HDFC merchant API, Generate Invoice), so only an
+ * Indian mobile. Any other number gets CCAvenue's email alone.
+ */
+function indianMobileOf(mobile: CreatePaymentRequestInput['customer']['mobile']): string | null {
+	return mobile && mobile.countryCallingCode === '91' && /^[6-9]\d{9}$/.test(mobile.number) ? mobile.number : null;
+}
+
+/** Where CCAvenue's own quick invoice reaches this contact: by email, by SMS to an Indian mobile, or neither. */
+export function quickInvoiceReach(
+	customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>,
+): PaymentRequestReach {
+	return { email: !!customer.email, sms: indianMobileOf(customer.mobile) !== null, needs: 'emailOrIndianMobile' };
+}
+
 export async function generateQuickInvoice(
 	api: CcavenueMerchantApi,
 	input: CreatePaymentRequestInput,
 ): Promise<CreatedPaymentRequest> {
 	if (input.currency !== 'INR')
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue quick invoices are sent in rupees here');
-	const indianMobile =
-		input.customer.mobile &&
-		input.customer.mobile.countryCallingCode === '91' &&
-		/^[6-9]\d{9}$/.test(input.customer.mobile.number)
-			? input.customer.mobile.number
-			: null;
+	const indianMobile = indianMobileOf(input.customer.mobile);
 	const email = input.customer.email;
 	if (!email && !indianMobile)
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue needs an email or an Indian mobile number');
@@ -104,17 +118,46 @@ export async function quickInvoiceStatus(
 ): Promise<PaymentRequestStatusReport> {
 	if (!/^\d{1,25}$/.test(invoiceId))
 		throw new PaymentGatewayError('invalid-request', 'CCAvenue invoice id is not numeric');
-	const result = await api.call('invoiceList', { invoice_id: invoiceId, invoice_type: 'quick', page_no: '1' });
-	if (result.kind === 'no-record')
+	const records = await invoiceRecords(api, { invoice_id: invoiceId });
+	if (!records)
 		return { gatewayRequestId: invoiceId, state: 'unknown', payments: [], auditRecord: { invoice_id: invoiceId } };
+	return reportOf(invoiceId, records);
+}
+
+/**
+ * A quick invoice looked up by our own number (`invoice_no`, "Reference number generated from the merchant end"), for one
+ * whose answer never came. HDFC's document prints the order records of an invoice's payments and no invoice id among
+ * them, so a paid one is found with its payments, and its id only when CCAvenue names it; null when there is no record.
+ */
+export async function findQuickInvoice(
+	api: CcavenueMerchantApi,
+	reference: string,
+): Promise<FoundPaymentRequest | null> {
+	const records = await invoiceRecords(api, { invoice_no: ccavenueMerchantReference(reference) });
+	if (!records) return null;
+	const invoiceId = records.map((record) => String(record.invoice_id ?? '').trim()).find(Boolean) ?? null;
+	return { gatewayRequestId: invoiceId, url: null, report: reportOf(invoiceId ?? '', records) };
+}
+
+/** One lookup of CCAvenue's quick invoices; null when it answers that it holds no such record. */
+async function invoiceRecords(
+	api: CcavenueMerchantApi,
+	by: Record<string, string>,
+): Promise<Array<Record<string, unknown>> | null> {
+	const result = await api.call('invoiceList', { ...by, invoice_type: 'quick', page_no: '1' });
+	if (result.kind === 'no-record') return null;
 	const body = result.body as Record<string, unknown>;
-	const records = (
+	return (
 		Array.isArray(body.invoice_List)
 			? body.invoice_List
 			: Array.isArray(body.order_Status_List)
 				? body.order_Status_List
 				: []
 	) as Array<Record<string, unknown>>;
+}
+
+function reportOf(invoiceId: string, records: Array<Record<string, unknown>>): PaymentRequestStatusReport {
+	const readAt = new Date();
 	// Rows without a payment reference are left out before their amounts are read: only real payments must be readable.
 	const payments = records
 		.filter((record) => PAID_STATUSES.has(String(record.order_status ?? '')) && String(record.reference_no ?? ''))
@@ -122,7 +165,7 @@ export async function quickInvoiceStatus(
 			gatewayReference: String(record.reference_no),
 			amountMinor: paidMinor(record.order_amt),
 			currency: String(record.order_currncy ?? record.order_curr ?? 'INR'),
-			at: String(record.order_date_time ?? ''),
+			at: paymentTime(record.order_date_time, readAt),
 			method: record.order_option_type ? String(record.order_option_type) : null,
 		}));
 	return {

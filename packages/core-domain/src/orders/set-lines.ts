@@ -1,5 +1,6 @@
 import { splitShares } from '../bundle/shares';
 import { roundMoney } from '../pricing/money';
+import { billedUnits } from '../purchasing/purchase-entry-math';
 
 /**
  * A set or a product with free items, as order lines (bundle builder brief E05–E08, approved 2026-11-22). The set's
@@ -10,8 +11,10 @@ import { roundMoney } from '../pricing/money';
 export interface OrderChildInput {
 	role: 'piece' | 'free' | 'extra';
 	key: string;
-	/** Per one set or product. */
+	/** Per one set or product: pieces, or tenths of a metre for cloth. */
 	quantity: number;
+	/** Cloth is priced per metre; left out for pieces. */
+	soldBy?: 'metre';
 	/** The child's price for one set or product: a piece's share, an extra's price, 0 for a free item. */
 	priceINR: number;
 }
@@ -19,6 +22,7 @@ export interface OrderChildInput {
 export interface OrderChildMoney {
 	key: string;
 	quantity: number;
+	/** For one piece, or one metre of cloth, as a line sold on its own keeps it. */
 	unitPriceINR: number;
 	lineTotalINR: number;
 	couponINR: number;
@@ -47,9 +51,23 @@ export function orderChildMoney(
 		return {
 			key: child.key,
 			quantity,
-			unitPriceINR: quantity > 0 ? round2(lineTotalINR / quantity) : 0,
+			unitPriceINR: quantity > 0 ? round2(lineTotalINR / billedUnits(quantity, child.soldBy ?? 'piece')) : 0,
 			lineTotalINR,
 			couponINR: coupon.get(child.key) ?? 0,
 		};
 	});
+}
+
+/**
+ * What a set's children come to in the currency the order is paid in: each converted, and the cent or two that rounding
+ * them one by one leaves over put on the one that costs the most (the first of equals). So they add up to the set
+ * converted whole, which is what the buyer was shown for it, and the lines of an order add up to its subtotal. Rupees
+ * convert to themselves, so nothing is left over and each child keeps its own amount.
+ */
+export function childrenPaid(lineTotalsINR: readonly number[], convert: (amountINR: number) => number): number[] {
+	const paid = lineTotalsINR.map(convert);
+	const whole = convert(round2(lineTotalsINR.reduce((sum, amount) => sum + amount, 0)));
+	const over = round2(whole - paid.reduce((sum, amount) => sum + amount, 0));
+	const most = lineTotalsINR.indexOf(Math.max(...lineTotalsINR));
+	return paid.map((amount, at) => (at === most ? round2(amount + over) : amount));
 }

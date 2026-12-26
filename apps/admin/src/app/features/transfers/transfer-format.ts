@@ -1,3 +1,5 @@
+import { endMoment } from '@saha-textile/core-domain/days';
+
 import type { StockTransfer, TransferStatus } from '@saha-textile/contracts';
 
 /** N3's chips, as drawn (the admin repeats the contract's list; a spec holds them equal). */
@@ -28,20 +30,17 @@ export function quantityText(quantity: number, soldBy: 'piece' | 'metre'): strin
 }
 
 /**
- * E-way bill actions brief EW6B (EB-D6): what is wrong with a typed e-way bill's dates, as the server's dispatch check
- * reads them (core `transferEWayBillProblem`): both needed with a number, made on no later than now and valid until
- * after it, and not already ended. Instants in; null when there is no number or nothing is wrong.
+ * E-way bill actions brief EW6B (EB-D6): what an e-way bill's dates still lack, as the server's dispatch check reads
+ * them (core `transferEWayBillProblem`): both needed with a number, and not already ended at `asOf`, by the API's clock.
+ * Whether each day can be right is its date box's to say. Instants in; null when there is no number or nothing is wrong.
  */
 export function ewayDatesProblem(
 	number: string,
 	madeAt: string | undefined,
 	validUntil: string | undefined,
-	now: number,
-): 'dates_missing' | 'dates_wrong' | 'ended' | null {
+	asOf: string,
+): 'dates_missing' | 'ended' | null {
 	if (!number.trim()) return null;
 	if (!madeAt || !validUntil) return 'dates_missing';
-	const made = Date.parse(madeAt);
-	const valid = Date.parse(validUntil);
-	if (made > now || valid <= made) return 'dates_wrong';
-	return valid <= now ? 'ended' : null;
+	return endMoment(validUntil) <= new Date(asOf) ? 'ended' : null;
 }

@@ -1,11 +1,12 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
+import { problemText } from '@core/date-rules/date-refusal';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { istInputToUtc } from '@core/i18n/ist-time';
 import {
@@ -15,7 +16,11 @@ import {
 	type LayoutProblemView,
 	PageBuilderGateway,
 } from '@core/page-builder/page-builder.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
+
+import type { DateProblem } from '@saha-textile/core-domain/date-rules';
 
 /** What the popup answers: went (live, scheduled or waiting), a problem to go to, or a review asked. */
 export type GoLiveOutcome =
@@ -38,7 +43,7 @@ const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 @Component({
 	selector: 'app-pb-go-live',
 	templateUrl: './pb-go-live.html',
-	imports: [AdminDatePipe, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, DateBox, PluralPipe, TranslocoModule],
 })
 export class PbGoLive {
 	readonly modal = inject(NgbActiveModal);
@@ -86,25 +91,26 @@ export class PbGoLive {
 	readonly linkProblems = computed(() => this.problems().filter((problem) => problem.kind === 'link_gone'));
 	/** SG-1: lines of words over a picture that don't reach AA, per screen band. */
 	readonly wordProblems = computed(() => this.problems().filter((problem) => problem.kind === 'words_unreadable'));
+	/** Days a section or a picture shows from or until that have passed, or that can't be used for another reason. */
+	readonly dayProblems = computed(() => this.problems().filter((problem) => problem.kind === 'show_days'));
 	readonly budgetProblems = computed(() => this.problems().filter((problem) => problem.kind === 'budget'));
-	/** Sections the page type does not take, repeated ids, an empty layout. */
+	/** Sections the page type does not take, repeated ids, a section whose saved block is gone, an empty layout. */
 	readonly layoutProblems = computed(() =>
-		this.problems().filter((problem) => ['empty', 'not_allowed', 'duplicate_id'].includes(problem.kind)),
+		this.problems().filter((problem) =>
+			['empty', 'not_allowed', 'duplicate_id', 'block_gone'].includes(problem.kind),
+		),
 	);
 
 	readonly fromIso = computed(() => (this.when() === 'at' ? istInputToUtc(this.fromLocal()) : null));
 	readonly untilIso = computed(() => (this.ends() === 'at' ? istInputToUtc(this.untilLocal()) : null));
-	/** The times make sense: a start when "at", an end after the start when "at". */
-	readonly timesReady = computed(() => {
-		if (this.when() === 'at' && !this.fromIso()) return false;
-		if (this.ends() === 'at') {
-			const until = this.untilIso();
-			if (!until) return false;
-			const from = this.fromIso() ?? new Date().toISOString();
-			if (until <= from) return false;
-		}
-		return true;
-	});
+	private readonly fromBox = viewChild<DateBox>('from');
+	private readonly untilBox = viewChild<DateBox>('until');
+	/** Each time that is asked for is picked, and its box says nothing against it. */
+	readonly timesReady = computed(
+		() =>
+			(this.when() === 'now' || (!!this.fromIso() && !this.fromBox()?.invalid())) &&
+			(this.ends() === 'another' || (!!this.untilIso() && !this.untilBox()?.invalid())),
+	);
 	readonly canGo = computed(() => !!this.view()?.canGoLive && this.problems().length === 0 && this.timesReady());
 	readonly handBackName = computed(
 		() => this.view()?.handBackTo.find((row) => row.layoutId === this.handBackTo())?.name ?? null,
@@ -125,6 +131,17 @@ export class PbGoLive {
 	});
 
 	readonly Math = Math;
+
+	/** A picked time says that it is meant; one taken out again leaves the choice as it is. */
+	pickFrom(at: string): void {
+		this.fromLocal.set(at);
+		if (at) this.when.set('at');
+	}
+
+	pickUntil(at: string): void {
+		this.untilLocal.set(at);
+		if (at) this.ends.set('at');
+	}
 
 	/** A budget line's figure: "1 of 1", "3.9 of 10 KB", or code that loads later. */
 	budgetText(line: GoLiveBudgetLine): string {
@@ -179,6 +196,16 @@ export class PbGoLive {
 			: `${line} ${t('pb_words_no_fix')}`;
 	}
 
+	/** Why a section or a picture can't show from or until its day, as its own box would say it. */
+	dayLine({ field, day }: LayoutProblemView): string {
+		if (!day) return '';
+		const id = field === 'from' ? 'pageSection.from' : 'pageSection.until';
+		return problemText(id, day as DateProblem, day.today, this.say);
+	}
+
+	private readonly say = (key: string, params?: Record<string, unknown>): string =>
+		this.transloco.translate(key, params ?? {});
+
 	goTo(problem: LayoutProblemView): void {
 		this.modal.close({ kind: 'go_to', problem } satisfies GoLiveOutcome);
 	}
@@ -210,9 +237,9 @@ export class PbGoLive {
 				this.modal.close({ kind: 'moved_on' } satisfies GoLiveOutcome);
 				return;
 			}
-			// Something changed meanwhile (a link went off the shop): show the checks again.
+			// Something changed meanwhile (a link went off the shop): show the checks again, each in its own words.
 			if (status === 400) await this.refresh();
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 			this.asking.set(false);
@@ -225,10 +252,18 @@ export class PbGoLive {
 			await lastValueFrom(this.gateway.askReview(this.layoutId, this.note().trim()));
 			this.modal.close({ kind: 'reviewed' } satisfies GoLiveOutcome);
 		} catch (error) {
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** Why Go Live was refused: the time, the layout to go back to, or what the checks above now show. */
+	private refusal(error: unknown): string {
+		return (
+			pageWords(error, this.transloco, PAGE_BUILDER_PAGES) ??
+			this.transloco.translate(apiIssues(error).length ? 'pb_go_live_held' : 'pb_action_failed')
+		);
 	}
 
 	private async refresh(): Promise<void> {

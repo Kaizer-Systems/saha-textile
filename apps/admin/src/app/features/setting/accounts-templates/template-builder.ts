@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -13,6 +14,7 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
@@ -53,7 +55,6 @@ export function newKey(name: string, taken: ReadonlySet<string>): string {
 }
 
 const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Accounts templates › a chart template (accounts templates plan AT3): its groups and ledgers as a tree, the
@@ -63,7 +64,7 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
  */
 @Component({
 	selector: 'app-template-builder',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet],
 	templateUrl: './template-builder.html',
 })
 export class TemplateBuilderPage {
@@ -95,7 +96,7 @@ export class TemplateBuilderPage {
 	}));
 
 	readonly content = signal<ChartTemplateContent | null>(null);
-	readonly validFrom = signal(today());
+	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
 	readonly selected = signal<{ kind: 'group' | 'ledger'; key: string } | null>(null);
@@ -125,7 +126,7 @@ export class TemplateBuilderPage {
 				const versions = template.versions;
 				const start = template.draft?.content ?? versions[versions.length - 1]?.content ?? null;
 				this.content.set(start?.kind === 'chart' ? start : null);
-				this.validFrom.set(template.draft?.validFrom ?? today());
+				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);

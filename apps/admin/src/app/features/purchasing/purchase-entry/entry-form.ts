@@ -9,7 +9,9 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiIssues, apiProblem, apiStatus } from '@core/purchasing/purchasing-format';
+import { everyItem } from '@core/lists/every-row';
+import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -19,6 +21,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { DraftProductPopup } from './draft-product-popup';
@@ -81,6 +84,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	templateUrl: './entry-form.html',
 	imports: [
 		NumberDirective,
+		DateBox,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -114,8 +118,10 @@ export class EntryForm {
 	readonly supplierId = signal('');
 	readonly purchaseOrderId = signal<string | null>(null);
 	readonly billNumber = signal('');
-	readonly billDate = signal(this.today);
-	readonly goodsReceivedOn = signal(this.today);
+	/** A new entry's two boxes fill in today; a draft keeps its own days, which posting judges. */
+	readonly isNew = !this.route.snapshot.paramMap.get('id');
+	readonly billDate = signal('');
+	readonly goodsReceivedOn = signal('');
 	/** §1 Received at: from the order's Deliver to, else the header's location, else the reader's first. */
 	readonly locationId = signal('');
 	readonly places = injectPurchasePlaces();
@@ -131,6 +137,7 @@ export class EntryForm {
 	readonly touched = signal(false);
 	readonly conflict = signal<string | null>(null);
 	readonly duplicate = signal<{ message: string; id: string | null } | null>(null);
+	/** Why the save was refused, by the box or the line (its place on the bill) it is about; gone at the next change. */
 	readonly fieldErrors = signal<Record<string, string>>({});
 
 	/* supplier picker */
@@ -156,8 +163,8 @@ export class EntryForm {
 	private readonly openOrdersQuery = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.orders, 'open-for', this.supplierId()],
 		queryFn: () =>
-			firstValueFrom(
-				this.gateway.orders({ supplierId: this.supplierId(), filter: 'all', page: 1, pageSize: 100 }),
+			everyItem((page) =>
+				this.gateway.orders({ supplierId: this.supplierId(), filter: 'all', page, pageSize: 100 }),
 			),
 		enabled: !!this.supplierId() && this.auth.permissions().includes('purchase_order.index'),
 	}));
@@ -181,7 +188,7 @@ export class EntryForm {
 	}));
 	readonly hsnRates = computed(() => this.hsnRatesQuery.data()?.entries ?? []);
 	readonly openOrders = computed<PurchaseOrder[]>(() =>
-		(this.openOrdersQuery.data()?.items ?? []).filter(
+		(this.openOrdersQuery.data() ?? []).filter(
 			(order) =>
 				order.status === 'sent' || order.status === 'part_received' || order.id === this.purchaseOrderId(),
 		),
@@ -354,7 +361,7 @@ export class EntryForm {
 			await this.useSupplier(entry.supplierId);
 			if (entry.purchaseOrderId) this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -412,8 +419,9 @@ export class EntryForm {
 			}
 			this.lines.set(lines);
 			this.dirty.set(true);
+			this.fieldErrors.set({});
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -434,7 +442,7 @@ export class EntryForm {
 			);
 			this.dirty.set(true);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -444,7 +452,7 @@ export class EntryForm {
 			const [item] = await firstValueFrom(this.gateway.itemsByVariant([variantId], this.supplierId() || null));
 			if (item) this.addOption(item);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -452,6 +460,7 @@ export class EntryForm {
 		this.fillRates();
 		this.dirty.set(true);
 		this.duplicate.set(null);
+		this.fieldErrors.set({});
 	}
 
 	/**
@@ -679,15 +688,13 @@ export class EntryForm {
 			if (!current) void this.router.navigate(['/purchase-entries', saved.id, 'edit'], { replaceUrl: true });
 			return saved;
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			const issues = apiIssues(error);
-			const duplicate = issues.find((issue) => issue.code === 'duplicate_bill');
+			const message = purchaseRefusal(error, this.transloco);
+			// Entered already as another purchase entry, posted or a draft: named, with a link to it.
+			const duplicate = apiIssues(error).find((issue) => issue.code.startsWith('duplicate_bill'));
 			if (apiStatus(error) === 409) this.conflict.set(message);
-			else if (duplicate) this.duplicate.set({ message: duplicate.message, id: duplicate.target });
+			else if (duplicate) this.duplicate.set({ message, id: duplicate.target });
 			else {
-				const fields: Record<string, string> = {};
-				for (const issue of issues) fields[issue.target ?? issue.code] = issue.message;
-				this.fieldErrors.set(fields);
+				this.fieldErrors.set(fieldRefusals(error, this.transloco));
 				this.notifier.showError(message);
 			}
 			return null;

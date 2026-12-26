@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -42,7 +42,7 @@ The cover and share picture are media library assets picked with the Media picke
 - a cover whose blog sizes have finished processing, with alt text in every language;
 - at least one live category, and every chosen category and tag live.
 
-The form's Go Live button calls `POST /admin/blog/posts/:id/go-live`; the list's switch calls `POST /admin/blog/posts/:id/status`, which runs the same check for Go Live and takes the post down otherwise. Both show the same gap list. Going live sets the publish date when it is empty; the publish date can be set earlier, or later to schedule the post (a live post shows only once its date has come). An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
+The form's Go Live button calls `POST /admin/blog/posts/:id/go-live`; the list's switch calls `POST /admin/blog/posts/:id/status`, which runs the same check for Go Live and takes the post down otherwise. Both show the same gap list. Going live sets the publish date when it is empty; the publish date can be set earlier, or later to schedule the post (a live post shows only once its date has come), but no further ahead than plans go in Settings › Date rules. An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
 
 ## API
 
@@ -58,9 +58,9 @@ Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs e
 
 ## Admin
 
-The admin's blog screens read and write the API; [Blog screens](../admin/blog.md) describes them field by field. Each screen asks for its own permission when it is opened by its address: the post list `blog.index`, a new post `blog.create`, a post's edit page `blog.edit`, the blog category screens `category.index` and `category.edit`, and the blog tag screens `tag.index`, `tag.create` and `tag.edit`; without it the admin shows its No access page, and the API checks every request again. The post form uses the shared Language switch for every language-bound field (title, summary, article, byline, cover alt, title and caption, search title and description); the address, pictures, categories, tags, featured, sticky and publish date are shared. Blog categories reuse the category screen without the product-only fields; blog tags reuse the tag screen with an address field.
+The admin's blog screens read and write the API; [Blog screens](../admin/blog.md) describes them field by field. Each screen asks for its own permission when it is opened by its address: the post list `blog.index`, a new post `blog.create`, a post's edit page `blog.edit`, the blog category screens `category.index` and `category.edit`, and the blog tag screens `tag.index`, `tag.create` and `tag.edit`; without it the admin shows its No access page, and the API checks every request again. The post form uses the shared Language switch for every language-bound field (title, summary, article, byline, cover alt, title and caption, search title and description); the address, pictures, categories, tags, featured, sticky and publish date are shared. Blog categories reuse the category screen without the product-only fields; blog tags have a list and a form of their own, apart from the product tags', with a name and a description per language and an address.
 
-The post list has two bulk buttons. **Go Live** runs the form's check on each ticked post and names what stops any of them. **Take off shop** turns ticked live posts back into drafts. Both ask for confirmation first.
+The post list has three bulk buttons. **Go Live** runs the form's check on each ticked post and names what stops any of them. **Take off shop** turns ticked live posts back into drafts. **Delete** deletes the ticked posts. Each asks for confirmation first.
 
 ## Shop
 

@@ -108,6 +108,11 @@
 			</ng-template>
 		</select2>
 	</div>
+	} @if (to() === 'packed') {
+	<app-order-ship-early
+		[detail]="d"
+		step="pack"
+	/>
 	} } @if (mode() === 'updateParcel' && parcelOptions().length) {
 	<!-- OD11 A4: the parcel's own next steps, as the theme dropdown; left empty, its status stays as it is. -->
 	<label
@@ -192,6 +197,12 @@
 			</div>
 		</div>
 	</div>
+	@if (shipping()) {
+	<app-order-ship-early
+		[detail]="d"
+		step="ship"
+	/>
+	}
 	<div class="row g-3 mb-3">
 		<div class="col-md-6">
 			<label
@@ -263,13 +274,13 @@
 			>
 				{{ 'ord_shipped_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="ship_on"
-				type="date"
-				[max]="today"
-				[ngModel]="shippedOn()"
-				(ngModelChange)="shippedOn.set($event)"
+			<app-date-box
+				boxId="ship_on"
+				field="order.shippedOn"
+				[record]="detail()?.order?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="shippedOn"
 			/>
 		</div>
 		}
@@ -302,14 +313,14 @@
 						/>
 					</div>
 					<div class="col">
-						<input
-							class="form-control"
-							id="ship_bill_date"
-							type="date"
-							[max]="today"
-							[title]="'ord_export_bill_date' | transloco"
-							[ngModel]="billDate()"
-							(ngModelChange)="billDate.set($event)"
+						<app-date-box
+							boxId="ship_bill_date"
+							field="shippingBill.date"
+							[record]="detail()?.order?.id"
+							[label]="'ord_export_bill_date' | transloco"
+							[required]="true"
+							[filled]="true"
+							[(value)]="billDate"
 						/>
 					</div>
 				</div>
@@ -344,10 +355,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'ord_col_item' | transloco }}</th>
-					<th class="text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
-					<th class="text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
-					<th>{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}</th>
+					<th class="holds-name">{{ 'ord_col_item' | transloco }}</th>
+					<th class="holds-text text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
+					<th class="holds-text text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
+					<th class="holds-entry">
+						{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -365,8 +378,13 @@
 							/>
 							}
 							<div>
-								{{ row.title }}
-								<small class="d-block text-muted">{{ row.sku }}</small>
+								<span
+									class="name-lines"
+									[title]="row.title"
+								>
+									{{ row.title }}
+								</span>
+								<small class="d-block text-muted text-nowrap">{{ row.sku }}</small>
 							</div>
 						</div>
 					</td>
@@ -427,13 +445,14 @@
 			>
 				{{ 'ord_delivered_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="delivered_on"
-				type="date"
-				[max]="today"
-				[ngModel]="deliveredOn()"
-				(ngModelChange)="deliveredOn.set($event)"
+			<app-date-box
+				boxId="delivered_on"
+				field="order.deliveredOn"
+				[record]="detail()?.order?.id"
+				[row]="parcel()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="deliveredOn"
 			/>
 		</div>
 		<div class="col-md-7">
@@ -553,6 +572,7 @@
 				[table]="tbl"
 				[cashLedgers]="cashLedgers()"
 				[bankLedgers]="bankLedgers()"
+				[noLedgers]="noLedgers()"
 				[walletAskable]="walletAskable()"
 				[(choices)]="rowChoices"
 			/>

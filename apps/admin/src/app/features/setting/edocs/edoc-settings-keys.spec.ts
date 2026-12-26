@@ -1,19 +1,22 @@
+import '@angular/localize/init';
+
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EDOC_PATH_ROWS, EDocSettingsPage } from './edoc-settings';
 
-import type { EDocSettings } from '@saha-textile/contracts';
+import type { DateBoundsView, EDocSettings } from '@saha-textile/contracts';
 
 /** Settings › E-invoice and e-way bill (addendum 2, EI1, EI2, AE1–AE9): each path's status, its keys, Test and Remove. */
 
@@ -59,6 +62,21 @@ const view = (patch: Partial<EDocSettings> = {}, over: Partial<EDocSettingsView>
 	} satisfies EDocSettings,
 	...over,
 });
+/** The day e-invoices start has no limit: any day can be picked. */
+const ANY_DAY: DateBoundsView = {
+	field: 'edocs.eInvoiceEnabledFrom',
+	meaning: 'validity',
+	grain: 'day',
+	first: null,
+	last: null,
+	shut: [],
+	posts: [],
+	asOf: '2026-12-18T06:00:00.000Z',
+	today: '2026-12-18',
+	horizonMonths: 12,
+	staffBackDays: 7,
+	opensOn: '2026-12-18',
+};
 const refusal = (message: string) => ({ error: { error: { message } } });
 const row = (id: string) => EDOC_PATH_ROWS.find((r) => r.id === id) as (typeof EDOC_PATH_ROWS)[number];
 
@@ -90,6 +108,7 @@ function mount(
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: EDocsGateway, useValue: calls },
+			{ provide: DateRulesGateway, useValue: { bounds: () => of(ANY_DAY) } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
@@ -275,10 +294,69 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 	});
 });
 
+describe('the day e-invoices start (date rules, Part 9)', () => {
+	const box = (fixture: { nativeElement: HTMLElement }) => el<HTMLInputElement>(fixture, '#edoc_enabled_from');
+	const sent = (calls: { saveSettings: { mock: { calls: unknown[][] } } }) =>
+		(calls.saveSettings.mock.calls.at(-1)?.[0] as { eInvoiceEnabledFrom: string | null }).eInvoiceEnabledFrom;
+
+	it('is picked in the calendar', async () => {
+		const { fixture, page, calls } = await opened(view());
+		box(fixture)?.click();
+		await settle(fixture);
+		document.querySelector<HTMLElement>('.ngb-dp-day[aria-label^="Fri, 10 Apr 2026"] .custom-day')?.click();
+		await settle(fixture);
+		await page.save();
+		expect(sent(calls)).toBe('2026-04-10');
+	});
+
+	it('stays as it was when the page’s HTML is changed by hand', async () => {
+		const { fixture, page, calls } = await opened(view());
+		box(fixture)?.removeAttribute('readonly');
+		await enter(fixture, box(fixture), '2027-11-09');
+		await page.save();
+		expect(sent(calls)).toBe('2026-04-01');
+	});
+
+	it('is not sent when it is no day, and the API’s refusal of one is said in the calendar’s words', async () => {
+		const { fixture, page, calls, notifier } = await opened(view(), {
+			saveSettings: vi.fn(() =>
+				throwError(() => ({
+					error: {
+						issues: [
+							{
+								code: 'date_not_a_day',
+								params: { field: 'edocs.eInvoiceEnabledFrom', sent: '2026-02-30', why: 'not_a_day' },
+							},
+						],
+					},
+				})),
+			),
+		});
+		TestBed.inject(TranslocoService).setTranslation(
+			{
+				date_field_edocs_eInvoiceEnabledFrom: 'E-invoice enabled from',
+				date_refused_not_a_day: '{{field}}: {{sent}} is not a day in the calendar.',
+			},
+			'en',
+		);
+		page.enabledFrom.set('2026-02-30');
+		await settle(fixture);
+		await page.save();
+		expect(calls.saveSettings).not.toHaveBeenCalled();
+		page.enabledFrom.set('2026-04-10');
+		await settle(fixture);
+		await page.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			expect.stringMatching(/^E-invoice enabled from: .+ is not a day in the calendar\.$/),
+		);
+	});
+});
+
 describe('saving the paths and the e-way bill threshold (EI1)', () => {
 	it('sends no enablement day when it is cleared and a whole, never-negative threshold', async () => {
 		const { fixture, page, calls } = await opened(view());
-		await enter(fixture, el(fixture, '#edoc_enabled_from'), '');
+		el<HTMLButtonElement>(fixture, 'app-date-box [title="date_clear"]')?.click();
+		await settle(fixture);
 		el<HTMLInputElement>(fixture, '#edoc_with_einvoice')?.click();
 		page.threshold.set(-20 as never);
 		await page.save();

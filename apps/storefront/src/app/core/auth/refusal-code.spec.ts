@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { ApiErrorCode } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { refusalCode } from './refusal-code';
@@ -67,5 +71,16 @@ describe('refusalCode', () => {
 		const error = httpError({ code: 'rate_limited', issues: [{ message: 'no code here' }] });
 
 		expect(refusalCode(error)).toBe('rate_limited');
+	});
+});
+
+/** The screens show the code through the word files, so a code without words is printed as it is. */
+describe('the general codes of an API answer', () => {
+	it.each(['en', 'bn'])('all have words in %s', (language) => {
+		const words = JSON.parse(
+			readFileSync(join(__dirname, `../../../../public/assets/i18n/${language}.json`), 'utf8'),
+		) as Record<string, string>;
+
+		expect(ApiErrorCode.options.filter((code) => !words[code])).toEqual([]);
 	});
 });

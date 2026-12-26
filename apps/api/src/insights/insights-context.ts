@@ -13,13 +13,13 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type CompanyRepository,
-	indiaDay,
 	InsightRangeError,
 	type InsightSlice,
 	type InsightsRepository,
 	type JobLeasePort,
 	resolveInsightRange,
 	type RoleRepository,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -94,6 +94,12 @@ export function filtersOf(query: Record<string, unknown>): InsightFilters {
 	return filters as InsightFilters;
 }
 
+/** Whether the filter bar (or a chart's own conditions) picks out part of the shop, not only dates. */
+export function picksPart(slice: InsightSlice): boolean {
+	const chosen = Object.values(slice.filters).some((value) => (Array.isArray(value) ? value.length > 0 : !!value));
+	return chosen || !!slice.conditions;
+}
+
 /** The context as services see it (a plain shape, so Nest's metadata names no class; injected by `@Inject(InsightsContext)`). */
 export type InsightsContextApi = Pick<InsightsContext, keyof InsightsContext>;
 
@@ -138,7 +144,7 @@ export class InsightsContext {
 	}
 
 	today(): string {
-		return indiaDay(this.now());
+		return istDay(this.now());
 	}
 
 	/** Resolves after `ms` (a page waiting for another copy's refresh). */
@@ -218,7 +224,13 @@ export class InsightsContext {
 	/** Refuses a figure that needs a permission the viewer lacks. */
 	need(viewer: InsightViewer, code: 'stock.cost' | 'accounts.index'): void {
 		if (!viewer.permissions.has(code))
-			throw new ForbiddenException(codedRefusal('insights_needs_permission', `This needs ${code}`, code));
+			throw new ForbiddenException(
+				codedRefusal(
+					code === 'stock.cost' ? 'insights_cost_permission_needed' : 'insights_accounts_permission_needed',
+					`This needs ${code}`,
+					code,
+				),
+			);
 	}
 
 	resolve(

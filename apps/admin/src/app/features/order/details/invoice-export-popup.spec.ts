@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -103,6 +104,7 @@ describe('the order page’s invoice card', () => {
 				provideRouter([]),
 				provideTanStackQuery(new QueryClient()),
 				{ provide: InvoicesGateway, useValue: { forOrder: () => of(invoices), pdf: vi.fn() } },
+				{ provide: OrdersGateway, useValue: { sendTaxInvoice: vi.fn() } },
 				{ provide: AuthStore, useValue: { permissions: signal(['order.index']) } },
 				{ provide: NotificationService, useValue: { showError: vi.fn() } },
 				{ provide: NgbModal, useValue: modals },

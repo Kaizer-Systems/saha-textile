@@ -50,22 +50,29 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'eb_number' | transloco }}</th>
-					<th>{{ 'eb_supplier' | transloco }}</th>
-					<th>{{ 'eb_their_bill' | transloco }}</th>
-					<th>{{ 'eb_bill_date' | transloco }}</th>
-					<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
-					<th class="text-end">{{ 'eb_claimed' | transloco }}</th>
-					<th class="text-end">{{ 'eb_total' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-number">{{ 'eb_number' | transloco }}</th>
+					<th class="holds-name">{{ 'eb_supplier' | transloco }}</th>
+					<th class="holds-number">{{ 'eb_their_bill' | transloco }}</th>
+					<th class="holds-date">{{ 'eb_bill_date' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'eb_taxable' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'eb_claimed' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'eb_total' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (b of shown(); track b.id) {
 				<tr>
 					<td class="text-nowrap">{{ b.number ?? ('eb_gets_number' | transloco) }}</td>
-					<td>{{ b.supplierName }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="b.supplierName"
+						>
+							{{ b.supplierName }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ b.billNumber }}</td>
 					<td class="text-nowrap">{{ day(b.billDate) }}</td>
 					<td class="text-end text-nowrap">{{ inr(b.taxableINR) }}</td>

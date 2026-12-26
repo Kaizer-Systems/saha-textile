@@ -1,9 +1,13 @@
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { InvoicePdfService } from '../src/invoicing/invoice-pdf.service';
-import { AccountsInvoicesController, InvoicesController } from '../src/invoicing/invoices.controller';
+import {
+	AccountsInvoicesController,
+	InvoicesController,
+	ShopInvoicesController,
+} from '../src/invoicing/invoices.controller';
 
 /** The order's invoice list, its accounting view and its prints (accounts brief D1, Q5, EI10, AE4). */
 
@@ -141,10 +145,68 @@ describe('invoices controller (D1)', () => {
 		expect(plain.rendered[0]?.copies[0]?.values['ewayBill']).toBeUndefined();
 	});
 
+	it('says an invoice on credit is not paid yet only while its order still has money due', async () => {
+		const printed = async (dueINR: number | null, credit: TaxInvoice['credit']) => {
+			const copies: { values: Record<string, string> }[] = [];
+			const prints = new InvoicePdfService(
+				{
+					sellerOf: async () => ({ name: 'K.R. Marketing', lines: [] }),
+					renderActiveCopies: async (_doc: string, all: typeof copies) => (
+						copies.push(...all),
+						new Uint8Array()
+					),
+				} as never,
+				{ findActive: async () => null } as never,
+				{
+					findById: async () => (dueINR === null ? { id: 'ord_1' } : { id: 'ord_1', balance: { dueINR } }),
+				} as never,
+			);
+			await prints.render({ ...invoice, credit }, ['original']);
+			return copies[0]?.values['payment'];
+		};
+		const credit = { days: 30, dueOn: '2027-01-21' } as TaxInvoice['credit'];
+		expect(await printed(5_000, credit)).toBe('Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027');
+		expect(await printed(0, credit)).toBeUndefined();
+		expect(await printed(null, credit)).toBeUndefined();
+		expect(await printed(5_000, null)).toBeUndefined();
+	});
+
 	it('reads one invoice and its books view from Accounts', async () => {
 		const { service } = setup();
 		const accounts = new AccountsInvoicesController(service as never);
 		expect(await accounts.get('ti_1')).toBe(invoice);
 		expect(await accounts.accounting('ti_1')).toEqual({ lines: [], checks: [] });
+	});
+});
+
+describe('the shopper’s own invoice (Order to Invoice brief, pictures 6 and 10)', () => {
+	const press = async (principal: unknown) => {
+		const ownInvoice = vi.fn(async () => invoice);
+		const render = vi.fn(async () => ({ pdf: new Uint8Array([37, 80]) }));
+		const headers: Record<string, string> = {};
+		const reply = {
+			header: (name: string, value: string) => ((headers[name] = value), reply),
+			send: vi.fn(),
+		};
+		const controller = new ShopInvoicesController({ ownInvoice } as never, { render } as never);
+		await controller.pdf('ST-2611-000001', 'ti_1', principal as never, reply as never);
+		return { ownInvoice, render, headers, send: reply.send };
+	};
+
+	it('downloads as the original for recipient, read by the shopper’s own id and never cached for others', async () => {
+		const { ownInvoice, render, headers, send } = await press({ userId: 'cus_1', audience: 'storefront' });
+		expect(ownInvoice).toHaveBeenCalledWith('cus_1', 'ST-2611-000001', 'ti_1');
+		expect(render).toHaveBeenCalledWith(invoice, ['original']);
+		expect(headers).toEqual({
+			'Content-Type': 'application/pdf',
+			'Content-Disposition': 'attachment; filename="TI-26-27-000001.pdf"',
+			'Cache-Control': 'private, no-store',
+		});
+		expect(send).toHaveBeenCalledWith(new Uint8Array([37, 80]));
+	});
+
+	it('asks for a storefront sign-in', async () => {
+		await expect(press(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
+		await expect(press({ userId: 'adm_1', audience: 'admin' })).rejects.toBeInstanceOf(UnauthorizedException);
 	});
 });

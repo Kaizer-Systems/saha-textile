@@ -31,7 +31,8 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 		{ group: 'parcels', docs: ['stockOutNote', 'packingSlip', 'returnNote'] },
 		{ group: 'stock', docs: ['stockAdjustment', 'stockCount', 'openingStock', 'journal'] },
 		// Payroll documents (payroll documents brief PD1, approved 2 Dec 2026): made in the builder like the rest.
-		{ group: 'payroll', docs: ['payslip', 'revisionLetter', 'form16'] },
+		// A person's sales commission for a payroll month (Payroll › Sales commission, its Print buttons).
+		{ group: 'payroll', docs: ['payslip', 'revisionLetter', 'form16', 'commissionStatement'] },
 		// Locations brief §9 (9.1): the statements, made as a PDF or an Excel workbook.
 		{ group: 'statements', docs: ['profitAndLoss', 'balanceSheet', 'plByLocation'] },
 	],

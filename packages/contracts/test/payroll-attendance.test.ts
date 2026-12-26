@@ -154,7 +154,7 @@ describe('a store’s month', () => {
 		withoutPay: 0.5,
 		lateMarks: 2,
 	};
-	const grid = { month: '2026-11', locationId: 'loc_kolkata', people: [person], lockedAt: null };
+	const grid = { month: '2026-11', locationId: 'loc_kolkata', people: [person], lockedAt: null, changeFrom: null };
 
 	it('shows each person’s days, paid days, leave by type, days without pay and late marks, locked or not', () => {
 		expect(AttendanceMonthGrid.parse(grid)).toEqual({
@@ -171,15 +171,18 @@ describe('a store’s month', () => {
 			'2026-12-01T05:00:00.000Z',
 		);
 		accepted(AttendanceMonthGrid.safeParse({ ...grid, people: [] }).success);
+		// The oldest day the reader may change, where Settings › Date rules sets one.
+		expect(AttendanceMonthGrid.parse({ ...grid, changeFrom: '2026-11-20' }).changeFrom).toBe('2026-11-20');
 	});
 
-	it('refuses a month not YYYY-MM, late marks in part, and a grid not saying whether it is locked', () => {
+	it('refuses a month not YYYY-MM, late marks in part, and a grid not saying whether it is locked or what may be changed', () => {
 		refused(AttendanceMonthGrid.safeParse({ ...grid, month: '2026-13' }).success);
 		refused(AttendanceMonthGrid.safeParse({ ...grid, people: [{ ...person, lateMarks: 1.5 }] }).success);
 		refused(
 			AttendanceMonthGrid.safeParse({ ...grid, people: [{ ...person, leaveByType: { CL: 'one' } }] }).success,
 		);
 		refused(AttendanceMonthGrid.safeParse({ ...grid, lockedAt: undefined }).success);
+		refused(AttendanceMonthGrid.safeParse({ ...grid, changeFrom: undefined }).success);
 	});
 
 	it('counts the days nobody marked, and shows the store’s weekly offs and holidays they fall back to (brief 26 AT2)', () => {

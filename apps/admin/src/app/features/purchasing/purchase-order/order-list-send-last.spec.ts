@@ -280,7 +280,7 @@ describe('Send to the supplier (po03), last cases', () => {
 		popup.start(order(), 'a@x.test');
 		await popup.send();
 		expect([popup.fieldErrors(), popup.error(), popup.busy()]).toEqual([
-			{ to: 'Not an address' },
+			{ to: 'Not an address', x: 'Other' },
 			'Not an address',
 			false,
 		]);

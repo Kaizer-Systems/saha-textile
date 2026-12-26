@@ -14,11 +14,12 @@ describe('Account › Notifications', () => {
 		const h = consentHarness();
 		h.customers.add(customerFixture());
 		expect(await h.service.accountView('cus_1')).toEqual({
-			email: { on: false, address: 'riya@example.com', since: null },
-			sms: { on: false, address: '+919876543210', since: null },
+			email: { on: false, address: 'riya@example.com', since: null, source: null },
+			sms: { on: false, address: '+919876543210', since: null, source: null },
 		});
 		const view = await h.service.setFromAccount('cus_1', { channel: 'sms', on: true }, meta);
-		expect(view.sms).toMatchObject({ on: true, address: '+919876543210' });
+		expect(view.sms).toMatchObject({ on: true, address: '+919876543210', source: 'account' });
+		expect(view.email.source).toBeNull();
 		const [event] = [...h.store.events.values()];
 		expect(event).toMatchObject({
 			channels: ['sms'],

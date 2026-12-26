@@ -1,13 +1,12 @@
 /**
  * The developer portal's Cloudflare Tunnel and Access settings (Servers Anywhere brief B; DEC-PORTAL-PRIVATE-ACCESS,
- * answered Q6 A on 3 Dec 2026), kept in docker/developer-portal/cloudflare/access.json. Nothing here writes to a
+ * answered Q6 A on 3 Dec 2026; a passkey in place of WARP, 25 Dec 2026), kept in docker/developer-portal/cloudflare/access.json. Nothing here writes to a
  * Cloudflare account: the file is checked against the decision's locked baseline (default deny over the whole host,
- * no "Everyone" rule, people only from an enrolled device, machines only by a named service token) and printed as
+ * no "Everyone" rule, people only with a Cloudflare passkey, machines only by a named service token) and printed as
  * the steps to take in Zero Trust. The release gate (access-gate.mjs) reads the same file.
  *
- * One narrow exception (the developer, 23 Dec 2026, "Emailed code, no WARP"): an allow policy may take Cloudflare's
- * emailed one-time code instead of an enrolled device when it lets in a named Access group and says, in `temporary`,
- * when it goes. It exists for the live CA questionnaire's owner and CA and is deleted once it is answered.
+ * Passkeys are the application's only login method (the developer, 25 Dec 2026: the developer, the owner and the CA
+ * alike), so Cloudflare emails a code only while someone sets up a passkey, and nobody types one to sign in.
  *
  *   node scripts/portal/access-config.mjs [--file <access.json>]     (pnpm portal:access)
  */
@@ -79,6 +78,9 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 	if (!hours || Number(hours[1]) < 1 || Number(hours[1]) > 24) {
 		problems.push('application.sessionDuration must be between 1h and 24h.');
 	}
+	if (JSON.stringify(app.loginMethods) !== '["passkeys"]') {
+		problems.push('application.loginMethods must hold passkeys and nothing else.');
+	}
 	if (app.appLauncherVisible !== false) problems.push('application.appLauncherVisible must be false.');
 	const cookies = isObject(app.cookies) ? app.cookies : {};
 	if (cookies.httpOnly !== true) problems.push('application.cookies.httpOnly must be true.');
@@ -120,15 +122,7 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 			if (typeof include.accessGroup !== 'string' || include.accessGroup === '') {
 				problems.push(`${where} lets people in by an Access group only.`);
 			}
-			const emailedCode =
-				policy.require?.loginMethod === 'one-time-pin' &&
-				typeof policy.temporary === 'string' &&
-				policy.temporary.trim() !== '';
-			if (policy.require?.warp !== true && !emailedCode) {
-				problems.push(
-					`${where} must require an enrolled device (WARP), or the emailed code with a temporary note saying when it goes.`,
-				);
-			}
+			if (policy.require?.loginMethod !== 'passkeys') problems.push(`${where} must require a passkey.`);
 		} else if (policy?.action === 'service-auth') {
 			if (!tokenNames.has(include.serviceToken)) {
 				problems.push(`${where} must name one of serviceTokens.`);
@@ -185,15 +179,15 @@ export function stepsOf(config) {
 		);
 	}
 	steps.push(
+		'Integrations › Identity providers: turn on Passkeys (Add an identity provider).',
 		`Access › Applications: add a self-hosted application "${app.name}" for ${app.domain} with no path (the whole host), session ${app.sessionDuration}, hidden in the App Launcher, cookies HttpOnly${app.cookies.sameSite ? `, SameSite ${app.cookies.sameSite}` : ''}${app.cookies.bindingCookie ? ', binding cookie on' : ''}. Save its Application Audience (AUD) tag in ${place(app.audienceTag)}.`,
+		'  Login methods: turn "Accept all available identity providers" off and choose Passkeys only.',
 	);
 	for (const policy of config.policies) {
 		steps.push(
 			policy.action !== 'allow'
 				? `  Policy "${policy.name}": Service Auth; include the service token ${policy.include.serviceToken}.`
-				: policy.require?.warp === true
-					? `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require WARP (an enrolled device: the Gateway selector or a WARP device-posture check)${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.`
-					: `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require the login method One-time PIN (Cloudflare's emailed code, turned on under Settings › Authentication), no device check${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}. Temporary: ${policy.temporary}`,
+				: `  Policy "${policy.name}": Allow; include the Access group ${policy.include.accessGroup}; require the login method Passkeys${policy.sessionDuration ? `; session ${policy.sessionDuration}` : ''}.`,
 		);
 	}
 	steps.push(

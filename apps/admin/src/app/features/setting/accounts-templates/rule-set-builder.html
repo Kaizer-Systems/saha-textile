@@ -61,28 +61,28 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ nameKey() | transloco }}</th>
+							<th class="holds-text">{{ nameKey() | transloco }}</th>
 							@if (list() === 'dueDates') {
-							<th>{{ 'rs_due_return' | transloco }}</th>
-							<th>{{ 'rs_due_when' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_due_return' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_due_when' | transloco }}</th>
 							} @else { @if (list() !== 'limits') {
-							<th>{{ codeKey() | transloco }}</th>
-							<th>{{ 'rs_rate' | transloco }}</th>
+							<th class="holds-text">{{ codeKey() | transloco }}</th>
+							<th class="holds-count">{{ 'rs_rate' | transloco }}</th>
 							} @if (list() === 'reverseCharge') {
-							<th>{{ 'rs_expense_role' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_expense_role' | transloco }}</th>
 							} @else {
-							<th>{{ 'rs_limit' | transloco }}</th>
+							<th class="holds-money">{{ 'rs_limit' | transloco }}</th>
 							} }
-							<th>{{ 'at_applies_to' | transloco }}</th>
-							<th>{{ 'rs_from' | transloco }}</th>
-							<th>{{ 'rs_source' | transloco }}</th>
+							<th class="holds-text">{{ 'at_applies_to' | transloco }}</th>
+							<th class="holds-label">{{ 'rs_from' | transloco }}</th>
+							<th class="holds-text">{{ 'rs_source' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
-						@for (e of c.entries; track e.key) {
+						@for (e of c.entries; track $index) {
 						<tr
-							[class.table-active]="selected() === e.key"
-							(click)="choose(e.key)"
+							[class.table-active]="selected() === $index"
+							(click)="choose($index)"
 						>
 							<td>
 								<a
@@ -101,12 +101,17 @@
 							<td>{{ e.code }}</td>
 							<td>{{ e.ratePercent }}%</td>
 							} @if (list() === 'reverseCharge') {
-							<td>{{ e.expenseRole ?? '—' }}</td>
+							<td>{{ rolesText(e) || '—' }}</td>
 							} @else {
 							<td class="text-nowrap">{{ limitText(e) }}</td>
 							} }
 							<td>{{ appliesTo(e) }}</td>
-							<td class="text-nowrap">{{ day(e.from) }}@if (e.to) { – {{ day(e.to) }} }</td>
+							<td>
+								<span class="d-inline text-nowrap">{{ day(e.from) }}</span>
+								@if (e.to) { –
+								<span class="d-inline text-nowrap">{{ day(e.to) }}</span>
+								}
+							</td>
 							<td>
 								{{ e.source }} @if (e.caReview === 'pending') {
 								<span class="badge bg-light text-dark ms-1">{{ 'at_ca_review' | transloco }}</span>
@@ -140,13 +145,13 @@
 				@if (entry(); as e) {
 				<div class="d-flex justify-content-between align-items-center mb-2">
 					<b>{{ 'tb_selected' | transloco: { name: e.name } }}</b>
-					@if (canEdit() && isNew(e.key)) {
+					@if (canEdit() && isNew()) {
 					<a
 						href="javascript:void(0)"
 						class="text-danger"
 						id="rs_remove"
 						[title]="'delete' | transloco"
-						(click)="remove(e.key)"
+						(click)="remove()"
 					>
 						<i class="ri-delete-bin-line"></i>
 					</a>
@@ -166,10 +171,10 @@
 							maxlength="200"
 							[disabled]="!canEdit()"
 							[ngModel]="e.name"
-							(ngModelChange)="patch(e.key, { name: $event })"
+							(ngModelChange)="patch({ name: $event })"
 						/>
 					</div>
-					@if (isNew(e.key)) {
+					@if (isNew()) {
 					<div class="col-md-6">
 						<label
 							class="form-label-title"
@@ -182,7 +187,7 @@
 							id="rs_key"
 							[disabled]="!canEdit()"
 							[ngModel]="e.key"
-							(change)="patch(e.key, { key: $any($event.target).value })"
+							(change)="patch({ key: $any($event.target).value })"
 						/>
 					</div>
 					} @if (list() !== 'limits') {
@@ -199,7 +204,7 @@
 							maxlength="20"
 							[disabled]="!canEdit()"
 							[ngModel]="e.code"
-							(ngModelChange)="patch(e.key, { code: $event })"
+							(ngModelChange)="patch({ code: $event })"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -218,7 +223,7 @@
 							step="0.01"
 							[disabled]="!canEdit()"
 							[ngModel]="e.ratePercent"
-							(ngModelChange)="patch(e.key, { ratePercent: +$event })"
+							(ngModelChange)="patch({ ratePercent: +$event })"
 						/>
 					</div>
 					} @if (e.due; as d) {
@@ -234,7 +239,7 @@
 							id="rs_due_return"
 							[disabled]="!canEdit()"
 							[ngModel]="d.returnType"
-							(ngModelChange)="patchDue(e, { returnType: $event })"
+							(ngModelChange)="patchDue({ returnType: $event })"
 						>
 							@for (r of ['GSTR-1', 'GSTR-3B', 'GSTR-9']; track r) {
 							<option [value]="r">{{ r }}</option>
@@ -253,29 +258,30 @@
 							id="rs_due_scheme"
 							[disabled]="!canEdit()"
 							[ngModel]="d.scheme ?? ''"
-							(ngModelChange)="patchDue(e, { scheme: $event || null })"
+							(ngModelChange)="patchDue({ scheme: $event || null })"
 						>
 							<option value="">{{ 'rs_due_scheme_any' | transloco }}</option>
 							<option value="monthly">{{ 'rs_due_scheme_monthly' | transloco }}</option>
 							<option value="qrmp">{{ 'rs_due_scheme_qrmp' | transloco }}</option>
 						</select>
 					</div>
+					@let countsDays = (d.daysAfter ?? null) !== null;
 					<div class="col-md-2">
 						<label
 							class="form-label-title"
 							for="rs_due_day"
 						>
-							{{ 'rs_due_day' | transloco }}
+							{{ (countsDays ? 'rs_due_days_after' : 'rs_due_day') | transloco }}
 						</label>
 						<input
 							class="form-control"
 							id="rs_due_day"
 							type="number"
 							min="1"
-							max="31"
+							[max]="countsDays ? 366 : 31"
 							[disabled]="!canEdit()"
-							[ngModel]="d.day"
-							(ngModelChange)="patchDue(e, { day: +$event })"
+							[ngModel]="d.daysAfter ?? d.day"
+							(ngModelChange)="patchDue(countsDays ? { daysAfter: +$event } : { day: +$event })"
 						/>
 					</div>
 					<div class="col-md-2">
@@ -291,9 +297,9 @@
 							type="number"
 							min="1"
 							max="12"
-							[disabled]="!canEdit()"
+							[disabled]="!canEdit() || countsDays"
 							[ngModel]="d.monthsAfter"
-							(ngModelChange)="patchDue(e, { monthsAfter: +$event })"
+							(ngModelChange)="patchDue({ monthsAfter: +$event })"
 						/>
 					</div>
 					<div class="col-md-8">
@@ -308,7 +314,7 @@
 							id="rs_due_states"
 							[disabled]="!canEdit()"
 							[ngModel]="d.states.join(', ')"
-							(ngModelChange)="patchDue(e, { states: statesOf($event) })"
+							(ngModelChange)="patchDue({ states: statesOf($event) })"
 						/>
 					</div>
 					<div class="col-md-4">
@@ -318,13 +324,12 @@
 						>
 							{{ 'rs_due_period' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="rs_due_period"
-							type="month"
+						<app-date-box
+							boxId="rs_due_period"
+							field="ruleData.duePeriod"
 							[disabled]="!canEdit()"
-							[ngModel]="d.period ?? ''"
-							(ngModelChange)="patchDue(e, { period: $event || null })"
+							[value]="d.period ?? ''"
+							(valueChange)="patchDue({ period: $event || null })"
 						/>
 					</div>
 					} @if (list() === 'reverseCharge') {
@@ -333,14 +338,14 @@
 							class="form-label-title"
 							for="rs_role"
 						>
-							{{ 'rs_expense_role' | transloco }}
+							{{ 'rs_expense_roles_typed' | transloco }}
 						</label>
 						<input
 							class="form-control"
 							id="rs_role"
 							[disabled]="!canEdit()"
-							[ngModel]="e.expenseRole ?? ''"
-							(change)="role(e.key, $any($event.target).value)"
+							[ngModel]="rolesText(e)"
+							(change)="role($any($event.target).value)"
 						/>
 					</div>
 					} @else {
@@ -359,7 +364,7 @@
 							step="1"
 							[disabled]="!canEdit()"
 							[ngModel]="e.limitINR"
-							(ngModelChange)="limit(e.key, $event)"
+							(ngModelChange)="limit($event)"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -374,7 +379,7 @@
 							id="rs_per"
 							[disabled]="!canEdit()"
 							[ngModel]="e.limitPer ?? ''"
-							(ngModelChange)="patch(e.key, { limitPer: $event || null })"
+							(ngModelChange)="patch({ limitPer: $event || null })"
 						>
 							<option value="">{{ 'rs_per_none' | transloco }}</option>
 							@for (per of pers; track per) {
@@ -391,7 +396,7 @@
 								id="rs_all"
 								[disabled]="!canEdit()"
 								[checked]="e.kinds === null"
-								(change)="allKinds(e.key, $any($event.target).checked)"
+								(change)="allKinds($any($event.target).checked)"
 							/>
 							{{ 'at_all_kinds' | transloco }}
 						</label>
@@ -402,7 +407,7 @@
 								[id]="'rs_kind_' + k"
 								[disabled]="!canEdit()"
 								[checked]="e.kinds.includes(k)"
-								(change)="toggleKind(e, k, $any($event.target).checked)"
+								(change)="toggleKind(k, $any($event.target).checked)"
 							/>
 							{{ 'co_kind_' + k | transloco }}
 						</label>
@@ -415,13 +420,13 @@
 						>
 							{{ 'rs_from' | transloco }}
 						</label>
-						<input
-							type="date"
-							class="form-control"
-							id="rs_from_input"
+						<app-date-box
+							boxId="rs_from_input"
+							field="ruleData.from"
+							[required]="true"
 							[disabled]="!canEdit()"
-							[ngModel]="e.from"
-							(ngModelChange)="patch(e.key, { from: $event })"
+							[value]="e.from"
+							(valueChange)="patch({ from: $event })"
 						/>
 					</div>
 					<div class="col-md-3">
@@ -431,13 +436,12 @@
 						>
 							{{ 'rs_to' | transloco }}
 						</label>
-						<input
-							type="date"
-							class="form-control"
-							id="rs_to"
+						<app-date-box
+							boxId="rs_to"
+							field="ruleData.to"
 							[disabled]="!canEdit()"
-							[ngModel]="e.to ?? ''"
-							(ngModelChange)="patch(e.key, { to: $event || null })"
+							[value]="e.to ?? ''"
+							(valueChange)="patch({ to: $event || null })"
 						/>
 					</div>
 					<div class="col-md-6">
@@ -453,7 +457,7 @@
 							maxlength="300"
 							[disabled]="!canEdit()"
 							[ngModel]="e.source"
-							(ngModelChange)="patch(e.key, { source: $event })"
+							(ngModelChange)="patch({ source: $event })"
 						/>
 					</div>
 					<div class="col-12">
@@ -463,7 +467,7 @@
 								id="rs_reviewed"
 								[disabled]="!canEdit()"
 								[checked]="e.caReview === 'reviewed'"
-								(change)="patch(e.key, { caReview: $any($event.target).checked ? 'reviewed' : 'pending' })"
+								(change)="patch({ caReview: $any($event.target).checked ? 'reviewed' : 'pending' })"
 							/>
 							{{ 'rs_reviewed' | transloco }}
 						</label>
@@ -481,13 +485,13 @@
 					>
 						{{ 'tb_valid_from' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="rs_valid_from"
+					<app-date-box
+						boxId="rs_valid_from"
+						field="ruleData.validFrom"
+						[required]="true"
 						[disabled]="!canEdit()"
-						[ngModel]="validFrom()"
-						(ngModelChange)="validFrom.set($event); dirty.set(true)"
+						[value]="validFrom()"
+						(valueChange)="validFrom.set($event); dirty.set(true)"
 					/>
 				</div>
 				<div class="col-md-8">

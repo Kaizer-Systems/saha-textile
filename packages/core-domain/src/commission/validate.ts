@@ -7,7 +7,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { checkRuleNode, idCounter, impossibleRuleCondition, type RuleIssue } from '../rule-builder/validate';
-import { COMMISSION_COUNT_FIELDS, COMMISSION_FIELD_TYPES } from './facts';
+import { COMMISSION_COUNT_FIELDS, COMMISSION_FIELD_TYPES, commissionFactCanBeEmpty } from './facts';
 
 /**
  * Checks run before a commission rule set's version can be made active (the builder's "Save and make active"; decision
@@ -57,6 +57,7 @@ export function validateCommissionRuleSet(body: CommissionRuleSetBody): Commissi
 				types: COMMISSION_FIELD_TYPES,
 				// A line step reads every field: the line's, the bill's, the salesman's and the month's.
 				outOfScope: () => false,
+				canBeEmpty: commissionFactCanBeEmpty,
 				impossible: (type, op, value, field) =>
 					impossibleRuleCondition(type, op, value, field, COMMISSION_COUNT_FIELDS),
 				checkResult,

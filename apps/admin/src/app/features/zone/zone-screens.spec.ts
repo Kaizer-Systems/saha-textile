@@ -404,7 +404,7 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 						{
 							code: 'zone_rule_problems',
 							message: 'Fix the rules',
-							params: { problems: [{ ruleId: 'r1', problem: 'value_missing' }] },
+							params: { rule: 'r1', problem: 'value_missing', mistakes: 1 },
 						},
 					],
 				},
@@ -451,32 +451,11 @@ describe('zone helpers', () => {
 		expect(zoneProblemsOf(null).size).toBe(0);
 		expect(zoneProblemsOf({ error: 'text' }).size).toBe(0);
 		expect(zoneProblemsOf({ error: { issues: 'none' } }).size).toBe(0);
-		const map = zoneProblemsOf({
-			error: {
-				issues: [
-					{
-						params: {
-							problems: [
-								{ ruleId: 'r1', problem: 'a' },
-								{ ruleId: 'r1', problem: 'b' },
-							],
-						},
-					},
-					{
-						params: {
-							problems: [
-								{ ruleId: 2, problem: 'c' },
-								{ ruleId: 'r2', problem: null },
-							],
-						},
-					},
-					{ params: { problems: 'none' } },
-					{},
-					null,
-				],
-			},
-		});
-		expect([...map]).toEqual([['r1', ['a', 'b']]]);
+		expect(zoneProblemsOf({ error: { issues: [{ code: 'zone_in_use', message: 'In use' }] } }).size).toBe(0);
+		// An older server names no rule: nothing on the page is marked.
+		expect([...zoneProblemsOf({ error: { issues: [{ code: 'zone_rule_problems', message: 'Fix' }] } })]).toEqual([
+			['', ['']],
+		]);
 		expect(localInputToIso('not-a-date')).toBeNull();
 		expect(isoToLocalInput(null)).toBe('');
 	});

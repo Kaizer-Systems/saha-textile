@@ -146,6 +146,13 @@ export class SavedSignatures {
 	}
 
 	day(iso: string): string {
-		return dateWords(new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }));
+		return dateWords(
+			new Date(iso).toLocaleDateString('en-IN', {
+				timeZone: 'Asia/Kolkata',
+				day: 'numeric',
+				month: 'long',
+				year: 'numeric',
+			}),
+		);
 	}
 }

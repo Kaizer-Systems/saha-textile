@@ -8,10 +8,11 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { firstValueFrom } from 'rxjs';
 
 import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { ART_HEIGHT, ART_WIDTH, checkArt, leftSide } from '@core/gift-cards/gift-card-words';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { apiIssues, apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
+import { saveBlob } from '@core/purchasing/purchasing-format';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 
 import type { GiftCardDesign, GiftCardOccasion, GiftCardTextTone, GiftCardWordsSide } from '@saha-textile/contracts';
@@ -177,12 +178,7 @@ export class DesignPopup {
 			const type = this.reading()?.facts.type as 'image/png' | 'image/jpeg';
 			this.modal.close(file ? await saveDesignArt(this.gateway, saved.id, file, type) : saved);
 		} catch (error) {
-			const issue = apiIssues(error)[0];
-			this.problem.set(
-				issue?.code === 'wrong_shape' || issue?.code === 'too_small'
-					? this.transloco.translate('gd_refused_shape', { ...this.reading()?.facts })
-					: apiProblem(error, this.transloco.translate('gd_save_failed')),
-			);
+			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gd_save_failed'));
 		} finally {
 			this.busy.set(false);
 		}

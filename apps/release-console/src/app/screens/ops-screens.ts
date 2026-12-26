@@ -9,6 +9,7 @@ import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
+import { readAt, timeOf } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
 /** Both screens read every minute while open, and at once on opening (brief's refresh table). */
@@ -22,8 +23,11 @@ export function reachedShare(c: { total: number; sent: number; delivered: number
 const CHANNEL_NAMES: Record<string, string> = { sms: 'Texts (SMS)', email: 'Emails', whatsapp: 'WhatsApp' };
 export const channelName = (c: string): string => CHANNEL_NAMES[c] ?? c;
 
-const readAt = (at: number) =>
-	at ? `read ${new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'reading…';
+/** A message's result: green when it went, red when it never arrived (counted as failed in the totals), else grey. */
+export function resultTone(status: string): 'g' | 'r' | 'c' {
+	if (status === 'sent' || status === 'delivered') return 'g';
+	return status === 'failed' || status === 'undelivered' ? 'r' : 'c';
+}
 
 /**
  * Run › Job queues (brief 26gq3NbcbBESea6abRtsa3, screen 8): each background queue's waiting,
@@ -151,7 +155,7 @@ export class MessagesScreen {
 	}));
 	protected readonly read = computed(() => readAt(this.view.dataUpdatedAt()));
 	protected when(iso: string): string {
-		return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+		return timeOf(iso);
 	}
 	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
 	constructor() {
@@ -197,12 +201,7 @@ export class MessagesScreen {
 								{ t: m.template },
 								{
 									t: m.status,
-									pill:
-										m.status === 'sent' || m.status === 'delivered'
-											? ('g' as const)
-											: m.status === 'failed'
-												? ('r' as const)
-												: ('c' as const),
+									pill: resultTone(m.status),
 								},
 							],
 						})),

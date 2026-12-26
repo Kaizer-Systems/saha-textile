@@ -39,6 +39,12 @@ describe('PayPal test mode for the demo orders', () => {
 	it('makes a request, reports it paid in full in its own currency, and forgets a cancelled one', async () => {
 		const paypal = new PayPalTestRequests();
 		expect(paypal.gateway).toBe('paypal');
+		expect(paypal.requestReach({ email: 'demo@example.test', mobile: null })).toEqual({
+			email: true,
+			sms: false,
+			needs: 'email',
+		});
+		expect(paypal.requestReach({ email: null, mobile: null }).email).toBe(false);
 		const made = await paypal.createPaymentRequest({
 			reference: 'ST-2510-000001/Q1',
 			orderNumber: 'ST-2510-000001',

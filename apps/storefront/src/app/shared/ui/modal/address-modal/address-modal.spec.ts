@@ -9,10 +9,33 @@ import { AccountStore } from '@core/state/account.store';
 
 import { AddressModal } from './address-modal';
 
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
+
 const countries = signal<unknown>([
-	{ id: 356, name: 'India', calling_code: '91' },
-	{ id: 840, name: 'United States', calling_code: '1' },
-	{ id: 999, name: 'Nowhere' },
+	{ id: 356, name: 'India', calling_code: '91', iso_3166_2: 'IN' },
+	{ id: 840, name: 'United States', calling_code: '1', iso_3166_2: 'US' },
+	{ id: 999, name: 'Nowhere', iso_3166_2: 'SG' },
 ]);
 const states = signal<unknown>([
 	{ id: 1, name: 'West Bengal', country_id: 356 },
@@ -72,10 +95,27 @@ describe('AddressModal pickers', () => {
 		const later = render().modal;
 		expect(await firstValueFrom(later.countries$)).toEqual([]);
 		countries.set([
-			{ id: 356, name: 'India', calling_code: '91' },
-			{ id: 840, name: 'United States', calling_code: '1' },
-			{ id: 999, name: 'Nowhere' },
+			{ id: 356, name: 'India', calling_code: '91', iso_3166_2: 'IN' },
+			{ id: 840, name: 'United States', calling_code: '1', iso_3166_2: 'US' },
+			{ id: 999, name: 'Nowhere', iso_3166_2: 'SG' },
 		]);
+	});
+
+	it('offers the countries and codes the server’s list offers, and keeps the ones the saved address has', async () => {
+		lists.set({
+			...LISTS,
+			countries: LISTS.countries.filter((row) => row.code !== 'US'),
+			notOffered: [listed('US', 'United States', '1')],
+		});
+		const fresh = render().modal;
+		expect((await firstValueFrom(fresh.countries$)).map((option) => option.label)).toEqual(['India', 'Nowhere']);
+		expect(fresh.codes().map((option) => option.value)).toEqual(['91', '65']);
+		const { modal } = render();
+		modal.patchForm({ ...(saved as object), country: { name: 'United States' }, country_code: 1 } as never);
+		TestBed.tick();
+		expect((await firstValueFrom(modal.countries$)).map((option) => option.label)).toContain('United States');
+		expect(modal.codes().map((option) => option.value)).toEqual(['1', '91', '65']);
+		lists.set(LISTS);
 	});
 
 	it('filters the states to the chosen country and follows its dial code', async () => {

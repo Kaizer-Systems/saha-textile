@@ -9,11 +9,23 @@ import type { ResolvedPageSectionView } from '../page-builder.types';
 	selector: 'app-pb-newsletter',
 	imports: [Newsletter],
 	template: `
-		<div class="newsletter-section"><app-newsletter [data]="data()" /></div>
+		<div class="newsletter-section">
+			<app-newsletter
+				[data]="data()"
+				[writtenIn]="writtenIn()"
+			/>
+		</div>
 	`,
 })
 export class PbNewsletter {
 	readonly section = input.required<ResolvedPageSectionView>();
+	/** The published revision the strip stands in; null in the builder's preview, where a draft is no page yet. */
+	readonly revisionId = input<string | null>(null);
+	/** Named with a join, so the words saved are this strip's. */
+	readonly writtenIn = computed(() => {
+		const revisionId = this.revisionId();
+		return revisionId ? { revisionId, sectionId: this.section().id } : null;
+	});
 	readonly data = computed(() => ({
 		title: this.section().title ?? '',
 		sub_title: this.section().subtitle ?? '',

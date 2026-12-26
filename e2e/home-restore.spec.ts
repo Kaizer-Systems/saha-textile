@@ -187,15 +187,35 @@ test.describe('Home blog posts', () => {
 
 	test('their pictures are real pictures that load near the screen, at the card width', async ({ page }) => {
 		const blogPictures: string[] = [];
+		const opened = Date.now();
+		const askedAt: number[] = [];
 		page.on('request', (request) => {
-			if (/-blog-\d+w-/.test(request.url())) blogPictures.push(request.url());
+			if (!/-blog-\d+w-/.test(request.url())) return;
+			blogPictures.push(request.url());
+			askedAt.push(Date.now() - opened);
+		});
+		// CI keeps no screenshots, and on two copies a blog picture was once asked for with the first screen (24 Dec
+		// 2026, not seen again in 72 repeats): how far the section was while the page loaded, each change with its
+		// time, is kept for the failure's message.
+		await page.addInitScript(() => {
+			const track: Array<[number, number]> = [];
+			(window as unknown as { blogSectionTrack: typeof track }).blogSectionTrack = track;
+			const sample = () => {
+				const section = document.querySelector('.slider-3-blog');
+				if (section) {
+					const away = Math.round(section.getBoundingClientRect().top - window.innerHeight);
+					if (track.at(-1)?.[1] !== away) track.push([Math.round(performance.now()), away]);
+				}
+				requestAnimationFrame(sample);
+			};
+			requestAnimationFrame(sample);
 		});
 		// Chrome fetches a lazy picture once it comes within 1,250 px of the window. The shop's Home opens with its
 		// banners and puts the blog section well beyond that; the test database's Home has no banners and is short,
 		// so the first screen is opened in a short window to keep the section as far away, then the size goes back.
 		const size = page.viewportSize() ?? { width: 1280, height: 720 };
 		await page.setViewportSize({ width: size.width, height: 240 });
-		await page.goto('/en/', { waitUntil: 'networkidle' });
+		const home = await page.goto('/en/', { waitUntil: 'networkidle' });
 		const pictures = page.locator('.slider-3-blog .blog-box-image img');
 		// The e2e stack seeds three live posts (apps/api/src/seed-e2e-blog.ts).
 		await expect(pictures).not.toHaveCount(0);
@@ -204,7 +224,16 @@ test.describe('Home blog posts', () => {
 			.evaluate((section) => section.getBoundingClientRect().top - window.innerHeight);
 		expect(distance).toBeGreaterThan(1250);
 		// Nothing from the blog section loads with the first screen: it is far below it.
-		expect(blogPictures).toEqual([]);
+		const seen = await page.evaluate(() => ({
+			track: (window as unknown as { blogSectionTrack: Array<[number, number]> }).blogSectionTrack.slice(0, 30),
+			pictures: document.querySelectorAll('.slider-3-blog .blog-box-image img').length,
+		}));
+		expect(
+			blogPictures,
+			`asked ${askedAt.join(', ')} ms after the page was opened; the section's distance below the window, ` +
+				`[ms, px] at each change: ${JSON.stringify(seen.track)}; ${seen.pictures} pictures in the section; ` +
+				`critical CSS ${home?.headers()['x-st-critical'] ?? 'not named'}`,
+		).toEqual([]);
 		await page.setViewportSize(size);
 		// The carousel loops, so its first slides in the page are copies parked beside the visible strip; a lazy
 		// picture there rightly never loads. Check the first slide on show.

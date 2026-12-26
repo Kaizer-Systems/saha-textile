@@ -8,12 +8,16 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EntryView } from './entry-view';
+
+import type { GstBillCredit } from '@saha-textile/contracts';
 
 /**
  * A purchase entry's page (p10, p10b, x03), with each payment's own voucher (accounts brief D4, decision D5). The
@@ -50,8 +54,14 @@ function setup(
 		results?: unknown[];
 		voidError?: unknown;
 		permissions?: string[];
+		/** The bank or cash the payment names. */
+		paidFrom?: string;
+		/** What a GSTR-3B claimed on the entry; an error is a read that failed. */
+		claimed?: GstBillCredit | Error;
 	} = {},
 ) {
+	const claimed = options.claimed ?? { claimedIn: null, taxINR: 0 };
+	const claimedOn = vi.fn(() => (claimed instanceof Error ? throwError(() => claimed) : of(claimed)));
 	const results = [...(options.results ?? [])];
 	const opened: Opened[] = [];
 	const modals = {
@@ -69,7 +79,7 @@ function setup(
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const gateway = {
 		entry: vi.fn(() => of(options.current === null ? null : entry(options.current ?? {}))),
-		payments: vi.fn(() => of([{ id: 'pay_1' }])),
+		payments: vi.fn(() => of([{ id: 'pay_1', paidFromLedgerId: options.paidFrom ?? null }])),
 		returnsForEntry: vi.fn(() => of([])),
 		entryActivity: vi.fn(() => of([{ action: 'purchase.entry.post', actorName: 'Owner' }])),
 		reversePayment: vi.fn(() => of({})),
@@ -89,9 +99,14 @@ function setup(
 			},
 			{ provide: Router, useValue: router },
 			{ provide: NgbModal, useValue: modals },
+			{ provide: GstReturnsGateway, useValue: { claimedOn } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: PurchasingGateway, useValue: gateway },
 			{ provide: SelfInvoicesGateway, useValue: vouchers },
+			{
+				provide: LedgerGateway,
+				useValue: { chart: () => of({ groups: [], ledgers: [{ id: 'led_sbi', name: 'SBI current' }] }) },
+			},
 			{
 				provide: AuthStore,
 				useValue: { permissions: signal(options.permissions ?? ['stock.cost', 'purchase_return.index']) },
@@ -131,6 +146,13 @@ describe('a purchase entry’s page', () => {
 		expect(setup({ id: null }).page.id()).toBe('');
 	});
 
+	it('reads the bank a payment names by its name, for a person who may read the paying accounts', async () => {
+		const { fixture, page } = setup({ paidFrom: 'led_sbi', permissions: ['purchase.payment'] });
+		page.tab.set('payments');
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.paidFrom.data()).toEqual({ led_sbi: 'SBI current' }));
+	});
+
 	it('lists each payment with its own voucher, and returns only with the right to see them', async () => {
 		const { fixture, page, gateway, vouchers } = setup();
 		expect(page.voucherOf().size).toBe(0);
@@ -138,10 +160,15 @@ describe('a purchase entry’s page', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.voucherOf().get('pay_1')?.number).toBe('PV/6'));
 		expect(vouchers.purchaseEntryVouchers).toHaveBeenCalledWith('pe_31');
-		await vi.waitFor(() => expect(page.payments.data()).toEqual([{ id: 'pay_1' }]));
+		await vi.waitFor(() => expect(page.payments.data()).toEqual([{ id: 'pay_1', paidFromLedgerId: null }]));
+		expect(page.paidFrom.data()).toBeUndefined();
 		page.tab.set('returns');
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(gateway.returnsForEntry).toHaveBeenCalledWith('pe_31'));
+	});
+
+	it('names the month a late entry’s input tax was claimed in', () => {
+		expect(setup().page.monthWords('2027-01-31')).toBe('January 2027');
 	});
 
 	it('goes to edit, check, return and labels', () => {
@@ -216,6 +243,20 @@ describe('a purchase entry’s page', () => {
 		expect(unnumbered.opened[0]?.componentInstance.start).toHaveBeenCalledWith(
 			expect.objectContaining({ params: { number: '' } }),
 		);
+
+		// The September return claimed its input tax: said before the entry is voided. A failed read says nothing.
+		const asked = async (claimed: GstBillCredit | Error) => {
+			const one = setup({ claimed, results: [null] });
+			one.fixture.detectChanges();
+			await vi.waitFor(() => expect(one.page.entry()).toBeTruthy());
+			await one.page.voidEntry();
+			return one.opened[0]?.componentInstance.start.mock.calls[0]?.[0] as { body: string; params: object };
+		};
+		expect(await asked({ claimedIn: '2026-09', taxINR: 1_800 })).toMatchObject({
+			body: 'void_body_claimed',
+			params: { month: 'September 2026', tax: '₹1,800' },
+		});
+		expect((await asked(new Error('down'))).body).toBe('void_body');
 
 		const moved = {
 			error: {

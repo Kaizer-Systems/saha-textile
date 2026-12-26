@@ -525,7 +525,11 @@
 										>
 											{{ subRows(row) ? '▾' : '▸' }}
 										</button>
-										} {{ cell(v, t.columns[i]?.type ?? 'text') }}
+										}
+										<span
+											class="d-inline"
+											[innerHTML]="cell(v, t.columns[i]?.type ?? 'text') | wholeNumbers"
+										></span>
 									</td>
 									}
 								</tr>
@@ -536,7 +540,10 @@
 										class="text-nowrap"
 										[class.ins-lvl1]="i === 0"
 									>
-										{{ cell(v, t.columns[i]?.type ?? 'text') }}
+										<span
+											class="d-inline"
+											[innerHTML]="cell(v, t.columns[i]?.type ?? 'text') | wholeNumbers"
+										></span>
 									</td>
 									}
 								</tr>
@@ -599,7 +606,7 @@
 					<thead>
 						<tr>
 							@for (c of b.columns; track c.key) {
-							<th>{{ label(c.key) }}</th>
+							<th class="holds-text">{{ label(c.key) }}</th>
 							}
 						</tr>
 					</thead>
@@ -607,7 +614,10 @@
 						@for (row of b.rows; track $index) {
 						<tr>
 							@for (v of row; track $index; let i = $index) {
-							<td class="text-nowrap">{{ cell(v, b.columns[i]?.type ?? 'text') }}</td>
+							<td
+								class="text-nowrap"
+								[innerHTML]="cell(v, b.columns[i]?.type ?? 'text') | wholeNumbers"
+							></td>
 							}
 						</tr>
 						}

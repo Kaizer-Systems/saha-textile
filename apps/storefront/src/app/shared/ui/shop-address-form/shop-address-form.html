@@ -58,7 +58,7 @@
 				[attr.aria-label]="'addr_calling_code' | transloco"
 				(change)="setPhoneCountry('mobile', $any($event.target).value)"
 			>
-				@for (row of countryRows(); track row.code) {
+				@for (row of phoneRows(); track row.code) {
 				<option
 					[value]="row.code"
 					[selected]="row.code === mobilePick()"
@@ -96,7 +96,7 @@
 				[attr.aria-label]="'addr_calling_code' | transloco"
 				(change)="setPhoneCountry('alt', $any($event.target).value)"
 			>
-				@for (row of countryRows(); track row.code) {
+				@for (row of phoneRows(); track row.code) {
 				<option
 					[value]="row.code"
 					[selected]="row.code === altPick()"

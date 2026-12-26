@@ -168,7 +168,7 @@ export class MongoInventoryRepository implements InventoryRepository {
 		if (filter.from || filter.to) {
 			query.createdAt = {
 				...(filter.from ? { $gte: new Date(filter.from) } : {}),
-				...(filter.to ? { $lte: new Date(filter.to) } : {}),
+				...(filter.to ? { $lt: new Date(filter.to) } : {}),
 			};
 		}
 
@@ -177,7 +177,7 @@ export class MongoInventoryRepository implements InventoryRepository {
 
 		const [docs, total] = await Promise.all([
 			InventoryLedgerModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<InventoryLedgerDoc[]>()
@@ -195,6 +195,7 @@ const toCostLayer = (doc: InventoryCostLayerDoc): InventoryCostLayer => ({
 	purchaseInvoiceId: doc.purchaseInvoiceId ?? null,
 	sourceType: (doc.sourceType as InventoryCostLayer['sourceType']) ?? 'purchase_invoice',
 	sourceLineId: doc.sourceLineId ?? null,
+	entryLineId: doc.entryLineId ?? null,
 	sourceNumber: doc.sourceNumber ?? null,
 	unitCostINR: doc.unitCostINR,
 	quantityReceived: doc.quantityReceived,
@@ -209,6 +210,15 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 	async listOpenLayers(variantId: string): Promise<InventoryCostLayer[]> {
 		const docs = await InventoryCostLayerModel.find({ variantId, quantityRemaining: { $gt: 0 } })
 			.sort({ receivedAt: 1 })
+			.lean<InventoryCostLayerDoc[]>()
+			.exec();
+		return docs.map(toCostLayer);
+	}
+
+	async layersByIds(ids: readonly string[], context?: TransactionContext): Promise<InventoryCostLayer[]> {
+		if (!ids.length) return [];
+		const docs = await InventoryCostLayerModel.find({ _id: { $in: [...new Set(ids)] } })
+			.session(sessionFrom(context) ?? null)
 			.lean<InventoryCostLayerDoc[]>()
 			.exec();
 		return docs.map(toCostLayer);

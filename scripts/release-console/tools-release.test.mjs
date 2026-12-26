@@ -183,6 +183,8 @@ function receive(dir, header, { files = {}, mounted = true, dataFolder = true, f
 		encoding: 'utf8',
 		env: {
 			PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+			// Not a machine systemd runs, so the clock of the one these tests run on is never looked at.
+			SYSTEMD_RUN: join(dir, 'no-systemd'),
 			CONSOLE_SERVER_ROOT: root,
 			CONSOLE_DATA_MOUNT: data,
 			CONSOLE_TUNNEL_UID: String(process.getuid?.() ?? 0),

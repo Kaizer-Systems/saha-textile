@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { ROOT } from './plan-layout.mjs';
+import { holdServer } from './stand-in-docker.mjs';
 
 const BIN = join(ROOT, 'docker/production/bin');
 const ID = '20261216-130000-0123abcd';
@@ -257,7 +258,7 @@ test('the worker stops taking jobs on its own switch, and takes them again', () 
 	assert.equal(bare.read('reloads.log'), '');
 });
 
-test('the request is checked on the server, and never runs while something else changes it', () => {
+test('the request is checked on the server, and never runs while something else changes it', async () => {
 	const s = server({ services: ['api', 'storefront', 'edge'], copies: { api: 2 } });
 	const refusals = [
 		[['traffic Api-2 out', 'owner', 'why not'], 'Name the copy as Docker names it, such as saha-textile-api-2.'],
@@ -274,13 +275,12 @@ test('the request is checked on the server, and never runs while something else 
 		/A release is being deployed to this server: take a copy out of traffic once it is live/,
 	);
 	rmSync(join(s.root, 'deploying'));
-	mkdirSync(join(s.root, 'change.lock'));
-	writeFileSync(join(s.root, 'change.lock', 'pid'), `${process.pid}\n`);
+	const holder = await holdServer(join(BIN, 'lib.sh'), s.root);
 	assert.match(
 		s.receive(['traffic saha-textile-api-2 out', 'owner', 'why not']).stderr,
 		/another change is running on this server: take a copy out of traffic once it has finished/,
 	);
-	rmSync(join(s.root, 'change.lock'), { recursive: true });
+	await holder.kill();
 	// bin/traffic.sh's own refusals.
 	const refused = (...args) => s.traffic(...args).stderr;
 	assert.match(refused('api-2', 'out', s.release, 'owner', 'why'), /Name the copy as Docker names it/);

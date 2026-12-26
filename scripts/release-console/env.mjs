@@ -8,6 +8,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { indiaClock, indiaDay } from '../india-time.mjs';
 import { readIfPresent, parseEnvText, replaceFile } from '../secrets/files.mjs';
 import { CACHE_NOTE, exportFolder } from '../secrets/infisical.mjs';
 import { ROOT, SecretsError, describeError, loadInventory, toolsProject } from '../secrets/inventory.mjs';
@@ -163,10 +164,11 @@ export function writeConsoleEnv({
 				lines: [`${cause}, and there is no earlier key file. Nothing was written.`, `  ${reason}`],
 			};
 		const kept = [...parseEnvText(previous).keys()].sort();
-		const when = statSync(path).mtime.toISOString().slice(0, 16).replace('T', ' ');
+		const saved = statSync(path).mtime;
+		const when = `${indiaDay(saved)} ${indiaClock(saved).slice(0, 5)}`;
 		return {
 			ok: cause === 'Infisical could not be read',
-			lines: [`${cause}, so the key file from ${when} UTC is kept (${kept.length} names).`, `  ${reason}`],
+			lines: [`${cause}, so the key file from ${when} India time is kept (${kept.length} names).`, `  ${reason}`],
 		};
 	}
 	// The push key pair from /tools; without it push alerts stay off on this Mac, and the rest is written as usual.

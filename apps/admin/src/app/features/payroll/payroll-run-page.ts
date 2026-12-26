@@ -4,27 +4,39 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
+import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm, askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { currentMonth } from './attendance-page';
 import { monthChoices, rangeWords } from './attendance-words';
 import { yearOf } from './employees-page';
-import { monthLabel } from './payroll-format';
-import { stateName } from './payroll-rules-page';
+import { monthLabel, payrollRefusal } from './payroll-format';
+import { inForce, stateName } from './payroll-rules-page';
 
-import type { ChartOfAccounts, PayrollRow, PayrollRun, PayrollRunStatus } from '@saha-textile/contracts';
+import type {
+	BonusYear,
+	ChartOfAccounts,
+	PayrollRow,
+	PayrollRun,
+	PayrollRunStatus,
+	PayrollRunView,
+} from '@saha-textile/contracts';
 
 export const PAYROLL_STEPS: readonly PayrollRunStatus[] = ['draft', 'approved', 'posted', 'paid'];
 
@@ -51,9 +63,15 @@ export function payrollTotals(rows: readonly PayrollRow[]) {
 	};
 }
 
-/** The bank and cash ledgers the net pay can leave from. */
-export function payingFrom(chart: ChartOfAccounts): { id: string; name: string }[] {
-	const keys = new Set(['cash_in_hand', 'bank_accounts', 'bank_od']);
+/** Bank and overdraft accounts: what a payment to a fund, a State or the tax department leaves from. */
+export const BANK_GROUPS: readonly string[] = ['bank_accounts', 'bank_od'];
+
+/** The bank and cash ledgers the net pay can leave from; or only the ledgers under the groups named. */
+export function payingFrom(
+	chart: ChartOfAccounts,
+	under: readonly string[] = ['cash_in_hand', ...BANK_GROUPS],
+): { id: string; name: string }[] {
+	const keys = new Set(under);
 	const groups = new Map(chart.groups.map((g) => [g.id, g]));
 	const placed = (groupId: string): boolean => {
 		const group = groups.get(groupId);
@@ -67,8 +85,6 @@ export function payingFrom(chart: ChartOfAccounts): { id: string; name: string }
 		.map((l) => ({ id: l.id, name: l.name }));
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /** Payfix (T A, bug 4): the month a link names (`YYYY-MM`), else this month. */
 export function monthAsked(asked: string | null): string {
 	return asked && /^\d{4}-\d{2}$/.test(asked) ? asked : currentMonth();
@@ -80,7 +96,7 @@ export function monthAsked(asked: string | null): string {
  */
 @Component({
 	selector: 'app-payroll-run-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
 	templateUrl: './payroll-run-page.html',
 })
 export class PayrollRunPage {
@@ -95,6 +111,8 @@ export class PayrollRunPage {
 	readonly steps = PAYROLL_STEPS;
 	readonly icon = payrollStepIcon;
 	readonly money = rupees;
+	/** The staff claims a payslip pays back beside the wages, inside its net. */
+	readonly claimsOn = claimsOn;
 	private readonly route = inject(ActivatedRoute);
 	/**
 	 * The run's month: the one a link names (payfix, T A bug 4: back from a payslip's edit page, the run being
@@ -104,13 +122,14 @@ export class PayrollRunPage {
 	/** Payfix (REQUEST-24): the months offered in the admin's period picker, a year back and this month. */
 	readonly monthChoices = computed(() => monthChoices(currentMonth(), 12, 0));
 	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
-	/** A day in the admin's words, for the paid-on pickers. */
+	/** A day in the admin's words, for a payment already made. */
 	readonly dayText = (from: string) => rangeWords(from, from);
 	/** The title's month in words, "December 2026" (browser check, 2 Dec). */
 	readonly monthWords = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly busy = signal(false);
 	readonly bankLedgerId = signal('');
-	readonly paidOn = signal(istToday());
+	/** The day the pay left the bank: today by the API's clock, put here by its box; so is the bonus's below. */
+	readonly paidOn = signal('');
 	readonly run = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.run(this.month()),
 		queryFn: () => firstValueFrom(this.gateway.run(this.month())),
@@ -129,6 +148,20 @@ export class PayrollRunPage {
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
+	readonly versions = injectQuery(() => ({
+		queryKey: PAYROLL_KEYS.rules,
+		queryFn: () => firstValueFrom(this.gateway.rules()),
+	}));
+	/**
+	 * The figures the note under the table names, read from the payroll rules the run used (else those in force at the
+	 * month's end): the admin keeps no copy of a legal figure in its words. Null until the rules are read.
+	 */
+	readonly ruleNote = computed(() => {
+		const versions = this.versions.data() ?? [];
+		const used = versions.find((v) => v.from === this.run.data()?.rulesFrom);
+		const version = used ?? inForce(versions, `${this.month()}-31`);
+		return version ? { pfCap: rupees(version.pfWageCapPaise), esiLimit: rupees(version.esiGrossLimitPaise) } : null;
+	});
 	readonly banks = computed(() => {
 		const chart = this.chart.data();
 		return chart ? payingFrom(chart) : [];
@@ -145,11 +178,6 @@ export class PayrollRunPage {
 		return { earnedPaise, deductionPaise, any: earnedPaise > 0, deducted: deductionPaise > 0 };
 	});
 
-	/** Payfix: the day the pay (or the bonus) left the bank, picked in the admin's calendar. */
-	pickPaidOn(target: 'run' | 'bonus', choice: PeriodChoice): void {
-		(target === 'run' ? this.paidOn : this.bonusPaidOn).set(choice.from ?? '');
-	}
-
 	readonly stateName = stateName;
 	/** BN1: the month's financial year, its bonus, and the bank and day it is paid from. */
 	readonly bonusYearLabel = computed(() => yearOf(this.month()));
@@ -159,34 +187,58 @@ export class PayrollRunPage {
 		enabled: /^\d{4}-\d{2}$/.test(this.month()),
 	}));
 	readonly bonusBank = signal('');
-	readonly bonusPaidOn = signal(istToday());
-	readonly bonusShort = computed(() => (this.bonus.data()?.rows ?? []).filter((r) => r.providedPaise < r.duePaise));
+	readonly bonusPaidOn = signal('');
+	/** People whose rest is more than what the runs set aside for them: the difference is this payment's expense. */
+	readonly bonusShort = computed(() =>
+		(this.bonus.data()?.rows ?? []).filter((r) => r.restPaise > 0 && r.providedPaise < r.duePaise),
+	);
+	/** The payment's key: made once and sent with every press, so a double press or a retry pays once. */
+	private bonusKey = requestKey('bonus');
 
 	/** PS4: every payslip of the run in one PDF, each on its own page, on the active payslip format. */
 	async printPayslips(): Promise<void> {
 		try {
 			saveBlob(`payslips-${this.month()}.pdf`, await firstValueFrom(this.gateway.payslipsPdf(this.month())));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		}
 	}
 
-	async payBonus(): Promise<void> {
+	async payBonus(restPaise: number): Promise<void> {
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.payBonus(this.bonusYearLabel(), {
-					bankLedgerId: this.bonusBank(),
-					paidOn: this.bonusPaidOn(),
-				}),
-			);
+			const write = {
+				requestKey: this.bonusKey,
+				bankLedgerId: this.bonusBank(),
+				paidOn: this.bonusPaidOn(),
+				restPaise,
+			};
+			await askingOverLimit(this.modals, (cashOverLimit) =>
+				firstValueFrom(this.gateway.payBonus(this.bonusYearLabel(), { ...write, cashOverLimit })),
+			)();
+			this.bonusKey = requestKey('bonus');
 			this.notifier.showSuccess(this.transloco.translate('payroll_bonus_paid'));
-			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
+			// Read again after a refusal as well: what is left may be another amount by now.
+			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
+	}
+
+	/** Undoes one payment of the year's bonus, with a reason: what it paid is left to pay again. */
+	async undoBonus(payment: BonusYear['payments'][number]): Promise<void> {
+		const year = this.bonusYearLabel();
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'payroll_bonus_undo_title',
+			body: 'payroll_bonus_undo_body',
+			params: { amount: this.money(payment.paise), day: this.dayText(payment.paidOn) },
+			act: (reason) => firstValueFrom(this.gateway.undoBonus(year, { paymentId: payment.paymentId, reason })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
 	}
 
 	/** The schemes the law applies this month that are switched off, by their Features names, in a list. */
@@ -194,6 +246,39 @@ export class PayrollRunPage {
 		const lang = this.transloco.getActiveLang();
 		const names = (run.schemesOff ?? []).map((key) => this.transloco.translate(`feature_${key}`));
 		return new Intl.ListFormat(lang, { type: 'conjunction' }).format(names);
+	}
+
+	/** F-20: the people a run pays for days before they joined or after they left, by name; it can't be approved. */
+	paidBeyond(run: PayrollRun): string {
+		const names = (run.paidBeyondEmployment ?? []).flatMap(
+			(id) => run.rows.find((row) => row.employeeId === id)?.name ?? [],
+		);
+		return new Intl.ListFormat(this.transloco.getActiveLang(), { type: 'conjunction' }).format(names);
+	}
+
+	/**
+	 * The people a draft that is out of date differs for, each with the net pay it holds and the net pay now: "Priya
+	 * (₹17,820.00 → ₹5,940.00)", or the name alone when the net stays the same.
+	 */
+	outOfDate(run: PayrollRunView): string {
+		const shown = (paise: number | null) => (paise === null ? '—' : this.money(paise));
+		const names = (run.outOfDate ?? []).map((change) =>
+			change.netPaise === change.netNowPaise
+				? change.name
+				: `${change.name} (${shown(change.netPaise)} → ${shown(change.netNowPaise)})`,
+		);
+		return new Intl.ListFormat(this.transloco.getActiveLang(), { type: 'conjunction' }).format(names);
+	}
+
+	/** What holds Approve and Publish: the reasons named above the table, or no one on the run. */
+	held(run: PayrollRunView): boolean {
+		return (
+			!run.rows.length ||
+			!!run.outOfDate ||
+			!!run.statesMissing?.length ||
+			!!run.paidBeyondEmployment?.length ||
+			this.blocked(run)
+		);
 	}
 
 	/** ST1: the States on the run with no payroll rules yet, by name. */
@@ -206,7 +291,12 @@ export class PayrollRunPage {
 	}
 
 	day(iso: string): string {
-		return shortDate(iso.slice(0, 10));
+		return shortDate(iso);
+	}
+
+	/** Why a step was refused, in words, with the names and figures the answer gives. */
+	private refusal(error: unknown): string {
+		return payrollRefusal(error, this.transloco);
 	}
 
 	private async act(call: () => Promise<PayrollRun>, saved: string): Promise<void> {
@@ -214,11 +304,12 @@ export class PayrollRunPage {
 		try {
 			await call();
 			this.notifier.showSuccess(this.transloco.translate(saved));
-			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
+			// Read again after a refusal as well: a draft refused as out of date then says whom it differs for.
+			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
 	}
 
@@ -299,12 +390,12 @@ export class PayrollRunPage {
 				);
 				for (const f of results.filter((x) => !x.ok))
 					this.notifier.showError(
-						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.transloco.translate(`payroll_problem_${f.problem ?? 'failed'}`)}`,
+						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
 					);
 			}
 			this.notifier.showSuccess(this.transloco.translate('pe_published'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.refusal(error));
 		} finally {
 			this.busy.set(false);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
@@ -315,11 +406,32 @@ export class PayrollRunPage {
 		return this.act(() => firstValueFrom(this.gateway.prepare(this.month())), 'payroll_run_prepared');
 	}
 
+	/** NB-01: a posted run's posting is undone here while it is not paid; the run is approved again. */
+	async undoPosting(run: PayrollRun): Promise<void> {
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_payroll_title',
+			body: 'undo_payroll_body',
+			params: { month: run.month },
+			act: (reason) => firstValueFrom(this.gateway.undoPosting(this.month(), { reason, version: run.version })),
+		});
+		if (!done) return;
+		await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
 	step(run: PayrollRun, to: 'approved' | 'posted' | 'paid'): Promise<void> {
 		const paid = to === 'paid' ? { bankLedgerId: this.bankLedgerId() || null, paidOn: this.paidOn() || null } : {};
-		return this.act(
-			() => firstValueFrom(this.gateway.step(this.month(), { to, version: run.version, ...paid })),
-			`payroll_run_${to}`,
+		const send = askingOverLimit(this.modals, (cashOverLimit, bookOn: string | null) =>
+			firstValueFrom(
+				this.gateway.step(this.month(), {
+					to,
+					version: run.version,
+					...paid,
+					...(cashOverLimit ? { cashOverLimit } : {}),
+					...(bookOn ? { bookOn } : {}),
+				}),
+			),
 		);
+		return this.act(() => sendOrBookOn(this.modals, send), `payroll_run_${to}`);
 	}
 }

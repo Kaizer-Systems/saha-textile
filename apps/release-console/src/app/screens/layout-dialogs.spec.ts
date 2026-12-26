@@ -99,10 +99,15 @@ function mount<T>(type: Type<T>, inputs: Record<string, unknown>, phone = false,
 	return { fixture, text };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 describe('Run › Layout’s dialogs', () => {
 	it('accepts each warning in writing, then saves with the device check (D4)', async () => {
+		// Half past one at night on 1 April in India: the clock of the world still says 31 March.
+		vi.useFakeTimers({ now: Date.parse('2027-03-31T20:00:00Z'), toFake: ['Date'] });
 		const save = vi.fn(async () => undefined);
 		const two = [
 			warn('db-2 has 1 GB; its parts used 1.1 GB at peak last week.'),
@@ -127,11 +132,10 @@ describe('Run › Layout’s dialogs', () => {
 		expect(c.ready()).toBe(false);
 		c.pin.set('135790');
 		await c.accept();
-		const today = new Date().toISOString().slice(0, 10);
 		const accepted = (reason: string, f: LayoutFinding) => ({
 			check: f.check,
 			by: 'owner',
-			date: today,
+			date: '2027-04-01',
 			reason,
 			warning: f.wording,
 		});
@@ -354,13 +358,16 @@ describe('Run › Layout’s dialogs on the console’s server (round-7 brief pa
 		expect(mac.text()).toContain('Move · PIN');
 		const server = mount(LayoutMove, inputs, false, 'server');
 		const c = server.fixture.componentInstance as unknown as Move & { wait: { ready(): boolean } };
-		await settle(server.fixture, () => expect(server.text()).toMatch(/Move · [1-5] s/));
+		// The button counts from the first moment; what the move changes is drawn when the answer has come.
+		await settle(server.fixture, () => {
+			expect(server.text()).toMatch(/Move · [1-5] s/);
+			expect(server.text()).toContain('background jobs pause for about a minute at the switch');
+		});
 		expect(api.cloudChange).toHaveBeenCalledWith({
 			method: 'POST',
 			path: '/api/projects/p1/repos/r1/layout/production/move',
 			body: { part: 'redis', to: 'db-2', when: 'now' },
 		});
-		expect(server.text()).toContain('background jobs pause for about a minute at the switch');
 		// Not before the 5 seconds: the move is not sent.
 		c.pin.set('135790');
 		await c.move();

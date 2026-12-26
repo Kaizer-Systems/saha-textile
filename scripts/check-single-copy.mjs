@@ -5,6 +5,9 @@
  *
  *   timer           `setInterval`, or a `setTimeout` longer than 2 s, outside the lease registry
  *                   (`apps/api/src/infra/cluster/`): every copy would run it                                 F-LEASE
+ *                   A `setTimeout` of any length whose callback reaches a write (followed through the file's own
+ *                   functions): the write is lost when the copy stops first, so it belongs in the transaction or
+ *                   on a queue
  *   hook            an `onApplicationBootstrap` / `onModuleInit` that does more than register with the job registry,
  *                   the start-up task registry or an in-process listener: every copy runs it at start       F-LEASE
  *   module-state    a top-level `let`/`var`, or a top-level Map, Set, array or object changed later           F-SIGNAL
@@ -107,6 +110,13 @@ export function rulesFor(path) {
 }
 
 const SHORT_TIMEOUT_MS = 2000;
+/** Method names that only read, or only write a log line: every other call on something injected counts as a write. */
+const READS =
+	/^(get|find|list|read|load|count|has|is|exists|search|resolve|current|peek|log|warn|error|debug|verbose)([A-Z]|$)/;
+/** Method names that write, on a receiver that is a store by its name (a repository, a model, a queue…). */
+const WRITES =
+	/^(save|set|insert|update|upsert|replace|delete|remove|create|append|write|store|put|push|enqueue|add|request|bump|mark|record|release|refresh|send|post|publish|claim|bulkWrite)([A-Z]|$)|^findOneAnd/;
+const STORES = /(repo|repository|repositories|model|collection|queue|outbox|ledger|store|storage|service)\w*$/i;
 /** How a start-up task is safe when every copy runs it (CONTRACTS.md §3.2): keyed, versioned, once per release, or a read. */
 const SAFE_TWICE = new Set(['keyed', 'versioned', 'lease', 'read']);
 const HOOKS = new Set(['onApplicationBootstrap', 'onModuleInit']);
@@ -278,6 +288,87 @@ function timerCall(node, constants) {
 	const delay = node.arguments[1];
 	const ms = delay ? evaluate(delay, constants) : 0;
 	return ms === undefined || ms > SHORT_TIMEOUT_MS ? `setTimeout, delay ${delay.getText()}` : null;
+}
+
+/** The names a class takes in its constructor and keeps (`private readonly orders: OrderRepository`): what it works on. */
+function injected(node) {
+	let at = node;
+	while (!ts.isSourceFile(at) && !ts.isClassLike(at)) at = at.parent;
+	if (!ts.isClassLike(at)) return new Set();
+	const made = at.members.find((member) => ts.isConstructorDeclaration(member));
+	return new Set(
+		(made?.parameters ?? [])
+			.filter((parameter) => (ts.getModifiers(parameter) ?? []).length > 0)
+			.map((parameter) => parameter.name.getText()),
+	);
+}
+
+/** The write a call makes (`this.orders.save`, `OrderModel.updateOne`…), else null. */
+function writeOf(call) {
+	const callee = call.expression;
+	if (!ts.isPropertyAccessExpression(callee)) return null;
+	const name = callee.name.text;
+	const receiver = callee.expression;
+	const own =
+		ts.isPropertyAccessExpression(receiver) &&
+		receiver.expression.kind === K.ThisKeyword &&
+		injected(call).has(receiver.name.text);
+	const store = STORES.test(receiver.getText()) && WRITES.test(name);
+	return (own && !READS.test(name)) || store ? `${receiver.getText()}.${name}` : null;
+}
+
+/** The function a callback argument names: itself, a function of this file, `this.method` or `this.method.bind(…)`. */
+function callbackBody(callback, functions) {
+	if (isFunction(callback)) return callback;
+	if (ts.isIdentifier(callback)) return functions.get(callback.text);
+	const named =
+		ts.isCallExpression(callback) && calleeName(callback) === 'bind' ? callback.expression.expression : callback;
+	return ts.isPropertyAccessExpression(named) && named.expression.kind === K.ThisKeyword
+		? functions.get(`${classNameOf(named)}.${named.name.text}`)
+		: undefined;
+}
+
+/** Visits every call reached from `root` through functions of the same file, once each. */
+function reachedCalls(root, functions, visit) {
+	const seen = new Set();
+	const queue = [root];
+	while (queue.length) {
+		const body = queue.shift();
+		const owner = classNameOf(body);
+		walk(body, (node) => {
+			if (!ts.isCallExpression(node)) return;
+			visit(node);
+			const callee = node.expression;
+			const target =
+				ts.isPropertyAccessExpression(callee) && callee.expression.kind === K.ThisKeyword
+					? `${owner}.${callee.name.text}`
+					: ts.isIdentifier(callee)
+						? callee.text
+						: null;
+			if (functions.has(target) && !seen.has(target)) {
+				seen.add(target);
+				queue.push(functions.get(target));
+			}
+		});
+	}
+}
+
+/**
+ * Every timer of the file with its detail: `timerCall`'s, and a `setTimeout` known to be 2 s or less whose callback
+ * reaches a write. A short pause that only ends a wait, or only reads, is no finding.
+ */
+function timersOf(file, constants, functions) {
+	const timers = new Map();
+	walk(file, (node) => {
+		const long = timerCall(node, constants);
+		if (long) timers.set(node, long);
+		if (long || !ts.isCallExpression(node) || calleeName(node) !== 'setTimeout' || !node.arguments[0]) return;
+		const body = callbackBody(node.arguments[0], functions);
+		let write = null;
+		if (body) reachedCalls(body, functions, (call) => (write ??= writeOf(call)));
+		if (write) timers.set(node, `setTimeout whose callback writes (${write}): lost when the copy stops first`);
+	});
+	return timers;
 }
 
 // --- module and class state ------------------------------------------------------------------------------------
@@ -645,10 +736,10 @@ const classNameOf = (node) => {
 };
 
 /** The functions a timer or a job handler starts: `defineJob({ run })`, `…JobHandlers` members, timer callbacks. */
-function jobRoots(file, constants) {
+function jobRoots(file, timers) {
 	const roots = [];
 	walk(file, (node) => {
-		if (timerCall(node, constants) && node.arguments[0]) roots.push(node.arguments[0]);
+		if (timers.has(node) && node.arguments[0]) roots.push(node.arguments[0]);
 		const handlers =
 			ts.isCallExpression(node) && calleeName(node) === 'defineJob'
 				? node.arguments[0]
@@ -665,37 +756,18 @@ function jobRoots(file, constants) {
 	return roots;
 }
 
-function effects(file, add, constants) {
-	const functions = functionsOf(file);
+function effects(file, add, timers, functions) {
 	const reported = new Set();
-	for (const root of jobRoots(file, constants)) {
+	for (const root of jobRoots(file, timers)) {
 		const via = symbolOf(root);
-		const seen = new Set();
-		const queue = [root];
-		while (queue.length) {
-			const body = queue.shift();
-			const owner = classNameOf(body);
-			walk(body, (node) => {
-				if (!ts.isCallExpression(node)) return;
-				const effect = effectOf(node);
-				const keyed = node.arguments.some((argument) => KEYED.test(argument.getText()));
-				if (effect && !keyed && !claimed(node) && !reported.has(node.pos)) {
-					reported.add(node.pos);
-					add('unkeyed-effect', node, `${effect} with no key, outside a claim, reached from ${via}`);
-				}
-				const callee = node.expression;
-				const target =
-					ts.isPropertyAccessExpression(callee) && callee.expression.kind === K.ThisKeyword
-						? `${owner}.${callee.name.text}`
-						: ts.isIdentifier(callee)
-							? callee.text
-							: null;
-				if (functions.has(target) && !seen.has(target)) {
-					seen.add(target);
-					queue.push(functions.get(target));
-				}
-			});
-		}
+		reachedCalls(root, functions, (node) => {
+			const effect = effectOf(node);
+			const keyed = node.arguments.some((argument) => KEYED.test(argument.getText()));
+			if (effect && !keyed && !claimed(node) && !reported.has(node.pos)) {
+				reported.add(node.pos);
+				add('unkeyed-effect', node, `${effect} with no key, outside a claim, reached from ${via}`);
+			}
+		});
 	}
 }
 
@@ -714,9 +786,10 @@ export function findingsIn(path, source, rules = rulesFor(path)) {
 		const line = lineOf(node);
 		found.push({ file: path, line, rule, symbol, detail, fix, text: lines[line - 1].trim() });
 	};
-	const constants = numericConstants(file);
+	const functions = functionsOf(file);
+	const timers = timersOf(file, numericConstants(file), functions);
 	walk(file, (node) => {
-		const timer = timerCall(node, constants);
+		const timer = timers.get(node);
 		// Each BullMQ scheduler is filed under its job name, so one method registering many lists each.
 		const job = timer && calleeName(node) === 'upsertJobScheduler' && node.arguments[0];
 		if (timer)
@@ -744,7 +817,7 @@ export function findingsIn(path, source, rules = rulesFor(path)) {
 	});
 	rateLimits(file, add);
 	startupTasks(file, add);
-	effects(file, add, constants);
+	effects(file, add, timers, functions);
 	return found.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
 }
 

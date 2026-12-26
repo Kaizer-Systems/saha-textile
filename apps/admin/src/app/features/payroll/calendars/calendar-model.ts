@@ -1,3 +1,4 @@
+import { addDays, indiaClockOf, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { calendarDayOf, type CalendarDayOf } from '@saha-textile/core-domain/payroll-rules';
 
 import { dateWords } from '@core/i18n/date-language';
@@ -21,33 +22,22 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 
 /* -------------------------------------------------------------------------------------------------------- days */
 
-const MS_DAY = 86_400_000;
-export const addDays = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * MS_DAY).toISOString().slice(0, 10);
 /** Monday 0 … Sunday 6. */
 export const weekdayOf = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
 export const dayNumber = (day: string) => Number(day.slice(8));
 export const monthOf = (day: string) => day.slice(0, 7);
 export const firstOf = (month: string) => `${month}-01`;
-export function lastOf(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-}
-export function shiftMonth(month: string, n: number): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-}
-export function daysBetween(from: string, to: string): string[] {
+export function daysThrough(from: string, to: string): string[] {
 	const out: string[] = [];
 	for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
 	return out;
 }
 /** Monday-first weeks covering a range, with the days either side to fill them. */
 export function weeksOf(from: string, to: string): string[][] {
-	const list = daysBetween(addDays(from, -weekdayOf(from)), addDays(to, 6 - weekdayOf(to)));
+	const list = daysThrough(addDays(from, -weekdayOf(from)), addDays(to, 6 - weekdayOf(to)));
 	return Array.from({ length: list.length / 7 }, (_, i) => list.slice(i * 7, i * 7 + 7));
 }
-export const monthWeeks = (month: string) => weeksOf(firstOf(month), lastOf(month));
+export const monthWeeks = (month: string) => weeksOf(firstOf(month), monthEnd(month));
 /** A month's weeks, always six rows (blanks after), so months side by side line up. */
 export function sixWeeks(month: string): string[][] {
 	const weeks = monthWeeks(month);
@@ -58,7 +48,7 @@ export function sixWeeks(month: string): string[][] {
 export function fyMonths(day: string): string[] {
 	const [y, m] = day.split('-').map(Number) as [number, number];
 	const start = `${m >= 4 ? y : y - 1}-04`;
-	return Array.from({ length: 12 }, (_, i) => shiftMonth(start, i));
+	return Array.from({ length: 12 }, (_, i) => monthPlus(start, i));
 }
 /** "Sep 2026": a month's short name, as the pictures write it in English (the language's own in বাংলা). */
 export function shortMonth(month: string, long: string, short: string, lang: string): string {
@@ -67,12 +57,11 @@ export function shortMonth(month: string, long: string, short: string, lang: str
 
 /** Minutes since midnight in India. */
 export function istMinutes(now: Date): number {
-	const t = new Date(now.getTime() + 5.5 * 3_600_000);
-	return t.getUTCHours() * 60 + t.getUTCMinutes();
+	const [hours, minutes] = indiaClockOf(now).split(':').map(Number) as [number, number];
+	return hours * 60 + minutes;
 }
 /** "10:35", India's time of an instant. */
-export const istClock = (instant: string) =>
-	new Date(Date.parse(instant) + 5.5 * 3_600_000).toISOString().slice(11, 16);
+export const istClock = (instant: string) => indiaClockOf(instant);
 const minutesOf = (hhmm: string) => {
 	const [h, m] = hhmm.split(':').map(Number) as [number, number];
 	return h * 60 + m;
@@ -455,7 +444,7 @@ export function monthFoot(
 ): { text: string; badge: Pill; lock: boolean } {
 	const mine = days.filter((d) => monthOf(d.day) === month);
 	const badge = runBadge(run?.run ?? null, t);
-	if (lastOf(month) >= today) {
+	if (monthEnd(month) >= today) {
 		const so = mine.filter((d) => d.day <= today).length;
 		return { text: t('cal_q_progress', { n: so, of: mine.length }), badge, lock: !!run?.locked };
 	}

@@ -3,7 +3,7 @@ title: This Mac and the Mac helper
 description: How the Release Console reads and drives an environment that runs on the operator's Mac; the Mac helper's place, its fixed commands and inspection tools, the jobs it runs, the screens that read this Mac, and the figures the console keeps.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console mac helper runner 4419 runner-token local environment this mac docker stats inspect fixed commands terminal jobs pipeline stack test-file figures history local stack pnpm dev
 source_of_truth:
     - scripts/release-console/runner.mjs

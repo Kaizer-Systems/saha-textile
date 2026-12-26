@@ -155,9 +155,9 @@ describe('this device', () => {
 		const { d, api } = make();
 		const ticket = await d.signInTicket();
 		expect(api.signInOptions).toHaveBeenCalledWith(null);
-		expect(await d.signIn(ticket)).toBe('s'.repeat(40));
+		expect((await d.signIn(ticket)).session).toBe('s'.repeat(40));
 		expect(d.id()).toBe(ID);
-		expect(await d.signIn(ticket)).toBe('s'.repeat(40));
+		expect((await d.signIn(ticket)).session).toBe('s'.repeat(40));
 	});
 
 	it('swaps its passkey for a one-time code to approve a change', async () => {

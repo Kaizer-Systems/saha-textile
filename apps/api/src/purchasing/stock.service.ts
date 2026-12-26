@@ -18,6 +18,7 @@ import type {
 	StockVariantDetail,
 } from '@saha-textile/contracts';
 import {
+	istDay,
 	type AdjustmentRequestRepository,
 	type LocationUsePort,
 	type PurchaseEntryRepository,
@@ -28,6 +29,7 @@ import {
 	type StockItemFacts,
 	type StockLayerRow,
 	StockMovementRefusedError,
+	type StockOutNoteRepository,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	addDays,
@@ -51,10 +53,13 @@ import {
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
+	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import { everyPage } from '../common/every-page';
+import { NOTHING_OFF_SHELF, type OffShelf, offShelfAt } from './off-shelf';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse, refuseProblem } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter } from './stock-writer';
 
@@ -76,6 +81,8 @@ export const HOLD_WORDS: Record<StockHoldRecord['reason'], string> = {
 	photoshoot: 'Photoshoot',
 	store_display: 'Store display',
 	quality_check: 'Quality check',
+	exhibition: 'At an exhibition',
+	with_a_tailor: 'With a tailor',
 	damaged: 'Damaged (returned)',
 	missing: 'Missing from the shelf',
 };
@@ -114,7 +121,16 @@ export class StockService {
 		@Optional()
 		@Inject(LOCATION_USE)
 		private readonly use: Pick<LocationUsePort, 'stockValuePaise'> | null = null,
+		/** Pieces off the shelf for orders: being checked on a stock-out note, or sold and waiting for their parcel. */
+		@Optional()
+		@Inject(STOCK_OUT_NOTE_REPOSITORY)
+		private readonly notes: Pick<StockOutNoteRepository, 'openPieces' | 'invoicedAwaitingDispatch'> | null = null,
 	) {}
+
+	/** Pieces being checked and pieces sold and waiting for their parcel, per item (at one location when named). */
+	offShelf(at: StockPlaceFilter | null): Promise<OffShelf> {
+		return offShelfAt(this.notes, at?.locationId ?? null);
+	}
 
 	/**
 	 * §1: where an adjustment happens: the location the change names (one the person works at that holds stock). A
@@ -133,20 +149,6 @@ export class StockService {
 		if (named) return (await this.places.place(named, principal, hold ? 'holdId' : 'locationId')).id;
 		// Never a location nobody chose (the header pill, the person's first location): the change says where.
 		throw refuse('location_needed', 'Choose the location this stock change is for.', 'locationId');
-	}
-
-	/**
-	 * §2: an item's on hand, held and kept for orders where a change happens: that location's share of it (the whole
-	 * item when no location is kept).
-	 */
-	private async stockWhere(
-		fact: StockItemFacts,
-		locationId: string | null,
-	): Promise<{ onHand: number; held: number; reserved: number }> {
-		if (!locationId) return { onHand: fact.onHand, held: fact.held, reserved: fact.reserved };
-		const split = await this.writer.splitAt([fact], await this.writer.at(locationId));
-		// One fact in, one split out.
-		return split.get(fact.variantId) as { onHand: number; held: number; reserved: number };
 	}
 
 	/** §2–3: the stock screens' Location choice: every active location that holds stock, marked where the reader works. */
@@ -171,11 +173,18 @@ export class StockService {
 		facts: readonly StockItemFacts[],
 		seeCost: boolean,
 		at: StockPlaceFilter | null = null,
+		off: OffShelf = NOTHING_OFF_SHELF,
 	): Promise<StockListRow[]> {
 		const today = this.support.today();
-		const [open, images] = await Promise.all([
+		const heldIds = facts.filter((fact) => fact.held > 0).map((fact) => fact.variantId);
+		const [open, images, reasons] = await Promise.all([
 			this.stock.openLayers(facts.map((fact) => fact.variantId)),
 			this.support.thumbnails(facts.map((fact) => fact.galleryAssetId)),
+			heldIds.length
+				? at
+					? this.holdsRepository.openByReason(heldIds, at)
+					: this.holdsRepository.openByReason(heldIds)
+				: Promise.resolve([]),
 		]);
 		const layers = at ? await this.writer.layersAt(open, at.locationId) : open;
 		const byVariant = new Map<string, StockLayerRow[]>();
@@ -203,8 +212,14 @@ export class StockService {
 				lowStockLevel: fact.lowStockLevel,
 				status: stockStatus({ free, lowLevel: fact.lowStockLevel, madeToOrder: fact.madeToOrder }),
 				valueAtCostINR: seeCost ? onHandValue(own, fact.onHand).valueINR : null,
-				lastReceivedOn: lastReceived ? lastReceived.slice(0, 10) : null,
+				lastReceivedOn: lastReceived ? istDay(lastReceived) : null,
+				lastReceivedDays: lastReceived ? Math.max(0, daysBetween(istDay(lastReceived), today)) : null,
 				oldestPieceDays: oldestPieceDays(own, today),
+				beingChecked: off.checking.get(fact.variantId) ?? 0,
+				soldToShip: off.sold.get(fact.variantId) ?? 0,
+				heldBy: reasons
+					.filter((row) => row.variantId === fact.variantId)
+					.map((row) => ({ reason: row.reason, quantity: row.quantity })),
 			};
 		});
 	}
@@ -237,8 +252,9 @@ export class StockService {
 		const olderThan = new Date(Date.parse(`${today}T00:00:00+05:30`) - 180 * MS_DAY).toISOString();
 		const since = new Date(Date.now() - 30 * MS_DAY).toISOString();
 		const { locationId: _locationId, ...filter } = query;
+		const off = await this.offShelf(at);
 		const [page, totals, sold, waiting, value] = await Promise.all([
-			this.stock.list({ ...filter, olderThan, ...(at ? { at } : {}) }),
+			this.stock.list({ ...filter, olderThan, sold: [...off.sold.keys()], ...(at ? { at } : {}) }),
 			at ? this.stock.totals(at) : this.stock.totals(),
 			at ? this.stock.soldSince(null, since, at.locationId) : this.stock.soldSince(null, since),
 			this.holdsRepository.open({ reason: 'waiting_for_supplier', page: 1, pageSize: 1, ...(at ? { at } : {}) }),
@@ -257,9 +273,15 @@ export class StockService {
 			return fact.tracked && !fact.madeToOrder && here.onHand - here.held <= 0;
 		}).length;
 		return {
-			items: await this.rows(page.items, seeCost, at),
+			items: await this.rows(page.items, seeCost, at, off),
 			total: page.total,
-			counts: page.counts,
+			counts: {
+				...page.counts,
+				// Pieces, as the button says them; a cut of fabric counts as one.
+				soldToShip: off.sold.size
+					? page.sold.reduce((sum, row) => sum + (row.metre ? 1 : (off.sold.get(row.variantId) ?? 0)), 0)
+					: 0,
+			},
 			scope: { locationId: at?.locationId ?? null, inReach: view.inReach, seesCost: seeCost },
 			tiles: {
 				valueAtCostINR: value,
@@ -288,7 +310,7 @@ export class StockService {
 		const fact = (await this.stock.items([variantId])).get(variantId);
 		if (!fact) throw missing('Item');
 		const [rows, ledger, every] = await Promise.all([
-			this.rows([fact], seeCost && view.everywhere),
+			this.rows([fact], seeCost && view.everywhere, null, await this.offShelf(null)),
 			this.stock.ledger({ variantId, page: page.page, pageSize: page.pageSize }),
 			seeCost ? this.stock.layersOf(variantId) : Promise.resolve([]),
 		]);
@@ -350,8 +372,9 @@ export class StockService {
 	private async holdFor(write: StockAdjustmentWrite, fact: StockItemFacts): Promise<StockHoldRecord | null> {
 		if (!write.holdId) return null;
 		const hold = await this.holdsRepository.findById(write.holdId);
-		if (!hold || hold.variantId !== fact.variantId)
-			throw refuse('hold_not_found', 'That hold is not on this item.', 'holdId');
+		if (!hold) throw missing('Hold');
+		if (hold.variantId !== fact.variantId)
+			throw refuse('hold_not_on_item', 'That hold is not on this item.', 'holdId');
 		return hold;
 	}
 
@@ -365,7 +388,7 @@ export class StockService {
 		const hold = await this.holdFor(write, fact);
 		const locationId = await this.placeFor(write, principal, hold);
 		// §2: the change happens at one location, so it is judged on that location's stock.
-		const here = await this.stockWhere(fact, locationId);
+		const here = await this.writer.stockAt(fact, locationId);
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
@@ -391,7 +414,8 @@ export class StockService {
 			valueAtCostINR: canSeeCost(principal) && draw ? draw.valueINR : null,
 			costBreakdown: canSeeCost(principal) && draw ? draw.breakdown || null : null,
 			needsApproval: adjustmentNeedsApproval(write.action, holds(principal, 'stock.approve')),
-			refusal,
+			refusal: refusal?.detail ?? null,
+			refusalIssue: refusal && { code: refusal.code, params: refusal.values },
 			posting:
 				this.adjustmentBooks && (write.action === 'remove' || write.action === 'add')
 					? await this.adjustmentBooks
@@ -453,12 +477,12 @@ export class StockService {
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
-			facts: await this.stockWhere(fact, locationId),
+			facts: await this.writer.stockAt(fact, locationId),
 			soldBy: fact.soldBy,
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		if (refusal) throw refuse('adjustment_refused', refusal, 'quantity');
+		if (refusal) throw refuseProblem(refusal, 'quantity');
 		const canApprove = holds(principal, 'stock.approve');
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();
@@ -597,13 +621,13 @@ export class StockService {
 				);
 				return { record, done };
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse('stock_moved_meanwhile', 'Stock changed while saving. Reload and try again.');
+					const short = await this.writer.shortHere(error, fact);
+					throw short ?? refuse('stock_moved_meanwhile', 'Stock changed while saving. Reload and try again.');
 				}
 				throw error;
 			});
-		await this.writer.refreshShop([fact.productId]);
 		return {
 			outcome: 'applied',
 			request: result.record,
@@ -653,6 +677,7 @@ export class StockService {
 				byName: hold.byId ? (names.get(hold.byId) ?? 'Someone') : null,
 				status: hold.status,
 				overdue: holdOverdue(hold.since, today, settings.heldReminderDays),
+				locationId: hold.locationId ?? null,
 			};
 		});
 		return {
@@ -684,11 +709,11 @@ export class StockService {
 			holds(principal, 'stock.approve') ? this.requests.pendingCount() : Promise.resolve(0),
 			actor ? this.requests.unseenDecisions(actor) : Promise.resolve([]),
 			holds(principal, 'purchase_order.index')
-				? this.orders.list({ filter: 'late', page: 1, pageSize: 50, today })
+				? everyPage((page) => this.orders.list({ filter: 'late', today, ...page }))
 				: Promise.resolve(null),
 			holds(principal, 'purchase.index') ? this.entries.openPayables() : Promise.resolve([]),
 			holds(principal, 'stock.index')
-				? this.holdsRepository.open({ page: 1, pageSize: 200 })
+				? everyPage((page) => this.holdsRepository.open(page))
 				: Promise.resolve(null),
 		]);
 		const limit = addDays(today, -settings.unpaidAlertDays);
@@ -709,7 +734,7 @@ export class StockService {
 				decidedByName: request.decidedByName,
 				rejectReason: request.rejectReason,
 			})),
-			lateOrders: (late?.items ?? [])
+			lateOrders: (late ?? [])
 				.filter((order) => order.createdBy === actor)
 				.map((order) => ({
 					id: order.id,
@@ -723,7 +748,7 @@ export class StockService {
 				supplierName: entry.supplierName,
 				days: daysBetween(entry.billDate, today),
 			})),
-			heldOverdue: (held?.items ?? []).filter((hold) => holdOverdue(hold.since, today, settings.heldReminderDays))
+			heldOverdue: (held ?? []).filter((hold) => holdOverdue(hold.since, today, settings.heldReminderDays))
 				.length,
 		};
 	}

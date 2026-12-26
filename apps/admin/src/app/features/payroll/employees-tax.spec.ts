@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -16,6 +17,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 
 import { currentMonth } from './attendance-page';
 import { EmployeesPage, TAX_ROWS, employeeWrite, newDeclaration, yearOf } from './employees-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { EmployeeView, TaxDeclaration } from '@saha-textile/contracts';
 
@@ -121,7 +123,7 @@ async function employees(gateway: Record<string, unknown> = {}) {
 		imports: [
 			EmployeesPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -129,13 +131,14 @@ async function employees(gateway: Record<string, unknown> = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-12-01').provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{
 				provide: LocationsGateway,
 				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.edit']) } },
 			{
 				provide: NgbModal,
 				useValue: {
@@ -245,9 +248,9 @@ describe('a new employee’s tax for this year (TX1)', () => {
 		const { fixture, page, redraw } = await employees();
 		button(fixture, '#emp_add').click();
 		await redraw();
-		enter(modal('#emp_dob'), '1960-02-01');
+		pickDay(modal('#emp_dob'), '1960-02-01');
 		expect(page.form().dateOfBirth).toBe('1960-02-01');
-		enter(modal('#emp_dob'), '');
+		pickDay(modal('#emp_dob'), '');
 		expect(page.form().dateOfBirth).toBeNull();
 		enter(modal('#emp_prev_salary'), '120000');
 		enter(modal('#emp_prev_tds'), '5000');
@@ -256,9 +259,9 @@ describe('a new employee’s tax for this year (TX1)', () => {
 			previousSalaryINR: 120_000,
 			previousTdsINR: 5_000,
 		});
-		enter(modal('#emp_chosen_on'), '2026-04-10');
+		pickDay(modal('#emp_chosen_on'), '2026-04-10');
 		expect(page.declaration()?.chosenOn).toBe('2026-04-10');
-		enter(modal('#emp_chosen_on'), '');
+		pickDay(modal('#emp_chosen_on'), '');
 		expect(page.declaration()?.chosenOn).toBeNull();
 	});
 
@@ -292,8 +295,8 @@ describe('an employee on the old regime declares rent, 80C, 80D, a home loan and
 		await redraw();
 		expect(page.editing()?.id).toBe('e1');
 		expect(modal<HTMLSelectElement>('#emp_regime')?.value).toBe('old');
-		expect(modal<HTMLInputElement>('#emp_dob')?.value).toBe('1990-05-01');
-		expect(modal<HTMLInputElement>('#emp_chosen_on')?.value).toBe('2026-04-05');
+		expect(modal<HTMLInputElement>('#emp_dob')?.value).toBe('Tue, 1 May 1990');
+		expect(modal<HTMLInputElement>('#emp_chosen_on')?.value).toBe('Sun, 5 Apr 2026');
 		// Brief 26 TX5: a declaration saved before cities shows its "metro" yes as the city picker's own choice.
 		expect(modal<HTMLSelectElement>('#emp_rent_city')?.value).toBe('__metro_before');
 		expect(modal<HTMLInputElement>('#emp_rent')?.value).toBe('12000');
@@ -385,15 +388,15 @@ describe('the year worked under both regimes (TX1)', () => {
 	it('names a refusal, or says it simply failed', async () => {
 		const incomeTax = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_no_structure')))
+			.mockReturnValueOnce(throwError(() => refusal('employee_not_found')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page, notifier, redraw } = await employees({ incomeTax });
 		edit(fixture, 0).click();
 		await redraw();
 		await page.workOut();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_no_structure');
+		expect(notifier.showError).toHaveBeenLastCalledWith("This employee isn't there any more.");
 		await page.workOut();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(page.taxView()).toBeNull();
 	});
 });

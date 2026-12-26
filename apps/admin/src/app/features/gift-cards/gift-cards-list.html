@@ -121,14 +121,14 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'gc_col_card' | transloco }}</th>
-					<th>{{ 'gc_col_kind' | transloco }}</th>
-					<th>{{ 'gc_col_bought_by' | transloco }}</th>
-					<th>{{ 'gc_col_held_by' | transloco }}</th>
-					<th class="text-end">{{ 'gc_col_loaded' | transloco }}</th>
-					<th class="text-end">{{ 'gc_col_left' | transloco }}</th>
-					<th>{{ 'gc_col_expires' | transloco }}</th>
-					<th>{{ 'gc_col_status' | transloco }}</th>
+					<th class="holds-number">{{ 'gc_col_card' | transloco }}</th>
+					<th class="holds-label">{{ 'gc_col_kind' | transloco }}</th>
+					<th class="holds-person">{{ 'gc_col_bought_by' | transloco }}</th>
+					<th class="holds-person">{{ 'gc_col_held_by' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'gc_col_loaded' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'gc_col_left' | transloco }}</th>
+					<th class="holds-date">{{ 'gc_col_expires' | transloco }}</th>
+					<th class="holds-pill">{{ 'gc_col_status' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -143,8 +143,22 @@
 						<b class="font-monospace">•••• {{ row.last4 }}</b>
 					</td>
 					<td>{{ 'gc_kind_' + row.kind | transloco }}</td>
-					<td>{{ boughtBy(row) }}</td>
-					<td>{{ row.heldBy?.name ?? ('gc_not_added_yet' | transloco) }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="boughtBy(row)"
+						>
+							{{ boughtBy(row) }}
+						</span>
+					</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.heldBy?.name ?? ('gc_not_added_yet' | transloco)"
+						>
+							{{ row.heldBy?.name ?? ('gc_not_added_yet' | transloco) }}
+						</span>
+					</td>
 					<td class="text-end">{{ money(row.amountINR) }}</td>
 					<td class="text-end">{{ money(row.leftINR) }}</td>
 					<td>{{ day(row.nextExpiresOn ?? row.expiresOn) }}</td>

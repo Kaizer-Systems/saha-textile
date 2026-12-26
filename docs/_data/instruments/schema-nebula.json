@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-23",
+	"lastVerified": "2026-12-26",
 	"route": "/database/schema-nebula",
 	"title": "Schema Nebula",
 	"summary": "A map of existing and planned MongoDB collections, with one star per collection.",
@@ -19,6 +19,7 @@
 		"packages/adapters-db-mongo/test/rbac-persistence.test.ts",
 		"packages/contracts/src/marketing-consent.ts",
 		"packages/contracts/src/notification.ts",
+		"packages/contracts/src/promotional-sms-hours.ts",
 		"packages/contracts/src/stock-alert.ts"
 	],
 	"sourceAliases": {
@@ -33,11 +34,11 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 229,
-		"existingModelCount": 212,
-		"targetOnlyCount": 17,
+		"nodeCount": 235,
+		"existingModelCount": 219,
+		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
-		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
+		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
 	},
 	"clusters": [
 		{
@@ -190,15 +191,16 @@
 			"references": ["categories"]
 		},
 		{
-			"id": "tags",
-			"label": "tags",
+			"id": "productTags",
+			"label": "productTags",
 			"cluster": "catalog-taxonomy",
-			"currentState": "planned",
-			"targetAction": "add",
+			"currentState": "existing",
+			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "Loose merchandising and search labels that do not form a hierarchy.",
+			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events and coupons hold the tag's id, never its name. No shop answer carries one.",
 			"source": "catalog §7.4",
+			"currentModel": "packages/adapters-db-mongo/src/models/product-tag.model.ts",
 			"references": []
 		},
 		{
@@ -238,7 +240,14 @@
 			"purpose": "Product identity, localized SEO, classification, option definitions, merchandising, lifecycle, and searchable summary.",
 			"source": "catalog §7.7",
 			"currentModel": "packages/adapters-db-mongo/src/models/product.model.ts",
-			"references": ["categories", "tags", "attributeDefinitions", "addonTemplates", "mediaAssets", "taxClasses"]
+			"references": [
+				"categories",
+				"productTags",
+				"attributeDefinitions",
+				"addonTemplates",
+				"mediaAssets",
+				"taxClasses"
+			]
 		},
 		{
 			"id": "productDrafts",
@@ -315,7 +324,7 @@
 			"purpose": "Scoped discounts, coupons, and campaigns with timing and applicability rules.",
 			"source": "catalog §7.19",
 			"currentModel": "packages/adapters-db-mongo/src/models/promotion.model.ts",
-			"references": ["products", "categories", "tags"]
+			"references": ["products", "categories", "productTags"]
 		},
 		{
 			"id": "shopEvents",
@@ -328,7 +337,7 @@
 			"purpose": "Launch and sale events: a launch puts draft categories and products live at its start; a sale lays % off, rupees off or fixed prices over shop reads between its start and end. Both languages of the shop line and message, the popup image, publish state, the launch report, and the compact record a sale keeps after it ends.",
 			"source": "decisions § launch and sale events (2026-11-09)",
 			"currentModel": "packages/adapters-db-mongo/src/models/shop-event.model.ts",
-			"references": ["products", "categories", "categoryPlacements", "mediaAssets", "orders"]
+			"references": ["products", "categories", "categoryPlacements", "productTags", "mediaAssets", "orders"]
 		},
 		{
 			"id": "seoRoutes",
@@ -1192,6 +1201,19 @@
 			"references": []
 		},
 		{
+			"id": "countriesNotOffered",
+			"label": "countriesNotOffered",
+			"cluster": "content-seo-media",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "Settings › Countries we don’t offer: the countries left out of every country and phone-code list of the shop and the admin, the ISO code as the key, with the name and calling code copied from the shop’s country data (kept in step by a queued refresh) and a note. A country taken off the list keeps its row, marked removed, so the first rows never come back by a second run.",
+			"source": "decisions § Consent follow-ups, countries not offered, offer SMS hours, part payments (2026-12-24)",
+			"currentModel": "packages/adapters-db-mongo/src/models/country-not-offered.model.ts",
+			"references": []
+		},
+		{
 			"id": "languages",
 			"label": "languages",
 			"cluster": "content-seo-media",
@@ -1277,10 +1299,62 @@
 			"targetAction": "refactor",
 			"owningChunks": ["I"],
 			"blockingDecisions": [],
-			"purpose": "Offer SMS that fell outside the promotional hours, held until they next open: one per event and person under the send's own key, with when it is due, whether it was sent (and the sender's answer) or dropped (and why). Keeps no phone number.",
-			"source": "marketingConsent HeldOfferSms (owner, 23 Dec 2026)",
+			"purpose": "Every offer SMS of a published event, batched for the opening of its own country's sending window: one per event and person under the send's own key, with when it is due, the country and zones it was batched by, whether it was sent (and the sender's answer) or dropped (and why). Keeps no phone number.",
+			"source": "marketingConsent HeldOfferSms (owner, 23 and 24 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/held-offer-sms.model.ts",
 			"references": ["shopEvents", "marketingConsents", "messageOutbox"]
+		},
+		{
+			"id": "countryTimeZones",
+			"label": "countryTimeZones",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "Every country with its IANA time zones, loaded at start-up from the tz data Node's ICU ships and reloaded when its version changes; a country the tz data has no zone for has a row added by hand, which no reload overwrites. The offer SMS window reads it.",
+			"source": "decisions § Offer SMS by each country's hours (owner, 24 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
+			"references": []
+		},
+		{
+			"id": "countryHolidays",
+			"label": "countryHolidays",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "Each country's public holidays, one row per country and date with its name and source, and whether the date is only expected (it depends on the moon). An offer SMS sending-hours entry marked to skip public holidays allows nothing on these local dates. The researched lists are added at start-up for a country's year with no date stored; a year without a list is named on Settings › Offer SMS hours.",
+			"source": "decisions § Settings › Offer SMS hours (owner, 24 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
+			"references": []
+		},
+		{
+			"id": "promotionalSmsHours",
+			"label": "promotionalSmsHours",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "The offer SMS sending hours as dated rule data: one entry per country (or the default for every other country) and period, with the hours its rules allow and what we sent by weekday, whether it skips public holidays, its limit of promotional SMS a number, whether only an Administrator may change it, whether its sources are uncertain (with a note), its law-effective dates and its sources, and who added it and when. Starting entries are added at start-up for a country with none and never overwritten; Settings › Offer SMS hours adds new ones.",
+			"source": "decisions § Offer SMS by each country's hours (owner, 24 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
+			"references": []
+		},
+		{
+			"id": "promotionalSmsCounts",
+			"label": "promotionalSmsCounts",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "How many promotional SMS a number got in the last 24 hours, for the countries that limit them (Vietnam, Bangladesh: three): one row a number, kept as a one-way hash, with the send key and time of each SMS counted. Read and written in one step, so every copy counts together; a row removes itself a day after its last SMS.",
+			"source": "decisions § Settings › Offer SMS hours (owner, 24 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/sms-send-window.model.ts",
+			"references": []
 		},
 		{
 			"id": "sequences",
@@ -1800,7 +1874,7 @@
 			"purpose": "Coupons built in the coupon builder: kind and value, what they apply to, sale pieces in or out, minimum order, who may use them, channels, use limits, dates, and whether they combine.",
 			"source": "decisions § orders and checkout brief approved, with changes (2026-11-20)",
 			"currentModel": "packages/adapters-db-mongo/src/models/orders-build.model.ts",
-			"references": ["categories", "products"]
+			"references": ["categories", "products", "productTags"]
 		},
 		{
 			"id": "couponUses",
@@ -2282,6 +2356,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bill-parcels.model.ts",
 			"references": []
+		},
+		{
+			"id": "partyOpenings",
+			"label": "partyOpenings",
+			"cluster": "accounts-books",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "What customers and suppliers owed, or had paid ahead, when the books started: one document a bill or an advance, with what was settled on it since. A party has one standing of a number, side and kind.",
+			"source": "decisions § accounts, orders and wallet",
+			"currentModel": "packages/adapters-db-mongo/src/models/party-openings.model.ts",
+			"references": ["suppliers", "journalVouchers", "locations"]
 		},
 		{
 			"id": "selfInvoices",

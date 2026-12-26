@@ -1,23 +1,30 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Inject, Injectable, Module, Post, Res } from '@nestjs/common';
+import { PassThrough } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+
+import { Body, Controller, Inject, Injectable, Module, PayloadTooLargeException, Post, Res } from '@nestjs/common';
+import { RouteConfig } from '@nestjs/platform-fastify';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ExportRequest, type ExportColumn } from '@saha-textile/contracts';
 import {
-	csvText,
-	type AdminUserRepository,
-	type AuditLogRepository,
-	type DocumentRendererPort,
-} from '@saha-textile/core-domain';
+	EXPORT_BODY_MAX_BYTES,
+	EXPORT_PDF_CELLS_MAX,
+	EXPORT_PDF_ROWS_MAX_BYTES,
+	ExportRequest,
+	type ExportColumn,
+} from '@saha-textile/contracts';
+import { csvText, type AdminUserRepository, type AuditLogRepository } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { DOCUMENT_FONT } from '../documents/document-fonts';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { DocumentsModule } from '../documents/documents.module';
-import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, DOCUMENT_RENDERER } from '../infra/tokens';
+import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { escapeHtml as e } from '../purchasing/purchase-order-document';
 import { NotPlaceBound } from '../locations/place.decorator';
@@ -58,27 +65,32 @@ export function exportCsv(request: ExportRequest): string {
 	)}`;
 }
 
-/** Excel: the title and filters above, the header frozen, numbers as numbers in ₹ format, dates as dates, totals bold. */
+/** Rows written between two pauses, so a long file leaves the server free to answer others. */
+const ROWS_AT_ONCE = 500;
+
+/**
+ * Excel: the title and filters above, the header frozen, numbers as numbers in ₹ format, dates as dates, totals bold. It
+ * is written row by row: 20,000 rows held as a whole workbook take more memory than the API's container has.
+ */
 export async function exportXlsx(request: ExportRequest, company: string): Promise<Uint8Array> {
-	const book = new ExcelJS.Workbook();
+	const out = new PassThrough();
+	const file = buffer(out);
+	const book = new ExcelJS.stream.xlsx.WorkbookWriter({
+		stream: out,
+		useStyles: true,
+		useSharedStrings: true,
+	});
 	book.creator = company;
-	const sheet = book.addWorksheet(request.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
-	sheet.addRow([company]).font = { bold: true };
-	sheet.addRow([request.title]).font = { bold: true, size: 13 };
-	for (const f of request.filters) sheet.addRow([`${f.label}: ${f.value}`]);
-	const headerAt = sheet.rowCount + 2;
-	sheet.addRow([]);
-	const header = sheet.addRow(request.columns.map((c) => c.label));
-	header.font = { bold: true };
-	const value = (cell: Cell, column: ExportColumn) =>
-		column.kind === 'date' && typeof cell === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cell)
-			? new Date(`${cell}T00:00:00Z`)
-			: cell;
-	for (const r of request.rows) sheet.addRow(request.columns.map((c) => value(r[c.key] ?? null, c)));
-	if (request.totals) {
-		const totals = request.totals;
-		sheet.addRow(request.columns.map((c) => value(totals[c.key] ?? null, c))).font = { bold: true };
-	}
+	// The company, the title, the filters and an empty row stand above the header.
+	const headerAt = request.filters.length + 4;
+	const sheet = book.addWorksheet(request.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '), {
+		views: [{ state: 'frozen', ySplit: headerAt }],
+	});
+	sheet.autoFilter = {
+		from: { row: headerAt, column: 1 },
+		to: { row: headerAt, column: request.columns.length },
+	};
+	// A column's width and format are written before its first row.
 	request.columns.forEach((column, i) => {
 		const col = sheet.getColumn(i + 1);
 		// Wide enough for the heading and the longest value as it shows (browser check, 2 Dec: "RC/26-27/000001" was cut).
@@ -90,12 +102,34 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 		if (column.kind === 'money') col.numFmt = '"₹"#,##,##0.00';
 		if (column.kind === 'date') col.numFmt = 'dd mmm yyyy';
 	});
-	sheet.views = [{ state: 'frozen', ySplit: headerAt }];
-	sheet.autoFilter = {
-		from: { row: headerAt, column: 1 },
-		to: { row: headerAt, column: request.columns.length },
+	const write = (cells: (Cell | Date)[], font?: Partial<ExcelJS.Font>) => {
+		const row = sheet.addRow(cells);
+		if (font) row.font = font;
+		row.commit();
 	};
-	return new Uint8Array(await book.xlsx.writeBuffer());
+	write([company], { bold: true });
+	write([request.title], { bold: true, size: 13 });
+	for (const f of request.filters) write([`${f.label}: ${f.value}`]);
+	write([]);
+	write(
+		request.columns.map((c) => c.label),
+		{ bold: true },
+	);
+	const cells = (r: Record<string, Cell>) =>
+		request.columns.map((column) => {
+			const cell = r[column.key] ?? null;
+			return column.kind === 'date' && typeof cell === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cell)
+				? new Date(`${cell}T00:00:00Z`)
+				: cell;
+		});
+	for (const [at, row] of request.rows.entries()) {
+		write(cells(row));
+		if (at % ROWS_AT_ONCE === ROWS_AT_ONCE - 1) await new Promise(setImmediate);
+	}
+	if (request.totals) write(cells(request.totals), { bold: true });
+	sheet.commit();
+	await book.commit();
+	return new Uint8Array(await file);
 }
 
 /** When it was printed, as people in the shop read the time: "25 Nov 2026, 18:54 IST". */
@@ -116,15 +150,21 @@ export function printedAt(at: Date): string {
  * PDF: A4, landscape past six columns; the company, the report and its filters on top, who printed it and when (in
  * India's time) below the table, page x of y at the foot.
  */
-export function exportHtml(request: ExportRequest, company: string, printedBy: string, at: Date): string {
+export function exportHtml(
+	request: ExportRequest,
+	company: string,
+	printedBy: string,
+	at: Date,
+	fontFaces = '',
+): string {
 	const numeric = (c: ExportColumn) => c.kind === 'money' || c.kind === 'number';
 	const cells = (r: Record<string, Cell>) =>
 		request.columns
 			.map((c) => `<td class="${numeric(c) ? 'n' : ''}">${e(shownCell(r[c.key] ?? null, c))}</td>`)
 			.join('');
 	const filters = request.filters.map((f) => `<span>${e(f.label)}: <b>${e(f.value)}</b></span>`).join(' · ');
-	return `<!doctype html><html><head><meta charset="utf-8"><title>${e(request.title)}</title><style>
-body{font:9pt system-ui,sans-serif;color:#1b1f22;margin:0}h1{font-size:13pt;margin:0 0 2px}.co{font-weight:700}
+	return `<!doctype html><html><head><meta charset="utf-8"><title>${e(request.title)}</title><style>${fontFaces}
+body{font-family:${DOCUMENT_FONT};font-size:9pt;color:#1b1f22;margin:0}h1{font-size:13pt;margin:0 0 2px}.co{font-weight:700}
 .f{color:#5b6b72;margin:0 0 8px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #d6e0de;padding:3px 5px;text-align:left;vertical-align:top}
 th{font-size:8pt;color:#3d4a4f;background:#eef3f2}.n{text-align:right;white-space:nowrap}tr.t td{font-weight:700;border-top:2px solid #1b1f22}
 .by{color:#5b6b72;font-size:8pt;margin-top:6px}thead{display:table-header-group}</style></head><body>
@@ -132,6 +172,17 @@ th{font-size:8pt;color:#3d4a4f;background:#eef3f2}.n{text-align:right;white-spac
 <table><thead><tr>${request.columns.map((c) => `<th class="${numeric(c) ? 'n' : ''}">${e(c.label)}</th>`).join('')}</tr></thead>
 <tbody>${request.rows.map((r) => `<tr>${cells(r)}</tr>`).join('')}${request.totals ? `<tr class="t">${cells(request.totals)}</tr>` : ''}</tbody></table>
 <p class="by">Printed by ${e(printedBy)} at ${e(printedAt(at))}</p></body></html>`;
+}
+
+/**
+ * How many of an export's rows one PDF takes: the browser that draws it needs memory by the cell and by the length of its
+ * text. Counted on the whole list, so rows of uneven length give an even answer.
+ */
+export function pdfRowsMax(request: Pick<ExportRequest, 'columns' | 'rows'>): number {
+	const byCells = Math.floor(EXPORT_PDF_CELLS_MAX / request.columns.length);
+	const bytes = Buffer.byteLength(JSON.stringify(request.rows));
+	if (bytes <= EXPORT_PDF_ROWS_MAX_BYTES) return byCells;
+	return Math.min(byCells, Math.floor((request.rows.length * EXPORT_PDF_ROWS_MAX_BYTES) / bytes));
 }
 
 const TYPES = {
@@ -143,8 +194,7 @@ const TYPES = {
 @Injectable()
 export class ExportsService {
 	constructor(
-		@Inject(DocumentFormatsService) private readonly formats: Pick<DocumentFormatsService, 'seller'>,
-		@Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort,
+		@Inject(DocumentFormatsService) private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderPage'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 	) {}
@@ -162,23 +212,28 @@ export class ExportsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<{ fileName: string; contentType: string; data: Uint8Array }> {
+		if (request.format === 'pdf') {
+			const rows = pdfRowsMax(request);
+			if (request.rows.length > rows)
+				throw new PayloadTooLargeException(
+					codedRefusal('export_pdf_too_large', 'Too many entries for one PDF', 'rows', { rows }),
+				);
+		}
 		const company = (await this.formats.seller({ name: 'Saha Textile', lines: [] })).name;
 		let data: Uint8Array;
 		if (request.format === 'csv') data = new TextEncoder().encode(exportCsv(request));
 		else if (request.format === 'xlsx') data = await exportXlsx(request, company);
-		else
-			data = await this.renderer.renderPdf({
-				html: exportHtml(request, company, await this.printedBy(principal), now),
-				assets: [],
+		else {
+			const printedBy = await this.printedBy(principal);
+			data = await this.formats.renderPage({
+				html: (fontFaces) => exportHtml(request, company, printedBy, now, fontFaces),
 				title: request.title,
 				author: company,
-				page: {
-					size: 'A4',
-					landscape: request.columns.length > 6,
-					marginMm: { top: 12, right: 10, bottom: 14, left: 10 },
-				},
+				landscape: request.columns.length > 6,
+				marginMm: { top: 12, right: 10, bottom: 14, left: 10 },
 				footerHtml: `<div style="font:8px sans-serif;width:100%;text-align:right;padding-right:10mm">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>`,
 			});
+		}
 		if (request.area === 'accounts')
 			await this.audit.append({
 				id: `aud_${randomUUID()}`,
@@ -212,8 +267,12 @@ export class ExportsService {
 export class ExportsController {
 	constructor(private readonly exports: ExportsService) {}
 
-	/** Any signed-in admin: the rows come from a screen they already see. */
+	/**
+	 * Any signed-in admin: the rows come from a screen they already see. The whole list is in the request, so this route
+	 * alone takes a larger one than the API's ordinary limit (`bodyLimitFromRouteConfig` reads this off the route).
+	 */
 	@Post()
+	@RouteConfig({ bodyLimit: EXPORT_BODY_MAX_BYTES })
 	@ApiOperation({ operationId: 'exportFile', summary: 'A list or report as CSV, Excel or PDF (brief 25 EX1)' })
 	async file(
 		@Body(new ZodValidationPipe(ExportRequest)) body: ExportRequest,

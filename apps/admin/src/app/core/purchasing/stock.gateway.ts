@@ -138,8 +138,8 @@ export interface ValuationResponse {
 export interface UnpaidBillsResponse {
 	alertDays: number;
 	rows: Array<{
-		/** A purchase entry, or an expense bill (brief 25 EB2). */
-		kind?: 'purchaseEntry' | 'expenseBill';
+		/** A purchase entry, an expense bill, a self-invoice, or a bill still unpaid when the books started. */
+		kind?: 'purchaseEntry' | 'expenseBill' | 'selfInvoice' | 'openingBill';
 		id: string;
 		number: string | null;
 		supplierId: string;
@@ -260,6 +260,11 @@ export class StockGateway {
 	}
 
 	/* opening stock */
+	/** The super admin turns a posted count's differences round; the count stays, marked reversed. */
+	reverseCount(id: string, reason: string): Observable<StockCount> {
+		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/reverse`), { reason }, QUIET);
+	}
+
 	/* posted adjustments (accounts brief D5, E3) */
 
 	adjustment(id: string): Observable<AdjustmentDetail> {

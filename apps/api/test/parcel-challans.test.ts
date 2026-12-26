@@ -124,7 +124,18 @@ describe('ParcelChallansService', () => {
 			{ order: order(), shipment: parcel('p1', 'red'), earlier: [], invoice: null, at: AT },
 			{ tx: 1 } as never,
 		);
-		expect(issued).toEqual([['deliveryChallan', { tx: 1 }, AT, 'gst_wb']]);
+		expect(issued).toEqual([
+			[
+				'deliveryChallan',
+				{
+					date: '2026-12-22',
+					gstRegistrationId: 'gst_wb',
+					holder: { kind: 'parcelChallan', id: challans[0]?.id },
+					by: null,
+				},
+				{ tx: 1 },
+			],
+		]);
 		expect(challans).toHaveLength(1);
 		expect(ParcelChallan.parse(challans[0])).toMatchObject({
 			number: 'DC/26-27/000001',
@@ -145,6 +156,23 @@ describe('ParcelChallansService', () => {
 			totalINR: 2500,
 		});
 		expect(challans[0]?.id).toMatch(/^dc_/);
+	});
+
+	it('is never dated before the invoice whose pieces it carries (rule 55(5))', async () => {
+		const { made, issued } = service([invoice()]);
+		const challans = await made.issue(
+			{
+				order: order(),
+				shipment: parcel('p1', 'red'),
+				earlier: [],
+				invoice: null,
+				at: new Date('2026-12-20T06:00:00.000Z'),
+				by: 'adm_1',
+			},
+			{} as never,
+		);
+		expect(challans[0]?.date).toBe('2026-12-22');
+		expect(issued[0]?.[1]).toMatchObject({ date: '2026-12-22', by: 'adm_1' });
 	});
 
 	it('reads the invoice this dispatch made even before a read shows it, once', async () => {
@@ -363,10 +391,8 @@ describe('GET admin/orders/:id/delivery-challans/:challanId', () => {
 		await expect(controller(null).deliveryChallan('ord_x', 'dc_1', reply().chain)).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
-		await expect(controller({ id: 'ord_1' }).deliveryChallan('ord_1', 'dc_9', reply().chain)).rejects.toMatchObject(
-			{
-				response: { code: 'delivery_challan_not_found' },
-			},
+		await expect(controller({ id: 'ord_1' }).deliveryChallan('ord_1', 'dc_9', reply().chain)).rejects.toThrow(
+			'delivery_challan_not_found',
 		);
 	});
 

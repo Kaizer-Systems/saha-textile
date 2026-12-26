@@ -3,7 +3,7 @@ title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - package.json
     - apps/api/package.json
@@ -11,6 +11,7 @@ source_of_truth:
     - scripts/check-i18n-parity.mjs
     - scripts/check-icon-titles.mjs
     - scripts/check-single-copy.mjs
+    - scripts/check-query-fields.mjs
     - scripts/check-permission-registry.mjs
     - apps/api/src/locations/place.decorator.ts
 ---
@@ -47,10 +48,10 @@ Follow [Migration discipline](/database/transactions-and-generation#migration-di
 
 ## Adding a permission
 
-1. Add the code to `packages/contracts/src/permission.ts`.
+1. Add the code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, in alphabetical order; its resource and action are declared in `packages/contracts/src/permission.ts`.
 2. Declare it on the route with `@RequirePermissions`.
 3. Give the route its place mark from `apps/api/src/locations/place.decorator.ts`: `@AtPlace`, `@PlaceNamed`, `@WithinReach` or `@EveryPlaceOnly` for a route that reads or changes a location's records, or `@NotPlaceBound('<why>')` for one that belongs to the whole company. `apps/api/test/place-marks.test.ts` fails on an admin route with no mark.
-4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in the same file, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
+4. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when the registry and the codes the admin menu uses differ; a code that only the server checks goes in `SERVER_ONLY_PERMISSION_CODES` in `permission.ts`, with its reason. Add the code to the menu entry it opens, or to that list. `pnpm check:route-authorization` fails when an admin route declares no permission.
 
 ## API compatibility
 
@@ -66,12 +67,12 @@ An icon-only admin action takes its hover name from a translation key. `pnpm che
 
 A law value never sits in code: time limits, rates and rate lists, thresholds, legal dates and States live in dated rule data read by the document's own date, and a State comes from the GST registration, the location or the employee. `pnpm check:law-values` (part of `pnpm lint`) reads the git-tracked shipping source under `apps/*/src` and `packages/*/src` with TypeScript's scanner and fails on a new one:
 
-| Kind    | What it catches                                                                                                   |
-| ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `state` | A GST State code (01–38) as a string literal on a line about a State, such as `stateCode: shop.stateCode ?? '19'` |
-| `date`  | An ISO date as a string literal, such as `'2026-11-30'` or `'2026-04-01T00:00:00Z'`                               |
-| `rate`  | A `*_RATE` or `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax or money, or `max(28)` on a rate   |
-| `limit` | A constant named `*_LIMIT*`, `*_ABOVE*` or `*_FROM_INR` holding a number of four or more digits                   |
+| Kind    | What it catches                                                                                                                                                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | A GST State code (01–38) as a string literal on a line about a State, such as `stateCode: shop.stateCode ?? '19'`                                                                                                         |
+| `date`  | An ISO date as a string literal, such as `'2026-11-30'` or `'2026-04-01T00:00:00Z'`                                                                                                                                       |
+| `rate`  | A `*_RATE`, `*_RATES`, `*_PERCENT` or `*_PCT` constant, `* 0.18`, `* 18 / 100` or a share of an amount such as `profit * 0.9`, or `max(28)` on a rate                                                                     |
+| `limit` | A constant named `*_LIMIT*`, `*_ABOVE*`, `*_CAP*` or `*_FROM_INR` holding a number of four or more digits, or an amount such as `600_000` that a line about money compares with, takes the higher or lower of, or returns |
 
 Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason. An entry whose reason starts with LAW is a law value that belongs in rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
 
@@ -81,6 +82,20 @@ Code must stay right with any number of copies of each part. `pnpm check:single-
 outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
 unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
 per" index list, the race helper and the two-copy CI job.
+
+## Query filters
+
+The Mongo connection drops, without an error, a filter on a path the model's schema does not declare, and the query then matches every document. `pnpm check:query-fields` (part of `pnpm lint` and CI) reads every query on a model in `packages/adapters-db-mongo` and fails when a filter names an undeclared path, or cannot be read. When it fails, declare the field on the schema with its stored type, or correct the filter; a path that is free-form on purpose says so on the query with `.setOptions({ strictQuery: false })`. A field of a list with its own schema (`lines.sku`) follows that schema's setting, not the model's. [Engineering standards](../governance/engineering-standards.md#a-query-filters-only-on-fields-its-model-declares) gives the rule in full.
+
+| Command                                        | What it does                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `pnpm check:query-fields`                      | Builds the adapter's dependencies, then fails on any finding                |
+| `node scripts/check-query-fields.mjs --list`   | Every finding and every allowlisted one, as JSON                            |
+| `node scripts/check-query-fields.mjs --sites`  | Every query read: file, line, model, method and the keys cast               |
+| `node scripts/check-query-fields.mjs --writes` | Fields a write names that a strict schema does not declare; never a failure |
+| `node scripts/check-query-fields.mjs --prune`  | Allowlist entries that match nothing                                        |
+
+A list of `{ model, path }` that a query walks (the media owner registry) is named in the script's `REGISTRIES`, and each of its entries is cast on its own model.
 
 ## Security
 

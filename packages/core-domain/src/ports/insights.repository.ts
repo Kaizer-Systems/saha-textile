@@ -15,6 +15,7 @@ import type {
 	SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
 
+import type { InsightCreditSums } from '../insights/credit-rows';
 import type { InsightCustomerMapFacts } from '../insights/customer-map';
 import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
@@ -36,11 +37,18 @@ export interface InsightGroup {
 }
 
 export interface InsightRefreshState {
-	/** Orders changed up to here are in the summaries. */
+	/**
+	 * Where the refresh by each order's last-saved time had reached. Nothing moves or reads it: the refresh works from
+	 * the list of changed orders. Kept as stored.
+	 */
 	watermark: string | null;
 	refreshedAt: string | null;
 }
 
+/**
+ * `changed`: the orders on the list of changed orders, which every write of an order's money or goods adds to.
+ * `recent`: every order placed or saved in the look-back days, the net under the list. `all`: every order.
+ */
 export type InsightRefreshMode = 'changed' | 'recent' | 'all';
 
 /** A live, tracked saree with what restocking needs. */
@@ -49,6 +57,10 @@ export interface InsightStockItem {
 	variantId: string;
 	title: I18nString;
 	sku: string;
+	/** Sold by the piece or by the metre: `inStock` and `onOrder` are pieces, or metres. */
+	soldBy: 'piece' | 'metre';
+	/** False for a draft, switched-off or discontinued saree: its stock is still the shop's, but it is not selling. */
+	onSale: boolean;
 	categoryPath: string[];
 	inStock: number;
 	onOrder: number;
@@ -59,6 +71,8 @@ export interface InsightStockItem {
 	valueAtCost: number;
 	/** The last day a piece of it sold, from the summaries. */
 	lastSoldDay: string | null;
+	/** The day the oldest of what is on the shelf came in. */
+	onShelfSince: string | null;
 	terms: Record<string, string>;
 }
 
@@ -82,6 +96,7 @@ export interface InsightDelivery {
 	postalCode: string | null;
 }
 
+/** Quantities are pieces, or metres of fabric. */
 export interface InsightSupplierFacts {
 	supplierId: string;
 	name: string;
@@ -123,7 +138,7 @@ export interface InsightSummaryLine {
  * figure comes from the daily summaries the refresh writes, never from a page-load scan of orders.
  */
 export interface InsightsRepository {
-	/** Rewrites the summaries of orders changed since the watermark, of the last 35 days, or of everything. */
+	/** Rewrites the summaries of the orders on the list of changed orders, of the look-back days, or of everything. */
 	refresh(input: {
 		mode: InsightRefreshMode;
 		settings: InsightSettings;
@@ -137,6 +152,8 @@ export interface InsightsRepository {
 		slice: InsightSlice,
 		dim: InsightDimension,
 	): Promise<Array<{ key: string | null; amount: number; pieces: number }>>;
+	/** Money given back on credit notes in the slice, by what it went back for (returned goods, a price cut, a parcel not delivered). */
+	creditsByPart(slice: InsightSlice): Promise<InsightCreditSums[]>;
 	/** Returns grouped (and split) by any dimension a return holds, for the chart builder. */
 	returnsCube(
 		slice: InsightSlice,
@@ -144,11 +161,12 @@ export interface InsightsRepository {
 		split: InsightBuilderDimension | null,
 	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>>;
 	/**
-	 * Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, value at cost).
+	 * Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, or metres of fabric;
+	 * value at cost).
 	 * `roles` names the attributes that are fabric, colour and occasion, so a fact carries those terms.
 	 */
 	stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
-	/** Purchase lines on posted entries billed in the range (spend at cost, pieces), with the same terms. */
+	/** Purchase lines on posted entries billed in the range (spend at cost, pieces or metres), with the same terms. */
 	purchaseFacts(range: InsightRange, roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
 	/** Each expense ledger's net debit per month in the range. */
 	costFacts(range: InsightRange): Promise<InsightFact[]>;
@@ -161,9 +179,10 @@ export interface InsightsRepository {
 	 * delivery address), each order's language and GSTIN, and how their account signs in. At most `limit`.
 	 */
 	customerMapFacts(slice: InsightSlice, limit: number): Promise<InsightCustomerMapFacts[]>;
+	/** What each variant sold per day: `measured` is pieces, or metres of fabric, the unit `stock()` counts in. */
 	variantDaily(
 		range: InsightRange,
-	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>>;
+	): Promise<Array<{ variantId: string; productId: string; day: string; measured: number; sales: number }>>;
 
 	/** The summary rows of one grain in a range, oldest first, at most `limit`, for the report builder. */
 	summaryLines(grain: 'sales' | 'returns', range: InsightRange, limit: number): Promise<InsightSummaryLine[]>;
@@ -180,11 +199,14 @@ export interface InsightsRepository {
 	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
 
 	stock(): Promise<InsightStockItem[]>;
-	/** Closing balance per day for each variant, from the stock ledger. */
-	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>>;
-	/** Each variant's stock at the start of a day, from the stock ledger. */
+	/**
+	 * Closing balance per day for each variant, from the stock ledger, in pieces or metres of fabric. Null for the days
+	 * before its first stock movement: it was not sold out then, it was not there yet.
+	 */
+	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, Array<number | null>>>;
+	/** Each variant's stock at the start of a day, from the stock ledger, in pieces or metres of fabric. */
 	openingStock(day: string): Promise<Map<string, number>>;
-	/** Pieces received into stock per variant within a range (purchases and opening stock). */
+	/** Pieces, or metres of fabric, received into stock per variant within a range (purchases and opening stock). */
 	received(range: InsightRange): Promise<Map<string, number>>;
 	/** Days on which a variant's purchase orders went out and their goods came in. */
 	reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }>;
@@ -192,8 +214,10 @@ export interface InsightsRepository {
 
 	orderPaths(range: InsightRange): Promise<InsightOrderPath[]>;
 	deliveries(range: InsightRange): Promise<InsightDelivery[]>;
-	returnReasons(range: InsightRange): Promise<Array<{ reason: string; count: number }>>;
-	undeliveredByState(range: InsightRange): Promise<Map<string, number>>;
+	/** Returns whose goods came back in the slice, by reason. */
+	returnReasons(slice: InsightSlice): Promise<Array<{ reason: string; count: number }>>;
+	/** Orders of the slice whose parcel came back undelivered or was lost, by State. */
+	undeliveredByState(slice: InsightSlice): Promise<Map<string, number>>;
 
 	hearts(range: InsightRange): Promise<Map<string, number>>;
 	alerts(range: InsightRange): Promise<Map<string, number>>;
@@ -205,6 +229,11 @@ export interface InsightsRepository {
 
 	events(): Promise<InsightEventFacts[]>;
 	expenses(range: InsightRange): Promise<InsightExpenseLine[]>;
+	/**
+	 * What couriers' posted bills charge, before GST, for the parcels of the slice's orders, and how many of those orders
+	 * the bills name. A bill kept as one sum names none.
+	 */
+	courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }>;
 
 	settings(): Promise<InsightSettings>;
 	/** Refuses with `stale_revision` when someone saved first. */

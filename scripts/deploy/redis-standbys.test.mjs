@@ -2,10 +2,12 @@
  * Redis standbys and Sentinels (owner pick R3-D a): with copies.redis above 1, the main Redis and each standby on a
  * server of their own and their own port, three Sentinels placed on three servers (Redis's servers first, then the
  * other data servers), the apps given the Sentinels instead of one Redis, each server's settings and the Sentinel's
- * password, and the checks that refuse fewer than three servers. One Redis stays exactly as before.
+ * password, and the checks that refuse fewer than three servers. One Redis stays exactly as before. Then the scripts on
+ * a server: a standby that leads after a failure, and a rotated password that reaches Redis and its Sentinels.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -241,15 +243,181 @@ test('each server’s release: its copy’s port and the main it follows, its Se
 test('the scripts: the Sentinel after its standby synced, Redis saved from its main only, every redis-cli on its port', () => {
 	const wave = readFileSync(join(BIN, 'deploy-wave.sh'), 'utf8');
 	assert.match(wave, /if runs redis-sentinel; then\n\t\tif runs redis; then redis_synced \|\|/);
-	assert.match(wave, /grep -q '\^master_link_status:up\$'/);
 	assert.match(wave, /if runs redis-sentinel; then DATA_SECRET_FILES\+=' redis-sentinel-password'; fi/);
 	assert.match(readFileSync(join(BIN, 'backup.sh'), 'utf8'), /sed -n 's\/\^role:\/\/p'\)" != slave \]\] && return 0/);
 	for (const script of ['backup.sh', 'lib.sh', 'move-step.sh']) {
 		for (const line of readFileSync(join(BIN, script), 'utf8')
 			.split('\n')
 			.filter((one) => one.includes('redis-cli ') && !one.trim().startsWith('#'))) {
-			assert.match(line, /redis-cli -p "\$\{?(REDIS_PORT:-6379\}|port)"/, `${script}: ${line.trim()}`);
+			assert.match(
+				line,
+				/redis-cli -p "\$\{?(REDIS_PORT:-6379\}|port|SENTINEL_PORT)"/,
+				`${script}: ${line.trim()}`,
+			);
 		}
 	}
 	assert.match(readFileSync(join(BIN, 'lib.sh'), 'utf8'), /-x CONFIG SET masterauth >\/dev\/null &&\n/);
+});
+
+/** Runs bash with bin/lib.sh loaded, a folder of its own as the server, and these commands first on its path. */
+function onServer(script, { commands = {}, env = {}, dir = mkdtempSync(join(tmpdir(), 'redis-standbys-')) } = {}) {
+	const bin = join(dir, 'bin');
+	mkdirSync(bin, { recursive: true });
+	for (const [name, body] of Object.entries(commands)) {
+		writeFileSync(join(bin, name), body);
+		chmodSync(join(bin, name), 0o755);
+	}
+	const run = spawnSync('bash', ['-c', `source "${join(BIN, 'lib.sh')}"\n${script}`], {
+		encoding: 'utf8',
+		env: {
+			...process.env,
+			PATH: `${bin}:${process.env.PATH}`,
+			SAHA_TEXTILE_ROOT: join(dir, 'root'),
+			D: dir,
+			...env,
+		},
+	});
+	return { ...run, dir };
+}
+/** One function of a script that cannot be loaded by itself. */
+const functionOf = (script, name) =>
+	new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'm').exec(readFileSync(join(BIN, script), 'utf8'))[0];
+
+test('a deploy after a failure: a standby that the Sentinels made the main has nothing to copy', () => {
+	const synced = (info, replica = '--replicaof db-1 6379') =>
+		onServer(
+			`${functionOf('deploy-wave.sh', 'redis_synced')}
+RELEASE=r1; HEALTH_TIMEOUT=1
+layout_value() { printf '%s' "$REPLICA"; }
+compose_for() { printf "$INFO"; }
+redis_synced && echo in-step || echo behind`,
+			{ env: { INFO: info, REPLICA: replica } },
+		).stdout;
+	assert.equal(synced('role:slave\\r\\nmaster_link_status:up\\r\\n'), 'in-step\n');
+	assert.equal(synced('role:master\\r\\nconnected_slaves:1\\r\\n'), 'in-step\n');
+	assert.equal(synced('role:slave\\r\\nmaster_link_status:down\\r\\n'), 'behind\n');
+	assert.equal(synced(''), 'behind\n', 'Redis did not answer');
+	assert.equal(synced('', '--replica-announce-ip db-1'), 'in-step\n', 'the layout’s main is not asked');
+});
+
+test('rotation: the Redis password where Redis runs, the Sentinels’ own with a restart, both put back the same way', () => {
+	const rotate = (services, script) => {
+		const dir = mkdtempSync(join(tmpdir(), 'redis-standbys-'));
+		for (const [folder, value] of [
+			['root/data-secrets', 'old'],
+			['release/secrets', 'new'],
+		]) {
+			mkdirSync(join(dir, folder), { recursive: true });
+			for (const name of ['redis-password', 'redis-sentinel-password'])
+				writeFileSync(join(dir, folder, name), `${value}-${name}\n`);
+		}
+		const run = onServer(
+			`release_services() { printf ' %s ' "$SERVICES"; }
+change_redis_password() { echo "redis from $(cat "$2") to $(cat "$DATA_SECRETS/redis-password")" >>"$D/did"; }
+restart_data_service() { echo "restart $2" >>"$D/did"; }
+${script}`,
+			{ dir, env: { SERVICES: services } },
+		);
+		const read = (path) => (existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : '');
+		return {
+			...run,
+			did: read('did').split('\n').slice(0, -1),
+			held: () => read('root/data-secrets/redis-sentinel-password'),
+		};
+	};
+	const both = 'rotate_data_secrets "$D/release" "$D/before" 0 "redis-password redis-sentinel-password"';
+	const changed = rotate('redis redis-sentinel', both);
+	assert.equal(changed.status, 0, changed.stderr);
+	assert.deepEqual(changed.did, ['redis from old-redis-password to new-redis-password', 'restart redis-sentinel']);
+	assert.equal(changed.held(), 'new-redis-sentinel-password\n');
+	// The third Sentinel's server holds the Redis password's file and no Redis.
+	const third = rotate('redis-sentinel', both);
+	assert.equal(third.status, 0, third.stderr);
+	assert.deepEqual(third.did, ['restart redis-sentinel']);
+	const back = rotate(
+		'redis redis-sentinel',
+		`${both} && : >"$D/did" && restore_data_secrets "$D/release" "$D/before"`,
+	);
+	assert.equal(back.status, 0, back.stderr);
+	assert.deepEqual(back.did, ['redis from new-redis-password to old-redis-password', 'restart redis-sentinel']);
+	assert.equal(back.held(), 'old-redis-sentinel-password\n');
+});
+
+test('a Sentinel signs in again to every copy: once a rotation is live, and later when it holds a copy for down', () => {
+	const signs = (when, { flags = 'slave', port = '26379', answer = 'OK' } = {}) => {
+		const run = onServer(
+			`layout_value() { printf '%s' "$PORT_HERE"; }
+exec_one() { shift 2; "$@"; }
+sentinel_signs_in r1 ${when}`,
+			{
+				env: { PORT_HERE: port, SENTINEL_PORT: port, FLAGS: flags, ANSWER: answer },
+				commands: {
+					'redis-cli': `#!/usr/bin/env bash
+case "$*" in
+*'SENTINEL MASTER'*) printf 'name\\nsaha-textile\\nflags\\nmaster\\n' ;;
+*'SENTINEL REPLICAS'*) printf 'name\\ndb-1:6379\\nflags\\n%s\\n' "$FLAGS" ;;
+*'SENTINEL SET'*) echo "$* < $(cat)" >>"$D/did"; echo "$ANSWER" ;;
+esac
+`,
+				},
+			},
+		);
+		const did = join(run.dir, 'did');
+		return { status: run.status, did: existsSync(did) ? readFileSync(did, 'utf8') : '' };
+	};
+	const set = /^-p 26379 --no-auth-warning -x SENTINEL SET saha-textile auth-pass < \n$/;
+	assert.match(signs('always').did, set);
+	assert.deepEqual(signs('if-down'), { status: 0, did: '' });
+	assert.match(signs('if-down', { flags: 's_down,slave' }).did, set);
+	assert.equal(signs('always', { answer: 'ERR No such master with that name' }).status, 1);
+	assert.deepEqual(signs('always', { port: '' }), { status: 0, did: '' }, 'no Sentinel on this server');
+	// Live runs after every server's data wave, so by then every copy has the password; the ten-minute look is the net.
+	const live = functionOf('deploy-wave.sh', 'wave_live');
+	assert.ok(
+		live.indexOf('sentinel_signs_in "$RELEASE" always') < live.indexOf('rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"'),
+	);
+	assert.match(readFileSync(join(BIN, 'reboot-check.sh'), 'utf8'), /^sentinel_signs_in "\$RELEASE" if-down \|\|/m);
+});
+
+test('a Sentinel’s start: its settings once, its passwords from the server’s files every time', () => {
+	const part = readFileSync(join(ROOT, 'docker/production/parts/sentinel.yaml'), 'utf8');
+	const command = / {6}- >-\n((?: {8}.*\n)+)/
+		.exec(part)[1]
+		.replace(/\n {8}/g, ' ')
+		.trim()
+		.replaceAll('$$', '$');
+	assert.match(command, / && exec redis-sentinel \/data\/sentinel\.conf$/);
+	const dir = mkdtempSync(join(tmpdir(), 'sentinel-'));
+	const conf = join(dir, 'sentinel.conf');
+	const start = (redis, own) => {
+		writeFileSync(join(dir, 'sentinel-redis-password'), `${redis}\n`);
+		writeFileSync(join(dir, 'redis-sentinel-password'), `${own}\n`);
+		const here = command.replaceAll('/run/secrets/', `${dir}/`).replaceAll('/data/', `${dir}/`);
+		const run = spawnSync('sh', ['-c', here.replace(/exec redis-sentinel .*$/, 'true')], {
+			encoding: 'utf8',
+			env: { ...process.env, SENTINEL_PORT: '26379', SENTINEL_ANNOUNCE: 'db-1', REDIS_MAIN: 'db-1 6379' },
+		});
+		assert.equal(run.status, 0, run.stderr);
+		return readFileSync(conf, 'utf8').trim().split('\n');
+	};
+	const first = start('redis-1', 'own-1');
+	assert.ok(first.includes('sentinel monitor saha-textile db-1 6379 2'));
+	const passwords = (redis, own) => [
+		`requirepass ${own}`,
+		`sentinel sentinel-pass ${own}`,
+		`sentinel auth-pass saha-textile ${redis}`,
+	];
+	assert.deepEqual(first.slice(-3), passwords('redis-1', 'own-1'));
+	// What it wrote as it learned: another main, the other Sentinels, and its own password as a user.
+	const learned = [
+		'port 26379',
+		'user default on sanitize-payload #0123 ~* &* +@all',
+		'requirepass "own-1"',
+		'sentinel monitor saha-textile app-1 6380 2',
+		'sentinel sentinel-pass "own-1"',
+		'sentinel auth-pass saha-textile redis-1',
+		'sentinel known-sentinel saha-textile web-1 26381 0a1b',
+	];
+	writeFileSync(conf, `${learned.join('\n')}\n`);
+	assert.deepEqual(start('redis-2', 'own-2'), [learned[0], learned[3], learned[6], ...passwords('redis-2', 'own-2')]);
 });

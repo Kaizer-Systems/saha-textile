@@ -11,6 +11,13 @@ import {
 	viewChild,
 } from '@angular/core';
 
+import {
+	pickedWords,
+	type CodeChecks,
+	type CodeHistory,
+	type PullFile,
+	type VendorAnswer,
+} from '@saha-textile/release-console-contracts';
 import { injectInfiniteQuery, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { CodeDiff } from './code-diff';
@@ -24,9 +31,8 @@ import { KitBanner, KitPanel } from '../../kit/panel';
 import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
 import { Loading } from '../../shared/loading';
+import { WhenBox } from '../../shared/when-box';
 import { byDay, diffRows, fileRows } from '../pulls/pull-view';
-
-import type { CodeChecks, CodeHistory, PullFile, VendorAnswer } from '@saha-textile/release-console-contracts';
 
 /** A commit's checks in words, for its chip. */
 const CHECKS_SAID: Record<CodeChecks, string> = {
@@ -43,7 +49,7 @@ const CHECKS_SAID: Record<CodeChecks, string> = {
  */
 @Component({
 	selector: 'rc-code-history',
-	imports: [KitBlocks, Loading, CodeSwitcher],
+	imports: [KitBlocks, Loading, CodeSwitcher, WhenBox],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -84,26 +90,17 @@ const CHECKS_SAID: Record<CodeChecks, string> = {
 					(change)="nav.go({ author: $any($event.target).value.trim() || null })"
 				/>
 			</div>
-			<div class="fld">
-				<label>Since</label>
-				<input
-					class="in"
-					type="date"
-					aria-label="Commits since"
-					[value]="nav.param('since')"
-					(change)="nav.go({ since: $any($event.target).value || null })"
-				/>
-			</div>
-			<div class="fld">
-				<label>Until</label>
-				<input
-					class="in"
-					type="date"
-					aria-label="Commits until"
-					[value]="nav.param('until')"
-					(change)="nav.go({ until: $any($event.target).value || null })"
-				/>
-			</div>
+			<rc-when-box
+				boxId="rc-commit-days"
+				label="Days"
+				[picks]="asked()"
+				[last]="today()"
+				[openEnd]="true"
+				[placeholder]="anyDay()"
+				kind="days"
+				[today]="today()"
+				(picked)="nav.go({ since: $event[0] ?? null, until: $event[1] ?? null })"
+			/>
 		</div>
 		@if (q.isPending()) {
 			<rc-loading what="Reading the commits from GitHub…" />
@@ -140,6 +137,24 @@ export class CodeHistoryTab {
 	protected readonly count = (n: number) => n.toLocaleString('en-IN');
 	readonly copied = signal('');
 	private readonly more = viewChild<ElementRef<HTMLElement>>('more');
+
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	/** Today in India by the console's API: no commit is later. */
+	protected readonly today = computed(() => this.mode.data()?.today ?? null);
+	/** The days in the address: from the first on, or a first and a last. */
+	protected readonly asked = computed(() =>
+		this.nav.param('since') ? [this.nav.param('since'), this.nav.param('until')].filter(Boolean) : [],
+	);
+	/** An address with a last day alone still counts, and the empty box says so. */
+	protected readonly anyDay = computed(() => {
+		const until = this.nav.param('until');
+		return until ? `up to ${pickedWords(until)}` : 'any day';
+	});
 
 	readonly q = injectInfiniteQuery(() => {
 		const filters = {

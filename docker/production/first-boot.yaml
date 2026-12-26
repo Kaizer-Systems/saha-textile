@@ -257,6 +257,39 @@ write_files:
       Persistent=false
       [Install]
       WantedBy=timers.target
+  # After every start of the server its live release brings its parts back and checks them (bin/boot.sh): Docker leaves
+  # a container stopped that was stopped by hand, as the app copies are before a reboot. Kept in step with BOOT_SCRIPT
+  # and BOOT_UNIT in bin/lib.sh, which installs them on a server made before them.
+  - path: /usr/local/sbin/saha-textile-boot
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # After every start of the server the live release brings its parts back (its bin/boot.sh; the release before it has the
+      # script when the live one is older than it). Nothing before the first deploy.
+      for name in current previous; do
+        release="$(readlink -f "/opt/saha-textile/$name" 2>/dev/null)"
+        if [ -n "$release" ] && [ -f "$release/bin/boot.sh" ]; then
+          exec bash "$release/bin/boot.sh"
+        fi
+      done
+      exit 0
+  - path: /etc/systemd/system/saha-textile-boot.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Bring back every part this server runs after a start, and check it
+      Wants=docker.service network-online.target
+      After=docker.service network-online.target
+      # A part that is not back is looked at again every 2 minutes, five times in an hour at most; then a person must look.
+      StartLimitIntervalSec=1h
+      StartLimitBurst=5
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/saha-textile-boot
+      Restart=on-failure
+      RestartSec=2min
+      [Install]
+      WantedBy=multi-user.target
   # The scaler's host helper (scaler design §1): carries the server's scaler's requests to receive-release.sh. It is the
   # live release's own script, so it follows every release; with no release live it waits and tries again. Kept in step
   # with SCALER_HOST_UNIT in bin/lib.sh, which installs it on a server made before it.
@@ -309,7 +342,8 @@ write_files:
       [Unit]
       Description=Nightly encrypted backup of the database and Redis this server runs
       Wants=docker.service
-      After=docker.service
+      # A backup missed while the server was off runs after the start, once the database is back.
+      After=docker.service saha-textile-boot.service
       [Service]
       Type=oneshot
       ExecStart=/opt/saha-textile/bin/nightly-backup.sh
@@ -439,6 +473,7 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  - [systemctl, enable, saha-textile-boot.service]
   - [systemctl, enable, --now, chrony]
   - [systemctl, restart, chrony]
   - [systemctl, enable, --now, saha-textile-clock-status.timer]

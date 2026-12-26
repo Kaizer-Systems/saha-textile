@@ -1,10 +1,14 @@
-import type { FixedAsset, FixedAssetWrite } from '@saha-textile/contracts';
+import { AssetCorrection, AssetDisposal, type FixedAsset, type FixedAssetWrite } from '@saha-textile/contracts';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AssetsController } from '../src/assets/assets.controller';
 import { AssetsService } from '../src/assets/assets.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { dayChecks, dayRefusal } from './day-checks';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
 /**
  * Fixed assets the books start with (FY 2025-26 audit V-14, CA round 4 K1.1 a; F-06): an asset used before the books
@@ -49,7 +53,8 @@ const write = (over: Partial<FixedAssetWrite> = {}): FixedAssetWrite => ({
 	inputGst: 'claimed',
 	reference: 'Opening balances',
 	depreciationBeforeBooksINR: 53_000,
-	acquisition: { kind: 'books' },
+	// The ledger the opening balances hold its cost in.
+	acquisition: { kind: 'books', ledgerId: 'led_computers' },
 	...over,
 });
 
@@ -74,6 +79,11 @@ const asset = (id: string, over: Partial<FixedAsset> = {}): FixedAsset => ({
 	disposalINR: null,
 	accumulatedPaise: 5_300_000,
 	depreciatedThrough: '2025-03',
+	charges: [],
+	disposal: null,
+	disposalRuns: 0,
+	salesTakenBack: [],
+	cancellation: null,
 	assetLedgerId: 'led_computers',
 	acquisitionVoucherId: null,
 	createdBy: 'adm_acc',
@@ -104,7 +114,7 @@ function build(
 		balancesAtLocations: vi.fn(
 			async (_day: string, _principal: unknown, _only: readonly string[]) => options.balances ?? {},
 		),
-		addLedger: vi.fn(async () => ({ id: 'led_new' })),
+		ensureRoleLedger: vi.fn(async () => 'led_new'),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
 	};
 	const company = {
@@ -116,6 +126,11 @@ function build(
 		{ findVoucherByKey: async () => null } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		options.noCompany ? null : (company as never),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks({ booksStartOn: START }),
 	);
 	return { service, repo, ledger, store, company };
 }
@@ -135,11 +150,40 @@ describe('an asset used before the books start (V-14, K1.1 a)', () => {
 		});
 		// Already in the opening balances: nothing posted.
 		expect(ledger.post).not.toHaveBeenCalled();
-		// None charged before: the months before the books start are still never depreciated here.
-		expect(await service.create(write({ depreciationBeforeBooksINR: undefined }), accountant, now)).toMatchObject({
+		// None charged before (0 said): the months before the books start are still never depreciated here.
+		expect(await service.create(write({ depreciationBeforeBooksINR: 0 }), accountant, now)).toMatchObject({
 			accumulatedPaise: 0,
 			depreciatedThrough: '2025-03',
 		});
+	});
+
+	it('waits for what the earlier books charged and for its cost’s ledger: silence is not nil', async () => {
+		const needed = refusal('asset_earlier_depreciation_needed');
+		const { service, repo } = build();
+		await expect(
+			service.create(write({ depreciationBeforeBooksINR: undefined }), accountant, now),
+		).rejects.toMatchObject(needed);
+		await expect(service.create(write({ acquisition: { kind: 'books' } }), accountant, now)).rejects.toMatchObject(
+			refusal('asset_cost_ledger_needed'),
+		);
+		expect(repo.insert).not.toHaveBeenCalled();
+		// One saved before the question was asked: no month, no sale, no correction and no edit until it is answered.
+		const silent = asset('silent', {
+			depreciationBeforeBooksINR: undefined,
+			accumulatedPaise: 0,
+			depreciatedThrough: '2025-03',
+		});
+		const asked = build({ assets: [silent] }).service;
+		expect(await asked.preview('2025-04')).toMatchObject({ rows: [], needEarlier: ['FA-silent'] });
+		await expect(asked.post('2025-04', accountant, now)).rejects.toMatchObject(needed);
+		const sale = AssetDisposal.parse({ on: '2025-04-20', proceedsINR: 0, version: 0 });
+		await expect(asked.disposalPreview('silent', sale, accountant, now)).rejects.toMatchObject(needed);
+		const mistake = AssetCorrection.parse({ on: '2025-04-20', ledgerId: 'x', reason: 'A contract', version: 0 });
+		await expect(asked.correct('silent', mistake, accountant, now)).rejects.toMatchObject(needed);
+		const { costINR: _cost, putToUseOn: _day, acquisition: _how, ...fields } = write();
+		const renamed = { ...fields, depreciationBeforeBooksINR: undefined, version: 0 };
+		await expect(asked.update('silent', renamed)).rejects.toMatchObject(needed);
+		expect((await asked.update('silent', { ...renamed, depreciationBeforeBooksINR: 0 })).accumulatedPaise).toBe(0);
 	});
 
 	it('refuses earlier depreciation for an asset first used in these books, or with no start day set', async () => {
@@ -201,7 +245,7 @@ describe('the ledger that holds an asset already in the books (F-06)', () => {
 			now,
 		);
 		expect(added.assetLedgerId).toBe('led_computers_printers');
-		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
 	});
 
 	it('refuses a ledger outside Fixed assets, or one the chart hasn’t got', async () => {
@@ -279,15 +323,15 @@ describe('no depreciation for a month before the books start (V-14)', () => {
 		const { service, ledger } = build({ assets: [asset('a1')] });
 		expect(await service.preview('2021-10')).toMatchObject({ month: '2021-10', rows: [], totalPaise: 0 });
 		await expect(service.post('2025-03', accountant, now)).rejects.toMatchObject(
-			refusal('depreciation_before_books'),
+			dayRefusal('depreciation_before_books'),
 		);
 		expect(ledger.post).not.toHaveBeenCalled();
 	});
 
-	it('starts an asset entered before this fix from the books’ first month, not from its first month of use', async () => {
-		// Put to use in 2021, never depreciated here: April 2025 is its first month in these books.
+	it('starts an asset nothing was charged on from the books’ first month, not from its first month of use', async () => {
+		// Put to use in 2021, never depreciated anywhere: April 2025 is its first month in these books.
 		const legacy = asset('a1', {
-			depreciationBeforeBooksINR: undefined,
+			depreciationBeforeBooksINR: 0,
 			accumulatedPaise: 0,
 			depreciatedThrough: null,
 		});
@@ -413,7 +457,7 @@ describe('the register check’s route (V-14, F-06)', () => {
 		const assets = {
 			ledgerTie: vi.fn((...args: unknown[]) => ['tie', ...args]),
 		};
-		const c = new AssetsController(assets as never, {} as never);
+		const c = new AssetsController(assets as never, {} as never, {} as never);
 		expect([c.ledgerTie({ on: '2025-03-31' }, accountant), c.ledgerTie({})]).toEqual([
 			['tie', '2025-03-31', accountant],
 			['tie', undefined, undefined],

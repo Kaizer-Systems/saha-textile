@@ -102,6 +102,13 @@ describe.skipIf(!hasMongoEnv())('TDS and supplier payments (integration, rs0)', 
 			expect(await tds.forSource('expenseBillPayment', id('pay_none'))).toBeNull();
 		});
 
+		it('keeps what the rate was applied to beside the payment it was deducted from, and nothing when they are one', async () => {
+			const rent = deduction('rent_once', '2099-03-31', { baseINR: 60_000, taxedINR: 180_000, amountINR: 3_600 });
+			await tx.withTransaction((context) => tds.insertDeduction(rent, context));
+			expect(await tds.forSource('expenseBillPayment', id('pay_rent_once'))).toEqual(rent);
+			expect(await tds.forSource('expenseBillPayment', id('pay_oct_a'))).not.toHaveProperty('taxedINR');
+		});
+
 		it('takes one deduction a payment at most', async () => {
 			await expect(
 				tds.insertDeduction(

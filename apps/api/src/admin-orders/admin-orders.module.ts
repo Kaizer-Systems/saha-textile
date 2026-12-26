@@ -3,13 +3,16 @@ import { Module } from '@nestjs/common';
 import { AddressesModule } from '../addresses/addresses.module';
 
 import { AuthModule } from '../auth/auth.module';
+import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CurrencyModule } from '../currency/currency.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../edocs/edocs-order-bridge';
 import { EDocsModule } from '../edocs/edocs.module';
 import { GeoModule } from '../geo/geo.module';
 import { APP_CONFIG } from '../config/app-config';
 import { buildCheckoutGateways, buildPaymentRequestPorts } from '../infra/payment-gateway-factory';
+import { ProviderSignIns } from '../infra/provider-sign-ins';
 import {
 	CHECKOUT_GATEWAYS,
 	EINVOICE_PORT,
@@ -20,6 +23,7 @@ import {
 import { ShippingModule } from '../shipping/shipping.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService } from './admin-order-create.service';
 import {
@@ -29,8 +33,13 @@ import {
 	AdminOrdersController,
 } from './admin-orders.controller';
 import { AdminOrdersService } from './admin-orders.service';
+import { AccountMoneyService } from '../party-openings/account-money.service';
+import { ParcelEndStatesController } from './parcel-end-states.controller';
+import { ParcelEndStatesService } from './parcel-end-states.service';
 import { BusinessAddressesService } from './business-addresses.service';
 import { BusinessReceiptsService } from './business-receipts.service';
+import { BusinessReceiptUndoController, OrderPaymentUndoController } from './receipt-undo.controller';
+import { ReceiptUndoService } from './receipt-undo.service';
 import { OrderNoticesService } from './order-notices.service';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -44,7 +53,11 @@ import { ParcelChallansService } from './parcel-challans.service';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
 import { PaymentRequestSweep } from './payment-request-sweep';
+import { CreditReminderRound } from './credit-reminder-round';
+import { CreditRemindersService } from './credit-reminders.service';
 import { PaymentRequestsService } from './payment-requests.service';
+import { RupeeOrderController } from './rupee-order.controller';
+import { RupeeOrderService } from './rupee-order.service';
 
 /** The admin ordering system (orders and checkout brief, approved 2026-11-20). */
 @Module({
@@ -68,6 +81,10 @@ import { PaymentRequestsService } from './payment-requests.service';
 		LocationsModule,
 		// B10-PROMO: a cancelled order's promotional gift card money goes back to its cards.
 		GiftCardsModule,
+		// A-65: cash staff take on an order or a business's account, against the limit on cash from one person.
+		CashModule,
+		// Part 9: the days a parcel left and came, the days money may be given, and the day an order was taken.
+		DateRulesModule,
 	],
 	controllers: [
 		AdminOrdersController,
@@ -75,11 +92,20 @@ import { PaymentRequestsService } from './payment-requests.service';
 		AdminBusinessReceiptsController,
 		AdminBusinessAddressesController,
 		PayPageController,
+		// A-31: "Cheque bounced" and "Receipt entered wrongly", on an order payment and on a business receipt.
+		OrderPaymentUndoController,
+		BusinessReceiptUndoController,
+		// A parcel marked delivered, come back or lost by mistake goes back to "on the way".
+		ParcelEndStatesController,
+		// "Switch to ₹" on an unpaid order in another currency.
+		RupeeOrderController,
 	],
 	providers: [
 		AdminCartService,
 		AdminOrdersService,
 		BusinessReceiptsService,
+		AccountMoneyService,
+		ReceiptUndoService,
 		BusinessAddressesService,
 		AdminOrderCreateService,
 		OrderStock,
@@ -87,23 +113,38 @@ import { PaymentRequestsService } from './payment-requests.service';
 		PieceHolds,
 		// Order to Invoice brief, picture 17: a parcel's delivery challans.
 		ParcelChallansService,
+		// How a parcel ends without reaching the buyer (come back, lost), and the order's status worked out from it.
+		ParcelEndStatesService,
+		RupeeOrderService,
 		PaymentRequestsService,
 		PaymentRequestSweep,
+		// Order to Invoice brief, picture 18: payment reminders for a tax invoice on credit, and their timed round.
+		CreditRemindersService,
+		CreditReminderRound,
 		OpenOrdersService,
+		// Freezes on every line sold whether it can be returned; the shop's checkout and the counter use it too.
+		ReturnableAtSale,
 		OrderNoticesService,
-		{ provide: CHECKOUT_GATEWAYS, useFactory: buildCheckoutGateways, inject: [APP_CONFIG, INR_PAYMENT_GATEWAY] },
+		{
+			provide: CHECKOUT_GATEWAYS,
+			useFactory: buildCheckoutGateways,
+			inject: [APP_CONFIG, INR_PAYMENT_GATEWAY, ProviderSignIns],
+		},
 		{ provide: PAYMENT_REQUEST_PORTS, useFactory: buildPaymentRequestPorts, inject: [CHECKOUT_GATEWAYS] },
 		// No e-invoice or e-way bill integration yet: Raise falls back to typing the details by hand.
 		{ provide: EINVOICE_PORT, inject: [EDocsOrderBridge], useFactory: eInvoicePortFrom },
 		{ provide: EWAYBILL_PORT, inject: [EDocsOrderBridge], useFactory: eWayBillPortFrom },
 	],
 	exports: [
+		AccountMoneyService,
 		AdminCartService,
 		AdminOrdersService,
 		OrderStock,
 		PieceHolds,
+		ParcelEndStatesService,
 		OrderNoticesService,
 		PaymentRequestsService,
+		ReturnableAtSale,
 		PAYMENT_REQUEST_PORTS,
 		CHECKOUT_GATEWAYS,
 	],

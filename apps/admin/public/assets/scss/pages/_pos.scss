@@ -1178,3 +1178,120 @@ footer {
 		}
 	}
 }
+
+/**=====================
+    Create order and the counter: names, amounts and controls that fit
+==========================**/
+// A product card's name takes two lines and its stock line up to three, in full, instead of being cut at a fixed
+// height ("3 in stock · 2 at Barasat warehouse, 1 at Madhyamgram" was cut after the first place).
+.product-box .product-detail {
+	.name {
+		-webkit-line-clamp: 2 !important;
+		min-height: 2.5em;
+		height: auto !important;
+	}
+
+	.sold.weight {
+		display: -webkit-box !important;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3 !important;
+		line-clamp: 3 !important;
+		white-space: normal !important;
+		min-height: 2.5em;
+		height: auto !important;
+		max-height: none !important;
+	}
+}
+
+// A cart row: the name has the row's width beside its picture and up to three lines, and the − and + box sits on
+// the line under it, level with the price, instead of floating over the corner of the name.
+.cart-listing li .cart-content {
+	width: calc(100% - 78px) !important;
+	max-width: none !important;
+	flex: 1 1 auto;
+
+	h4 {
+		width: 100% !important;
+		-webkit-line-clamp: 3 !important;
+	}
+
+	> div {
+		display: flex !important;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 4px;
+	}
+
+	.qty-box {
+		position: static !important;
+		margin: 0 !important;
+		transform: none !important;
+	}
+}
+
+// Checkout's cart keeps the name clear of the line's amount on its right.
+app-order-checkout .cart-listing li .cart-content h4 {
+	width: calc(100% - 84px) !important;
+}
+
+// A summary row's name and amount never touch, and an amount stays on one line.
+.pos-detail-card .summary-total li,
+.tracking-total li {
+	gap: 10px;
+}
+
+.tracking-total li > span {
+	white-space: nowrap;
+}
+
+// Create order's three controls (Order for, Customer, Currency) are one height. A long customer name ends in "…"
+// before the × instead of running under it, and the currency's letters stay clear of its arrow.
+app-order-buyer-card {
+	.btn-group .btn {
+		height: 45px;
+	}
+
+	.form-label-title {
+		height: 22px;
+		line-height: 22px;
+	}
+
+	select2 {
+		display: block;
+		height: 45px;
+	}
+
+	.select2-container {
+		width: 100% !important;
+		height: 45px !important;
+		min-height: 0 !important;
+	}
+
+	.select2-selection--single {
+		height: 45px !important;
+		min-height: 0 !important;
+		padding: 0 12px !important;
+	}
+
+	.select2-selection__rendered {
+		height: 29px !important;
+		line-height: 29px !important;
+		padding: 0 !important;
+
+		> span:first-child {
+			display: block !important;
+			max-width: calc(100% - 46px) !important;
+			overflow: hidden !important;
+			text-overflow: ellipsis !important;
+			white-space: nowrap !important;
+		}
+	}
+
+	#order_currency {
+		height: 45px !important;
+		padding-left: 12px !important;
+		padding-right: 30px !important;
+		letter-spacing: 0;
+		background-position: right 10px center !important;
+	}
+}

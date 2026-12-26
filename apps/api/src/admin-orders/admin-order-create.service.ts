@@ -23,6 +23,7 @@ import {
 	type CouponTryResult,
 	type Customer,
 	type CustomerBuyerOption,
+	type DateStamp,
 	type Order,
 	type OrderAddress,
 	type OrderLine,
@@ -30,10 +31,13 @@ import {
 	type SavedAddressRow,
 } from '@saha-textile/contracts';
 import {
+	cashBuyerOf,
 	type AdminOrderRepository,
 	applyCoupons,
+	type AuditLogRepository,
 	type BusinessRepository,
 	canOrderAtAll,
+	chargedToAccount,
 	checkCredit,
 	type CouponContext,
 	type CouponDefinition,
@@ -44,8 +48,11 @@ import {
 	type CustomerRepository,
 	decideInvoiceAddress,
 	derivePaymentStatus,
+	CouponUsedUpError,
 	DuplicateOrderKeyError,
+	firstMomentOf,
 	isPlaceable,
+	istDay,
 	type LedgerRepository,
 	lineFrom,
 	onAccountDueDate,
@@ -71,11 +78,16 @@ import {
 
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { paymentFacts } from '../date-rules/records-money';
 import { adminLineConfig } from './admin-line-snapshot';
 import { CurrencyService } from '../currency/currency.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	COUPON_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -90,19 +102,22 @@ import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BooksPostingService } from '../ledger/books-posting';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
+import { AccountHoldService } from '../invoicing/account-hold.service';
 import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
-import { refuseStale } from '../orders-setup/orders-audit';
+import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
+import { takeCouponUses } from './coupon-uses';
 import { OrderStock } from './order-stock';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
-const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Who may do what at checkout, from the person's permissions. */
 export interface CheckoutRights {
@@ -120,7 +135,6 @@ interface Built {
 	delivery: CheckedPostalAddress & { savedAddressId: string | null };
 	billing: CheckedPostalAddress & { savedAddressId: string | null };
 	lines: AdminCartLine[];
-	coupons: CouponDefinition[];
 	zone: Order['zone'];
 	rate: { currency: string; rateFromINR: number; markupPercent: number };
 	couponByLine: Map<string, number>;
@@ -192,6 +206,27 @@ export class AdminOrderCreateService {
 		@Optional()
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
+		/** What the order writes on its business's account. Always wired: a missing provider stops the start. */
+		@Inject(AccountHoldService)
+		private readonly accountHold: Pick<
+			AccountHoldService,
+			'goesOnAccount' | 'moneyFollows' | 'creditInTurn'
+		> | null = null,
+		/**
+		 * The date rules (Part 9): the day an order may be given, and its money. The app always wires them: a missing
+		 * provider stops the start.
+		 */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** An order keyed after the day it was taken is listed there. Always wired, as above. */
+		@Inject(AUDIT_LOG_REPOSITORY)
+		private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/**
@@ -280,8 +315,9 @@ export class AdminOrderCreateService {
 				lineId: line.lineId,
 				productId: line.productId,
 				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
-				onSale: line.setOnSale || fact.facts.currentSaleINR !== null,
+				onSale: line.setOnSale || !!line.sale,
 				zonePriced: false,
 				isSet: Boolean(line.setHeading),
 			};
@@ -348,6 +384,7 @@ export class AdminOrderCreateService {
 					title: line.title,
 					unitPriceINR: line.unitPriceINR,
 					quantity: line.quantity,
+					lineTotalINR: line.lineTotalINR,
 					onSale: couponLine.onSale,
 					reason: share?.reason ?? couponLineReason(definition, couponLine),
 					amountINR: round2(
@@ -414,8 +451,8 @@ export class AdminOrderCreateService {
 		const planned = withPlan({ shipsFromLocationId: null, lines }, plan);
 		return {
 			lines: view.lines.map((line) => {
-				const own = planned.lines.find((row) => row.lineId === line.lineId);
-				const at = own ? lineFrom(planned, own) : null;
+				// Every cart line is built as an order line under its own id.
+				const at = lineFrom(planned, planned.lines.find((row) => row.lineId === line.lineId) as OrderLine);
 				return { lineId: line.lineId, locationId: at, locationName: at ? (names.get(at) ?? null) : null };
 			}),
 			places: (plan?.places ?? []).map((id) => ({ id, name: names.get(id) ?? id })),
@@ -428,7 +465,12 @@ export class AdminOrderCreateService {
 		const built = await this.build(input, rights, now);
 		const { quote } = built;
 		if (quote.shipping.cannotShip.length) {
-			throw new ConflictException(codedRefusal('cannot_ship', 'Remove the pieces that cannot go there', 'lines'));
+			const stay = new Set(quote.shipping.cannotShip.map((row) => row.lineId));
+			throw new ConflictException(
+				codedRefusal('cannot_ship', 'Remove the pieces that cannot go there', 'lines', {
+					skus: namesInWords(built.lines.filter((line) => stay.has(line.lineId)).map((line) => line.sku)),
+				}),
+			);
 		}
 		const method = input.payment.method;
 		// A typed payment is off by its own method (UPI, bank transfer, card), as the quote lists it, not as "manual".
@@ -452,6 +494,21 @@ export class AdminOrderCreateService {
 				}),
 			);
 		}
+		const at = now.toISOString();
+		const sold = this.orderLines(built, at, actor.id);
+		// Date rules: an order keyed later is dated the day it was taken. Today is now, with its time.
+		const orderedOn = input.orderedOn && input.orderedOn !== istDay(now) ? input.orderedOn : null;
+		const orderedStamp = orderedOn ? await this.checkOrderDay(orderedOn, actor, now) : null;
+		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
+		const orderDay = orderedOn ?? istDay(now);
+		// One still on its way has no day yet: "Mark received" gives it one.
+		if (typed?.received)
+			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
+				person: actor.dates ?? null,
+				record: paymentFacts({ createdAt }),
+				now,
+				path: 'payment.payment.receivedOn',
+			});
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const heldTakes = quote.held?.takesINR ?? 0;
@@ -498,10 +555,11 @@ export class AdminOrderCreateService {
 			Math.round(input.payment.payment.amountINR * 100) > Math.round((quote.totals.totalINR - takenINR) * 100)
 		)
 			throw new BadRequestException(
-				codedRefusal('payment_over_balance', 'That is more than is due after the wallet', 'amountINR'),
+				codedRefusal('payment_over_rest', 'That is more than is due after the wallet', 'amountINR', {
+					restINR: round2(quote.totals.totalINR - takenINR),
+				}),
 			);
-		const at = now.toISOString();
-		const lines = this.orderLines(built, at, actor.id);
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const placedWith = method === 'manual' ? 'manual' : method === 'keepOpen' ? 'keepOpen' : method;
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: built.buyer.kind === 'person' ? built.buyer.customer.id : null,
@@ -574,7 +632,8 @@ export class AdminOrderCreateService {
 				}),
 			],
 			revision: 0,
-			createdAt: at,
+			...(orderedOn ? { orderedOn } : {}),
+			createdAt,
 			updatedAt: at,
 		};
 		// On account: a person is refused above (notABusiness), and build() refuses a business without its customer terms.
@@ -583,7 +642,7 @@ export class AdminOrderCreateService {
 				? {
 						business: (built.buyer as Extract<Built['buyer'], { kind: 'business' }>).business,
 						dueOn: onAccountDueDate(
-							istDay(now),
+							orderDay,
 							(
 								(built.buyer as Extract<Built['buyer'], { kind: 'business' }>).business.roles
 									.customer as NonNullable<Business['roles']['customer']>
@@ -592,16 +651,45 @@ export class AdminOrderCreateService {
 						overrideReason: input.payment.creditOverrideReason,
 					}
 				: null;
+		const { businessAccounts } = await this.settings.get();
 		for (let attempt = 0; ; attempt += 1) {
 			try {
 				const placed = await this.transactions.withTransaction(async (context) => {
-					const orderNumber = await this.numbers.orderNumber(context, now);
+					// R1-28: the limit is asked again in the account's turn, so two orders at once never both pass on it.
+					const limit =
+						onAccount && quote.credit
+							? await this.accountHold?.creditInTurn(
+									onAccount.business.id,
+									quote.credit.thisOrderINR,
+									businessAccounts,
+									context,
+								)
+							: null;
+					if (limit?.refusal && !(limit.refusal === 'overLimit' && this.overrideAllowed(input, rights)))
+						throw new ConflictException(
+							codedRefusal('method_off', 'That payment method cannot be used here', 'payment', {
+								reason: limit.refusal,
+							}),
+						);
+					const orderNumber = await this.numbers.orderNumber(context, now, orderDay);
 					let order: Order = { ...base, id: `ord_${randomUUID()}`, orderNumber };
-					order = await this.stock.route(order);
+					order = await this.stock.route(order, context, istDay(now));
 					// Part 7 (§8, 8.3): kept at the location it ships from, only while that location holds them free.
 					await this.stock.reserve(order, order.lines, actor.id, context, at, { guardLocation: true });
 					const payments: OrderPayment[] = [];
 					if (typed) {
+						const collector = typed.method === 'cashOnDelivery' ? (typed.collector ?? 'staff') : null;
+						// A-65: cash already in our staff's hands counts toward the limit on cash from one person.
+						if (typed.received && collector === 'staff')
+							await this.cashReceipts?.refuseOver(
+								{
+									day: typed.receivedOn,
+									buyer: cashBuyerOf(order),
+									cashINR: typed.amountINR,
+									orders: [{ orderId: order.id, cashINR: typed.amountINR }],
+								},
+								context,
+							);
 						// Revision 11 (Q-b): picked where the payment was taken (never where the order ships from), as
 						// Record payment does; checked again by Payment methods.
 						const place = this.paymentMethods
@@ -635,8 +723,8 @@ export class AdminOrderCreateService {
 							reference: typed.reference,
 							gateway: null,
 							paypal: null,
-							collector: null,
-							collectedBy: null,
+							collector,
+							collectedBy: collector ? (typed.collectedBy ?? null) : null,
 							receivedOn: typed.received ? typed.receivedOn : null,
 							// N4: money on a new order is an advance, so a receipt voucher, counted by the GST registration of
 							// the place the order ships from, else of the place the money was taken.
@@ -767,48 +855,82 @@ export class AdminOrderCreateService {
 					for (const payment of payments) {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
-						await this.books?.paymentReceived(payment, saved, context, actor.id);
+						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
+						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						await this.books?.paymentReceived(payment, saved, context, actor.id, {
+							keepCustomerPayment: true,
+							mayPostWhenClosed: actor.mayPostWhenClosed,
+							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+						});
 					}
-					for (const coupon of built.coupons) {
-						await this.couponRepo.recordUse(coupon.id, this.buyerKey(built), saved.id, context);
-					}
+					await takeCouponUses(this.couponRepo, saved, context);
+					// Who keyed it and when, beside the day it was given: the row is this moment's own.
+					if (orderedStamp)
+						await auditOrdersChange(
+							this.audit,
+							actor.id,
+							'order.ordered_on',
+							'order',
+							saved.id,
+							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
-					if (onAccount) {
-						await this.ledgers.append(
-							{
-								id: `led_${randomUUID()}`,
-								businessId: onAccount.business.id,
-								side: 'receivable',
-								kind: 'orderOnAccount',
-								amountINR: quote.totals.totalINR,
-								documentType: 'order',
-								documentId: saved.id,
-								documentNumber: saved.orderNumber,
-								dueOn: onAccount.dueOn,
-								note: onAccount.overrideReason,
-								reversalOf: null,
-								agreement: null,
-								at,
-								by: actor.id ?? 'unknown',
-							},
+					// The whole order is held and what the wallet or held money paid is given to the account (R1-02); held money
+					// taken off a business's account for an order paid otherwise leaves the account the same way.
+					if (onAccount)
+						await this.accountHold?.goesOnAccount(
+							saved,
+							{ dueOn: onAccount.dueOn, note: onAccount.overrideReason },
+							actor.id,
+							at,
 							context,
 						);
-					}
+					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
 					return saved;
 				});
 				await this.saveNewAddresses(input, built.buyer);
 				if (placed.status === 'placed') await this.notices?.send(placed, ['order_confirmed']);
 				return placed;
 			} catch (error) {
-				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && attempt < 4) continue;
+				if (isOrderNumberClash(error) && attempt < 4) {
+					// B-24: the next try takes another number (a counting format's counter is moved past this one).
+					await this.numbers.skipOrderNumber(now, orderDay);
+					continue;
+				}
 				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
 					const first = await this.orders.findByIdempotencyKey(input.idempotencyKey);
 					if (first) return first;
 				}
+				// B-11: its last use went to another order between this screen's price and Place order. Nothing is saved.
+				if (error instanceof CouponUsedUpError)
+					throw new ConflictException(
+						codedRefusal('coupon_used_up', 'That coupon has no uses left for this order', 'couponCodes', {
+							// Only the coupons this order was priced with take a use.
+							coupon: (
+								quote.coupons.find(
+									(row) => row.couponId === error.couponId,
+								) as (typeof quote.coupons)[number]
+							).code,
+							limit: error.limit,
+						}),
+					);
 				throw error;
 			}
 		}
+	}
+
+	/**
+	 * Date rules: the day of an order keyed later. It posts nothing, so only the books' start, today and a closed year
+	 * limit it: a locked or filed month takes it, and its invoice and its money go by days of their own.
+	 */
+	private async checkOrderDay(day: string, actor: Actor, now: Date): Promise<DateStamp | null> {
+		if (!this.dates) return null;
+		return this.dates.check('order.orderedOn', day, {
+			person: actor.dates ?? null,
+			now,
+			path: 'orderedOn',
+		});
 	}
 
 	/**
@@ -948,7 +1070,7 @@ export class AdminOrderCreateService {
 		if (problems.length) {
 			throw new ConflictException(
 				codedRefusal('cart_problems', 'Some lines cannot be ordered as they are', 'lines', {
-					skus: problems.map((line) => line.sku).join(','),
+					skus: namesInWords(problems.map((line) => line.sku)),
 				}),
 			);
 		}
@@ -974,6 +1096,7 @@ export class AdminOrderCreateService {
 		const decision = decideInvoiceAddress({
 			policy: shippingSettings.abroadPolicy,
 			homeCountry: shippingSettings.homeCountry,
+			buyerGstin: buyer.kind === 'business' ? buyer.business.gstin : null,
 			billing: { ...billing, country: billing.countryCode ?? billing.country },
 			delivery: { ...delivery, country: delivery.countryCode ?? delivery.country },
 			givenAtCheckout: addressInIndia,
@@ -1046,8 +1169,10 @@ export class AdminOrderCreateService {
 				lineId: line.lineId,
 				productId: line.productId,
 				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
-				onSale: !line.zonePrice && (line.setOnSale || fact.facts.currentSaleINR !== null),
+				// On sale when a sale set the line's price, never by reading the sales a second time.
+				onSale: !line.zonePrice && (line.setOnSale || !!line.sale),
 				zonePriced: line.zonePrice?.kind === 'priced' && line.zonePrice.rule.tier !== 'retail',
 				isSet: Boolean(line.setHeading),
 			};
@@ -1119,34 +1244,6 @@ export class AdminOrderCreateService {
 		// only for staff who may keep orders open. Placing it otherwise is refused like any method that is off.
 		if (!settings.openOrders.enabled) methodsOff.push({ method: 'keepOpen', reason: 'switchedOff' });
 		else if (!rights.keepOpen) methodsOff.push({ method: 'keepOpen', reason: 'noPermission' });
-		let credit: AdminCheckoutQuote['credit'] = null;
-		if (buyer.kind === 'business') {
-			// buyer() has refused a business that doesn't buy from us, so its customer terms are here.
-			const customer = buyer.business.roles.customer as NonNullable<Business['roles']['customer']>;
-			if (!canOrderAtAll(customer.standing)) {
-				throw new ConflictException(
-					codedRefusal('business_blocked', 'This business cannot order now', 'buyer'),
-				);
-			}
-			const outstanding = Math.max(0, await this.ledgers.balance(buyer.business.id, 'receivable'));
-			const check = checkCredit({
-				standing: customer.standing,
-				limitINR: customer.creditLimitINR,
-				outstandingINR: outstanding,
-				orderINR: totalINR,
-				businessAccounts: settings.businessAccounts,
-			});
-			credit = {
-				limitINR: customer.creditLimitINR,
-				usedINR: outstanding,
-				thisOrderINR: totalINR,
-				availableINR: check.availableINR,
-				dueOn: onAccountDueDate(istDay(now), customer.creditDays),
-			};
-			if (check.refusal) methodsOff.push({ method: 'onAccount', reason: check.refusal });
-		} else {
-			methodsOff.push({ method: 'onAccount', reason: 'notABusiness' });
-		}
 		if (view.currency !== 'INR') {
 			for (const method of ['upi', 'bankTransfer', 'card', 'cashOnDelivery'] as const) {
 				if (settings.manualPaymentCurrency === 'homeCurrencyOnly') continue;
@@ -1155,12 +1252,11 @@ export class AdminOrderCreateService {
 		}
 		const warnings: AdminCheckoutQuote['warnings'] = [];
 		if (
-			settings.warnIndiaBillingForeignCurrency &&
-			warnIndiaBillingForeignCurrency(billing.countryCode ?? billing.country, view.currency)
+			warnIndiaBillingForeignCurrency(billing.countryCode ?? billing.country, view.currency) &&
+			settings.warnIndiaBillingForeignCurrency
 		) {
 			warnings.push('indiaBillingForeignCurrency');
 		}
-		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
 		// The customer's wallet (owner, 29 Nov): the person's or the business's own balance (developer, 30 Nov), taken
 		// off when staff leave it ticked.
@@ -1183,6 +1279,38 @@ export class AdminOrderCreateService {
 						holds: [],
 					}
 				: null;
+
+		let credit: AdminCheckoutQuote['credit'] = null;
+		if (buyer.kind === 'business') {
+			// buyer() has refused a business that doesn't buy from us, so its customer terms are here.
+			const customer = buyer.business.roles.customer as NonNullable<Business['roles']['customer']>;
+			if (!canOrderAtAll(customer.standing)) {
+				throw new ConflictException(
+					codedRefusal('business_blocked', 'This business cannot order now', 'buyer'),
+				);
+			}
+			// R1-02: only what the order leaves to pay goes on the account. Held money of an order on account is on it already.
+			const heldApartINR = heldOrder && !chargedToAccount(heldOrder.order) ? heldTakesINR : 0;
+			const onAccountINR = round2(totalINR - takesINR - heldApartINR);
+			const outstanding = Math.max(0, await this.ledgers.balance(buyer.business.id, 'receivable'));
+			const check = checkCredit({
+				standing: customer.standing,
+				limitINR: customer.creditLimitINR,
+				outstandingINR: outstanding,
+				orderINR: onAccountINR,
+				businessAccounts: settings.businessAccounts,
+			});
+			credit = {
+				limitINR: customer.creditLimitINR,
+				usedINR: outstanding,
+				thisOrderINR: onAccountINR,
+				availableINR: check.availableINR,
+				dueOn: onAccountDueDate(input.orderedOn ?? istDay(now), customer.creditDays),
+			};
+			if (check.refusal) methodsOff.push({ method: 'onAccount', reason: check.refusal });
+		} else {
+			methodsOff.push({ method: 'onAccount', reason: 'notABusiness' });
+		}
 
 		const quote: AdminCheckoutQuote = {
 			wallet,
@@ -1252,7 +1380,6 @@ export class AdminOrderCreateService {
 			delivery,
 			billing,
 			lines: view.lines,
-			coupons: definitions.filter((coupon) => applied.some((row) => row.couponId === coupon.id)),
 			zone: zone ? { zoneId: zone.id, code: zone.code, name: zone.name, version: zone.version } : null,
 			rate,
 			couponByLine,
@@ -1286,11 +1413,11 @@ export class AdminOrderCreateService {
 				lineTotalINR,
 				lineTotalPaid: convert(lineTotalINR),
 				pricing: {
-					regularUnitINR:
+					...saleOnLine(
+						line.sale,
 						line.zonePrice?.kind === 'priced' ? line.zonePrice.retailUnitPriceINR : line.unitPriceINR,
+					),
 					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-					saleUnitINR: null,
-					saleEventId: null,
 					zoneRule,
 					// The shipping try prices the lines in cart order, so its pieces line up by position.
 					discounted: discountedOf(built, index),
@@ -1389,6 +1516,7 @@ export class AdminOrderCreateService {
 				throw new BadRequestException(
 					codedRefusal('address_missing', 'That saved address does not exist', path),
 				);
+			await this.addressBook.refuseNotOffered(row);
 			return { ...(row as unknown as CheckedPostalAddress), savedAddressId: row.id };
 		}
 		const checked = await this.addressBook.check(choice.address);
@@ -1421,6 +1549,7 @@ function treeLine(line: AdminCartLine): TreeLine {
 		quantity: line.quantity,
 		soldBy: line.soldBy,
 		unitPriceINR: line.unitPriceINR,
+		sale: line.sale,
 		mrpINR: line.mrpINR,
 		setHeading: line.setHeading,
 		children: line.children,

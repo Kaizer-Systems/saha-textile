@@ -1,3 +1,5 @@
+import { firstMomentAfter, firstMomentOf, istDay as indiaDay, lastDayOf } from '@saha-textile/core-domain/days';
+
 import type { MailboxFilter, MailboxFilterWrite } from '@saha-textile/contracts';
 
 /** The filter form (G1): what to match, and what to do, as the screen's boxes hold it. */
@@ -119,18 +121,22 @@ export function filterMatch(filter: MailboxFilter): string {
 	return parts.filter(Boolean).join(' ');
 }
 
-const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
-
 /** A moment as its India-time day, as a date box holds it (`2026-10-20`); empty for none. */
 export function istDay(iso: string | null): string {
-	return iso ? IST_DAY.format(new Date(iso)) : '';
+	return iso ? indiaDay(iso) : '';
 }
 
-/** The start of an India-time day, or the end of one, as the API takes it; null for no day. */
+/** An automatic reply's first day as the moment it starts; null for no day. */
 export function dayStart(day: string): string | null {
-	return day ? new Date(`${day}T00:00:00+05:30`).toISOString() : null;
+	return day ? firstMomentOf(day) : null;
 }
 
+/** Its last day as the moment it stops: Gmail answers what comes before that, so the whole day is answered. */
 export function dayEnd(day: string): string | null {
-	return day ? new Date(`${day}T23:59:59+05:30`).toISOString() : null;
+	return day ? firstMomentAfter(day) : null;
+}
+
+/** The last day of a reply that stops at a moment, as its date box holds it; empty for none. */
+export function lastDay(stopsAt: string | null): string {
+	return stopsAt ? lastDayOf(stopsAt) : '';
 }

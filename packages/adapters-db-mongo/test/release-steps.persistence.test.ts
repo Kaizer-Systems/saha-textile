@@ -50,7 +50,11 @@ describe.skipIf(!hasMongoEnv())('release steps (integration)', () => {
 		await ensureSystemRoles();
 		await expect(systemRolesStep().check()).resolves.toEqual({
 			ok: true,
-			detail: `Administrator holds all ${PERMISSION_CODES.length} permissions`,
+			detail: expect.stringMatching(
+				new RegExp(
+					`^Administrator holds all ${PERMISSION_CODES.length} permissions; \\d+ active Administrators?$`,
+				),
+			),
 		});
 
 		const admin = await RoleModel.findById(SYSTEM_ROLE_IDS.administrator).lean().exec();

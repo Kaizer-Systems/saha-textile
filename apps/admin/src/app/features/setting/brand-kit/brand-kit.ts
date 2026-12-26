@@ -11,6 +11,7 @@ import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
@@ -70,6 +71,7 @@ const STORES: readonly { key: BrandAppStore; label: string }[] = [
 	selector: 'app-brand-kit',
 	templateUrl: './brand-kit.html',
 	imports: [
+		HasPermissionDirective,
 		PageWrapper,
 		ReactiveFormsModule,
 		NgTemplateOutlet,

@@ -51,6 +51,7 @@ export function piecesOf(lines: ReadonlyArray<{ quantity: number; soldBy: 'piece
 /** A return's pill: Draft, Sent · waiting for credit note, Settled · how (r01). */
 export function returnStatus(ret: PurchaseReturn, t: Translate): { pill: string; label: string } {
 	if (ret.status === 'draft') return { pill: 'draft', label: t('pr_status_draft') };
+	if (ret.writeOff) return { pill: 'danger', label: t('pr_status_written_off') };
 	// B7-ED5: cancelled, or marked as the goods the supplier sent back.
 	if (ret.status === 'cancelled')
 		return {
@@ -66,6 +67,12 @@ export function returnStatus(ret: PurchaseReturn, t: Translate): { pill: string;
 	const how = last ? t(`settled_how_${last.how}`) : '';
 	const reference = last?.how === 'credit_note' && last.reference ? ` ${last.reference}` : '';
 	return { pill: 'completed', label: t('pr_status_settled_how', { how: `${how}${reference}` }) };
+}
+
+/** What stands in for a return's number while it has none: a claim, a return never sent, or one still to be sent. */
+export function returnNumberWords(ret: Pick<PurchaseReturn, 'kind' | 'writeOff'>): string {
+	if (ret.kind === 'short_supply') return 'pr_no_goods_to_send';
+	return ret.writeOff ? 'pr_never_sent' : 'pr_number_on_sending';
 }
 
 /** Why a return was made, with where it came from when it was made by itself (r01). */

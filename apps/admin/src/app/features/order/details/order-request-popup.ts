@@ -2,19 +2,25 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { money } from '@core/orders/order-format';
+import { currencySymbol, money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { askConfirm } from '@features/purchasing/shared/popups';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Order, PaymentRequest, PaymentRequestPreview } from '@saha-textile/contracts';
 
 /** How long a request may stay open; the store's own setting is added when it isn't one of these. */
 const VALID_DAYS = [1, 3, 7, 14, 30] as const;
+
+/** Where the words of a refused payment request are: the ones the pop-up shows before anything is sent. */
+const REQUEST = 'ord_request_problem_';
 
 /** ₹ per unit of the other currency, before the markup (`rateFromINR` is units per ₹). */
 export function rupeesPerUnit(rateFromINR: number | null | undefined): number | null {
@@ -23,24 +29,31 @@ export function rupeesPerUnit(rateFromINR: number | null | undefined): number | 
 
 /**
  * Request online payment (brief oo07, pl01, pl05; concerns K1, K2, K10): the gateway sends its own
- * request for no more than is due; ₹ goes to the INR gateway and any other currency to PayPal, priced
- * at today's rate with the markup. "Request again" (pl05) shows the old request beside the new one.
+ * request for no more than is due, always in the order's own currency and at the rate the order keeps
+ * (owner, 25 Dec 2026): ₹ goes to the INR gateway and any other currency to PayPal. "Request again"
+ * (pl05) shows the old request beside the new one. An order in another currency whose customer is billed in India can
+ * be switched to ₹ here (owner, 25 Dec 2026): it is cancelled and made again in rupees, and this popup goes on with the
+ * new order.
  * Every check is the server's (the preview route); this popup only shows its answer.
  */
 @Component({
 	selector: 'app-order-request-popup',
 	templateUrl: './order-request-popup.html',
-	imports: [NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
+	imports: [HasPermissionDirective, NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
 })
 export class OrderRequestPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(OrdersGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly modals = inject(NgbModal);
 
 	readonly order = signal<Order | null>(null);
 	readonly previous = signal<PaymentRequest | null>(null);
 	readonly heldPieces = signal(0);
-	readonly currency = signal('INR');
+	/** "Switch to ₹" was pressed here: the order it was, and the rupee order this popup goes on with. */
+	readonly remade = signal<{ from: string; order: Order } | null>(null);
+	/** The order's own currency; a request is never in another one. */
+	readonly currency = computed(() => this.order()?.currency ?? 'INR');
 	readonly amount = signal('');
 	readonly validDays = signal(7);
 	readonly preview = signal<PaymentRequestPreview | null>(null);
@@ -66,27 +79,26 @@ export class OrderRequestPopup {
 		return (billing?.countryCode ?? billing?.country ?? '').toUpperCase() === 'IN';
 	});
 	readonly warnIndia = computed(() => this.billedInIndia() && this.currency() !== 'INR');
+	/** Only an order that still waits for its money can be made again; the server checks the rest. */
+	readonly canSwitch = computed(() => ['awaiting_payment', 'open'].includes(this.order()?.status ?? ''));
 	readonly buyerName = computed(() => {
 		const order = this.order();
 		return order?.addresses?.billing?.fullName ?? order?.buyer?.name ?? '';
 	});
 	readonly newRate = computed(() => rupeesPerUnit(this.preview()?.rateFromINR));
 	readonly oldRate = computed(() => rupeesPerUnit(this.previous()?.rateFromINR));
-	readonly symbol = computed(
-		() => this.preview()?.currencies.find((row) => row.code === this.currency())?.symbol ?? this.currency(),
-	);
+	readonly symbol = computed(() => currencySymbol(this.currency()));
+	/** The day the order took its rate, which its price is still told at. */
+	readonly pricedOn = computed(() => {
+		const order = this.order();
+		return shortDate(order?.currencyRecord?.pricedAt ?? order?.createdAt);
+	});
 
 	async start(order: Order, previous: PaymentRequest | null, heldPieces: number): Promise<void> {
 		this.order.set(order);
 		this.previous.set(previous);
 		this.heldPieces.set(heldPieces);
-		this.currency.set(previous?.currency ?? order.currency ?? 'INR');
 		await this.ask(true);
-	}
-
-	changeCurrency(code: string): void {
-		this.currency.set(code);
-		void this.ask(false);
 	}
 
 	changeAmount(text: string): void {
@@ -97,6 +109,31 @@ export class OrderRequestPopup {
 
 	money(amount: number, currency: string): string {
 		return money(amount, currency, this.transloco.getActiveLang() === 'bn' ? 'bn-IN' : 'en-IN');
+	}
+
+	/** "Switch to ₹": asked first, then the popup starts again on the rupee order that took this one's place. */
+	async switchToRupees(): Promise<void> {
+		const order = this.order();
+		if (!order || this.busy()) return;
+		const yes = await askConfirm(this.modals, {
+			icon: 'ri-exchange-line',
+			title: 'ord_rupees_title',
+			body: 'ord_rupees_body',
+			params: { order: order.orderNumber, total: rupees(order.balance?.totalINR ?? order.totalINR) },
+			yes: 'ord_rupees_yes',
+		});
+		if (!yes) return;
+		this.busy.set(true);
+		this.error.set(null);
+		try {
+			const made = await firstValueFrom(this.gateway.switchToRupees(order.id, { revision: order.revision }));
+			this.remade.set({ from: order.orderNumber, order: made.order });
+			await this.start(made.order, null, 0);
+		} catch (error) {
+			this.error.set(orderProblem(error, this.transloco, 'ord_rupees_problem_'));
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	canSend(): boolean {
@@ -115,14 +152,13 @@ export class OrderRequestPopup {
 			const created = await firstValueFrom(
 				this.gateway.requestPayment(order.id, {
 					amountINR: value,
-					currency: this.currency(),
 					validDays: this.validDays(),
 					revision: order.revision,
 				}),
 			);
 			this.modal.close(created);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco, REQUEST));
 		} finally {
 			this.busy.set(false);
 		}
@@ -138,7 +174,6 @@ export class OrderRequestPopup {
 		try {
 			const preview = await firstValueFrom(
 				this.gateway.previewRequest(order.id, {
-					currency: this.currency(),
 					...(!first && value !== null && value > 0 ? { amountINR: value } : {}),
 				}),
 			);
@@ -147,11 +182,10 @@ export class OrderRequestPopup {
 			if (first) {
 				this.amount.set(String(preview.dueINR));
 				this.validDays.set(preview.validDays);
-				if (!preview.currencies.some((row) => row.code === this.currency())) this.changeCurrency('INR');
 			}
 			this.error.set(null);
 		} catch (error) {
-			if (asked === this.asked) this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			if (asked === this.asked) this.error.set(orderProblem(error, this.transloco, REQUEST));
 		} finally {
 			if (asked === this.asked) this.loading.set(false);
 		}

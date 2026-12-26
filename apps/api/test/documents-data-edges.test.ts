@@ -255,6 +255,8 @@ describe('an order’s printed documents', () => {
 	};
 	const formats = {
 		sellerOf: vi.fn(async () => seller),
+		homeCountry: vi.fn(async () => 'IN'),
+		issuedReceipt: vi.fn(async () => null),
 		renderActive: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
 	};
 	const order = { id: 'ord_1', orderNumber: 'ST-1', lines: [] };
@@ -277,12 +279,10 @@ describe('an order’s printed documents', () => {
 	});
 
 	it('refuses a payment that is not there or has no receipt number yet', async () => {
-		await expect(controller(order).receipt('ord_1', 'pay_1', reply().chain)).rejects.toMatchObject({
-			response: { code: 'receipt_not_issued' },
-		});
+		await expect(controller(order).receipt('ord_1', 'pay_1', reply().chain)).rejects.toThrow('receipt_not_issued');
 		await expect(
 			controller(order, [{ id: 'pay_1', receiptNumber: null }]).receipt('ord_1', 'pay_1', reply().chain),
-		).rejects.toMatchObject({ response: { code: 'receipt_not_issued' } });
+		).rejects.toThrow('receipt_not_issued');
 	});
 
 	it('sends the receipt and the packing slip as PDFs named by their numbers', async () => {

@@ -1,4 +1,5 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
 	afterNextRender,
 	Component,
@@ -9,6 +10,7 @@ import {
 	TemplateRef,
 	viewChild,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -19,7 +21,7 @@ import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimen
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
-import { lengthText } from '@core/catalog/metre-length';
+import { lengthText, quantityText } from '@core/catalog/metre-length';
 import { CheckoutGateway, followHandoff, type CheckoutCartLine } from '@core/checkout/checkout.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { rupees2 } from '@core/gift-cards/gift-card-words';
@@ -34,6 +36,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { refusedCountry } from '@shared/util/country-rows';
 
 import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';
@@ -61,17 +64,66 @@ export interface RateChange {
 	toPay: number;
 }
 
+/**
+ * What the checkout's popup says when Pay finds the checkout changed while the page was open: the rate popup's figures
+ * when only our rate moved; when the order itself changed (a price, an offer, the cart, an address), that it changed and
+ * the new amount to pay.
+ */
+export interface CheckoutChange extends RateChange {
+	/**
+	 * Only our rate moved: the order comes to the same rupees and to another amount in its own currency. False when
+	 * the order itself changed, and always for an order in rupees.
+	 */
+	rateOnly: boolean;
+}
+
 /** Wallet brief W2: an order the wallet paid in full, handed to the return page in the history state. */
 export interface WalletPaidOrder {
 	orderId: string;
 	orderNumber: string;
 }
 
-/** The figures a coded refusal carries (`issues[0].params`), e.g. `checkout_amount_changed`'s before and after. */
-export function refusalParams(error: unknown): Record<string, number> {
-	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, number> }[] } } })?.error?.error;
+/** What a coded refusal carries (`issues[0].params`): `checkout_amount_changed`'s figures, or words (a code, a number). */
+export function refusalParams<Value extends string | number = number>(error: unknown): Record<string, Value> {
+	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, Value> }[] } } })?.error?.error;
 	return payload?.issues?.[0]?.params ?? {};
 }
+
+/** Pay's refusals that name another order of the shopper, which has what this checkout needs: a piece, a coupon, a balance. */
+const OWN_ORDER_REFUSALS = new Set([
+	'balance_order_being_paid',
+	'coupon_on_waiting_order',
+	'coupon_order_being_paid',
+	'piece_on_waiting_order',
+	'piece_order_being_paid',
+]);
+
+/** What the page says when the server refuses to price a checkout, by the refusal's code. */
+const QUOTE_REFUSALS: Readonly<Record<string, string>> = {
+	saved_address_incomplete: 'chk_saved_address_incomplete',
+	address_missing: 'chk_saved_address_removed',
+	currency_unknown: 'chk_pay_off_noGateway',
+	country_not_offered: 'country_not_offered',
+};
+
+/** The server's answer to what was asked: asking the same again gets the same. Anything else may work a moment later. */
+const isRefused = (error: unknown): boolean =>
+	error instanceof HttpErrorResponse && [400, 404, 409, 422].includes(error.status);
+
+/**
+ * Pay got no answer: the connection or the server failed on the way. The order may even be placed (a balance that pays it
+ * all needs no bank), so the page doesn't say what it can't know. A bank page that could not be opened is an answer.
+ */
+const isUnanswered = (error: unknown): boolean =>
+	!(error instanceof HttpErrorResponse) ||
+	error.status === 0 ||
+	(error.status >= 500 && refusalCode(error) !== 'payment_not_started');
+
+/**
+ * Why Pay is off: the quote's own reason, a line with fewer left than asked once Pay was refused for it
+ * (`lineProblem`), or `refused` when the reason is said above Pay.
+ */
+type PayOff = NonNullable<CheckoutQuote['payBlocked']> | 'refused';
 
 /** "new" or a saved address's server id. */
 type Choice = 'new' | string;
@@ -172,8 +224,8 @@ export class Checkout {
 	readonly billedInIndia = computed(() => (this.billingPlace()?.country || 'IN') === 'IN');
 	readonly businessNumber = linkedSignal({ source: this.billedInIndia, computation: () => '' });
 
-	/** Why the business details can't go yet (B4), in the shopper's words; null when they can. */
-	readonly businessProblem = computed<string | null>(() => {
+	/** What is wrong with the business details as typed (B4), in the shopper's words; null when they can go. */
+	private readonly detailsProblem = computed<string | null>(() => {
 		if (this.buyingAs() !== 'business') return null;
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		if (!this.businessName().trim()) return this.businessNameLeft() ? t('chk_business_name_needed') : '';
@@ -193,13 +245,22 @@ export class Checkout {
 	/** What Pay tells the server: a business only once its details can go; otherwise a person. */
 	readonly buyer = computed(() => {
 		const number = this.businessNumber().trim().toUpperCase() || null;
-		if (this.buyingAs() !== 'business' || this.businessProblem() !== null) return { kind: 'personal' as const };
+		if (this.buyingAs() !== 'business' || this.detailsProblem() !== null) return { kind: 'personal' as const };
 		return {
 			kind: 'business' as const,
 			businessName: this.businessName().trim(),
 			gstin: this.billedInIndia() ? number : null,
 			taxId: this.billedInIndia() ? null : number,
 		};
+	});
+
+	/** The business details and the billing address the server refused at Pay; they stand until either changes. */
+	private readonly buyerRefused = signal<{ buyer: unknown; billing: unknown } | null>(null);
+	/** Why the business details can't go, as typed or by the server's own check; null when they can. */
+	readonly businessProblem = computed<string | null>(() => {
+		const refused = this.buyerRefused();
+		const stands = refused?.buyer === this.buyer() && refused.billing === this.billingPlace();
+		return this.detailsProblem() ?? (stands ? this.transloco.translate('chk_buyer_refused') : null);
 	});
 
 	/* Address in India (shop03): every field optional; only a complete one is used. */
@@ -267,8 +328,8 @@ export class Checkout {
 		const key = `chk_wallet_held_${all ? 'all' : 'part'}${order ? '' : '_no_order'}`;
 		return { all, key, params: { amount: this.rupees(wallet.heldINR), order } };
 	});
-	/** W5: set when Pay finds our rate moved; the popup reads it. */
-	readonly rateChange = signal<RateChange | null>(null);
+	/** Set when Pay finds the checkout changed while the page was open (W5: our rate; or the order itself); the popup reads it. */
+	readonly rateChange = signal<CheckoutChange | null>(null);
 	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
 
 	readonly restTail = payRestTail;
@@ -330,8 +391,16 @@ export class Checkout {
 		};
 	});
 
+	/** The bag as the shop holds it: the quote and the lines' pictures are read again whenever it changes. */
+	private readonly bagItems = toSignal(this.cartFacade.cartItems$, { initialValue: [] });
+	private readonly bag = computed(() =>
+		JSON.stringify(this.bagItems().map((row) => [row.id, row.variation_id, row.quantity, row.sub_total])),
+	);
+	/** This checkout: another object as soon as the shopper changes a choice or the bag changes. */
+	private readonly checkout = computed(() => ({ request: this.request(), bag: this.bag() }));
+
 	readonly quote = injectQuery(() => ({
-		queryKey: ['shop-checkout', 'quote', this.request()],
+		queryKey: ['shop-checkout', 'quote', this.request(), this.bag()],
 		queryFn: () =>
 			firstValueFrom(this.gateway.quote(this.request() as NonNullable<ReturnType<Checkout['request']>>)),
 		enabled: !!this.request(),
@@ -340,8 +409,9 @@ export class Checkout {
 		placeholderData: keepPreviousData,
 	}));
 	readonly cart = injectQuery(() => ({
-		queryKey: ['shop-checkout', 'cart'],
+		queryKey: ['shop-checkout', 'cart', this.bag()],
 		queryFn: () => firstValueFrom(this.gateway.cart()),
+		placeholderData: keepPreviousData,
 	}));
 	readonly cartLines = computed(() => new Map((this.cart.data()?.lines ?? []).map((line) => [line.id, line])));
 	/** The shop's currencies, shared with the currency popup's list. */
@@ -352,6 +422,51 @@ export class Checkout {
 	}));
 
 	readonly q = computed<CheckoutQuote | null>(() => this.quote.data() ?? null);
+	/**
+	 * Why the server priced nothing. A refusal says what to change: a saved address that needs a correction or is gone,
+	 * a typed one it can't use, a currency the shop no longer sells. Anything else is "try again".
+	 */
+	readonly quoteProblem = computed(() => {
+		const error = this.quote.error();
+		const words = QUOTE_REFUSALS[refusalCode(error, '')];
+		if (words) return words;
+		const typed = this.delivery() === 'new' || (!this.billingSame() && this.billing() === 'new');
+		return typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed';
+	});
+
+	/** The country we don't offer that a saved or typed address names ("We don't offer …"). */
+	readonly quoteWords = computed(() => refusedCountry(this.quote.error(), this.transloco.getActiveLang()));
+
+	/** Pay was refused for too few pieces: from then on a line with fewer left than asked says so, and keeps Pay off. */
+	private readonly tooFewLeft = signal(false);
+	/** What Pay was refused for, said above it while the checkout is the one it refused; `off` keeps Pay off too. */
+	private readonly refused = signal<{ checkout: unknown; words: string; off: boolean } | null>(null);
+	private readonly refusal = computed(() => {
+		const refused = this.refused();
+		return refused?.checkout === this.checkout() ? refused : null;
+	});
+	/** Why Pay is off, business details aside; null when it is on. It comes on by itself once the reason is dealt with. */
+	readonly payOff = computed<PayOff | null>(() => {
+		const q = this.q();
+		if (q?.payBlocked) return q.payBlocked;
+		if (this.tooFewLeft() && q?.lines.some((line) => line.problem === 'limited')) return 'lineProblem';
+		if (this.refusal()?.off || (this.quote.isError() && isRefused(this.quote.error()))) return 'refused';
+		return null;
+	});
+	/**
+	 * Pay waits while it works, and while the price on screen is the one from before a choice: the last quote stays there
+	 * until the next one is in, and it is not what this checkout costs.
+	 */
+	readonly payWaits = computed(() => this.busy() || this.quote.isPlaceholderData());
+	/** The line above Pay: what Pay was refused for, why there is no price, or a payment that didn't start or go through. */
+	readonly payProblem = computed<string | null>(() => {
+		const refused = this.refusal()?.words;
+		if (refused) return refused;
+		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem(), this.quoteWords());
+		const failed = this.error();
+		// Pay takes a balance's share before the bank's page opens. It stays the shopper's until the rest is paid.
+		return failed && this.balancesUsed() ? `${failed} ${this.transloco.translate('chk_balance_yours')}` : failed;
+	});
 	readonly freeDelivery = computed(() => this.q()?.coupons.find((row) => row.kind === 'freeDelivery') ?? null);
 	readonly goodsCoupons = computed(() => (this.q()?.coupons ?? []).filter((row) => row.kind !== 'freeDelivery'));
 	/**
@@ -390,13 +505,23 @@ export class Checkout {
 		return roles['thumb']?.[0]?.url ?? roles['card']?.[0]?.url ?? 'assets/images/product.png';
 	}
 
-	/** A line that stops Pay (sold out, gone, below the shortest cut), in the cart page's own words. */
-	problemWords(lineId: string): string {
-		const line = this.cartLines().get(lineId);
-		if (!line?.problem || line.problem === 'limited') return '';
-		const unit = this.transloco.translate('unit_m');
-		return this.transloco.translate(`cart_line_${line.problem}`, {
-			cut: line.shortestCutTenths ? lengthText(line.shortestCutTenths, unit) : '',
+	/** A line's quantity beside its price: pieces as a number, cloth as "2.3 m", as the cart page says it. */
+	qtyText(line: Pick<CheckoutQuote['lines'][number], 'lineId' | 'quantity'>): string {
+		const soldBy = this.cartLines().get(line.lineId)?.soldBy;
+		return quantityText(line.quantity, soldBy, this.transloco.translate('unit_m'));
+	}
+
+	/** What is wrong with a line, in the cart page's own words: what stops Pay, and too few left once Pay was refused for it. */
+	problemWords(line: CheckoutQuote['lines'][number]): string {
+		if (!line.problem || (line.problem === 'limited' && !this.tooFewLeft())) return '';
+		const cart = this.cartLines().get(line.lineId);
+		const length = (tenths: number) => lengthText(tenths, this.transloco.translate('unit_m'));
+		const left = line.available ?? 0;
+		const metre = cart?.soldBy === 'metre';
+		const key = `cart_line_${line.problem}${line.problem === 'limited' && metre ? '_metre' : ''}`;
+		return this.transloco.translate(key, {
+			count: metre ? length(left) : left,
+			cut: cart?.shortestCutTenths ? length(cart.shortestCutTenths) : '',
 		});
 	}
 
@@ -458,17 +583,19 @@ export class Checkout {
 	/**
 	 * Pay's own words (owner, 21 Nov: option 1, the reason on the button): the amount, or why Pay is off
 	 * (bag empty, a piece marked above, delivery only within India, a piece that can't be sent). With no
-	 * gateway, the Payment box carries the notice and Pay shows its amount, off.
+	 * gateway the Payment box carries the notice, and a refusal is said above Pay: Pay shows its amount, off.
 	 */
 	payWords(): string {
 		const q = this.q();
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		if (!q) return t('chk_pay');
-		if (q.payBlocked === 'pieceCannotShip') return t('chk_remove_cannot_ship');
+		const off = this.payOff();
+		if (off === 'pieceCannotShip') return t('chk_remove_cannot_ship');
 		// Revision 6, C5: with no gateway the Payment box says why; Pay keeps its amount and stays off.
-		if (q.payBlocked && q.payBlocked !== 'noGateway') return t(`chk_pay_off_${q.payBlocked}`);
-		// W2: when the balances cover the whole order there is nothing to pay at a gateway.
-		if (this.balancesUsed() && this.toPay() === 0) return t('chk_place_order');
+		if (off && off !== 'noGateway' && off !== 'refused') return t(`chk_pay_off_${off}`);
+		// Nothing left to pay (the balances cover the whole order, or its discounts take the whole price): there is no
+		// gateway step, so the button places the order and names no amount.
+		if (this.toPay() === 0) return t('chk_place_order');
 		const total = this.money(this.toPay());
 		return q.currency === 'INR' ? t('chk_pay_amount', { amount: total }) : t('chk_pay_paypal', { amount: total });
 	}
@@ -556,18 +683,22 @@ export class Checkout {
 	}
 
 	/**
-	 * W5: our rate moved while the page was open. Nothing was charged; the page takes the new figures and the popup says
-	 * what changed: the rate, what the wallet takes off now, and the new amount to pay.
+	 * Pay found the checkout changed while the page was open (the server priced the live bag again and it is no longer
+	 * what this page showed). Nothing was charged; the page has the new figures and the popup says what changed. W5:
+	 * when only our rate moved, the rate, what the wallet takes off now, and the new amount to pay. Otherwise (a price,
+	 * an offer, the bag or an address changed) that the order changed, and the new amount to pay.
 	 */
-	async showRateChange(params: Record<string, number>, before: CheckoutQuote): Promise<void> {
-		// The re-read's own answer: the page's figures take it a moment after this promise settles, so reading them
-		// here gave the old amount to pay.
-		const fresh = (await this.quote.refetch())?.data ?? before;
+	private showChange(params: Record<string, number>, before: CheckoutQuote, fresh: CheckoutQuote): void {
 		const wallet = fresh.wallet;
 		const walletUsed = this.useWallet() && !!wallet && wallet.takesINR > 0;
 		const freshGift = fresh.giftCards;
 		const gift = this.useGiftCards() && freshGift && !freshGift.blocked ? freshGift.takes : 0;
+		const paise = (amount: number) => Math.round(amount * 100);
 		this.rateChange.set({
+			// The same rupees and another amount in the order's currency: nothing but our rate moved.
+			rateOnly:
+				paise(fresh.totals.totalINR) === paise(before.totals.totalINR) &&
+				paise(fresh.totals.total) !== paise(before.totals.total),
 			rateBefore: before.wallet?.inrPerUnit ?? 0,
 			rateAfter: params['inrPerUnitAfter'] ?? 0,
 			takesBefore: params['walletTakesBefore'] ?? 0,
@@ -584,31 +715,32 @@ export class Checkout {
 			});
 	}
 
+	/** Takes a line out; the checkout is priced again when the server's bag has changed. */
 	removeLine(lineId: string): void {
 		this.cartFacade.deleteCart(lineId);
-		void this.cart.refetch();
 	}
 
 	async pay(): Promise<void> {
 		const request = this.request();
 		const q = this.q();
-		if (!request || !q || q.payBlocked || this.businessProblem() !== null || this.busy()) return;
+		if (!request || !q || this.payOff() !== null || this.businessProblem() !== null || this.payWaits()) return;
 		this.busy.set(true);
 		this.error.set(null);
-		// W5 / Q7: with the wallet, or in a currency other than ₹, Pay sends what the screen showed; the server charges
-		// nothing when our rate has moved since.
+		this.refused.set(null);
+		const buyer = this.buyer();
+		const billing = this.billingPlace();
+		// Every Pay sends what the screen showed (W5 / Q7, and for every order): the quote's own `seen` value and its
+		// figures. The server prices the live bag again and charges nothing when a price, an offer, the bag, an address
+		// or our rate has changed since this quote.
 		const withWallet = this.useWallet() && !!q.wallet;
 		// The gift cards too: the screen's figure goes with Pay, and a balance spent elsewhere meanwhile stops it.
 		const withGift = this.giftUsed();
 		const giftCardTakes = withGift ? (q.giftCards as CheckoutGiftCardsView).takes : null;
-		const expected =
-			withWallet || withGift || (q.currency ?? 'INR') !== 'INR'
-				? {
-						total: q.totals.total,
-						walletTakes: q.wallet?.takes ?? 0,
-						...(giftCardTakes !== null ? { giftCardTakes } : {}),
-					}
-				: null;
+		const expected = {
+			total: q.totals.total,
+			walletTakes: q.wallet?.takes ?? 0,
+			...(giftCardTakes !== null ? { giftCardTakes } : {}),
+		};
 		try {
 			const handoff = await firstValueFrom(
 				this.gateway.place({
@@ -616,7 +748,10 @@ export class Checkout {
 					useWallet: withWallet,
 					useGiftCards: withGift,
 					expected,
-					buyer: this.buyer(),
+					seen: q.seen,
+					buyer,
+					// Names this one request. One checkout still makes one order however often Pay is pressed: the
+					// server knows the order by what the shopper saw.
 					idempotencyKey: `shop-${crypto.randomUUID()}`,
 				}),
 			);
@@ -630,24 +765,60 @@ export class Checkout {
 			}
 			followHandoff(handoff.handoff, this.doc);
 		} catch (error) {
-			// The server's own check of the business details (its GST State against the billing address) says so in
-			// the shopper's words, not as a failed payment (review A7).
 			const code = refusalCode(error, '');
-			if (code === 'checkout_amount_changed') {
-				await this.showRateChange(refusalParams(error), q);
-				return;
-			}
-			if (code === 'gift_card_balance_changed') {
-				// Spent elsewhere meanwhile: nothing was charged; the step shows the balance as it is now.
-				this.error.set(this.transloco.translate('chk_gc_balance_changed'));
-				await this.quote.refetch();
-				return;
-			}
-			this.error.set(
-				this.transloco.translate(code.startsWith('buyer_') ? 'chk_buyer_refused' : 'chk_pay_failed'),
-			);
+			if (isUnanswered(error))
+				this.refused.set({
+					checkout: this.checkout(),
+					words: this.transloco.translate('chk_no_answer'),
+					off: false,
+				});
+			else if (!isRefused(error)) this.error.set(this.transloco.translate('chk_pay_failed'));
+			// The server's own check of the business details (its GST State against the billing address) says so beside
+			// them, in the shopper's words, not as a failed payment (review A7).
+			else if (code.startsWith('buyer_')) this.buyerRefused.set({ buyer, billing });
+			else await this.sayRefusal(code, error, q);
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/**
+	 * Pay was refused and nothing was charged: something the page showed is no longer so. The bag and the price are read
+	 * again, and the reason shows where it belongs: on Pay and under its line (sold, fewer left, not sent there, a
+	 * delivery country), on the coupon, in the popup when only the amount changed, or above Pay. "Please try again" is
+	 * left for the case that nothing is wrong with the checkout.
+	 */
+	private async sayRefusal(code: string, error: unknown, before: CheckoutQuote): Promise<void> {
+		this.cartFacade.getCartItems();
+		void this.cart.refetch();
+		// The read's own answer: the page's signals take it a moment after this promise settles. When the bag comes in
+		// during the read, the price is asked for again under it, and the read answers with the last quote meanwhile.
+		let read = await this.quote.refetch();
+		while (read.isPlaceholderData) read = await this.quote.refetch();
+		const say = (key: string, params?: Record<string, unknown>, off = false) =>
+			this.refused.set({
+				checkout: this.checkout(),
+				words: this.transloco.translate(key, params),
+				off,
+			});
+		if (OWN_ORDER_REFUSALS.has(code)) {
+			// Another order of the shopper has the piece, the coupon or the balance, and is paid, may be, or waits for payment.
+			const { coupon, orderNumber } = refusalParams<string>(error);
+			return say(`chk_${code}`, { code: coupon, order: orderNumber });
+		}
+		if (code === 'gift_card_balance_changed') return say('chk_gc_balance_changed');
+		// Only Pay knows it: the place the order goes from can't sell outside its State.
+		if (code === 'delivery_outside_state') return say('chk_delivery_outside_state', undefined, true);
+		const fresh = read.data;
+		// The price itself is refused now, or can't be read: `quoteProblem` says why above Pay.
+		if (read.isError || !fresh) return;
+		const has = (...problems: string[]) => fresh.lines.some((line) => problems.includes(line.problem ?? ''));
+		if (code === 'out_of_stock' && !has('out_of_stock', 'unavailable') && has('limited'))
+			return this.tooFewLeft.set(true);
+		if (code === 'out_of_stock' || has('out_of_stock', 'unavailable')) return say('chk_piece_sold');
+		if (fresh.payBlocked) return;
+		if (code === 'checkout_amount_changed' || code === 'wallet_balance_changed')
+			return this.showChange(refusalParams(error), before, fresh);
+		this.error.set(this.transloco.translate('chk_pay_failed'));
 	}
 }

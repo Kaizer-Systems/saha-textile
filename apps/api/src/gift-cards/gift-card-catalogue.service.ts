@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	type CartGiftCard,
+	type DateLimit,
 	GIFT_CARD_BUYER_REFUND_DAYS,
 	type GiftCardChoice,
 	type GiftCardDesign,
 	type GiftCardDesignWrite,
 	type GiftCardOccasion,
 	type GiftCardOccasionWrite,
+	type GiftCardSeason,
 	GiftCardSettings,
 	type GiftCardSettingsWrite,
 	type OrderGiftCard,
@@ -22,14 +24,16 @@ import {
 	amountProblem,
 	designLabel,
 	hundredsAround,
-	indianDay,
 	roundMoney,
 	shopOccasions,
 	soldCardExpiry,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -58,6 +62,8 @@ export class GiftCardCatalogueService {
 		@Inject(GIFT_CARD_DESIGN_REPOSITORY) private readonly store: GiftCardDesignRepository,
 		private readonly currency: CurrencyService,
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
+		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'limits'>,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -84,6 +90,7 @@ export class GiftCardCatalogueService {
 	}
 
 	async addOccasion(write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
+		await this.checkSeason(write.season, null, now);
 		const at = now.toISOString();
 		const position = (await this.store.listOccasions()).length;
 		return this.store.insertOccasion({
@@ -97,7 +104,26 @@ export class GiftCardCatalogueService {
 
 	async updateOccasion(id: string, write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
 		const occasion = await this.occasion(id);
+		await this.checkSeason(write.season, occasion.season, now);
 		return this.store.saveOccasion({ ...occasion, ...write, updatedAt: now.toISOString() });
+	}
+
+	/**
+	 * The two days of a season of one year, when the save changes them. One that comes back every year uses only their day
+	 * and month, so any real day is right; made a season of one year, its days are new.
+	 */
+	private async checkSeason(next: GiftCardSeason | null, saved: GiftCardSeason | null, now: Date): Promise<void> {
+		if (!next || next.everyYear) return;
+		await this.dates.checkRange(
+			{ from: 'occasionSeason.from', to: 'occasionSeason.to' },
+			{ from: next.from, to: next.to },
+			{
+				person: null,
+				now,
+				saved: saved && !saved.everyYear ? saved : undefined,
+				paths: { from: 'season.from', to: 'season.to' },
+			},
+		);
 	}
 
 	reorderOccasions(ids: readonly string[]): Promise<void> {
@@ -153,15 +179,16 @@ export class GiftCardCatalogueService {
 	/* ------------------------------------------------------------------ the shop */
 
 	/**
-	 * The gift card page: on sale or not, the amounts, the day a card bought today lasts until, and the occasions in
-	 * season first, each with its live designs that have their art.
+	 * The gift card page: on sale or not, the amounts, the day a card bought today lasts until, the last moment one can be
+	 * set to go, and the occasions in season first, each with its live designs that have their art.
 	 */
 	async shopPage(locale: string, now = new Date()): Promise<ShopGiftCardPage> {
-		const today = indianDay(now);
-		const [settings, occasions, designs] = await Promise.all([
+		const today = istDay(now);
+		const [settings, occasions, designs, sending] = await Promise.all([
 			this.settings(),
 			this.store.listOccasions(),
 			this.store.list(),
+			this.dates.limits('giftCard.sendAt', { person: null, now }),
 		]);
 		const groups = shopOccasions(
 			occasions,
@@ -175,6 +202,8 @@ export class GiftCardCatalogueService {
 			maxINR: settings.maxINR,
 			validityMonths: settings.validityMonths,
 			validUntil: soldCardExpiry(today, settings.validityMonths),
+			// A plan always has a last day (`DATE_MEANING_RULES`).
+			sendUntil: (sending.last as DateLimit).on,
 			buyerRefundDays: GIFT_CARD_BUYER_REFUND_DAYS,
 			occasions: groups.map(({ occasion, inSeason, designs: own }) => ({
 				id: occasion.id,
@@ -208,9 +237,9 @@ export class GiftCardCatalogueService {
 			);
 		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
-		// "On a date": a day and time to come (India time, chosen in the shop); a moment gone is refused.
-		if (choice.delivery === 'send' && choice.sendAt && Date.parse(choice.sendAt) <= now.getTime())
-			throw new BadRequestException(codedRefusal('gift_card_send_time_past', 'Pick a time to come', 'sendAt'));
+		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than plans go.
+		if (choice.delivery === 'send' && choice.sendAt)
+			await this.dates.check('giftCard.sendAt', choice.sendAt, { person: null, now, path: 'sendAt' });
 		if (!settings.sellOnWebsite)
 			throw new BadRequestException(
 				codedRefusal('gift_card_not_on_sale', 'Gift cards are not on sale', 'giftCard'),
@@ -270,6 +299,7 @@ export class GiftCardCatalogueService {
 			throw new BadRequestException(
 				codedRefusal('gift_card_recipient_mobile_needed', 'Type their mobile number', 'recipientMobile'),
 			);
+		await this.countries.refuseMobile(`+${mobile.countryCallingCode}${mobile.number}`, 'recipientMobile');
 		if (mobile.countryCallingCode === '91') {
 			if (!INDIAN_MOBILE.test(mobile.number))
 				throw new BadRequestException(

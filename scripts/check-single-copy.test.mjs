@@ -142,6 +142,72 @@ describe('timers', () => {
 		);
 	});
 
+	test('a setTimeout of any length whose callback reaches a write, however it names the callback', () => {
+		const source = [
+			'const SOON = 100;',
+			'function flush() { orderRepo.save(row); }',
+			'const later = () => flush();',
+			'class Stock {',
+			'\tconstructor(private readonly sets: Sets, private readonly orders: Orders, plain: Plain) {}',
+			'\tmove() { setTimeout(() => void this.sets?.refreshContaining(ids), 1500).unref(); }',
+			'\tthrough() { setTimeout(() => this.again(), SOON); }',
+			'\tagain() { this.write(); this.again(); }',
+			'\twrite() { return this.orders.markPaid(id); }',
+			'\tmethod() { setTimeout(this.write, 10); }',
+			'\tbound() { setTimeout(this.write.bind(this), 10); }',
+			'}',
+			'setTimeout(later, SOON);',
+			'setTimeout(flush);',
+			"setTimeout(() => OrderModel.updateOne({ _id: 'a' }, {}), 5);",
+			'setTimeout(() => OrderModel.findOneAndUpdate({}, {}), 5);',
+			'setTimeout(() => this.jobQueue.enqueue(job), 5);',
+		].join('\n');
+		assert.deepEqual(only('timer', source), [
+			'6 Stock.move',
+			'7 Stock.through',
+			'10 Stock.method',
+			'11 Stock.bound',
+			'13 <module>',
+			'14 <module>',
+			'15 <module>',
+			'16 <module>',
+			'17 <module>',
+		]);
+		assert.equal(
+			findingsIn(API, source).find((finding) => finding.rule === 'timer')?.detail,
+			'setTimeout whose callback writes (this.sets.refreshContaining): lost when the copy stops first',
+		);
+	});
+
+	test('a short pause, a read or a log line after a while is no finding', () => {
+		const source = [
+			'const pause = (ms) => new Promise((done) => setTimeout(done, 200));',
+			'class Reader {',
+			'\tprivate count = 0;',
+			'\tconstructor(private readonly orders: Orders, private readonly logger: Logger, plain: Plain) {}',
+			'\tread() { setTimeout(() => this.orders.findById(id), 100); }',
+			'\tsay() { setTimeout(() => this.logger.warn("slow"), 100); }',
+			'\tlocal() { setTimeout(() => { this.state.finish(); plain.save(row); seen.delete(id); done(); }, 100); }',
+			'\twait(resume) { setTimeout(resume, 2000); }',
+			'\tother() { setTimeout(this.elsewhere, 10); setTimeout(handlers[0], 10); }',
+			'}',
+			'class Bare { go() { setTimeout(() => this.orders.save(row), 100); } }',
+			'export { pause };',
+		].join('\n');
+		assert.deepEqual(only('timer', source), []);
+	});
+
+	test('a write from a short timer is a job like any other: an effect in it needs a key', () => {
+		const source = [
+			'class Late {',
+			'\tconstructor(private readonly notifications: Notifications) {}',
+			"\tgo() { setTimeout(() => this.notifications.send({ to: 'a' }), 500); }",
+			'}',
+		].join('\n');
+		assert.deepEqual(only('timer', source), ['3 Late.go']);
+		assert.deepEqual(only('unkeyed-effect', source), ['3 Late.go']);
+	});
+
 	test('each BullMQ scheduler is filed under its job name', () => {
 		const source = [
 			"const NAME = 'nightly';",

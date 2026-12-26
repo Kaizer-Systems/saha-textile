@@ -1,6 +1,6 @@
 import type { CommissionConditionField, CommissionSale, CommissionSaleLine } from '@saha-textile/contracts';
 
-import type { RuleFactValue, RuleFieldType } from '../rule-builder/conditions';
+import type { EmptyFactOf, RuleFactValue, RuleFieldType } from '../rule-builder/conditions';
 
 /**
  * The facts a commission condition or band reads (picture c2): the line in hand, the bill, the salesman and the month.
@@ -81,7 +81,7 @@ type LineField = Extract<CommissionConditionField, `line.${string}`>;
 type SaleField = Exclude<CommissionConditionField, LineField>;
 
 /** Every bill, salesman and month field; the compiler holds this to the full list. */
-const SALE_FACTS: Readonly<Record<SaleField, (sale: CommissionSale, bill: CommissionBillFacts) => RuleFactValue>> = {
+const SALE_FACTS = {
 	'bill.value': (_sale, bill) => bill.valueINR,
 	'bill.pieces': (_sale, bill) => bill.pieces,
 	'bill.paidBy': (sale) => sale.paidBy,
@@ -94,10 +94,10 @@ const SALE_FACTS: Readonly<Record<SaleField, (sale: CommissionSale, bill: Commis
 	'month.dayOfWeek': (sale) => commissionWeekdayOf(sale.saleDate),
 	'month.saleDate': (sale) => sale.saleDate,
 	'month.salesmanSales': (sale) => sale.salesmanSalesThisMonthINR,
-};
+} satisfies Readonly<Record<SaleField, (sale: CommissionSale, bill: CommissionBillFacts) => RuleFactValue>>;
 
 /** Every line field; the compiler holds this to the full list. */
-const LINE_FACTS: Readonly<Record<LineField, (line: CommissionSaleLine) => RuleFactValue>> = {
+const LINE_FACTS = {
 	'line.category': (line) => line.categoryIds,
 	'line.mainCategory': (line) => line.mainCategoryId,
 	'line.product': (line) => line.productId,
@@ -110,7 +110,20 @@ const LINE_FACTS: Readonly<Record<LineField, (line: CommissionSaleLine) => RuleF
 	'line.saleEvent': (line) => line.saleEventId,
 	'line.soldBy': (line) => line.soldBy,
 	'line.quantity': (line) => line.quantity,
+} satisfies Readonly<Record<LineField, (line: CommissionSaleLine) => RuleFactValue>>;
+
+/**
+ * The fields a line can be without: an MRP not kept, no main category, no sale event. They are the ones whose reader
+ * above can answer null, and the compiler holds this list to exactly those, so a field that becomes one is added here.
+ */
+const CAN_BE_EMPTY: Readonly<Record<EmptyFactOf<typeof LINE_FACTS> | EmptyFactOf<typeof SALE_FACTS>, true>> = {
+	'line.mainCategory': true,
+	'line.mrp': true,
+	'line.saleEvent': true,
 };
+
+/** Whether a line may have no value for a field: Choose by value then needs its Otherwise. */
+export const commissionFactCanBeEmpty = (field: CommissionConditionField): boolean => field in CAN_BE_EMPTY;
 
 /** The value of a field for a line of a sale. */
 export function commissionFactValue(

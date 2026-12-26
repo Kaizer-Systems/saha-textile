@@ -38,7 +38,7 @@ const row = (rowId: string, lineId: string, more: Partial<StockOutRow> = {}): St
 });
 
 describe('the stock-out note (Order to Invoice brief, approved 22 Dec 2026)', () => {
-	it('lists the stocked lines that go from a place', () => {
+	it('lists the pieces that go from a place, one still being made included (OS-02)', () => {
 		const order = {
 			shipsFromLocationId: 'bar',
 			lines: [
@@ -49,7 +49,7 @@ describe('the stock-out note (Order to Invoice brief, approved 22 Dec 2026)', ()
 				line(undefined),
 			],
 		};
-		expect(noteLines(order, 'bar').map((l) => l.lineId)).toEqual(['a']);
+		expect(noteLines(order, 'bar').map((l) => l.lineId)).toEqual(['a', 'm']);
 		expect(noteLines(order, 'mad').map((l) => l.lineId)).toEqual(['b']);
 	});
 

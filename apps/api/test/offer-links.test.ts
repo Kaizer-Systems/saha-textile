@@ -1,3 +1,4 @@
+import { NewsletterConfirmRequest } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { TokenHasher } from '../src/auth/token-hasher';
@@ -31,7 +32,19 @@ describe('the personal links (consent brief, 23 Dec 2026)', () => {
 		};
 		expect(links.read(links.sign(undo))).toEqual(undo);
 		for (const subject of ['guest', 'customer'] as const) {
-			for (const couponMentioned of [true, false]) {
+			for (const [couponMentioned, words] of [
+				[true, null],
+				[false, { place: 'newsletter_popup', locale: 'bn', date: '2026-12-25', section: null }],
+				[
+					false,
+					{
+						place: 'newsletter_box',
+						locale: 'en',
+						date: null,
+						section: { revisionId: 'rev_1', sectionId: 'news' },
+					},
+				],
+			] as const) {
 				const confirm = {
 					kind: 'confirm' as const,
 					subject,
@@ -39,10 +52,35 @@ describe('the personal links (consent brief, 23 Dec 2026)', () => {
 					fingerprint: 'f',
 					issuedAt: 1,
 					couponMentioned,
+					words,
 				};
 				expect(links.read(links.sign(confirm))).toEqual(confirm);
 			}
 		}
+	});
+
+	it('fits the longest confirm link in what the confirm request takes, and carries no text', () => {
+		const token = links.sign({
+			kind: 'confirm',
+			subject: 'customer',
+			id: `cus_${'0'.repeat(36)}`,
+			fingerprint: links.fingerprint('riya@example.com'),
+			issuedAt: Date.now(),
+			couponMentioned: true,
+			words: {
+				place: 'newsletter_box',
+				locale: 'bn',
+				date: null,
+				section: { revisionId: `rev_${'0'.repeat(36)}`, sectionId: 'আ'.repeat(40) },
+			},
+		});
+		expect(NewsletterConfirmRequest.safeParse({ token }).success).toBe(true);
+	});
+
+	it('opens a confirm link made before links named their words, or naming words it cannot read', () => {
+		const link = { k: 'n', s: 'c', i: 'cus_1', f: 'f', t: 1, w: 1 };
+		expect(links.read(signed(link))).toMatchObject({ kind: 'confirm', id: 'cus_1', words: null });
+		expect(links.read(signed({ ...link, q: { place: 'offers_box' } }))).toMatchObject({ words: null });
 	});
 
 	it('matches a fingerprint to its address only, and none to no address', () => {

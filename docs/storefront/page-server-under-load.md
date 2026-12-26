@@ -4,7 +4,7 @@ wide: true
 description: How the storefront's page server reads its own files from disk, limits the pages it draws at once, reports whether it is ready, stops without dropping pages, keeps each page small and stays steady after a crowd.
 status: implemented
 audience: [frontend, operations]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 source_of_truth:
     - apps/storefront/src/server/own-files.ts
     - apps/storefront/src/app/core/interceptors/own-files.interceptor.ts

@@ -2,6 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * G2: a location whose GSTIN pays composition tax can't sell outside its State (s.10(2)(d)), so routing a new order
@@ -40,7 +43,6 @@ function stock(options: { locations?: unknown[]; company?: boolean } = {}) {
 		{ locationStock: async () => [] } as never,
 		{} as never,
 		{} as never,
-		null,
 		{ get: async () => ({ assign: 'auto' }) } as never,
 		{ list: async () => options.locations ?? [location('loc_bar', 'reg_c')] } as never,
 		options.company === false
@@ -77,6 +79,22 @@ describe('routing an order from a composition GSTIN', () => {
 		expect(
 			(await stock().route(order(delivery({ country: '', gstStateCode: null })))).shipsFromLocationId,
 		).toBeNull();
+	});
+
+	it('judges the scheme on the day it is given: an order keyed later is taxed by the day its invoice is made', async () => {
+		const terms = REGISTRATIONS['reg_c'] as { terms: unknown[] };
+		const before = terms.terms;
+		terms.terms = [
+			{ from: '2026-04-01', kind: 'regular', scheme: 'monthly' },
+			{ from: '2026-12-01', kind: 'composition', scheme: 'monthly' },
+		];
+		try {
+			const taken = () => order(delivery(), '2026-11-19T18:30:00.000Z');
+			expect((await stock().route(taken())).shipsFromLocationId).toBeNull();
+			await refused(stock().route(taken(), undefined, '2026-12-02'));
+		} finally {
+			terms.terms = before;
+		}
 	});
 
 	it('checks nothing it can’t: no company store, no location, no delivery, no GSTIN or an unknown one', async () => {

@@ -10,6 +10,7 @@ const repository = (stored: unknown = null) => ({
 describe('ShareSettingsService', () => {
 	it('answers every app, hashtags on and no X account before anything is saved', async () => {
 		expect(await new ShareSettingsService(repository() as never).get()).toEqual({
+			onProductPages: true,
 			xHandle: '',
 			hashtags: true,
 			apps: ['whatsapp', 'instagram', 'facebook', 'telegram', 'email', 'x', 'linkedin', 'pinterest'],
@@ -22,6 +23,7 @@ describe('ShareSettingsService', () => {
 		const service = new ShareSettingsService(settings as never, audit as never);
 		const saved = await service.save(
 			{
+				onProductPages: false,
 				xHandle: '@SahaTextile',
 				hashtags: false,
 				apps: ['x', 'x', 'email'],
@@ -29,6 +31,7 @@ describe('ShareSettingsService', () => {
 			'a1',
 		);
 		expect(saved).toEqual({
+			onProductPages: false,
 			xHandle: 'SahaTextile',
 			hashtags: false,
 			apps: ['x', 'email'],
@@ -68,9 +71,9 @@ describe('ShareSettingsService', () => {
 			set: vi.fn(async () => undefined),
 		};
 		const service = new ShareSettingsService(settings as never);
-		await service.save({ xHandle: 'saha_textile', hashtags: true, apps: [] }, null);
+		await service.save({ onProductPages: true, xHandle: 'saha_textile', hashtags: true, apps: [] }, null);
 		expect(settings.set).not.toHaveBeenCalledWith('brand', expect.anything());
-		await service.save({ xHandle: '', hashtags: true, apps: [] }, null);
+		await service.save({ onProductPages: true, xHandle: '', hashtags: true, apps: [] }, null);
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
 			expect.objectContaining({ socials: expect.objectContaining({ x: '' }) }),
@@ -80,7 +83,7 @@ describe('ShareSettingsService', () => {
 	it('refuses an X account that X would not accept', async () => {
 		await expect(
 			new ShareSettingsService(repository() as never).save(
-				{ xHandle: 'not a handle!', hashtags: true, apps: [] },
+				{ onProductPages: true, xHandle: 'not a handle!', hashtags: true, apps: [] },
 				null,
 			),
 		).rejects.toThrow();

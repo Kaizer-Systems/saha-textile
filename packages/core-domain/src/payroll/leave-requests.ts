@@ -1,3 +1,4 @@
+import { addDays } from '../days/days';
 /**
  * The leave forms (Portal Animation Brief section 15, L A; owner, 5 Dec 2026). Pure. A request picks days on a
  * calendar, together or apart, each whole or its first or second half (half a day is the smallest part); this works
@@ -28,6 +29,8 @@ export interface LeaveTerms {
 export interface LeaveFacts {
 	today: string;
 	roll: { joinedOn: string; leftOn: string | null };
+	/** The first and the last day leave may be asked for (the date rules), for whoever asks; null: no limit there. */
+	open: { first: string | null; last: string | null };
 	/** The person's days nobody works: weekly offs, holidays and closures. */
 	offDays: readonly string[];
 	/** Days on which a request already waits for approval. */
@@ -38,6 +41,8 @@ export interface LeaveFacts {
 /** What stops a request, first to last (each is also the refusal's code on the server). */
 export type LeaveProblem =
 	| 'leave_not_employed'
+	| 'leave_too_far_back'
+	| 'leave_too_far_ahead'
 	| 'attendance_locked'
 	| 'leave_overlap'
 	| 'leave_notice'
@@ -56,6 +61,8 @@ export interface LeaveCheck {
 	days: number;
 	/** The first day the type's notice allows; null without notice. */
 	earliest: string | null;
+	/** The first and the last day leave may be asked for. */
+	open: LeaveFacts['open'];
 	/** Days picked on which a request already waits. */
 	overlap: string[];
 	/** What is left after this request; null when nothing limits the type. */
@@ -64,9 +71,6 @@ export interface LeaveCheck {
 	state: 'none' | 'ok' | 'limit' | 'over';
 	problems: LeaveProblem[];
 }
-
-const addDays = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** A part's days: a whole day is 1, a half 0.5. */
 export const partDays = (part: LeavePart) => (part === 'full' ? 1 : 0.5);
@@ -90,9 +94,13 @@ export function leaveMost(input: {
 export const leaveEarliest = (today: string, noticeDays: number | null) =>
 	noticeDays ? addDays(today, noticeDays) : null;
 
-/** Whether a day may be picked at all: on the roll, in a month not locked, and with nothing already waiting on it. */
-export function pickable(day: string, facts: Pick<LeaveFacts, 'roll' | 'asked' | 'lockedMonths'>): boolean {
+const tooFarBack = (day: string, { open }: Pick<LeaveFacts, 'open'>) => open.first !== null && day < open.first;
+const tooFarAhead = (day: string, { open }: Pick<LeaveFacts, 'open'>) => open.last !== null && day > open.last;
+
+/** Whether a day may be picked at all: on the roll, not too far back or ahead, in a month not locked, nothing waiting. */
+export function pickable(day: string, facts: Pick<LeaveFacts, 'roll' | 'open' | 'asked' | 'lockedMonths'>): boolean {
 	if (day < facts.roll.joinedOn || (facts.roll.leftOn && day > facts.roll.leftOn)) return false;
+	if (tooFarBack(day, facts) || tooFarAhead(day, facts)) return false;
 	return !facts.lockedMonths.includes(day.slice(0, 7)) && !facts.asked.includes(day);
 }
 
@@ -116,6 +124,8 @@ export function checkLeave(terms: LeaveTerms, picks: readonly LeavePick[], facts
 	const problems: LeaveProblem[] = [];
 	const { joinedOn, leftOn } = facts.roll;
 	if (sorted.some((p) => p.day < joinedOn || (leftOn && p.day > leftOn))) problems.push('leave_not_employed');
+	if (sorted.some((p) => tooFarBack(p.day, facts))) problems.push('leave_too_far_back');
+	if (sorted.some((p) => tooFarAhead(p.day, facts))) problems.push('leave_too_far_ahead');
 	if (sorted.some((p) => facts.lockedMonths.includes(p.day.slice(0, 7)))) problems.push('attendance_locked');
 	if (overlap.length) problems.push('leave_overlap');
 	if (earliest && sorted.length && (sorted[0] as LeavePick).day < earliest) problems.push('leave_notice');
@@ -128,6 +138,7 @@ export function checkLeave(terms: LeaveTerms, picks: readonly LeavePick[], facts
 		offsCounted: terms.countOffsBetween ? counted.filter((p) => off.has(p.day)).map((p) => p.day) : [],
 		days,
 		earliest,
+		open: facts.open,
 		overlap,
 		leftAfter,
 		state,

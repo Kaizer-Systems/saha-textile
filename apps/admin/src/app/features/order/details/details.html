@@ -93,10 +93,12 @@
 				<div class="card-body">
 					<div class="title-header">
 						<div class="d-flex align-items-center flex-wrap gap-2">
+							<!-- Headings draw a capital on every word, so the time is its own part and keeps "am" and "pm" small. -->
+							@let heading = titleOf(o);
 							<h5>
-								{{ (o.status === 'open' ? 'ord_order_title_open' : o.channel === 'shop' ?
-								'ord_order_title_placed' : 'ord_order_title') | transloco: { number: o.orderNumber,
-								date: when(o.createdAt) } }}
+								{{ heading.before }}{{ heading.day }}@if (heading.time) {,
+								<span class="text-lowercase">{{ heading.time }}</span>
+								}{{ heading.after }}
 							</h5>
 							@if (o.status !== 'open') {
 							<div [class]="'status-' + statusPill()">
@@ -130,10 +132,34 @@
 							</button>
 						</div>
 					</div>
-					@if (o.status !== 'open') {
+					@if (d.shipAfter && (mayPlan() || d.shipAfter.day)) {
+					<!-- Date rules QD (approved picture): when the customer asks to wait; it saves as it is picked or cleared. -->
+					<div
+						class="d-flex align-items-center mb-2 flex-wrap gap-3"
+						appActsAt
+					>
+						<label
+							class="form-label-title mb-0"
+							for="ship_after"
+						>
+							{{ 'ord_ship_after' | transloco }}
+						</label>
+						<app-date-box
+							boxId="ship_after"
+							field="order.shipOnOrAfter"
+							[record]="o.id"
+							[saved]="o.shipOnOrAfter"
+							[disabled]="!mayPlan() || busy() !== null"
+							[(value)]="shipDay"
+							(valueChange)="shipOnOrAfter(o, $event)"
+						/>
+					</div>
+					@if (shipAfterNote(); as asked) {
+					<p class="help-text">{{ 'ord_ship_after_note' | transloco: asked }}</p>
+					} } @if (o.status !== 'open') {
 					<div class="mb-4">
 						<div class="tracking-panel">
-							<ul>
+							<ul #strip>
 								@for (step of steps; track step.status; let i = $index) {
 								<li [class.active]="i <= stepAt()">
 									<div class="panel-content">
@@ -147,7 +173,8 @@
 										<div class="status">{{ 'ord_status_' + step.status | transloco }}</div>
 									</div>
 								</li>
-								} @if (o.status === 'cancelled') {
+								} @if (o.status === 'cancelled' || o.status === 'not_delivered') {
+								<!-- How it ended: cancelled, or every parcel came back or was lost. -->
 								<li class="active cancelled-box">
 									<div class="panel-content">
 										<div class="icon">
@@ -157,7 +184,7 @@
 												alt=""
 											/>
 										</div>
-										<div class="status">{{ 'ord_status_cancelled' | transloco }}</div>
+										<div class="status">{{ 'ord_status_' + o.status | transloco }}</div>
 									</div>
 								</li>
 								}
@@ -167,19 +194,22 @@
 					}
 					<!-- Picture 3: a table from a tablet up; on a phone each item is a small card (below). -->
 					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
-									<th>{{ 'ord_col_item' | transloco }}</th>
+									<th class="holds-name">{{ 'ord_col_item' | transloco }}</th>
 									@if (o.status === 'open') {
-									<th>{{ 'ord_col_added' | transloco }}</th>
+									<th class="holds-date">{{ 'ord_col_added' | transloco }}</th>
 									}
-									<th class="text-end">{{ 'ord_col_price' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_total' | transloco }}</th>
-									<th>{{ 'ord_col_line_status' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'ord_col_price' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'ord_col_qty' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'ord_col_total' | transloco }}</th>
+									<th class="holds-pill">{{ 'ord_col_line_status' | transloco }}</th>
 									@if (o.status === 'open') {
-									<th><span class="visually-hidden">{{ 'ord_remove_line' | transloco }}</span></th>
+									<th class="holds-actions">
+										<span class="visually-hidden">{{ 'ord_remove_line' | transloco }}</span>
+									</th>
 									}
 								</tr>
 							</thead>
@@ -304,7 +334,9 @@
 				 status, so a note that is invoiced or closed stays on the page as its folded line (OA-02). -->
 			<app-order-stock-out-notes
 				[orderId]="o.id"
+				[order]="d"
 				[expected]="packing()"
+				[invoicesOff]="detail()?.taxInvoicesOff === true"
 				(makeInvoice)="openInvoice($event)"
 			/>
 			@if (o.shipping; as ship) {
@@ -420,6 +452,7 @@
 						[payments]="d.payments"
 						[staff]="staffNames()"
 						[canApprove]="canApproveWriteOff()"
+						[holding]="heldByDisputes()"
 						(act)="onDisputeAction($event)"
 					/>
 					<!-- pl01–pl05: the gateway's own request, our link beside it, and what has happened so far. -->
@@ -561,7 +594,7 @@
 								class="btn btn-outline btn-sm"
 								[disabled]="lapsed || !smsReachable(request)"
 								[title]="
-									(lapsed ? 'ord_req_ended_send' : smsReachable(request) ? 'ord_send_as_sms' : 'ord_req_sms_india_only')
+									(lapsed ? 'ord_req_ended_send' : smsReachable(request) ? 'ord_send_as_sms' : 'ord_send_unavailable_no_mobile')
 										| transloco
 								"
 								(click)="sendMessage(request, 'sms')"
@@ -745,7 +778,8 @@
 									<span class="d-block text-muted">{{ 'ord_col_reference' | transloco }}</span>
 									<b>{{ record.transactionId }}</b>
 									<div class="small text-muted">
-										{{ record.against.number ?? '—' }} · {{ record.reason }}
+										<span class="d-inline text-nowrap">{{ record.against.number ?? '—' }}</span>
+										· {{ record.reason }}
 									</div>
 								</div>
 								<div>
@@ -817,16 +851,17 @@
 						}
 					</div>
 					<div class="table-responsive datatable-wrapper border-table d-none d-lg-block">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'ord_col_method' | transloco }}</th>
-									<th>{{ 'ord_col_reference' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_amount' | transloco }}</th>
-									<th>{{ 'ord_col_received' | transloco }}</th>
-									<th>{{ 'ord_col_recorded_by' | transloco }}</th>
+									<th class="holds-label">{{ 'ord_col_method' | transloco }}</th>
+									<th class="holds-text">{{ 'ord_col_reference' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'ord_col_amount' | transloco }}</th>
+									<th class="holds-moment">{{ 'ord_col_received' | transloco }}</th>
+									<th class="holds-person">{{ 'ord_col_recorded_by' | transloco }}</th>
 									@if (o.status !== 'open') {
-									<th>{{ 'ord_col_status' | transloco }}</th>
+									<th class="holds-pill">{{ 'ord_col_status' | transloco }}</th>
 									}
 								</tr>
 							</thead>
@@ -852,7 +887,14 @@
 										<div class="small text-muted">{{ at }}</div>
 										}
 									</td>
-									<td>{{ recordedBy(payment) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="recordedBy(payment)"
+										>
+											{{ recordedBy(payment) }}
+										</span>
+									</td>
 									@if (o.status !== 'open') {
 									<td>
 										<ng-container
@@ -878,7 +920,14 @@
 									<td>—</td>
 									<td class="text-end text-nowrap">{{ cod.amountINR | rupees }}</td>
 									<td>—</td>
-									<td>{{ cod.by ?? '—' }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="cod.by ?? '—'"
+										>
+											{{ cod.by ?? '—' }}
+										</span>
+									</td>
 									<td>
 										<div class="status-awaiting_for_approval">
 											<span>{{ 'ord_pay_due_on_delivery' | transloco }}</span>
@@ -890,7 +939,7 @@
 								@for (entry of walletRefunds(); track entry.id) {
 								<tr>
 									<td>{{ 'ord_row_refunded_wallet' | transloco }}</td>
-									<td>{{ entry.document.number ?? '—' }}</td>
+									<td class="text-nowrap">{{ entry.document.number ?? '—' }}</td>
 									<td class="text-end text-nowrap">
 										−{{ entry.amountINR | rupees }} @if (entry.keptINR) {
 										<div class="small text-muted">
@@ -902,7 +951,14 @@
 										{{ day(entry.at) }}
 										<div class="small text-muted">{{ clock(entry.at) }}</div>
 									</td>
-									<td>{{ staffName(entry.by) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="staffName(entry.by)"
+										>
+											{{ staffName(entry.by) }}
+										</span>
+									</td>
 									@if (o.status !== 'open') {
 									<td>
 										<div class="status-success">
@@ -917,7 +973,8 @@
 									<td>
 										{{ record.transactionId }}
 										<div class="small text-muted">
-											{{ record.against.number ?? '—' }} · {{ record.reason }}
+											<span class="d-inline text-nowrap">{{ record.against.number ?? '—' }}</span>
+											· {{ record.reason }}
 										</div>
 									</td>
 									<td class="text-end text-nowrap">
@@ -929,7 +986,14 @@
 										</div>
 									</td>
 									<td class="text-nowrap">{{ day(record.date) }}</td>
-									<td>{{ staffName(record.createdBy) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="staffName(record.createdBy)"
+										>
+											{{ staffName(record.createdBy) }}
+										</span>
+									</td>
 									@if (o.status !== 'open') {
 									<td>
 										<div class="status-pending">
@@ -955,7 +1019,14 @@
 										{{ day(back.at) }}
 										<div class="small text-muted">{{ clock(back.at) }}</div>
 									</td>
-									<td>{{ staffName(back.by) }}</td>
+									<td>
+										<span
+											class="name-lines"
+											[title]="staffName(back.by)"
+										>
+											{{ staffName(back.by) }}
+										</span>
+									</td>
 									@if (o.status !== 'open') {
 									<td>
 										<div [class]="back.ended ? 'status-pending' : 'status-success'">
@@ -975,7 +1046,11 @@
 						#payReference
 						let-payment
 					>
-						{{ payment.reference ?? '—' }} @if (payment.gateway) {
+						<span
+							class="d-inline"
+							[innerHTML]="payment.reference ?? '—' | wholeNumbers"
+						></span>
+						&ngsp;@if (payment.gateway) {
 						<i
 							class="ri-lock-line text-muted"
 							[title]="'ord_reference_from_gateway' | transloco"
@@ -985,7 +1060,11 @@
 						<div class="small text-muted">{{ payment.instrumentName }}</div>
 						} @if (payment.receiptNumber) {
 						<div class="small text-muted">
-							{{ 'ord_receipt_number' | transloco: { number: payment.receiptNumber } }}
+							<span
+								class="d-inline"
+								[innerHTML]="'ord_receipt_number' | transloco: { number: payment.receiptNumber } | wholeNumbers"
+							></span>
+							&ngsp;
 							<a
 								href="javascript:void(0)"
 								class="ms-1"
@@ -1028,6 +1107,32 @@
 						>
 							{{ 'ord_mark_received' | transloco }}
 						</button>
+						} @if (payment.voided; as taken) {
+						<!-- A-31: why a payment no longer counts, and since which day. -->
+						<div class="small text-muted mt-1">
+							{{ 'payment_voided_' + taken.why | transloco: { day: day(taken.on) } }} · {{ taken.reason }}
+						</div>
+						} @if (paymentStands(payment)) {
+						<button
+							*hasPermission="'order.payment'"
+							appActsAt
+							type="button"
+							class="btn btn-link btn-sm d-block mt-1 p-0"
+							[id]="'ord_payment_bounced_' + payment.id"
+							(click)="paymentBounced(payment)"
+						>
+							{{ 'bounced_action' | transloco }}
+						</button>
+						<button
+							*hasPermission="'order.payment'"
+							appActsAt
+							type="button"
+							class="btn btn-link btn-sm d-block mt-1 p-0"
+							[id]="'ord_payment_wrong_' + payment.id"
+							(click)="paymentEnteredWrongly(payment)"
+						>
+							{{ 'receipt_wrong_action' | transloco }}
+						</button>
 						}
 					</ng-template>
 					} @else if (!requests().length) {
@@ -1036,7 +1141,10 @@
 				</div>
 			</div>
 
-			<app-order-invoices [orderId]="o.id" />
+			<app-order-invoices
+				[orderId]="o.id"
+				[credit]="detail()?.credit?.invoices ?? []"
+			/>
 
 			<app-order-returns
 				[orderId]="o.id"
@@ -1191,36 +1299,39 @@
 					</p>
 					}
 					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<!-- Columns sized to what they hold, so a name or a heading is never squeezed into a narrow column. -->
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
-									<th>{{ 'ord_col_parcel' | transloco }}</th>
-									<th>{{ 'ord_col_status' | transloco }}</th>
-									<th>{{ 'ord_col_courier_tracking' | transloco }}</th>
-									<th>{{ 'ord_col_shipped' | transloco }}</th>
-									<th>{{ 'ord_col_delivered' | transloco }}</th>
+									<th class="holds-label">{{ 'ord_col_parcel' | transloco }}</th>
+									<th class="holds-pill">{{ 'ord_col_status' | transloco }}</th>
+									<th class="holds-label">{{ 'ord_col_courier_tracking' | transloco }}</th>
+									<th class="holds-date">{{ 'ord_col_shipped' | transloco }}</th>
+									<th class="holds-date">{{ 'ord_col_delivered' | transloco }}</th>
 									@if (challanColumn()) {
-									<th class="text-start">{{ 'ord_col_challan' | transloco }}</th>
+									<th class="holds-number text-start">{{ 'ord_col_challan' | transloco }}</th>
 									}
-									<th><span class="visually-hidden">{{ 'ord_parcel_update' | transloco }}</span></th>
+									<th class="holds-actions">
+										<span class="visually-hidden">{{ 'ord_parcel_update' | transloco }}</span>
+									</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
 								<tr>
 									<td>
-										<b>{{ shipment.number }}</b>
+										<b class="text-nowrap">{{ shipment.number }}</b>
 										<div class="small text-muted">{{ parcelPieces(shipment) }}</div>
 									</td>
 									<td>
-										<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+										<div [class]="'status-' + parcelPill(shipment)">
 											<span>{{ 'ord_status_' + at | transloco }}</span>
 										</div>
 									</td>
 									<td>
 										{{ shipment.mode === 'manual' ? ('ord_courier_typed_in' | transloco: { courier:
 										shipment.courierName }) : shipment.courierName }}
-										<div class="small">
+										<div class="small text-nowrap">
 											@if (shipment.trackingUrl) {
 											<a
 												[href]="shipment.trackingUrl"
@@ -1238,6 +1349,11 @@
 										<div class="small text-muted">
 											{{ shipment.pod?.receivedBy ?? shipment.pod?.reference ?? '' }}
 										</div>
+										} @else if (shipment.endedOn) {
+										<!-- A parcel that came back or was lost: the day it was marked so. -->
+										<div class="small text-muted">
+											{{ 'ord_parcel_card_' + at | transloco: { date: day(shipment.endedOn) } }}
+										</div>
 										} @else { — }
 									</td>
 									@if (challanColumn()) {
@@ -1250,7 +1366,7 @@
 									</td>
 									}
 									<td>
-										@if (at !== 'delivered') {
+										@if (parcelOnWay(shipment)) {
 										<button
 											*hasPermission="'order.ship'"
 											appActsAt
@@ -1261,6 +1377,19 @@
 											(click)="parcelPopup(shipment)"
 										>
 											<i class="ri-truck-line"></i>
+										</button>
+										} @else {
+										<!-- Marked delivered, come back or lost by mistake: back to on the way, with a reason. -->
+										<button
+											*hasPermission="'order.ship'"
+											appActsAt
+											type="button"
+											class="btn btn-link p-0"
+											[title]="'ord_parcel_back_on_way' | transloco"
+											[attr.aria-label]="'ord_parcel_back_on_way' | transloco"
+											(click)="parcelBackOnWay(shipment)"
+										>
+											<i class="ri-arrow-go-back-line"></i>
 										</button>
 										}
 									</td>
@@ -1274,12 +1403,12 @@
 						@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
 						<div class="small mb-2 rounded border p-2">
 							<div class="d-flex justify-content-between align-items-start gap-2">
-								<b>{{ shipment.number }}</b>
+								<b class="text-nowrap">{{ shipment.number }}</b>
 								<div class="d-flex align-items-center gap-2">
-									<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+									<div [class]="'status-' + parcelPill(shipment)">
 										<span>{{ 'ord_status_' + at | transloco }}</span>
 									</div>
-									@if (at !== 'delivered') {
+									@if (parcelOnWay(shipment)) {
 									<button
 										*hasPermission="'order.ship'"
 										appActsAt
@@ -1290,6 +1419,18 @@
 										(click)="parcelPopup(shipment)"
 									>
 										<i class="ri-truck-line"></i>
+									</button>
+									} @else {
+									<button
+										*hasPermission="'order.ship'"
+										appActsAt
+										type="button"
+										class="btn btn-link p-0"
+										[title]="'ord_parcel_back_on_way' | transloco"
+										[attr.aria-label]="'ord_parcel_back_on_way' | transloco"
+										(click)="parcelBackOnWay(shipment)"
+									>
+										<i class="ri-arrow-go-back-line"></i>
 									</button>
 									}
 								</div>
@@ -1303,6 +1444,8 @@
 							<div>
 								{{ 'ord_parcel_card_delivered' | transloco: { date: day(shipment.deliveredOn) } }}
 							</div>
+							} @else if (shipment.endedOn) {
+							<div>{{ 'ord_parcel_card_' + at | transloco: { date: day(shipment.endedOn) } }}</div>
 							}
 							<app-order-parcel-challans
 								[orderId]="d.order.id"
@@ -1381,7 +1524,7 @@
 								</li>
 								<li>
 									{{ 'ord_shipping' | transloco }}
-									<span>{{ 'ord_shipping_at_close' | transloco }}</span>
+									<span class="text-end text-wrap">{{ 'ord_shipping_at_close' | transloco }}</span>
 								</li>
 								<li>
 									{{ (receivedCount() === 1 ? 'ord_paid_one_payment' : 'ord_paid_n_payments') |
@@ -1552,7 +1695,11 @@
 							<!-- Picture 3: an order whose invoice left pieces out ends on Paid so far and Held; it shows Due
 								 now only when something is still owed. -->
 							<li class="d-flex justify-content-between">
-								<span class="text-muted">{{ 'ord_due_now' | transloco }}</span>
+								<!-- Picture 18: an invoice on credit is due by its own day, not now. -->
+								<span class="text-muted">
+									@if (detail()?.credit?.unpaid; as unpaid) { {{ 'ord_due_by' | transloco: { date:
+									day(unpaid.dueOn) } }} } @else { {{ 'ord_due_now' | transloco }} }
+								</span>
 								<b>{{ balance.dueINR | rupees }}</b>
 							</li>
 							} @if (balance.paidAheadINR > 0) {
@@ -1730,7 +1877,21 @@
 								<span class="text-muted">{{ 'ord_credit_days' | transloco }}</span>
 								<span>{{ credit.creditDays }}</span>
 							</li>
+							@if (credit.unpaid; as unpaid) {
+							<!-- Order to Invoice brief, picture 18: the day the unpaid tax invoice's money is due. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_credit_due_by' | transloco }}</span>
+								<b>{{ day(unpaid.dueOn) }}</b>
+							</li>
+							}
 						</ul>
+						@if (credit.unpaid; as unpaid) {
+						<app-order-credit-reminders
+							[orderId]="o.id"
+							[unpaid]="unpaid"
+							(sent)="moneyChanged(true)"
+						/>
+						}
 					</div>
 				</div>
 				} @if (o.currencyRecord && foreign()) {
@@ -1827,7 +1988,12 @@
 		</div>
 		} @else {
 		<div>
-			<h6 class="mb-0">{{ line.title.en }}</h6>
+			<h6
+				class="name-lines mb-0"
+				[title]="line.title.en"
+			>
+				{{ line.title.en }}
+			</h6>
 			@if (line.role === 'bundle') {
 			<span class="badge ord-chip-set">
 				{{ (line.set?.heading === 'choose' ? 'ord_set_chip_choose' : 'ord_set_chip_components') | transloco }}
@@ -1887,13 +2053,17 @@
 	<small class="d-block text-muted">{{ leftOutWhy(row) }}</small>
 	@for (other of replacedBy(); track other.orderId) {
 	<small class="d-block">
-		{{ 'ord_line_replaced_by' | transloco }}
+		{{ 'ord_line_replaced_by' | transloco }} @if (other.outOfReach) {
+		<!-- An order at a location the reader may not see: named, never a link to "not found". -->
+		<span class="text-nowrap">{{ other.orderNumber }}</span>
+		} @else {
 		<a
 			class="text-nowrap"
 			[routerLink]="['/order/details', other.orderId]"
 		>
 			{{ other.orderNumber }}
 		</a>
+		}
 	</small>
 	} } @else if (line.held && (o.status === 'open' || o.status === 'awaiting_payment')) {
 	<div class="status-pending">

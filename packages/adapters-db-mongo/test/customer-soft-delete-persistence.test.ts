@@ -225,19 +225,24 @@ describe.skipIf(!hasTestMongo())('customer soft delete and restore (integration,
 		expect(await identities.listForSubject('customer', row.id)).toHaveLength(1);
 	});
 
-	it('ends open codes for the customer and frees the slot for the address', async () => {
+	it('ends every open code sent for the customer, whatever address it went to, and frees its slot', async () => {
 		const row = await customers.save(newCustomer());
-		const email = row.email ?? '';
-		await otps.upsertActive(challenge(email, row.id));
+		// As they are stored: under a hash of the address. One went to the account's own address, one to the new
+		// address of a change in flight.
+		const own = `hash_${randomUUID()}`;
+		const wanted = `hash_${randomUUID()}`;
+		await otps.upsertActive(challenge(own, row.id));
+		await otps.upsertActive(challenge(wanted, row.id));
 		const unrelated = challenge(`other_${unique()}@softdel-it.test`, null);
 		await otps.upsertActive(unrelated);
 
-		const ended = await otps.revokeOpenFor({ userId: row.id, identifiers: [email] }, new Date().toISOString());
+		const ended = await otps.revokeOpenFor({ userId: row.id, identifiers: [] }, new Date().toISOString());
 
-		expect(ended).toBe(1);
-		expect(await otps.findActive(email, 'login')).toBeNull();
+		expect(ended).toBe(2);
+		expect(await otps.findActive(own, 'login')).toBeNull();
+		expect(await otps.findActive(wanted, 'login')).toBeNull();
 		expect(await otps.findActive(unrelated.identifier, 'login')).not.toBeNull();
-		await expect(otps.upsertActive(challenge(email, null))).resolves.toBeDefined();
+		await expect(otps.upsertActive(challenge(own, null))).resolves.toBeDefined();
 	});
 
 	it('spends unused activation, reset and verification links for the customer only', async () => {
@@ -255,6 +260,7 @@ describe.skipIf(!hasTestMongo())('customer soft delete and restore (integration,
 			consumedAt: null,
 			purpose: 'password_reset' as const,
 			channel: null,
+			sentTo: null,
 			usableUntil: null,
 		});
 		const mine = token(row.id);

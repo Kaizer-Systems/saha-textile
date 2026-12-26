@@ -3,12 +3,13 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
@@ -16,9 +17,9 @@ import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { monthChoices, weekdayDate, weekdayShort } from './attendance-words';
-import { daysBetween, leaveLook, leaveRank } from './calendars/calendar-model';
+import { daysThrough, leaveLook, leaveRank } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
-import { monthLabel } from './payroll-format';
+import { monthLabel, payrollRefusal } from './payroll-format';
 
 import type { AttendanceDay, DayStatus } from '@saha-textile/contracts';
 
@@ -32,9 +33,6 @@ const PILL: Record<DayStatus, string> = {
 	holiday: 'bg-light text-info border border-info',
 	incomplete: 'bg-warning text-dark',
 };
-
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * My attendance (brief 26 AT1, approved 2026-11-26): on the person's own phone, Mark in and Mark out at the server's
@@ -147,7 +145,10 @@ export class MyAttendancePage {
 	/** "Tue 1 Dec": a day in the month's list, on one line. */
 	readonly dayShort = (day: string) => weekdayShort(day);
 	/** Why the page can't show: most often a login not linked to an employee. */
-	readonly problem = computed(() => (this.me.error() ? apiProblem(this.me.error(), 'failed') : ''));
+	readonly problem = computed(() => {
+		this.words();
+		return this.me.error() ? payrollRefusal(this.me.error(), this.transloco) : '';
+	});
 	readonly letter = (d: AttendanceDay) => dayLetter(d);
 
 	/**
@@ -172,20 +173,20 @@ export class MyAttendancePage {
 			await firstValueFrom(this.state() === 'out' ? this.gateway.markIn() : this.gateway.markOut());
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
 	}
 
 	/** K A: the day My calendar shows (today, until moved). */
-	readonly calendarDay = signal(istToday());
+	readonly calendarDay = signal(todayInIndia());
 	/** K A (P09): each leave type's badge in its calendar colour. */
 	readonly leaveClass = (key: string) => leaveLook(key).cls;
 
 	/** L A: Ask for leave (P11), a page of its own; from a day of My calendar, that day filled in. */
 	openAsk(days?: PickedDays): void {
-		const list = days ? (days.days ?? daysBetween(days.from, days.to)) : [];
+		const list = days ? (days.days ?? daysThrough(days.from, days.to)) : [];
 		void this.router.navigate(
 			['/payroll/my-attendance/leave'],
 			list.length ? { queryParams: { days: list.join(',') } } : {},

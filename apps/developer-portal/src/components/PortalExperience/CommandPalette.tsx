@@ -138,7 +138,7 @@ export function CommandPalette(): React.ReactNode {
 		try {
 			await lockPortalSession();
 		} catch {
-			setControlStatus('The local portal could not be locked.');
+			setControlStatus('The portal could not be locked.');
 			setOpen(true);
 		}
 	}, [close]);

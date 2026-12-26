@@ -8,6 +8,7 @@ import type {
 	ZoneRuleProblem,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
 
 /**
@@ -244,7 +245,7 @@ function ruleApplies(rule: ZoneRule, facts: ZoneLineFacts, now: Date): boolean {
 	if (!rule.enabled) return false;
 	const at = now.toISOString();
 	if (rule.validFrom && at < rule.validFrom) return false;
-	if (rule.validUntil && at > rule.validUntil) return false;
+	if (rule.validUntil && now >= endMoment(rule.validUntil)) return false;
 	if (rule.minQuantityPerLine !== null && facts.quantity < rule.minQuantityPerLine) return false;
 	if (!inScope(rule, facts)) return false;
 	return rule.when ? zoneGroupHolds(rule.when, facts) : true;

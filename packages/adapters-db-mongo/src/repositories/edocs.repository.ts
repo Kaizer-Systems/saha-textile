@@ -145,7 +145,7 @@ export class MongoEDocRepository implements EDocRepository {
 		const query = gstin ? { gstin } : {};
 		const [docs, total] = await Promise.all([
 			EDocCallModel.find(query)
-				.sort({ at: -1 })
+				.sort({ at: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<AggregateDoc[]>()

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
 
-import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
+import { bankLedgers, cashAndBankLedgers, payingLedgerNames } from './cash-bank-ledgers';
 
 describe('cash and bank ledgers', () => {
 	it('keeps active ledgers under cash or a bank, however deep, and nothing without a chart', () => {
@@ -35,5 +36,15 @@ describe('cash and bank ledgers', () => {
 		} as never;
 		expect(bankLedgers(chart).map((l) => l.id)).toEqual(['led_hdfc']);
 		expect(bankLedgers(undefined)).toEqual([]);
+	});
+
+	it('names the accounts money is paid from, only for a person who may read them', async () => {
+		const chart = vi.fn(() => of({ groups: [], ledgers: [{ id: 'led_sbi', name: 'SBI current' }] }));
+		const gateway = { chart } as never;
+		expect(await payingLedgerNames(gateway, ['purchase_return.settle'])).toEqual({ led_sbi: 'SBI current' });
+		expect(await payingLedgerNames(gateway, ['purchase.index'])).toEqual({});
+		expect(chart).toHaveBeenCalledTimes(1);
+		const failing = { chart: () => throwError(() => new Error('down')) } as never;
+		expect(await payingLedgerNames(failing, ['accounts.index'])).toEqual({});
 	});
 });

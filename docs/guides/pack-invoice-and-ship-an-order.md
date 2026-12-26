@@ -3,7 +3,7 @@ title: Pack, invoice and ship an order
 description: Take a paid order from Placed to Delivered, by checking each piece on the stock-out note, making the tax invoice, adding the e-way bill, sending the parcel and marking it delivered.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: pack order stock-out note good can't go left out make the tax invoice money left held parcel courier tracking shipped delivered e-way bill e-invoice irn delivery challan split shipment two places assign location update status proof of delivery
 source_of_truth:
     - apps/admin/src/app/features/order/details/details.html
@@ -129,7 +129,7 @@ Press **Save**. While a needed document is missing the card says "Shipped stays 
 2. Under **New status**, choose **Shipped**.
 3. Under **Ship with**, leave **Courier details typed in**. **A connected courier** can be chosen once a courier is connected in **Shipping › Couriers**.
 4. Type the **Courier** (names used before are suggested), the **Tracking number** and, if you have it, the **Tracking link**.
-5. Check **Shipped on**. It cannot be after today or before the day the order was made.
+5. Check **Shipped on**. It starts on today; press it to pick another day. Days after today and before the day the order was made are grey.
 6. For an order sent abroad, fill in **Shipping bill** (number and date from customs) and **Port code** under **Export**.
 7. The pop-up says what **The customer is told**. Press **Mark as Shipped**.
 
@@ -147,42 +147,45 @@ Each parcel prints its own **Delivery challan** from the Shipments card, showing
 
 1. On the **Shipments** card, press the truck icon beside the parcel (**Update this parcel**).
 2. Under **This parcel's status**, choose **Delivered**.
-3. Set **Delivered on**, and under **Proof of delivery** type who received it or the courier's POD number.
+3. Check **Delivered on**, from the day the parcel was shipped to today, and under **Proof of delivery** type who received it or the courier's POD number.
 4. Press the button, which reads **Mark … delivered**.
 
-With one parcel, **Update status › Delivered** does the same for the whole order. The order becomes **Delivered** when every piece is in a parcel and every parcel is delivered. The buyer gets the delivered message, and the return window starts from the delivery day.
+With one parcel, **Update status › Delivered** does the same for the whole order. The order becomes **Delivered** when every piece is in a parcel, no parcel is still on its way, and at least one reached the buyer. The buyer gets the delivered message, and the return window starts from the delivery day.
 
 A parcel can also be corrected here: its courier, tracking number and link can change until it is delivered, and the correction reaches the buyer's order page.
 
+A parcel marked delivered by mistake is put right with the back arrow beside it (**Set back to Shipped**), with the reason. A credit note or a return made for that parcel is cancelled first.
+
 ## What can stop a step
 
-| The pop-up or card says                                                         | What it means                                                                   | What to do                                            |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| "Make the tax invoice from the stock-out note first"                            | Packed is reached only through the stock-out notes.                             | Mark every piece, then make the tax invoice.          |
-| "Add the invoice address first"                                                 | Both addresses are abroad and the order has no complete Indian invoice address. | Press **Add invoice address** on the order.           |
-| "Pack it first" / "Ship it first"                                               | The step is further along than the order.                                       | Do the earlier step.                                  |
-| "Add the e-invoice and e-way bill first"                                        | A needed e-document is missing.                                                 | Generate it on the **E-invoice and e-way bill** card. |
-| "Some pieces aren't in a parcel yet"                                            | Delivered waits for every piece to be sent.                                     | Send the remaining pieces, or cancel them.            |
-| "Mark each parcel delivered"                                                    | More than one parcel is on its way.                                             | Mark the parcels one by one on the Shipments card.    |
-| "Only a connected courier sets this"                                            | **Out for delivery** comes from a courier's own update.                         | Go straight to Delivered.                             |
-| "Mark every piece first."                                                       | A piece on the note is unmarked.                                                | Mark it Good or Can't go.                             |
-| "No spare piece is free here now. Choose "Leave it out"."                       | The spare was sold or held while you were checking.                             | Change **What happens** to **Leave it out**.          |
-| "A made-to-order piece has no spare to send instead."                           | A made-to-order piece cannot be swapped.                                        | Leave it out, or wait until it is made.               |
-| "A piece on this note can go: make the tax invoice instead."                    | The note is being closed while a piece is marked Good.                          | Press **Make the tax invoice**.                       |
-| "The note changed meanwhile, so it was read again. Check it and carry on."      | Someone else marked the note at the same moment.                                | Read the note again and continue.                     |
-| "This note is already invoiced or closed. The page was read again."             | Someone else finished the note.                                                 | Nothing; carry on with the next step.                 |
-| "Tax invoices are switched off in Settings › Features."                         | The Tax invoices feature is off.                                                | Ask the Administrator.                                |
-| "… is on a stock-out note with no tax invoice yet. Make the tax invoice first." | A piece chosen for a parcel has no invoice.                                     | Make the tax invoice, then send the parcel.           |
-| "This order moved to … in the meantime. Its steps are shown again."             | The page was open while someone else moved the order. Nothing was changed.      | Read the steps shown and choose again.                |
-| "This parcel moved to … in the meantime. Its steps are shown again."            | The same, for one parcel.                                                       | Choose again.                                         |
-| "You don't have the permission for this step."                                  | The step needs a permission you do not hold.                                    | Ask a colleague who holds it.                         |
-| "You can only use the locations you work at."                                   | The location chosen under Ship from is not one of yours.                        | Choose one of yours, or ask a manager.                |
-| "That location can't send orders."                                              | The location does not ship orders.                                              | Choose another location.                              |
-| "An extra delivery charge is asked in whole rupees. Type it with no paise."     | The extra charge has paise.                                                     | Type whole rupees.                                    |
+| The pop-up or card says                                                              | What it means                                                                   | What to do                                                                                                                                                              |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Make the tax invoice from the stock-out note first"                                 | Packed is reached only through the stock-out notes.                             | Mark every piece, then make the tax invoice.                                                                                                                            |
+| "Add the invoice address first"                                                      | Both addresses are abroad and the order has no complete Indian invoice address. | Press **Add invoice address** on the order.                                                                                                                             |
+| "A payment dispute holds this order, so nothing of it is checked, invoiced or sent." | The buyer disputed a payment, or their bank took it back.                       | Wait until the dispute ends. When the pieces should still be sent, someone with Accounts › Post vouchers presses **Let the order go on** in **Payments** and types why. |
+| "Pack it first" / "Ship it first"                                                    | The step is further along than the order.                                       | Do the earlier step.                                                                                                                                                    |
+| "Add the e-invoice and e-way bill first"                                             | A needed e-document is missing.                                                 | Generate it on the **E-invoice and e-way bill** card.                                                                                                                   |
+| "Some pieces aren't in a parcel yet"                                                 | Delivered waits for every piece to be sent.                                     | Send the remaining pieces, or cancel them.                                                                                                                              |
+| "Mark each parcel delivered"                                                         | More than one parcel is on its way.                                             | Mark the parcels one by one on the Shipments card.                                                                                                                      |
+| "Only a connected courier sets this"                                                 | **Out for delivery** comes from a courier's own update.                         | Go straight to Delivered.                                                                                                                                               |
+| "Mark every piece first."                                                            | A piece on the note is unmarked.                                                | Mark it Good or Can't go.                                                                                                                                               |
+| "No spare piece is free here now. Choose "Leave it out"."                            | The spare was sold or held while you were checking.                             | Change **What happens** to **Leave it out**.                                                                                                                            |
+| "A made-to-order piece has no spare to send instead."                                | A made-to-order piece cannot be swapped.                                        | Leave it out, or wait until it is made.                                                                                                                                 |
+| "A piece on this note can go: make the tax invoice instead."                         | The note is being closed while a piece is marked Good.                          | Press **Make the tax invoice**.                                                                                                                                         |
+| "The note changed meanwhile, so it was read again. Check it and carry on."           | Someone else marked the note at the same moment.                                | Read the note again and continue.                                                                                                                                       |
+| "This note is already invoiced or closed. The page was read again."                  | Someone else finished the note.                                                 | Nothing; carry on with the next step.                                                                                                                                   |
+| "Tax invoices are switched off, so this order can't be invoiced or packed yet."      | The Tax invoices feature is off. The note can be checked, but not invoiced.     | Press **Open Settings › Features** and switch on **Tax invoices**, or ask the Administrator.                                                                            |
+| "… is on a stock-out note with no tax invoice yet. Make the tax invoice first."      | A piece chosen for a parcel has no invoice.                                     | Make the tax invoice, then send the parcel.                                                                                                                             |
+| "This order moved to … in the meantime. Its steps are shown again."                  | The page was open while someone else moved the order. Nothing was changed.      | Read the steps shown and choose again.                                                                                                                                  |
+| "This parcel moved to … in the meantime. Its steps are shown again."                 | The same, for one parcel.                                                       | Choose again.                                                                                                                                                           |
+| "You don't have the permission for this step."                                       | The step needs a permission you do not hold.                                    | Ask a colleague who holds it.                                                                                                                                           |
+| "You can only use the locations you work at."                                        | The location chosen under Ship from is not one of yours.                        | Choose one of yours, or ask a manager.                                                                                                                                  |
+| "That location can't send orders."                                                   | The location does not ship orders.                                              | Choose another location.                                                                                                                                                |
+| "An extra delivery charge is asked in whole rupees. Type it with no paise."          | The extra charge has paise.                                                     | Type whole rupees.                                                                                                                                                      |
 
 ## If the parcel comes back or is cancelled
 
-- **A parcel the courier brings back** undelivered: on the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. See [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md).
+- **A parcel the courier brings back** undelivered: on the order's **Returns and credit notes** card, press **Returned to us: make the credit note** beside the parcel. The parcel reads **Came back to us**, and the order **Not delivered** when no parcel of it reached the buyer. See [Returns, refunds and credit notes](./returns-refunds-and-credit-notes.md).
 - **Pieces still at the shop** on a part-shipped order that will not be sent: press **Cancel these pieces** on the same card.
 - **An order that has not shipped** is cancelled by choosing **Cancelled** under **Update status**. When money was received or a tax invoice was made, the same pop-up shows how the money goes back and its button reads **Cancel and refund ₹…**. An order cannot be cancelled after it has shipped.
 

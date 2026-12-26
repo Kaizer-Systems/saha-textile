@@ -33,16 +33,23 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'ageing_party' | transloco }}</th>
+					<th class="holds-name">{{ 'ageing_party' | transloco }}</th>
 					@for (b of buckets; track b) {
-					<th>{{ 'ageing_' + b | transloco }}</th>
+					<th class="holds-money">{{ 'ageing_' + b | transloco }}</th>
 					}
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.partyId) {
 				<tr>
-					<td>{{ row.name }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.name"
+						>
+							{{ row.name }}
+						</span>
+					</td>
 					@for (b of buckets; track b) {
 					<td
 						class="text-nowrap"

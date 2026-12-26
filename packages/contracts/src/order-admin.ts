@@ -22,6 +22,7 @@ import {
 } from './order-payment';
 import { ZoneLinePrice } from './price-zone';
 import { IsoDate } from './purchasing';
+import { PriceSale } from './shop-event';
 
 /**
  * Admin ordering (brief ol02–ol04, oc01–oc03, ck01–ck08, od05–od08, st01–st05, oo01–oo08; owner
@@ -46,6 +47,8 @@ export const OrderListFilter = z.enum([
 	'partShipped',
 	'partDelivered',
 	'delivered',
+	/** Every parcel came back or was lost: the order's `not_delivered` status. */
+	'notDelivered',
 	'cancelled',
 ]);
 export type OrderListFilter = z.infer<typeof OrderListFilter>;
@@ -102,6 +105,8 @@ export const OrderListRow = z.object({
 	id: Id,
 	orderNumber: z.string(),
 	createdAt: IsoDateTime,
+	/** The day of an order keyed later (`Order.orderedOn`): shown without a time. */
+	orderedOn: IsoDate.optional(),
 	channel: OrderChannel,
 	buyerName: z.string(),
 	buyerKind: z.enum(['person', 'business']),
@@ -226,6 +231,11 @@ export const AdminCartLine = z.object({
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	imageUrl: z.string().nullable(),
 	unitPriceINR: PriceINR,
+	/**
+	 * The running sale that set the line's price, before any add-on; left out when none did, and when a business's
+	 * zone rule priced the line in its place.
+	 */
+	sale: PriceSale.optional(),
 	unitPrice: z.number().nonnegative(),
 	lineTotal: z.number().nonnegative(),
 	/**
@@ -475,6 +485,8 @@ export const AdminOrderCreate = z
 		couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
 		payment: AdminCheckoutPayment,
 		comment: z.string().trim().max(1000).nullable().default(null),
+		/** Date rules (Part 9): the day the order was taken, when it is keyed later. Left out, or today: now. */
+		orderedOn: IsoDate.optional(),
 		/** Sent by the screen so a double click can't create two orders. */
 		idempotencyKey: z.string().min(16).max(80),
 		/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */
@@ -534,7 +546,10 @@ export const AdminCheckoutQuote = z.object({
 	}),
 	/** ₹ → INR gateway; anything else → PayPal. Null when the routing setting has no gateway for it. */
 	gateway: z.enum(['ccavenue', 'razorpay', 'paypal']).nullable(),
-	/** K2: billing in India with a foreign currency. */
+	/**
+	 * K2: billing in India with a foreign currency. `smsNotIndianMobile` is no longer given since our SMS goes to any
+	 * country (owner, 24 Dec 2026); it waits on the end-of-project clean-up list.
+	 */
 	warnings: z.array(z.enum(['indiaBillingForeignCurrency', 'inrGatewayForeignCards', 'smsNotIndianMobile'])),
 	invoiceAddress: z.object({ source: z.string(), needed: z.boolean() }),
 	credit: z
@@ -614,8 +629,20 @@ export const StatusBlockReason = z.enum([
 	 * invoices; the menu's own Packed step waits while a piece is neither on a tax invoice nor left out.
 	 */
 	'invoiceFirst',
+	/**
+	 * Owner, 23 Dec 2026 ("Tax invoices are obviously required"): Settings › Features › Tax invoices is off, so the
+	 * order's pieces can be checked on their stock-out note but no tax invoice can be made, and Packed waits for the
+	 * switch. A goods order reaches Packed one way only: stock-out note, tax invoice, Packed.
+	 */
+	'taxInvoicesOff',
 	/** OS-04: a Packed order with its tax invoice is cancelled only with a credit note (Cancel and refund). */
 	'cancelNeedsCreditNote',
+	/** NA-21: the order holds only gift cards: nothing to pack, and it is delivered when its last card has gone. */
+	'giftCardsOnly',
+	/** A-46: a payment dispute or chargeback is open on the order: nothing is packed or sent until it ends. */
+	'disputeOpen',
+	/** A-46: a dispute was lost and the order is not paid again: packed and sent once it is, or when staff let it go. */
+	'disputeLost',
 ]);
 export type StatusBlockReason = z.infer<typeof StatusBlockReason>;
 
@@ -685,6 +712,13 @@ export const StatusChangeWrite = z.object({
 });
 export type StatusChangeWrite = z.infer<typeof StatusChangeWrite>;
 
+/**
+ * "Switch to ₹" on an order in another currency (owner, 25 Dec 2026): it is cancelled and made again in rupees with the
+ * same pieces. `revision`: the order as staff saw it.
+ */
+export const RupeeOrderWrite = z.object({ revision: z.number().int().nonnegative() });
+export type RupeeOrderWrite = z.infer<typeof RupeeOrderWrite>;
+
 /** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
 export const ParcelWrite = z.object({
 	shipped: ShippedWrite.refine((shipped) => !!shipped.lineIds?.length || !!shipped.pieces?.length, {
@@ -726,6 +760,18 @@ export const ParcelStatusWrite = z
 	});
 export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;
 
+/**
+ * A parcel set back to "on the way": it was marked delivered, come back or lost by mistake (a courier's wrong scan).
+ * The reason is kept on the parcel with what it was marked as. `from` is the parcel's status when the pop-up was
+ * opened, refused as `parcel_status_changed` once it has changed.
+ */
+export const ParcelBackOnWayWrite = z.object({
+	reason: z.string().trim().min(3).max(500),
+	from: ShipmentStatus.optional(),
+	revision: z.number().int().nonnegative(),
+});
+export type ParcelBackOnWayWrite = z.infer<typeof ParcelBackOnWayWrite>;
+
 /** OD11: how far the parcels have gone ("2 of 5 items shipped"), worked out on the server. */
 export const ParcelProgress = z.object({
 	orderItems: z.number().int().nonnegative(),
@@ -756,6 +802,10 @@ export const OrderCommentWrite = z.object({
 	revision: z.number().int().nonnegative(),
 });
 export type OrderCommentWrite = z.infer<typeof OrderCommentWrite>;
+
+/** The day to ship the order on or after, as the customer asked; null clears it. */
+export const ShipOnOrAfterWrite = z.object({ day: IsoDate.nullable(), revision: z.number().int().nonnegative() });
+export type ShipOnOrAfterWrite = z.infer<typeof ShipOnOrAfterWrite>;
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Open orders                                                                                     */
@@ -836,18 +886,39 @@ export const EWayBillWrite = z.object({
 export type EWayBillWrite = z.infer<typeof EWayBillWrite>;
 
 /**
+ * Why a connected e-invoice or e-way bill path is done by hand this time, as the activity log records it: the system
+ * did not answer; it has the invoice already and its IRN could not be fetched; an e-way bill's Part B comes from the
+ * courier; the order has no tax invoice yet, so there was nothing to send.
+ */
+export const EDocumentByHandReason = z.enum([
+	'unreachable',
+	'duplicate_not_found',
+	'part_b_needed',
+	'invoice_not_issued',
+]);
+export type EDocumentByHandReason = z.infer<typeof EDocumentByHandReason>;
+
+/**
  * Raise e-invoice / Raise e-way bill: the integration's answer, or "not connected" → manual popup. Not connected
  * names the tax invoice the details typed by hand will be recorded against (OS-11: the order's first issued invoice
  * with no IRN yet; for an e-way bill, the invoice waiting for its parcel), so the pop-up shows that number and no
- * screen picks one itself; null when the order has no issued invoice.
+ * screen picks one itself; null when the order has no issued invoice. Refused names it too, since the details can still
+ * be typed by hand; its message is the portal's own (`2150: Duplicate IRN`), or the codes of what our own check found
+ * before anything was sent (`einvoice_buyer_needs_gstin, doc_date_too_old`).
  */
 export const RaiseEDocumentResult = z.discriminatedUnion('outcome', [
 	z.object({
 		outcome: z.literal('notConnected'),
+		/** Set when there is a connection and it could not be used this time (AE7); absent when there is none. */
+		why: EDocumentByHandReason.optional(),
 		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
 	}),
 	z.object({ outcome: z.literal('raised'), order: Order }),
-	z.object({ outcome: z.literal('refused'), message: z.string() }),
+	z.object({
+		outcome: z.literal('refused'),
+		message: z.string(),
+		invoice: z.object({ id: Id, number: z.string() }).nullable().optional(),
+	}),
 ]);
 export type RaiseEDocumentResult = z.infer<typeof RaiseEDocumentResult>;
 
@@ -858,6 +929,23 @@ export type RaiseEDocumentResult = z.infer<typeof RaiseEDocumentResult>;
 /** Everything the order page shows, in one read. */
 export const AdminOrderDetail = z.object({
 	order: Order,
+	/**
+	 * True while Settings › Features › Tax invoices is off: the order's stock-out notes can be checked but not turned
+	 * into a tax invoice, so the page says where to switch it on instead of leaving a dead end. Read from the switch at
+	 * each request, never stored; absent while it is on.
+	 */
+	taxInvoicesOff: z.boolean().optional(),
+	/**
+	 * A-46: a payment dispute keeps the order's pieces here (`disputeOpen`: it is open; `disputeLost`: it was lost and the
+	 * order is not paid again). Absent when none does, and once nothing is left to pack or send.
+	 */
+	disputeHold: z.enum(['disputeOpen', 'disputeLost']).optional(),
+	/**
+	 * Ship on or after (`Order.shipOnOrAfter`), while a piece is still here: `day` as it is set, and whether it is still
+	 * `ahead` of today in India, which is when checking, packing or shipping warns. Worked out at each request; absent once
+	 * everything has left or the order is cancelled.
+	 */
+	shipAfter: z.object({ day: IsoDate.nullable(), ahead: z.boolean() }).optional(),
 	payments: z.array(OrderPayment),
 	requests: z.array(PaymentRequest),
 	shipments: z.array(Shipment),
@@ -899,6 +987,41 @@ export const AdminOrderDetail = z.object({
 			availableINR: z.number(),
 			standing: z.string(),
 			creditDays: z.number().int(),
+			/**
+			 * Order to Invoice brief, picture 18: the order's tax invoice on credit that is not paid yet (the earliest
+			 * due, when an order from two places has two): the day its money is due, what is still due on it, the
+			 * day it was first sent to the buyer, the days its next email reminders go, and whether the reminder
+			 * message is switched on. Read at each request, never stored; absent when no invoice of the order is on
+			 * credit and unpaid.
+			 */
+			/**
+			 * Every issued tax invoice of the order that is on credit, with what is still due on it now (0 once paid):
+			 * the Tax invoice card's "Not paid yet". Worked out at each request by the order money rule (money received
+			 * settles the order's invoices oldest first); never stored.
+			 */
+			invoices: z.array(z.object({ invoiceId: Id, dueOn: IsoDate, dueINR: z.number().nonnegative() })).optional(),
+			unpaid: z
+				.object({
+					invoiceId: Id,
+					invoiceNumber: z.string(),
+					dueOn: IsoDate,
+					dueINR: z.number().nonnegative(),
+					reminders: z.object({
+						/**
+						 * The day the tax invoice was first sent to the buyer; null while nobody has sent it, and then no
+						 * reminder goes: they start with that first send.
+						 */
+						firstSentOn: IsoDate.nullable(),
+						/** The next days a reminder goes by itself, soonest first; none before the first send. */
+						next: z.array(IsoDate),
+						/** Past the due day a reminder goes every this many days until nothing is due. */
+						overdueEveryDays: z.number().int().positive(),
+						/** False while "Payment reminder" is off in Settings › Communications: none go by themselves. */
+						on: z.boolean(),
+						lastSentAt: IsoDateTime.nullable(),
+					}),
+				})
+				.optional(),
 		})
 		.nullable(),
 	/**
@@ -958,11 +1081,22 @@ export const AdminOrderDetail = z.object({
 	 * Picture 5, "Replaced by ST-…": the buyer's other orders this order's held money was used on, each once, in the
 	 * order the money went (core-domain `replacedByOrders`, read from `moneyLeft.usedOn`); shown on each left-out row.
 	 */
-	replacedBy: z.array(z.object({ orderId: Id, orderNumber: z.string() })).optional(),
+	replacedBy: z
+		.array(
+			z.object({
+				orderId: Id,
+				orderNumber: z.string(),
+				/** True when the reader may not see that order (its location is not one of theirs): named, not linked. */
+				outOfReach: z.boolean().optional(),
+			}),
+		)
+		.optional(),
 	/**
 	 * Picture 5, "Money left over": where held money of this order went when the buyer chose another item, one entry
 	 * per use, oldest first. The amount and day are this order's own record (`moneyLeft.usedOn`); the other order's
-	 * items, total and what else was paid on it are read from that order at each request, never copied here.
+	 * items, total and what else was paid on it are read from that order at each request, never copied here, and are
+	 * sent only to a reader who may see that order: for anyone else the entry is this order's own record alone
+	 * (number, amount, day), marked `outOfReach`.
 	 */
 	moneyUsed: z
 		.array(
@@ -971,6 +1105,8 @@ export const AdminOrderDetail = z.object({
 				orderNumber: z.string(),
 				amountINR: PriceINR,
 				at: IsoDateTime,
+				/** True when the reader may not see the other order: nothing of that order is in this entry. */
+				outOfReach: z.boolean().optional(),
 				/** The other order's own lines by name (a set by its own name, not its pieces). */
 				items: z.array(z.string()),
 				totalINR: PriceINR,

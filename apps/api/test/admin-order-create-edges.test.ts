@@ -1,8 +1,11 @@
 import { Order, OrderSettings, type AdminCartView, type AdminOrderCreate } from '@saha-textile/contracts';
-import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
+import { CouponUsedUpError, DuplicateOrderKeyError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const kolkata = {
 	fullName: 'Boutique Nila',
@@ -97,6 +100,8 @@ interface Options {
 	orderSettings?: Record<string, unknown>;
 	notices?: boolean;
 	customerAddresses?: unknown[];
+	/** What taking a coupon's use answers, when it is refused. */
+	useRefused?: Error;
 }
 
 function harness(options: Options = {}) {
@@ -109,11 +114,19 @@ function harness(options: Options = {}) {
 			price: async () => options.view ?? cartView(),
 			buyerZone: async () => ({ zone: null }),
 		} as never,
-		{ factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }] } as never,
+		{
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
+		} as never,
 		{ convert: async () => ({ rateFromINR: 0.0095 }) } as never,
-		{ check: async () => checked, add: async () => undefined } as never,
+		{ check: async () => checked, add: async () => undefined, refuseNotOffered: async () => undefined } as never,
 		shipping as never,
-		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
+		{
+			orderNumber: async () => 'ST-2611-482190',
+			skipOrderNumber: async () => undefined,
+			issue: async () => 'RC/26-27/000001',
+		} as never,
 		{ route: async (o: object) => ({ ...o, shipsFromLocationId: null }), reserve: async () => undefined } as never,
 		{
 			findByIdempotencyKey: options.findByKey ?? (async () => null),
@@ -157,7 +170,10 @@ function harness(options: Options = {}) {
 			findByCode: async (code: string) => coupons.find((row) => row.code === code) ?? null,
 			listUsable: async () => coupons,
 			usesBy: async () => 0,
-			recordUse: async () => undefined,
+			recordUse: async () => {
+				if (options.useRefused) throw options.useRefused;
+				return true;
+			},
 		} as never,
 		{
 			getSettings: async () =>
@@ -249,6 +265,19 @@ describe('create order: the remaining cases', () => {
 		expect(together.used.map((row) => row.code)).toEqual(['WEDDING10', 'FREESHIP']);
 	});
 
+	it('shows what a line of cloth comes to in a try, not its price per metre times the tenths', async () => {
+		const view = cartView();
+		const [saree] = view.lines as [AdminCartView['lines'][number]];
+		// 2.3 m at ₹200 a metre is ₹460, and 10% of it ₹46.
+		const cloth = { ...saree, soldBy: 'metre' as const, quantity: 23, unitPriceINR: 200, lineTotalINR: 460 };
+		const { svc } = harness({ view: { ...view, lines: [cloth], subtotalINR: 460 } });
+		const { id: _id, enabled: _on, usedCount: _used, ...fields } = coupon('TEN');
+		const items = [{ productId: 'p1', variantId: 'v1', quantity: 23 }];
+		const result = await svc.couponTry({ coupon: fields as never, items, deliveryINR: 100, withCodes: [] });
+		expect(result.lines).toMatchObject([{ unitPriceINR: 200, quantity: 23, lineTotalINR: 460, amountINR: 46 }]);
+		expect([result.totalBeforeINR, result.totalAfterINR]).toEqual([560, 514]);
+	});
+
 	it('works out the delivery charge for a try when none is given, and none when the tester fails or there are no settings', async () => {
 		const { id: _id, enabled: _on, usedCount: _used, ...fields } = coupon('TEN');
 		const items = [{ productId: 'p1', variantId: 'v1', quantity: 2 }];
@@ -281,8 +310,19 @@ describe('create order: the remaining cases', () => {
 	it('refuses an order with pieces that cannot go to the address', async () => {
 		const { svc } = harness({ tryCart: async () => priced(0, ['cantShip']) });
 		await expect(svc.create(input(keepOpen), actor, rights)).rejects.toMatchObject({
-			response: { issues: [{ code: 'cannot_ship' }] },
+			response: { issues: [{ code: 'cannot_ship', params: { skus: 'SAR-1' } }] },
 		});
+	});
+
+	it('refuses a coupon whose last use went to another order meanwhile, by its code, and says whose limit it was', async () => {
+		for (const limit of ['total', 'buyer'] as const) {
+			const { svc } = harness({ useRefused: new CouponUsedUpError('cpn_ten', limit) });
+			await expect(
+				svc.create({ ...input(keepOpen), couponCodes: ['TEN'] } as never, actor, rights),
+			).rejects.toMatchObject({
+				response: { issues: [{ code: 'coupon_used_up', params: { coupon: 'TEN', limit } }] },
+			});
+		}
 	});
 
 	it('records a payment typed but not yet received as waiting, with no receipt, and leaves the order awaiting payment', async () => {

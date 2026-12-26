@@ -5,7 +5,8 @@
 #  One composite build of Docusaurus, Storybook, TypeDoc, the Scalar API reference and the MongoDB
 #  catalogue (scripts/portal/build-site.mjs: the same steps `pnpm portal:persistent` runs on the Mac),
 #  served by unprivileged Nginx on port 8081 with a read-only file system and no secrets inside. The
-#  only way in is a Cloudflare tunnel with Access over the whole host (docker/developer-portal/README.md).
+#  only way in is a Cloudflare tunnel with Access over the whole host, then the portal's own sign-in: Nginx
+#  asks the portal's program (service.Dockerfile) about every request (docker/developer-portal/README.md).
 #  Published to private GHCR by .github/workflows/publish-images.yml (target `portal`).
 #
 #    docker build -f docker/developer-portal/Dockerfile --target portal -t saha-textile-developer-portal .
@@ -64,6 +65,7 @@ RUN rm -f /docker-entrypoint.d/* /etc/nginx/conf.d/default.conf && \
 	install -d -o nginx -g nginx -m 0755 /srv/guides /etc/portal/tls
 COPY docker/developer-portal/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY docker/developer-portal/nginx/portal.conf docker/developer-portal/nginx/headers.conf \
+	docker/developer-portal/nginx/program-proxy.conf docker/developer-portal/nginx/sign-in-headers.conf \
 	docker/developer-portal/nginx/sandbox-proxy.conf docker/developer-portal/nginx/sandbox-off.conf \
 	/etc/nginx/portal/
 COPY --chmod=0755 docker/developer-portal/40-portal-sandbox.sh /docker-entrypoint.d/40-portal-sandbox.sh

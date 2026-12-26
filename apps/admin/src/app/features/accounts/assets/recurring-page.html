@@ -18,6 +18,37 @@
 			{{ 'recurring_add' | transloco }}
 		</button>
 	</div>
+	@for (e of missed(); track e.id) {
+	<div
+		class="alert alert-warning py-2"
+		[id]="'recurring_missed_' + e.id"
+	>
+		<span>{{ 'recurring_missed' | transloco: { what: e.party ? e.what + ' · ' + e.party : e.what } }}</span>
+		@for (day of e.missedOn; track day) {
+		<div class="d-flex align-items-center mt-2 flex-wrap gap-2">
+			<span class="text-nowrap">{{ dateText(day) }}</span>
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-sm btn-theme"
+				[disabled]="busy()"
+				(click)="answerMissed(e, day, true)"
+			>
+				{{ 'recurring_make_draft' | transloco }}
+			</button>
+			<button
+				*hasPermission="'accounts.edit'"
+				type="button"
+				class="btn btn-sm btn-outline"
+				[disabled]="busy()"
+				(click)="answerMissed(e, day, false)"
+			>
+				{{ 'recurring_not_needed' | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+	}
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		@for (c of ['all', 'week']; track c) {
 		<button
@@ -37,20 +68,34 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'recurring_col_what' | transloco }}</th>
-					<th>{{ 'recurring_col_party' | transloco }}</th>
-					<th>{{ 'recurring_col_every' | transloco }}</th>
-					<th>{{ 'recurring_col_amount' | transloco }}</th>
-					<th>{{ 'recurring_col_makes' | transloco }}</th>
-					<th>{{ 'recurring_col_next' | transloco }}</th>
-					<th></th>
+					<th class="holds-name">{{ 'recurring_col_what' | transloco }}</th>
+					<th class="holds-name">{{ 'recurring_col_party' | transloco }}</th>
+					<th class="holds-label">{{ 'recurring_col_every' | transloco }}</th>
+					<th class="holds-money">{{ 'recurring_col_amount' | transloco }}</th>
+					<th class="holds-text">{{ 'recurring_col_makes' | transloco }}</th>
+					<th class="holds-date">{{ 'recurring_col_next' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (e of rows(); track e.id) {
 				<tr [class.text-muted]="!e.active">
-					<td>{{ e.what }}</td>
-					<td>{{ e.party || '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="e.what"
+						>
+							{{ e.what }}
+						</span>
+					</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="e.party || '—'"
+						>
+							{{ e.party || '—' }}
+						</span>
+					</td>
 					<td>
 						{{ (e.every === 'monthEnd' ? 'recurring_every_end' : 'recurring_every_day') | transloco: { day:
 						e.day } }}
@@ -201,12 +246,14 @@
 					>
 						{{ 'recurring_from' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="rec_start"
-						type="date"
-						[ngModel]="startOn()"
-						(ngModelChange)="startOn.set($event)"
+					<app-date-box
+						boxId="rec_start"
+						field="recurring.startOn"
+						[required]="true"
+						[filled]="!editing()"
+						[saved]="editing()?.startOn"
+						[(value)]="startOn"
+						#startDay
 					/>
 				</div>
 				<div class="col-md-2">
@@ -216,12 +263,13 @@
 					>
 						{{ 'recurring_until' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="rec_end"
-						type="date"
-						[ngModel]="endOn()"
-						(ngModelChange)="endOn.set($event)"
+					<app-date-box
+						boxId="rec_end"
+						field="recurring.endOn"
+						[start]="startOn()"
+						[saved]="editing()?.endOn"
+						[(value)]="endOn"
+						#endDay
 					/>
 				</div>
 			</div>
@@ -355,8 +403,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="rec_save"
-				[disabled]="busy() || !ready()"
-				(click)="save()"
+				[disabled]="busy() || !ready() || startDay.invalid() || endDay.invalid()"
+				(click)="startDay.invalid() || endDay.invalid() || save()"
 			>
 				{{ 'save' | transloco }}
 			</button>

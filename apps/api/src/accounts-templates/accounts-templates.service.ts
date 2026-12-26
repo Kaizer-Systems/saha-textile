@@ -49,6 +49,7 @@ import {
 	installedByOf,
 	kindEffects,
 	precedingFinancialYear,
+	rcmChoiceOf,
 	ruleImpact,
 	ruleRef,
 	tdsSectionsFor,
@@ -61,7 +62,10 @@ import {
 	type TemplateInstallRepository,
 	unlockedFor,
 	entriesOn,
+	financialYearOfDay,
 	istDay,
+	PARTNER_PAY_SET,
+	partnerPayOn,
 	whatOpens,
 	chartChanges,
 	ruleSetChanges,
@@ -70,6 +74,7 @@ import {
 	published,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -290,8 +295,20 @@ export class AccountsTemplatesService {
 	/** AT1 "What opens" for a kind of company, and whether the books are already set up. */
 	async opens(kind: BusinessKind, now = new Date()): Promise<TemplatesOpen> {
 		await this.ensureLibrary();
-		const [templates, booksSetUp] = await Promise.all([this.templates.list(), this.booksSetUp()]);
-		return { ...whatOpens(templates, kind, istDay(now)), booksSetUp };
+		const [templates, booksSetUp, profile] = await Promise.all([
+			this.templates.list(),
+			this.booksSetUp(),
+			this.company.getProfile(),
+		]);
+		// The kind may be one only picked on the form, so its rule set is read from the library, not as installed.
+		const partners = published(unlockedFor(templates, kind)).find((t) => t.code === PARTNER_PAY_SET);
+		const rules = partners ? latestVersion(partners).content : null;
+		const year = financialYearOfDay(istDay(now), yearStartMonthOf(profile));
+		return {
+			...whatOpens(templates, kind, istDay(now)),
+			booksSetUp,
+			partnerPay: rules?.kind === 'taxRules' ? partnerPayOn(rules.entries, year.to, kind) : null,
+		};
 	}
 
 	/**
@@ -389,7 +406,7 @@ export class AccountsTemplatesService {
 	async get(code: string): Promise<AccountsTemplate> {
 		await this.ensureLibrary();
 		const template = await this.templates.findByCode(code);
-		if (!template) throw new NotFoundException('template_not_found');
+		if (!template) throw new NotFoundException(accountsRefusal('template_not_found'));
 		return template;
 	}
 
@@ -514,21 +531,8 @@ export class AccountsTemplatesService {
 		const set = await this.installedRuleSet('RS-RCM');
 		if (!set) return [];
 		const kind = await this.kind();
-		return entriesOn(set.entries, kind, day).flatMap((entry) =>
-			entry.expenseRole
-				? [
-						{
-							templateCode: set.code,
-							templateVersion: set.version,
-							key: entry.key,
-							name: entry.name,
-							code: entry.code,
-							ratePercent: entry.ratePercent,
-							expenseRole: entry.expenseRole,
-							source: entry.source,
-						},
-					]
-				: [],
+		return entriesOn(set.entries, kind, day).flatMap(
+			(entry) => rcmChoiceOf(entry, { code: set.code, version: set.version }) ?? [],
 		);
 	}
 
@@ -553,7 +557,9 @@ export class AccountsTemplatesService {
 			this.ruleSetEntries('RS-LIMITS'),
 			this.scope(),
 		]);
-		const year = precedingFinancialYear(day, profile?.financialYearStartMonth ?? 4);
+		// The year before, by the company's own year (Settings › Company); until the profile is saved, that
+		// setting's own default, never a month written here.
+		const year = precedingFinancialYear(day, yearStartMonthOf(profile));
 		const facts = {
 			deductor: scope.deductor as NonNullable<RuleScope['deductor']>,
 			turnover: profile ? turnoverOf(profile, year) : null,
@@ -581,7 +587,7 @@ export class AccountsTemplatesService {
 	async weigh(code: string, version?: number): Promise<RuleWeight> {
 		const template = await this.get(code);
 		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
-		if (version !== undefined && !named) throw new NotFoundException('template_version_not_found');
+		if (version !== undefined && !named) throw new NotFoundException(accountsRefusal('template_version_not_found'));
 		const content = named ? named.content : template.draft?.content;
 		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
 		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);

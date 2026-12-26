@@ -8,12 +8,14 @@ import type {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	inCurrencyPaid,
 	invoicedPieces,
 	invoicedTotalINR,
 	itemsIn,
 	type LineTrailRow,
 	lineTrail,
 	piecesOf,
+	replacedByNewerOrder,
 	replacedByOrders,
 	roundMoney,
 	shipmentProgress,
@@ -86,6 +88,7 @@ function line(order: Order, row: Order['lines'][number], trail: readonly LineTra
 			...(row.addons ?? []).map((addon) => `${addon.label ?? addon.code}: ${addon.value}`),
 		],
 		quantity: row.quantity,
+		...(row.soldBy ? { soldBy: row.soldBy } : {}),
 		unitPrice: isSet ? round2(total / row.quantity) : row.unitPricePaid,
 		lineTotal: total,
 		mrp: row.role === 'free' && rupees ? (row.pricing?.mrpUnitINR ?? null) : null,
@@ -95,12 +98,18 @@ function line(order: Order, row: Order['lines'][number], trail: readonly LineTra
 	};
 }
 
+/** How many pieces these lines are; a cut of cloth is one, whatever its length. */
+function piecesOn(lines: Order['lines']): number {
+	return lines.reduce((sum, row) => sum + (row.soldBy === 'metre' ? 1 : row.quantity), 0);
+}
+
 /** What the list shows of one order; a split order says how many of its items have shipped (OD11). */
 export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = []): ShopOrderSummary {
 	const progress = shipmentProgress(order.lines, shipments);
 	const split = shipments.length > 1 || (shipments.length > 0 && !progress.allShipped);
 	const first = order.lines.find((row) => !row.parentLineId);
 	const count = (role: string) => order.lines.filter((row) => row.role === role).length;
+	const newer = replacedByNewerOrder(order);
 	return {
 		orderNumber: order.orderNumber,
 		placedAt: order.createdAt ?? null,
@@ -109,13 +118,15 @@ export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = 
 		total: order.totalPaid,
 		sets: count('bundle'),
 		products: order.lines.filter((row) => row.role === 'product').length,
-		pieces: order.lines.filter((row) => row.role !== 'bundle').reduce((sum, row) => sum + row.quantity, 0),
-		freeItems: order.lines.filter((row) => row.role === 'free').reduce((sum, row) => sum + row.quantity, 0),
+		pieces: piecesOn(order.lines.filter((row) => row.role !== 'bundle')),
+		freeItems: piecesOn(order.lines.filter((row) => row.role === 'free')),
 		firstTitle: first ? (first.title['en'] ?? first.sku) : '',
 		firstImageUrl: first?.imageUrl ?? null,
 		thumbs: thumbs(order),
 		statusAt: order.statusTimeline.findLast((event) => event.status === order.status)?.at ?? null,
 		split: split ? { shipped: progress.shippedItems, total: progress.orderItems } : null,
+		replacedByOrder: newer?.orderNumber ?? null,
+		remadeInRupees: newer?.inRupees ?? false,
 	};
 }
 
@@ -147,16 +158,10 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 			soldTitles: order.lines.filter((row) => ids.includes(row.lineId ?? row.sku)).map(titleOf),
 		};
 	}
-	return { cancelReason: cancel?.detail['reason'] === 'notPaid' ? 'notPaid' : null, soldTitles: [] };
-}
-
-/**
- * SC4: the order's rupee balance in the currency paid, at the rate the order itself was priced at (what its total in
- * rupees came to in the currency paid; 1 for a rupee order).
- */
-function inCurrencyPaid(order: Order): (inr: number) => number {
-	const perINR = order.totalINR > 0 ? order.totalPaid / order.totalINR : 1;
-	return (inr) => round2(inr * perINR);
+	// A payment that landed after the cancel was given back: "nothing was charged" would no longer be true.
+	const givenBack = order.history.some((entry) => entry.kind === 'payment' && 'refund' in entry.detail);
+	const notPaid = cancel?.detail['reason'] === 'notPaid' && !replacedByNewerOrder(order) && !givenBack;
+	return { cancelReason: notPaid ? 'notPaid' : null, soldTitles: [] };
 }
 
 /**
@@ -267,10 +272,12 @@ function roundOffOf(order: Order): Pick<ShopOrderView, 'roundOff'> {
 /**
  * What the coupons took off, in the currency paid. Coupons are kept in rupees; in the currency paid they are what the
  * goods, delivery and gift cards came to less the total. A rupee order placed under the whole-rupee rule reads its own
- * coupon figure instead: its total also carries the round off, which is no coupon.
+ * coupon figure instead: its total also carries the round off, which is no coupon. An order without a coupon took
+ * nothing off: a cent between its parts, each converted on its own, and its total, converted whole, is no coupon either.
  */
 function couponOf(order: Order, parts: { goods: number; shipping: number; cards: number }): number {
 	if (order.currency === 'INR' && order.wholeRupees && order.balance) return order.balance.couponINR;
+	if (order.balance?.couponINR === 0) return 0;
 	return round2(Math.max(0, parts.goods + parts.shipping + parts.cards - order.totalPaid));
 }
 
@@ -320,6 +327,7 @@ export function shopOrderView(
 			trackingUrl: shipment.trackingUrl,
 			shippedOn: shipment.shippedOn,
 			deliveredOn: shipment.deliveredOn,
+			endedOn: shipment.endedOn,
 			items: itemsIn(order.lines, shipment),
 			pieces: piecesOf(order.lines, shipment),
 		})),

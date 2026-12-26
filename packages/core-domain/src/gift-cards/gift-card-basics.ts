@@ -1,3 +1,4 @@
+import { addMonths } from '../days/days';
 /**
  * Gift cards (brief "Gift cards: buying, giving, spending and the books", approved 7 Dec 2026): the rules the shop and the
  * admin show and the server applies the same way. Pure and free of imports, so the browser apps load it as the
@@ -81,38 +82,9 @@ export function hundredsAround(amount: number): [number, number] {
 
 /* ------------------------------------------------------------------ days */
 
-const DAY_MS = 86_400_000;
-
-const toUtc = (day: string): number => Date.parse(`${day}T00:00:00Z`);
-const fromUtc = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-
-export function plusDays(day: string, days: number): string {
-	return fromUtc(toUtc(day) + days * DAY_MS);
-}
-
-/** Whole days from `from` to `to` (negative when `to` is earlier). */
-export function daysApart(from: string, to: string): number {
-	return Math.round((toUtc(to) - toUtc(from)) / DAY_MS);
-}
-
-/** The same day `months` later; the 31st of a shorter month lands on its last day (31 Jan + 1 month = 28 Feb). */
-export function plusMonths(day: string, months: number): string {
-	const [year, month, date] = day.split('-').map(Number) as [number, number, number];
-	const index = year * 12 + (month - 1) + months;
-	const nextYear = Math.floor(index / 12);
-	const nextMonth = (index % 12) + 1;
-	const last = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
-	return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-${String(Math.min(date, last)).padStart(2, '0')}`;
-}
-
 /** A sold card's last usable day: the day it was bought, `months` later ("Valid for 12 months: until 7 Dec 2027"). */
 export function soldCardExpiry(soldOn: string, months: number): string {
-	return plusMonths(soldOn, months);
-}
-
-/** The Indian calendar day of an instant (IST, UTC+5:30). */
-export function indianDay(at: Date): string {
-	return new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+	return addMonths(soldOn, months);
 }
 
 /* ------------------------------------------------------------------ designs */

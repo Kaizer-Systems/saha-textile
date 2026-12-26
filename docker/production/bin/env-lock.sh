@@ -37,11 +37,14 @@ ops_lock_key() {
 
 # One call to the API's operations address: <method> <path> with a JSON <body> (none for a GET); prints the answer's
 # body, then its status on a line of its own (000 when the API was not reached). The body holds no quote or backslash
-# but the JSON's own (names, tokens, base64).
+# but the JSON's own (names, tokens, base64). On a layout of several servers the call names its server: the API counts
+# each server's calls on their own (apps/api/src/ops/ops-key.ts).
 ops_call() {
-	local release="$1" method="$2" path="$3" body="${4:-}"
+	local release="$1" method="$2" path="$3" body="${4:-}" server
+	server="$(layout_value "$release" LAYOUT_SERVER)"
 	{
 		printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$(ops_lock_key "$release")"
+		[[ -z "$server" ]] || printf 'header = "X-Ops-Server: %s"\n' "$server"
 		[[ -z "$body" ]] || printf 'data = "%s"\n' "${body//\"/\\\"}"
 	} | compose_for "$release" --profile ops run --rm --no-deps -T ops curl --silent --max-time 20 --config - \
 		--write-out '\n%{http_code}' --request "$method" "http://api:4000$path" 2>/dev/null
@@ -107,7 +110,8 @@ env_lock_take() {
 			ENV_LOCK_RELEASE="$release"
 			ENV_LOCK_TOKEN="$(json_field "$body" token)"
 			ENV_LOCK_NOTES="$(mktemp)"
-			env_lock_renewer "$release" "$name" "$ENV_LOCK_TOKEN" "$$" >/dev/null 2>"$ENV_LOCK_NOTES" &
+			# Without the server's own lock (file descriptor 9): a renewer that outlives its run never keeps it.
+			env_lock_renewer "$release" "$name" "$ENV_LOCK_TOKEN" "$$" >/dev/null 2>"$ENV_LOCK_NOTES" 9>&- &
 			ENV_LOCK_RENEWER=$!
 			say "The $name lock is held for this change"
 			return 0

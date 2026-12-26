@@ -48,6 +48,18 @@ describe.skipIf(!hasMongoEnv())('locations persistence (integration, rs0)', () =
 		expect((await repo.list()).map((l) => l.name)).toEqual(['Barasat store']);
 	});
 
+	it('names a short code another place took a moment before, on a new location and on a change', async () => {
+		const [one, two] = [make('AAA'), make('BBB')];
+		await repo.save(one, null);
+		await repo.save(two, null);
+		const change = { ...two, shortCode: 'AAA', updatedAt: at() };
+		await expect(repo.save(change, two.updatedAt)).rejects.toThrow('short_code_taken');
+		expect(await repo.get(two.id)).toEqual(two);
+		// The same location made twice is not a short code: the copy read is out of date.
+		await expect(repo.save({ ...one, shortCode: 'CCC' }, null)).rejects.toBeInstanceOf(StaleVersionError);
+		await LocationModel.deleteMany({ _id: { $in: [one.id, two.id] } });
+	});
+
 	it('stores where each user works', async () => {
 		await repo.saveAdminUserLocations({
 			userId: 'usr_1',

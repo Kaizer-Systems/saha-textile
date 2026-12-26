@@ -7,6 +7,7 @@ import {
 	computed,
 	effect,
 	inject,
+	linkedSignal,
 	signal,
 	untracked,
 	viewChild,
@@ -26,6 +27,8 @@ import { Select2 } from 'ng-select2-component';
 import { type Observable, lastValueFrom } from 'rxjs';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { everyRow } from '@core/lists/every-row';
+import { MEDIA_PART } from '@core/media-library/browse-parts';
 import { heicToJpeg } from '@core/media-library/heic';
 import {
 	type MediaBrowseQuery,
@@ -40,13 +43,14 @@ import {
 import { type CutOffUpload, MediaUploads } from '@core/media-library/media-uploads';
 import {
 	MEDIA_LIBRARY_KEY,
-	injectMediaBrowseQuery,
+	injectMediaPartsQuery,
 	injectMediaStorageQuery,
 	injectNightlyCheckQuery,
 	injectMediaTreeQuery,
 } from '@data-access/queries/media-library.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { NearEndDirective } from '@shared/directives/near-end.directive';
 import { FileSizePipe, PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
@@ -195,6 +199,7 @@ const typing = (target: EventTarget | null): boolean => {
 		TranslocoModule,
 		FmSidebar,
 		FmFileList,
+		NearEndDirective,
 		FmMenu,
 		FileSizePipe,
 		PluralPipe,
@@ -286,14 +291,16 @@ export class FileManager {
 			missing: this.missing() ?? undefined,
 			sort: sort.sort,
 			direction: sort.direction,
-			page: 1,
-			pageSize: 200,
 		};
 	});
 
+	/** How many parts of the view are loaded: one more as its end comes near, the first again in another view. */
+	readonly parts = linkedSignal({ source: this.query, computation: () => 1 });
+
 	// Clean up shows its own lists (FmCleanUp), so the file list asks for nothing there.
-	readonly browse = injectMediaBrowseQuery(
+	readonly browse = injectMediaPartsQuery(
 		() => this.query(),
+		() => this.parts(),
 		() => this.nav() !== 'clean',
 	);
 	readonly tree = injectMediaTreeQuery();
@@ -313,6 +320,11 @@ export class FileManager {
 	readonly sortOptions = translatedOptions(() => this.sorts.map((sort) => ({ value: sort.key, key: sort.label })));
 
 	readonly result = computed(() => this.browse.data());
+	/** How many files are shown while the view holds more; null while a part is on its way, and once all are here. */
+	readonly more = computed(() => {
+		const data = this.result();
+		return data && !this.browse.isFetching() && data.files.length < data.total ? data.files.length : null;
+	});
 	readonly folderName = computed(() => this.result()?.folder?.name ?? null);
 	/** Where a search looks: inside a folder, that folder and below (A09); otherwise everywhere (A08). */
 	readonly searchScope = computed(() => (this.nav() === 'folder' ? this.folderName() : null));
@@ -1613,11 +1625,11 @@ export class FileManager {
 		await this.run(this.gateway.deleteForever(selection(item)), 'fm_deleted_for_good');
 	}
 
-	/** Deletes for good everything Trash shows. */
+	/** Deletes for good everything in Trash (or all a search in it finds), however far the list is scrolled. */
 	async emptyTrash(): Promise<void> {
 		const data = this.result();
-		if (!data) return;
-		const fileIds = data.files.map((row) => row.id);
+		const fileIds = data && (await this.everyFileId());
+		if (!fileIds) return;
 		const folderIds = data.folders.map((row) => row.id);
 		if (!fileIds.length && !folderIds.length) return;
 		if (!(await this.confirm({ kind: 'empty', count: fileIds.length + folderIds.length }))) return;
@@ -1630,6 +1642,25 @@ export class FileManager {
 			(part) => this.gateway.deleteForever(part),
 		);
 		if (result) this.notifications.showSuccess(this.transloco.translate('fm_deleted_for_good'));
+	}
+
+	/** Every file of the view, loaded or not; null after saying that they can't be read. */
+	private async everyFileId(): Promise<string[] | null> {
+		try {
+			const files = await everyRow(
+				async (page) => {
+					const view = await lastValueFrom(
+						this.gateway.browse({ ...this.query(), page, pageSize: MEDIA_PART }),
+					);
+					return { rows: view.files, total: view.total };
+				},
+				(file) => file.id,
+			);
+			return files.map((file) => file.id);
+		} catch {
+			this.notifications.showError(this.transloco.translate('fm_action_failed'));
+			return null;
+		}
 	}
 
 	private confirm(ask: FmAsk): Promise<boolean> {

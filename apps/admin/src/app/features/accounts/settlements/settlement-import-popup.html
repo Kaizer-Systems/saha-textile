@@ -13,8 +13,8 @@
 	></button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (problem(); as key) {
-	<div class="alert alert-danger py-2">{{ key | transloco }}</div>
+	@if (problem(); as p) {
+	<div class="alert alert-danger py-2">{{ p.key | transloco: p.params }}</div>
 	} @switch (step()) { @case ('map') {
 	<div class="row g-3 mb-3">
 		<div class="col-md-3">
@@ -39,7 +39,7 @@
 			}
 		</div>
 		@if (providers().length) {
-		<!-- Brief 26 revision 9 (F5): the provider picked from Settings › Payment methods, not typed. -->
+		<!-- The gateway or provider picked from Settings › Payment methods, not typed. -->
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
@@ -53,7 +53,7 @@
 				[ngModel]="methodRowId()"
 				(ngModelChange)="pickProvider($event)"
 			>
-				<option value="">—</option>
+				<option value="">{{ kind() === 'gateway' ? ('stl_other_provider' | transloco) : '—' }}</option>
 				@for (p of providers(); track p.id) {
 				<option [value]="p.id">
 					{{ p.path.join(' › ') }}{{ p.merchantId ? ' · MID ' + p.merchantId : '' }}
@@ -61,7 +61,7 @@
 				}
 			</select>
 		</div>
-		} @else {
+		} @if (typesName()) {
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
@@ -72,8 +72,8 @@
 			<input
 				class="form-control"
 				id="stl_provider"
-				[ngModel]="provider()"
-				(ngModelChange)="provider.set($event)"
+				[ngModel]="typedName()"
+				(ngModelChange)="typedName.set($event)"
 			/>
 		</div>
 		} @if (kind() === 'card_machine' && !providers().length) {
@@ -196,7 +196,8 @@
 				<span class="text-muted d-block">{{ 'stl_col_payout' | transloco }}</span>
 				<b>{{ 'stl_payout_utr' | transloco: { provider: provider(), reference: p.payoutReference } }}</b>
 				<small class="text-muted d-block">
-					{{ day(p.date) }}@if (p.already) { · {{ 'stl_already' | transloco }} }
+					{{ day(p.date) }}@if (p.already) { · {{ 'stl_already' | transloco }} @if (p.importedAs; as before) {
+					({{ before.provider }}, {{ day(before.date) }}) } }
 				</small>
 			</div>
 			<div class="col-md-4">
@@ -242,6 +243,9 @@
 					<small [class]="what.bad ? 'text-danger' : 'text-muted'">
 						{{ what.key | transloco: what.params }}
 					</small>
+					@if (r.beyond; as b) { @let paid = beyondWords(b);
+					<small class="text-danger d-block">{{ paid.key | transloco: paid.params }}</small>
+					}
 				</div>
 				<div class="d-flex small flex-wrap gap-3">
 					@for (c of rowCells(r); track c.key) {
@@ -259,29 +263,33 @@
 				<table class="theme-table mb-0 table">
 					<thead>
 						<tr>
-							<th>{{ 'stl_col_row' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+							<th class="holds-text">{{ 'stl_col_row' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_gross' | transloco }}</th>
 							@if (takesRefunds()) {
-							<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_refund' | transloco }}</th>
 							} @if (kind() === 'gateway' && p.keptBackPaise) {
-							<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_kept_back' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'stl_col_charges_only' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_gst' | transloco }}</th>
-							<th class="text-end">{{ 'stl_col_row_net' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_charges_only' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_gst' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'stl_col_row_net' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (r of p.rows; track $index) { @let what = rowWhat(r);
 						<tr>
 							<td style="min-width: 230px">
-								{{ r.orderNumber ?? r.reference }}
+								<span class="d-inline text-nowrap">{{ r.orderNumber ?? r.reference }}</span>
+								&ngsp;
 								<small
 									class="d-block"
 									[class]="what.bad ? 'text-danger' : 'text-muted'"
 								>
 									{{ what.key | transloco: what.params }}
 								</small>
+								@if (r.beyond; as b) { @let paid = beyondWords(b);
+								<small class="text-danger d-block">{{ paid.key | transloco: paid.params }}</small>
+								}
 							</td>
 							<td class="text-end text-nowrap">{{ r.refundPaise ? '' : amount(r.grossPaise) }}</td>
 							@if (takesRefunds()) {
@@ -324,7 +332,20 @@
 				</table>
 			</div>
 		</div>
-		@if (p.refundPaise) {
+		@if (p.accept; as accept) {
+		<!-- C-13: a payout that pays a payment again is booked only when the person says so. -->
+		<label class="form-check d-block mb-2">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				[id]="'stl_accept_' + $index"
+				[checked]="accepted().includes(accept)"
+				(change)="choose(accept, $any($event.target).checked)"
+			/>
+			{{ 'stl_accept' | transloco }}
+			<small class="d-block text-muted">{{ 'stl_accept_help' | transloco }}</small>
+		</label>
+		} @if (p.refundPaise) {
 		<p class="small text-muted mb-0">{{ 'stl_refund_note_' + kind() | transloco: { provider: provider() } }}</p>
 		}
 	</div>

@@ -27,6 +27,7 @@ import type { ProductVideo } from '@saha-textile/contracts';
 const h = vi.hoisted(() => ({ code: null as null | (() => string | null) }));
 vi.mock('@core/geo/geo.gateway', async (original) => ({
 	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => () => ({ version: '', countries: [], notOffered: [] }),
 	injectGeoCountryQuery: (code: () => string | null) => {
 		h.code = code;
 		return { data: () => undefined };
@@ -79,7 +80,7 @@ describe('shared UI: the last cases', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
-				{ provide: GeoGateway, useValue: { countries: () => of([]), pin: () => of(null) } },
+				{ provide: GeoGateway, useValue: { pin: () => of(null) } },
 				{ provide: TranslocoService, useValue: translate },
 			],
 		});

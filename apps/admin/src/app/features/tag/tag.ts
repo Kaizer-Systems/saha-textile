@@ -1,4 +1,4 @@
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -17,6 +17,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
 import { Table } from '@shared/ui/table/table';
 
+/** Blog › Tags. The tags staff put on products are a list of their own (`product-tags`). */
 @Component({
 	selector: 'app-tag',
 	templateUrl: './tag.html',
@@ -30,29 +31,28 @@ export class Tag {
 	private notifier = inject(NotificationService);
 	private transloco = inject(TranslocoService);
 
-	readonly tagType = input<string | null>('product');
-
 	private readonly params = signal<Params>({});
 	/** Opened from Settings › Languages: only blog tags still missing one language's text. */
 	readonly missing = injectMissingLanguage('blog_tags');
 	readonly tagsQuery = injectTagsQuery(() => ({
 		...this.params(),
-		type: this.tagType() ?? undefined,
+		type: 'post',
 	}));
 
 	/** A signal, so the table redraws when an answer arrives after it was first drawn. */
 	readonly tableConfig = signal<ITableConfig<ITag>>({
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'tag.edit' },
@@ -72,7 +72,7 @@ export class Tag {
 		// NGXS `tag$` subscription).
 		effect(() => {
 			const tag = this.tagsQuery.data();
-			const ids = this.tagType() === 'post' ? this.missing.ids() : null;
+			const ids = this.missing.ids();
 			const data = tag ? keepMissing(tag.data, ids, (row) => String(row.id)) : [];
 			this.tableConfig.update((config) => ({ ...config, data, total: ids ? data.length : (tag?.total ?? 0) }));
 		});
@@ -92,14 +92,13 @@ export class Tag {
 	}
 
 	edit(data: ITag) {
-		if (this.tagType() == 'post') void this.router.navigateByUrl(`/blog/tag/edit/${data.id}`);
-		else void this.router.navigateByUrl(`/tag/edit/${data.id}`);
+		void this.router.navigateByUrl(`/blog/tag/edit/${data.id}`);
 	}
 
-	/** A blog tag's switch: live needs a name in every language. Theme tags have no backend yet. */
+	/** A blog tag's switch: live needs a name in every language. */
 	status(data: Omit<ITag, 'status'> & { status: boolean | number | string }) {
 		const tag = data.blog;
-		if (this.tagType() !== 'post' || !tag) return;
+		if (!tag) return;
 		const body = {
 			name: tag.name,
 			description: tag.description,
@@ -121,12 +120,11 @@ export class Tag {
 	}
 
 	delete(data: ITag) {
-		if (this.tagType() !== 'post' || !data.blog) return;
+		if (!data.blog) return;
 		this.blogs.deleteTerm('tags', data.blog.id).subscribe({ next: () => this.refresh() });
 	}
 
 	deleteAll(ids: (number | string)[]) {
-		if (this.tagType() !== 'post') return;
 		for (const id of ids ?? []) this.blogs.deleteTerm('tags', String(id)).subscribe({ next: () => this.refresh() });
 	}
 

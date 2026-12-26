@@ -1,15 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -83,6 +88,7 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -116,6 +122,7 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 			},
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
 		],
@@ -200,7 +207,7 @@ describe('a bill from a supplier outside India (H2)', () => {
 		expect(page.writeLines()[0]).toMatchObject({ taxableINR: 4_041.6, foreignAmount: 48 });
 		expect([page.foreignTotal(), page.totals().totalINR, page.totals().igstINR]).toEqual([48, 4_041.6, 727.49]);
 		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');
-		expect(page.needsSelfInvoice()).toBe(false);
+		expect([page.unregistered(), page.reverseChargeOpen()]).toEqual([false, false]);
 		expect(page.write()).toMatchObject({ currency: 'USD', rateINR: 84.2 });
 		// A rate typed is kept; none at all keeps the bill from saving.
 		page.rate.set('');
@@ -286,6 +293,7 @@ describe('paying a bill from abroad (H2)', () => {
 		await page.openPay({} as never);
 		expect([page.payForeign(), page.foreignPaid(), page.amount()]).toEqual([true, '48', '4041.6']);
 		page.amount.set('4034.40');
+		page.paidOn.set('2026-12-20');
 		expect([page.foreignSettles(), page.chargedRate(), page.exchange(), page.canConfirm()]).toEqual([
 			4_041.6,
 			84.05,

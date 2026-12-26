@@ -79,6 +79,7 @@ describe('PayPal status edge cases', () => {
 		});
 		expect(captureOrder).not.toHaveBeenCalled();
 		expect(report).toMatchObject({ attemptId: 'att_9', state: 'pending', amountMinor: 1999, currency: 'EUR' });
+		expect(report).toHaveProperty('onlyOpened', true);
 	});
 
 	it('reads a voided order with no capture as cancelled', async () => {

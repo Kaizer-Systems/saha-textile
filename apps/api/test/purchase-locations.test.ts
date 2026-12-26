@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { AGARTALA, HOME, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** Purchases tied to a location (brief "Locations, refunds and money from abroad" §1, approved 7 Dec 2026). */
 const person = { userId: 'adm_1', permissions: [] } as never;
@@ -107,13 +110,15 @@ describe('Settings › Purchases and stock: the default deliver-to location', ()
 			nameOf: async () => 'Rina',
 			findRole: async () => null,
 			roleLabels: async () => ({}),
+			guardStale: async (work: () => Promise<void>) => work(),
 		};
 		const service = new InventorySettingsService(
 			repository as never,
 			support as never,
 			locations ? { list: async () => locations as never } : null,
 		);
-		return { service, settings, support, repository };
+		const read = { ...settings, expectedUpdatedAt: settings.updatedAt };
+		return { service, settings: read, support, repository };
 	}
 
 	it('saves a location that holds stock and says so by name; refuses an office or one gone', async () => {

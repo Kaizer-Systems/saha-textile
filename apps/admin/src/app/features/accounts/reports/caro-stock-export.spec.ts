@@ -41,7 +41,8 @@ const REPORT = {
 			id: 'sc1',
 			number: 'SC/26-27/000004',
 			label: 'Barasat, sarees',
-			postedAt: '2026-10-31T12:00:00.000Z',
+			// 01:30 on 31 October in India, still the 30th in UTC.
+			postedAt: '2026-10-30T20:00:00.000Z',
 			classes: [
 				klass('piece'),
 				klass('metre', {
@@ -158,10 +159,10 @@ describe('the CARO stock report for the Export menu (EX1)', () => {
 		page.locationId.set('loc_b');
 		expect(page.exportSource()?.filters?.[2]).toEqual({ label: 'caro_location', value: 'Barasat' });
 		page.locationId.set('loc_gone');
-		expect(page.exportSource()?.filters?.[2]?.value).toBe('count_every_location');
+		expect(page.exportSource()?.filters?.[2]).toMatchObject({ value: 'count_every_location' });
 		const unread = mount({ locations: null });
 		await settle(unread.fixture);
 		unread.page.locationId.set('loc_b');
-		expect(unread.page.exportSource()?.filters?.[2]?.value).toBe('count_every_location');
+		expect(unread.page.exportSource()?.filters?.[2]).toMatchObject({ value: 'count_every_location' });
 	});
 });

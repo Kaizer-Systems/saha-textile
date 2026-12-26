@@ -62,7 +62,27 @@ export interface GiftCardRepository {
 	insertCard(card: GiftCard, secret: GiftCardSecret, context?: TransactionContext): Promise<GiftCard>;
 	getCard(id: string, context?: TransactionContext): Promise<GiftCard | null>;
 	findByCodeHash(hash: string, context?: TransactionContext): Promise<GiftCard | null>;
+	/**
+	 * Writes the whole card, so only inside the transaction that read it: from an older copy it would take back what
+	 * someone else wrote meanwhile. A step that changes a few fields has a write of its own below.
+	 */
 	saveCard(card: GiftCard, context?: TransactionContext): Promise<GiftCard>;
+	/** Stops a card, while it is neither stopped nor refunded; null when it is already. Nothing else is written. */
+	stopCard(
+		id: string,
+		blocked: NonNullable<GiftCard['blocked']>,
+		context?: TransactionContext,
+	): Promise<GiftCard | null>;
+	/** The moment a card first went out, kept once. Nothing else is written. */
+	markCardSent(id: string, at: string, context?: TransactionContext): Promise<void>;
+	/** Marks a card's sale undone, while nobody has added it and it isn't refunded; false when either is so. */
+	markCardRefunded(id: string, at: string, context?: TransactionContext): Promise<boolean>;
+	/** The chip and the soonest open day, worked out from the card and its lots in the same transaction. */
+	saveCardState(
+		id: string,
+		state: Pick<GiftCard, 'status' | 'nextExpiresOn' | 'updatedAt'>,
+		context: TransactionContext,
+	): Promise<GiftCard>;
 	/** The sealed code, for Resend and the composed card; never listed or logged. */
 	sealedCode(id: string): Promise<string | null>;
 	listCards(query: GiftCardListQuery): Promise<{ items: GiftCard[]; total: number }>;
@@ -71,7 +91,7 @@ export interface GiftCardRepository {
 	cardsHeldBy(customerId: string, context?: TransactionContext): Promise<GiftCard[]>;
 	/**
 	 * Sold cards to send now: set for a moment at or before `now`, or sent now and not yet gone (the fallback round). Only
-	 * cards with a recipient email: the card always goes by email (its SMS, to an Indian mobile, only goes beside it), so
+	 * cards with a recipient email: the card always goes by email (its SMS, to a mobile in any country, goes beside it), so
 	 * a card without one is never due.
 	 */
 	dueToSend(now: string, limit: number): Promise<GiftCard[]>;
@@ -90,11 +110,22 @@ export interface GiftCardRepository {
 	assignLots(cardId: string, customerId: string, context?: TransactionContext): Promise<void>;
 	/** Empties a lot into income on its last day and says how many paise it held (0 when already empty). */
 	lapseLot(lotId: string, day: string, context?: TransactionContext): Promise<number>;
+	/** A reminder went: kept once, and an earlier try that could not go is cleared. */
 	markReminded(lotId: string, days: number): Promise<void>;
+	/** A reminder could not go today, and why: it is not tried again before the next day. */
+	holdReminder(lotId: string, held: NonNullable<GiftCardLot['reminderHeld']>): Promise<void>;
 	/** Lots whose last day is before `today` with money left. */
 	lapseDue(today: string, limit: number): Promise<GiftCardLot[]>;
-	/** Lots on an account with money left whose last day falls between the two days. */
-	remindable(fromDay: string, toDay: string, limit: number): Promise<GiftCardLot[]>;
+	/**
+	 * The lots one reminder is for (`reminderRounds`): on an account, money left, not reminded yet and not tried today,
+	 * soonest end first, a page at a time from `after`.
+	 */
+	remindable(
+		round: { days: number; from: string; to: string },
+		today: string,
+		limit: number,
+		after: Pick<GiftCardLot, 'id' | 'expiresOn'> | null,
+	): Promise<GiftCardLot[]>;
 
 	findEntryByKey(key: string, context?: TransactionContext): Promise<GiftCardEntry | null>;
 	insertEntry(entry: GiftCardEntry, context?: TransactionContext): Promise<GiftCardEntry>;

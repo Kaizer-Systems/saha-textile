@@ -1,4 +1,3 @@
-import { NotFoundException } from '@nestjs/common';
 import { type MediaAsset, PageSection, type SavedBlock } from '@saha-textile/contracts';
 import { registerPageType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +6,12 @@ import { LanguageStore } from '../src/languages/language-store';
 import { PageBuilderService, pictureFacts } from '../src/page-builder/page-builder.service';
 import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-go-live.service';
 import { memoryLayouts } from './page-builder-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+/** The refusal the admin words by its code. */
+const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
+
+refusalsInWords('pb_refused_', 'pb_go_live_');
 
 const OWNER = [GO_LIVE_PERMISSION, 'theme_option.index', 'theme_option.edit'];
 const T0 = new Date('2026-11-17T10:00:00.000Z');
@@ -110,6 +115,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[]; bare?: 
 							totalINR: 2500 * Math.floor((Date.parse(to) - Date.parse(from)) / 3_600_000),
 						}),
 				},
+		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -207,9 +213,9 @@ describe('Go Live checks: the remaining cases', () => {
 		const h = harness();
 		expect(await h.goLive.problems('retired' as never, [], T0)).toEqual([]);
 		rawLayout(h, 'lay_retired', { pageType: 'retired' });
-		await expect(h.goLive.view('lay_retired', OWNER, T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(h.goLive.cancelWaiting(null, 'retired', 'x', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(h.goLive.history('', T0)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.goLive.view('lay_retired', OWNER, T0)).rejects.toMatchObject(refused('page_unknown'));
+		await expect(h.goLive.cancelWaiting(null, 'retired', 'x', T0)).rejects.toMatchObject(refused('page_unknown'));
+		await expect(h.goLive.history('', T0)).rejects.toMatchObject(refused('layout_not_found'));
 	});
 
 	it('views a layout with no draft, naming the layout showing now and offering to hand back to it', async () => {
@@ -240,19 +246,40 @@ describe('Go Live checks: the remaining cases', () => {
 			{ ...letter, block: { id: 'blk_puja', linked: true } },
 			{ ...row('row_1'), block: { id: 'blk_gone', linked: true } },
 		] as PageSection[];
-		const { id } = await h.layout('Puja', sections);
-		expect((await h.goLive.view(id, OWNER, T0)).linkedBlocks).toEqual([
-			{ blockId: 'blk_puja', name: 'Durga Puja promo', layouts: ['Puja'] },
+		const { id, draft } = await h.layout('Puja', sections);
+		const view = await h.goLive.view(id, OWNER, T0);
+		expect(view.linkedBlocks).toEqual([{ blockId: 'blk_puja', name: 'Durga Puja promo', layouts: ['Puja'] }]);
+		// The deleted one is named and holds Go Live, which says so section by section.
+		expect(view.problems.filter((problem) => problem.kind === 'block_gone')).toEqual([
+			{ kind: 'block_gone', sectionId: 'row_1', type: row('row_1').type },
 		]);
+		const refused = await h.goLive.goLive('adm_1', id, request(draft), OWNER, T0).catch((error: unknown) => error);
+		expect(refused).toMatchObject({
+			status: 400,
+			response: {
+				issues: expect.arrayContaining([
+					expect.objectContaining({ code: 'block_gone', path: ['sections', 'row_1'] }),
+				]),
+			},
+		});
 	});
 });
 
 describe('Go Live: the remaining cases', () => {
+	it('refuses an end that has passed already, at the end’s own field', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const made = await h.layout('Home', [letter]);
+		await expect(
+			h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'ends_before_start', path: 'until' }] } });
+	});
+
 	it('refuses a draft that is gone', async () => {
 		const h = harness();
 		rawLayout(h, 'lay_x', { draftRevisionId: 'rev_gone' });
-		await expect(h.goLive.goLive('adm_1', 'lay_x', request('rev_gone'), OWNER, T0)).rejects.toBeInstanceOf(
-			NotFoundException,
+		await expect(h.goLive.goLive('adm_1', 'lay_x', request('rev_gone'), OWNER, T0)).rejects.toMatchObject(
+			refused('layout_draft_missing'),
 		);
 	});
 
@@ -271,7 +298,9 @@ describe('Go Live: the remaining cases', () => {
 			{ ...letter, block: { id: 'blk_puja', linked: true } } as PageSection,
 		]);
 		h.store.repo.saveDraft = async () => null;
-		await expect(h.goLive.goLive('adm_1', id, request(draft), OWNER, T0)).rejects.toMatchObject({ status: 409 });
+		await expect(h.goLive.goLive('adm_1', id, request(draft), OWNER, T0)).rejects.toMatchObject(
+			refused('layout_moved_on', 409),
+		);
 	});
 
 	it('refuses a hand-back to a layout that is unknown, of another page, never live, or itself', async () => {
@@ -286,12 +315,12 @@ describe('Go Live: the remaining cases', () => {
 			await expect(
 				h.goLive.goLive('adm_1', next.id, request(next.draft, { until, handBackTo }), OWNER, T0),
 			).rejects.toMatchObject({
-				response: { code: 'hand_back_refused' },
+				response: { issues: [{ code: 'hand_back_refused' }] },
 			});
 		}
 		await expect(
 			h.goLive.goLive('adm_1', shown.id, request(shown.draft, { until, handBackTo: shown.id }), OWNER, T0),
-		).rejects.toMatchObject({ response: { code: 'hand_back_refused' } });
+		).rejects.toMatchObject({ response: { issues: [{ code: 'hand_back_refused' }] } });
 	});
 });
 
@@ -322,7 +351,9 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 
 	it('takes a waiting Go Live off, and refuses when nothing waits for that layout', async () => {
 		const h = harness();
-		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_x', T0)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_x', T0)).rejects.toMatchObject(
+			refused('go_live_not_waiting'),
+		);
 		const { id, draft } = await h.layout('Everyday', [letter]);
 		await h.store.repo.setPending('home', 'page', [pending(draft, id, T0.toISOString())], T0.toISOString());
 		await h.goLive.cancelWaiting('adm_1', 'home', id, T0);
@@ -333,9 +364,11 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 		const h = harness({ superAdmin: true });
 		await expect(
 			h.goLive.cancelSwitch(null, 'home', { revisionId: 'rev_1', from: T0.toISOString() }, T0),
-		).rejects.toBeInstanceOf(NotFoundException);
-		await expect(h.goLive.putBack(null, 'home', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(h.goLive.safeMode(null, 'home', true, T0)).rejects.toMatchObject({ status: 403 });
+		).rejects.toMatchObject(refused('switch_not_found'));
+		await expect(h.goLive.putBack(null, 'home', T0)).rejects.toMatchObject(refused('nothing_to_put_back'));
+		await expect(h.goLive.safeMode(null, 'home', true, T0)).rejects.toMatchObject(
+			refused('safe_mode_super_admin_only', 403),
+		);
 	});
 });
 
@@ -526,9 +559,9 @@ describe('the page builder service: the remaining cases', () => {
 			} as never);
 		expect((await ask({ copyOf: 'lay_live_only' })).draft?.sections).toEqual([letter]);
 		expect((await ask({ copyOf: 'lay_empty' })).draft?.sections ?? []).toEqual([]);
-		await expect(ask({})).rejects.toBeInstanceOf(NotFoundException);
-		await expect(ask({ copyOf: 'lay_about' })).rejects.toBeInstanceOf(NotFoundException);
-		await expect(ask({ start: 'template' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(ask({})).rejects.toMatchObject(refused('layout_not_found'));
+		await expect(ask({ copyOf: 'lay_about' })).rejects.toMatchObject(refused('layout_not_found'));
+		await expect(ask({ start: 'template' })).rejects.toMatchObject(refused('layout_template_not_found'));
 	});
 
 	it('opens a layout of a page type no longer registered with nothing to add and nothing holding it', async () => {
@@ -601,9 +634,9 @@ describe('the page builder service: the remaining cases', () => {
 	it('refuses a lock for nobody or for a layout gone meanwhile; unlocking for nobody does nothing', async () => {
 		const h = harness();
 		const { id } = await h.layout('Everyday', [letter]);
-		await expect(h.builder.lock(null, id, T0)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.builder.lock(null, id, T0)).rejects.toMatchObject(refused('layout_not_found'));
 		h.store.repo.lock = async () => null;
-		await expect(h.builder.lock('adm_1', id, T0)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.builder.lock('adm_1', id, T0)).rejects.toMatchObject(refused('layout_not_found'));
 		await expect(h.builder.unlock(null, id)).resolves.toBeUndefined();
 	});
 

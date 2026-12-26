@@ -43,7 +43,7 @@ export class FormAdminUser {
 
 	private readonly userId = signal<string | null>(null);
 	private readonly authorityQuery = injectAdminUserAuthorityQuery(() => this.userId());
-	private readonly usersQuery = injectAdminUsersQuery(() => ({}));
+	private readonly usersQuery = injectAdminUsersQuery(() => ({ every: true }));
 	private readonly rolesQuery = injectRolesForInviteQuery();
 
 	/**

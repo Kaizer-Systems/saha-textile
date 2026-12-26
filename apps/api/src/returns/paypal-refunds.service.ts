@@ -14,9 +14,12 @@ import {
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
+	firstMomentOf,
+	gaveBackINR,
 	ledgerClass,
 	type LocationRepository,
 	type MoneyLandingRepository,
+	noteGaveBack,
 	type OrderPaymentRepository,
 	paypalRefundDifference,
 	paypalRefundPosting,
@@ -40,17 +43,16 @@ import {
 	REFUND_VOUCHER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { afterPaymentFacts, paypalPaymentOf } from '../date-rules/records-money';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
-import { ReturnsService } from './returns.service';
+import { refuseWhileRefundIsSent, ReturnsService } from './returns.service';
 
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
-const isPaypal = (p: OrderPayment): boolean =>
-	p.method === 'gateway' && p.gateway?.id === 'paypal' && p.state !== 'failed' && p.state !== 'void';
-
 /** What the record settles: the rupees owed, the side of the books they sit on, and what changes once settled. */
 interface Owed {
 	owedINR: number;
@@ -88,6 +90,9 @@ export class PaypalRefundsService {
 		private readonly creditNotes: ReturnsService,
 		/** Brief 26 revision 8: PayPal's own clearing once it has a bank (the accounts side's helper). */
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaypalRefund[]> {
@@ -101,10 +106,16 @@ export class PaypalRefundsService {
 		now = new Date(),
 	): Promise<PaypalRefund> {
 		const order = await this.orders.findById(orderId);
-		if (!order) throw new NotFoundException('order_not_found');
-		const payment = (await this.payments.listByOrder(orderId)).find(isPaypal);
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
+		const payment = paypalPaymentOf(await this.payments.listByOrder(orderId));
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
+		// Whoever records it posts by hand already, so nobody's rights change its day.
+		await this.dates?.check('paypalRefund.date', write.date, {
+			person: null,
+			record: afterPaymentFacts(payment),
+			now,
+		});
 		const owner = owed.fromWallet ? walletOwner(order.buyer) : null;
 		if (owed.fromWallet && !owner) throw refuse('refund_wallet_needs_customer');
 		const takenFrom = await this.takenFrom(write, actorId);
@@ -136,6 +147,8 @@ export class PaypalRefundsService {
 					}).map((line) => ({ ...line, locationId: owed.locationId })),
 					source: { type: 'paypalRefund', id, number: write.transactionId },
 					idempotencyKey: `paypalRefund:${write.against.type}:${write.against.id}`,
+					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+					late: 'automatic',
 				},
 				context,
 				actorId,
@@ -216,11 +229,23 @@ export class PaypalRefundsService {
 	private async owed(order: Order, payment: OrderPayment, against: PaypalRefundWrite['against']): Promise<Owed> {
 		if (against.type === 'creditNote') {
 			const note = await this.notes.get(against.id);
-			if (!note || note.orderId !== order.id || note.status !== 'issued') throw refuse('paypal_refund_not_open');
+			if (!note || note.orderId !== order.id || note.status !== 'issued' || note.debitNoteId)
+				throw refuse('paypal_refund_not_open');
+			refuseWhileRefundIsSent(note);
 			const due = note.refund?.status === 'due';
-			if (!due && note.refund?.method !== 'wallet') throw refuse('paypal_refund_not_open');
+			const wallet = note.refund?.method === 'wallet' ? note.refund : null;
+			if (!due && !wallet) throw refuse('paypal_refund_not_open');
+			// What this note's refund may give back now, or what it really gave to the wallet: a note first lowers what the
+			// order owes, so either can be less than its total. A refund saved before that was kept names its amount.
+			const back = noteGaveBack(wallet);
+			const owedINR = due
+				? await this.creditNotes.refundableINR(note)
+				: back
+					? gaveBackINR(back, ['wallet'])
+					: (wallet?.amount ?? note.totalINR);
+			if (owedINR <= 0) throw refuse('credit_note_refund_nothing_received');
 			return {
-				owedINR: note.totalINR,
+				owedINR,
 				number: note.number,
 				locationId: note.locationId,
 				fromWallet: !due,
@@ -229,7 +254,8 @@ export class PaypalRefundsService {
 					if (!due) return;
 					const refund: CreditNoteRefund = {
 						status: 'paid',
-						paidAt: record.createdAt,
+						// PayPal's own day, as the books have it: money that comes back later is never before it.
+						paidAt: firstMomentOf(record.date),
 						paidBy: by,
 						method: 'paypal',
 						reference: record.transactionId,
@@ -240,7 +266,14 @@ export class PaypalRefundsService {
 						wallet: null,
 						buyerAsked: null,
 					};
-					await this.creditNotes.paidElsewhere(note, refund, by, new Date(record.createdAt), context);
+					await this.creditNotes.paidElsewhere(
+						note,
+						refund,
+						{ way: 'paypal', amountINR: record.owedINR },
+						by,
+						new Date(record.createdAt),
+						context,
+					);
 				},
 			};
 		}

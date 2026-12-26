@@ -56,7 +56,7 @@
 		>
 			<input
 				class="form-control search-input"
-				placeholder="Search here.."
+				[placeholder]="'search_here' | transloco"
 				[formControl]="term"
 			/>
 			<div class="category-content">
@@ -67,7 +67,7 @@
 					<ol class="breadcrumb">
 						@if (!optionsData?.length) {
 						<li class="breadcrumb-item">
-							<a href="javascript:void(0)">{{ 'No Data Found.' }}</a>
+							<a href="javascript:void(0)">{{ 'no_data_found' | transloco }}</a>
 						</li>
 						} @if (optionsData?.length) {
 						<li class="breadcrumb-item">
@@ -75,7 +75,7 @@
 								href="javascript:void(0)"
 								(click)="clearOptions()"
 							>
-								{{ 'All' }}
+								{{ 'all' | transloco }}
 							</a>
 						</li>
 						} @for (breadCrumb of breadCrumbValues; track breadCrumb; let i = $index) {

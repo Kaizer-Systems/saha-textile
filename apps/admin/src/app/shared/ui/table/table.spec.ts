@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { NgbDate, NgbDateParserFormatter } from '@ng-bootstrap/ng-bootstrap';
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbDate } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
@@ -23,17 +26,23 @@ const config = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
-const render = (held: string[] = ['x.edit', 'x.delete'], tableConfig: unknown = config()) => {
+const words = TranslocoTestingModule.forRoot({
+	langs: { en: {} },
+	translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+	preloadLangs: true,
+});
+const render = (held: string[] = ['x.edit', 'x.delete'], tableConfig: unknown = config(), template = '') => {
 	const permissions = signal(held);
 	const status = signal(true);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: [words],
 		providers: [
 			{ provide: AuthStore, useValue: { permissions } },
 			{ provide: LoaderStore, useValue: { status } },
 		],
 	});
-	TestBed.overrideComponent(Table, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(Table, { set: { imports: template ? [TranslocoTestingModule] : [], template } });
 	const fixture = TestBed.createComponent(Table);
 	const table = fixture.componentInstance;
 	table.tableConfig = tableConfig as never;
@@ -70,6 +79,44 @@ describe('Table start', () => {
 		permissions.set(['x.edit']);
 		TestBed.tick();
 		expect(table.permissions).toEqual(['x.edit']);
+	});
+
+	it('names a card by its first column, or labels every column of a numbered list', () => {
+		const name = { title: 'name', dataField: 'name' };
+		const used = { title: 'used', dataField: 'used' };
+		const no = { title: 'No.', dataField: 'no', type: 'no' };
+		const plain = render([], config({ columns: [name, used] })).table;
+		expect([plain.cardName, plain.cardColumns]).toEqual(['name', [used]]);
+		const numbered = render([], config({ columns: [no, name, used] })).table;
+		expect([numbered.cardName, numbered.cardColumns]).toEqual(['', [no, name, used]]);
+		const bare = render().table;
+		expect([bare.cardName, bare.cardColumns]).toEqual(['', []]);
+		bare.tableConfig = undefined as never;
+		expect([bare.cardName, bare.cardColumns, bare.cardPicture, bare.sortColumns]).toEqual(['', [], undefined, []]);
+	});
+
+	it('puts a card’s picture beside its name, leaves its number out, and offers the headings that sort', () => {
+		const no = { title: 'No.', dataField: 'no', type: 'no', holds: 'count' };
+		const image = { title: 'image', dataField: 'thumb', type: 'image', holds: 'picture' };
+		const name = { title: 'name', dataField: 'name', holds: 'name', sortable: true };
+		const price = { title: 'price', dataField: 'price', holds: 'money' };
+		const { table } = render([], config({ columns: [no, image, name, price] }));
+		expect([table.cardPicture, table.cardName, table.cardColumns]).toEqual([image, 'name', [price]]);
+		expect(table.sortColumns).toEqual([name]);
+	});
+
+	it('holds a plain name to two lines with the whole of it on hover, and leaves every other cell as it is', () => {
+		const { table } = render();
+		const row = { id: 1, name: 'Silk &amp; Cotton', buyer: 'Meera', chip: '<span>Silk</span>', price: 5 };
+		const holding = (dataField: string, holds: string) => table.nameOf(row, { dataField, holds } as never);
+		expect([
+			holding('name', 'name'),
+			holding('buyer', 'person'),
+			holding('missing', 'name'),
+			holding('chip', 'name'),
+			holding('price', 'money'),
+			table.nameOf(row, undefined),
+		]).toEqual(['Silk & Cotton', 'Meera', '', null, null, null]);
 	});
 
 	it('hides the actions from someone holding none of them', () => {
@@ -140,7 +187,7 @@ describe('Table changes', () => {
 		[undefined, 'desc'],
 	])('flips a %s sort', (current, next) => {
 		const { table } = render();
-		const column = { sort_direction: current, dataField: 'name' };
+		const column = { sort_direction: current, dataField: 'name', holds: 'name' as const };
 		table.onChangeTable(column, 'sort');
 		expect(column.sort_direction).toBe(next);
 		expect(table.tableData['field']).toBe('name');
@@ -151,7 +198,7 @@ describe('Table changes', () => {
 
 	it('ignores a column that cannot sort', () => {
 		const { table } = render();
-		const column = { sortable: false };
+		const column = { sortable: false, holds: 'name' as const };
 		table.onChangeTable(column, 'sort');
 		expect(table.tableData['field']).toBe('');
 		table.onChangeTable(null, 'sort');
@@ -479,15 +526,29 @@ describe('Table dates', () => {
 		expect(table.isRange(day(7))).toBeTruthy();
 	});
 
-	it('validates typed dates', () => {
-		const { table } = render();
-		const formatter = TestBed.inject(NgbDateParserFormatter);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 11, day: 5 });
-		expect(table.validateInput(null, 'ok')?.day).toBe(5);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce(null);
-		expect(table.validateInput(day(1), 'no')?.day).toBe(1);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 13, day: 5 });
-		expect(table.validateInput(day(1), 'bad')?.day).toBe(1);
+	it('shows the picked days in words and takes nothing from the page’s HTML', () => {
+		// The boxes as the page has them, without the rest of the page.
+		const html = readFileSync('src/app/shared/ui/table/table.html', 'utf8');
+		const boxes = html.match(/<input\b[^>]*name="dp(?:From|To)Date"[^>]*>/g) as string[];
+		expect(boxes).toHaveLength(2);
+		const { fixture, table } = render(undefined, undefined, boxes.join(''));
+		table.fromDate = day(5);
+		table.toDate = day(9);
+		const shown = [...(fixture.nativeElement as HTMLElement).querySelectorAll('input')];
+		expect(shown.map((box) => [box.value, box.placeholder])).toEqual([
+			['', 'start_date'],
+			['', 'end_date'],
+		]);
+		fixture.changeDetectorRef.markForCheck();
+		fixture.detectChanges();
+		expect(shown.map((box) => box.value)).toEqual(['5 Nov 2026', '9 Nov 2026']);
+		for (const box of shown) {
+			expect(box.readOnly).toBe(true);
+			box.removeAttribute('readonly');
+			box.value = '2027-01-01';
+			for (const type of ['input', 'change', 'blur']) box.dispatchEvent(new Event(type, { bubbles: true }));
+		}
+		expect([table.fromDate, table.toDate]).toEqual([day(5), day(9)]);
 	});
 
 	it('clears the range', () => {

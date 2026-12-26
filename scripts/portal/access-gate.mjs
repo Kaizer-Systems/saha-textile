@@ -7,14 +7,16 @@
  *     (a redirect to <team>.cloudflareaccess.com/cdn-cgi/access/login), never content: no answer from the portal
  *     itself (its X-Saha-Textile-Portal header, whatever the status) and none of the file's text.
  *  2. A made-up service token gets no content either.
- *  3. With the CI link checker's service token every probe is read from the portal itself (the guides index may
- *     answer 404 while the guides volume is empty), every answer carries X-Robots-Tag noindex, and the Docusaurus
- *     pages carry the robots noindex tag.
+ *  3. The portal's own sign-in stands behind Access: with the CI link checker's service token alone, every probe gets
+ *     that sign-in (a redirect to /__portal/login, or 401 for a file), never content. The token then opens the ten
+ *     minutes the portal keeps for this check (POST /__portal/machine), and every probe is read from the portal itself
+ *     (the guides index may answer 404 while the guides volume is empty), every answer carries X-Robots-Tag noindex,
+ *     and the Docusaurus pages carry the robots noindex tag.
  *  4. That token opens none of the other hosts (releaseGate.otherHosts): it is the portal's alone.
  *  5. Straight to the server's address, every port in releaseGate.originPorts refuses or drops the connection.
  *  6. The live CA questionnaire's answers (/live/): without access, Cloudflare Access's sign-in; with the link
- *     checker's token, the portal passes the request on and the answers program refuses it (401 or 403), because a
- *     service token names no person on its list. No answers ever reach a token.
+ *     checker's token, its ten minutes included, the portal passes the request on and its program refuses it (401 or
+ *     403), because this check is no person. No answers ever reach a token.
  *
  *   node scripts/portal/access-gate.mjs [--site <built site>] [--team <zero trust team>] [--base <url>]
  *     environment: PORTAL_LINK_CHECK_CLIENT_ID, PORTAL_LINK_CHECK_CLIENT_SECRET (the token, from Infisical /tools),
@@ -38,9 +40,14 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_BODY = 512 * 1024;
 
 /** One read, redirects not followed. Answers `{ status, headers, body }`, or `{ error }` when nothing answered. */
-export async function read(url, headers = {}, { fetchImpl = fetch, timeoutMs = 15_000 } = {}) {
+export async function read(url, headers = {}, { fetchImpl = fetch, timeoutMs = 15_000, ...request } = {}) {
 	try {
-		const response = await fetchImpl(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+		const response = await fetchImpl(url, {
+			...request,
+			headers,
+			redirect: 'manual',
+			signal: AbortSignal.timeout(timeoutMs),
+		});
 		const body = (await response.text()).slice(0, MAX_BODY);
 		return { status: response.status, headers: response.headers, body };
 	} catch (error) {
@@ -68,6 +75,13 @@ export function fromPortal(answer) {
 	return !answer.error && answer.headers.has(ORIGIN_HEADER);
 }
 
+/** Whether an answer is the portal's own sign-in: a page sent to /__portal/login, or a file refused. */
+export function isPortalSignIn(answer) {
+	if (!fromPortal(answer)) return false;
+	if (answer.status === 401) return true;
+	return answer.status === 303 && String(answer.headers.get('location')).startsWith('/__portal/login?next=');
+}
+
 /**
  * A slice of a file's text that only that file holds, to look for in an unauthorised answer. Taken from the part a
  * read keeps (the first MAX_BODY characters), so a large file's slice is never beyond what an answer is checked for.
@@ -89,6 +103,7 @@ function leaks(answer, fingerprint) {
 export function describe(answer, team) {
 	if (answer.error) return `no answer (${answer.error})`;
 	if (isAccessSignIn(answer, team)) return 'Cloudflare Access sign-in';
+	if (isPortalSignIn(answer)) return "the portal's own sign-in";
 	if (fromPortal(answer)) return `${answer.status} from the portal itself`;
 	if (REDIRECTS.has(answer.status)) return `${answer.status} redirect, not to the Access sign-in`;
 	return `${answer.status}`;
@@ -146,12 +161,30 @@ export async function runGate({
 	const token = config.serviceTokens[0];
 	const id = env[token.clientId.name];
 	const secret = env[token.clientSecret.name];
-	const withToken = id && secret ? { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret } : null;
+	const tokenAlone = id && secret ? { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret } : null;
+	/** The token with the ten minutes the portal opens for this check. */
+	let withToken = null;
 
 	// The probes, and each file's text as the authorised reader (or the built site) sees it.
 	let probes;
 	const texts = new Map();
-	if (withToken) {
+	if (tokenAlone) {
+		const entered = await read(
+			`${origin}/__portal/machine`,
+			{ ...tokenAlone, 'Content-Type': 'application/json', 'X-Portal-Request': 'identity-loom' },
+			{ fetchImpl, timeoutMs, method: 'POST', body: '{}' },
+		);
+		const session = entered.error ? undefined : entered.headers.getSetCookie()[0]?.split(';', 1)[0];
+		if (entered.status !== 200 || !fromPortal(entered) || !session) {
+			note(
+				'sign-in',
+				'ten minutes for this check',
+				false,
+				`the portal did not open them: ${describe(entered, team)}`,
+			);
+			return { results, passed: false };
+		}
+		withToken = { ...tokenAlone, Cookie: session };
 		const answer = await get(`${origin}/portal-probes.json`, withToken);
 		if (answer.status !== 200 || !fromPortal(answer)) {
 			note(
@@ -188,7 +221,8 @@ export async function runGate({
 		return { results, passed: false };
 	}
 
-	// 3. Read with the token: from the portal, noindex everywhere.
+	// 3. Read with the token and its ten minutes: from the portal, noindex everywhere. With the token alone: the
+	// portal's own sign-in, never content.
 	if (withToken) {
 		for (const probe of probes) {
 			const answer = await get(`${origin}${probe.path}`, withToken);
@@ -217,6 +251,13 @@ export async function runGate({
 		}
 	}
 
+	for (const probe of tokenAlone ? probes : []) {
+		const answer = await get(`${origin}${probe.path}`, tokenAlone);
+		const leaked = leaks(answer, fingerprintOf(texts.get(probe.path)));
+		const said = describe(answer, team);
+		note('sign-in', probe.name, isPortalSignIn(answer) && !leaked, leaked ? `content returned (${said})` : said);
+	}
+
 	// 1. Without access: Cloudflare's sign-in for every probe, never the portal's answer or its text.
 	for (const probe of probes) {
 		const answer = await get(`${origin}${probe.path}`, {});
@@ -240,7 +281,7 @@ export async function runGate({
 		note('made-up token', 'home page', pass, describe(answer, team));
 	}
 
-	// 6. The answers program: Access in front of it, and its own refusal for a token that names no person.
+	// 6. The answers: Access in front of them, and the program's own refusal for a check that is no person.
 	{
 		const anonymous = await get(`${origin}/live/state`, {});
 		note(
@@ -252,7 +293,7 @@ export async function runGate({
 		if (withToken) {
 			const answer = await get(`${origin}/live/state`, withToken);
 			const pass = fromPortal(answer) && (answer.status === 401 || answer.status === 403);
-			note('answers', 'service token', pass, pass ? `refused (${answer.status})` : describe(answer, team));
+			note('answers', 'this check', pass, pass ? `refused (${answer.status})` : describe(answer, team));
 		}
 	}
 

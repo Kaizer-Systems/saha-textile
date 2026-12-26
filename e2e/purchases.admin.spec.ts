@@ -115,6 +115,8 @@ test.describe('Opening stock (o01)', () => {
 
 	test('names the sheet rows whose date cannot be read', async ({ page }) => {
 		await page.goto(`${ADMIN}/opening-stock`);
+		// The message is put into words when the file is chosen, so the page's own words come first.
+		await expect(page.getByText(/For stock already in the shop/)).toBeVisible();
 		await page.locator('#opening_file').setInputFiles({
 			name: 'dates.csv',
 			mimeType: 'text/csv',

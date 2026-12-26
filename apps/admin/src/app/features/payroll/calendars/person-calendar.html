@@ -519,6 +519,13 @@
 			>
 				{{ 'cal_ask_leave_day' | transloco }}
 			</button>
+			} @if (s.tooOld) {
+			<small
+				class="text-muted"
+				id="cal_sheet_too_old"
+			>
+				{{ 'cal_ask_from' | transloco: { day: dayWords(s.tooOld) } }}
+			</small>
 			}
 		</div>
 	</div>
@@ -579,34 +586,34 @@
 				</select>
 			</div>
 			} @if (worked(f.status)) {
-			<div class="col-6">
+			<div class="col-sm-6 col-12">
 				<label
 					class="form-label-title"
 					for="cal_day_in"
 				>
 					{{ 'att_in' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="cal_day_in"
-					type="time"
-					[ngModel]="f.inTime"
-					(ngModelChange)="setForm({ inTime: $event })"
+				<app-time-box
+					boxId="cal_day_in"
+					[label]="'att_in' | transloco"
+					[exact]="true"
+					[value]="f.inTime"
+					(valueChange)="setForm({ inTime: $event })"
 				/>
 			</div>
-			<div class="col-6">
+			<div class="col-sm-6 col-12">
 				<label
 					class="form-label-title"
 					for="cal_day_out"
 				>
 					{{ 'att_out' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="cal_day_out"
-					type="time"
-					[ngModel]="f.outTime"
-					(ngModelChange)="setForm({ outTime: $event })"
+				<app-time-box
+					boxId="cal_day_out"
+					[label]="'att_out' | transloco"
+					[exact]="true"
+					[value]="f.outTime"
+					(valueChange)="setForm({ outTime: $event })"
 				/>
 			</div>
 			}

@@ -1,17 +1,13 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { addDays } from '@saha-textile/core-domain/purchasing';
 
-import { istToday } from '@core/counter/counter.gateway';
-import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { quantityText } from './transfer-format';
-
-/** Needed by: from today up to this many days ahead (the server refuses any other day). */
-export const NEEDED_BY_DAYS = 30;
 
 /** One item asked from one store, as the grid's box holds it. */
 export interface AskedLine {
@@ -54,9 +50,9 @@ export function piecesWords(
 
 /**
  * Request from several stores at once, the review (part 7, locations brief §8b, 8.4, approved 11 Dec 2026): the items
- * grouped by the store they come from, one request per store with all its items; Needed by from today up to 30 days
- * ahead and a note for the stores; Send makes every request at once. A store whose request is refused stays here with
- * its reason while the others go; Back returns to the grid with its boxes as they were.
+ * grouped by the store they come from, one request per store with all its items; Needed by, from today to the planning
+ * horizon (Settings › Date rules), and a note for the stores; Send makes every request at once. A store whose request is
+ * refused stays here with its reason while the others go; Back returns to the grid with its boxes as they were.
  */
 @Component({
 	selector: 'app-request-review-popup',
@@ -95,16 +91,21 @@ export function piecesWords(
 							<table class="all-package theme-table no-footer mb-0 table">
 								<thead>
 									<tr>
-										<th class="text-start">{{ 'counter_item' | transloco }}</th>
-										<th class="tr-num">{{ 'tr_review_free_there' | transloco }}</th>
-										<th class="tr-num">{{ 'tr_review_asking' | transloco }}</th>
+										<th class="holds-name text-start">{{ 'counter_item' | transloco }}</th>
+										<th class="tr-num holds-count">{{ 'tr_review_free_there' | transloco }}</th>
+										<th class="tr-num holds-count">{{ 'tr_review_asking' | transloco }}</th>
 									</tr>
 								</thead>
 								<tbody>
 									@for (line of store.lines; track line.variantId) {
 										<tr>
 											<td class="text-start">
-												{{ line.title }}
+												<span
+													class="name-lines"
+													[title]="line.title"
+												>
+													{{ line.title }}
+												</span>
 												<small class="d-block text-muted">{{ line.sku }}</small>
 											</td>
 											<td class="tr-num">{{ text(line.free, line.soldBy) }}</td>
@@ -134,16 +135,11 @@ export function piecesWords(
 						>
 							{{ 'tr_needed_by' | transloco }}
 						</label>
-						<input
-							class="form-control"
-							id="tr_review_needed_by"
-							type="date"
-							[min]="today"
-							[max]="lastDay"
-							[ngModel]="neededBy()"
-							(ngModelChange)="neededBy.set($event)"
+						<app-date-box
+							boxId="tr_review_needed_by"
+							field="transfer.neededBy"
+							[(value)]="neededBy"
 						/>
-						<small class="text-muted">{{ 'tr_review_needed_by_help' | transloco }}</small>
 					</div>
 					<div class="col-md-7">
 						<label
@@ -204,15 +200,13 @@ export function piecesWords(
 			font-variant-numeric: tabular-nums;
 		}
 	`,
-	imports: [TranslocoModule, FormsModule],
+	imports: [DateBox, TranslocoModule, FormsModule],
 })
 export class RequestReviewPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(TransfersGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly today = istToday();
-	readonly lastDay = addDays(this.today, NEEDED_BY_DAYS);
 	readonly start = signal<ReviewStart | null>(null);
 	/** The stores still to send: a sent one leaves the popup. */
 	readonly stores = signal<AskedStore[]>([]);
@@ -224,10 +218,9 @@ export class RequestReviewPopup {
 	/** The stores whose requests went; the grid clears their boxes. */
 	private readonly sentIds: string[] = [];
 
-	/** The picker offers today to 30 days ahead; a typed day outside it keeps Send off. */
-	readonly dateOk = computed(
-		() => !this.neededBy() || (this.neededBy() >= this.today && this.neededBy() <= this.lastDay),
-	);
+	/** A day that can't be used keeps Send off. */
+	private readonly dayBox = viewChild(DateBox);
+	readonly dateOk = computed(() => !this.dayBox()?.invalid());
 
 	open(start: ReviewStart): void {
 		this.start.set(start);
@@ -288,7 +281,7 @@ export class RequestReviewPopup {
 				Object.fromEntries(
 					failed.map((answer) => [
 						answer.write.fromLocationId,
-						transferProblemKey(answer.problem ?? 'cash_failed'),
+						transferProblem(answer.error, this.transloco),
 					]),
 				),
 			);

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Msg91HttpClient } from '../src/client.js';
+import { Msg91HttpClient } from '../src/client.js';
 import { sendEmailViaMsg91 } from '../src/tools/email.tool.js';
 import { dispatchMsg91Tool } from '../src/tools/registry.js';
-import { isWebAddress, normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
+import { flowMessageId, isWebAddress, normalizeE164Digits, sendSmsFlowViaMsg91 } from '../src/tools/sms-flow.tool.js';
 import { sendWhatsappViaMsg91 } from '../src/tools/whatsapp.tool.js';
 import type { Msg91AdapterConfig, Msg91ToolDispatch } from '../src/types.js';
 
@@ -192,6 +192,57 @@ describe('SMS flow tool', () => {
 		expect(bodyOf(postJson)['recipients']).toEqual([
 			{ mobiles: '919830012345', order_number: 'ST2611482190', amount: '23050' },
 		]);
+	});
+
+	it('keeps the id of the Flow answer MSG91 documents, and never the words of a refusal', async () => {
+		const answering = (status: number, answer: unknown) =>
+			new Msg91HttpClient({
+				authKey: 'test-key',
+				fetchImpl: async () => new Response(JSON.stringify(answer), { status }),
+			});
+		const sms = dispatch({ tool: 'sms.flow', destination: '+919830012345' });
+		const id = '5e1e93cad6fc054d8e759a5b';
+		expect(await sendSmsFlowViaMsg91(answering(200, { message: id, type: 'success' }), config, sms)).toEqual({
+			ok: true,
+			providerMessageId: id,
+			errorMessage: null,
+			httpStatus: 200,
+		});
+		// A refused send's `message` holds words, or even an id-like value: never kept.
+		expect(
+			await sendSmsFlowViaMsg91(answering(200, { type: 'error', message: 'Invalid template' }), config, sms),
+		).toMatchObject({ ok: false, providerMessageId: null });
+		expect(await sendSmsFlowViaMsg91(answering(401, { type: 'error', message: id }), config, sms)).toMatchObject({
+			ok: false,
+			providerMessageId: null,
+		});
+		// Taken, but `message` is not an id: no id rather than a sentence.
+		expect(
+			await sendSmsFlowViaMsg91(
+				answering(200, { type: 'success', message: 'Message sent successfully' }),
+				config,
+				sms,
+			),
+		).toMatchObject({ ok: true, providerMessageId: null });
+	});
+
+	it('reads an id only from a successful Flow answer whose message is 24 hexadecimal characters', () => {
+		expect(flowMessageId({ type: 'success', message: '5E1E93CAD6FC054D8E759A5B' })).toBe(
+			'5E1E93CAD6FC054D8E759A5B',
+		);
+		for (const answer of [
+			null,
+			'5e1e93cad6fc054d8e759a5b',
+			{ type: 'error', message: '5e1e93cad6fc054d8e759a5b' },
+			{ type: 'success' },
+			{ type: 'success', message: 12 },
+			{ type: 'success', message: '5e1e93cad6fc054d8e759a5' },
+			{ type: 'success', message: '5e1e93cad6fc054d8e759a5bc' },
+			{ type: 'success', message: '5e1e93cad6fc054d8e759a5g' },
+			{ type: 'success', message: ' 5e1e93cad6fc054d8e759a5b' },
+		]) {
+			expect(flowMessageId(answer)).toBeNull();
+		}
 	});
 
 	it('passes the DLT sender when configured', async () => {

@@ -79,7 +79,10 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 	it('saves a profile only with company.edit, and refuses one that misses what its kind needs', async () => {
 		const repo = new MemoryCompany();
 		const service = new CompanyService(repo, shop(null), books(false), edits());
-		const write = CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite;
+		const write = CompanyProfile.parse({
+			kind: 'proprietorship',
+			booksStartOn: '2026-04-01',
+		}) as CompanyProfileWrite;
 		await expect(service.saveProfile(write, 'u1', false, null)).rejects.toBeInstanceOf(ForbiddenException);
 		await expect(service.saveProfile(write, 'u1', true, null)).rejects.toMatchObject({
 			response: { message: 'proprietor_needed' },
@@ -183,7 +186,10 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 
 	it('keeps the kind once the books are installed: changing it goes through Convert (AT-D3)', async () => {
 		const owner = { proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } };
-		const prop = { ...(CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite), ...owner };
+		const prop = {
+			...(CompanyProfile.parse({ kind: 'proprietorship', booksStartOn: '2026-04-01' }) as CompanyProfileWrite),
+			...owner,
+		};
 		const locked = new CompanyService(new MemoryCompany(), shop(null), books(true), edits());
 		expect((await locked.saveProfile(prop, 'u1', true, null)).kind).toBe('proprietorship');
 		const partners = CompanyProfile.parse({ kind: 'partnership' }) as CompanyProfileWrite;
@@ -215,6 +221,11 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 			'2026-04-01',
 			'2026-01-01',
 		]);
+		// Audit V-01: the credit brought forward is recorded from the GST returns, and a save here keeps it.
+		const openingCredit = { month: '2026-03', cgstINR: 100, sgstINR: 100, igstINR: 0 } as never;
+		repo.regs.set(added.id, { ...(repo.regs.get(added.id) as GstRegistration), openingCredit });
+		const kept = await service.saveRegistration(added.id, write, true, () => added.id);
+		expect(kept.openingCredit).toEqual(openingCredit);
 		expect((await service.features()).updatedAt).toBeNull();
 		await expect(service.saveFeatures({}, 'u1', false, null)).rejects.toBeInstanceOf(ForbiddenException);
 	});

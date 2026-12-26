@@ -4,10 +4,11 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 
 /**
- * One offer SMS held until the promotional hours open (`heldOfferSms`; owner, 23 Dec 2026). Stored in the shape of its
- * contract with `_id` for `id`; times as dates, so the database's own clock can tell a stale claim. It keeps no phone
- * number: the send reads the person's record again. The event and record ids are references (the key's two parts),
- * never copies of anything that changes.
+ * One offer SMS batched for the opening of the person's own sending window (`heldOfferSms`; owner, 23 and 24 Dec 2026).
+ * Stored in the shape of its contract with `_id` for `id`; times as dates, so the database's own clock can tell a stale
+ * claim. It keeps no phone number: the send reads the person's record again. The event and record ids are references
+ * (the key's two parts), never copies of anything that changes. The country and zones are copies kept as issued on
+ * purpose: the window the row was batched for, rewritten only when the job batches the row again.
  */
 export interface HeldOfferSmsDoc {
 	_id: string;
@@ -15,6 +16,10 @@ export interface HeldOfferSmsDoc {
 	eventId: string;
 	consentRecordId: string;
 	dueAt: Date;
+	/** The number's country when it was batched; absent on rows written before 24 Dec 2026. */
+	country?: string | null;
+	/** That country's zones when it was batched; absent on rows written before 24 Dec 2026. */
+	timeZones?: string[];
 	status: string;
 	outcome: string | null;
 	outboxEntryId: string | null;
@@ -31,6 +36,8 @@ const HeldOfferSmsSchema = new Schema<HeldOfferSmsDoc>(
 		eventId: { type: String, required: true },
 		consentRecordId: { type: String, required: true },
 		dueAt: { type: Date, required: true },
+		country: { type: String, default: null },
+		timeZones: { type: [String], default: [] },
 		status: { type: String, enum: HeldOfferSmsStatus.options, required: true },
 		outcome: { type: String, enum: [...MessageOutboxStatus.options, ...HeldOfferSmsDrop.options], default: null },
 		outboxEntryId: { type: String, default: null },

@@ -3,11 +3,22 @@ import { describe, expect, it } from 'vitest';
 
 import { drawLots } from '../src/gift-cards/gift-card-rules';
 import { creditNoteProblems, invoiceLeft, noteTotals } from '../src/invoicing/credit-note-rules';
-import { closingInvoiceTotals, type InvoiceTotals } from '../src/invoicing/tax-invoice-rules';
+import {
+	closingInvoiceTotals,
+	invoicesBefore,
+	type InvoiceTotals,
+	runningInvoiceTotals,
+} from '../src/invoicing/tax-invoice-rules';
 import { orderBalance } from '../src/orders/balance';
 import { type MoneyNote, type OrderMoneyInput, orderMoney, orderSummary } from '../src/orders/order-money';
 import { checkRequestAmount } from '../src/orders/payment-policies';
-import { balanceTake, closingTotalPaise, wholeRupeePaise, wholeRupees } from '../src/orders/whole-rupees';
+import {
+	balanceTake,
+	closingTotalPaise,
+	runningTotalPaise,
+	wholeRupeePaise,
+	wholeRupees,
+} from '../src/orders/whole-rupees';
 import { walletTake } from '../src/wallet/wallet-rules';
 
 /**
@@ -183,6 +194,92 @@ describe('the tax invoices of a whole-rupee order', () => {
 		igstINR: 0,
 		shippingINR: 0,
 		...wholeRupees(exactINR),
+	});
+
+	/** The order's invoices as they are made, one place after another, each from its exact amount. */
+	const issueAll = (exactINR: readonly number[]): InvoiceTotals[] => {
+		const issued: InvoiceTotals[] = [];
+		for (const exact of exactINR) issued.push(runningInvoiceTotals(totals(exact), issued));
+		return issued;
+	};
+	const sumOf = (invoices: readonly InvoiceTotals[]) => invoices.reduce((sum, row) => sum + row.totalINR, 0);
+	/** Checks one order in paise: its invoices add up to what it asks, each a whole rupee with a round off under ₹1. */
+	const holds = (places: readonly number[]): string | null => {
+		let exact = 0;
+		let stated = 0;
+		for (const paise of places) {
+			const total = runningTotalPaise(paise, { exactPaise: exact, totalPaise: stated });
+			if (total % 100 !== 0 || total < 0 || Math.abs(total - paise) >= 100) return `${places} gives ${total}`;
+			exact += paise;
+			stated += total;
+		}
+		return stated === wholeRupeePaise(exact) ? null : `${places} add up to ${stated}`;
+	};
+
+	it('four places of ₹1,000.25 and three of ₹1,000.48: ₹4,002 paid, ₹4,002 invoiced', () => {
+		const invoices = issueAll([1_000.25, 1_000.48, 1_000.48, 1_000.48]);
+		expect(invoices.map((row) => [row.totalINR, row.roundOffINR])).toEqual([
+			[1_000, -0.25],
+			[1_001, 0.52],
+			[1_000, -0.48],
+			[1_001, 0.52],
+		]);
+		const order = orderMoney(base({ lines: [line(1_000.25), line(1_000.48), line(1_000.48), line(1_000.48)] }));
+		expect([order.totalINR, sumOf(invoices)]).toEqual([4_002, 4_002]);
+	});
+
+	it('adds up to what the order asks from 1 to 6 places, with every round off under a rupee', () => {
+		const wrong: string[] = [];
+		const check = (places: readonly number[]) => {
+			const problem = holds(places);
+			if (problem && wrong.length < 5) wrong.push(problem);
+		};
+		// Every paisa of one, two and three places.
+		for (let a = 0; a < 100; a += 1) {
+			check([100_000 + a]);
+			for (let b = 0; b < 100; b += 1) {
+				check([100_000 + a, 50_000 + b]);
+				for (let c = 0; c < 100; c += 1) check([100_000 + a, 50_000 + b, 20_000 + c]);
+			}
+		}
+		// Four to six places: the paise around every turn of the rounding, in every order.
+		const turns = [0, 1, 25, 48, 49, 50, 51, 52, 75, 99];
+		const deeper = (places: number[], left: number) => {
+			if (places.length >= 4) check(places);
+			if (left) for (const paise of turns) deeper([...places, 100_000 + paise], left - 1);
+		};
+		deeper([], 6);
+		expect(wrong).toEqual([]);
+	});
+
+	it('a place that sends almost nothing never gets a negative invoice', () => {
+		expect(issueAll([999.99, 0.01, 0.6]).map((row) => row.totalINR)).toEqual([1_000, 0, 1]);
+		expect(runningTotalPaise(10, { exactPaise: 10_000, totalPaise: 10_200 })).toBe(0);
+	});
+
+	it('matches the order money rule with a coupon, delivery on the first invoice, and part of a line left out', () => {
+		// Two sarees at ₹50.005 each (₹100.01), one left out; ₹633.45 less a coupon of ₹31.67; ₹79 delivery.
+		const lines = [line(100.01, 2, 1), line(633.45, 1, 0, 31.67), line(1_000.48)];
+		const order = orderMoney(base({ lines, couponINR: 31.67, shippingINR: 79 }));
+		// What stays of the first line is the line less the left-out share, as the rule takes it (₹50.01 of ₹100.01).
+		const invoices = issueAll([50 + 79, 601.78, 1_000.48]);
+		expect(sumOf(invoices)).toBe(order.invoicesINR);
+		expect(invoices.every((row) => Math.abs(row.roundOffINR) < 1)).toBe(true);
+	});
+
+	it('takes the invoices before it at what they really state, so an order begun by the older rule still closes', () => {
+		// Two places rounded by themselves (₹100 each of ₹100.49); the third puts the sum right.
+		const alone = [wholeRupees(100.49), wholeRupees(100.49)];
+		expect(invoicesBefore(alone)).toEqual({ exactPaise: 20_098, totalPaise: 20_000 });
+		const third = runningInvoiceTotals(totals(100.49), alone);
+		expect(200 + third.totalINR).toBe(orderMoney(base({ lines: Array(3).fill(line(100.49)) })).totalINR);
+	});
+
+	it('a credit note that takes all of any such invoice still ends it at nothing', () => {
+		for (const row of issueAll([1_000.25, 1_000.48, 1_000.48, 1_000.48, 99.99, 0.51])) {
+			const exact = Math.round((row.totalINR - row.roundOffINR) * 100);
+			if (row.totalINR > 0) expect(closingTotalPaise(exact, row.totalINR * 100)).toBe(row.totalINR * 100);
+		}
 	});
 
 	it('one invoice comes to the order’s own total', () => {

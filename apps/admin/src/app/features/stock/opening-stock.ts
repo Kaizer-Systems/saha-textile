@@ -1,14 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { isRealDay } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	ShortDateTimePipe,
-	apiProblem,
 	downloadCsv,
 	requestKey,
 	openPdf,
@@ -21,6 +22,7 @@ import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import type { OpeningStockCheckResult, OpeningStockRow } from '@saha-textile/contracts';
 
@@ -37,10 +39,9 @@ export function sheetDate(text: string): string | null {
 	if (iso) [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
 	else if (indian) [day, month, year] = [Number(indian[1]), Number(indian[2]), Number(indian[3])];
 	else return null;
-	const date = new Date(Date.UTC(year, month - 1, day));
-	// 31/02/2026 rolls into March in Date: refuse it instead of moving the day.
-	if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-	return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	const read = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	// 31/02/2026 is no day: refused, never moved into March.
+	return isRealDay(read) ? read : null;
 }
 
 export interface OpeningSheet {
@@ -114,7 +115,16 @@ export const OPENING_PILL: Record<RowResult, string> = {
 @Component({
 	selector: 'app-opening-stock',
 	templateUrl: './opening-stock.html',
-	imports: [NumberDirective, PageWrapper, PluralPipe, RupeesPipe, ShortDatePipe, ShortDateTimePipe, TranslocoModule],
+	imports: [
+		WholeNumbersPipe,
+		NumberDirective,
+		PageWrapper,
+		PluralPipe,
+		RupeesPipe,
+		ShortDatePipe,
+		ShortDateTimePipe,
+		TranslocoModule,
+	],
 })
 export class OpeningStock {
 	private readonly gateway = inject(StockGateway);
@@ -207,7 +217,7 @@ export class OpeningStock {
 		try {
 			this.check.set(await firstValueFrom(this.gateway.checkOpening(this.rows())));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -235,7 +245,7 @@ export class OpeningStock {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.opening });
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			// Stock moved meanwhile, or another load took a SKU: show the rows as they stand now.
 			await this.runCheck();
 			this.error.set(message);

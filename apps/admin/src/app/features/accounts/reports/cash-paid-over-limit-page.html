@@ -1,0 +1,56 @@
+<!-- Accounts › Reports › Cash paid above the limit: each person and day over it, with the answer of each payment. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'reports_title'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'report_cash_paid_over_limit' | transloco }}</h5>
+			<small class="text-muted">{{ 'cash_paid_over_limit_sub' | transloco }}</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<select2
+				class="custom-select"
+				id="cash_paid_year"
+				[data]="yearOptions"
+				[value]="year()"
+				[attr.aria-label]="'c35_year' | transloco"
+				(update)="pickYear($event)"
+			/>
+			<a
+				class="btn btn-outline"
+				routerLink="/accounts/reports"
+			>
+				{{ 'accounts_reports' | transloco }}
+			</a>
+		</div>
+	</div>
+	@if (report.error()) {
+	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
+	} @if (report.data(); as r) { @if (r.rows.length) {
+	<div
+		class="alert alert-warning py-2"
+		id="cash_paid_totals"
+	>
+		{{ 'cash_paid_totals' | transloco: { not: inr(r.totals.notDeductibleINR), exception: inr(r.totals.exceptionINR),
+		unanswered: inr(r.totals.notAnsweredINR) } }}
+		<small class="d-block">{{ 'cash_paid_period' | transloco: { from: day(r.from), to: day(r.to) } }}</small>
+	</div>
+	<app-table
+		[tableConfig]="table()"
+		[topbar]="false"
+		[pagination]="false"
+		[loading]="false"
+		(rowClicked)="open($event)"
+	/>
+	} @else {
+	<div
+		class="alert alert-success py-2"
+		id="cash_paid_none"
+	>
+		{{ 'cash_paid_none' | transloco: { from: day(r.from), to: day(r.to) } }}
+	</div>
+	}
+	<small class="help-text d-block mt-2">{{ 'cash_paid_help' | transloco }}</small>
+	}
+</app-page-wrapper>

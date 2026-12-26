@@ -3,16 +3,17 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { daysBetween, istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
+import { daysBetween } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import {
 	RupeesPipe,
 	ShortDatePipe,
 	ShortDateTimePipe,
 	StockQuantityPipe,
-	apiProblem,
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -21,6 +22,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { OrderSend } from './order-send';
 import { askReason } from '../shared/popups';
@@ -54,6 +56,7 @@ export const stillToCome = (line: PurchaseOrderLine) => Math.max(0, line.quantit
 	selector: 'app-order-view',
 	templateUrl: './order-view.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
@@ -78,7 +81,9 @@ export class OrderView {
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<'lines' | 'activity'>('lines');
 	readonly steps = ORDER_STEPS;
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.orders, 'one', this.id()],
@@ -191,7 +196,7 @@ export class OrderView {
 		try {
 			saveBlob(`${order.number.replace(/\//g, '-')}.pdf`, await firstValueFrom(this.gateway.orderPdf(order.id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -238,7 +243,7 @@ export class OrderView {
 			this.refresh();
 			void this.router.navigate(['/purchase-orders', draft.id, 'edit']);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 

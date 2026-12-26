@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { AddonTemplateRepository, AddonTemplateRow } from '@saha-textile/core-domain';
 
 import { AddonTemplateModel, type AddonTemplateDoc } from '../models/merchandising.model';
+import { sessionFrom } from '../transaction-manager';
 
 interface StoredField {
 	code?: string;
@@ -69,7 +70,16 @@ export class MongoAddonTemplateRepository implements AddonTemplateRepository {
 		return row;
 	}
 
+	async claim(code: string): Promise<boolean> {
+		const taken = await AddonTemplateModel.updateOne(
+			{ code },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return taken.matchedCount > 0;
+	}
+
 	async remove(code: string): Promise<void> {
-		await AddonTemplateModel.deleteOne({ code }).exec();
+		await AddonTemplateModel.deleteOne({ code }, { session: sessionFrom() }).exec();
 	}
 }

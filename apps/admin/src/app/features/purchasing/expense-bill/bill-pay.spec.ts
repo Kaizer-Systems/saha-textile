@@ -1,16 +1,23 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -20,6 +27,9 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ExpenseBillFormPage } from './bill-form';
 
 import type { ExpenseBill } from '@saha-textile/contracts';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** Paying an expense bill (brief 25 EB2): its payments, and Pay with a payment voucher issued. */
 
@@ -136,12 +146,13 @@ function mount(
 		imports: [
 			ExpenseBillFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -177,6 +188,7 @@ function mount(
 					),
 				},
 			},
+			{ provide: GstReturnsGateway, useValue: { claimedOn: () => of({ claimedIn: null, taxINR: 0 }) } },
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
@@ -277,17 +289,30 @@ describe('paying an expense bill (EB2)', () => {
 			'',
 		]);
 		expect(page.banks().map((l) => l.id)).toEqual(['hdfc', 'sbi']);
-		expect(page.choosesBank()).toBe(true);
+		expect(page.choosesFrom()).toBe(true);
 		popup.view.detectChanges();
 		expect(modal('#eb_pay_from')).not.toBeNull();
 		expect(page.canConfirm()).toBe(false);
 		await enter(popup, modal('#eb_pay_from'), 'sbi');
 		expect(page.canConfirm()).toBe(true);
 		await enter(popup, modal('#eb_pay_mode'), 'cash');
-		expect([page.choosesBank(), modal('#eb_pay_from')]).toEqual([false, null]);
+		expect([page.choosesFrom(), modal('#eb_pay_from')]).toEqual([false, null]);
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect([chart.mock.calls.length, popups.length, page.mode()]).toEqual([1, 2, 'bank_transfer']);
+	});
+
+	it('names the paper it issues: a supplier payment, or the GST payment voucher when we pay the GST ourselves', async () => {
+		for (const [reverseCharge, words] of [
+			[undefined, 'eb_pay_sp_note'],
+			[true, 'eb_pay_voucher_note'],
+		] as const) {
+			document.querySelectorAll('.ebp-test-modal').forEach((one) => one.remove());
+			const { fixture } = await opened({ bill: bill({ reverseCharge }) });
+			(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
+			await settle(fixture);
+			expect(modal('.alert-info')?.textContent?.trim()).toBe(words);
+		}
 	});
 
 	it('pays part or all of what is owed on a day, never more, nor nothing, nor without a day', async () => {
@@ -295,7 +320,7 @@ describe('paying an expense bill (EB2)', () => {
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
 		const popup = popups[0] as Popup;
-		expect([page.choosesBank(), page.settles(), page.canConfirm()]).toEqual([false, true, true]);
+		expect([page.choosesFrom(), page.settles(), page.canConfirm()]).toEqual([false, true, true]);
 		await enter(popup, modal('#eb_pay_amount'), '20,000');
 		expect([page.amountValue(), page.settles(), page.canConfirm()]).toEqual([20_000, false, true]);
 		expect(document.querySelector('.ebp-test-modal')?.textContent).toContain('eb_pay_part');
@@ -306,9 +331,15 @@ describe('paying an expense bill (EB2)', () => {
 		await enter(popup, modal('#eb_pay_amount'), 'lots');
 		expect([page.amountValue(), page.settles(), page.canConfirm()]).toEqual([null, false, false]);
 		await enter(popup, modal('#eb_pay_amount'), '20000');
-		await enter(popup, modal('#eb_pay_paid_on'), '');
+		page.paidOn.set('');
 		expect(page.canConfirm()).toBe(false);
-		await enter(popup, modal('#eb_pay_paid_on'), '2026-11-24');
+		// A day after today is refused under its box, and holds the button.
+		pickDay(modal('#eb_pay_paid_on'), '2027-11-24');
+		popup.view.detectChanges();
+		expect((modal('#eb_pay_confirm') as HTMLButtonElement).disabled).toBe(true);
+		pickDay(modal('#eb_pay_paid_on'), '2026-11-24');
+		popup.view.detectChanges();
+		expect((modal('#eb_pay_confirm') as HTMLButtonElement).disabled).toBe(false);
 		page.busy.set(true);
 		expect(page.canConfirm()).toBe(false);
 	});
@@ -319,7 +350,7 @@ describe('paying an expense bill (EB2)', () => {
 		await settle(fixture);
 		const popup = popups[0] as Popup;
 		await enter(popup, modal('#eb_pay_amount'), '20000');
-		await enter(popup, modal('#eb_pay_paid_on'), '2026-11-24');
+		pickDay(modal('#eb_pay_paid_on'), '2026-11-24');
 		await enter(popup, modal('#eb_pay_reference'), '  NEFT 77 ');
 		await enter(popup, modal('#eb_pay_from'), 'hdfc');
 		(modal('#eb_pay_confirm') as HTMLButtonElement).click();
@@ -332,6 +363,8 @@ describe('paying an expense bill (EB2)', () => {
 			paidFromLedgerId: 'hdfc',
 			version: 3,
 			tds: null,
+			cashOverLimit: null,
+			bookOn: null,
 		});
 		expect(popup.close).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('eb_paid_done');
@@ -339,7 +372,7 @@ describe('paying an expense bill (EB2)', () => {
 	});
 
 	it('pays in cash with no bank and no reference, and names a refusal keeping the pop-up open', async () => {
-		const pay = vi.fn(() => throwError(() => refusal('overpayment')));
+		const pay = vi.fn(() => throwError(() => refusal('expense_bill_paid')));
 		const { fixture, page, notifier, popups } = await opened({ gateway: { pay } });
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
@@ -351,7 +384,7 @@ describe('paying an expense bill (EB2)', () => {
 			'eb_1',
 			expect.objectContaining({ amountINR: 0, mode: 'cash', reference: null, paidFromLedgerId: null }),
 		);
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_overpayment');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_expense_bill_paid']);
 		expect(popup.close).not.toHaveBeenCalled();
 		(document.querySelector('.ebp-test-modal .btn-close') as HTMLButtonElement).click();
 		expect(popup.dismiss).toHaveBeenCalled();
@@ -364,7 +397,7 @@ describe('opening Pay when the banks cannot be read (EB2)', () => {
 		chart.mockReturnValueOnce(throwError(() => refusal('payment_needs_a_bank_ledger')) as never);
 		(el(fixture, '#eb_pay_open') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_payment_needs_a_bank_ledger');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_payment_needs_a_bank_ledger']);
 		expect([popups.length, page.banks()]).toEqual([0, []]);
 	});
 });

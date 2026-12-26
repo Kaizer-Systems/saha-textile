@@ -20,6 +20,7 @@ import {
 import {
 	type AdminOrderRepository,
 	type AdminUserRepository,
+	disputeHoldReason,
 	invoicedPieces,
 	type LocationRepository,
 	noteCounts,
@@ -29,7 +30,9 @@ import {
 	noteOutcomes,
 	noteReady,
 	noteRows,
+	invoicesBefore,
 	partOfLine,
+	runningTotalPaise,
 	placesOf,
 	roundMoney,
 	swapsShort,
@@ -235,9 +238,7 @@ export class StockOutNotesService {
 		// the order's locations opens it; anyone else reads the notes as they stand and makes nothing.
 		const scope = await this.locations.scope(principal);
 		const worksHere = scope.all || placesOf(order).some((id) => scope.ids.includes(id));
-		const stored = worksHere
-			? await this.sync(orderId, principal?.userId ?? null)
-			: await this.repo.forOrder(orderId);
+		const stored = await (worksHere ? this.sync(orderId, principal?.userId ?? null) : this.repo.forOrder(orderId));
 		const notes = stored.filter((n) => n.status !== 'cancelled');
 		if (!notes.length) return [];
 		const all = await this.locationRepo.list();
@@ -263,7 +264,13 @@ export class StockOutNotesService {
 					return sum + Math.round(part.lineTotalINR * 100) - Math.round(part.couponINR * 100);
 				}, 0);
 			const deliveryINR = earlier.length ? 0 : (order.shipping?.chargeINR ?? 0);
-			const totalINR = Math.round(piecesPaise / 100 + deliveryINR);
+			// As the invoice will come out if it is made now: rounded with the order's invoices already issued, for an
+			// order under the whole-rupee rule.
+			const totalINR =
+				runningTotalPaise(
+					piecesPaise + Math.round(deliveryINR * 100),
+					invoicesBefore(order.wholeRupees ? earlier : []),
+				) / 100;
 			const last = !notes.some((n) => n.id !== note.id && n.status === 'open');
 			previews.set(note.id, {
 				piecesINR: piecesPaise / 100,
@@ -415,6 +422,9 @@ export class StockOutNotesService {
 		const row = note.rows.find((r) => r.rowId === rowId);
 		if (!row) throw new NotFoundException(accountsRefusal('stock_out_row_not_found'));
 		if (write.revision !== note.revision) throw new ConflictException(accountsRefusal('stock_out_note_changed'));
+		// A-46: nothing is made ready while a payment dispute holds the order. The invoice step asks again as it saves.
+		if (disputeHoldReason(await this.order(orderId)))
+			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const cantGo = write.check === 'cant_go';
 		const next: StockOutRow = {
 			...row,

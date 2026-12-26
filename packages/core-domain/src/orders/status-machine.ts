@@ -13,12 +13,17 @@ import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } fr
  * - Placed → Processing → Packed → Shipped → (Out for delivery, from a connected courier only) → Delivered.
  * - Split shipments (OD11): Shipped once the first parcel leaves; Delivered only when every piece is in a parcel and,
  *   marked as a whole, at most one parcel is still on its way (the rest are marked parcel by parcel).
+ * - Not delivered is never chosen from the menu: the parcels make it, when every piece has left and each parcel came
+ *   back or was lost (`orderStatusFromParcels`). A parcel that came back or was lost beside a delivered one leaves the
+ *   order Delivered. A parcel set back to "on the way" makes a Delivered or Not delivered order Shipped again.
  * - Packed needs a complete invoice address when the order needs one. While tax invoices are on, an order becomes Packed
  *   only through its stock-out notes (every piece on a tax invoice or left out), never by the menu's own step (OS-05).
  * - Cancelled: never after Shipped; made-to-order pieces not after Processing; ready pieces not after
  *   Packed (OD12, Processing = Accepted). OS-04 (owner: "after the invoice, always a credit note"): an order whose tax
  *   invoice stands is cancelled only together with its credit note (Cancel and refund), and that way it can still be
  *   cancelled once Packed, as long as no parcel has left. Pieces a stock-out note left out count for nothing here.
+ * - A payment dispute or chargeback holds the order from Packed on (A-46): while it is open, and once it is lost until
+ *   the order is paid again or staff let it go. A parcel already on its way still ends as it does.
  * - E-invoice / e-way bill before Shipped (`DEC-EDOCS-GATE`, block when required): the IRN on business
  *   orders while the e-invoice switch is on; the e-way bill for goods at or above the threshold.
  */
@@ -33,6 +38,11 @@ export interface StatusMachineOrder {
 	lines: ReadonlyArray<{ madeToOrder: boolean }>;
 	/** OS-05: tax invoices are on and a piece is neither on a tax invoice nor left out, so Packed waits for its note. */
 	invoiceFirst?: boolean;
+	/**
+	 * Owner, 23 Dec 2026: the Tax invoices switch is off and a piece is neither on a tax invoice nor left out. Packed
+	 * then waits for the switch: a goods order is packed only by its stock-out notes' tax invoices, never by ticks.
+	 */
+	taxInvoicesOff?: boolean;
 	/** OS-04: an issued tax invoice stands on the order. */
 	invoiced?: boolean;
 	/** Money settled enough to place: paid in full, cash on delivery or on account. */
@@ -45,8 +55,13 @@ export interface StatusMachineOrder {
 	packListIncomplete?: boolean;
 	/** OD11: items in no parcel yet (Delivered waits for them). */
 	unshippedItems?: number;
-	/** OD11: parcels not delivered yet (Delivered as a whole delivers at most the one left; more are marked one by one). */
+	/**
+	 * OD11: parcels still on their way (Delivered as a whole delivers at most the one left; more are marked one by one).
+	 * A parcel that came back or was lost is not on its way.
+	 */
 	undeliveredParcels?: number;
+	/** A-46: a payment dispute holds the order (`disputeHoldReason`): it is neither packed nor sent. */
+	disputeHold?: 'disputeOpen' | 'disputeLost' | null;
 }
 
 export interface StatusMachineSettings {
@@ -72,6 +87,7 @@ const RANK: Readonly<Record<OrderStatus, number>> = {
 	shipped: 5,
 	out_for_delivery: 6,
 	delivered: 7,
+	not_delivered: 8,
 	cancelled: 99,
 };
 
@@ -85,6 +101,7 @@ const NEXT: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
 	shipped: ['out_for_delivery', 'delivered'],
 	out_for_delivery: ['delivered'],
 	delivered: [],
+	not_delivered: [],
 	cancelled: [],
 };
 
@@ -98,6 +115,7 @@ const SHOWN: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
 	shipped: ['out_for_delivery', 'delivered', 'cancelled'],
 	out_for_delivery: ['delivered'],
 	delivered: [],
+	not_delivered: [],
 	cancelled: [],
 };
 
@@ -111,6 +129,8 @@ export const STATUS_MESSAGES: Readonly<Record<OrderStatus, readonly string[]>> =
 	shipped: ['order_shipped'],
 	out_for_delivery: [],
 	delivered: ['order_delivered'],
+	// No message of its own: the buyer hears of a parcel that came back or was lost with its credit note and refund.
+	not_delivered: [],
 	cancelled: ['order_cancelled'],
 };
 
@@ -156,10 +176,14 @@ function blockFor(
 	how: MoveOptions = {},
 ): StatusBlockReason | null {
 	const from = order.status;
+	// NA-21: an order of gift cards alone has nothing to pack; it is delivered when its last card has gone.
+	if (from === 'placed' && to !== 'cancelled' && order.lines.length === 0) return 'giftCardsOnly';
 	if (!NEXT[from].includes(to)) return offListReason(to, from);
 	if (to === 'placed' && !order.placeable) return 'notPaid';
 	if (to === 'placed' && from === 'open' && order.lines.length === 0) return 'closeOpenOrderFirst';
+	if ((to === 'packed' || to === 'shipped') && order.disputeHold) return order.disputeHold;
 	if (to === 'packed' && order.invoiceAddressNeeded) return 'addInvoiceAddressFirst';
+	if (to === 'packed' && order.taxInvoicesOff) return 'taxInvoicesOff';
 	if (to === 'packed' && order.invoiceFirst) return 'invoiceFirst';
 	if (to === 'packed' && order.packListIncomplete) return 'packListIncomplete';
 	if (to === 'out_for_delivery' && settings.outForDeliveryOnlyFromCourier && !settings.courierConnected)
@@ -212,7 +236,6 @@ export function canMoveTo(
 	settings: StatusMachineSettings,
 	how: MoveOptions = {},
 ): { allowed: true } | { allowed: false; reason: StatusBlockReason } {
-	if (!NEXT[order.status].includes(to)) return { allowed: false, reason: offListReason(to, order.status) };
 	const reason = blockFor(to, order, settings, how);
 	return reason ? { allowed: false, reason } : { allowed: true };
 }

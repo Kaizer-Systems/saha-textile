@@ -24,6 +24,8 @@ export const SearchTerm = z.object({
 	/** Single products on top of the categories. */
 	productIds: z.array(Id).max(500).default([]),
 	status: SearchTermStatus.default('draft'),
+	/** Raised by every change, a bulk status change too: a save says which version it was made on. */
+	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });
@@ -36,8 +38,17 @@ export const SearchTermWrite = z.object({
 	categoryIds: z.array(Id).max(100).default([]),
 	productIds: z.array(Id).max(500).default([]),
 	status: SearchTermStatus.default('draft'),
+	/** The version the form was opened on. A save on an older one is refused; adding a word sends none. */
+	revision: z.number().int().nonnegative().default(0),
 });
 export type SearchTermWrite = z.infer<typeof SearchTermWrite>;
+
+/** What a save answers: the word, and the names and spellings it shares with other words (saved all the same). */
+export const SearchTermSaveResult = z.object({
+	id: Id,
+	shared: z.array(z.object({ word: z.string(), with: z.string() })),
+});
+export type SearchTermSaveResult = z.infer<typeof SearchTermSaveResult>;
 
 /** The list's bulk Go Live and Take off shop. */
 export const SearchTermStatusWrite = z.object({

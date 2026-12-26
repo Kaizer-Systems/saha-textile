@@ -3,6 +3,7 @@ import type {
 	Product,
 	ShopEvent,
 	ShopEventCategoryProducts,
+	ShopEventTagProducts,
 	ShopEventItemRow,
 	ShopEventPriceRow,
 	ShopEventProblem,
@@ -10,9 +11,12 @@ import type {
 import {
 	type CategoryPlacementRepository,
 	type CategoryRepository,
+	type ProductFilter,
 	type ProductBundleRepository,
 	type ProductRepository,
+	type ProductTagRepository,
 	type ProductVariantRepository,
+	type SaleCandidate,
 	type ShopEventRepository,
 	resolveSaleRule,
 	salePriceINR,
@@ -30,19 +34,50 @@ import {
 	CATEGORY_REPOSITORY,
 	PRODUCT_BUNDLE_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 	SHOP_EVENT_REPOSITORY,
 } from '../infra/tokens';
-import { descendants } from './sale-price-book';
+import { descendants, saleGroupsOf } from './sale-price-book';
 
 const PAGE = 500;
 const title = (product: Product) => product.title['en'] || product.sku;
 
-/** One product an event touches, and the category it came through (null when picked alone). */
+/** One product an event touches, and the category or the tag it came through (both null when picked alone). */
 interface Target {
 	product: Product;
 	categoryId: string | null;
+	tagId: string | null;
 	held: boolean;
+}
+
+/**
+ * One row of a sale's Review: the final price, and the rule that gives it. Where a category and a tag both reach the
+ * product it names the one whose price is the lower. `forSku` is empty for a set, whose rule is never by SKU.
+ */
+function priceRow(
+	product: Product,
+	sku: string,
+	normalINR: number,
+	forSku: string,
+	candidates: readonly SaleCandidate[],
+): ShopEventPriceRow {
+	const saleINR = candidates.length ? salePriceINR(candidates, normalINR, forSku) : null;
+	const winner =
+		candidates.find((candidate) => salePriceINR([candidate], normalINR, forSku) === saleINR) ?? candidates[0];
+	return {
+		productId: product.id,
+		productTitle: title(product),
+		sku,
+		soldBy: product.soldBy,
+		normalINR,
+		saleINR,
+		source: winner?.source ?? 'held',
+		categoryId: winner?.categoryId ?? null,
+		tagId: winner?.tagId ?? null,
+		warning: saleWarning(normalINR, saleINR),
+		refused: candidates.length > 0 && saleINR === null,
+	};
 }
 
 /**
@@ -61,21 +96,26 @@ export class EventCatalog {
 		private readonly builder: ProductBuilderService,
 		@Optional() @Inject(PRODUCT_BUNDLE_REPOSITORY) private readonly bundles: ProductBundleRepository | null = null,
 		@Optional() @Inject(BUNDLE_READER) private readonly bundleReader: BundleReader | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'options'> | null = null,
 	) {}
 
 	/** Every product in these categories or the categories under them. */
 	async inCategories(categoryIds: readonly string[]): Promise<Product[]> {
 		if (!categoryIds.length) return [];
 		const below = descendants(await this.categories.tree());
-		const ids = [...new Set(categoryIds.flatMap((id) => [...(below.get(id) ?? [id])]))];
+		return this.every({ categoryIds: [...new Set(categoryIds.flatMap((id) => [...(below.get(id) ?? [id])]))] });
+	}
+
+	/** Every product with one of these tags now. */
+	async withTags(tagIds: readonly string[]): Promise<Product[]> {
+		return tagIds.length ? this.every({ tagIds }) : [];
+	}
+
+	private async every(filter: Pick<ProductFilter, 'categoryIds' | 'tagIds'>): Promise<Product[]> {
 		const found: Product[] = [];
 		for (let page = 1; ; page += 1) {
-			const { items, total } = await this.products.list({
-				audience: 'admin',
-				categoryIds: ids,
-				page,
-				pageSize: PAGE,
-			});
+			const { items, total } = await this.products.list({ audience: 'admin', ...filter, page, pageSize: PAGE });
 			found.push(...items);
 			if (!items.length || page * PAGE >= total) return found;
 		}
@@ -88,37 +128,46 @@ export class EventCatalog {
 
 	/** The products of one category with their SKUs, for the item list and the exceptions modal. */
 	async categoryProducts(categoryId: string): Promise<ShopEventCategoryProducts> {
-		const products = await this.inCategories([categoryId]);
+		return { categoryId, products: await this.withSkus(await this.inCategories([categoryId])) };
+	}
+
+	/** The products with one tag and their SKUs, for the sale's tag rule and its exceptions modal. */
+	async tagProducts(tagId: string): Promise<ShopEventTagProducts> {
+		return { tagId, products: await this.withSkus(await this.withTags([tagId])) };
+	}
+
+	private async withSkus(products: readonly Product[]): Promise<ShopEventTagProducts['products']> {
 		const rows = await this.variants.listForProducts(
 			products.map((product) => product.id),
 			'admin',
 		);
-		return {
-			categoryId,
-			products: products.map((product) => ({
-				productId: product.id,
-				sku: product.sku,
-				title: title(product),
-				status: product.status,
-				skus: rows
-					.filter((row) => row.productId === product.id)
-					.map((row) => ({ sku: row.sku, normalINR: sellingPriceINR(row.priceINR, row.salePriceINR) })),
-			})),
-		};
+		return products.map((product) => ({
+			productId: product.id,
+			sku: product.sku,
+			title: title(product),
+			status: product.status,
+			skus: rows
+				.filter((row) => row.productId === product.id)
+				.map((row) => ({ sku: row.sku, normalINR: sellingPriceINR(row.priceINR, row.salePriceINR) })),
+		}));
 	}
 
-	/** A launch's products: the draft ones in its categories, then the ones picked alone. */
+	/** A launch's products: the draft ones in its categories, those with its tags, then the ones picked alone. */
 	async launchTargets(event: ShopEvent): Promise<Target[]> {
 		const held = new Set(event.launch.heldProductIds);
 		const targets = new Map<string, Target>();
-		for (const categoryId of event.launch.categoryIds) {
-			for (const product of await this.inCategories([categoryId])) {
+		const add = (products: readonly Product[], from: Pick<Target, 'categoryId' | 'tagId'>) => {
+			for (const product of products) {
 				if (product.status === 'live' || product.status === 'discontinued' || targets.has(product.id)) continue;
-				targets.set(product.id, { product, categoryId, held: held.has(product.id) });
+				targets.set(product.id, { product, ...from, held: held.has(product.id) });
 			}
-		}
+		};
+		for (const categoryId of event.launch.categoryIds)
+			add(await this.inCategories([categoryId]), { categoryId, tagId: null });
+		for (const tagId of event.launch.tagIds) add(await this.withTags([tagId]), { categoryId: null, tagId });
 		for (const product of await this.byIds(event.launch.productIds)) {
-			if (!targets.has(product.id)) targets.set(product.id, { product, categoryId: null, held: false });
+			if (!targets.has(product.id))
+				targets.set(product.id, { product, categoryId: null, tagId: null, held: false });
 		}
 		return [...targets.values()];
 	}
@@ -127,12 +176,13 @@ export class EventCatalog {
 	async launchItems(event: ShopEvent): Promise<ShopEventItemRow[]> {
 		const targets = await this.launchTargets(event);
 		return Promise.all(
-			targets.map(async ({ product, categoryId, held }) => ({
+			targets.map(async ({ product, categoryId, tagId, held }) => ({
 				productId: product.id,
 				sku: product.sku,
 				title: title(product),
 				status: product.status,
 				categoryId,
+				tagId,
 				held,
 				gaps: held || product.status === 'live' ? [] : await this.builder.gapsFor(product),
 			})),
@@ -142,17 +192,16 @@ export class EventCatalog {
 	/** A sale's products, each with where its rule came from. */
 	async saleTargets(event: ShopEvent): Promise<Target[]> {
 		const inLines = await this.inCategories(event.sale.categories.map((line) => line.categoryId));
+		const tagged = await this.withTags(event.sale.tags.map((line) => line.tagId));
 		const picked = await this.byIds(event.sale.products.map((line) => line.productId));
-		const all = new Map([...inLines, ...picked].map((product) => [product.id, product]));
+		const all = new Map([...inLines, ...tagged, ...picked].map((product) => [product.id, product]));
 		const below = descendants(await this.categories.tree());
 		return [...all.values()].map((product) => {
-			const own = new Set(product.categoryIds);
-			const resolution = resolveSaleRule(event.sale, product.id, (categoryId) =>
-				[...(below.get(categoryId) ?? [])].some((id) => own.has(id)),
-			);
+			const resolution = resolveSaleRule(event.sale, product.id, saleGroupsOf(product, below));
 			return {
 				product,
 				categoryId: resolution?.candidates[0]?.categoryId ?? null,
+				tagId: resolution?.candidates[0]?.tagId ?? null,
 				held: resolution?.source === 'held',
 			};
 		});
@@ -170,52 +219,15 @@ export class EventCatalog {
 			? await this.setPrices(targets.map(({ product }) => product))
 			: new Map();
 		return targets.flatMap(({ product }) => {
-			const own = new Set(product.categoryIds);
-			const resolution = resolveSaleRule(event.sale, product.id, (categoryId) =>
-				[...(below.get(categoryId) ?? [])].some((id) => own.has(id)),
-			);
+			const candidates = resolveSaleRule(event.sale, product.id, saleGroupsOf(product, below))?.candidates ?? [];
 			// A set has no price rows of its own: with the sets switch on, it shows one row at its set price.
 			const setPrice = setPrices.get(product.id);
-			if (setPrice !== undefined) {
-				const candidates = resolution?.candidates ?? [];
-				const sale = candidates.length ? salePriceINR(candidates, setPrice, '') : null;
-				const winner =
-					candidates.find((candidate) => salePriceINR([candidate], setPrice, '') === sale) ?? candidates[0];
-				return [
-					{
-						productId: product.id,
-						productTitle: title(product),
-						sku: product.sku,
-						normalINR: setPrice,
-						saleINR: sale,
-						source: resolution?.source ?? 'held',
-						categoryId: winner?.categoryId ?? null,
-						warning: saleWarning(setPrice, sale),
-						refused: candidates.length > 0 && sale === null,
-					},
-				];
-			}
+			if (setPrice !== undefined) return [priceRow(product, product.sku, setPrice, '', candidates)];
 			return rows
 				.filter((row) => row.productId === product.id)
-				.map((row) => {
-					const normal = sellingPriceINR(row.priceINR, row.salePriceINR);
-					const candidates = resolution?.candidates ?? [];
-					const sale = candidates.length ? salePriceINR(candidates, normal, row.sku) : null;
-					const winner =
-						candidates.find((candidate) => salePriceINR([candidate], normal, row.sku) === sale) ??
-						candidates[0];
-					return {
-						productId: product.id,
-						productTitle: title(product),
-						sku: row.sku,
-						normalINR: normal,
-						saleINR: sale,
-						source: resolution?.source ?? 'held',
-						categoryId: winner?.categoryId ?? null,
-						warning: saleWarning(normal, sale),
-						refused: candidates.length > 0 && sale === null,
-					};
-				});
+				.map((row) =>
+					priceRow(product, row.sku, sellingPriceINR(row.priceINR, row.salePriceINR), row.sku, candidates),
+				);
 		});
 	}
 
@@ -273,16 +285,20 @@ export class EventCatalog {
 		return changed;
 	}
 
-	/** Unknown ids on the form: a category or product deleted since it was picked. */
+	/** Unknown ids on the form: a category, tag or product deleted since it was picked. */
 	async unknownItems(event: ShopEvent): Promise<ShopEventProblem[]> {
 		const categoryIds =
 			event.type === 'sale' ? event.sale.categories.map((line) => line.categoryId) : event.launch.categoryIds;
 		const productIds =
 			event.type === 'sale' ? event.sale.products.map((line) => line.productId) : event.launch.productIds;
+		const tagIds = event.type === 'sale' ? event.sale.tags.map((line) => line.tagId) : event.launch.tagIds;
 		const known = new Set((await this.categories.tree()).map((row) => row.id));
+		const tags = new Set(tagIds.length ? (await this.tags?.options())?.map((tag) => tag.id) : []);
 		const found = new Set((await this.byIds(productIds)).map((product) => product.id));
-		return [...categoryIds.filter((id) => !known.has(id)), ...productIds.filter((id) => !found.has(id))].map(
-			(id) => ({ code: 'unknown_item' as const, target: id, locale: null, gaps: [], detail: '' }),
-		);
+		return [
+			...categoryIds.filter((id) => !known.has(id)),
+			...tagIds.filter((id) => !tags.has(id)),
+			...productIds.filter((id) => !found.has(id)),
+		].map((id) => ({ code: 'unknown_item' as const, target: id, locale: null, gaps: [], detail: '' }));
 	}
 }

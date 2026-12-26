@@ -19,9 +19,12 @@ describe('links to expense bills and their payments (EB2)', () => {
 	});
 
 	it('opens an expense bill, or the voucher that paid it, from a supplier’s statement, cancelled ones too', () => {
-		expect(statementLink(row('expense_bill'))).toEqual(['/expense-bills', 'doc_1']);
-		expect(statementLink(row('expense_bill_cancelled'))).toEqual(['/expense-bills', 'doc_1']);
-		expect(statementLink(row('expense_bill_payment'))).toEqual(['/accounts/payment-vouchers', 'doc_1']);
-		expect(statementLink(row('expense_bill_payment_cancelled'))).toEqual(['/accounts/payment-vouchers', 'doc_1']);
+		expect(statementLink(row('expense_bill'), 'sup_1')).toEqual(['/expense-bills', 'doc_1']);
+		expect(statementLink(row('expense_bill_cancelled'), 'sup_1')).toEqual(['/expense-bills', 'doc_1']);
+		expect(statementLink(row('expense_bill_payment'), 'sup_1')).toEqual(['/accounts/payment-vouchers', 'doc_1']);
+		expect(statementLink(row('expense_bill_payment_cancelled'), 'sup_1')).toEqual([
+			'/accounts/payment-vouchers',
+			'doc_1',
+		]);
 	});
 });

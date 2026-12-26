@@ -1,3 +1,5 @@
+import type { TransactionContext } from './transaction-manager.port';
+
 /**
  * The search change queue (outbox). Every product change asks for that product's search entry
  * to be refreshed; the row stays until the search engine has taken the change, so nothing is
@@ -86,4 +88,28 @@ export interface SearchOutboxRepository {
 	stats(): Promise<SearchOutboxStats>;
 	recordCheck(result: SearchCheckResult): Promise<void>;
 	lastCheck(): Promise<SearchCheckResult | null>;
+}
+
+/** A product whose stock moved and whose sets wait to be worked out again; `mark` names its latest move. */
+export interface StockMovedEntry {
+	productId: string;
+	mark: string;
+}
+
+/**
+ * The search change queue's second question: which products' stock moved, for the sets (bundles) that hold them. It is
+ * kept on the product's own row beside the search request, with a mark of its own, so a save that sends the product to
+ * search at once never ends it.
+ */
+export interface StockMovedQueue {
+	/**
+	 * These products' stock moved, or their price or status changed what a set can make: their own search entries, and
+	 * the stock of every set holding one, are to be refreshed. Written in the transaction of `context` (or the one running), so the move and the request commit or
+	 * fail together; outside one, call it right after the stock write.
+	 */
+	requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void>;
+	/** Products whose sets wait, ordered by product id after `afterProductId`. */
+	stockMoved(limit: number, afterProductId?: string): Promise<StockMovedEntry[]>;
+	/** Ends a request, unless a newer move replaced it meanwhile. */
+	endStockMoved(entry: StockMovedEntry): Promise<void>;
 }

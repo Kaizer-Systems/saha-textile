@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
@@ -37,7 +41,7 @@ const REORDER_ROW = {
 	suggested: 6,
 };
 const STOCK_ROW = {
-	id: 'v1',
+	variantId: 'v1',
 	sku: 'ST-1',
 	title: 'Silk saree',
 	optionsLabel: null,
@@ -49,6 +53,10 @@ const STOCK_ROW = {
 	freeToSell: 4,
 	valueAtCostINR: 12_000,
 	lastReceivedOn: '2026-11-01',
+	oldestPieceDays: 12,
+	beingChecked: 0,
+	soldToShip: 0,
+	heldBy: [],
 };
 
 function mount<T>(type: Type<T>, stock: Record<string, unknown> = {}) {
@@ -74,6 +82,7 @@ function mount<T>(type: Type<T>, stock: Record<string, unknown> = {}) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{
@@ -97,9 +106,9 @@ function mount<T>(type: Type<T>, stock: Record<string, unknown> = {}) {
 }
 
 describe('stock reports for the Export menu (EX1)', () => {
-	it('hands over ageing and the purchase register as their CSV writes them, titled for the report', () => {
+	it('hands over ageing and the purchase register as their CSV writes them, titled for the report', async () => {
 		const { page } = mount(Reports);
-		expect(page.exportAgeingSource()()).toMatchObject({
+		expect(await page.exportAgeingSource()()).toMatchObject({
 			fileName: 'stock-ageing.csv',
 			title: 'report_stock_ageing',
 			rows: [],
@@ -109,6 +118,28 @@ describe('stock reports for the Export menu (EX1)', () => {
 		expect(register?.title).toBe('report_stock_register');
 		expect(register?.fileName).toMatch(/^purchase-register-\d{4}-\d{2}\.csv$/);
 		expect(register?.header).toHaveLength(12);
+	});
+
+	it('hands over every item of the band picked, not only the page in view', async () => {
+		const items = Array.from({ length: 130 }, (_, i) => ({
+			variantId: `v${i}`,
+			sku: `ST-${i}`,
+			title: 'Saree',
+			optionsLabel: '',
+			soldBy: 'piece',
+			onHand: 1,
+			oldestPieceDays: 400,
+			lastSoldOn: null,
+			valueAtCostINR: 900,
+		}));
+		const ageing = vi.fn(({ page, pageSize }: { page: number; pageSize: number }) =>
+			of({ rows: items.slice((page - 1) * pageSize, page * pageSize), total: items.length }),
+		);
+		const { page } = mount(Reports, { ageing });
+		page.setBand(3);
+		const source = await page.exportAgeingSource()();
+		expect(source?.rows.map((row) => row[0])).toEqual(items.map((item) => item.sku));
+		expect(ageing).toHaveBeenLastCalledWith({ band: 3, page: 2, pageSize: 100 });
 	});
 
 	it('has nothing to hand over for the stock value or unpaid bills before they are read', () => {
@@ -135,5 +166,20 @@ describe('all stock for the Export menu (EX1)', () => {
 		expect(gateway.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 100 }));
 		expect(source).toMatchObject({ fileName: 'stock.csv', title: 'all_stock', area: 'other' });
 		expect(source?.rows.map((row) => row[0])).toEqual(['ST-1']);
+	});
+
+	it('holds every item of the list, however many pages it takes', async () => {
+		const items = Array.from({ length: 230 }, (_, i) => ({ ...STOCK_ROW, variantId: `v${i}`, sku: `ST-${i}` }));
+		const list = vi.fn(({ page, pageSize }: { page: number; pageSize: number }) =>
+			of({
+				items: items.slice((page - 1) * pageSize, page * pageSize),
+				total: items.length,
+				counts: {},
+				tiles: null,
+			}),
+		);
+		const { page } = mount(StockList, { list });
+		const source = await page.exportListSource();
+		expect(source?.rows.map((row) => row[0])).toEqual(items.map((item) => item.sku));
 	});
 });

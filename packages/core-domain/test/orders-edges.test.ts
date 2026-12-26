@@ -2,7 +2,7 @@ import type { DocumentNumberingSettings, OrderBalance, SeriesFormat } from '@sah
 import { describe, expect, it } from 'vitest';
 
 import { checkAddress, defaultCallingCode } from '../src/orders/address-rules';
-import { derivePaymentStatus, isPlaceable, orderBalance } from '../src/orders/balance';
+import { coveredByDiscounts, derivePaymentStatus, isPlaceable, orderBalance } from '../src/orders/balance';
 import {
 	applyCoupons,
 	couponLineReason,
@@ -63,6 +63,7 @@ const line = (lineId: string, productId: string, amountINR: number): CouponLine 
 	lineId,
 	productId,
 	categoryIds: [],
+	tagIds: [],
 	amountINR,
 	onSale: false,
 	zonePriced: false,
@@ -317,6 +318,12 @@ describe('order status moves: the remaining cases', () => {
 		expect(reason({ status: 'shipped' }, 'out_for_delivery', { ...settings, courierConnected: true })).toBeNull();
 	});
 
+	it('gives an order of gift cards alone no packing steps, only Cancelled (NA-21)', () => {
+		expect(reason({ status: 'placed', lines: [] }, 'processing')).toBe('giftCardsOnly');
+		expect(reason({ status: 'placed', lines: [] }, 'packed')).toBe('giftCardsOnly');
+		expect(reason({ status: 'placed', lines: [] }, 'cancelled')).toBeNull();
+	});
+
 	it('knows which statuses come after another, a cancelled order never', () => {
 		expect(isPastStatus('cancelled', 'placed')).toBe(false);
 		expect(isPastStatus('packed', 'placed')).toBe(true);
@@ -470,9 +477,85 @@ describe('order balance and payment status: the remaining cases', () => {
 	});
 
 	it('tells part refunds and money paid ahead on a free order', () => {
-		expect(status(balance({ paidINR: 1000, refundedINR: 400, dueINR: 400 }))).toBe('part_refunded');
+		expect(status(balance({ totalINR: 600, paidINR: 1000, refundedINR: 400, dueINR: 0 }))).toBe('part_refunded');
 		expect(status(balance({ totalINR: 0, dueINR: 0, paidINR: 50, paidAheadINR: 50 }))).toBe('paid_ahead');
-		expect(status(balance({ totalINR: 0, dueINR: 0 }))).toBe('unpaid');
+		// An order with no goods on it and nothing to pay is not sold for nothing: it stays unpaid.
+		expect(status(balance({ goodsINR: 0, totalINR: 0, dueINR: 0 }))).toBe('unpaid');
+	});
+
+	it('reads an order whose discounts take the whole price as paid, so it is placed with no payment step', () => {
+		const order = (input: {
+			goods: number[];
+			coupon: number;
+			shipping: number;
+			deliveryCoupon?: number;
+			paid?: number;
+		}) => {
+			const result = orderBalance({
+				lineTotalsINR: input.goods,
+				couponINR: input.coupon,
+				shippingINR: input.shipping,
+				...(input.deliveryCoupon === undefined ? {} : { deliveryCouponINR: input.deliveryCoupon }),
+				payments: input.paid ? [{ amountINR: input.paid, state: 'received' as const }] : [],
+				wholeRupees: true,
+			});
+			const paymentStatus = status(result);
+			return {
+				total: result.totalINR,
+				due: result.dueINR,
+				covered: coveredByDiscounts(result),
+				paymentStatus,
+				placed: isPlaceable(paymentStatus),
+			};
+		};
+		// A coupon for the whole price, delivery free: nothing due, paid, placed.
+		expect(order({ goods: [1850, 650], coupon: 2500, shipping: 0 })).toEqual({
+			total: 0,
+			due: 0,
+			covered: true,
+			paymentStatus: 'paid',
+			placed: true,
+		});
+		// The same with a delivery charge a free-delivery coupon takes off.
+		expect(order({ goods: [2500], coupon: 2500, shipping: 120, deliveryCoupon: 120 })).toMatchObject({
+			total: 0,
+			covered: true,
+			paymentStatus: 'paid',
+			placed: true,
+		});
+		// The goods are covered but delivery is charged: ₹120 is due, so it waits for its payment.
+		expect(order({ goods: [2500], coupon: 2500, shipping: 120 })).toEqual({
+			total: 120,
+			due: 120,
+			covered: false,
+			paymentStatus: 'unpaid',
+			placed: false,
+		});
+		// The delivery paid from the wallet: paid by a payment, as before.
+		expect(order({ goods: [2500], coupon: 2500, shipping: 120, paid: 120 })).toMatchObject({
+			due: 0,
+			covered: false,
+			paymentStatus: 'paid',
+			placed: true,
+		});
+		// One rupee short of the whole price: ₹1 is due.
+		expect(order({ goods: [2500], coupon: 2499, shipping: 0 })).toMatchObject({
+			total: 1,
+			due: 1,
+			paymentStatus: 'unpaid',
+			placed: false,
+		});
+		// A coupon above the price never takes more than the goods.
+		expect(order({ goods: [2500], coupon: 3000, shipping: 0 })).toMatchObject({ total: 0, due: 0, placed: true });
+		// Goods that themselves come to nothing (a product left without a price), or no lines at all: never placed free.
+		expect(order({ goods: [0], coupon: 0, shipping: 0 })).toMatchObject({
+			total: 0,
+			due: 0,
+			covered: false,
+			paymentStatus: 'unpaid',
+			placed: false,
+		});
+		expect(order({ goods: [], coupon: 0, shipping: 0 })).toMatchObject({ covered: false, placed: false });
 	});
 
 	it('places paid, paid-ahead, cash-on-delivery and on-account orders only', () => {
@@ -499,7 +582,7 @@ describe('payment policies: the remaining cases', () => {
 				receivableINR: 500,
 				payableINR: 300,
 				amountINR: 100,
-				today: '2026-11-20',
+				on: '2026-11-20',
 				...over,
 			});
 		expect(setOff({ payableINR: 0 })).toBe('nothingToSetOff');

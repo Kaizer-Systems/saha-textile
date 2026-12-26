@@ -6,6 +6,8 @@ import type {
 	ShippingZone,
 } from '@saha-textile/contracts';
 
+import type { EmptyFactOf } from '../rule-builder/conditions';
+
 /**
  * The facts a condition or a band reads. Line facts describe one line (or, in a unit loop, one
  * unit of it); cart facts always describe the whole cart; delivery and shopper facts come from
@@ -112,7 +114,7 @@ type LineField = Extract<ShippingConditionField, `line.${string}`>;
 type ScopeField = Exclude<ShippingConditionField, LineField>;
 
 /** Every cart, delivery and shopper field; the compiler holds this to the full list. */
-const SCOPE_FACTS: Readonly<Record<ScopeField, (scope: ShippingEvalScope) => ShippingFactValue>> = {
+const SCOPE_FACTS = {
 	'cart.subtotal': ({ cart }) => cart.subtotalINR,
 	'cart.units': ({ cart }) => cart.units,
 	'cart.lines': ({ cart }) => cart.lines,
@@ -125,12 +127,10 @@ const SCOPE_FACTS: Readonly<Record<ScopeField, (scope: ShippingEvalScope) => Shi
 	'shopper.signedIn': ({ snapshot }) => snapshot.shopper.signedIn,
 	'shopper.group': ({ snapshot }) => snapshot.shopper.groups,
 	'shopper.firstOrder': ({ snapshot }) => snapshot.shopper.firstOrder,
-};
+} satisfies Readonly<Record<ScopeField, (scope: ShippingEvalScope) => ShippingFactValue>>;
 
 /** Every line field; the compiler holds this to the full list. */
-const LINE_FACTS: Readonly<
-	Record<LineField, (line: ShippingSnapshotLine, scope: ShippingEvalScope) => ShippingFactValue>
-> = {
+const LINE_FACTS = {
 	'line.discounted': (line) => isDiscounted(line),
 	'line.quantity': (_line, scope) => scope.lineUnits,
 	'line.sellingPrice': (line) => line.sellingPriceINR,
@@ -146,7 +146,22 @@ const LINE_FACTS: Readonly<
 	'line.charge.domestic': (line) => line.charges.domestic,
 	'line.charge.internationalFirst': (line) => line.charges.internationalFirst,
 	'line.charge.internationalFurther': (line) => line.charges.internationalFurther,
+} satisfies Readonly<Record<LineField, (line: ShippingSnapshotLine, scope: ShippingEvalScope) => ShippingFactValue>>;
+
+/**
+ * The fields a cart can be without: an MRP not kept, no main category, no State or PIN code yet. They are the ones
+ * whose reader above can answer null, and the compiler holds this list to exactly those, so a field that becomes one
+ * is added here.
+ */
+const CAN_BE_EMPTY: Readonly<Record<EmptyFactOf<typeof LINE_FACTS> | EmptyFactOf<typeof SCOPE_FACTS>, true>> = {
+	'delivery.pincode': true,
+	'delivery.state': true,
+	'line.mainCategory': true,
+	'line.mrp': true,
 };
+
+/** Whether a cart may have no value for a field: Choose by value then needs its Otherwise. */
+export const shippingFactCanBeEmpty = (field: ShippingConditionField): boolean => field in CAN_BE_EMPTY;
 
 /** The value of a field in a scope; null when the field needs a line and there is none. */
 export function factValue(field: ShippingConditionField, scope: ShippingEvalScope): ShippingFactValue {

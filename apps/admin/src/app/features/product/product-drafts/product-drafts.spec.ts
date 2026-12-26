@@ -102,7 +102,7 @@ describe('Products › Drafts', () => {
 		const rows = page.tableConfig().data ?? [];
 		expect(menu.setBadge).toHaveBeenCalledWith('/product/drafts', 3);
 		expect(rows[0]).toMatchObject({ kind: 'new', thumb: null });
-		expect(rows[0]?.product).toContain('Kantha &#60;Silk&#62;');
+		expect(rows[0]?.product).toContain('>Kantha &lt;Silk&gt;</span>');
 		expect(rows[0]?.stands).toContain('draft_to_fix:4');
 		expect(rows[1]?.product).toContain('draft_untitled');
 		expect(rows[1]?.stands).toContain('draft_nothing_yet');

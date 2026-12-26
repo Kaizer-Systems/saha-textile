@@ -4,8 +4,10 @@
 services:
   # Watches the main Redis with the other two; when two agree it is down for 5 seconds, they promote a standby, and the
   # apps (REDIS_SENTINELS) follow the new main. Its settings are written once, at its first start, into its own volume:
-  # a Sentinel rewrites them as it learns (the current main, the other Sentinels), and that survives a restart. Every
-  # name is a server's own, reached through the link.
+  # a Sentinel rewrites them as it learns (the current main, the other Sentinels), and that survives a restart. Only the
+  # passwords in them are taken from the server's files again at every start, so it starts with a rotated one (bin/lib.sh
+  # rotate_data_secrets, sentinel_signs_in); `user default` is the line it keeps its own password in. Every name is a
+  # server's own, reached through the link.
   redis-sentinel:
     <<: *hardened
     image: redis:8.8.4-alpine
@@ -21,12 +23,14 @@ services:
         if [ ! -s /data/sentinel.conf ]; then
         printf '%s\n' "port $$SENTINEL_PORT" 'sentinel resolve-hostnames yes' 'sentinel announce-hostnames yes'
         "sentinel announce-ip $$SENTINEL_ANNOUNCE" "sentinel announce-port $$SENTINEL_PORT"
-        "requirepass $$(cat /run/secrets/redis-sentinel-password)"
-        "sentinel sentinel-pass $$(cat /run/secrets/redis-sentinel-password)"
         "sentinel monitor saha-textile $$REDIS_MAIN 2"
-        "sentinel auth-pass saha-textile $$(cat /run/secrets/sentinel-redis-password)"
         'sentinel down-after-milliseconds saha-textile 5000' 'sentinel failover-timeout saha-textile 30000'
         'sentinel parallel-syncs saha-textile 1' > /data/sentinel.conf; fi &&
+        { grep -vE '^(requirepass|user default|sentinel sentinel-pass|sentinel auth-pass) ' /data/sentinel.conf;
+        printf '%s\n' "requirepass $$(cat /run/secrets/redis-sentinel-password)"
+        "sentinel sentinel-pass $$(cat /run/secrets/redis-sentinel-password)"
+        "sentinel auth-pass saha-textile $$(cat /run/secrets/sentinel-redis-password)"; } > /data/sentinel.new &&
+        mv /data/sentinel.new /data/sentinel.conf &&
         exec redis-sentinel /data/sentinel.conf
     secrets:
       - redis-sentinel-password

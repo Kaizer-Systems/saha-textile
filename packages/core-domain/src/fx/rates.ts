@@ -1,5 +1,7 @@
 import type { Currency, FxSettings, LAUNCH_CURRENCY_SYMBOLS as ContractSymbols } from '@saha-textile/contracts';
 
+import { indiaClockOf, istDay } from '../days/days';
+
 /**
  * The launch currencies (owner FX6) and the symbols the brief writes for them. The contracts hold
  * the same list for the API; core keeps its own copy because it loads nothing from other packages
@@ -35,15 +37,10 @@ export function rateFromInrPerUnit(inrPerUnit: number): number {
 	return 1 / inrPerUnit;
 }
 
-const IST_OFFSET_MINUTES = 5 * 60 + 30;
-
 /** The India date (`YYYY-MM-DD`) and minutes since India midnight of an instant. */
 export function indiaClock(at: Date): { date: string; minutes: number } {
-	const shifted = new Date(at.getTime() + IST_OFFSET_MINUTES * 60_000);
-	return {
-		date: shifted.toISOString().slice(0, 10),
-		minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
-	};
+	const [hours, minutes] = indiaClockOf(at).split(':').map(Number) as [number, number];
+	return { date: istDay(at), minutes: hours * 60 + minutes };
 }
 
 /**

@@ -19,7 +19,9 @@ export class AdminTaxonomyController {
 
 	@Get('categories')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('category.index')
+	// The category tree is also the lookup every screen that names a category reads (Create order, All stock, a
+	// coupon, an event, a zone, a shipping rule): See products is enough to read it; changing it has its own codes.
+	@RequirePermissions(['category.index', 'product.index'])
 	@ApiOperation({ operationId: 'listAdminCategories', summary: 'Every category with its address and product count' })
 	categories() {
 		return this.taxonomy.listCategories();
@@ -75,13 +77,15 @@ export class AdminTaxonomyController {
 
 	@Post('attributes')
 	@HttpCode(200)
-	@RequirePermissions('attribute.edit')
+	// One route adds and changes: either permission opens it, and the save asks for the one its attribute needs
+	// (Add attributes for a code that is not stored yet, Edit attributes for one that is).
+	@RequirePermissions(['attribute.create', 'attribute.edit'])
 	@ApiOperation({ operationId: 'saveAttribute', summary: 'Add or save an attribute' })
 	saveAttribute(
 		@Body(new ZodValidationPipe(AdminAttributeWrite)) body: AdminAttributeWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.taxonomy.saveAttribute(body, principal?.userId ?? null);
+		return this.taxonomy.saveAttribute(body, principal?.userId ?? null, principal?.permissions ?? []);
 	}
 
 	@Delete('attributes/:code')

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -62,7 +72,13 @@ function server() {
 		`#!/bin/sh\necho "docker $*" >>"${join(dir, 'docker.log')}"\ncase "$1 $*" in\n*"service=mongo"*) echo c0ffee ;;\nexec*) echo exec-ok ;;\nesac\nexit 0\n`,
 	);
 	for (const name of ['id', 'docker']) chmodSync(join(bin, name), 0o755);
-	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: root };
+	const env = {
+		...process.env,
+		PATH: `${bin}:${process.env.PATH}`,
+		SAHA_TEXTILE_ROOT: root,
+		// Not a machine systemd runs, so the clock of the one these tests run on is never looked at.
+		SYSTEMD_RUN: join(dir, 'no-systemd'),
+	};
 	const run = (script, args = [], input = '') =>
 		spawnSync('bash', [script, ...args], { encoding: 'utf8', input, env });
 	const log = () => (existsSync(join(dir, 'docker.log')) ? readFileSync(join(dir, 'docker.log'), 'utf8') : '');
@@ -270,4 +286,85 @@ test('move-step (review R6 A9, A2): drop stops a new copy without the kept marke
 		`#!/bin/sh\ncase "$*" in\n*"service=redis"*) echo beef ;;\n*"INFO replication"*) printf 'role:slave\\r\\n' ;;\nesac\n`,
 	);
 	assert.equal(s.run(step, ['redis', 'master']).stdout, 'master no\n');
+});
+
+test('the server’s lock is taken in the same lines by the release’s scripts and by receive-release.sh, outside it', () => {
+	const block = (name) => {
+		const text = readFileSync(join(BIN, name), 'utf8');
+		return text.slice(
+			text.indexOf("# ---- This server's change lock"),
+			text.indexOf('# ---- end of the change lock'),
+		);
+	};
+	assert.ok(block('lib.sh').length > 500);
+	assert.equal(block('receive-release.sh'), block('lib.sh'));
+	for (const [name, line] of [
+		['lib.sh', 'CHANGE_LOCK="$SAHA_TEXTILE_ROOT/change.flock"'],
+		['receive-release.sh', 'CHANGE_LOCK="$ROOT/change.flock"'],
+		['scaler-host.sh', '/change.flock"'],
+	])
+		assert.ok(readFileSync(join(BIN, name), 'utf8').includes(line), name);
+});
+
+test('no password or key is a word of a command: whoever lists the processes would read it', () => {
+	const scripts = [BIN, join(ROOT, 'scripts/deploy')].flatMap((folder) =>
+		readdirSync(folder)
+			.filter((name) => name.endsWith('.sh'))
+			.map((name) => join(folder, name)),
+	);
+	assert.ok(scripts.length > 15);
+	for (const file of scripts) {
+		// A line that only says something, or that a shell's own printf writes to a file or a pipe, is no command line.
+		const lines = readFileSync(file, 'utf8')
+			.split('\n')
+			.filter(
+				(line) =>
+					!/^\s*(#|printf |\{ printf |say |die |warn )/.test(line) && !/^\s*signed\(\) \{ printf /.test(line),
+			);
+		for (const line of lines) {
+			assert.doesNotMatch(line, /(^|\s)(--password|--pass|-p|-a)[ =]"?\$\(cat/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /(^|\s)(--password|--pass|-a)[ =]"?\$/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /(-H|--header) ?"Authorization/, `${file}: ${line}`);
+			assert.doesNotMatch(line, /-e (REDISCLI_AUTH|[A-Z_]*(PASSWORD|TOKEN|SECRET))=/, `${file}: ${line}`);
+		}
+	}
+});
+
+test('move-step: a Redis that gives no offset, keys or role fails the step, so nothing is compared with it', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'move-step-'));
+	const bin = join(dir, 'bin');
+	mkdirSync(bin);
+	// Docker stands in for one running Redis container, which answers what the file `answer` holds.
+	writeFileSync(
+		join(bin, 'docker'),
+		`#!/usr/bin/env bash\nif [[ "$1" == ps ]]; then echo c1; else cat "${dir}/answer"; fi\n`,
+	);
+	chmodSync(join(bin, 'docker'), 0o755);
+	const step = (name, answer) => {
+		writeFileSync(join(dir, 'answer'), answer);
+		return spawnSync('bash', [join(BIN, 'move-step.sh'), 'redis', name], {
+			encoding: 'utf8',
+			env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: dir },
+		});
+	};
+	for (const [name, answer, said] of [
+		['offset', 'role:master\r\nmaster_repl_offset:121\r\n', 'offset 121\n'],
+		['keys', '42\r\n', 'keys 42\n'],
+		['master', 'role:master\r\n', 'master yes\n'],
+		['master', 'role:slave\r\n', 'master no\n'],
+	]) {
+		const run = step(name, answer);
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(run.stdout, said);
+	}
+	for (const [name, answer] of [
+		['offset', ''],
+		['keys', 'NOAUTH Authentication required.\n'],
+		['master', ''],
+	]) {
+		const run = step(name, answer);
+		assert.equal(run.status, 1, name);
+		assert.equal(run.stdout, '');
+		assert.match(run.stderr, /This server's Redis gave no (offset|keys|role)\./);
+	}
 });

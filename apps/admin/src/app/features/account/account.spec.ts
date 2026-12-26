@@ -319,6 +319,13 @@ describe('Account PIN', () => {
 		expect(page.securityError()).toBe('current_password_is_incorrect');
 		expect(page.securityBusy()).toBe(false);
 	});
+
+	it('says to wait when the password was tried too often', () => {
+		const { page, gateway } = ready();
+		gateway.removePin.mockReturnValue(refused({}, 429));
+		page.removePin();
+		expect(page.securityError()).toBe('too_many_tries_wait');
+	});
 });
 
 describe('Account password', () => {

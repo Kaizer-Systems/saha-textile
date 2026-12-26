@@ -1,21 +1,63 @@
-import { signal } from '@angular/core';
+import { AsyncPipe } from '@angular/common';
+import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
+import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
+import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
+import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 
 import { Adresses } from './adresses';
-import { ShopAddressPopup } from './shop-address-popup';
+import { draftOfSaved, ShopAddressPopup } from './shop-address-popup';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
 
+// The server's list only names a country in a browser that can't.
+vi.mock('@core/geo/geo.gateway', async (original) => ({
+	...(await original<typeof import('@core/geo/geo.gateway')>()),
+	injectCountryList: () => signal({ version: 'v1', countries: [], notOffered: [] }),
+}));
+
 const ADDRESS = { fullName: 'Asha', line1: '12 Park Street', city: 'Kolkata' } as PostalAddressInput;
 
-const renderPopup = (saveAddress = vi.fn(() => of({}))) => {
+/** One address as `GET /auth/storefront/me` answers it. */
+const SAVED: ICustomerAddress = {
+	id: 'adr_1',
+	label: 'Home',
+	fullName: 'Asha Roy',
+	line1: '12 Park Street',
+	line2: 'Park Circus',
+	landmark: 'Near the market',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	subdivisionCode: 'WB',
+	postalCode: '700016',
+	country: 'IN',
+	countryCode: 'IN',
+	mobile: { countryCallingCode: '91', number: '9830012345' },
+	altMobile: { countryCallingCode: '44', number: '7700900123' },
+	phone: '+91 9830012345',
+	isDefault: true,
+};
+
+const customerWith = (address: ICustomerAddress): ICustomer => ({
+	id: 'cus_1',
+	email: 'asha@example.com',
+	emailVerified: true,
+	phone: null,
+	phoneVerified: false,
+	status: 'active',
+	identities: [],
+	addresses: [address],
+});
+
+const renderPopup = (saveAddress = vi.fn(() => of({})), lang = 'en') => {
 	const close = vi.fn();
 	const loadUser = vi.fn();
 	TestBed.resetTestingModule();
@@ -24,6 +66,7 @@ const renderPopup = (saveAddress = vi.fn(() => of({}))) => {
 			{ provide: NgbActiveModal, useValue: { close } },
 			{ provide: CheckoutGateway, useValue: { saveAddress } },
 			{ provide: AccountStore, useValue: { loadUser } },
+			{ provide: TranslocoService, useValue: { getActiveLang: () => lang } },
 		],
 	});
 	TestBed.overrideComponent(ShopAddressPopup, { set: { imports: [], template: '' } });
@@ -45,6 +88,60 @@ describe('ShopAddressPopup', () => {
 		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual(['adr_1', 'Home', true]);
 		popup.start({}, true);
 		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual([null, '', false]);
+	});
+
+	it('opens Edit with every part of the saved address, from the row the account page holds', () => {
+		const { popup } = renderPopup();
+		const row = toAccountUser(customerWith(SAVED)).address?.[0] ?? null;
+		popup.start(row, false);
+		expect([popup.addressId(), popup.label(), popup.isDefault()]).toEqual(['adr_1', 'Home', true]);
+		expect(popup.initial()).toEqual({
+			fullName: 'Asha Roy',
+			countryCode: 'IN',
+			callingCode: '91',
+			mobile: '9830012345',
+			altCallingCode: '44',
+			altMobile: '7700900123',
+			// The form has one street line: a second one saved elsewhere is shown in it, never kept out of sight.
+			line1: '12 Park Street, Park Circus',
+			landmark: 'Near the market',
+			postalCode: '700016',
+			city: 'Kolkata',
+			subdivisionCode: 'WB',
+		});
+
+		popup.start(null, false);
+		expect(popup.initial()).toBeNull();
+	});
+
+	it('opens an address from before the country rules with what it has', () => {
+		const older: ICustomerAddress = {
+			id: 'adr_2',
+			fullName: 'Jo Bloggs',
+			line1: '1 High Street',
+			city: 'London',
+			postalCode: 'SW1A 1AA',
+			country: 'gb',
+			phone: '+44 7700900123',
+			isDefault: false,
+		};
+		expect(draftOfSaved(older)).toEqual({
+			fullName: 'Jo Bloggs',
+			countryCode: 'GB',
+			callingCode: '44',
+			mobile: '7700900123',
+			line1: '1 High Street',
+			landmark: '',
+			postalCode: 'SW1A 1AA',
+			city: 'London',
+			subdivisionCode: '',
+		});
+
+		// A number without its plus is a number within the country, so the form gives it the country's code.
+		const plain = draftOfSaved({ ...older, country: 'India', phone: '9830012345' });
+		expect(plain).toMatchObject({ countryCode: 'IN', mobile: '9830012345' });
+		expect(plain).not.toHaveProperty('callingCode');
+		expect(draftOfSaved({ ...older, phone: undefined }).mobile).toBe('');
 	});
 
 	it('saves only a complete address with a name, then reads the account again and closes', async () => {
@@ -71,9 +168,27 @@ describe('ShopAddressPopup', () => {
 		popup.address.set(ADDRESS);
 		popup.label.set('Home');
 		await popup.save();
-		expect(popup.error()).toBe(true);
+		expect(popup.refusal()).toEqual({ key: 'adr_not_saved' });
 		expect(popup.busy()).toBe(false);
 		expect(close).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['en', 'San Marino'],
+		['bn', 'সান মারিনো'],
+	])('names the country we don’t offer, in the page’s language (%s), until the next save', async (lang, country) => {
+		const issue = { path: 'countryCode', params: { country: 'San Marino', countryCode: 'SM' } };
+		const saveAddress = vi.fn(() => of({}));
+		saveAddress.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		const { popup, close } = renderPopup(saveAddress, lang);
+		popup.address.set(ADDRESS);
+		popup.label.set('Home');
+		await popup.save();
+		expect(popup.refusal()).toEqual({ key: 'country_not_offered', country });
+		expect(close).not.toHaveBeenCalled();
+		await popup.save();
+		expect(popup.refusal()).toBeNull();
+		expect(close).toHaveBeenCalledWith(true);
 	});
 });
 
@@ -87,6 +202,7 @@ describe('Adresses', () => {
 			providers: [
 				{ provide: NgbModal, useValue: { open } },
 				{ provide: AccountStore, useValue: { user: signal(user), deleteAddress } },
+				{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
 			],
 		});
 		TestBed.overrideComponent(Adresses, { set: { imports: [], template: '' } });
@@ -115,5 +231,57 @@ describe('Adresses', () => {
 		page.delete('delete', { id: 7 } as never);
 		page.delete('delete', { address_id: 'adr_1' } as never);
 		expect(deleteAddress).toHaveBeenCalledExactlyOnceWith('adr_1');
+	});
+
+	/** Fault 2 (owner, 25 Dec 2026): the cards as drawn. */
+	it('draws each card with only the parts its address has, the country by name and the label beside the name', () => {
+		const abroad: ICustomerAddress = {
+			...SAVED,
+			id: 'adr_2',
+			label: undefined,
+			line2: undefined,
+			city: 'San Marino',
+			state: undefined,
+			postalCode: '',
+			country: 'SM',
+			countryCode: 'SM',
+			phone: undefined,
+		};
+		const customer = customerWith(SAVED);
+		const user = signal(toAccountUser({ ...customer, displayName: 'Asha Roy', addresses: [SAVED, abroad] }));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				TranslocoTestingModule.forRoot({
+					langs: { en: { address: 'Address', pin_code: 'Pin Code', phone: 'Phone' } },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				}),
+			],
+			providers: [
+				{ provide: NgbModal, useValue: {} },
+				{ provide: AccountStore, useValue: { user } },
+			],
+		});
+		TestBed.overrideComponent(Adresses, {
+			set: { imports: [AsyncPipe, TitleCasePipe, TranslocoTestingModule], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+		});
+		const fixture = TestBed.createComponent(Adresses);
+		fixture.detectChanges();
+		const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.address-box')].map((card) =>
+			[...card.querySelectorAll('tr')].map((line) =>
+				[...line.querySelectorAll('td:not([colspan]), span, label')]
+					.map((words) => (words.textContent ?? '').trim())
+					.join(' '),
+			),
+		);
+		expect(cards).toEqual([
+			[
+				'Asha Roy Home',
+				'Address : 12 Park Street, Park Circus, Kolkata, West Bengal, India',
+				'Pin Code : 700016',
+				'Phone : +91 9830012345',
+			],
+			['Asha Roy', 'Address : 12 Park Street, San Marino, San Marino'],
+		]);
 	});
 });

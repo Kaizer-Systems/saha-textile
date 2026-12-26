@@ -63,7 +63,9 @@ function partialWords(filter: unknown): string {
 	const parts = Object.entries(filter).map(([path, condition]) => {
 		const words = fieldWords(path);
 		if (isRecord(condition)) {
-			if ('$type' in condition || condition.$exists === true || '$ne' in condition) return `${words} is set`;
+			// `$gte: ''` is `IS_TEXT` of the models: every text, and nothing that isn't one.
+			if ('$type' in condition || condition.$gte === '' || condition.$exists === true || '$ne' in condition)
+				return `${words} is set`;
 			if (Array.isArray(condition.$in)) return `${words} is ${condition.$in.map(String).join(' or ')}`;
 			return `${words} matches a condition`;
 		}

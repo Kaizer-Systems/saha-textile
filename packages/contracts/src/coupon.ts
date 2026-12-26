@@ -26,6 +26,8 @@ export const CouponScope = z.discriminatedUnion('kind', [
 		categoryIds: z.array(Id).min(1).max(200),
 		includeSubcategories: z.boolean().default(true),
 	}),
+	/** Whatever has one of these tags when the order is priced. */
+	z.object({ kind: z.literal('tags'), tagIds: z.array(Id).min(1).max(200) }),
 	z.object({ kind: z.literal('products'), productIds: z.array(Id).min(1).max(2_000) }),
 ]);
 export type CouponScope = z.infer<typeof CouponScope>;
@@ -124,7 +126,7 @@ export const CouponWrite = CouponFields.extend({
 	if (value.kind !== 'percentOff' && value.capINR !== null) {
 		ctx.addIssue({ code: 'custom', path: ['capINR'], message: 'cap_percent_only' });
 	}
-	if (value.validFrom && value.validUntil && value.validUntil <= value.validFrom) {
+	if (value.validFrom && value.validUntil && Date.parse(value.validUntil) <= Date.parse(value.validFrom)) {
 		ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'ends_before_start' });
 	}
 	// A business has no offer switches, so the builder hides the choice for "Chosen businesses".
@@ -160,7 +162,7 @@ export const CouponListRow = Coupon.pick({
 	newsletterWelcome: true,
 }).extend({
 	/** What it applies to: the scope's kind. Data, not words: the admin names it in the reader's language. */
-	appliesTo: z.enum(['wholeOrder', 'categories', 'products']),
+	appliesTo: z.enum(['wholeOrder', 'categories', 'tags', 'products']),
 	expired: z.boolean(),
 });
 export type CouponListRow = z.infer<typeof CouponListRow>;
@@ -292,7 +294,10 @@ export const CouponTryResult = z.object({
 			lineId: Id,
 			title: z.string(),
 			unitPriceINR: PriceINR,
+			/** Pieces, or tenths of a metre for cloth, whose `unitPriceINR` is for a metre. */
 			quantity: z.number().int(),
+			/** What the line comes to before the coupon. */
+			lineTotalINR: PriceINR,
 			onSale: z.boolean(),
 			reason: CouponLineReason,
 			amountINR: PriceINR,

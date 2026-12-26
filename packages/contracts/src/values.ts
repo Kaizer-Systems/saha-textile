@@ -1,0 +1,34 @@
+/**
+ * Plain values the browser apps take from the contracts, as `@saha-textile/contracts/values`.
+ *
+ * The package's own entry is a CommonJS build with every contract and zod in it: a page that takes one number from it
+ * carries all of them, and Vite's development server can't load it at all. This file and what it names import nothing,
+ * so a page gets the value alone. A schema never belongs here.
+ */
+export { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from './permission-codes';
+export { normalisePhone } from './phone-text';
+
+/** The most records one list read is asked for by their ids. */
+export const LIST_IDS_MAX = 50;
+
+/** The largest file a books import takes; `books-import.ts` says what follows from it. */
+export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** The most rows one exported file takes; `exports.ts` says what follows from it. */
+export const EXPORT_ROWS_MAX = 20_000;
+
+/** The most a shopper takes from one level of a set. */
+export const BUNDLE_TAKE_MAX = 20;
+
+/** The most products a level of a set offers when it is filled from a category. */
+export const BUNDLE_CATEGORY_MAX = 50;
+
+/** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
+export const NOTIFICATION_PLAN_PERIODS = ['day', 'week', 'month'] as const;
+
+/** A bank's own monthly invoice for its charges is kept under its account's ledger, in place of a payment method's row. */
+const BANK_INVOICE = 'bank:';
+export const bankInvoiceOf = (ledgerId: string): string => `${BANK_INVOICE}${ledgerId}`;
+/** The ledger of the bank account a fee invoice is for; null when a payment method's provider sent it. */
+export const bankOfFeeInvoice = (methodRowId: string): string | null =>
+	methodRowId.startsWith(BANK_INVOICE) ? methodRowId.slice(BANK_INVOICE.length) : null;

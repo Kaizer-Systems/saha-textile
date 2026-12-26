@@ -83,18 +83,25 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'ms_col_partner' | transloco }}</th>
-							<th>{{ 'ms_col_bills' | transloco }}</th>
-							<th>{{ 'ms_col_parcels_on_bills' | transloco }}</th>
-							<th class="text-end">{{ 'ms_col_paid' | transloco }}</th>
-							<th class="text-end">{{ 'ms_col_input_gst' | transloco }}</th>
-							<th>{{ 'ms_col_how' | transloco }}</th>
+							<th class="holds-name">{{ 'ms_col_partner' | transloco }}</th>
+							<th class="holds-number">{{ 'ms_col_bills' | transloco }}</th>
+							<th class="holds-label">{{ 'ms_col_parcels_on_bills' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'ms_col_paid' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'ms_col_input_gst' | transloco }}</th>
+							<th class="holds-text">{{ 'ms_col_how' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (bill of v.bills; track bill.expenseBillId) {
 						<tr>
-							<td>{{ bill.supplierName }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="bill.supplierName"
+								>
+									{{ bill.supplierName }}
+								</span>
+							</td>
 							<td>
 								<a [routerLink]="['/expense-bills', bill.expenseBillId]">{{ bill.billNumber }}</a>
 							</td>
@@ -151,12 +158,12 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'ms_col_parcel' | transloco }}</th>
-							<th>{{ 'ms_col_sent' | transloco }}</th>
-							<th>{{ 'ms_col_partner' | transloco }}</th>
-							<th class="text-end">{{ 'ms_col_charged' | transloco }}</th>
-							<th class="text-end">{{ 'ms_col_on_bill' | transloco }}</th>
-							<th class="text-end">{{ 'ms_col_difference' | transloco }}</th>
+							<th class="holds-number">{{ 'ms_col_parcel' | transloco }}</th>
+							<th class="holds-date">{{ 'ms_col_sent' | transloco }}</th>
+							<th class="holds-name">{{ 'ms_col_partner' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'ms_col_charged' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'ms_col_on_bill' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'ms_col_difference' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -168,7 +175,14 @@
 							<td class="text-nowrap">
 								{{ parcel.sentOn ? day(parcel.sentOn) : ('ms_not_sent' | transloco) }}
 							</td>
-							<td>{{ parcel.partner ?? '—' }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="parcel.partner ?? '—'"
+								>
+									{{ parcel.partner ?? '—' }}
+								</span>
+							</td>
 							<td class="text-end text-nowrap">{{ charged(parcel) }}</td>
 							<td class="text-end text-nowrap">{{ onBill(parcel) }}</td>
 							<td class="text-end text-nowrap">{{ difference(parcel) }}</td>

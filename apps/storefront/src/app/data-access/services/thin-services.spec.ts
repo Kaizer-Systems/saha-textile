@@ -33,7 +33,6 @@ import { SiteConfigService } from './site-config.service';
 import { StateService } from './state.service';
 import { StoreLocationService } from './store-location.service';
 import { StoreService } from './store.service';
-import { TagService } from './tag.service';
 import { WishlistService } from './wishlist.service';
 
 const http = {
@@ -58,7 +57,6 @@ const reads: [string, () => unknown, string, unknown][] = [
 	['points', () => TestBed.inject(PointService).getUserTransaction({ a: 1 }), '/point.json', { a: 1 }],
 	['refunds', () => TestBed.inject(RefundService).getRefunds({ a: 1 }), '/refund.json', { a: 1 }],
 	['stores', () => TestBed.inject(StoreService).getStores({ a: 1 }), '/store.json', { a: 1 }],
-	['tags', () => TestBed.inject(TagService).getTags({ a: 1 }), '/tag.json', { a: 1 }],
 ];
 
 const plainReads: [string, () => unknown, string][] = [

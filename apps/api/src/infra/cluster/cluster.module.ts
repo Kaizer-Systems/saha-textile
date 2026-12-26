@@ -1,4 +1,4 @@
-import { type DynamicModule, Global, Module } from '@nestjs/common';
+import { type DynamicModule, Global, Logger, Module } from '@nestjs/common';
 import {
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
@@ -31,7 +31,11 @@ export interface ClusterModuleOptions {
 }
 
 const PROVIDERS = [
-	{ provide: CLUSTER_HOLDER, useFactory: async () => clusterHolder(undefined, await ownCopyName()) },
+	{
+		provide: CLUSTER_HOLDER,
+		useFactory: async () =>
+			clusterHolder(undefined, await ownCopyName({ warn: (message) => new Logger('Cluster').warn(message) })),
+	},
 	{ provide: JOB_LEASES, useFactory: () => new MongoJobLeaseRepository() },
 	{ provide: JOB_RUNS, useFactory: () => new MongoJobRunRepository() },
 	{ provide: CHANGE_SIGNAL_PORT, useFactory: () => new MongoChangeSignalRepository() },

@@ -79,21 +79,22 @@ export function doorUri({ hostPort, password, dbName }) {
 
 /**
  * The watchers' verdict on one server from their latest reports: how many watchers (other than the server itself)
- * see it well and how many see it unwell.
+ * see it well, how many see it unwell, and how many do not look at it at all.
  * @param {Array<{ kind: string, watcher?: string, views?: Array<{ server: string, ok: boolean }> }>} rows
  * @param {string} server
  */
 export function verdictOn(rows, server) {
 	let well = 0;
 	let unwell = 0;
+	let blind = 0;
 	for (const row of rows) {
 		if (row.kind !== 'report' || row.watcher === server) continue;
 		const view = row.views?.find((item) => item.server === server);
-		if (!view) continue;
-		if (view.ok) well += 1;
+		if (!view) blind += 1;
+		else if (view.ok) well += 1;
 		else unwell += 1;
 	}
-	return { well, unwell };
+	return { well, unwell, blind };
 }
 
 /**
@@ -104,4 +105,17 @@ export function verdictOn(rows, server) {
  */
 export function verdictFits(verdict, state) {
 	return state === 'away' ? verdict.unwell >= 2 : verdict.unwell === 0 && verdict.well >= 1;
+}
+
+/**
+ * Whether a watcher's own matrix (its scaler's state.json) would take this server out of the rotation, and no other
+ * one. `kept` is the verdict on an unwell server that holds the last address of a name: when the servers that still
+ * work look unwell too, the one that is away is kept in, and shoppers go on being sent to it.
+ * @param {{ servers?: Array<{ server: string, verdict: string }> } | null | undefined} matrix
+ * @param {string} server
+ */
+export function takesOutOnly(matrix, server) {
+	const rows = matrix?.servers ?? [];
+	const unwell = rows.filter((row) => row.verdict === 'unwell' || row.verdict === 'kept');
+	return unwell.length === 1 && unwell[0].server === server && unwell[0].verdict === 'unwell';
 }

@@ -5,6 +5,9 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { CounterController } from '../src/counter/counter.controller';
 import { CounterModule } from '../src/counter/counter.module';
 import { CounterSummaryService } from '../src/counter/counter-summary.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 
 /** The counter summary (accounts brief P4): a store's day; the cashier's copy leaves out cash. */
 
@@ -96,6 +99,7 @@ function setup(
 				? { orders: DAY.slice(0, 2), total: 104 }
 				: { orders: DAY.slice(2), total: 104 },
 	);
+	const check = vi.fn(async () => null);
 	const service = new CounterSummaryService(
 		{
 			access: async () => ({
@@ -139,8 +143,9 @@ function setup(
 			sheetOn: async (boxId: string) =>
 				boxId === 't1' ? { status: 'open' } : boxId === 't2' ? { status: 'closed' } : null,
 		} as never,
+		{ check },
 	);
-	return { service, list };
+	return { service, list, check };
 }
 
 const principal = { userId: 'adm_meera' } as never;
@@ -148,8 +153,9 @@ const query = { date: '2026-11-24', locationId: 'loc_gar' };
 
 describe('the counter summary (P4)', () => {
 	it('adds up the day’s bills by how they were paid, the returns, the exchanges and the sheet, for a manager', async () => {
-		const { service, list } = setup();
-		expect(await service.summary(query, principal)).toEqual({
+		const { service, list, check } = setup();
+		const now = new Date('2026-11-24T12:00:00.000Z');
+		expect(await service.summary(query, principal, now)).toEqual({
 			date: '2026-11-24',
 			locationId: 'loc_gar',
 			locationName: 'Gariahat store',
@@ -172,6 +178,7 @@ describe('the counter summary (P4)', () => {
 		expect(list).toHaveBeenCalledWith(
 			expect.objectContaining({ channel: 'counter', from: '2026-11-24', to: '2026-11-24', page: 2 }),
 		);
+		expect(check).toHaveBeenCalledWith('counterSummary.date', '2026-11-24', { person: null, now });
 	});
 
 	it('K7: adds up card and UPI taken at the store by machine and QR code, to match each settlement slip', async () => {

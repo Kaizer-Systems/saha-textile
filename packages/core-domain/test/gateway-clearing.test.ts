@@ -51,28 +51,87 @@ describe('each gateway’s own clearing and bank (E1, E2)', () => {
 });
 
 describe('what a payment should bring into a payout (R8-D2, E3)', () => {
-	it('takes PayPal’s own rupees from its record, the rest being its charges', () => {
-		// The brief's E3: ₹5,040.00 paid, PayPal credits ₹4,833.60.
-		expect(
+	it('keeps PayPal’s fee and its exchange result apart, and the figures always add up', () => {
+		// $60.00 taken, PayPal's fee $2.46, $57.54 converted. The order is worth ₹5,040.00 in our books.
+		const expected = (receivableINR: number) =>
 			expectedSettlement(
-				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(4_833.6) },
+				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(receivableINR) },
 				{},
 				'card',
 				18,
-			),
-		).toEqual({ chargesPaise: 20_640, gstPaise: 0, netPaise: 483_360, source: 'gateway' });
+			);
+		// ₹4,833.60 credited: PayPal's rate is 4833.60 ÷ 57.54 = ₹84.0042, so its fee is 2.46 × 84.0042 = ₹206.65,
+		// and the rate brought ₹0.25 more than the order's rupees (4833.60 + 206.65 − 5040.00).
+		expect(expected(4_833.6)).toEqual({
+			chargesPaise: 20_665,
+			gstPaise: 0,
+			netPaise: 483_360,
+			exchangePaise: 25,
+			source: 'gateway',
+		});
+		// ₹5,100.00 credited, more than the order's rupees: the fee is still a fee (2.46 × 88.6340 = ₹218.04) and the
+		// rest is an exchange gain of ₹278.04. Nothing is floored and nothing is hidden inside the fee.
+		expect(expected(5_100)).toEqual({
+			chargesPaise: 21_804,
+			gstPaise: 0,
+			netPaise: 510_000,
+			exchangePaise: 27_804,
+			source: 'gateway',
+		});
+		// ₹4,700.00 credited: fee 2.46 × 81.6823 = ₹200.94, and an exchange loss of ₹139.06.
+		expect(expected(4_700)).toEqual({
+			chargesPaise: 20_094,
+			gstPaise: 0,
+			netPaise: 470_000,
+			exchangePaise: -13_906,
+			source: 'gateway',
+		});
+		// Whatever is credited: net = the payment's rupees − fee − GST + exchange, to the paisa.
+		for (const credited of [4_000, 4_833.6, 5_039.99, 5_040, 5_040.01, 5_100, 9_999.99]) {
+			const row = expected(credited);
+			expect(row).not.toBeNull();
+			if (!row) continue;
+			expect(row.netPaise).toBe(504_000 - row.chargesPaise - row.gstPaise + row.exchangePaise);
+			expect(row.chargesPaise).toBeGreaterThanOrEqual(0);
+		}
 	});
 
-	it('takes no charges, never charges below zero, when PayPal credits more rupees than were paid', () => {
-		// The 6% markup or a better rate on the day: ₹5,040.00 paid, PayPal credits ₹5,100.00; the ₹60.00 is a gain.
+	it('reads a PayPal record with no fee figure whole: a shortfall as its charges, a credit above as a gain', () => {
+		const noFee = (receivableINR: number) => ({ ...paypalRecord(receivableINR), paypalFee: null });
+		const expected = (receivableINR: number) =>
+			expectedSettlement(
+				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: noFee(receivableINR) },
+				{},
+				'card',
+				18,
+			);
+		expect(expected(4_833.6)).toEqual({
+			chargesPaise: 20_640,
+			gstPaise: 0,
+			netPaise: 483_360,
+			exchangePaise: 0,
+			source: 'gateway',
+		});
+		expect(expected(5_100)).toEqual({
+			chargesPaise: 0,
+			gstPaise: 0,
+			netPaise: 510_000,
+			exchangePaise: 6_000,
+			source: 'gateway',
+		});
+		// The same when the net it converted is missing or nothing.
 		expect(
 			expectedSettlement(
-				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(5_100) },
+				{
+					amountINR: 5_040,
+					gateway: gateway('paypal'),
+					paypal: { ...paypalRecord(5_100), netAmount: 0 },
+				},
 				{},
 				'card',
 				18,
 			),
-		).toEqual({ chargesPaise: 0, gstPaise: 0, netPaise: 510_000, source: 'gateway' });
+		).toMatchObject({ chargesPaise: 0, exchangePaise: 6_000 });
 	});
 
 	it('works the agreed charge for the way of paying, card when it isn’t known, with GST on the charge', () => {
@@ -81,6 +140,7 @@ describe('what a payment should bring into a payout (R8-D2, E3)', () => {
 			chargesPaise: 2_360,
 			gstPaise: 425,
 			netPaise: 115_215,
+			exchangePaise: 0,
 			source: 'agreed',
 		});
 		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'netBanking', null)).toMatchObject({

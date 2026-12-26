@@ -33,6 +33,11 @@ export function searchTermGaps(
 	return gaps;
 }
 
+/** The word's key: one word for each English name, whatever its case and spaces. Null without one. */
+export function searchTermNameKey(term: Pick<SearchTerm, 'name'>): string | null {
+	return cleanWord(term.name['en'] ?? '') || null;
+}
+
 /** Every name and spelling of a word, in every language, cleaned and once each. */
 export function termWords(term: Pick<SearchTerm, 'name' | 'spellings'>): string[] {
 	return [
@@ -40,6 +45,19 @@ export function termWords(term: Pick<SearchTerm, 'name' | 'spellings'>): string[
 			[...Object.values(term.name), ...Object.values(term.spellings).flat()].map(cleanWord).filter(Boolean),
 		),
 	];
+}
+
+/** The names and spellings a word shares with others: typing one finds the products of both. */
+export function sharedWords(
+	term: Pick<SearchTerm, 'name' | 'spellings'>,
+	others: readonly Pick<SearchTerm, 'name' | 'spellings'>[],
+): Array<{ word: string; with: string }> {
+	const own = new Set(termWords(term));
+	return others.flatMap((other) =>
+		termWords(other)
+			.filter((word) => own.has(word))
+			.map((word) => ({ word, with: other.name['en'] ?? word })),
+	);
 }
 
 type CategoryNode = Pick<Category, 'id' | 'ancestors'>;

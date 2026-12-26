@@ -188,7 +188,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 		expect(Array.isArray((await requests.list({ status: 'pending', page: 1, pageSize: 5 })).items)).toBe(true);
 	});
 
-	it('reads a last purchase price that was never written as nothing', async () => {
+	it('reads a last purchase price that was never written as not known, never as 0', async () => {
 		await raw(PurchaseInvoiceModel, {
 			_id: id('pe_bare'),
 			status: 'posted',
@@ -200,7 +200,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 			lines: [{ variantId: id('v_var2'), freeOnBill: false }],
 		});
 		const last = await entries.lastPurchases([id('v_var2')], null);
-		expect(last.get(id('v_var2'))?.unitPriceExGstINR).toBe(0);
+		expect(last.get(id('v_var2'))).toMatchObject({ unitPriceExGstINR: null });
 	});
 
 	it('reads no differences from a posted count saved without its lines', async () => {
@@ -208,12 +208,21 @@ describe.skipIf(!hasMongoEnv())('purchases and stock repositories: the remaining
 		expect(await counts.lastDifferences()).toEqual([]);
 	});
 
-	it('saves the stock settings over the single settings row, and puts it back', async () => {
+	it('saves the stock settings only over the copy that was read, and leaves the year-end count’s distance as it is', async () => {
 		const before = await InventorySettingsModel.collection.findOne({ _id: 'inventory' } as never);
 		try {
-			const current = await settings.get();
-			await settings.save(current);
-			expect(await settings.get()).toEqual(current);
+			const read = await settings.get();
+			const first = { ...read, updatedAt: '2026-12-26T05:00:00.000Z', updatedBy: 'adm_1' };
+			await settings.save(first, read.updatedAt);
+			expect(await settings.get()).toEqual(first);
+			// Settings › Date rules sets the distance meanwhile: the copy read before is still good, and keeps it.
+			await settings.setCountRollDays(45);
+			const { yearEndCount: _left, ...own } = first;
+			await settings.save({ ...own, updatedAt: '2026-12-26T06:00:00.000Z' }, first.updatedAt);
+			expect((await settings.get()).yearEndCount?.rollDays).toBe(45);
+			await expect(settings.save(first, first.updatedAt)).rejects.toMatchObject({
+				current: { version: 0, updatedAt: '2026-12-26T06:00:00.000Z', updatedBy: 'adm_1' },
+			});
 		} finally {
 			if (before) await InventorySettingsModel.collection.replaceOne({ _id: 'inventory' } as never, before);
 			else await InventorySettingsModel.collection.deleteOne({ _id: 'inventory' } as never);

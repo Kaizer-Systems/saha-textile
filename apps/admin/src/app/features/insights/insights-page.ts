@@ -8,6 +8,7 @@ import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
 import { InsightsState, savedDates } from '@core/insights/insights-state';
@@ -20,8 +21,8 @@ import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import { InsBoards } from './boards/boards';
 import { InsCustomerMap } from './customer-map/customer-map';
 import { InsFilterBar } from './filter-bar/filter-bar';
-import { InsCard, TILES } from './ins-card/ins-card';
 import { InsGlobe } from './globe/ins-globe';
+import { InsCard, TILES } from './ins-card/ins-card';
 import { InsReports } from './reports/reports';
 import { type SayLine, sayLines } from './say';
 import { DEEP_GROUPS, TAB_CARDS, type TabCard, WIDGET_BY_ID, widgetAllowed } from './widgets';
@@ -210,7 +211,7 @@ export class InsightsPage {
 				data.totals[tile.key],
 				data.compareTotals ? data.compareTotals[tile.key] : null,
 			]),
-			filters: [{ label: w('ins_dates'), value: `${data.range.from} – ${data.range.to}` }],
+			filters: [{ label: w('ins_dates'), period: { from: data.range.from, to: data.range.to } }],
 			area: 'other',
 		};
 	};
@@ -287,8 +288,8 @@ export class InsightsPage {
 			);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });
 			this.notifier.showSuccess(this.transloco.translate('ins_added_to_board', { name: saved.name }));
-		} catch {
-			this.notifier.showError(this.transloco.translate('ins_save_failed'));
+		} catch (error) {
+			this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES));
 		}
 	}
 

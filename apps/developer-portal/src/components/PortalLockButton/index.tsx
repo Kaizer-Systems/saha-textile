@@ -1,4 +1,4 @@
-/* NEXT-GEN-UI · header loom-breaker control: color-mode adjacent local lock. */
+/* NEXT-GEN-UI · header loom-breaker control: color-mode adjacent portal lock. */
 
 import React, { useState } from 'react';
 
@@ -17,7 +17,7 @@ export function PortalLockButton(): React.ReactNode {
 			await lockDeveloperPortal();
 		} catch {
 			setPending(false);
-			setError('The local developer portal could not be locked.');
+			setError('The portal could not be locked.');
 		}
 	}
 

@@ -60,6 +60,7 @@ describe('the leave forms’ shapes (L A)', () => {
 		const form = LeaveFormView.parse({
 			employee: { id: 'e', name: 'Rina Das', code: 'ST-002', locationId: 'loc', locationName: 'Gariahat store' },
 			today: '2026-12-02',
+			open: { first: '2026-11-25', last: null },
 			outcome: 'self',
 			approvers: [{ name: 'Subhajit Mondal', role: 'Store manager' }],
 			types: [

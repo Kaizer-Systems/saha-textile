@@ -8227,6 +8227,63 @@
 	}
 }
 
+// The top bar of a phone. The location pill gives way to the icons beside it, so the light/dark switch and the profile
+// menu stay on the screen: no arrow, tight padding, smaller icons, and a short code that does not fit ends in an ellipsis. The
+// shop's name or seal keeps its place and leaves the pill the room it does not use.
+@media only screen and (max-width: 575.98px) {
+	.page-wrapper {
+		&.compact-wrapper {
+			.page-header {
+				.header-wrapper {
+					.header-logo-wrapper {
+						flex-shrink: 0;
+					}
+
+					.toggle-sidebar {
+						a {
+							width: auto;
+							max-width: calc(100px + (140 - 100) * ((100vw - 320px) / (1920 - 320)));
+						}
+
+						h2 {
+							width: min-content;
+							max-width: 100%;
+						}
+					}
+
+					.nav-right {
+						min-width: 0;
+
+						> ul {
+							min-width: 0;
+
+							> li {
+								padding: 4px 2px;
+							}
+
+							> li:has(app-location-chip) {
+								min-width: 0;
+
+								.btn {
+									padding: 7px 6px !important;
+
+									&::after {
+										display: none;
+									}
+
+									i {
+										font-size: 16px;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 @media screen and (max-width: 575px) {
 	.checkout {
 		.checkout-details {

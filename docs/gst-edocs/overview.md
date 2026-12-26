@@ -3,11 +3,13 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
     - packages/core-domain/src/edocs/edoc-rules.ts
+    - packages/core-domain/src/invoicing/invoice-edoc.ts
+    - packages/core-domain/src/invoicing/invoice-addresses.ts
     - packages/core-domain/src/edocs/ewb-actions.ts
     - packages/core-domain/src/ports/edocs.port.ts
     - packages/adapters-gst-edocs/src
@@ -41,23 +43,40 @@ This section is for developers who work on the e-document adapters and for the p
 
 **Rule 138's limit** is law data, never a setting: RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number at the limit or more), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and nothing reads Order settings' `eWayBillThresholdINR`.
 
+**How old a document may be** is law data too: RS-GST's `ewaybill_generate_days` (version 2) in force on the document's own day: 180 days for documents from 1 January 2025. The day after the document's is the first day counted, so a document of 1 January can still get its e-way bill on 30 June and not on 1 July. Core `eWayBillProblems` refuses an older one `ewb_too_late`; with no entry in force it refuses none for its age.
+
 An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill only through the e-invoice system (with the IRN or later by IRN); the e-way bill API refuses it.
 
 **When e-invoicing applies** comes from the law, never a fixed date or a free setting: on a document's day it applies when the company's confirmed PAN turnover (Settings › Company › Turnover, `GET`/`PUT /admin/company/turnover`) of any GST financial year before that day's is above RS-LIMITS' `einvoice_turnover` in force on the day (₹500 crore from October 2020 down to ₹5 crore from August 2023, each by its dates). When the date the portal enabled the GSTIN is recorded (`eInvoiceEnabledFrom`), e-invoices start on the later of the two; empty, the law alone decides. A document must reach the IRP within RS-GST's `einvoice_report_days` (30) when the turnover meets `einvoice_30_days_turnover` on its day (₹100 crore to March 2025, ₹10 crore from April 2025); an older one is refused `doc_date_too_old`. Core `eInvoiceDuty` works it out; `EDocsService.eInvoiceDuty` and `eInvoiceEnabled` (an IRN is needed before Shipped) read it.
+
+## The two addresses
+
+`eDocBuyerOf` (core invoicing) gives both documents their addresses from the tax invoice, each one whole and never mixed from two:
+
+| Block                          | Address                                                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| The buyer (`BuyerDtls`)        | The one the invoice is made out to (`billedTo`). For a parcel sent abroad that is the buyer's Indian address.     |
+| Ship to (`ShipDtls`, `shipTo`) | The parcel's own address when it is another place in India (`shippedTo`). Left out for the same place, or abroad. |
+
+With a Ship to, an e-way bill is a bill-to and ship-to movement (`transactionType` 2): it names the State billed to, and moves to the parcel's. Whoever receives the parcel is sent as `URP`, because an order asks for no GST number of theirs. The tax and the place of supply come from the invoice and are the same with and without a Ship to.
+
+An invoice from before it kept its addresses takes them from its order, by the invoice's own rule, and only when the address found is in the State the invoice was made for. Otherwise nothing is sent and the refusal is `billed_address_unknown`. An address without a six-digit PIN or a State is refused before sending, by its own name: `billed_address_pin`, `billed_address_state`, `delivery_address_pin`, `delivery_address_state`.
 
 ## Five paths, one set of buttons
 
 Settings › E-invoice and e-way bill chooses a path per document for the business's GSTIN. The order page shows **Generate e-invoice** and **Generate e-way bill** in every path; once done, they turn into the printed result.
 
-| Path     | Document   | How it works                                                                                                                                                                                                                                                                                        | Cost |
-| -------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| By hand  | Both       | Generate opens a popup. E-invoice: the portal upload file (INV-01 JSON), then the portal's signed file is uploaded back, or the IRN, acknowledgement and date are typed (no QR then). E-way bill: the details to type on the portal, then the number (12 or 14 digits), dates and the portal's PDF. | Free |
-| Direct   | E-invoice  | `IrpDirectEInvoiceGateway`: an IRP that speaks NIC's API (IRIS IRP 6 on its free plan; NIC from ₹100 crore turnover).                                                                                                                                                                               | Free |
-| Provider | E-invoice  | `MastersIndiaEInvoiceGateway`: a GST Suvidha Provider.                                                                                                                                                                                                                                              | Paid |
-| Direct   | E-way bill | `EwbDirectGateway`: NIC's e-way bill API (about 10,000 e-way bills a month per GSTIN, up to 3 whitelisted Indian addresses).                                                                                                                                                                        | Free |
-| Provider | E-way bill | `MastersIndiaEWayBillGateway`.                                                                                                                                                                                                                                                                      | Paid |
+| Path     | Document   | How it works                                                                                                                                                                                                                                                                                                             | Cost |
+| -------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
+| By hand  | Both       | Generate opens a popup. E-invoice: the portal upload file (INV-01 JSON), then the portal's signed file is uploaded back, or the IRN and acknowledgement number are typed and its date picked (no QR then). E-way bill: the details to type on the portal, then the number (12 or 14 digits), dates and the portal's PDF. | Free |
+| Direct   | E-invoice  | `IrpDirectEInvoiceGateway`: an IRP that speaks NIC's API (IRIS IRP 6 on its free plan; NIC from ₹100 crore turnover).                                                                                                                                                                                                    | Free |
+| Provider | E-invoice  | `MastersIndiaEInvoiceGateway`: a GST Suvidha Provider.                                                                                                                                                                                                                                                                   | Paid |
+| Direct   | E-way bill | `EwbDirectGateway`: NIC's e-way bill API (about 10,000 e-way bills a month per GSTIN, up to 3 whitelisted Indian addresses).                                                                                                                                                                                             | Free |
+| Provider | E-way bill | `MastersIndiaEWayBillGateway`.                                                                                                                                                                                                                                                                                           | Paid |
 
 An automatic path can be chosen only after its keys pass **Test**. When it doesn't answer (`EDocUnavailableError`), Generate opens the by-hand popup and the activity log records why. A duplicate IRN (error 2150) is answered by fetching the existing IRN by document details.
+
+On an order, **Generate e-way bill** opens the by-hand popup in every path. Part B needs the transport details of a courier booking, and no booking sends them, so an automatic path is not called and the activity log records `part_b_needed`. The automatic e-way bill paths work for [Update vehicle, Extend and Cancel](#after-an-e-way-bill-is-made).
 
 ## Keys
 
@@ -100,6 +119,27 @@ The two lists (`documents` and `e-way-bills/ending`) cover every location and op
 
 The order page uses its own endpoints: `POST /admin/orders/:id/e-invoice/raise` and `/e-way-bill/raise` go through `EDocsOrderBridge`, and `PUT /admin/orders/:id/e-invoice` and `/e-way-bill` record what was entered by hand.
 
+Raise answers in one of three ways. The last two name the tax invoice that details typed by hand are recorded against:
+
+| `outcome`      | Meaning                                           | The order page                                                |
+| -------------- | ------------------------------------------------- | ------------------------------------------------------------- |
+| `raised`       | The document is made and recorded.                | Shows it.                                                     |
+| `notConnected` | No automatic path answered.                       | Opens the by-hand pop-up, with the reason when there is one.  |
+| `refused`      | Our own check or the government's system said no. | Says why, and opens the by-hand pop-up with the reason in it. |
+
+`notConnected` carries a `why` when the GSTIN has a connection and it could not be used this time (AE7). The by-hand pop-up says it in words (`ord_edoc_why_…`), and the activity log keeps the same code:
+
+| `why`                 | Meaning                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `unreachable`         | The e-invoice system did not answer. Generate again later: an IRN it had registered is fetched then.                         |
+| `duplicate_not_found` | The system already has the invoice, and its IRN could not be fetched.                                                        |
+| `part_b_needed`       | An e-way bill's vehicle or transport document comes from the courier booking, so the connection can't make it from the page. |
+| `invoice_not_issued`  | The order has no tax invoice yet, so nothing was sent.                                                                       |
+
+Without a `why` there is no connection for the GSTIN, and the pop-up says so.
+
+A refusal's `message` is the government's own code and sentence (`2150: Duplicate IRN`), shown as it is. When our own check stopped the invoice before anything was sent, it is the codes of what was found (`hsn_digits, doc_date_too_old`, from `eInvoiceProblems` in core); `edocRefusal` in the admin puts them in words.
+
 The order page's **Connected** label for each document comes from `EDocsOrderBridge`. Each API copy loads it at start (the `edocs-status` start-up task). A change in Settings › E-invoice (paths, keys, a test) loads it again in that copy and raises the change record `edocs-status`, so every other copy loads it again within moments. A copy that missed every signal loads the label again on the first read after 60 seconds (`EDOCS_STATUS_MAX_AGE_MS`). Raise always checks the path itself, so the document is right whatever the label said.
 
 An order that goes from two locations has a tax invoice for each, and each needs its own IRN. An IRN raised or typed by hand is recorded against the order's first issued invoice with no active IRN, so Generate is pressed once for each invoice; when every invoice has one, an IRN entered again replaces the one of the invoice waiting for its parcel. While an issued invoice of a business order that needs e-invoices has no active IRN, the order does not move to Shipped. An e-way bill is recorded against the invoice waiting for its parcel, else the latest.
@@ -118,17 +158,19 @@ Three actions change an active e-way bill: **Update vehicle** (Part B), **Extend
 
 Update vehicle and Extend need `edocs.generate`, Cancel needs `edocs.cancel`; without them the reason is `notPermitted`.
 
-**Connected or by hand.** When the GSTIN's e-way bill path is automatic and tested, each pop-up sends the call (`VEHEWB`, `EXTENDVALIDITY`, `CANEWB`, or the provider's equivalents) and saves the answer. On the by-hand path the pop-up lists the portal steps, then saves what the portal shows: the new valid-until and, optionally, the portal's PDF (kept as `portalPdfId`; **Print e-way bill** opens it). A connection that doesn't answer returns `edoc_unavailable`, and the pop-up turns into the by-hand one with what was typed kept. A refusal from the system is shown in its own words (`ewb_refused:<message>`). When the courier is the bill's transporter and the system lets only the courier change Part B, the by-hand pop-up records what the courier did.
+**Connected or by hand.** When the GSTIN's e-way bill path is automatic and tested, each pop-up sends the call (`VEHEWB`, `EXTENDVALIDITY`, `CANEWB`, or the provider's equivalents) and saves the answer. On the by-hand path the pop-up lists the portal steps, then saves what the portal shows: the new valid-until, picked from the calendar with its hour and minute, and, optionally, the portal's PDF (kept as `portalPdfId`; **Print e-way bill** opens it). A connection that doesn't answer returns `edoc_unavailable`, and the pop-up turns into the by-hand one with what was typed kept. A refusal from the system is shown in its own words (`ewb_refused:<message>`). When the courier is the bill's transporter and the system lets only the courier change Part B, the by-hand pop-up records what the courier did.
 
-**Rail, air and ship** need the transport document number and date instead of a vehicle number; a road vehicle needs its number (letters and digits, spaces and hyphens dropped). On Extend, goods held in transit (on the road, in a warehouse, other) send no vehicle.
+**The new end.** After Update vehicle it lies after the bill's making; after Extend it lies past the end the bill has, whose last minute counts in full. The API refuses any other with `date_before_event` (`refuseValidity` in `EWayBillActionsService`), and the end the bill already has, sent back with a new vehicle, passes.
+
+**Rail, air and ship** need the transport document number and date instead of a vehicle number (the date is the one on the carrier's paper, picked from the calendar and never after today: `date_after_today`); a road vehicle needs its number (letters and digits, spaces and hyphens dropped). On Extend, goods held in transit (on the road, in a warehouse, other) send no vehicle.
 
 **The State boxes.** Update vehicle's from-State and Extend's State start at the State the goods left from: the State of the GSTIN the bill was made under, which is the dispatching location's (an order's bill is made under its invoice location's registration, a transfer's under the sending location's, and a location falls only under a registration of its own State). Before the bill is read they start empty; no State is assumed.
 
 **Keeping copies in step.** Every change writes a row in the activity log, refusals included. `EDocsService.eWayBillChanged` then tells each listener: the order keeps its own copy of the number, validity and vehicle, and a transfer keeps its number and vehicle. A cancelled bill clears the copy, so an order still to ship needs a new e-way bill before Shipped.
 
-**Transfers.** The e-way bill number typed at packing becomes a record when the goods leave: against the branch invoice (another GSTIN) or the delivery challan (same GSTIN), with the vehicle as Part B when it reads as a registration number. The portal's two dates are typed beside the number, its "Generated date" as **E-way bill made on** and its "Valid upto" as **Valid until**, and its PDF can be added there too. The record takes them as its making time, validity and portal PDF, so Extend's 8-hour window, Cancel's 24 hours and Print e-way bill work from the portal's own times. A transfer packed without the dates has dispatch as its making time and no validity until Update vehicle by hand saves the portal's. If a transfer's bill is cancelled while the goods are still on the way, the transfer page takes the replacement with **Enter the new e-way bill**, in the same fields, and keeps it as a record the same way.
+**Transfers.** The e-way bill number typed at packing becomes a record when the goods leave: against the branch invoice (another GSTIN) or the delivery challan (same GSTIN), with the vehicle as Part B when it reads as a registration number. The portal's two dates are picked beside the number, to the minute, its "Generated date" as **E-way bill made on** and its "Valid upto" as **Valid until**, and its PDF can be added there too. The record takes them as its making time, validity and portal PDF, so Extend's 8-hour window, Cancel's 24 hours and Print e-way bill work from the portal's own times. A transfer packed without the dates has dispatch as its making time and no validity until Update vehicle by hand saves the portal's. If a transfer's bill is cancelled while the goods are still on the way, the transfer page takes the replacement with **Enter the new e-way bill**, in the same fields, and keeps it as a record the same way.
 
-**The E-way bills list** warns about each bill ending within a day, or ended less than 8 hours ago, whose goods are still on their way (the order isn't delivered or cancelled, the transfer isn't received). Each warning's **Extend** opens the same pop-up.
+**The E-way bills list** warns about each bill ending within a day, or ended less than 8 hours ago, whose goods are still on their way (the order isn't delivered, not delivered or cancelled, the transfer isn't received). Each warning's **Extend** opens the same pop-up.
 
 Cancelling an e-invoice isn't offered: it would cancel its tax invoice too.
 

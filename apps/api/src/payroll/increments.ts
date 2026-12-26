@@ -13,15 +13,14 @@ import type { IncrementPlanRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { refusalCodeOf } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { INCREMENT_PLAN_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { SalaryRevisionsService } from './salary-revisions';
 import { NotPlaceBound } from '../locations/place.decorator';
-
-/** A refusal's code, as the API words it, or `failed`. */
-const problemOf = (error: unknown) =>
-	(error as { response?: { message?: unknown } }).response?.message?.toString() ?? 'failed';
 
 /**
  * Increments many at once (brief 26 SR3; approved 2026-11-26): plans saved by name and reused (by rating band, the
@@ -33,6 +32,7 @@ export class IncrementsService {
 	constructor(
 		@Inject(INCREMENT_PLAN_REPOSITORY) private readonly plans: IncrementPlanRepository,
 		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'preview' | 'accept'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	plansList(): Promise<IncrementPlan[]> {
@@ -84,18 +84,23 @@ export class IncrementsService {
 		return out;
 	}
 
-	/** SR3: Accept the rows selected, each as SR2 would; one refused does not stop the others. */
+	/**
+	 * SR3: Accept the rows selected, each as SR2 would; one refused does not stop the others. A day no cycle may start on
+	 * is refused before any row.
+	 */
 	async accept(
 		input: IncrementRowsInput,
 		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
 	): Promise<IncrementRowResult[]> {
+		await this.dates?.check('payChange.from', input.from, { person: datePersonOf(principal), now, path: 'from' });
 		const out: IncrementRowResult[] = [];
 		for (const row of input.rows) {
 			try {
-				await this.revisions.accept(row.employeeId, this.revision(input, row), principal);
+				await this.revisions.accept(row.employeeId, this.revision(input, row), principal, now);
 				out.push({ employeeId: row.employeeId, ok: true, problem: null });
 			} catch (error) {
-				out.push({ employeeId: row.employeeId, ok: false, problem: problemOf(error) });
+				out.push({ employeeId: row.employeeId, ok: false, problem: refusalCodeOf(error) });
 			}
 		}
 		return out;

@@ -18,6 +18,7 @@ import {
 	PurchaseImportResult,
 	PurchaseEntryListResponse,
 	PurchaseEntry,
+	PurchaseEntryRead,
 	PurchasePlace,
 } from '@saha-textile/contracts';
 
@@ -25,6 +26,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseItemsService } from './purchase-items.service';
@@ -195,7 +197,7 @@ export class PurchaseEntriesController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
-	@Returns(PurchaseEntry)
+	@Returns(PurchaseEntryRead)
 	@ApiOperation({ operationId: 'getPurchaseEntry', summary: 'One entry; cost and margin only with stock.cost' })
 	get(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.entries.get(id, principal);
@@ -315,7 +317,10 @@ export class PurchaseEntriesController {
 		@Body(new ZodValidationPipe(SupplierPaymentWrite)) body: SupplierPaymentWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.entries.recordPayment(id, body, actorOf(principal));
+		return this.entries.recordPayment(id, body, actorOf(principal), undefined, {
+			principal,
+			mayPostWhenClosed: mayPostWhenClosed(principal),
+		});
 	}
 
 	@AtPlace('purchaseEntry', 'act')

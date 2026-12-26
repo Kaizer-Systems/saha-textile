@@ -197,7 +197,9 @@
 			<p class="help-text mb-0">{{ 'admin_theme_colour_help' | transloco }}</p>
 		</app-form-fields>
 
+		<!-- Saving the Brand Kit asks the server for Edit settings. -->
 		<app-button
+			*hasPermission="'setting.edit'"
 			[id]="'save_brand_btn'"
 			[class]="'btn btn-theme ms-auto mt-4'"
 		>

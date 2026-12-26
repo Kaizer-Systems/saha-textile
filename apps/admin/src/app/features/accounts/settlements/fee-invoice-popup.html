@@ -21,14 +21,48 @@
 				class="form-select"
 				id="fee_provider"
 				[ngModel]="methodRowId()"
-				(ngModelChange)="methodRowId.set($event); readBooked()"
+				(ngModelChange)="pick($event)"
 			>
 				<option value="">—</option>
 				@for (p of providers(); track p.id) {
 				<option [value]="p.id">{{ p.name.en }}@if (p.merchantId) { · MID {{ p.merchantId }} }</option>
+				} @for (b of banks(); track b.id) {
+				<option [value]="bankInvoiceOf(b.id)">{{ b.name }}</option>
 				}
 			</select>
+			@if (listUnread()) {
+			<small
+				class="help-text d-block"
+				id="fee_list_unread"
+			>
+				{{ 'popup_list_unread' | transloco }}
+			</small>
+			}
 		</div>
+		@if (bank()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_supplier"
+			>
+				{{ 'pm_fee_invoices_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="fee_supplier"
+				[ngModel]="supplierId()"
+				(ngModelChange)="supplierId.set($event)"
+			>
+				<option value="">—</option>
+				@for (s of suppliers(); track s.id) {
+				<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
+				}
+			</select>
+			<small class="help-text d-block">
+				{{ (suppliersUnread() ? 'popup_list_unread' : 'fee_bank_help') | transloco }}
+			</small>
+		</div>
+		}
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
@@ -36,12 +70,13 @@
 			>
 				{{ 'fee_month' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="fee_month"
-				type="month"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event); readBooked()"
+			<app-date-box
+				boxId="fee_month"
+				field="feeInvoice.month"
+				[required]="true"
+				[filled]="true"
+				[value]="month()"
+				(valueChange)="month.set($event); readBooked()"
 			/>
 		</div>
 		<div class="col-md-6">
@@ -66,13 +101,13 @@
 			>
 				{{ 'date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="fee_date"
-				type="date"
-				[max]="today"
-				[ngModel]="date()"
-				(ngModelChange)="date.set($event)"
+			<app-date-box
+				boxId="fee_date"
+				field="feeInvoice.date"
+				[follows]="billed()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="date"
 			/>
 		</div>
 	</div>
@@ -83,11 +118,11 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'fee_on_their_invoice' | transloco }}</th>
-					<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
-					<th class="text-end">GST</th>
-					<th>{{ 'fee_how_paid' | transloco }}</th>
-					<th></th>
+					<th class="holds-choice">{{ 'fee_on_their_invoice' | transloco }}</th>
+					<th class="holds-entry text-end">{{ 'eb_taxable' | transloco }}</th>
+					<th class="holds-entry text-end">GST</th>
+					<th class="holds-choice">{{ 'fee_how_paid' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -126,6 +161,7 @@
 						/>
 					</td>
 					<td>
+						@if (bank()) { {{ 'fee_how_debitedFromBank' | transloco }} } @else {
 						<select
 							class="form-select mb-1"
 							[id]="'fee_how_' + i"
@@ -150,7 +186,7 @@
 							<option [value]="b.id">{{ b.name }}</option>
 							}
 						</select>
-						}
+						} }
 					</td>
 					<td class="text-end">
 						<a
@@ -182,14 +218,21 @@
 		[class.alert-success]="difference() === 0"
 		[class.alert-warning]="difference() !== 0"
 	>
-		{{ 'fee_booked_line' | transloco: { charges: inr(b.chargesPaise), gst: inr(b.gstPaise), count: b.payouts } }}
-		@if (difference() !== 0) {
+		{{ (bank() ? 'fee_booked_line_bank' : 'fee_booked_line') | transloco: { charges: inr(b.chargesPaise), gst:
+		inr(b.gstPaise), count: b.payouts } }} @if (difference() !== 0) {
 		<b class="d-block">
-			{{ (difference() > 0 ? 'fee_difference_more' : 'fee_difference_less') | transloco: { amount: inr(difference() >
-			0 ? difference() : -difference()) } }}
+			{{ (bank() ? 'fee_difference_bank' : difference() > 0 ? 'fee_difference_more' : 'fee_difference_less') |
+			transloco: { amount: inr(difference() > 0 ? difference() : -difference()) } }}
 		</b>
 		}
 	</div>
+	} @if (bookedUnread()) {
+	<p
+		class="help-text mt-3 mb-0"
+		id="fee_booked_unread"
+	>
+		{{ 'fee_booked_unread' | transloco }}
+	</p>
 	} @if (error(); as problem) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"

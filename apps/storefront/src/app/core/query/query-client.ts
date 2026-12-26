@@ -39,6 +39,8 @@ const PUBLIC_QUERY_ROOTS = new Set([
 	'youtube',
 	// A page's live Page Builder layout: the browser must draw what the server drew, or it redraws the page.
 	'page-layout',
+	// Whether product pages have a Share button: the browser asking again would leave, or bring back, a button's gap.
+	'share-settings',
 ]);
 
 export const isPublicQuery = (queryKey: readonly unknown[]): boolean =>

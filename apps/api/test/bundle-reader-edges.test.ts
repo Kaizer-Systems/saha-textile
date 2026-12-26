@@ -290,6 +290,12 @@ describe('a bundle as the reader works it out', () => {
 		).toBe(true);
 		expect(service.buyable(await at({ from: '2026-12-01T00:00:00.000Z', to: null }), stock, true, now)).toBe(false);
 		expect(service.buyable(await at({ from: null, to: '2026-11-01T00:00:00.000Z' }), stock, true, now)).toBe(false);
+		// The last day, 24 November, sells to midnight in India: also a window kept to 23:59:59 by an older form.
+		for (const to of ['2026-11-24T18:29:00.000Z', '2026-11-24T18:29:59.000Z']) {
+			const last = await at({ from: null, to });
+			const sells = (iso: string) => service.buyable(last, stock, true, new Date(iso));
+			expect([sells('2026-11-24T18:29:59.999Z'), sells('2026-11-24T18:30:00.000Z')]).toEqual([true, false]);
+		}
 		expect(service.buyable(await at(null, []), stock, true, now)).toBe(false);
 	});
 });
@@ -331,6 +337,51 @@ describe('free items and the set block on the product page', () => {
 		expect(drawn?.levels[0]?.items[0]).toMatchObject({ productId: 'prd_a', image: { assetId: 'prd_a' } });
 		expect(drawn?.extras[0]).toMatchObject({ productId: 'prd_b' });
 		expect(drawn?.pricing.eventSale).toEqual([]);
+	});
+});
+
+describe('a piece in a running sale, in the set block', () => {
+	it('keeps the sale’s event beside its price, for the page and for the set’s own price; a piece in no sale has none', async () => {
+		const { service } = reader({
+			sales: true,
+			products: [product('prd_1'), product('prd_2')],
+			variants: [
+				variant('v_sale', 'prd_1', { isBaseVariant: true }),
+				variant('v_2', 'prd_2', { isBaseVariant: true }),
+			],
+		});
+		const resolved = await service.resolve(
+			bundle({ levels: [level('g', [{ productId: 'prd_1' }]), level('h', [{ productId: 'prd_2' }])] }),
+		);
+		const drawn = await service.page(resolved, product('prd_set', { type: 'bundle' }), async () => null);
+		const [inSale, inNone] = (drawn?.levels ?? []).map((row) => row.items[0]);
+		expect(inSale).toMatchObject({ saleINR: 800, saleEventId: 'evt_diwali' });
+		expect(inNone).not.toHaveProperty('saleEventId');
+		expect(service.toQuote(resolved).levels.map((row) => row.items[0])).toMatchObject([
+			{ regularINR: inSale?.sellingINR, todayINR: 800, saleEventId: 'evt_diwali' },
+			{ regularINR: inNone?.sellingINR, todayINR: inNone?.sellingINR, saleEventId: null },
+		]);
+	});
+});
+
+describe('cloth given free', () => {
+	it('is marked as sold by the metre, so its length can be read; a free piece is not', async () => {
+		const { service } = reader({ products: [product('prd_net', { soldBy: 'metre' }), product('prd_bag')] });
+		const rule = {
+			items: [
+				{ productId: 'prd_net', variantId: null, quantity: 8 },
+				{ productId: 'prd_bag', variantId: null, quantity: 1 },
+			],
+			take: 'all',
+			count: null,
+			from: null,
+			required: true,
+		};
+		const free = await service.freeWithPage(rule as never, async () => null);
+		expect(free?.items.map((row) => [row.quantity, row.soldBy])).toEqual([
+			[8, 'metre'],
+			[1, undefined],
+		]);
 	});
 });
 

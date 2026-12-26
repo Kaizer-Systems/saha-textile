@@ -120,9 +120,9 @@
 			padding: 6px 10px !important;
 		}
 
-		// NC (5 Dec 2026): a select inside an input group (the calling code beside a phone number) keeps Bootstrap's own
-		// room for its arrow, so the arrow no longer covers "+91".
-		.input-group > select.form-select {
+		// A select keeps Bootstrap's own room for its arrow, so that a long choice ends before the arrow instead of running
+		// under it (a bill in the pay pop-ups, the calling code beside a phone number).
+		select.form-select {
 			padding-right: $form-select-indicator-padding !important;
 		}
 	}
@@ -902,6 +902,11 @@
 		i {
 			font-size: 18px;
 		}
+
+		// White on this pale ground can't be seen; a button that is off only fades.
+		&:disabled {
+			color: #6c757d !important;
+		}
 	}
 }
 
@@ -934,6 +939,12 @@
 			border: 0 !important;
 			padding: 8px 5px !important;
 			margin: 0 0.5rem !important;
+
+			// No month that way: the arrow fades, it doesn't turn into a green button.
+			&:disabled {
+				color: #4a5568 !important;
+				background-color: transparent;
+			}
 		}
 	}
 

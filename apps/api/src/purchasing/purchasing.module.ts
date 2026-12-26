@@ -2,8 +2,11 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
+import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
+import { BillRegisterModule } from './bill-register';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
 import { OpeningStockBooks } from './opening-stock-books';
@@ -28,6 +31,8 @@ import { PurchaseOrdersController } from './purchase-orders.controller';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseReturnUndoController } from './purchase-return-undo.controller';
 import { PurchaseReturnUndoService } from './purchase-return-undo.service';
+import { PurchaseReturnWriteOffController } from './purchase-return-write-off.controller';
+import { PurchaseReturnWriteOffService } from './purchase-return-write-off.service';
 import { PurchaseReturnsController } from './purchase-returns.controller';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { PurchasingPrints } from './purchasing-prints';
@@ -35,6 +40,7 @@ import { StockPrints } from './stock-prints';
 import { PurchasingPrintsController } from './purchasing-prints.controller';
 import { PurchasingSupport } from './purchasing-support';
 import { StockApprovalsService } from './stock-approvals.service';
+import { StockCountUndoController, StockCountUndoService } from './stock-count-undo.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockWriter } from './stock-writer';
@@ -67,6 +73,11 @@ import { SuppliersService } from './suppliers.service';
 		LedgerModule,
 		LocationsModule,
 		OrdersSetupModule,
+		// The one register of supplier papers, shared with expense bills, petty cash and claims.
+		BillRegisterModule,
+		// The cash a payment leaves, and the limit on cash to one person in a day.
+		CashModule,
+		DateRulesModule,
 	],
 	controllers: [
 		SuppliersController,
@@ -76,10 +87,12 @@ import { SuppliersService } from './suppliers.service';
 		PurchaseOrdersController,
 		PurchaseReturnsController,
 		PurchaseReturnUndoController,
+		PurchaseReturnWriteOffController,
 		PurchasingPrintsController,
 		StockController,
 		StockAdjustmentPagesController,
 		StockCountsController,
+		StockCountUndoController,
 		OpeningStockController,
 		StockReportsController,
 		InventorySettingsController,
@@ -99,11 +112,13 @@ import { SuppliersService } from './suppliers.service';
 		PurchaseOrdersService,
 		PurchaseReturnsService,
 		PurchaseReturnUndoService,
+		PurchaseReturnWriteOffService,
 		PurchasingPrints,
 		StockPrints,
 		StockWriter,
 		StockService,
 		StockCountsService,
+		StockCountUndoService,
 		StockApprovalsService,
 		OpeningStockService,
 		OpeningStockBooks,

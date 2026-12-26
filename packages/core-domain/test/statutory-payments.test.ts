@@ -31,6 +31,9 @@ const ret = (over: Partial<StatutoryReturn>): StatutoryReturn => ({
 const payable = (over: Partial<TdsPayableRow>): TdsPayableRow => ({
 	month: '2026-11',
 	code: '194-I',
+	line: null,
+	payee: null,
+	unplaced: false,
 	deductedINR: 2_000,
 	dueOn: '2026-12-07',
 	paidINR: 0,
@@ -173,5 +176,35 @@ describe('one list of statutory due days (V-20)', () => {
 			['payroll', 'pt', '2026-12', '19', '2027-01-21', 28_000, 'later'],
 			['payroll', 'tds', '2026-10', null, '2027-01-31', null, 'later'],
 		]);
+	});
+
+	it('gives a month and section one line: what each of its rows owes, less what older challans have left without a row', () => {
+		const line = (code: string) => ({ code, name: code });
+		const due = (tds: TdsPayableRow[]) =>
+			statutoryDues({ gst: [], tds, payroll: [] }, '2026-12-08', 7).map((r) => [r.period, r.of, r.owedPaise]);
+		const rent = payable({ code: '393', line: line('1009'), deductedINR: 6_000 });
+		const contractor = payable({ code: '393', line: line('1024'), payee: 'company', deductedINR: 800 });
+		expect(due([rent, contractor])).toEqual([['2026-11', '393', 680_000]]);
+		// A row paid by more than it holds (its deduction was reversed after) pays nothing of the other row.
+		expect(due([rent, { ...contractor, deductedINR: 0, paidINR: 800 }])).toEqual([['2026-11', '393', 600_000]]);
+		// ₹2,200 of a challan recorded for the whole section has no row: the section owes that much less.
+		const left = payable({ code: '393', unplaced: true, deductedINR: 0, paidINR: 2_200 });
+		expect(due([rent, { ...contractor, paidINR: 800 }, left])).toEqual([['2026-11', '393', 380_000]]);
+		expect(due([{ ...rent, deductedINR: 2_200 }, left])).toEqual([]);
+	});
+
+	it('gives a section one line for each of its due days: property is not due with the contractor', () => {
+		const due = (tds: TdsPayableRow[]) =>
+			statutoryDues({ gst: [], tds, payroll: [] }, '2026-12-08', 7).map((r) => [r.due, r.owedPaise, r.status]);
+		const property = payable({ code: '393', deductedINR: 60_000, dueOn: '2026-12-30' });
+		const contractor = payable({ code: '393', deductedINR: 800, dueOn: '2026-12-07' });
+		expect(due([property, contractor])).toEqual([
+			['2026-12-07', 80_000, 'overdue'],
+			['2026-12-30', 6_000_000, 'later'],
+		]);
+		expect(due([property, { ...contractor, paidINR: 800 }])).toEqual([['2026-12-30', 6_000_000, 'later']]);
+		// ₹1,000 of an older challan without a row pays the earliest day first: ₹800, then ₹200 of the property's.
+		const left = payable({ code: '393', unplaced: true, deductedINR: 0, paidINR: 1_000, dueOn: '2026-12-07' });
+		expect(due([property, contractor, left])).toEqual([['2026-12-30', 5_980_000, 'later']]);
 	});
 });

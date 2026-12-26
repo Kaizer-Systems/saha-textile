@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -61,7 +61,7 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 | `media/{assetId}/original-{yyyymmddhhmmss}.{ext}`                     | A replacement original, beside the old one until the Replace finishes | Private                               |
 | `media/{assetId}/{slug}-{role}-{width}w-{hash8}.{ext}`                | A size made once per photo, such as the link preview                  | Public, through the CDN               |
 | `media/{assetId}/{profile-fill}/{slug}-{role}-{width}w-{hash8}.{ext}` | A size of one version, under the version's own folder                 | Public, through the CDN               |
-| `email/{assetId}/{slug}-{width}w-{hash8}.jpg`                         | The picture order emails show                                         | Public                                |
+| `media/email/{assetId}/{slug}-{width}w-{hash8}.jpg`                   | The picture order emails show, in the email pictures' own folder      | Public                                |
 | `youtube/{videoId}-{hash8}.webp`                                      | The shop's own copy of a YouTube video's picture                      | Public                                |
 | `zips/{zipId}.zip`                                                    | A folder download, kept 24 hours                                      | Private: a five-minute signed address |
 
@@ -69,7 +69,7 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 - **`{slug}`** is the photo's web file name: lower-case ASCII words joined by hyphens, at most 80 characters, made from the uploaded file name (`mediaSlug`). A review photo's slug names the product and nothing about the customer.
 - **Visibility is the object's ACL.** A public file is `public-read`; an original and a review photo awaiting approval are `private`.
 - **Keys are checked.** The adapter refuses an empty key, a leading or trailing `/`, `//`, a `.` or `..` segment and control characters, so a key can never reach outside its folder.
-- **A permanent folder.** `PERMANENT_PREFIXES` in the adapter names `email/`: the registered email templates point at logos placed there by hand, so every call that writes, deletes or changes visibility refuses a key under it. Reading stays allowed. See [Limitations](#limitations).
+- **A permanent folder.** `PERMANENT_PREFIXES` in the adapter names `email/`: the registered email templates point at logos placed there by hand, so every call that writes, deletes or changes visibility refuses a key under it. Reading stays allowed. No key the pipeline makes starts with `email/`: the pictures of products that order emails show have their own folder inside the media tree, `media/email/`, apart from their photo's folder because they outlive it. See [Limitations](#limitations).
 
 ## Upload lifecycle
 
@@ -111,7 +111,7 @@ Camera RAW files are stored as plain files. A photo type the worker does not rea
 
 ### Refusals and warnings
 
-A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file.
+A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own; the screens name a refusal in their own words by its code.
 
 | Code                                   | Meaning                                                                           |
 | -------------------------------------- | --------------------------------------------------------------------------------- |
@@ -210,7 +210,11 @@ A version is `making`, then `ready` or `failed`. One that cannot be made fails a
 
 `share`, `story`, `feed_square`, `email_thumb`, `site_share` and the two review roles belong to no version (`PER_PHOTO_ROLES`). They are made once and added only where missing.
 
-**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo and the clean-up jobs. When their photo is replaced or deleted they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand.
+**Email pictures are kept for good.** An order email already sent must keep its picture, so `email_thumb` files are left out of every deletion: Replace, a focal point, a new name, bringing versions up to date, deleting the photo, the garbage collection and the clean-up jobs. `isEmailPictureKey` (`storage-keys.ts`) is the one test every deletion applies: a key under `media/email/`, a key at the first layout's address `email/{assetId}/…`, or an older name that carries the role. When their photo is replaced, deleted or collected they are recorded in `emailPictures`, and only **Clean up › Email pictures** on the Media page deletes them, by hand.
+
+The address written into an email that was sent is kept as issued on purpose: nothing rewrites a sent email, and the file at that address stays.
+
+**A main photo that stopped at the `email/` folder.** A photo whose recorded error is the adapter's refusal of an `email/` key can be made again: the worker's start-up task `email-pictures-home` (under a lease, once per release, one copy) sends each such photo back as a `reprocess` job, which writes the pictures it lacks, its email picture among them. The job is keyed by the photo, so a second run queues nothing twice. Release step `0061-email-pictures-first-home` counts those photos, the photos that read an email picture at the first layout's address and the Clean up records there; it changes nothing.
 
 ## Changing a photo after upload
 
@@ -258,14 +262,14 @@ A customer's review photo is uploaded private, made into `review_thumb` and `rev
 
 Nothing the website uses is ever removed, and every removal has a waiting time.
 
-| Path                       | What happens                                                                                                                                           | Removed for good                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Trash on the Media page    | The file or folder is marked trashed. A picture the website uses stays where it is and is named with where it is used                                  | After 30 days by `trash-purge`, or at once with Delete for good  |
-| Library delete             | `DELETE /admin/media/:assetId` soft-deletes an image nothing uses; `409 in_use` otherwise                                                              | 30 days later by the garbage collection                          |
-| Garbage collection         | Soft-deletes an upload that no page uses, has no name or folder on the Media page, and is more than 48 hours old. One that gained an owner is restored | 30 days after the soft delete                                    |
-| An unfinished upload       | An upload still waiting for its bytes                                                                                                                  | After 24 hours by `upload-sweep`, with its storage hold          |
-| Files kept after a Replace | The old files and original                                                                                                                             | After 7 days by `kept-files-sweep`; never a file the photo shows |
-| A .zip download            | A folder download written into Spaces                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                       |
+| Path                       | What happens                                                                                                                                           | Removed for good                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Trash on the Media page    | The file or folder is marked trashed. A picture the website uses stays where it is and is named with where it is used                                  | After 30 days by `trash-purge`, or at once with Delete for good                      |
+| Library delete             | `DELETE /admin/media/:assetId` soft-deletes an image nothing uses; `409 in_use` otherwise                                                              | 30 days later by the garbage collection                                              |
+| Garbage collection         | Soft-deletes an upload that no page uses, has no name or folder on the Media page, and is more than 48 hours old. One that gained an owner is restored | 30 days after the soft delete; its email pictures stay and are recorded for Clean up |
+| An unfinished upload       | An upload still waiting for its bytes                                                                                                                  | After 24 hours by `upload-sweep`, with its storage hold                              |
+| Files kept after a Replace | The old files and original                                                                                                                             | After 7 days by `kept-files-sweep`; never a file the photo shows                     |
+| A .zip download            | A folder download written into Spaces                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                                           |
 
 Removing for good deletes the record at once and queues one `delete-objects` job with the stored keys and the public addresses. The worker deletes the objects (deleting a key that is already gone is not an error) and then purges the addresses from Cloudflare, so the edge stops serving them. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
 
@@ -294,7 +298,7 @@ The same queue also carries jobs of other areas (search, stock alerts, Insights,
 
 `checkSpaces` lists everything Spaces holds under `media/` and compares it with the records. It changes nothing. It reports:
 
-- **Missing pictures:** photos the website uses for which a file it shows is gone, each with where it is used (up to 50 by name).
+- **Missing pictures:** photos the website uses for which a file it shows is gone, each with where it is used (up to 50 by name). An email picture at the first layout's address, `email/{assetId}/…`, lies outside `media/` and is not counted as gone.
 - **Files without a record:** how many, their bytes and a sample of 20 keys.
 
 The result is stored in site settings under `media_nightly_check`, shown on the Media page and read with `GET /admin/media/library/nightly-check`.
@@ -371,7 +375,7 @@ The [route inventory](../api/route-inventory) lists every route with its permiss
 
 ## Limitations
 
-- The storage adapter treats the whole `email/` prefix as permanent, and `derivativeStorageKey` places order-email pictures under `email/{assetId}/`. A job that writes or deletes such a key is refused by the adapter.
+- A photo can hold an email picture at the first layout's address, `email/{assetId}/…`, inside the permanent folder. It is read from there and never written, changed or deleted by the app: **Clean up › Email pictures** lists such a record and leaves it and its file as they are when it is chosen for deletion, and deletes the others chosen with it. A Replace or a change of web file name writes the photo's email picture under `media/email/`.
 - No adapter implements `VideoTranscodePort`. The video fields of an asset (`renditions`, `hlsPlaylistKey`, `durationSeconds`) stay empty, and a video file uploaded to the Media page is stored as a plain file.
 - The garbage collection deletes nothing until `MEDIA_GC_LIVE` is set.
 - The readiness probe does not check Spaces: an outage shows as failed uploads and failed jobs.

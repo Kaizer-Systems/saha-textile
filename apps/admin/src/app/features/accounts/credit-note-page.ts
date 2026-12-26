@@ -7,18 +7,20 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { gstStateName } from '@saha-textile/core-domain/company';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { choiceFromPlan, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
+import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
-import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { giftCardOnly } from '@core/gift-cards/refund-split-rows';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -27,7 +29,7 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
+import { bankLedgers, cashAndBankLedgers, mayReadPayingLedgers, type NoLedgers } from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -41,6 +43,7 @@ import type {
 	CreditNoteLine,
 	CreditNoteRefundSplit,
 	CreditNoteRefundWrite,
+	CreditNoteView,
 	SetOffView,
 } from '@saha-textile/contracts';
 
@@ -100,13 +103,51 @@ export class CreditNotePage {
 		enabled: !!this.id(),
 	}));
 	readonly draft = computed(() => this.note.data()?.status === 'draft');
+	/**
+	 * What the note's refund comes to, in the words and on the buttons: what it may give back now while it is due, what
+	 * it gave back once settled. The note's total can be more: the rest lowered what the order owes. A draft, or a note
+	 * no longer in force, reads by its total.
+	 */
+	readonly refundINR = computed(() => {
+		const n = this.note.data();
+		if (!n) return 0;
+		if (n.status !== 'issued' || !n.refund) return n.totalINR;
+		if (n.refundableINR > 0) return n.refundableINR;
+		if (n.refund.status !== 'due') return n.refundedINR;
+		return n.debitNoteId ? n.totalINR : 0;
+	});
+	/** Its refund is open and there is nothing to give back: the note only lowered what the buyer owes (NA-26). */
+	readonly onlyLowered = computed(() => {
+		const n = this.note.data();
+		return !!n && n.status === 'issued' && !n.debitNoteId && n.refund?.status === 'due' && n.refundableINR <= 0;
+	});
+	/** The words of What it changed: `lowered`, else where the refund stands, or where it will on a draft. */
+	readonly effect = computed(() => {
+		const n = this.note.data();
+		if (n && this.onlyLowered()) return { state: 'lowered', amountINR: n.totalINR };
+		return {
+			state: n?.refund?.status ?? (n?.refundTo === 'customer_account' ? 'kept' : 'due'),
+			amountINR: this.refundINR(),
+		};
+	});
+	/** What the refund gave the buyer already (money kept on their own account aside): a debit note makes it owed again. */
+	readonly wentBackINR = computed(() => {
+		const n = this.note.data();
+		const back = n?.refund?.gaveBack;
+		if (!back) return n?.refund?.status === 'paid' ? n.refundedINR : 0;
+		return (
+			back.reduce((paise, one) => paise + (one.way === 'account' ? 0 : Math.round(one.amountINR * 100)), 0) / 100
+		);
+	});
+	/** A refund was started and has not finished: the same one is finished first, and nothing else is done with the note. */
+	readonly refundSending = computed(() => this.note.data()?.refund?.sending ?? null);
 	readonly canRefund = computed(() => {
 		const n = this.note.data();
 		return (
 			!!n &&
 			n.status === 'issued' &&
 			!n.debitNoteId &&
-			n.refund?.status === 'due' &&
+			n.refundableINR > 0 &&
 			this.auth.permissions().includes('refund.action')
 		);
 	});
@@ -129,7 +170,8 @@ export class CreditNotePage {
 	readonly refundVoucher = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.voucher(this.refundVoucherId()),
 		queryFn: () => firstValueFrom(this.ledgers.voucher(this.refundVoucherId())),
-		enabled: !!this.refundVoucherId(),
+		// A voucher is read with See the books; without it the refund reads with no link to its entry.
+		enabled: !!this.refundVoucherId() && this.auth.permissions().includes('accounts.index'),
 	}));
 	/** The cash or bank ledger the refund's entry paid from; none when it went another way. */
 	private readonly refundFromLedger = computed(() => {
@@ -152,6 +194,7 @@ export class CreditNotePage {
 			const voucher = this.refundVoucher.data();
 			return {
 				due: false,
+				amountINR: this.refundINR(),
 				key: this.refundFrom() ? 'cn_refund_paid_from' : 'cn_refund_paid',
 				params: {
 					day: this.dayOf(refund.paidAt),
@@ -168,6 +211,7 @@ export class CreditNotePage {
 		const voucherId = last.voucherIds[0];
 		return {
 			due: true,
+			amountINR: last.amountINR,
 			key: back ? 'cn_refund_due_back' : 'cn_refund_due_reversed',
 			params: {
 				day: this.dayOf(last.paidAt),
@@ -249,7 +293,7 @@ export class CreditNotePage {
 	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
 	readonly setOffPlan = computed<SetOffPlan>(() => {
 		const view = this.setOffView();
-		return view ? planSetOff(view, this.note.data()?.totalINR ?? 0) : { offINR: 0, restINR: 0, shares: [] };
+		return view ? planSetOff(view, this.refundINR()) : { offINR: 0, restINR: 0, shares: [] };
 	});
 	/** The usual ways back show unless all of it is set off; a PayPal rest simply goes to the wallet. */
 	readonly payoutShown = computed(() => !this.settingOff() || (this.setOffPlan().restINR > 0 && !this.walletOnly()));
@@ -260,8 +304,17 @@ export class CreditNotePage {
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.ledgers.chart()),
 		// B7-ED5: a paid refund names its ledger, and one due again names where the money came back.
-		enabled: this.canRefund() || this.note.data()?.refund?.status === 'paid' || !!this.note.data()?.refund?.undone,
+		// The page also opens with See orders: a person who may not read the accounts is not refused, and reads the
+		// refund without its ledger's name.
+		enabled:
+			mayReadPayingLedgers(this.auth.permissions()) &&
+			(this.canRefund() || this.note.data()?.refund?.status === 'paid' || !!this.note.data()?.refund?.undone),
 	}));
+	/** What to say where a way back has no account to pay from; null while they are being read. */
+	readonly noLedgers = computed<NoLedgers | null>(() => {
+		if (!mayReadPayingLedgers(this.auth.permissions())) return 'not_allowed';
+		return this.chart.isError() ? 'failed' : this.chart.data() ? 'none' : null;
+	});
 	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
 	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
 	readonly cashLedgers = computed(() =>
@@ -352,7 +405,7 @@ export class CreditNotePage {
 
 	day(iso: string): string {
 		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+			new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {
 				day: 'numeric',
 				month: 'short',
 				year: 'numeric',
@@ -383,17 +436,7 @@ export class CreditNotePage {
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = returnProblemKey(message);
-			// A refund's own refusals (one way per payment, 19 Dec 2026) read as Cancel and refund's do.
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(
-				problem
-					? this.transloco.translate(problem.key, problem.params)
-					: refusal
-						? this.transloco.translate(refusal)
-						: message,
-			);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -465,7 +508,7 @@ export class CreditNotePage {
 	}
 
 	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
-	async openReverse(note: CreditNote): Promise<void> {
+	async openReverse(note: CreditNoteView): Promise<void> {
 		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
 		// Round 10: "The buyer returned the money" records it into the ledger the refund was paid from unless changed.
 		await (popup.componentInstance as RefundUndoPopup).start(
@@ -473,6 +516,7 @@ export class CreditNotePage {
 			this.refundFrom(),
 			cashAndBankLedgers(this.chart.data()),
 			this.refundFromLedger()?.id ?? null,
+			this.noLedgers(),
 		);
 		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
 		if (!saved) return;
@@ -484,7 +528,7 @@ export class CreditNotePage {
 	}
 
 	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {
-		this.setOffPick.set(true);
+		this.setOffPick.set(this.refundINR() > 0);
 		try {
 			const [split, setOff] = await Promise.all([
 				firstValueFrom(this.gateway.refundSplit(note.id)),
@@ -492,9 +536,10 @@ export class CreditNotePage {
 				firstValueFrom(this.refunds.setOff(note.orderId)).catch(() => null),
 			]);
 			this.split.set(split);
-			this.setOffView.set(setOff);
+			// A refund being sent is finished as it was asked for; a set-off never takes its place.
+			this.setOffView.set(note.refund?.sending ? null : setOff);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 			return;
 		}
 		const split = this.split() as CreditNoteRefundSplit;
@@ -502,9 +547,16 @@ export class CreditNotePage {
 		// payment starts from what Start a return picked for it (19 Dec 2026), the wallet only for a customer account.
 		const asked = split.walletAskable ? note.buyerAsked : null;
 		const wallet = note.refundTo === 'wallet' && asked ? 'wallet' : undefined;
+		const sent = note.refund?.sending?.write as CreditNoteRefundWrite | undefined;
+		const sentWays = new Map(sent?.how === 'each' ? sent.payments.map((p) => [p.paymentId, p.way] as const) : []);
 		const choices: Record<string, RefundRowChoice> = {};
 		for (const row of this.refundTable()?.rows ?? [])
 			if (row.kind === 'rupee') {
+				const way = sentWays.get(row.paymentId);
+				if (way) {
+					choices[row.paymentId] = choiceFromWay(row.own as OwnWay, way);
+					continue;
+				}
 				const plan = note.refundWays?.find((p) => p.paymentId === row.paymentId)?.how ?? wallet;
 				choices[row.paymentId] = choiceFromPlan(
 					row.own as OwnWay,

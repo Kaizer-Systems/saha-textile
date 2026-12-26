@@ -17,6 +17,8 @@ import { environment } from '../../../../public/environments/environment';
 import type {
 	GoLiveResult,
 	ProductBulkResult,
+	ProductBulkTagsResult,
+	ProductBulkTagsWrite,
 	ProductBundle,
 	ProductBundleWrite,
 	ProductCreate,
@@ -43,10 +45,16 @@ export class ProductService {
 		page?: number;
 		pageSize?: number;
 		missing?: string | null;
+		/** Only products with this tag. */
+		tag?: string;
+		/** Only these products. */
+		ids?: readonly string[];
 	}): Observable<CatalogProductList> {
 		const params: Record<string, string> = {};
 		if (query.search) params['search'] = query.search;
 		if (query.missing) params['missing'] = query.missing;
+		if (query.tag) params['tag'] = query.tag;
+		if (query.ids) params['ids'] = query.ids.join(',');
 		if (query.page) params['page'] = String(query.page);
 		if (query.pageSize) params['pageSize'] = String(query.pageSize);
 		return this.http.get<CatalogProductList>(`${environment.apiUrl}/admin/catalog/products`, { params });
@@ -108,6 +116,11 @@ export class ProductService {
 			dryRun,
 			...(action === 'discontinue' ? { replacementPath } : {}),
 		});
+	}
+
+	/** Tags for up to 200 products: some put on, some taken off; `dryRun` also says which tags they have. */
+	changeTags(body: ProductBulkTagsWrite): Observable<ProductBulkTagsResult> {
+		return this.http.post<ProductBulkTagsResult>(`${environment.apiUrl}/admin/catalog/products/bulk/tags`, body);
 	}
 
 	/** Put on sale: products join a sale that has not ended, or a new draft sale. */

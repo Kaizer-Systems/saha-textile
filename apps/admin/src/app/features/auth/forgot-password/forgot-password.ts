@@ -16,11 +16,12 @@ import { Button } from '@shared/ui/button/button';
  * separation is the point — the owner lock marks admin OTP login `DO NOT BUILD AS LOGIN`,
  * so this flow must never be reachable as a way to sign in.
  *
- * The acknowledgement is unconditional. `POST /auth/admin/password/forgot` answers
+ * The acknowledgement says nothing about the account. `POST /auth/admin/password/forgot` answers
  * identically for a real administrator, an unknown identifier, a customer account and a
  * disabled one; branching the UI on the outcome would rebuild the enumeration oracle that
  * generic response exists to remove. A back-office account directory is worth more to an
- * attacker than "no such user" is to a forgetful operator.
+ * attacker than "no such user" is to a forgetful operator. Only when no reset email can go to
+ * anybody does it refuse, for every name alike, and the page says so.
  *
  * The identifier accepts email OR username, matching admin login — an operator who
  * remembers only their username would otherwise have no route back in.
@@ -39,6 +40,7 @@ export class ForgotPassword {
 
 	public readonly submitted = signal(false);
 	public readonly pending = this.authStore.pending;
+	public readonly error = this.authStore.error;
 
 	constructor() {
 		this.form = this.formBuilder.group({
@@ -51,7 +53,7 @@ export class ForgotPassword {
 		this.form.markAllAsTouched();
 		if (!this.form.valid || this.pending()) return;
 
-		await this.authStore.requestPasswordReset((this.form.value.identifier as string).trim());
-		this.submitted.set(true);
+		const { identifier } = this.form.value as { identifier: string };
+		this.submitted.set(await this.authStore.requestPasswordReset(identifier.trim()));
 	}
 }

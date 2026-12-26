@@ -6,6 +6,7 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BanksController } from '../src/banks/banks.controller';
 import { BanksModule } from '../src/banks/banks.module';
 import { BanksService, chipOf } from '../src/banks/banks.service';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Bank accounts (accounts brief BA1–BA3). */
 
@@ -94,6 +95,8 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 					[...store.keys()].slice(0, 1).map((id) => [id, { lastDate: '2026-11-28', toMatch: 6 }]),
 				),
 		} as never,
+		null,
+		dayChecks(),
 	);
 	return { service, store, posted, ledgers };
 }
@@ -150,6 +153,31 @@ describe('adding a bank account (BA2)', () => {
 		await expect(
 			setup({ groups: ['bank_accounts'] }).service.add(write({ kind: 'overdraft' }), manager, NOW),
 		).rejects.toThrow('role_not_mapped:bank_od');
+	});
+});
+
+describe('the day a loan falls due or a deposit matures', () => {
+	const deposit = (patch: Record<string, unknown>) =>
+		write({ kind: 'fixed_deposit', openingOn: '2026-11-01', ...patch });
+
+	it('is the day it was opened or any day after it, years ahead too', async () => {
+		const s = setup({ groups: ['bank_accounts', 'bank_od', 'deposits'] });
+		await expect(s.service.add(deposit({ maturesOn: '2026-10-31' }), manager, NOW)).rejects.toMatchObject(
+			dayRefusal('date_before_event'),
+		);
+		expect([s.store.size, s.posted, s.ledgers]).toEqual([0, [], []]);
+		for (const maturesOn of ['2026-11-01', '2031-11-01'])
+			expect(await s.service.add(deposit({ maturesOn }), manager, NOW)).toMatchObject({ maturesOn });
+	});
+
+	it('is not asked again of one saved so before, only of a new day', async () => {
+		const s = setup();
+		const { id } = await s.service.add(write({ maturesOn: '2027-11-01' }), manager, NOW);
+		s.store.set(id, { ...(s.store.get(id) as BankAccount), maturesOn: '2026-10-01' });
+		const again = (maturesOn: string, version: number) =>
+			s.service.edit(id, { ...(write({ maturesOn }) as object), version } as never, manager, NOW);
+		expect(await again('2026-10-01', 0)).toMatchObject({ maturesOn: '2026-10-01' });
+		await expect(again('2026-10-02', 1)).rejects.toMatchObject(dayRefusal('date_before_event'));
 	});
 });
 
@@ -243,6 +271,7 @@ describe('bank routes', () => {
 	it('read behind accounts.index, change behind accounts.edit, wired into the API', async () => {
 		const svc = {
 			list: vi.fn(async () => 'list'),
+			choices: vi.fn(async () => 'choices'),
 			ifsc: vi.fn(() => 'ifsc'),
 			get: vi.fn(async () => 'get'),
 			add: vi.fn(async () => 'add'),
@@ -258,7 +287,11 @@ describe('bank routes', () => {
 			await c.edit('b', {} as never, p),
 		]).toEqual(['list', 'ifsc', 'get', 'add', 'edit']);
 		const perm = (m: keyof BanksController) => new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m]);
-		expect([perm('list'), perm('ifsc'), perm('get')]).toEqual(Array(3).fill(['accounts.index']));
+		expect([perm('ifsc'), perm('get')]).toEqual(Array(2).fill(['accounts.index']));
+		// Settings pages choose an account by its name: they are never given the list with numbers and balances.
+		expect(perm('list')).toEqual([['accounts.index', 'setting.index']]);
+		expect(await c.list({ userId: 'adm_1', permissions: ['setting.index'] } as never)).toBe('choices');
+		expect(await c.list()).toBe('choices');
 		expect([perm('add'), perm('edit')]).toEqual(Array(2).fill(['accounts.edit']));
 		expect(Reflect.getMetadata('providers', BanksModule)).toContain(BanksService);
 	});

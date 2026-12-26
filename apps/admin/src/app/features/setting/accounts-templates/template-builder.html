@@ -245,13 +245,13 @@
 					>
 						{{ 'tb_valid_from' | transloco }}
 					</label>
-					<input
-						type="date"
-						class="form-control"
-						id="tb_valid_from"
+					<app-date-box
+						boxId="tb_valid_from"
+						field="ruleData.validFrom"
+						[required]="true"
 						[disabled]="!canEdit()"
-						[ngModel]="validFrom()"
-						(ngModelChange)="validFrom.set($event); dirty.set(true)"
+						[value]="validFrom()"
+						(valueChange)="validFrom.set($event); dirty.set(true)"
 					/>
 				</div>
 				<div class="col-md-8">

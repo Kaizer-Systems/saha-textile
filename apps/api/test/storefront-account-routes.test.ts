@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Address, Customer } from '@saha-textile/contracts';
 
 import { AUDIENCE_KEY } from '../src/auth/session.guard';
+import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 
@@ -35,11 +36,17 @@ const principal = (userId: string) => ({ userId, sessionId: `sess_${userId}`, au
 function address(id: string, over: Partial<Address> = {}): Address {
 	return {
 		id,
+		label: 'Home',
 		fullName: 'Ada Lovelace',
 		line1: '12 Analytical Way',
 		city: 'Kolkata',
+		state: 'West Bengal',
+		subdivisionCode: 'WB',
 		postalCode: '700001',
-		country: 'India',
+		country: 'IN',
+		countryCode: 'IN',
+		mobile: { countryCallingCode: '91', number: '9830012345' },
+		altMobile: null,
 		isDefault: false,
 		...over,
 	};
@@ -106,11 +113,11 @@ function harness(): Harness {
 			rows.set(id, next);
 			return next;
 		},
-		updateAddress: async (id: string, addressId: string, patch: Partial<Omit<Address, 'id'>>) => {
-			const found = locate(id, addressId);
+		replaceAddress: async (id: string, entry: Address) => {
+			const found = locate(id, entry.id);
 			if (!found) return null;
 			const addresses = [...found.row.addresses];
-			addresses[found.index] = { ...addresses[found.index], ...patch, id: addressId } as Address;
+			addresses[found.index] = entry;
 			const next = { ...found.row, addresses };
 			rows.set(id, next);
 			return next;
@@ -124,7 +131,30 @@ function harness(): Harness {
 		},
 	};
 
-	result.addresses = new StorefrontAddressesController(customers as never);
+	/** The country data the address book checks every address against. */
+	const geo = {
+		country: async (code: string) =>
+			code === 'IN'
+				? {
+						code: 'IN',
+						name: 'India',
+						callingCode: '91',
+						subdivisionLabel: 'state',
+						postalCodeLabel: 'pin',
+						postalCodeRequired: true,
+						postalCodePattern: '\\d{6}',
+						mobileLengths: [10],
+						hasSubdivisions: true,
+						subdivisions: [{ code: 'WB', name: 'West Bengal', gstStateCode: '19' }],
+					}
+				: null,
+		pin: async () => null,
+		mobileLengths: async () => [10],
+	};
+	result.addresses = new StorefrontAddressesController(
+		customers as never,
+		new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+	);
 	result.profile = new StorefrontProfileController(customers as never);
 	return result as Harness;
 }
@@ -172,7 +202,8 @@ describe('ownership is structural', () => {
 		['remove', (h: Harness) => h.addresses.remove('adr_owner_1', undefined)],
 		['profile', (h: Harness) => h.profile.update({ displayName: 'Ada' }, undefined)],
 	] as const)('%s refuses an unauthenticated caller', async (_name, call) => {
-		await expect(call(harness())).rejects.toThrow(/Authentication required/);
+		// Some of these refuse before they return a promise; Nest answers both the same.
+		await expect((async () => call(harness()))()).rejects.toThrow(/Authentication required/);
 	});
 });
 
@@ -226,9 +257,27 @@ describe('addresses', () => {
 
 	it('patches one of the caller’s own', async () => {
 		const h = harness();
-		const updated = await h.addresses.update('adr_owner_1', { city: 'Delhi' }, principal(OWNER));
+		const updated = await h.addresses.update('adr_owner_1', { city: 'Howrah' }, principal(OWNER));
 
-		expect(updated.addresses[0]?.city).toBe('Delhi');
+		expect(updated.addresses.map((a) => [a.id, a.city])).toEqual([
+			['adr_owner_1', 'Howrah'],
+			['adr_owner_2', 'Kolkata'],
+		]);
+	});
+
+	/** A row saved before the country rules is corrected through the form, never carried forward unchecked. */
+	it('refuses a small change to a row that lacks what an address needs now, naming it', async () => {
+		const h = harness();
+		const { mobile: _mobile, countryCode: _code, label: _label, ...old } = address('adr_old');
+		h.rows.set(OWNER, customer(OWNER, [old as Address]));
+		const refusal = await h.addresses
+			.update('adr_old', { city: 'Howrah' }, principal(OWNER))
+			.catch((error: unknown) => error);
+
+		expect(refusal).toMatchObject({ status: 400 });
+		const { issues } = (refusal as { response: { issues: { path: string }[] } }).response;
+		expect(issues.map((issue) => issue.path)).toEqual(expect.arrayContaining(['countryCode', 'mobile', 'label']));
+		expect(h.rows.get(OWNER)?.addresses[0]?.city).toBe('Kolkata');
 	});
 
 	/**

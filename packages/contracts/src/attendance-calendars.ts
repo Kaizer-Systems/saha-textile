@@ -115,6 +115,8 @@ export const PersonCalendar = z.object({
 		leftOn: IsoDate.nullable(),
 	}),
 	today: IsoDate,
+	/** The oldest day the person may ask to have put right (Settings › Date rules). */
+	askFrom: IsoDate.nullable(),
 	from: IsoDate,
 	to: IsoDate,
 	days: z.array(AttendanceDay),

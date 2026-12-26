@@ -1,4 +1,4 @@
-import type { ShopEvent, ShopEventStatus, ShopEventType } from '@saha-textile/contracts';
+import type { LaunchReport, ShopEvent, ShopEventStatus, ShopEventType } from '@saha-textile/contracts';
 
 import type { Paginated } from './pagination';
 
@@ -21,13 +21,27 @@ export interface ShopEventRepository {
 	list(filter: ShopEventFilter): Promise<Paginated<ShopEvent>>;
 	/** Scheduled and live events: what the shop, the sale prices and the clock read. */
 	listPublished(): Promise<ShopEvent[]>;
-	save(event: ShopEvent): Promise<ShopEvent>;
+	/** Adds a new event. */
+	create(event: ShopEvent): Promise<ShopEvent>;
 	/**
-	 * Moves an event on only if it is still in `from`, so two servers acting on the same
-	 * moment can't both run it. Returns the new event, or null when another got there first.
+	 * Changes these fields and no other, only while the event is still in one of `from`, so two servers acting on the
+	 * same moment can't both do it. With `revision`, only while nobody has changed the event since the copy of that
+	 * revision was read. Every change adds one to the revision. Returns the event after it, or null when another change
+	 * got there first. An event is never written whole again after it is made: a whole copy would bring back what it
+	 * read, such as a sale cancelled since.
 	 */
-	transition(id: string, from: ShopEventStatus, patch: Partial<ShopEvent>): Promise<ShopEvent | null>;
-	remove(id: string): Promise<void>;
+	transition(
+		id: string,
+		from: ShopEventStatus | readonly ShopEventStatus[],
+		patch: Partial<ShopEvent>,
+		revision?: number,
+	): Promise<ShopEvent | null>;
+	/** Notes once that the customer message has gone to everyone; that field alone, whatever happened to the event. */
+	markMessageSent(id: string, at: string): Promise<void>;
+	/** Notes once what a launch's start did; that field alone, whatever happened to the event. */
+	noteLaunch(id: string, report: LaunchReport): Promise<void>;
+	/** Deletes a draft; false when it is no longer one. */
+	remove(id: string): Promise<boolean>;
 	/** Keeps the hash of the event's popup preview link until it expires; a new link replaces it. */
 	setPreview(id: string, tokenHash: string, expiresAt: string): Promise<void>;
 	/** The event whose preview link has this hash, if the link has not expired at `now`. */

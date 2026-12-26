@@ -10,8 +10,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -27,7 +26,7 @@ import type {
 
 /** A template's words: a code the builder refuses with, else the failure. */
 export function templateWords(code: string, translate: (key: string) => string): string {
-	return /^(template_|duplicate_template_code)/.test(code)
+	return /^(template_|duplicate_template_code|law_updates_changed|books_not_set_up)/.test(code)
 		? translate(`at_problem_${code.split(':')[0]}`)
 		: translate('at_action_failed');
 }
@@ -213,12 +212,6 @@ export class AccountsTemplatesPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 }

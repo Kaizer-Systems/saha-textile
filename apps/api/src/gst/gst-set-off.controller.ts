@@ -1,6 +1,6 @@
 import { Body, Controller, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { GstDistributionPost, GstSetOffPost } from '@saha-textile/contracts';
+import { GstDistributionPost, GstPostingsUndo, GstSetOffPost } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -36,5 +36,19 @@ export class GstSetOffController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.setOff.distribute(id, body, principal);
+	}
+
+	@Post(':id/postings/undo')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'gstPostingsUndo',
+		summary: 'Undo a return’s set-off, challan or distribution while the return is not marked filed',
+	})
+	undo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(GstPostingsUndo)) body: GstPostingsUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.setOff.undo(id, body, principal);
 	}
 }

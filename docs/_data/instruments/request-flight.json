@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-23",
+	"lastVerified": "2026-12-26",
 	"sourceOfTruth": [
 		"apps/api/src/shop-checkout/shop-checkout.controller.ts",
 		"apps/api/src/shop-checkout/shop-checkout.service.ts",
@@ -32,7 +32,7 @@
 			"sublabel": "Storefront checkout",
 			"kind": "real",
 			"file": "apps/storefront/src/app/core/checkout/checkout.gateway.ts",
-			"current": "The checkout page calls `POST /storefront/checkout/quote` to show the totals, then `POST /storefront/checkout/place` when the shopper presses Pay. It sends a fresh `idempotencyKey` and the totals it showed, and follows the returned gateway handoff.",
+			"current": "The checkout page calls `POST /storefront/checkout/quote` to show the totals, then `POST /storefront/checkout/place` when the shopper presses Pay. It sends a fresh `idempotencyKey`, the `seen` value the quote on screen carried and the totals it showed, and follows the returned gateway handoff.",
 			"target": "The page never supplies a user id, price or stock figure."
 		},
 		{
@@ -59,8 +59,8 @@
 			"sublabel": "Dedupe by key",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "The key `shop:<userId>:<idempotencyKey>` is looked up first. A repeat press reuses the existing `awaiting_payment` order and renews its stock hold; a unique index on `idempotencyKey` catches two requests that race.",
-			"target": "The key is looked up before any write."
+			"current": "The request's key `shop:<userId>:<idempotencyKey>` is looked up first, then the checkout's key: a hash of the customer, the `seen` value and the buyer's business details. Either way a repeat press, in the same tab or another, reuses an order still `awaiting_payment` and renews its stock hold, or is answered with an order placed already. Two requests that race are caught by a unique index on `idempotencyKey` and by the unique key `shop_order_per_checkout` on `checkoutKey` among orders that are not cancelled.",
+			"target": "Both keys are looked up before any write."
 		},
 		{
 			"id": "request-context",
@@ -77,7 +77,7 @@
 			"sublabel": "ShopCheckoutService.place",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency, gift cards and the customer wallet. It refuses with a coded 409 when Pay is off (`pay_blocked`) or when the total differs from what the shopper saw (`checkout_amount_changed`).",
+			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency, gift cards and the customer wallet. From the same figures it works out `seen`, one value for everything the order is made from (core `checkoutSeenText`, hashed). It refuses with a coded 409 when Pay is off (`pay_blocked`) or when that value differs from the one the page sent, because a price, a coupon, the bag, an address or the rate changed while the page was open (`checkout_amount_changed`).",
 			"target": "The quote and the place step share one pricing code, so they cannot disagree."
 		},
 		{
@@ -95,7 +95,7 @@
 			"sublabel": "Unit of work",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
-			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and pay the gift card and wallet shares. A failure rolls all of them back. When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits. A counting format is not moved past the number that clashed.",
+			"current": "`TransactionManagerPort.withTransaction` wraps these steps: take the order number from the document numbers, choose the place the order goes from (`OrderStock.route`), keep the pieces in stock there (`OrderStock.reserve`, a 15 minute hold), create the order with its request key and its checkout key, pay the gift card and wallet shares, and take the coupon uses. A failure rolls all of them back. When the shopper's own earlier unpaid order holds the last pieces, a coupon use or the balance this order needs, the step runs again and this order takes its place (`takingOver`). When the order number meets one already given, the whole save runs again, up to four more times, and takes a number again: the two random formats draw new digits, and a counting format's counter is first moved past the number that clashed. When another request made the order for the same checkout first, everything is rolled back and that order is used.",
 			"target": "The payment attempt record is saved inside the same transaction. The code saves it just after the transaction."
 		},
 		{
@@ -104,7 +104,7 @@
 			"sublabel": "Order repository → Mongo",
 			"kind": "real",
 			"file": "packages/adapters-db-mongo/src/repositories/orders-build.repository.ts",
-			"current": "`MongoAdminOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number or the idempotency key.",
+			"current": "`MongoAdminOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number, the idempotency key or the checkout key.",
 			"target": "Repositories accept the opaque transaction context only through their ports."
 		},
 		{
@@ -113,7 +113,7 @@
 			"sublabel": "Payment · stock · wallet",
 			"kind": "real",
 			"file": "apps/api/src/shop-checkout/shop-payments.service.ts",
-			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the INR or PayPal gateway port for a handoff (a redirect or a form post). When the gift card and wallet shares already pay the whole order, `placedByWallet` places it at once and no gateway is called.",
+			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the gateway that Settings › Payment method routes the order's currency to (`gatewayForNewPayment`) for a handoff (a redirect or a form post). When nothing is left to pay, because the gift card and wallet shares cover the order or its discounts took the whole price, `placeWhenNothingDue` places it at once and no gateway is called.",
 			"target": "Each stage writes an immutable audit event, and the payment attempt is saved inside the order transaction."
 		},
 		{

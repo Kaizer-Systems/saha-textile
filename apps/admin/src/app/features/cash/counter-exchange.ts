@@ -4,12 +4,21 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { COUNTER_KEYS, CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import { apiProblem, openPdf, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import {
+	apiIssueParams,
+	apiProblem,
+	openPdf,
+	requestKey,
+	shortDate,
+	StockQuantityPipe,
+} from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
@@ -33,7 +42,11 @@ interface BackRow {
 	left: number;
 	/** Pieces, or fabric counted in tenths of a metre (MTR). */
 	unit: 'PCS' | 'MTR';
-	unitPriceINR: number;
+	/** The invoice line: what comes back is worth its part of the line's own total, as the credit note gives. */
+	invoiced: { quantity: number; totalINR: number };
+	/** Sold as not returnable: it comes back only for a fault (damaged, the wrong item, not as described). */
+	faultOnly: boolean;
+	/** Some are left, and the returns desk takes them back for the reason chosen. */
 	returnable: boolean;
 }
 
@@ -113,6 +126,8 @@ export class CounterExchangePage {
 	readonly settle = signal<CounterPaymentMethod>('cash');
 	readonly reference = signal('');
 	readonly busy = signal(false);
+	/** The exchange's own key, sent with every press and kept until the exchange is made. */
+	private exchangeKey = requestKey('counter-exchange');
 	/** The new bill's salesman as picked here; `undefined` until someone is picked or cleared: the old bill's. */
 	readonly pickedSalesman = signal<CounterSalesman | null | undefined>(undefined);
 	readonly salesman = computed<CounterSalesman | null>(() => {
@@ -130,13 +145,12 @@ export class CounterExchangePage {
 			title: line.title,
 			left: line.bought - line.returnedBefore,
 			unit: line.unit,
-			unitPriceINR: line.unitPriceINR,
-			returnable: line.returnable && line.bought > line.returnedBefore,
+			invoiced: line.invoiced,
+			faultOnly: !line.returnable,
+			returnable: returnTaken(line.returnable, this.reason()) && line.bought > line.returnedBefore,
 		})),
 	);
-	readonly backINR = computed(() =>
-		round2(this.rows().reduce((sum, row) => sum + (this.back()[row.lineId]?.quantity ?? 0) * row.unitPriceINR, 0)),
-	);
+	readonly backINR = computed(() => round2(this.rows().reduce((sum, row) => sum + this.backWorth(row), 0)));
 	readonly quote = injectQuery(() => {
 		const bill = this.bill.data();
 		const lines = this.out().map((row) => ({
@@ -186,8 +200,13 @@ export class CounterExchangePage {
 			const { orderId } = await firstValueFrom(this.gateway.find(typed));
 			await this.router.navigate(['/cash/exchange', orderId]);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		}
+	}
+
+	/** What the picked part of a line gives back. */
+	backWorth(row: BackRow): number {
+		return partOfInvoiceLine(row.invoiced, this.back()[row.lineId]?.quantity ?? 0);
 	}
 
 	/** Fabric is kept in tenths of a metre: its box and limit read in metres; pieces as they are. */
@@ -201,6 +220,13 @@ export class CounterExchangePage {
 		const units = row.unit === 'MTR' ? Math.round(typed * 10) : Math.floor(typed);
 		const clamped = Math.max(0, Math.min(row.left, units));
 		this.back.update((all) => ({ ...all, [row.lineId]: { quantity: clamped, goes: current?.goes ?? 'stock' } }));
+	}
+
+	/** Another reason: pieces that can't come back for it are no longer picked. */
+	setReason(reason: ReturnReason): void {
+		this.reason.set(reason);
+		const kept = new Set(this.rows().flatMap((row) => (row.returnable ? [row.lineId] : [])));
+		this.back.update((all) => Object.fromEntries(Object.entries(all).filter(([lineId]) => kept.has(lineId))));
 	}
 
 	setGoes(row: BackRow, goes: 'stock' | 'damaged'): void {
@@ -282,11 +308,13 @@ export class CounterExchangePage {
 			expectedBackINR: this.backINR(),
 			expectedOutINR: this.outINR(),
 			...(salesman ? { salesmanEmployeeId: salesman.employeeId } : {}),
+			requestKey: this.exchangeKey,
 		};
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
 			const done = await firstValueFrom(this.gateway.exchange(orderId, write));
+			this.exchangeKey = requestKey('counter-exchange');
 			this.notifier.showSuccess(
 				this.transloco.translate('counter_exchanged', {
 					note: done.creditNoteNumber,
@@ -299,7 +327,14 @@ export class CounterExchangePage {
 			this.pickedSalesman.set(undefined);
 			await this.router.navigate(['/cash/exchange']);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed')));
+			const code = apiProblem(error, 'cash_failed');
+			// Told that an earlier press went through with other pieces: what is exchanged next is another exchange, from
+			// the bill as it stands now.
+			if (code === 'counter_exchange_already_made') {
+				this.exchangeKey = requestKey('counter-exchange');
+				void this.bill.refetch();
+			}
+			this.problem.set(counterProblemKey(code, apiIssueParams(error)));
 		} finally {
 			this.busy.set(false);
 		}

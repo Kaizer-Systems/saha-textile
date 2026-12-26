@@ -4,12 +4,13 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { computeReturnTotals } from '@saha-textile/core-domain/purchasing';
+import { computeReturnTotals, keptOutAtCheck } from '@saha-textile/core-domain/purchasing';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, StockQuantityPipe, apiProblem, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { RupeesPipe, StockQuantityPipe, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -83,10 +84,20 @@ export class ReturnForm {
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 
-	readonly reasons = RETURN_REASONS;
 	readonly existing = signal<PurchaseReturn | null>(null);
+	/** A draft the goods check made: its pieces and its location stay; only the reason, the note and photos change. */
+	readonly checked = computed(() => {
+		const doc = this.existing();
+		return !!doc && keptOutAtCheck(doc);
+	});
+	/** The reasons to choose from: pieces that arrived are never short supplied, and pieces that never came only that. */
+	readonly reasons = computed(() =>
+		this.checked() ? RETURN_REASONS.filter((reason) => kindFor(reason) === this.existing()?.kind) : RETURN_REASONS,
+	);
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly holdId = signal<string | null>(this.route.snapshot.queryParamMap.get('hold'));
+	/** Where the held pieces are, from Held pieces: they can only leave from there. */
+	private readonly heldAt = this.route.snapshot.queryParamMap.get('location');
 	readonly reason = signal<PurchaseReturnReason>('quality_after_accepting');
 	readonly note = signal('');
 	readonly photos = signal<Array<{ assetId: string; name: string }>>([]);
@@ -100,6 +111,8 @@ export class ReturnForm {
 	/* the posted entry picker, when the return did not start from an entry */
 	readonly entrySearch = signal('');
 	readonly entryOptions = signal<PurchaseEntryListRow[]>([]);
+	/** The entries could not be read: the list says so, never "nothing found". */
+	readonly entriesUnread = signal(false);
 	readonly entrySelect = computed<Select2Data>(() =>
 		this.entryOptions().map((row) => ({
 			value: row.id,
@@ -134,9 +147,19 @@ export class ReturnForm {
 			return parsed.units > row.line.freeToReturn ? 'pr_more_than_free' : null;
 		}),
 	);
+	/** Audit F-10: the goods check's own return drafts for the picked lines, while this one says Damaged on arrival. */
+	readonly checkDrafts = computed(() => {
+		if (this.checked() || this.reason() !== 'damaged_on_arrival') return [];
+		const ids = this.picked().flatMap(({ row }) => row.line.keptOutAtCheck?.draftReturnId ?? []);
+		return [...new Set(ids)];
+	});
+	/** The drafts the person ticked as seen: another draft asks again. */
+	readonly seenDrafts = signal<readonly string[]>([]);
+	readonly draftsSeen = computed(() => this.checkDrafts().every((id) => this.seenDrafts().includes(id)));
 	readonly canSave = computed(
 		() =>
 			!this.saving() &&
+			this.draftsSeen() &&
 			!!this.entry() &&
 			!!this.locationId() &&
 			this.picked().length > 0 &&
@@ -178,7 +201,7 @@ export class ReturnForm {
 			this.holdId.set(doc.holdId);
 			await this.useEntry(doc.purchaseEntryId, doc);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -189,8 +212,10 @@ export class ReturnForm {
 				this.gateway.entries({ filter: 'all', page: 1, pageSize: 30, ...(q ? { q } : {}) }),
 			);
 			this.entryOptions.set(page.items.filter((row) => row.status === 'posted'));
+			this.entriesUnread.set(false);
 		} catch {
 			this.entryOptions.set([]);
+			this.entriesUnread.set(true);
 		}
 	}
 
@@ -200,14 +225,14 @@ export class ReturnForm {
 	}
 
 	/**
-	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else the entry's
-	 * Received at (else the reader's first location).
+	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else where the pieces
+	 * are held, else the entry's Received at (else the reader's first location).
 	 */
 	async useEntry(entryId: string, doc: PurchaseReturn | null = null): Promise<void> {
 		try {
 			const entry = await firstValueFrom(this.gateway.entry(entryId));
 			const kept = this.entry()?.id === entryId ? this.locationId() : '';
-			const from = kept || doc?.locationId || entry.locationId || '';
+			const from = kept || doc?.locationId || this.heldAt || entry.locationId || '';
 			const locationId = this.places.pick(from) || from;
 			const lines = await firstValueFrom(
 				this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
@@ -215,8 +240,16 @@ export class ReturnForm {
 			this.entry.set(entry);
 			this.locationId.set(locationId);
 			const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
+			// The check's own lines were never in stock: what stock has free says nothing about them.
+			const shown =
+				doc && keptOutAtCheck(doc)
+					? lines.flatMap((line) => {
+							const units = typed.get(line.entryLineId);
+							return units === undefined ? [] : [{ ...line, freeToReturn: units }];
+						})
+					: lines;
 			this.rows.set(
-				lines.map((line) => {
+				shown.map((line) => {
 					const units = typed.get(line.entryLineId) ?? (this.holdId() ? line.freeToReturn : 0);
 					return {
 						line,
@@ -225,7 +258,7 @@ export class ReturnForm {
 				}),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		}
 	}
 
@@ -304,6 +337,7 @@ export class ReturnForm {
 						quantity: item.units,
 					})),
 					holdId: this.holdId(),
+					acceptedCheckReturnIds: this.checkDrafts(),
 					...(existing ? { version: existing.version } : {}),
 				}),
 			);
@@ -315,7 +349,7 @@ export class ReturnForm {
 			}
 			return saved;
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
+			const message = purchaseRefusal(error, this.transloco);
 			if (apiStatus(error) === 409) this.conflict.set(message);
 			else this.notifier.showError(message);
 			return null;

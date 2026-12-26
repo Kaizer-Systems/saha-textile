@@ -1,5 +1,6 @@
 import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 
+import { indiaClock } from '@saha-textile/release-console-contracts';
 import { QueryClient, onlineManager } from '@tanstack/angular-query-experimental';
 
 import { CONSOLE_API } from './console-api';
@@ -35,7 +36,7 @@ export function signedOut(answer: { status: number; type: string } | null): bool
 
 /** The time of day as the live pill and its line write it ("06:01:54"). */
 export function seenAt(ms: number): string {
-	return new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
+	return indiaClock(ms, true);
 }
 
 /**

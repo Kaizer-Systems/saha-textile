@@ -159,12 +159,14 @@
 				>
 					{{ 'bank_matures_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="bank_matures"
-					type="date"
-					[ngModel]="form().maturesOn"
-					(ngModelChange)="set('maturesOn', $event || null)"
+				<app-date-box
+					boxId="bank_matures"
+					field="bankAccount.maturesOn"
+					[record]="id()"
+					[follows]="opened()"
+					[saved]="maturesSaved()"
+					[value]="form().maturesOn ?? ''"
+					(valueChange)="set('maturesOn', $event || null)"
 				/>
 			</div>
 			}
@@ -198,13 +200,12 @@
 				>
 					{{ 'bank_as_on' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="bank_opening_on"
-					type="date"
+				<app-date-box
+					boxId="bank_opening_on"
+					field="bankAccount.openingOn"
 					[disabled]="!!id()"
-					[ngModel]="form().openingOn"
-					(ngModelChange)="set('openingOn', $event || null)"
+					[value]="form().openingOn ?? ''"
+					(valueChange)="set('openingOn', $event || null)"
 				/>
 			</div>
 			<div class="col-md-4">
@@ -265,7 +266,7 @@
 			class="alert alert-danger mt-3 mb-0"
 			role="alert"
 		>
-			{{ p | transloco }} @if (inUse().length) {
+			{{ p.key | transloco: p.params }} @if (inUse().length) {
 			<ul class="mt-1 mb-0">
 				@for (reason of inUse(); track reason) {
 				<li>{{ reason | transloco }}</li>

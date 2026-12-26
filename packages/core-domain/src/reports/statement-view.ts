@@ -8,11 +8,18 @@ import type {
 	StatementViewLine,
 	StatementNote,
 	StatementNoteRow,
+	StatementNoteText,
 	StatementWords,
 } from '@saha-textile/contracts';
 
 import { rolesOf } from '../ledger/roles';
 import type { ReportBooks } from '../templates/report-rules';
+
+/** A note in words: what a year's close settled by a person's word (`yearEndStockNote`, `payrollOutsideNote`). */
+export interface StatementTextNote {
+	kind: 'stockCount' | 'payrollOutside';
+	texts: StatementNoteText[];
+}
 
 /** What a statement is worked out from, besides its layout's rows (`reportRows`). */
 export interface StatementShape {
@@ -35,6 +42,8 @@ export interface StatementShape {
 	periodRows?: Readonly<Record<string, readonly { label: string; paise: number }[]>>;
 	/** E10: a balance sheet's contingent liabilities note (the layout's title), after the lines' notes; none when empty. */
 	contingent?: { title: string; rows: readonly { label: string; paise: number }[] } | null;
+	/** A-27, C-19: a note in words about the year's close, last of all; none when it says nothing. */
+	yearClose?: StatementTextNote | null;
 }
 
 export interface StatementView {
@@ -192,6 +201,18 @@ export function statementView(shape: StatementShape): StatementView {
 			kind: 'contingent',
 			rows: contingent.rows.map((r) => ({ ledgerId: null, label: r.label, words: null, paise: r.paise })),
 			paise: contingent.rows.reduce((sum, r) => sum + r.paise, 0),
+			openingOn: null,
+		});
+	const said = shape.yearClose;
+	if (said?.texts.length)
+		notes.push({
+			number: shape.firstNote + notes.length,
+			key: said.kind,
+			title: '',
+			kind: said.kind,
+			rows: [],
+			texts: said.texts,
+			paise: 0,
 			openingOn: null,
 		});
 	return { lines, notes, checks: shape.kind === 'balanceSheet' ? balanceChecks(rows, lines, shape) : [] };

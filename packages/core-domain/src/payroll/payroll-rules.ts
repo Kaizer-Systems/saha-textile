@@ -136,6 +136,10 @@ export interface PayResult {
 	netPaise: number;
 }
 
+/** Whether a full month's salary is within the ESI limit of the rules in force. */
+export const esiCovers = (monthSalaryPaise: number, rules: Pick<PayrollRules, 'esiGrossLimitPaise'>): boolean =>
+	monthSalaryPaise <= rules.esiGrossLimitPaise;
+
 /** A month's pay: each head paid for the days worked, then PF, ESI, professional tax, TDS and the advance. */
 export function monthPay(input: PayInput): PayResult {
 	const share = input.daysInMonth > 0 ? Math.min(input.paidDays, input.daysInMonth) / input.daysInMonth : 0;
@@ -157,10 +161,10 @@ export function monthPay(input: PayInput): PayResult {
 	const pfEmployeePaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
 	const epsPaise = input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0;
 	const pfEmployerPaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
-	// Brief 26 N6: coverage is judged on the month's own pay; extra-day pay and arrears are wages for the
-	// contribution but don't take a person out of ESI.
-	const coveredOn = grossPaise - (input.extraPaise ?? 0) - (input.arrears?.grossPaise ?? 0) - commission;
-	const esiDue = input.esiOn && grossPaise > 0 && coveredOn <= r.esiGrossLimitPaise;
+	// Cover is judged on the full month's salary, however few of its days are paid: a month cut short never brings
+	// anyone under the limit. Brief 26 N6: extra-day pay, arrears and commission are wages for the contribution but
+	// don't take a person out of ESI.
+	const esiDue = input.esiOn && grossPaise > 0 && esiCovers(structureTotal(input.structure), r);
 	// Commission is in the ESI wages only when the rules say so (else through the half-of-pay add-back).
 	const esiBase = counts?.esi
 		? grossPaise

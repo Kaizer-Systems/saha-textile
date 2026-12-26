@@ -7,6 +7,7 @@ import { scalingRulesSchema } from '@saha-textile/release-console-contracts/scal
 
 import { type Io, diskIo, readJson } from './io.js';
 import { OpsReader } from './ops.js';
+import { ownServer } from './own-server.js';
 import { Scaler } from './scaler.js';
 import { type Settings, pathsOf, readSettings } from './settings.js';
 import { SystemReader } from './system.js';
@@ -63,6 +64,7 @@ export async function decisionEvery(io: Io, rulesPath: string): Promise<number> 
 export async function start(settings: Settings, log: (text: string) => void = console.log): Promise<Running> {
 	const paths = pathsOf(settings);
 	const edge = new EdgeFigures();
+	const server = async () => (await ownServer(diskIo, paths.self))?.server ?? null;
 	const scaler = new Scaler({
 		paths,
 		io: diskIo,
@@ -70,8 +72,8 @@ export async function start(settings: Settings, log: (text: string) => void = co
 		now: Date.now,
 		system: new SystemReader(settings.HOST_PROC, settings.HOST_CGROUP),
 		edge,
-		ops: new OpsReader(settings.OPS_URL, settings.OPS_TOKEN, fetch),
-		watch: settings.OPS_TOKEN ? new WatchClient(settings.OPS_URL, settings.OPS_TOKEN, fetch) : null,
+		ops: new OpsReader(settings.OPS_URL, settings.OPS_TOKEN, fetch, server),
+		watch: settings.OPS_TOKEN ? new WatchClient(settings.OPS_URL, settings.OPS_TOKEN, fetch, server) : null,
 		edgeStatusUrl: settings.EDGE_STATUS_URL,
 		log,
 	});

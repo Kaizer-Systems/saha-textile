@@ -42,6 +42,15 @@ export type CustomerUpdateInput = {
 };
 
 /**
+ * A sign-in address staff change on a customer's behalf: each one from the value the account holds to the new one.
+ * `from` is what the caller read; the write happens only while the account still holds it.
+ */
+export type SignInAddressChange = {
+	email?: { from: string | null; to: string };
+	phone?: { from: string | null; to: string };
+};
+
+/**
  * Public customer persistence (`customers` collection).
  *
  * Credential material is reachable only through `CustomerAuthRepository` — this port
@@ -67,6 +76,15 @@ export interface CustomerRepository {
 	create(customer: Customer): Promise<Customer>;
 	update(customerId: string, patch: CustomerUpdateInput): Promise<Customer | null>;
 	setStatus(customerId: string, status: CustomerStatus): Promise<Customer | null>;
+	/**
+	 * Moves a live customer's sign-in email or mobile on staff's word, in ONE write: the new value, its "proved" flag
+	 * cleared (nobody has proved the new address), and the token version raised so every access token already issued
+	 * is dead on its next request. The write is made only while the account still holds the `from` value, so two
+	 * saves of the same change, on any number of API copies, change it once: the other is answered null and writes no
+	 * audit row and sends no notice. Joins an open transaction. Throws `DuplicateIdentifierError` when another live
+	 * customer holds the new value: the unique index decides, not a read beforehand.
+	 */
+	changeSignInAddress(customerId: string, change: SignInAddressChange): Promise<Customer | null>;
 	/**
 	 * Soft-deletes a live customer in ONE write (`DEC-CUSTOMER-SOFT-DELETE-OPS`).
 	 *

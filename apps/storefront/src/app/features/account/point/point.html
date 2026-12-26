@@ -43,7 +43,7 @@
 				@for (transaction of (point$ | async)?.transactions?.data ; track transaction;let i = $index) {
 				<tr>
 					<td>{{ i + 1 }}</td>
-					<td>{{ transaction?.created_at | date: 'dd MMM yyyy hh:mm:a' }}</td>
+					<td>{{ transaction?.created_at | date: 'dd MMM yyyy hh:mm:a' : '+0530' }}</td>
 					<td>{{ transaction.amount }}</td>
 					<td>{{ transaction.detail }}</td>
 					<td>

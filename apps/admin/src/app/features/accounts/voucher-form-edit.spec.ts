@@ -1,15 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -79,7 +84,20 @@ const POSTED = {
 	],
 	version: 1,
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** A refusal as the API sends it: the code in its issue, a general sentence in its message. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
+/** The words of the refusals below: a code with none is said in the general ones. */
+const REFUSED = Object.fromEntries(
+	[
+		'accounts_voucher_changed',
+		'accounts_cash_sheet_closed',
+		'accounts_refused_posted_by_document',
+		'accounts_voucher_not_editable',
+		'accounts_location_out_of_scope',
+	].map((key) => [key, `words of ${key}`]),
+);
 
 function setup(
 	options: {
@@ -115,12 +133,13 @@ function setup(
 		imports: [
 			VoucherFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'jv_1' })) } },
@@ -223,11 +242,11 @@ describe('editing a posted voucher (E1)', () => {
 		page.reason.set('Booked to Repairs by mistake');
 		for (let i = 0; i < editFails.length; i += 1) await page.save();
 		expect(notifier.showError.mock.calls.map((c) => c[0])).toEqual([
-			'accounts_voucher_changed',
-			'accounts_cash_sheet_closed',
-			'accounts_refused_posted_by_document',
-			'accounts_voucher_not_editable',
-			'accounts_location_out_of_scope',
+			'words of accounts_voucher_changed',
+			'words of accounts_cash_sheet_closed',
+			'words of accounts_refused_posted_by_document',
+			'words of accounts_voucher_not_editable',
+			'words of accounts_location_out_of_scope',
 			'accounts_problem_period_locked',
 			'accounts_post_failed',
 			'accounts_post_failed',
@@ -314,7 +333,7 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 			{ ledgerId: 'hdfc', locationId: 'loc_kol', debitPaise: 0, creditPaise: 1180, narration: '' },
 		]);
 		// Another day reads that day's rate: the figures stay shown meanwhile, and Save waits for it.
-		page.pickDate({ period: 'custom', from: '2026-06-01', to: '2026-06-01' });
+		page.date.set('2026-06-01');
 		await vi.waitFor(() => expect(gateway.taxRate).toHaveBeenCalledWith('jv_1', '2026-06-01'));
 		await vi.waitFor(() => expect(page.taxRate.isPlaceholderData()).toBe(true));
 		expect([page.checks().noSystemLedger, page.canSave()]).toEqual([true, false]);
@@ -403,22 +422,31 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 	});
 });
 
-describe('the two days on the admin’s date picker (B6-ED3)', () => {
-	it('takes the day picked, and clears the reversal day', async () => {
+describe('the two days of a voucher, picked in the calendar', () => {
+	it('keeps the day it holds, plans the reversal for a later day, and clears it', async () => {
 		const { fixture, page } = await opened();
-		page.pickDate({ period: 'custom' });
-		expect(page.date()).toBe('2026-12-12');
-		page.pickReverseOn({ period: 'custom' });
-		expect(page.reverseOn()).toBe('');
-		page.pickReverseOn({ period: 'custom', from: '2027-01-01', to: '2027-01-01' });
-		expect(page.reverseOn()).toBe('2027-01-01');
+		page.reason.set('Rent of December');
+		expect([page.date(), page.canSave()]).toEqual(['2026-12-12', true]);
+		pickDay(el(fixture, '#voucher_reverse_on'), '2027-01-01');
+		fixture.detectChanges();
+		expect([page.reverseOn(), page.ownDay()]).toEqual([
+			'2027-01-01',
+			[{ event: 'after_voucher', on: '2026-12-13' }],
+		]);
 		expect(page.dayShown('2027-01-01')).toContain('2027');
+		el(fixture, 'app-date-box button[title="date_clear"]')?.click();
 		fixture.detectChanges();
-		(el<HTMLButtonElement>(fixture, '#voucher_reverse_on_clear') as HTMLButtonElement).click();
 		expect(page.reverseOn()).toBe('');
-		fixture.detectChanges();
-		expect(el(fixture, '#voucher_reverse_on_clear')).toBeNull();
-		expect(el(fixture, 'app-period-picker#voucher_date')).not.toBeNull();
 		expect(el(fixture, 'button#voucher_attach')).not.toBeNull();
+	});
+
+	it('is not saved without a day, or with one that no longer stands', async () => {
+		const { fixture, page } = await opened();
+		page.reason.set('Rent of December');
+		page.date.set('');
+		expect([page.canSave(), page.ownDay()]).toEqual([false, [{ event: 'after_voucher', on: null }]]);
+		page.date.set('2027-12-12');
+		fixture.detectChanges();
+		expect([page.checks().balanced, page.canSave()]).toEqual([true, false]);
 	});
 });

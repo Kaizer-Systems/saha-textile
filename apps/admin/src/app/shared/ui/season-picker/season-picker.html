@@ -24,6 +24,12 @@
 		<div class="px-3 pt-2 pb-2">
 			<h6 class="txt-primary mb-1">{{ 'gd_season_title' | transloco }}</h6>
 			<span class="txt-primary small fw-semibold d-block mb-2">{{ 'gd_season_custom' | transloco }}</span>
+			@if (line(); as limits) {
+			<p class="help-text mb-2">
+				<b>{{ limits.strong }}</b>
+				{{ limits.rest }}
+			</p>
+			}
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
@@ -39,6 +45,7 @@
 					class="dropdown-menu show position-static w-100 shadow-none"
 					(dateSelect)="onDateSelection($event)"
 					[dayTemplate]="day"
+					[markDisabled]="shut()"
 					[startDate]="fromDate() ?? undefined"
 					outsideDays="hidden"
 				/>
@@ -46,7 +53,22 @@
 					#day
 					let-date
 					let-focused="focused"
+					let-disabled="disabled"
 				>
+					@if (disabled) {
+					<!-- The calendar lets no pointer onto a shut day; its reason needs one. -->
+					<span
+						class="pe-auto"
+						[title]="why()(dayOf(date)) ?? ''"
+					>
+						<span
+							class="custom-day pe-none text-muted opacity-50"
+							[class.focused]="focused"
+						>
+							{{ date.day }}
+						</span>
+					</span>
+					} @else {
 					<span
 						class="custom-day"
 						[class.focused]="focused"
@@ -57,6 +79,7 @@
 					>
 						{{ date.day }}
 					</span>
+					}
 				</ng-template>
 			</div>
 			}
@@ -74,6 +97,14 @@
 				<span class="ms-2">{{ 'gd_season_every_year' | transloco }}</span>
 			</div>
 			<p class="help-text mb-2">{{ help() }}</p>
+			@if (refusal(); as refused) {
+			<div
+				class="invalid-feedback d-block mb-2"
+				id="gd_season_refused"
+			>
+				{{ refused }}
+			</div>
+			}
 			<div class="d-flex justify-content-between">
 				<button
 					type="button"
@@ -87,6 +118,7 @@
 					type="button"
 					class="btn btn-sm btn-theme"
 					id="gd_season_done"
+					[disabled]="!ready()"
 					(click)="done(dropdown)"
 				>
 					{{ 'done' | transloco }}

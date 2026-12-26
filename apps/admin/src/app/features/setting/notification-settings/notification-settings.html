@@ -38,7 +38,9 @@
 						<th>{{ 'category' | transloco }}</th>
 						<th>{{ 'enabled' | transloco }}</th>
 						<th>{{ 'used_this_period' | transloco }}</th>
+						<th>{{ 'ntpl_count_starts' | transloco }}</th>
 						<th>{{ 'plan_limit' | transloco }}</th>
+						<th>{{ 'ntpl_turn_off_at_limit' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -56,14 +58,70 @@
 									[attr.aria-label]="row.channel + ' ' + row.category"
 								/>
 							</div>
+							@if (row.stoppedAtLimitAt && !row.enabled) {
+							<small class="text-danger d-block">
+								{{ 'ntpl_stopped_at_limit' | transloco: { date: day(row.stoppedAtLimitAt) } }}
+							</small>
+							@if (row.category === 'transactional') {
+							<small class="text-muted d-block">{{ 'ntpl_security_still_goes' | transloco }}</small>
+							<button
+								type="button"
+								class="btn btn-sm btn-outline-primary mt-1"
+								[id]="'plan_stop_all_' + row.id"
+								(click)="toggleEnabled(row, false)"
+							>
+								{{ 'ntpl_stop_security_too' | transloco }}
+							</button>
+							} }
 						</td>
 						<td>{{ row.usedThisPeriod }}</td>
-						<td>{{ row.planLimit ?? '—' }}</td>
+						<td>
+							<select2
+								class="custom-select d-block"
+								[id]="'plan_period_' + row.id"
+								[data]="periods()"
+								[value]="row.planPeriod"
+								(update)="setPeriod(row, $event.value)"
+							/>
+							@if (row.periodResetAt) {
+							<small class="text-muted text-nowrap">
+								{{ 'ntpl_next_start' | transloco: { date: day(row.periodResetAt) } }}
+							</small>
+							}
+						</td>
+						<td>
+							<input
+								numbersOnly
+								class="form-control"
+								type="number"
+								min="0"
+								[id]="'plan_limit_' + row.id"
+								[value]="row.planLimit ?? ''"
+								[placeholder]="'ntpl_no_limit' | transloco"
+								[attr.aria-label]="('plan_limit' | transloco) + ' ' + row.channel + ' ' + row.category"
+								(change)="setLimit(row, $event)"
+							/>
+						</td>
+						<td>
+							<div class="form-check">
+								<input
+									class="checkbox_animated form-check-input"
+									type="checkbox"
+									[id]="'plan_off_' + row.id"
+									[checked]="row.autoDisableAtLimit"
+									[attr.aria-label]="('ntpl_turn_off_at_limit' | transloco) + ' ' + row.channel + ' ' +
+									row.category"
+									(change)="setTurnsOff(row, $event)"
+								/>
+							</div>
+						</td>
 					</tr>
 					}
 				</tbody>
 			</table>
 		</div>
+
+		<p class="small text-muted mb-4">{{ 'ntpl_limit_help' | transloco }}</p>
 
 		<h5 class="mb-3">{{ 'notification_templates' | transloco }}</h5>
 		<p class="small text-muted mb-3">{{ 'ntpl_one_row_per_message' | transloco }}</p>
@@ -203,10 +261,12 @@
 								>
 									{{ 'ntpl_not_used' | transloco }}
 								</option>
-								<option value="draft">draft</option>
-								<option value="pending_approval">pending_approval</option>
-								<option value="approved">approved</option>
-								<option value="disabled">disabled</option>
+								<option value="draft">{{ 'ntpl_status_draft' | transloco }}</option>
+								<option value="pending_approval">
+									{{ 'ntpl_status_pending_approval' | transloco }}
+								</option>
+								<option value="approved">{{ 'ntpl_status_approved' | transloco }}</option>
+								<option value="disabled">{{ 'ntpl_status_disabled' | transloco }}</option>
 							</select>
 						</app-form-fields>
 						<app-form-fields
@@ -274,10 +334,12 @@
 								>
 									{{ 'ntpl_not_used' | transloco }}
 								</option>
-								<option value="draft">draft</option>
-								<option value="pending_approval">pending_approval</option>
-								<option value="approved">approved</option>
-								<option value="disabled">disabled</option>
+								<option value="draft">{{ 'ntpl_status_draft' | transloco }}</option>
+								<option value="pending_approval">
+									{{ 'ntpl_status_pending_approval' | transloco }}
+								</option>
+								<option value="approved">{{ 'ntpl_status_approved' | transloco }}</option>
+								<option value="disabled">{{ 'ntpl_status_disabled' | transloco }}</option>
 							</select>
 						</app-form-fields>
 						<app-form-fields

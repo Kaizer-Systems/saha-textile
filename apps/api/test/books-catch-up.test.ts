@@ -9,7 +9,22 @@ type Row = Record<string, unknown>;
 const at = '2026-11-10T05:00:00.000Z';
 
 function setup(
-	options: { superAdmin?: boolean; posted?: string[]; failing?: Record<string, string>; notSetUp?: boolean } = {},
+	options: {
+		superAdmin?: boolean;
+		posted?: string[];
+		failing?: Record<string, string>;
+		notSetUp?: boolean;
+		/** Orders whose advance a payment taken back left short, and what owing it again posts (or its refusal). */
+		left?: Record<string, { payment: Row; on: string }[]>;
+		owedAgain?: (paymentId: string) => unknown[];
+		/** More rows of the first business's account, and those a document has once a posting takes the account's turn. */
+		rows?: Row[];
+		since?: Record<string, Row[]>;
+		/** An order's payment as it stands once its posting takes its turn; null: no longer there. */
+		paymentNow?: Record<string, Row | null>;
+		/** Returns of the second entry, besides the one it always has. */
+		returned?: Row[];
+	} = {},
 ) {
 	const posted = new Set(options.posted ?? []);
 	const calls: string[] = [];
@@ -29,7 +44,16 @@ function setup(
 		purchaseReturnSettled: vi.fn(
 			async (doc: Row, settlement: Row) => void calls.push(`refund:${String(settlement['id'])}`),
 		),
+		keptOutWrittenOff: vi.fn(record('written off')),
 		businessReceipt: vi.fn(record('business')),
+		bouncedOpening: vi.fn(record('money')),
+		bouncedTds: vi.fn(record('tds')),
+		bounceCharge: vi.fn(record('charge')),
+		leftOnAdvances: vi.fn(async (orderId: string) => {
+			calls.push(`left:${orderId}`);
+			return options.left?.[orderId] ?? [];
+		}),
+		owedAgain: vi.fn(async (payment: Row) => options.owedAgain?.(String(payment['id'])) ?? [{ id: 'jv_owed' }]),
 	};
 	const orders = [
 		{ id: 'ord_1', orderNumber: 'ST-1' },
@@ -107,12 +131,16 @@ function setup(
 				],
 			},
 		],
-		pe_2: [{ id: 'prt_2', number: 'DN/2', status: 'sent', sentAt: null, updatedAt: at, settlements: [] }],
+		pe_2: [
+			{ id: 'prt_2', number: 'DN/2', status: 'sent', sentAt: null, updatedAt: at, settlements: [] },
+			...(options.returned ?? []),
+		],
 	};
 	const accountRows: Record<string, Row[]> = {
 		biz_1: [
 			{
 				kind: 'receipt',
+				documentType: 'receipt',
 				documentId: 'rcpt_1',
 				documentNumber: 'RC/2',
 				note: 'bankTransfer · NEFT 1',
@@ -121,14 +149,26 @@ function setup(
 			},
 			{ kind: 'tdsDeducted', documentId: 'rcpt_1', documentNumber: 'RC/2', note: '194Q', amountINR: -5, at },
 			{ kind: 'invoice', documentId: 'inv_1', documentNumber: 'X', note: null, amountINR: 500, at },
-			{ kind: 'receipt', documentId: 'rcpt_2', documentNumber: null, note: null, amountINR: -50, at },
+			{
+				kind: 'receipt',
+				documentType: 'receipt',
+				documentId: 'rcpt_2',
+				documentNumber: null,
+				note: null,
+				amountINR: -50,
+				at,
+			},
+			...(options.rows ?? []),
 		],
 		biz_2: [],
 	};
+	const takeTurns = vi.fn(async (turns: string[]) => void calls.push(...turns));
+	const claimForPayout = vi.fn(async (_ids: string[]) => undefined);
 	const service = new BooksCatchUpService(
 		{
 			isSuperAdmin: async () => options.superAdmin ?? true,
 			voucherByKey: async (key: string) => (posted.has(key) ? { id: key } : null),
+			beforeBooks: async (day: string) => day < '2026-04-01',
 		} as never,
 		books as never,
 		{
@@ -138,7 +178,14 @@ function setup(
 				total: orders.length,
 			}),
 		} as never,
-		{ listByOrder: async (id: string) => payments[id] ?? [] } as never,
+		{
+			listByOrder: async (id: string) => payments[id] ?? [],
+			claimForPayout,
+			findById: async (id: string) => {
+				const standing = Object.values(payments).flatMap((rows) => rows.filter((row) => row['id'] === id))[0];
+				return options.paymentNow && id in options.paymentNow ? options.paymentNow[id] : standing;
+			},
+		} as never,
 		{ list: async () => ({ items: entries, total: entries.length, counts: {} }) } as never,
 		{ forEntry: async (id: string) => supplierPayments[id] ?? [] } as never,
 		{ forEntry: async (id: string) => returns[id] ?? [] } as never,
@@ -162,11 +209,15 @@ function setup(
 				total: (accountRows[id] ?? []).length,
 				openingINR: 0,
 			}),
+			forDocument: async (id: string) =>
+				options.since?.[id] ??
+				Object.values(accountRows).flatMap((rows) => rows.filter((row) => row['documentId'] === id)),
 		} as never,
 		{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({}) } as never,
 		{ booksSetUp: async () => !options.notSetUp } as never,
+		{ takeTurns } as never,
 	);
-	return { service, books, calls };
+	return { service, books, calls, posted, takeTurns, claimForPayout };
 }
 
 const owner = { userId: 'adm_owner' } as never;
@@ -193,6 +244,8 @@ describe('documents saved before the books took them', () => {
 				purchaseReturns: 2,
 				returnRefunds: 1,
 				businessReceipts: 2,
+				takenBackReceipts: 0,
+				bouncedReceipts: 0,
 			},
 		});
 	});
@@ -207,6 +260,8 @@ describe('documents saved before the books took them', () => {
 			purchaseReturns: 2,
 			returnRefunds: 1,
 			businessReceipts: 1,
+			takenBackReceipts: 0,
+			bouncedReceipts: 0,
 		});
 		expect(result.skipped).toEqual([
 			{ kind: 'receipts', number: 'RC/1', date: '2026-11-03', reason: 'voucher_problem:period_locked' },
@@ -241,6 +296,199 @@ describe('documents saved before the books took them', () => {
 		);
 	});
 
+	it('owes again on Customers what payments taken back left on the advance, once the documents are in', async () => {
+		const left = {
+			ord_1: [{ payment: { id: 'pay_v1', receiptNumber: 'RC/8' }, on: '2026-11-20' }],
+			ord_2: [
+				{ payment: { id: 'pay_v2', receiptNumber: null }, on: '2026-11-21' },
+				{ payment: { id: 'pay_v3', receiptNumber: 'RC/9' }, on: '2026-11-22' },
+			],
+		};
+		const { service, books, calls } = setup({
+			left,
+			owedAgain: (id) => {
+				if (id === 'pay_v2') throw new Error('voucher_problem:period_locked');
+				// Another press had just posted this one: nothing is counted twice.
+				return id === 'pay_v3' ? [] : [{ id: 'jv_owed' }];
+			},
+		});
+		expect((await service.summary(owner)).waiting.takenBackReceipts).toBe(3);
+		calls.length = 0;
+		const result = await service.run(owner);
+		expect(result.posted.takenBackReceipts).toBe(1);
+		expect(result.skipped).toContainEqual({
+			kind: 'takenBackReceipts',
+			number: 'ST-2',
+			date: '2026-11-21',
+			reason: 'voucher_problem:period_locked',
+		});
+		expect(books.owedAgain).toHaveBeenCalledWith(left.ord_1[0]?.payment, 'ST-1', '2026-11-20', {}, 'adm_owner');
+		// A payment posted just now may be what an advance was short of: it is read after every document.
+		expect(calls.slice(-3)).toEqual(['left:ord_1', 'left:ord_2', 'left:ord_3']);
+	});
+
+	it('an order’s payment taken back, or posted by another press, since it was counted: not posted, not counted', async () => {
+		const taken = { id: 'pay_1', method: 'gateway', state: 'void', recordedAt: at };
+		const { service, books, posted, claimForPayout } = setup({ paymentNow: { pay_1: taken, pay_4: null } });
+		const before = (await service.summary(owner)).waiting.receipts;
+		// Another press posts this one while ours waits its turn.
+		claimForPayout.mockImplementation(async ([id]) =>
+			id === 'pay_5' ? void posted.add('receipt:pay_5') : undefined,
+		);
+		const result = await service.run(owner);
+		expect([before, result.posted.receipts]).toEqual([4, 1]);
+		expect(books.paymentReceived.mock.calls.map(([payment]) => (payment as Row)['id'])).toEqual(['pay_6']);
+		expect(result.skipped.filter((row) => row.kind === 'receipts')).toEqual([]);
+	});
+
+	describe('a business’s receipt taken back before the books took it', () => {
+		const receipt = (id: string, over: Row = {}): Row => ({
+			kind: 'receipt',
+			documentType: 'receipt',
+			businessId: 'biz_1',
+			documentId: id,
+			documentNumber: `RC/${id}`,
+			note: 'cheque · 001122',
+			amountINR: -10_000,
+			at,
+			...over,
+		});
+		const tds = (id: string) => receipt(id, { kind: 'tdsDeducted', note: '194Q', amountINR: -100 });
+		const bounced = (id: string) => receipt(id, { kind: 'receiptBounced', note: 'Returned', amountINR: 10_000 });
+		const charge = (id: string, over: Row = {}) =>
+			receipt(id, {
+				kind: 'bounceCharge',
+				note: null,
+				amountINR: 500,
+				at: '2026-11-15T05:00:00.000Z',
+				charge: { ledgerId: 'led_charges', returnedOn: '2026-11-14', postOn: '2026-11-15' },
+				...over,
+			});
+		const wrongly = (id: string) =>
+			receipt(id, { kind: 'receiptReversed', note: 'Typed twice', amountINR: 10_000 });
+
+		it('entered wrongly: neither counted nor posted; bounced: only its TDS and its charge are', async () => {
+			const { service, books, calls } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2'],
+				rows: [receipt('w'), tds('w'), wrongly('w'), receipt('b'), tds('b'), bounced('b'), charge('b')],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 2 });
+			const { posted } = await service.run(owner);
+			expect(posted).toMatchObject({ businessReceipts: 0, bouncedReceipts: 2 });
+			expect(books.businessReceipt).not.toHaveBeenCalled();
+			const ref = { id: 'b', number: 'RC/b' };
+			expect(books.bouncedTds).toHaveBeenCalledExactlyOnceWith(ref, 100, { date: '2026-11-10' }, {}, 'adm_owner');
+			expect(books.bounceCharge).toHaveBeenCalledExactlyOnceWith(
+				ref,
+				expect.objectContaining({ amountINR: 500, ledgerId: 'led_charges', returnedOn: '2026-11-14' }),
+				{ date: '2026-11-15' },
+				{},
+				'adm_owner',
+			);
+			// Each in its account's turn.
+			expect(calls.filter((call) => call.startsWith('account:'))).toEqual(['account:biz_1', 'account:biz_1']);
+		});
+
+		it('bounced with no TDS and no charge, or once in the books: nothing waits', async () => {
+			const { service } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2', 'businessReceipt:in'],
+				rows: [receipt('plain'), bounced('plain'), receipt('in'), tds('in'), bounced('in')],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 0 });
+		});
+
+		it('received before the books start: its money goes back out only when it was returned since', async () => {
+			const march = { at: '2026-03-28T05:00:00.000Z' };
+			const back = (id: string, note: string) => receipt(id, { kind: 'receiptBounced', note, amountINR: 10_000 });
+			const landsBy = { methodId: 'pm_bank', instrumentId: 'b2' };
+			const { service, books } = setup({
+				posted: ['businessReceipt:rcpt_1', 'businessReceipt:rcpt_2', 'businessReceipt:held'],
+				rows: [
+					receipt('since', { ...march, method: 'cheque', landsBy }),
+					back('since', 'Returned on 2026-04-05: Funds insufficient'),
+					receipt('both', march),
+					back('both', 'Returned on 2026-03-30: Funds insufficient'),
+					receipt('unsaid', march),
+					back('unsaid', 'Funds insufficient'),
+					// Booked on 1 April as March was shut: its bounce turned its own entry round.
+					receipt('held', march),
+					back('held', 'Returned on 2026-04-05: Funds insufficient'),
+				],
+			});
+			expect((await service.summary(owner)).waiting).toMatchObject({ businessReceipts: 0, bouncedReceipts: 1 });
+			expect((await service.run(owner)).posted.bouncedReceipts).toBe(1);
+			expect(books.bouncedOpening).toHaveBeenCalledExactlyOnceWith(
+				{ id: 'since', number: 'RC/since' },
+				{ amountINR: 10_000, returnedOn: '2026-04-05', way: { method: 'cheque', ...landsBy } },
+				{ date: '2026-04-05' },
+				{},
+				'adm_owner',
+			);
+		});
+
+		it('a charge whose ledger was not kept is listed with why, on the day it was recorded', async () => {
+			const { service, books } = setup({
+				rows: [receipt('old'), bounced('old'), charge('old', { charge: undefined })],
+			});
+			expect((await service.run(owner)).skipped).toContainEqual({
+				kind: 'bouncedReceipts',
+				number: 'RC/old',
+				date: '2026-11-15',
+				reason: 'bounce_charge_ledger_unknown',
+			});
+			expect(books.bounceCharge).not.toHaveBeenCalled();
+		});
+
+		it('taken back, or posted by another press, since it was counted: nothing is posted or counted', async () => {
+			const { service, books, posted, takeTurns } = setup({
+				rows: [receipt('gone'), receipt('done')],
+				since: { gone: [receipt('gone'), wrongly('gone')] },
+			});
+			expect((await service.summary(owner)).waiting.businessReceipts).toBe(4);
+			takeTurns.mockImplementation(async () => void posted.add('businessReceipt:done'));
+			expect((await service.run(owner)).posted.businessReceipts).toBe(1);
+			expect(books.businessReceipt).toHaveBeenCalledTimes(1);
+			expect(books.businessReceipt).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'rcpt_1' }),
+				expect.anything(),
+				{},
+				'adm_owner',
+			);
+		});
+	});
+
+	it('posts pieces the supplier did not take back as written off, on that day and once, never as sent', async () => {
+		const writtenOff = (n: number, number: string | null) => ({
+			id: `prt_${n}`,
+			number,
+			status: 'cancelled',
+			settlements: [],
+			writeOff: { id: `prw_${n}`, on: '2026-11-08' },
+		});
+		// The first was sent and came back; the second never left, so it has no number of its own; the third is posted.
+		const returned = [writtenOff(3, 'DN/3'), writtenOff(4, null), writtenOff(5, 'DN/5')];
+		const { service, books } = setup({
+			returned,
+			posted: ['purchaseReturn:prt_5:written_off:prw_5'],
+			failing: { prt_4: 'voucher_problem:period_locked' },
+		});
+		// The two returns that were sent, and the two write-offs not posted yet.
+		expect((await service.summary(owner)).waiting.purchaseReturns).toBe(4);
+		const result = await service.run(owner);
+		expect(result.posted.purchaseReturns).toBe(3);
+		expect(result.skipped).toContainEqual({
+			kind: 'purchaseReturns',
+			number: 'PE/2',
+			date: '2026-11-08',
+			reason: 'voucher_problem:period_locked',
+		});
+		expect(books.keptOutWrittenOff.mock.calls).toEqual([
+			[returned[0], false, {}, 'adm_owner'],
+			[returned[1], false, {}, 'adm_owner'],
+		]);
+		expect(books.purchaseReturnSent.mock.calls.map(([doc]) => (doc as Row)['id'])).toEqual(['prt_1', 'prt_2']);
+	});
+
 	it('posts with no one named when the books let an unnamed caller through', async () => {
 		const { service, books } = setup();
 		await service.run(undefined);
@@ -267,6 +515,10 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			noTdsLedger?: boolean;
 			vouchers?: Record<string, unknown>;
 			refuse?: Record<string, string>;
+			rows?: Row[];
+			/** The rows a receipt has once its posting takes the account's turn. */
+			since?: Row[];
+			startup?: { register: (task: { name: string; safeTwice: string; run: () => Promise<void> }) => void };
 		} = {},
 	) {
 		const vouchers: Record<string, unknown> = options.vouchers ?? {
@@ -289,12 +541,20 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		};
 		const rows: Record<string, Row[]> = {
 			biz_1: [
-				{ kind: 'receipt', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -990, at },
+				{
+					kind: 'receipt',
+					documentType: 'receipt',
+					documentId: 'rcpt_old',
+					documentNumber: 'RC/7',
+					amountINR: -990,
+					at,
+				},
 				{ kind: 'tdsDeducted', documentId: 'rcpt_old', documentNumber: 'RC/7', amountINR: -10, at },
 				{ kind: 'tdsDeducted', documentId: 'rcpt_new', documentNumber: 'RC/8', amountINR: -5, at },
 				{ kind: 'tdsDeducted', documentId: 'rcpt_done', documentNumber: 'RC/9', amountINR: -1, at },
 				// Not posted yet: "Post them" posts it with its leg.
 				{ kind: 'tdsDeducted', documentId: 'rcpt_waiting', documentNumber: 'RC/10', amountINR: -2, at },
+				...(options.rows ?? []),
 			],
 			biz_2: [{ kind: 'tdsDeducted', documentId: 'rcpt_locked', documentNumber: 'RC/11', amountINR: -3, at }],
 		};
@@ -335,9 +595,12 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 			} as never,
 			{
 				list: async (id: string) => ({ rows: rows[id] ?? [], total: (rows[id] ?? []).length, openingINR: 0 }),
+				forDocument: async () => options.since ?? [],
 			} as never,
 			{ withTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }) } as never,
 			{ booksSetUp: async () => !options.notSetUp } as never,
+			{ takeTurns: async () => undefined } as never,
+			(options.startup ?? null) as never,
 		);
 		return { service, post, ensureRoleLedger };
 	}
@@ -361,6 +624,7 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 				],
 				source: { type: 'businessReceipt', id: 'rcpt_old', number: 'RC/7' },
 				idempotencyKey: 'businessReceipt:rcpt_old:tds',
+				late: 'automatic',
 			},
 			{ session: 'tx' },
 			null,
@@ -374,6 +638,42 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		const before = release({ notSetUp: true });
 		expect(await before.service.releaseReceiptTdsLegs()).toEqual({ posted: [], held: [] });
 		expect(before.post).not.toHaveBeenCalled();
+	});
+
+	it('gives none to a receipt entered wrongly, whenever it was taken back; one that bounced keeps its own', async () => {
+		const back = (kind: string, documentId: string) => ({
+			kind,
+			documentId,
+			documentNumber: 'RC/7',
+			amountINR: 990,
+			at,
+		});
+		const refuse = { 'businessReceipt:rcpt_locked:tds': 'voucher_problem:period_locked' };
+		const wrong = release({ refuse, rows: [back('receiptReversed', 'rcpt_old')] });
+		expect((await wrong.service.releaseReceiptTdsLegs()).posted).toEqual([]);
+		const since = release({ refuse, since: [back('receiptReversed', 'rcpt_old')] });
+		expect(await since.service.releaseReceiptTdsLegs()).toEqual({ posted: [], held: [] });
+		const bounced = [back('receiptBounced', 'rcpt_old')];
+		const returned = release({ refuse, rows: bounced, since: bounced });
+		expect((await returned.service.releaseReceiptTdsLegs()).posted).toEqual(['RC/7']);
+	});
+
+	it('is registered as start-up work every copy may do, as each leg has its key', async () => {
+		const register = vi.fn();
+		const { service, post } = release({ startup: { register } });
+		service.onModuleInit();
+		expect(register).toHaveBeenCalledExactlyOnceWith({
+			name: 'ledger-receipt-tds-legs',
+			safeTwice: 'keyed',
+			run: expect.any(Function),
+		});
+		expect(post).not.toHaveBeenCalled();
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		await register.mock.calls[0]?.[0].run();
+		expect(log).toHaveBeenCalledWith('F-15: the TDS leg posted for receipts RC/7, RC/11');
+		vi.restoreAllMocks();
+		// Without the start-up list (a script), nothing is registered and nothing fails.
+		expect(() => release().service.onModuleInit()).not.toThrow();
 	});
 
 	it('runs at every start and logs what it posted and what waits, never stopping the start', async () => {

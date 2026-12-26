@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
+import { indiaClock, type Alert } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,8 +24,6 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { KitLogHist } from '../kit/loghist';
-
-import type { Alert } from '@saha-textile/release-console-contracts';
 
 const now = Date.parse('2026-12-05T11:00:00.000Z');
 const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
@@ -387,7 +386,8 @@ describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 		const f = draw(FleetLogs, false);
 		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(6));
 		expect(texts(f, '.xp .xm[aria-pressed="true"]')).toEqual(['edge', 'api']);
-		expect(texts(f, '.xtop .xpill')).toEqual(['ERR 2', 'WARN 2', 'INFO 2']);
+		// The counts are of the last hour's lines, a read of its own that can answer after the lines on screen.
+		await settle(f, () => expect(texts(f, '.xtop .xpill')).toEqual(['ERR 2', 'WARN 2', 'INFO 2']));
 		expect(el(f).querySelector('.xtitle small')?.textContent).toBe('this Mac');
 		// Levels: errors off, then back.
 		const [err] = [...el(f).querySelectorAll('.xtop .xpill')] as HTMLElement[];
@@ -784,7 +784,7 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		// Staging's news is not this environment's (Local): only news about no one environment joins it.
 		expect(texts(f, '.xcard .nm')).not.toContain('Staging deploy finished');
 		expect(texts(f, '.xcard .xpill').at(-1)).toBe('INFO');
-		const at = new Date(now - 60_000).toTimeString().slice(0, 5);
+		const at = indiaClock(now - 60_000);
 		expect(texts(f, '.xcard .sub').at(-1)).toBe(`${at} · This week’s accepted warnings`);
 		const news = [...el(f).querySelectorAll('.xcard')].at(-1);
 		click(f, news);
@@ -913,8 +913,8 @@ describe('Told on an alert’s page (round-7 brief G-06, G-P2)', { timeout: 20_0
 		const p = draw(FleetAlerts, true, { alert: '1' });
 		await settle(p, () => expect(texts(p, '.pgh')).toContain('Told'));
 		expect(texts(p, '.plist .li small')).toEqual([
-			`acknowledged ${new Date(iso(60_000)).toTimeString().slice(0, 5)} · Face ID`,
-			`shown ${new Date(iso(120_000)).toTimeString().slice(0, 5)}`,
+			`acknowledged ${indiaClock(iso(60_000))} · Face ID`,
+			`shown ${indiaClock(iso(120_000))}`,
 			'not sent: critical only, acknowledged first',
 			'not sent: quiet hours, acknowledged first',
 		]);

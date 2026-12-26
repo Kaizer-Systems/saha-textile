@@ -197,20 +197,34 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'accounts_ledger' | transloco }}</th>
+							<th class="holds-name">{{ 'accounts_ledger' | transloco }}</th>
 							@if (showLocation()) {
-							<th>{{ 'accounts_location' | transloco }}</th>
+							<th class="holds-name">{{ 'accounts_location' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
-							<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'accounts_debit' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'accounts_credit' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (l of row.draft.lines; track $index) {
 						<tr>
-							<td>{{ l.ledgerName || '—' }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="l.ledgerName || '—'"
+								>
+									{{ l.ledgerName || '—' }}
+								</span>
+							</td>
 							@if (showLocation()) {
-							<td>{{ l.locationName }}</td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="l.locationName"
+								>
+									{{ l.locationName }}
+								</span>
+							</td>
 							}
 							<td class="text-end">{{ money(l.debitPaise) }}</td>
 							<td class="text-end">{{ money(l.creditPaise) }}</td>
@@ -297,7 +311,7 @@
 			<thead>
 				<tr>
 					@if (ticks()) {
-					<th class="sm-width">
+					<th class="sm-width holds-text">
 						<div class="custom-control custom-checkbox">
 							<input
 								type="checkbox"
@@ -310,12 +324,12 @@
 						</div>
 					</th>
 					}
-					<th>{{ 'bank_col_line' | transloco }}</th>
-					<th class="text-end">{{ 'bank_col_amount' | transloco }}</th>
-					<th>{{ 'bank_col_match' | transloco }}</th>
-					<th>{{ 'bank_col_why' | transloco }}</th>
-					<th>{{ 'bank_col_sure' | transloco }}</th>
-					<th></th>
+					<th class="holds-text">{{ 'bank_col_line' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'bank_col_amount' | transloco }}</th>
+					<th class="holds-text">{{ 'bank_col_match' | transloco }}</th>
+					<th class="holds-text">{{ 'bank_col_why' | transloco }}</th>
+					<th class="holds-pill">{{ 'bank_col_sure' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>

@@ -1,23 +1,29 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+	booksStartDays,
 	BUSINESS_KIND_LIST,
 	companyProblems,
 	kindEffects,
+	newDeedDays,
 	partnerRemunerationLimitINR,
 } from '@saha-textile/core-domain/company';
+import { dayBefore } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	BusinessKind,
@@ -27,6 +33,17 @@ import type {
 	PartnerDeed,
 	Shareholder,
 } from '@saha-textile/contracts';
+
+/** The refusals of a books start day, each with words of its own; any other failure keeps the page's general line. */
+const BOOKS_START_REFUSALS: readonly string[] = [
+	'books_start_needed',
+	'books_start_after_first_entry',
+	'books_start_earlier_super_admin',
+	'company_profile_changed',
+];
+
+/** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
+const EXAMPLE_BOOK_PROFIT_INR = 1_000_000;
 
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -41,7 +58,7 @@ const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective, DateBox],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {
@@ -67,15 +84,63 @@ export class CompanyProfileSettings {
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
-	readonly problems = computed(() => (this.form() ? companyProblems(this.form()!) : []));
+	/** The day the books start as the books themselves stand, and whether a person confirmed the one set. */
+	readonly booksStart = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.booksStart,
+		queryFn: () => firstValueFrom(this.gateway.booksStart()),
+	}));
+	/** What limits the day the books start, by the rule the save goes by (core `booksStartDays`). */
+	readonly startDays = computed(() => {
+		const { booksStartOn = null, earliestEntryOn = null, openingBalancesOn = null } = this.booksStart.data() ?? {};
+		const superAdmin = this.auth.administrator();
+		return booksStartDays({ current: booksStartOn, superAdmin, earliestEntryOn, openingBalancesOn });
+	});
+	/** Each director's first day as saved. */
+	readonly savedSince = computed(
+		() => new Map((this.query.data()?.directors ?? []).map(({ id, since }) => [id, since])),
+	);
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** A day that can't be used says so under its box, and nothing is saved until it is right. */
+	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
+	/**
+	 * What stops the save: the kind's own rules, a company being set up with no day for its books to start, and a director
+	 * whose first day is still to be picked.
+	 */
+	readonly problems = computed<string[]>(() => {
+		const form = this.form();
+		if (!form) return [];
+		const noStart = !form.booksStartOn && !this.booksStart.data()?.proposed;
+		const noSince = this.isCompany(form.kind) && form.directors.some(({ since }) => !since);
+		return [
+			...companyProblems(form),
+			...(noStart ? ['books_start_needed'] : []),
+			...(noSince ? ['director_since_needed'] : []),
+		];
+	});
+	/** The day set, while nobody has confirmed it and the form still shows it. */
+	readonly startToConfirm = computed(() => {
+		const state = this.booksStart.data();
+		const shown = this.form()?.booksStartOn;
+		return state?.booksStartOn && !state.confirmedAt && shown === state.booksStartOn ? state : null;
+	});
+	/** Whether the form holds anything not saved yet: confirming the day reads the page again. */
+	readonly edited = computed(() => JSON.stringify(this.form()) !== JSON.stringify(this.query.data() ?? null));
 	readonly shareTotal = computed(() =>
 		(this.form()?.partners ?? []).reduce((sum, partner) => sum + partner.profitSharePercent, 0),
 	);
 	readonly totalShares = computed(() =>
 		(this.form()?.shareholders ?? []).reduce((sum, holder) => sum + holder.shares, 0),
 	);
-	/** An example: the s.40(b) limit on ₹10 lakh of book profit, shown beside partner pay. */
-	readonly remunerationExample = partnerRemunerationLimitINR(1_000_000);
+	/** What the law allows the partners this year, with the most remuneration on an example book profit. */
+	readonly partnerPay = computed(() => {
+		const rules = this.opens.data()?.partnerPay;
+		return rules
+			? {
+					percent: rules.interestCapPercent,
+					limit: partnerRemunerationLimitINR(EXAMPLE_BOOK_PROFIT_INR, rules).toLocaleString('en-IN'),
+				}
+			: null;
+	});
 
 	constructor() {
 		effect(() => {
@@ -86,6 +151,40 @@ export class CompanyProfileSettings {
 
 	set<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]): void {
 		this.form.update((form) => (form ? { ...form, [key]: value } : form));
+	}
+
+	/** A stored day in the reader's words. */
+	day(date: string): string {
+		return shortDate(date);
+	}
+
+	/** The refusal's own words, with the day that stops it; the page's general line for anything else. */
+	private refused(error: unknown): string {
+		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
+		if (wrongDay) return wrongDay;
+		const code = apiProblem(error, '');
+		if (!BOOKS_START_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		const { first } = apiIssueParams(error);
+		return this.transloco.translate(`co_problem_${code}`, { first: first ? shortDate(String(first)) : '' });
+	}
+
+	/** Confirms the day the books start as it stands; another day is confirmed by saving it. */
+	async confirmStart(): Promise<void> {
+		const state = this.startToConfirm();
+		if (!state?.booksStartOn || !this.canEdit() || this.edited()) return;
+		this.saving.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.confirmBooksStart(state.booksStartOn, this.query.data()?.updatedAt ?? null),
+			);
+			// The day's own query sits under the profile's key, so both are read again.
+			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
+			this.notifier.showSuccess(this.transloco.translate('co_books_start_confirmed'));
+		} catch (error) {
+			this.notifier.showError(this.refused(error));
+		} finally {
+			this.saving.set(false);
+		}
 	}
 
 	pickKind(kind: BusinessKind): void {
@@ -117,6 +216,8 @@ export class CompanyProfileSettings {
 
 	/** YC2 "A new deed from a date": the day the next deed starts, while it is being picked. */
 	readonly newDeedOn = signal('');
+	/** The first day it can start: the day after the deed in force began. */
+	readonly newDeedAfter = computed(() => newDeedDays(this.form()?.deedFrom).follows);
 
 	/** Today's terms are kept as an earlier deed ending the day before, and the partners' terms rule from the new day. */
 	startNewDeed(): void {
@@ -125,7 +226,7 @@ export class CompanyProfileSettings {
 		if (!form || !day || (form.deedFrom !== null && day <= form.deedFrom)) return;
 		const kept: PartnerDeed = {
 			from: form.deedFrom,
-			to: new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10),
+			to: dayBefore(day),
 			interestBasis: form.interestBasis,
 			lossYearCharges: form.lossYearCharges,
 			partners: form.partners.map((p) => ({
@@ -160,12 +261,13 @@ export class CompanyProfileSettings {
 		);
 	}
 
+	/** A new director's box fills itself with today, by India's day and never this computer's clock. */
 	addDirector(): void {
 		const director: Director = {
 			id: newId('dir'),
 			name: '',
 			din: '',
-			since: new Date().toISOString().slice(0, 10),
+			since: '',
 			paidAs: 'none',
 		};
 		this.set('directors', [...(this.form()?.directors ?? []), director]);
@@ -242,11 +344,13 @@ export class CompanyProfileSettings {
 
 	async save(): Promise<void> {
 		const form = this.form();
-		if (!form || !this.canEdit() || this.problems().length) return;
+		if (!form || !this.canEdit() || this.problems().length || this.dayRefused()) return;
 		this.saving.set(true);
 		try {
-			const { updatedAt, updatedBy, ...write } = form;
+			const { updatedAt, updatedBy, ...rest } = form;
 			void updatedBy;
+			// A kind without directors doesn't show them, so one still without a day can't be put right there.
+			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
 			await firstValueFrom(this.gateway.saveProfile(write, this.query.data()?.updatedAt ?? updatedAt ?? null));
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
 			// AT1: the first save sets up the books from the templates the kind unlocks.
@@ -255,8 +359,8 @@ export class CompanyProfileSettings {
 				await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 			}
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('company_save_failed'));
+		} catch (error) {
+			this.notifier.showError(this.refused(error));
 		} finally {
 			this.saving.set(false);
 		}

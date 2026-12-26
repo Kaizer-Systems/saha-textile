@@ -33,13 +33,13 @@
 		<div class="col-xxl-8">
 			<h6>{{ 'pe_earnings' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'pe_col_line' | transloco }}</th>
-							<th class="text-end">{{ 'pe_col_rules' | transloco }}</th>
-							<th class="text-end">{{ 'pe_col_this' | transloco }}</th>
-							<th>{{ 'rev_why' | transloco }}</th>
+							<th class="holds-text">{{ 'pe_col_line' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'pe_col_rules' | transloco }}</th>
+							<th class="holds-entry text-end">{{ 'pe_col_this' | transloco }}</th>
+							<th class="holds-choice">{{ 'rev_why' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -211,7 +211,7 @@
 			</div>
 			<h6>{{ 'pe_deductions' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<tbody>
 						@for (d of deductionKeys; track d) {
 						<tr>
@@ -271,6 +271,28 @@
 										disabled
 										[value]="keptLwf() / 100"
 										[attr.aria-label]="'payroll_deduct_lwf' | transloco"
+									/>
+									<i
+										class="ri-lock-line"
+										[title]="'pe_kept_lock' | transloco"
+									></i>
+								</div>
+							</td>
+							<td></td>
+						</tr>
+						} @if (keptCommissionBack()) {
+						<tr id="pe_kept_commission_back">
+							<td>{{ 'payroll_deduct_commission_taken_back' | transloco }}</td>
+							<td class="text-end">{{ money(keptCommissionBack()) }}</td>
+							<td class="text-end">
+								<div class="d-flex justify-content-end align-items-center gap-1">
+									<input
+										class="form-control form-control-sm w-auto text-end"
+										type="text"
+										size="10"
+										disabled
+										[value]="keptCommissionBack() / 100"
+										[attr.aria-label]="'payroll_deduct_commission_taken_back' | transloco"
 									/>
 									<i
 										class="ri-lock-line"
@@ -352,12 +374,12 @@
 			<h6>{{ 'pe_live' | transloco }}</h6>
 			@if (l && r) {
 			<div class="table-responsive mb-3">
-				<table class="all-package theme-table no-footer table-fit table">
+				<table class="all-package theme-table no-footer table">
 					<tbody>
 						<tr>
 							<td>{{ 'rev_gross' | transloco }}</td>
 							<td
-								class="text-end text-nowrap"
+								class="text-end"
 								id="pe_gross"
 							>
 								{{ money(r.grossPaise) }} → {{ money(l.grossPaise) }}
@@ -365,14 +387,23 @@
 						</tr>
 						<tr>
 							<td>{{ 'pe_deductions' | transloco }}</td>
-							<td class="text-end text-nowrap">
-								{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}
+							<td class="text-end">{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}</td>
+						</tr>
+						@if (l.claimsPaise) {
+						<tr>
+							<td>{{ 'pe_claims' | transloco }}</td>
+							<td
+								class="text-end text-nowrap"
+								id="pe_claims"
+							>
+								{{ money(l.claimsPaise) }}
 							</td>
 						</tr>
+						}
 						<tr>
 							<td><b>{{ 'pe_net' | transloco }}</b></td>
 							<td
-								class="text-end text-nowrap"
+								class="text-end"
 								id="pe_net"
 							>
 								<b>{{ money(r.netPaise) }} → {{ money(l.netPaise) }}</b>

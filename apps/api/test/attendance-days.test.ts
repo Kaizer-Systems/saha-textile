@@ -1,9 +1,10 @@
 import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contracts';
-import { WEST_BENGAL_LEAVE, daysOfMonth, type LeaveType } from '@saha-textile/core-domain';
+import { WEST_BENGAL_LEAVE, daysOfMonth, monthFromDays, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
+import { penaltyDay } from '../src/payroll/penalties';
 
 /**
  * Brief 26 AT1-AT3: marking one's own day at the server's time, asking for leave, a store's month for those in charge
@@ -54,6 +55,8 @@ function build(
 		run?: { status: string };
 		monthSaveFails?: Error;
 		audited?: boolean;
+		/** Days a location is closed, as the calendar keeps them. */
+		closed?: { id: string; day: string }[];
 	} = {},
 ) {
 	const store = new Map<string, AttendanceDay>();
@@ -143,6 +146,15 @@ function build(
 		monthStore as never,
 		{ get: async () => options.run ?? null } as never,
 		...(options.audited ? [audit as never] : []),
+		...(options.closed
+			? [
+					null,
+					null,
+					{
+						month: async (month: string) => options.closed?.filter((c) => c.day.startsWith(month)) ?? [],
+					} as never,
+				]
+			: []),
 	);
 	return { service, days, store, months, monthStore, audit };
 }
@@ -634,9 +646,11 @@ describe('My attendance and asking for leave (AT1)', () => {
 			present: 2.5,
 			leaveByType: { CL: 2, SL: 0.5 },
 		});
-		// EL: 15.5 carried from 2025-26 and 10.5 worked this year; CL: 10 less 2; SL: 3.5 + 14 carried, 14 less a half.
+		// EL, one day for every 20 worked: 15.5 carried from 2025 (313 days by the calendar, no day marked then) and
+		// 13 this year: 261 days by the calendar up to 1 Nov, the day before the first day marked, and 2.5 days marked
+		// since (two present, one half), 263.5 in all. CL: 10 less 2; SL: 3.5 + 14 carried, 14 less a half.
 		expect(Object.fromEntries(me.leave.map((l) => [l.key, l.left]))).toEqual({
-			EL: 29.5,
+			EL: 28.5,
 			CL: 8,
 			SL: 31,
 			ML: null,
@@ -735,6 +749,32 @@ describe('My attendance and asking for leave (AT1)', () => {
 	});
 });
 
+describe('half a day kept as a whole day of leave, and days a location is closed', () => {
+	it('counts no lateness on a day that stays leave after marking out', async () => {
+		const { service, store } = build();
+		await service.markIn(staff('priya'), at('10:40'));
+		const marked = store.get('priya_2026-11-25') as AttendanceDay;
+		// A whole day of leave on which the person looked in for twenty minutes: it stays leave, and nobody is late for it.
+		store.set(marked.id, { ...marked, leaveKey: 'CL', halfOf: null, lateMinutes: 40 });
+		expect(await service.markOut(staff('priya'), at('11:00'))).toMatchObject({
+			status: 'leave',
+			leaveKey: 'CL',
+			lateMinutes: 0,
+		});
+	});
+
+	it('leaves the days the location is closed out of the leave asked for', async () => {
+		const closed = { locationId: 'loc_gariahat', kind: 'closed', reason: 'Stock-taking', paid: true, rules: [] };
+		const { service } = build({ closed: [{ ...closed, id: 'loc_gariahat_2026-12-02', day: '2026-12-02' }] });
+		const asked = await service.askLeave(
+			staff('priya'),
+			{ leaveKey: 'CL', from: '2026-12-01', to: '2026-12-03', half: false, reason: '' },
+			at('09:00'),
+		);
+		expect(asked.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-03']);
+	});
+});
+
 describe('the store picker (AT2)', () => {
 	it('lists the open stores in the user’s charge, or every open store for those who see all', async () => {
 		expect(await build().service.stores(manager)).toEqual([{ id: 'loc_gariahat', name: 'Gariahat store' }]);
@@ -761,6 +801,83 @@ describe('a night shift (PN-D3)', () => {
 		} finally {
 			PEOPLE.pop();
 		}
+	});
+});
+
+describe('half a day of paid leave (AT1, AT2)', () => {
+	const DAY = '2026-11-25';
+	const ist = (time: string) => new Date(`${DAY}T${time}:00+05:30`);
+	const accountant = { userId: 'adm_books', permissions: ['attendance.index', 'attendance.edit'] } as never;
+	const leave = { status: 'half', leaveKey: 'CL', inAt: null, outAt: null, reason: 'Bank work' } as const;
+	/** Half a day of casual leave on the day, at once, and the day as it then stands. */
+	const withLeave = async (halfOf?: 'first' | 'second') => {
+		const b = build();
+		await b.service.change(accountant, 'priya', DAY, { ...leave, ...(halfOf ? { halfOf } : {}) }, ist('09:00'));
+		const priyas = async () => {
+			const grid = await b.service.grid(accountant, '2026-11', 'loc_gariahat', new Date('2026-12-02T05:00:00Z'));
+			const row = grid.people.find((p) => p.employeeId === 'priya');
+			return { day: b.store.get(`priya_${DAY}`), leaveByType: row?.leaveByType, lateMarks: row?.lateMarks };
+		};
+		return { ...b, priyas };
+	};
+
+	it('worked: the whole day is paid, half of it leave, and nobody is late for the half on leave', async () => {
+		for (const halfOf of ['first', undefined] as const) {
+			const { service, priyas } = await withLeave(halfOf);
+			const marked = await service.markIn(staff('priya'), ist('14:30'));
+			expect(marked).toMatchObject({ status: 'incomplete', lateMinutes: 0, halfOf: 'first', leaveKey: 'CL' });
+			await service.markOut(staff('priya'), ist('19:00'));
+			const { day, leaveByType, lateMarks } = await priyas();
+			expect(day).toMatchObject({ status: 'half', halfAbsent: false, leaveKey: 'CL', lateMinutes: 0 });
+			expect({ leaveByType, lateMarks }).toEqual({ leaveByType: { CL: 0.5 }, lateMarks: 0 });
+			const shift = (await service.monthContext('2026-11')).shiftFor(person('priya'));
+			expect(penaltyDay(day as AttendanceDay, shift)).toMatchObject({
+				lateMinutes: 0,
+				earlyMinutes: 0,
+				shortMinutes: 0,
+				absent: false,
+			});
+			expect(monthFromDays([day as AttendanceDay], () => 'full')).toMatchObject({ paidDays: 1, withoutPay: 0 });
+		}
+	});
+
+	it('left after an hour: the leave stands and is paid, the other half is not', async () => {
+		const { service, priyas } = await withLeave('first');
+		expect(await service.markIn(staff('priya'), ist('14:45'))).toMatchObject({ lateMinutes: 15 });
+		await service.markOut(staff('priya'), ist('15:45'));
+		const { day } = await priyas();
+		expect(day).toMatchObject({ status: 'half', halfAbsent: true, leaveKey: 'CL' });
+		expect(monthFromDays([day as AttendanceDay], () => 'full')).toMatchObject({ paidDays: 0.5, withoutPay: 0.5 });
+	});
+
+	it('asked for after a morning at work: approving it keeps the marks and counts the half they show', async () => {
+		const { service, store } = build();
+		await service.markIn(staff('priya'), ist('10:10'));
+		await service.markOut(staff('priya'), ist('14:20'));
+		await service.askLeave(
+			staff('priya'),
+			{ leaveKey: 'CL', from: DAY, to: DAY, half: true, reason: 'Unwell' },
+			ist('14:25'),
+		);
+		await service.decide(accountant, 'priya', DAY, true, ist('18:00'));
+		expect(store.get(`priya_${DAY}`)).toMatchObject({
+			status: 'half',
+			leaveKey: 'CL',
+			halfOf: 'second',
+			halfAbsent: false,
+			lateMinutes: 10,
+			inAt: ist('10:10').toISOString(),
+			outAt: ist('14:20').toISOString(),
+		});
+	});
+
+	it('a change of the time in counts the lateness again', async () => {
+		const { service } = build();
+		await service.markIn(staff('priya'), ist('11:00'));
+		const put = { status: 'present', leaveKey: null, inAt: ist('10:05').toISOString(), reason: 'Machine was down' };
+		const outAt = ist('19:00').toISOString();
+		const saved = await service.change(accountant, 'priya', DAY, { ...put, outAt } as never, ist('19:30'));
+		expect(saved.lateMinutes).toBe(5);
 	});
 });
 

@@ -15,7 +15,7 @@ import {
 
 import { z } from 'zod';
 
-import { ConsoleStore } from '../store/console-store.js';
+import { ConsoleStore, noteRemoved } from '../store/console-store.js';
 
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS devices (
 	last_used_at TEXT,
 	last_what TEXT,
 	last_sign_in TEXT,
-	rp_id TEXT
+	rp_id TEXT,
+	account_id TEXT
 );
 CREATE TABLE IF NOT EXISTS device_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
 
@@ -71,6 +72,8 @@ export interface DeviceRow {
 	 * console's own page address then).
 	 */
 	rpId: string | null;
+	/** Whose device it is: its passkey signs that person in, and approves that person's changes only. */
+	account: string;
 }
 
 interface RawRow {
@@ -91,6 +94,7 @@ interface RawRow {
 	last_what: string | null;
 	last_sign_in: string | null;
 	rp_id: string | null;
+	account_id: string;
 }
 
 /** A stored value read back strictly: a damaged one counts as absent rather than failing the screen. */
@@ -123,6 +127,7 @@ function fromRaw(r: RawRow): DeviceRow {
 		lastWhat: r.last_what,
 		lastSignIn: r.last_sign_in,
 		rpId: r.rp_id,
+		account: r.account_id,
 	};
 }
 
@@ -147,9 +152,14 @@ export class DevicesStore implements OnModuleInit {
 		const db = this.store.db();
 		if (this.ready !== db) {
 			db.exec(TABLES);
-			// A table made before the passkey's address was kept gains the column.
+			// A table made before the passkey's address was kept, or before accounts, gains the column.
 			const columns = db.prepare('PRAGMA table_info(devices)').all() as { name: string }[];
-			if (!columns.some((c) => c.name === 'rp_id')) db.exec('ALTER TABLE devices ADD COLUMN rp_id TEXT');
+			for (const added of ['rp_id', 'account_id'])
+				if (!columns.some((c) => c.name === added)) db.exec(`ALTER TABLE devices ADD COLUMN ${added} TEXT`);
+			// The devices from before accounts are the first account's, whose PIN was the console's (console-store.ts).
+			db.exec(
+				'UPDATE devices SET account_id = (SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1) WHERE account_id IS NULL',
+			);
 			this.ready = db;
 		}
 		return db;
@@ -166,6 +176,11 @@ export class DevicesStore implements OnModuleInit {
 		return r ? fromRaw(r) : null;
 	}
 
+	/** One person's devices. */
+	of(account: string): DeviceRow[] {
+		return this.all().filter((d) => d.account === account);
+	}
+
 	byCredential(credentialId: string): DeviceRow | null {
 		const r = this.db().prepare('SELECT * FROM devices WHERE credential_id = ?').get(credentialId) as
 			RawRow | undefined;
@@ -176,8 +191,8 @@ export class DevicesStore implements OnModuleInit {
 		const id = randomBytes(16).toString('base64url');
 		this.db()
 			.prepare(
-				`INSERT INTO devices (id, name, proof, platform, credential_id, public_key, alg, sign_count, transports, created_at, last_used_at, rp_id)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO devices (id, name, proof, platform, credential_id, public_key, alg, sign_count, transports, created_at, last_used_at, rp_id, account_id)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
 				id,
@@ -192,12 +207,14 @@ export class DevicesStore implements OnModuleInit {
 				d.createdAt,
 				d.lastUsedAt,
 				d.rpId,
+				d.account,
 			);
 		return this.get(id) as DeviceRow;
 	}
 
-	remove(id: string): boolean {
-		return Number(this.db().prepare('DELETE FROM devices WHERE id = ?').run(id).changes) > 0;
+	remove(id: string): void {
+		this.db().prepare('DELETE FROM devices WHERE id = ?').run(id);
+		noteRemoved(this.db(), id);
 	}
 
 	/** Marks a device used: when, and what it did (null for a plain sign-in). */

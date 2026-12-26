@@ -5,8 +5,9 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { COUPONS_KEY, CouponsGateway, injectCouponListQuery } from '@core/coupons/coupons.gateway';
-import { apiProblem, escapeHtml, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { escapeHtml, nameLines, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -47,7 +48,7 @@ export function toCouponRow(row: CouponListRow, translate: (key: string, params?
 	return {
 		id: row.id,
 		// Consent brief (23 Dec 2026): the welcome coupon wears the Businesses list's label under its title.
-		code: `<h6 class="mb-0">${escapeHtml(row.code)}</h6><small class="text-muted">${escapeHtml(row.title)}</small>${
+		code: `<h6 class="mb-0">${escapeHtml(row.code)}</h6><small class="text-muted">${nameLines(row.title)}</small>${
 			row.newsletterWelcome
 				? `<div class="mt-1"><span class="badge badge-theme">${escapeHtml(translate('cpn_welcome_badge'))}</span></div>`
 				: ''
@@ -141,18 +142,18 @@ export class CouponList {
 
 	readonly tableConfig = signal<ITableConfig<CouponTableRow>>({
 		columns: [
-			{ title: 'cpn_code', dataField: 'code', width: 200 },
-			{ title: 'cpn_gives', dataField: 'gives' },
+			{ title: 'cpn_code', dataField: 'code', holds: 'name' },
+			{ title: 'cpn_gives', dataField: 'gives', holds: 'text' },
 			// The scope's words are short; the width it gives up lets the Status switch sit whole beside its pill.
-			{ title: 'cpn_applies_to', dataField: 'appliesTo', width: 190 },
-			{ title: 'cpn_combines', dataField: 'combines' },
-			{ title: 'cpn_used_limit', dataField: 'used', align: 'end' },
-			{ title: 'cpn_valid', dataField: 'valid' },
+			{ title: 'cpn_applies_to', dataField: 'appliesTo', holds: 'text' },
+			{ title: 'cpn_combines', dataField: 'combines', holds: 'label' },
+			{ title: 'cpn_used_limit', dataField: 'used', holds: 'count', align: 'end' },
+			{ title: 'cpn_valid', dataField: 'valid', holds: 'date' },
 			{
 				title: 'cpn_status',
 				dataField: 'status',
+				holds: 'pill',
 				type: 'switch',
-				width: 140,
 				labelField: 'statusLabel',
 				labelClassField: 'statusClass',
 				lockField: 'locked',
@@ -222,7 +223,7 @@ export class CouponList {
 				this.transloco.translate(Number(row.status) === 1 ? 'cpn_switched_on' : 'cpn_switched_off'),
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 		await this.refresh();
 	}
@@ -245,7 +246,7 @@ export class CouponList {
 				);
 			}
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 		await this.refresh();
 	}

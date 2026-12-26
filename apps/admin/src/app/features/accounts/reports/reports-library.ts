@@ -44,6 +44,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'journal_register', link: '/accounts/vouchers/journal' },
 			// The audit report asks Close and lock months, on its page and on the server.
 			{ key: 'audit_report', link: '/accounts/reports/audit', permission: 'accounts.lock' },
+			{ key: 'statutory_dues', link: '/accounts/reports/statutory-dues' },
 		],
 	},
 	{
@@ -54,6 +55,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'supplier_ageing', link: '/accounts/reports/ageing/suppliers' },
 			{ key: 'business_statements', link: '/businesses' },
 			{ key: 'supplier_outstanding', link: '/stock/reports', query: { tab: 'unpaid' } },
+			{ key: 'small_supplier_dues', link: '/accounts/reports/small-supplier-dues' },
 		],
 	},
 	{
@@ -78,6 +80,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'in_transit', link: '/transfers/stock' },
 			{ key: 'reorder', link: '/stock/reorder' },
 			{ key: 'caro_stock', link: '/accounts/reports/caro-stock' },
+			{ key: 'form_3cd', link: '/accounts/reports/form-3cd-quantities' },
 		],
 	},
 	{
@@ -98,6 +101,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 			{ key: 'cash_differences', link: '/cash/differences' },
 			{ key: 'petty_expenses', link: '/cash/petty' },
 			{ key: 'counter_summary', link: '/cash/counter-summary' },
+			{ key: 'cash_paid_over_limit', link: '/accounts/reports/cash-paid-over-limit' },
 		],
 	},
 ];

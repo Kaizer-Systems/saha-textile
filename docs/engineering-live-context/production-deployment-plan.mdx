@@ -93,7 +93,7 @@ One script creates staging and production, with `doctl` and a first-boot file. I
 - **SSH:** `cloudflared` runs as a service and dials out. People sign in through Cloudflare Access. The deploy job uses an Access service token (`--service-token-id`, `--service-token-secret`) with a Service Auth policy.
 - **fail2ban:** not installed. There is no open SSH port, and behind Cloudflare it would ban Cloudflare's own IPs.
 - **Break-glass:** the Recovery Console, which works with no network. It needs the admin user's password, kept in NordPass. The browser Droplet Console needs the SSH port open, so it is not the fallback.
-- **Other settings:** 4 GiB swap, UTC clock, Docker `local` log driver, Docker live-restore, DigitalOcean metrics agent, memory settings for Redis and MongoDB.
+- **Other settings:** 4 GiB swap, a UTC clock kept by chrony (each deploy checks it and puts back what is missing), Docker `local` log driver, Docker live-restore, DigitalOcean metrics agent, memory settings for Redis and MongoDB.
 - **Patches and reboots:** security patches install automatically. The owner decides when to reboot. An email goes out when a reboot is pending. If it waits 7 days, the server reboots itself at 4 am IST.
 
 The catalogue is expected to be large. Measured locally, 1,000 products with 1,918 variants take about 13 MB in MongoDB and 38 MB in Meilisearch, and photos live in Spaces. Scaled straight up, 100,000 products need about 1.3 GB and 4 GB, so disk is not the limit. Memory is, and resizing a droplet takes minutes.
@@ -174,7 +174,7 @@ A deploy never stops the shop (owner decision 2026-11-08). `bin/lib.sh` swaps ea
 
 1. New API containers start next to the old ones, as many as are running.
 2. The deploy waits for its health check. A new container that never gets healthy is removed, and the old one keeps serving.
-3. Nginx finds both through Docker's DNS, which it re-reads every second, and retries a refused connection on the other.
+3. Nginx finds both through Docker's DNS, which it asks again every two seconds, and retries a refused connection on the other.
 4. The old container stops gently: it finishes the requests it holds, then exits.
 5. The storefront and admin follow the same steps. The worker simply restarts, because no visitor talks to it and its jobs wait in Redis.
 6. Nginx reloads its config in place. It restarts only when a hostname or port changes.

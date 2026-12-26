@@ -12,7 +12,7 @@ import { MeilisearchSearch, SEARCH_COPY_LAG_GRACE_MS, searchCopyName } from '../
 const A = 'http://search-a.test';
 const B = 'http://search-b.test';
 
-type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'unrecorded' | 'blank' | 'down' | 'refuses';
+type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'unrecorded' | 'blank' | 'down' | 'refuses' | 'frozen';
 
 const reply = (status: number, body: unknown = {}) =>
 	new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -27,6 +27,12 @@ function copies(modes: Record<string, CopyMode>) {
 		calls.push({ copy, method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
 		const mode = modes[copy];
 		if (mode === 'down') throw new Error('refused');
+		// Takes the request and never answers, as a frozen server does: only the caller's own time limit ends it.
+		if (mode === 'frozen')
+			return new Promise<Response>((_, fail) => {
+				const signal = init.signal as AbortSignal;
+				signal.addEventListener('abort', () => fail(signal.reason));
+			});
 		if (path.startsWith('/tasks/')) return reply(200, { status: 'succeeded' });
 		if (mode === 'refuses' && method !== 'GET') return reply(500);
 		if (method === 'GET' && path === '/indexes/products_v1')
@@ -178,6 +184,14 @@ describe('several Meilisearch copies: writes', () => {
 		await expect(search.indexStatus()).resolves.toEqual({ up: true, detail: '1 of 2 search copies ready' });
 		modes[A] = 'down';
 		await expect(search.indexStatus()).resolves.toEqual({ up: false, detail: '0 of 2 search copies ready' });
+	});
+
+	it('tells the readiness probe within about a second when a copy’s server is frozen', async () => {
+		copies({ [A]: 'ready', [B]: 'frozen' });
+		const started = performance.now();
+		await expect(make().indexStatus()).resolves.toEqual({ up: true, detail: '1 of 2 search copies ready' });
+		// The servers' watchers wait 2 seconds for `/health/ready`: a copy on another server must never use them up.
+		expect(performance.now() - started).toBeLessThan(1_500);
 	});
 });
 

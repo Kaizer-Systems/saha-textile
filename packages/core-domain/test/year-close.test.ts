@@ -5,6 +5,7 @@ import {
 	type YearCloseFacts,
 	closingLines,
 	closingStale,
+	finaliseRefusal,
 	yearCloseChecks,
 	yearCloseDone,
 	yearCloseReady,
@@ -270,7 +271,7 @@ describe('the closing voucher', () => {
 
 describe('the financial year', () => {
 	it('runs from 1 April to 31 March, month by month', () => {
-		expect(yearSpan('2026-27')).toEqual({
+		expect(yearSpan('2026-27', 4)).toEqual({
 			from: '2026-04-01',
 			to: '2027-03-31',
 			months: [
@@ -288,5 +289,13 @@ describe('the financial year', () => {
 				'2027-03',
 			],
 		});
+	});
+});
+
+describe('marking a year finalised (C-10)', () => {
+	it('only a closed year, and only once', () => {
+		expect(finaliseRefusal({ standing: 'closed' })).toBeNull();
+		expect(finaliseRefusal({ standing: 'open' })).toBe('year_not_closed');
+		expect(finaliseRefusal({ standing: 'finalised' })).toBe('year_finalised');
 	});
 });

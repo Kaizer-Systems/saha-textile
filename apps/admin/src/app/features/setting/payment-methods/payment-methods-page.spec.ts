@@ -154,7 +154,7 @@ function setup(
 			{
 				provide: BanksGateway,
 				useValue: {
-					list: () =>
+					choices: () =>
 						of({
 							items: [
 								{ id: 'bank_hdfc', shortName: 'HDFC ··4521', active: true },
@@ -333,6 +333,12 @@ describe('the side card (F2)', () => {
 		// No GST rate agreed: null, the law's rate for a payment fee on the day (read by the API).
 		expect(page.chargeOf('creditCard')).toEqual({ percent: 1.8, flatINR: 0, gstPercent: null });
 		expect(page.chargeOf('upi')).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
+		// A rate typed and then emptied is that again, never 0%; an emptied charge is no charge.
+		page.setCharge('creditCard', 'gstPercent', 18);
+		page.setCharge('creditCard', 'gstPercent', null);
+		page.setCharge('creditCard', 'percent', null);
+		expect(page.chargeOf('creditCard')).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
+		page.setCharge('creditCard', 'percent', 1.8);
 		page.patch({ ownCharges: true, bankId: 'bank_hdfc', provider: ' Sodexo ', merchantId: '', terminalId: '' });
 		await page.save();
 		expect(gateway.add).toHaveBeenCalledWith(

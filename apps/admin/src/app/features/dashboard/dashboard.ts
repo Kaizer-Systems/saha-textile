@@ -37,7 +37,7 @@ import { Observable } from 'rxjs';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { intlLocale } from '@core/i18n/localized-fields';
 import { ORDER_STATUS_PILL } from '@core/orders/order-format';
-import { pill, rupees } from '@core/purchasing/purchasing-format';
+import { pill, rupees, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { injectStoreLocationsQuery } from '@core/stores/store-location.gateway';
 import { IBaseRow, ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -156,6 +156,7 @@ export interface ChartOptions {
 		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe_1,
+		StockQuantityPipe,
 		AsyncPipe,
 	],
 })
@@ -299,12 +300,12 @@ export class Dashboard {
 	 */
 	readonly orderTableConfig = signal<ITableConfig<IBaseRow & { order_number: string }>>({
 		columns: [
-			{ title: 'number', dataField: 'order_id' },
-			{ title: 'date', dataField: 'created_at', type: 'date', date_format: 'dd MMM yyyy' },
-			{ title: 'name', dataField: 'consumer_name' },
-			{ title: 'amount', dataField: 'total', type: 'price' },
+			{ title: 'number', dataField: 'order_id', holds: 'number' },
+			{ title: 'date', dataField: 'created_at', holds: 'date', type: 'date', date_format: 'd MMM' },
+			{ title: 'name', dataField: 'consumer_name', holds: 'person' },
+			{ title: 'amount', dataField: 'total', holds: 'money', type: 'price' },
 			// da-scroll: the column shows the order's status (it was headed "Payment").
-			{ title: 'status', dataField: 'order_payment_status' },
+			{ title: 'status', dataField: 'order_payment_status', holds: 'pill' },
 		],
 		rowActions: [{ label: 'view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.edit' }],
 		data: [],
@@ -316,13 +317,14 @@ export class Dashboard {
 			{
 				title: 'image',
 				dataField: 'product_thumbnail',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name' },
-			{ title: 'quantity', dataField: 'quantity' },
-			{ title: 'stock', dataField: 'stock' },
+			{ title: 'name', dataField: 'name', holds: 'name' },
+			{ title: 'quantity', dataField: 'quantity', holds: 'count' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill' },
 		],
 		rowActions: [
 			{
@@ -518,7 +520,10 @@ export class Dashboard {
 				id: row.productId,
 				product_thumbnail: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
 				name: `${this.localized(row.title)} (${row.sku})`,
-				quantity: row.quantity,
+				quantity:
+					row.soldBy === 'metre'
+						? this.transloco.translate('unit_metres', { value: (row.quantity / 10).toFixed(1) })
+						: row.quantity,
 				stock: this.stockBadge(row.state),
 			}));
 			this.productStockTableConfig.update((config) => ({ ...config, data, total: items.length }));

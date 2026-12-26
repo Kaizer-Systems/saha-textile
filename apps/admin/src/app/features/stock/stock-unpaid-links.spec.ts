@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -24,7 +28,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const unpaid = (id: string, kind?: 'purchaseEntry' | 'expenseBill') => ({
+const unpaid = (id: string, kind?: 'purchaseEntry' | 'expenseBill' | 'selfInvoice' | 'openingBill') => ({
 	...(kind ? { kind } : {}),
 	id,
 	number: `N-${id}`,
@@ -52,6 +56,7 @@ describe('unpaid bills open where each bill lives (EB2)', () => {
 				}),
 			],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 				provideRouter([]),
 				{
@@ -64,7 +69,13 @@ describe('unpaid bills open where each bill lives (EB2)', () => {
 						unpaidBills: vi.fn(() =>
 							of({
 								alertDays: 150,
-								rows: [unpaid('eb_1', 'expenseBill'), unpaid('pe_1', 'purchaseEntry'), unpaid('pe_2')],
+								rows: [
+									unpaid('eb_1', 'expenseBill'),
+									unpaid('pe_1', 'purchaseEntry'),
+									unpaid('pe_2'),
+									unpaid('si_1', 'selfInvoice'),
+									unpaid('open_1', 'openingBill'),
+								],
 							}),
 						),
 					},
@@ -90,6 +101,8 @@ describe('unpaid bills open where each bill lives (EB2)', () => {
 			['N-eb_1', '/expense-bills/eb_1'],
 			['N-pe_1', '/purchase-entries/pe_1'],
 			['N-pe_2', '/purchase-entries/pe_2'],
+			['N-si_1', '/accounts/self-invoices/si_1'],
+			['N-open_1', '/suppliers/sup_1'],
 		]);
 	});
 });

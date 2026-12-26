@@ -12,7 +12,8 @@ import type { AdminOrderDetail } from '@saha-textile/contracts';
  * "Money left over" (Order to Invoice brief, picture 5, "Nothing is lost from an order"): where held money of this
  * order went when the buyer chose another item. One sentence per use: how much, the order it went to (a link), the
  * day, whose choice, what that order holds and comes to, and what more was paid on it and how. Every figure is the
- * server's (`AdminOrderDetail.moneyUsed`); the card shows nothing until held money has been used.
+ * server's (`AdminOrderDetail.moneyUsed`); the card shows nothing until held money has been used. An order at a
+ * location the reader may not see comes with its number, amount and day alone (`outOfReach`), and is not a link.
  */
 @Component({
 	selector: 'app-order-money-used',
@@ -35,12 +36,17 @@ import type { AdminOrderDetail } from '@saha-textile/contracts';
 							[class.mb-0]="$last"
 						>
 							{{ 'mu_used_lead' | transloco: { amount: row.amount } }}
-							<a
-								class="text-nowrap"
-								[routerLink]="['/order/details', row.orderId]"
-							>
-								{{ row.orderNumber }}
-							</a>
+							@if (row.outOfReach) {
+								<!-- An order at a location the reader may not see: named, never a link to "not found". -->
+								<span class="text-nowrap">{{ row.orderNumber }}</span>
+							} @else {
+								<a
+									class="text-nowrap"
+									[routerLink]="['/order/details', row.orderId]"
+								>
+									{{ row.orderNumber }}
+								</a>
+							}
 							{{ row.rest }}
 							@if (row.more) {
 								{{ row.more }}
@@ -68,6 +74,7 @@ export class OrderMoneyUsed {
 			return {
 				orderId: use.orderId,
 				orderNumber: use.orderNumber,
+				outOfReach: use.outOfReach === true,
 				amount: rupees(use.amountINR),
 				rest: t(use.items.length ? 'mu_used_rest' : 'mu_used_rest_plain', facts),
 				more:

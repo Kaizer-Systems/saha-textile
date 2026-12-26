@@ -48,7 +48,7 @@ const row = (over: Partial<MoneyHeldRow> = {}): MoneyHeldRow => ({
 	...over,
 });
 
-function card(permissions: string[] = ['order.edit', 'refund.action']) {
+function card(permissions: string[] = ['order.index', 'refund.action']) {
 	const navigate = vi.fn(() => Promise.resolve(true));
 	const invalidate = vi.fn(() => Promise.resolve());
 	const detail = vi.fn((id: string) => of({ order: { id } }));
@@ -111,7 +111,7 @@ describe('"Held: ₹…" on a customer’s or business account’s page (round 4
 
 	it('shows the icons to those who may give money back, and + only to those who may also make orders (Q1)', () => {
 		expect([card().c.canGiveBack(), card().c.canUseForAnother()]).toEqual([true, false]);
-		const all = card(['order.edit', 'refund.action', 'order.create']).c;
+		const all = card(['order.index', 'refund.action', 'order.create']).c;
 		expect([all.canGiveBack(), all.canUseForAnother()]).toEqual([true, true]);
 		const view = card(['order.create']).c;
 		expect([view.canGiveBack(), view.canUseForAnother()]).toEqual([false, false]);

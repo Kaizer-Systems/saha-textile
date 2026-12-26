@@ -96,9 +96,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'bank_columns_in_file' | transloco }}</th>
-							<th>{{ 'bank_columns_example' | transloco }}</th>
-							<th>{{ 'bank_columns_is' | transloco }}</th>
+							<th class="holds-text">{{ 'bank_columns_in_file' | transloco }}</th>
+							<th class="holds-text">{{ 'bank_columns_example' | transloco }}</th>
+							<th class="holds-choice">{{ 'bank_columns_is' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -144,7 +144,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="bank_review_save"
-				[disabled]="busy() || !matches() || !lines().length"
+				[disabled]="busy() || !matches() || !lines().length || lineDay()?.invalid()"
 				(click)="save()"
 			>
 				{{ 'bank_review_save' | transloco }}
@@ -218,12 +218,12 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'description' | transloco }}</th>
-					<th>{{ 'reference' | transloco }}</th>
-					<th class="text-end">{{ 'bank_col_out' | transloco }}</th>
-					<th class="text-end">{{ 'bank_col_in' | transloco }}</th>
-					<th>{{ 'note' | transloco }}</th>
+					<th class="holds-entry">{{ 'date' | transloco }}</th>
+					<th class="holds-choice">{{ 'description' | transloco }}</th>
+					<th class="holds-choice">{{ 'reference' | transloco }}</th>
+					<th class="holds-entry text-end">{{ 'bank_col_out' | transloco }}</th>
+					<th class="holds-entry text-end">{{ 'bank_col_in' | transloco }}</th>
+					<th class="holds-text">{{ 'note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -236,12 +236,13 @@
 				>
 					@if (editing() === i) {
 					<td>
-						<input
-							class="form-control form-control-sm"
-							type="date"
-							[attr.aria-label]="'date' | transloco"
-							[ngModel]="line.date"
-							(ngModelChange)="setCell(i, 'date', $event)"
+						<app-date-box
+							field="bankStatement.lineDate"
+							[record]="id()"
+							[label]="'date' | transloco"
+							[required]="true"
+							[value]="line.date"
+							(valueChange)="setCell(i, 'date', $event)"
 						/>
 					</td>
 					<td>

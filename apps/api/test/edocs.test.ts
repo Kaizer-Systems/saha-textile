@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
 const GSTIN = '19DBYPS6736R1ZZ';
@@ -144,6 +145,7 @@ function setup(
 	let orderSettings = OrderSettings.parse({});
 	const orderRepo: OrderSettingsRepository = {
 		get: async () => orderSettings,
+		read: async () => ({ settings: orderSettings, unreadable: [], reason: '' }),
 		save: async (s) => (orderSettings = { ...s, revision: s.revision + 1 }),
 	};
 	const shop: ShopDetailsRepository = { get: async () => ({ gstin: GSTIN }) as never, save: async () => undefined };
@@ -174,6 +176,7 @@ function setup(
 		factory,
 		EINVOICE_LAW as never,
 		companyWithTurnover(options.turnoverINR) as never,
+		dateRulesOver(),
 	);
 	const sent: Record<string, unknown>[] = [];
 	const bridge = new EDocsOrderBridge(
@@ -258,6 +261,29 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'test', ok: false, code: 'unavailable' });
 	});
 
+	it('keeps the day the portal enabled the GSTIN, gone by or ahead, or none, and refuses what is no day', async () => {
+		const { service } = setup();
+		const write = (eInvoiceEnabledFrom: string | null) => ({
+			eInvoicePath: 'manual' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom,
+			eWayBillThresholdINR: 50_000,
+		});
+		const read = async () => (await service.view()).settings;
+		for (const day of ['2026-04-01', '2027-04-01', null]) {
+			await service.saveSettings(write(day), (await read())?.updatedAt ?? null, 'usr_1');
+			expect((await read())?.eInvoiceEnabledFrom).toBe(day);
+		}
+		const answer = await refusedDay(service.saveSettings(write('2026-02-30'), null, 'usr_1'));
+		expect(answer).toMatchObject({
+			code: 'date_not_a_day',
+			field: 'edocs.eInvoiceEnabledFrom',
+			sent: '2026-02-30',
+		});
+		expect((await read())?.eInvoiceEnabledFrom).toBeNull();
+	});
+
 	it('shows Rule 138’s limit from RS-GST, and a threshold typed on the page decides nothing (owner lock)', async () => {
 		const { service, orderSettings } = setup();
 		const before = orderSettings().eWayBillThresholdINR;
@@ -300,7 +326,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		);
 		await bridge.refresh();
 		expect(bridge.connected('eInvoice')).toBe(true);
-		expect(await bridge.raise(order, 'eInvoice')).toEqual({ kind: 'notConnected' });
+		expect(await bridge.raise(order, 'eInvoice')).toEqual({ kind: 'notConnected', why: 'invoice_not_issued' });
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'generate', ok: false, code: 'invoice_not_issued' });
 	});
 
@@ -383,7 +409,13 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		orderNumber: 'ST-2611-482207',
 		createdAt: '2026-11-22T10:00:00.000Z',
 		addresses: {
-			delivery: { fullName: 'Rang Mahal', line1: 'Linking Road', city: 'Mumbai', postalCode: '400050' },
+			delivery: {
+				fullName: 'Rang Mahal',
+				line1: 'Linking Road',
+				city: 'Mumbai',
+				postalCode: '400050',
+				gstStateCode: '27',
+			},
 		},
 	} as never;
 
@@ -402,7 +434,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			},
 		});
 		expect(sent[0]).toMatchObject({ DocDtls: { No: 'TI/26-27/000001', Dt: '23/11/2026' } });
-		// The e-way bill needs Part B from the courier booking: by hand for now.
+		// The e-way bill's path is by hand here: no connection, so no reason beside it.
 		expect(await bridge.raise(order, 'eWayBill')).toEqual({ kind: 'notConnected' });
 	});
 

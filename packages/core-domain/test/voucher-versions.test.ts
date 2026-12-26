@@ -6,6 +6,7 @@ import {
 	editRefusal,
 	netOn,
 	postedByDocument,
+	registerFollowsReversal,
 	versionDiffs,
 } from '../src/ledger/voucher-versions';
 
@@ -25,6 +26,9 @@ describe('editing posted entries (brief §4, E3)', () => {
 			'stockTransfer',
 			'purchaseReturn',
 			'creditNoteRefund',
+			// The asset register's own: Undo this month, Undo its purchase, Undo this disposal.
+			'depreciation',
+			'fixedAsset',
 		])
 			expect(postedByDocument(source(kind))).toBe(true);
 		// A supplier's refund on a debit note has no undo of its own: its entry stays the voucher page's.
@@ -33,10 +37,23 @@ describe('editing posted entries (brief §4, E3)', () => {
 		).toBe(false);
 		expect(postedByDocument({ ...source('purchaseReturn'), idempotencyKey: 'purchaseReturn:pr_1' })).toBe(true);
 		// No undo of their own: their entries stay the voucher page's to change.
-		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'depreciation', 'pettyRefill'])
+		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'pettyRefill'])
 			expect(postedByDocument(source(kind))).toBe(false);
-		// A stock count's own rows have no reverse of their own.
-		expect(postedByDocument(source('stockAdjustment', 'cnt_1:var_1'))).toBe(false);
+		// A stock count's own rows are turned round together, by the count's own Reverse.
+		expect(postedByDocument(source('stockAdjustment', 'cnt_1:var_1'))).toBe(true);
+		expect(postedByDocument(source('purchaseItcReversal', 'cnt_1:var_1'))).toBe(true);
+	});
+
+	it('names the entries whose register follows a reversal of one older than the books (V-14)', () => {
+		const keyed = (type: string, idempotencyKey: string) => ({ ...source(type), idempotencyKey });
+		expect(registerFollowsReversal(keyed('depreciation', 'depreciation:2021-10'))).toBe(true);
+		expect(registerFollowsReversal(keyed('fixedAsset', 'fixedAsset:fa_1'))).toBe(true);
+		// A disposal, a credit note or a correction would leave the asset saying it is gone.
+		for (const key of ['fixedAssetDisposal:fa_1:1', 'fixedAssetCreditNote:fa_1:1', 'fixedAssetCorrection:fa_1'])
+			expect(registerFollowsReversal(keyed('fixedAsset', key))).toBe(false);
+		expect(registerFollowsReversal(source('fixedAsset'))).toBe(false);
+		expect(registerFollowsReversal(source('purchaseEntry'))).toBe(false);
+		expect(registerFollowsReversal({ source: null })).toBe(false);
 	});
 });
 

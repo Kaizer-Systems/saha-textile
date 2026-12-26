@@ -1,6 +1,7 @@
 import type { CommissionPayWhen } from '@saha-textile/contracts';
 
 import { addDays } from '../purchasing/fiscal-year';
+import { monthPlus } from '../days/days';
 
 /**
  * When a commission is paid (decision S6, owner 23 Dec 2026): earned on the bill; the pay date is the sale date plus
@@ -15,25 +16,13 @@ export function commissionPayDate(saleDate: string, pay: CommissionPayWhen, retu
 	return byRule > windowEnds ? byRule : windowEnds;
 }
 
-/** The month after a `YYYY-MM` month. */
-export function nextMonth(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-}
-
-/** The last day of a `YYYY-MM` month. */
-export function lastDayOf(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-}
-
 /**
  * The payroll month a pay date reaches: its own month, or the first month after it whose run isn't approved yet (an
  * entry is never paid twice and never lost).
  */
 export function payrollMonthOf(payDate: string, approvedMonths: ReadonlySet<string>): string {
 	let month = payDate.slice(0, 7);
-	while (approvedMonths.has(month)) month = nextMonth(month);
+	while (approvedMonths.has(month)) month = monthPlus(month, 1);
 	return month;
 }
 

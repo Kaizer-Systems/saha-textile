@@ -3,7 +3,7 @@ title: The console on its own server
 description: Running the Release Console on the tools server behind Cloudflare Access; its settings, what stays on the Mac, the two-step confirmation of cloud changes, moving the console between the server and the Mac, Deploy tools, the tools server's agent and the daily volume snapshot.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console server mode tools server cloudflare access CONSOLE_MODE on the mac only cloud change confirm token 5 seconds console:move console:tunnel deploy tools volume snapshot fleet reader service token
 source_of_truth:
     - apps/release-console-api/src/server-mode
@@ -30,7 +30,7 @@ The image that runs on the Mac also runs on a small server of its own, the **too
 
 ## What runs on the server
 
-`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. The console's PIN or password still guards every change.
+`docker/release-console/server.compose.yaml` runs the same image with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access sits in front of it. People pass Access with a Cloudflare passkey (Touch ID, Face ID or a security key); no app is installed and no WARP is needed. The console's own sign-in (your login ID, then your PIN) comes after it, and your PIN or password still guards every change.
 
 | Part                                                       | What it is                                                                                                                                                                                 |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -164,7 +164,7 @@ The move watch's automatic put back and **Stop and put back** are brakes. They a
 
 - **`start` with `console`** finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` and `/release-console` of `saha-textile-tools` as the tools deploy identity, and ships `server.compose.yaml` and the settings over the server's own SSH tunnel. `docker/release-console/bin/receive-console.sh` is the deploy user's only command: it checks and installs the files, pulls, starts and waits until healthy. It refuses to start when the volume is not mounted.
 - **`stop`** stops the console and its connector. The data stays on the volume.
-- **`start` with `portal`** deploys the developer portal (`docs.sahatextile.com`) and the answers program of the [live CA questionnaire](../live-ca-questionnaire.md) to the tools server instead, waits up to 90 seconds for its tunnel, then runs the release check (`pnpm portal:gate`). The portal is stopped again unless the check recorded a pass, also when the run is cancelled or the ship step failed after starting it.
+- **`start` with `portal`** deploys the developer portal (`docs.sahatextile.com`) and its own program (its sign-in and the answers of the [live CA questionnaire](../live-ca-questionnaire.md)) to the tools server instead, waits up to 90 seconds for its tunnel, then runs the release check (`pnpm portal:gate`). The portal is stopped again unless the check recorded a pass, also when the run is cancelled or the ship step failed after starting it.
 
 To change a key of the console on its server, save it in Infisical, then run Deploy tools with `start`.
 
@@ -180,7 +180,17 @@ Infisical `saha-textile-tools · prod · /tools` holds `CONSOLE_ORIGIN` (https),
 
 ### Making the tools server
 
-The console makes this server and fills the `tools` environment in one Create: DigitalOcean › Droplets › Create droplet, the **tools** choice ([Servers](./servers.md#the-tools-server)). From the command line, `pnpm console:first-boot -- --out <file>` writes its user data: admin and deploy users, SSH only through the server's own tunnel, Docker, 2 GiB of swap, UFW with nothing open, and the DigitalOcean volume `saha-textile-release-console-data` mounted for the console's data.
+The console makes this server and fills the `tools` environment in one Create: DigitalOcean › Droplets › Create droplet, the **tools** choice ([Servers](./servers.md#the-tools-server)). From the command line, `pnpm console:first-boot -- --out <file>` writes its user data: admin and deploy users, SSH only through the server's own tunnel, Docker, 2 GiB of swap, UFW with nothing open, a clock kept by chrony, and the DigitalOcean volume `saha-textile-release-console-data` mounted for the console's data.
+
+First boot installs `receive-console.sh`, and a deploy never replaces it: the deploy key may run that script, not change it. When the script changes, the admin user copies it to the server and installs it once:
+
+```bash
+sudo install -m 0755 -o root -g root receive-console.sh /opt/saha-textile-release-console/bin/receive-console.sh
+```
+
+### Its clock
+
+First boot installs chrony and a timer that writes what chrony says to `/opt/saha-textile-release-console/status/clock.json` every minute, which this server's agent sends to the console. After each `start` of the console, `receive-console.sh` puts back what is missing and says when the clock is over 500 ms off, or not known. It never stops the console for it, because the console is where the clock is seen. The rules are the shop servers' own ([The server's clock](../../deployment/production-topology.md#the-servers-clock)).
 
 ## Moving the console between the server and the Mac
 
@@ -218,11 +228,13 @@ Console settings opens with **Where the console runs**: where this console runs 
 
 ### What moves
 
-| Moves                                                                                                           | Never moves                                        |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| The history, alerts, the agents' public keys, projects, settings, devices, the audit and the pushed-events list | The PIN, the password, the lock state, a key value |
+| Moves                                                                                                                                                    | Never moves                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| The history, alerts, the agents' public keys, projects, settings, people (name, email, login ID, picture), devices, the audit and the pushed-events list | Anyone's PIN, password or lock state, passkeys, joining codes, a key value |
 
-Each side asks its own PIN. The receiving console checks the copy (size, SHA-256, whole, same version, made by Move), saves its own data first (`pnpm console:move undo` puts it back) and refuses a copy older than what it holds unless `--force`.
+A person known to both consoles, matched by id, then email, then login ID, keeps the PIN, password and passkeys they have on the console they are brought into. Everyone else arrives without a PIN: a person already there gives them a code with **Reset PIN…**, or, when nobody there can sign in, the command under [A forgotten PIN](./running-and-signing-in.md#a-forgotten-pin) makes one. A device that arrives without its passkey says so in its row and is added again. A person or device removed on the receiving console stays removed.
+
+Each side asks for your login ID and the PIN you have there; from the screen, only the PIN. The receiving console checks the copy (size, SHA-256, whole, same version, made by Move), saves its own data first (`pnpm console:move undo` puts it back) and refuses a copy older than what it holds unless `--force`.
 
 ### No gap in the figures
 

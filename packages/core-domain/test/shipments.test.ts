@@ -51,8 +51,10 @@ describe('split shipments (OD11)', () => {
 			unshippedLineIds: ['a', 'b', 'c'],
 			leftByLine: { a: 2, b: 1, c: 2 },
 			undeliveredShipments: 0,
+			endedShipments: 0,
 			allShipped: false,
 			allDelivered: false,
+			noneDelivered: false,
 		});
 		const split = [
 			{ lineIds: ['a'], status: 'delivered' as const, deliveredOn: '2026-11-25' },

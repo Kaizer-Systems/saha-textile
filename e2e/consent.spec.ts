@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION, FUNCTIONAL_ITEMS } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
+import { needsShopBuild } from './support';
 
 const box = (page: Page) => page.locator('.cookie-bar-box');
 const home = async (page: Page) => {
@@ -89,7 +90,9 @@ test.describe('Cookie box', () => {
 
 	test('a tap while the box is already waking up still counts (Angular does not replay that one)', async ({
 		page,
+		request,
 	}) => {
+		await needsShopBuild(request, "a development server has no file of the box's own to hold back");
 		// The box's own code: asked for once the page is idle, then held until the tap has happened.
 		let started!: () => void;
 		const waking = new Promise<void>((resolve) => (started = resolve));

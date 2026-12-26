@@ -1,3 +1,5 @@
+import { addDays, daysBetween, monthEnd } from '@saha-textile/core-domain/days';
+
 import { type ChartTokens, inkOn, withAlpha } from '@core/insights/chart-tokens';
 import { STATE_TILES } from '@core/insights/insights-constants';
 
@@ -480,13 +482,12 @@ export function stockOuts(
 	lang: string,
 	narrow: boolean,
 ): Option {
-	const start = Date.parse(`${data.from}T00:00:00Z`);
-	const dayOf = (day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - start) / 86_400_000);
+	const dayOf = (day: string) => daysBetween(data.from, day);
 	const total = dayOf(data.to) + 1;
 	const marks = data.items.flatMap((item, row) =>
 		item.runs.map((run) => ({ value: [row, dayOf(run.from), dayOf(run.to), run.from, run.to] })),
 	);
-	const label = (day: number) => dayLabel(new Date(start + day * 86_400_000).toISOString().slice(0, 10), w);
+	const label = (day: number) => dayLabel(addDays(data.from, day), w);
 	return base(t, {
 		grid: { left: 4, right: 4, top: 24, bottom: 4, containLabel: true },
 		tooltip: tip(t, {
@@ -561,7 +562,8 @@ export function stockOuts(
 export function ageing(t: ChartTokens, w: Words, data: InsightAgeingResponse, lang: string): Option {
 	const ramp = [t.q[1], t.q[3], t.q[5], t.q[6]];
 	const buckets = ['0_30', '31_90', '91_180', 'over_180'].map((key) => w(`ins_age_${key}`));
-	const show = (value: number) => (data.basis === 'cost' ? inrShort(value) : `${count(value)} ${w('ins_pcs')}`);
+	const unit = data.metres ? 'ins_pcs_or_m' : 'ins_pcs';
+	const show = (value: number) => (data.basis === 'cost' ? inrShort(value) : `${count(value)} ${w(unit)}`);
 	return base(t, {
 		grid: { left: 4, right: 12, top: 30, bottom: 4, containLabel: true },
 		legend: legend(t),
@@ -910,17 +912,28 @@ export function waterfall(t: ChartTokens, w: Words, steps: readonly Step[], id: 
 	});
 }
 
+/** E14's steps. With a filter on, couriers and running costs are left out (the card says so) and the last step names it. */
 export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
+	/** Price cuts and parcels not delivered are shown in dates that had some; most have none. */
+	const some = (value: number, key: string): Step[] =>
+		value ? [{ name: w(key), value: -value, note: w(`${key}_note`) }] : [];
 	return [
 		{ name: w('ins_step_paid'), value: data.paid, total: true },
-		{ name: w('ins_step_returns'), value: -data.returns },
+		{ name: w('ins_step_returns'), value: -data.returns, note: w('ins_step_returns_note') },
+		...some(data.priceCuts, 'ins_step_price_cuts'),
+		...some(data.undelivered, 'ins_step_undelivered'),
 		{ name: w('ins_step_gst'), value: -data.gst, note: w('ins_step_gst_note') },
 		{ name: w('ins_step_cost'), value: -data.cost, note: w('ins_step_cost_note') },
-		{ name: w('ins_step_couriers'), value: -data.couriers },
+		...(data.delivery
+			? [{ name: w('ins_step_delivery'), value: data.delivery, note: w('ins_step_delivery_note') }]
+			: []),
+		...(data.filtered ? [] : [{ name: w('ins_step_couriers'), value: -data.couriers }]),
 		{ name: w('ins_step_fees'), value: -data.fees, note: w('ins_step_fees_note') },
 		{ name: w('ins_step_packing'), value: -data.packing },
-		{ name: w('ins_step_running'), value: -data.running, note: w('ins_step_running_note') },
-		{ name: w('ins_step_profit'), value: data.profit, total: true },
+		...(data.filtered
+			? []
+			: [{ name: w('ins_step_running'), value: -data.running, note: w('ins_step_running_note') }]),
+		{ name: w(data.filtered ? 'ins_step_left' : 'ins_step_profit'), value: data.profit, total: true },
 	];
 }
 
@@ -1014,10 +1027,8 @@ export function monthKindFigures(data: MonthKinds, unit: MonthKindsUnit): number
 
 /** The first and last day of one month within the dates picked (the page may start or end mid-month). */
 export function monthWithin(month: string, range: InsightRange): InsightRange {
-	const year = Number(month.slice(0, 4));
-	const last = new Date(Date.UTC(year, Number(month.slice(5, 7)), 0)).getUTCDate();
 	const from = `${month}-01`;
-	const to = `${month}-${String(last).padStart(2, '0')}`;
+	const to = monthEnd(month);
 	return { from: from < range.from ? range.from : from, to: to > range.to ? range.to : to };
 }
 

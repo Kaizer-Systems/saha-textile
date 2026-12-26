@@ -21,6 +21,7 @@ import { ContactChangeService } from '../src/storefront/contact-change.service';
 const CUSTOMER_ID = 'cus_1';
 const OTHER_ID = 'cus_2';
 const RIGHT_CODE = '424242';
+const IP = '203.0.113.9';
 
 function customer(over: Partial<Customer> = {}): Customer {
 	return {
@@ -54,6 +55,11 @@ type Harness = {
 	row: Customer;
 	pending: PendingContactChange | null;
 	stepUpCalls: number;
+	/** What each send was counted against, and how many were given back. */
+	reserved: Array<{ destination: string; accountId?: string; ip: string }>;
+	givenBack: number;
+	/** The accounts whose older links and codes were ended. */
+	ended: string[];
 };
 
 /**
@@ -67,6 +73,12 @@ function harness(
 		password?: string;
 		writeFails?: unknown;
 		auditFails?: boolean;
+		/** The shared limits are spent. */
+		limited?: boolean;
+		/** The channel a code cannot go to anybody by: switched off, or no template yet. */
+		codesOff?: 'email' | 'sms';
+		/** Staff changed the address between the read and the write. */
+		movedMeanwhile?: boolean;
 		/** The consent store, when the change must also end that channel's offers (consent brief, 23 Dec 2026). */
 		consents?: { contactChanged: (...args: unknown[]) => Promise<void> };
 	} = {},
@@ -79,6 +91,9 @@ function harness(
 		row: customer(),
 		pending: null,
 		stepUpCalls: 0,
+		reserved: [],
+		givenBack: 0,
+		ended: [],
 	} as unknown as Harness;
 
 	const auth = {
@@ -91,10 +106,24 @@ function harness(
 			const ok = options.hasPassword === false ? proof.otpCode === RIGHT_CODE : proof.password === password;
 			if (!ok) throw new Error('step_up_required');
 		},
+		reserveCodeSend: async (input: { destination: string; accountId?: string; ip: string }) => {
+			result.reserved.push(input);
+			return {
+				decision: { allowed: options.limited !== true },
+				giveBack: async () => {
+					result.givenBack += 1;
+				},
+			};
+		},
+		endLinksAndCodes: async (customerId: string) => {
+			result.ended.push(customerId);
+		},
 		issueOtp: async (input: { identifier: string; purpose: string; channel: string }) => {
 			result.sent.push(input);
+			return 'sent';
 		},
-		verifyOtp: async ({ identifier, purpose, code }: { identifier: string; purpose: string; code: string }) => {
+		canSend: async (_purpose: string, channel: string) => channel !== options.codesOff,
+		tryOtp: async ({ identifier, purpose, code }: { identifier: string; purpose: string; code: string }) => {
 			// Keyed on the destination AND the purpose, as the real store is: a code is only
 			// good for the value it was sent to.
 			const issued = result.sent.some((s) => s.identifier === identifier && s.purpose === purpose);
@@ -108,13 +137,23 @@ function harness(
 			return record;
 		},
 		findByCustomerId: async () => result.pending,
-		recordSend: async (_id: string, sentAt: string, expiresAt: string) => {
-			if (!result.pending) return null;
-			result.pending = { ...result.pending, sends: result.pending.sends + 1, lastSentAt: sentAt, expiresAt };
+		claimSend: async (
+			_id: string,
+			claim: { newValue: string; sendsBefore: number; sentAt: string; expiresAt: string },
+		) => {
+			const held = result.pending;
+			if (held?.newValue !== claim.newValue || held.sends !== claim.sendsBefore) return null;
+			result.pending = {
+				...held,
+				sends: claim.sendsBefore + 1,
+				lastSentAt: claim.sentAt,
+				expiresAt: claim.expiresAt,
+			};
 			return result.pending;
 		},
-		consume: async () => {
+		consume: async (_id: string, proven: { field: string; newValue: string }) => {
 			const held = result.pending;
+			if (held?.field !== proven.field || held.newValue !== proven.newValue) return null;
 			result.pending = null;
 			return held;
 		},
@@ -129,13 +168,17 @@ function harness(
 	const customers = { findByEmail: async () => owner, findByPhone: async () => owner };
 
 	const customerAuth = {
-		markEmailVerified: async (_id: string, email: string) => {
+		moveToProvenEmail: async (_id: string, move: { from: string | null; to: string }) => {
 			if (options.writeFails) throw options.writeFails;
-			result.row = { ...result.row, email, emailVerified: true };
+			if (options.movedMeanwhile || result.row.email !== move.from) return false;
+			result.row = { ...result.row, email: move.to, emailVerified: true };
+			return true;
 		},
-		markPhoneVerified: async (_id: string, phone: string) => {
+		moveToProvenPhone: async (_id: string, move: { from: string | null; to: string }) => {
 			if (options.writeFails) throw options.writeFails;
-			result.row = { ...result.row, phone, phoneVerified: true };
+			if (options.movedMeanwhile || result.row.phone !== move.from) return false;
+			result.row = { ...result.row, phone: move.to, phoneVerified: true };
+			return true;
 		},
 	};
 
@@ -224,6 +267,7 @@ const startEmail = (h: Harness, over: Record<string, unknown> = {}) =>
 		field: 'email',
 		rawValue: 'new@example.test',
 		proof: { password: 'the-current-passphrase' },
+		ip: IP,
 		...over,
 	} as never);
 
@@ -255,6 +299,14 @@ describe('proof is required before anything happens', () => {
 	 * Ordering, stated on its own: the proof is checked BEFORE a message is dispatched, so this
 	 * route cannot be used to mail an arbitrary address without a credential.
 	 */
+	it('refuses a change whose code cannot go to anybody, before a limit is spent or anything is parked', async () => {
+		const h = harness({ codesOff: 'email' });
+		expect(await refusalCodeOf(startEmail(h))).toBe('otp_not_sent');
+		expect([h.reserved, h.sent, h.pending]).toEqual([[], [], null]);
+		// The other channel still works.
+		expect(await refusalCodeOf(startEmail(harness({ codesOff: 'sms' })))).toBe('did-not-throw');
+	});
+
 	it('proves the caller before it will send anywhere', async () => {
 		const h = harness();
 		await expect(startEmail(h, { proof: { password: 'wrong' } })).rejects.toThrow();
@@ -278,7 +330,7 @@ describe('the old value keeps working until the new one is proven', () => {
 		const h = harness();
 		await startEmail(h);
 
-		await expect(h.service.confirm(CUSTOMER_ID, '000000')).rejects.toThrow();
+		await expect(h.service.confirm(CUSTOMER_ID, '000000', IP)).rejects.toThrow();
 		expect(h.row.email).toBe('old@example.test');
 	});
 
@@ -286,16 +338,16 @@ describe('the old value keeps working until the new one is proven', () => {
 	it('keeps the change in flight after a wrong code', async () => {
 		const h = harness();
 		await startEmail(h);
-		await h.service.confirm(CUSTOMER_ID, '000000').catch(() => undefined);
+		await h.service.confirm(CUSTOMER_ID, '000000', IP).catch(() => undefined);
 
 		expect(h.pending).not.toBeNull();
-		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE)).resolves.toBeTruthy();
+		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).resolves.toBeTruthy();
 	});
 
 	it('moves the value only on confirmation', async () => {
 		const h = harness();
 		await startEmail(h);
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 
 		expect(h.row.email).toBe('new@example.test');
 		expect(h.row.emailVerified).toBe(true);
@@ -308,19 +360,39 @@ describe('the old value keeps working until the new one is proven', () => {
 			field: 'phone',
 			rawValue: '+919900000002',
 			proof: { password: 'the-current-passphrase' },
+			ip: IP,
 		});
 		expect(h.sent[0]).toMatchObject({ identifier: '+919900000002', channel: 'sms' });
 		expect(h.row.phone).toBe('+919900000001');
 
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 		expect(h.row.phone).toBe('+919900000002');
+	});
+
+	it('ends the links and codes already sent for the account', async () => {
+		const h = harness();
+		await startEmail(h);
+		expect(h.ended).toEqual([]);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
+		expect(h.ended).toEqual([CUSTOMER_ID]);
+	});
+
+	it('changes nothing when staff moved the account’s address meanwhile', async () => {
+		for (const field of ['email', 'phone'] as const) {
+			const h = harness({ movedMeanwhile: true });
+			await startEmail(h, field === 'phone' ? { field, rawValue: '+919900000002' } : {});
+			expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP))).toBe('contact_change_expired');
+			expect(h.row).toMatchObject({ email: 'old@example.test', phone: '+919900000001' });
+			expect(h.audits).toEqual([]);
+			expect(h.ended).toEqual([]);
+		}
 	});
 
 	it('ends that channel’s offers in the same transaction: the yes named the old address', async () => {
 		const contactChanged = vi.fn(async () => {});
 		const email = harness({ consents: { contactChanged } });
 		await startEmail(email);
-		await email.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await email.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 		expect(contactChanged).toHaveBeenCalledWith(CUSTOMER_ID, 'email', 'new@example.test');
 		const phone = harness({ consents: { contactChanged } });
 		await phone.service.start({
@@ -328,8 +400,9 @@ describe('the old value keeps working until the new one is proven', () => {
 			field: 'phone',
 			rawValue: '+919900000002',
 			proof: { password: 'the-current-passphrase' },
+			ip: IP,
 		});
-		await phone.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await phone.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 		expect(contactChanged).toHaveBeenLastCalledWith(CUSTOMER_ID, 'sms', '+919900000002');
 	});
 });
@@ -380,7 +453,7 @@ describe('a value another account already holds', () => {
 		claimed.pending = h.pending;
 		claimed.sent.push(...h.sent);
 
-		await expect(claimed.service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow();
+		await expect(claimed.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow();
 		expect(claimed.row.email).toBe('old@example.test');
 	});
 });
@@ -394,7 +467,7 @@ describe('the three writes commit together', () => {
 		const h = harness({ auditFails: true });
 		await startEmail(h);
 
-		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow();
+		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow();
 		expect(h.row.email).toBe('old@example.test');
 		expect(h.audits).toEqual([]);
 	});
@@ -404,7 +477,7 @@ describe('the three writes commit together', () => {
 		const h = harness({ auditFails: true });
 		await startEmail(h);
 
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE).catch(() => undefined);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP).catch(() => undefined);
 		expect(h.pending).not.toBeNull();
 	});
 
@@ -412,7 +485,7 @@ describe('the three writes commit together', () => {
 		const h = harness({ writeFails: new Error('replica set unavailable') });
 		await startEmail(h);
 
-		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow(/replica set unavailable/);
+		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow(/replica set unavailable/);
 		expect(h.audits).toEqual([]);
 		expect(h.pending).not.toBeNull();
 	});
@@ -420,7 +493,7 @@ describe('the three writes commit together', () => {
 	it('applies all three on success', async () => {
 		const h = harness();
 		await startEmail(h);
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 
 		expect(h.row.email).toBe('new@example.test');
 		expect(h.audits).toHaveLength(1);
@@ -437,7 +510,7 @@ describe('a race lost to the unique index', () => {
 		const h = harness({ writeFails: new DuplicateIdentifierError('email') });
 		await startEmail(h);
 
-		expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE))).toBe('contact_in_use');
+		expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP))).toBe('contact_in_use');
 		expect(h.row.email).toBe('old@example.test');
 	});
 
@@ -445,7 +518,7 @@ describe('a race lost to the unique index', () => {
 		const h = harness({ writeFails: new Error('disk on fire') });
 		await startEmail(h);
 
-		expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE))).toBe('disk on fire');
+		expect(await refusalCodeOf(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP))).toBe('disk on fire');
 	});
 });
 
@@ -486,6 +559,7 @@ describe('the rest of the promise', () => {
 			field: 'phone',
 			rawValue: '+91 99000 00002',
 			proof: { password: 'the-current-passphrase' },
+			ip: IP,
 		});
 
 		expect(h.notified).toEqual([
@@ -517,7 +591,7 @@ describe('the rest of the promise', () => {
 	it('audits the change with both values and the long retention tier', async () => {
 		const h = harness();
 		await startEmail(h);
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 
 		expect(h.audits).toEqual([
 			{
@@ -539,13 +613,13 @@ describe('the rest of the promise', () => {
 	it('cannot be confirmed twice from one proof', async () => {
 		const h = harness();
 		await startEmail(h);
-		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP);
 
-		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow();
+		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow();
 	});
 
 	it('refuses to confirm when nothing is in flight', async () => {
-		await expect(harness().service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow();
+		await expect(harness().service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow();
 	});
 
 	it('reports nothing pending once the record has expired', async () => {
@@ -554,14 +628,14 @@ describe('the rest of the promise', () => {
 		h.pending = { ...(h.pending as PendingContactChange), expiresAt: new Date(Date.now() - 1000).toISOString() };
 
 		expect(await h.service.pendingFor(CUSTOMER_ID)).toBeNull();
-		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE)).rejects.toThrow();
+		await expect(h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP)).rejects.toThrow();
 	});
 
 	it('refuses a resend before the backoff has elapsed', async () => {
 		const h = harness();
 		await startEmail(h);
 
-		await expect(h.service.resend(CUSTOMER_ID)).rejects.toThrow();
+		await expect(h.service.resend(CUSTOMER_ID, IP)).rejects.toThrow();
 		expect(h.sent).toHaveLength(1);
 	});
 
@@ -571,9 +645,36 @@ describe('the rest of the promise', () => {
 		h.pending = { ...(h.pending as PendingContactChange), lastSentAt: new Date(0).toISOString() };
 		const before = h.stepUpCalls;
 
-		await h.service.resend(CUSTOMER_ID);
+		await h.service.resend(CUSTOMER_ID, IP);
 		expect(h.sent).toHaveLength(2);
 		expect(h.stepUpCalls).toBe(before);
+	});
+
+	it('counts a send against the new address, the account and the caller, before anything is written', async () => {
+		const h = harness();
+		await startEmail(h, { rawValue: ' New@Example.test ' });
+		expect(h.reserved).toEqual([{ destination: 'new@example.test', accountId: CUSTOMER_ID, ip: IP }]);
+		h.pending = { ...(h.pending as PendingContactChange), lastSentAt: new Date(0).toISOString() };
+		await h.service.resend(CUSTOMER_ID, IP);
+		// Sent again, it counts against the address it goes to, not only against the account.
+		expect(h.reserved.at(-1)).toEqual({ destination: 'new@example.test', accountId: CUSTOMER_ID, ip: IP });
+
+		const limited = harness({ limited: true });
+		expect(await refusalCodeOf(startEmail(limited))).toBe('otp_send_limit_reached');
+		expect(limited.pending).toBeNull();
+		expect(limited.notified).toHaveLength(0);
+		expect(limited.sent).toHaveLength(0);
+	});
+
+	it('says a change that ended while its code was asked for has ended', async () => {
+		const h = harness();
+		await startEmail(h);
+		h.pending = { ...(h.pending as PendingContactChange), lastSentAt: new Date(0).toISOString() };
+		const resent = h.service.resend(CUSTOMER_ID, IP);
+		await h.service.cancel(CUSTOMER_ID);
+		expect(await refusalCodeOf(resent)).toBe('contact_change_expired');
+		expect(h.sent).toHaveLength(1);
+		expect(h.givenBack).toBe(1);
 	});
 
 	it('stops sending once the budget is spent', async () => {
@@ -581,7 +682,7 @@ describe('the rest of the promise', () => {
 		await startEmail(h);
 		h.pending = { ...(h.pending as PendingContactChange), sends: 5, lastSentAt: new Date(0).toISOString() };
 
-		await expect(h.service.resend(CUSTOMER_ID)).rejects.toThrow();
+		await expect(h.service.resend(CUSTOMER_ID, IP)).rejects.toThrow();
 		expect(h.sent).toHaveLength(1);
 	});
 });

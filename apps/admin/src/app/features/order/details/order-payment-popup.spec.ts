@@ -1,11 +1,14 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
@@ -15,13 +18,23 @@ import { OrderPaymentPopup } from './order-payment-popup';
 
 const order = { id: 'ord_1', revision: 4, totalINR: 4_680, openedAt: null, closedAt: null } as never;
 
-function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; store?: string } = {}) {
+function setup(
+	options: { prefill?: 'fails'; save?: unknown; bookOn?: boolean; methods?: unknown; store?: string } = {},
+) {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const gateway = {
 		paymentPrefill: vi.fn(() =>
 			options.prefill === 'fails' ? throwError(() => new Error('down')) : of({ amountINR: 2_000 }),
 		),
-		recordPayment: vi.fn(() => (options.save ? throwError(() => options.save) : of({ id: 'ord_1', paid: true }))),
+		recordPayment: vi.fn((_id: string, body: { bookOn: string | null }) =>
+			options.save && !body.bookOn ? throwError(() => options.save) : of({ id: 'ord_1', paid: true }),
+		),
+	};
+	const modals = {
+		open: vi.fn((..._args: unknown[]) => ({
+			componentInstance: { start: vi.fn() },
+			result: options.bookOn ? Promise.resolve(true) : Promise.reject(new Error('dismissed')),
+		})),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -30,7 +43,10 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 			TranslocoTestingModule.forRoot({
 				langs: {
 					en: {
+						book_on_declined_period_locked: 'Its month is locked, so nothing was saved.',
 						books_no_bank_received_by_bank: 'Set a bank account in Where money lands, then save again.',
+						ord_problem_stale_revision: 'Someone else changed the order just now.',
+						ord_problem_payment_over_balance: 'Only {{due}} is left to take on this order.',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -38,7 +54,23 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 			}),
 		],
 		providers: [
+			{
+				provide: DateRulesGateway,
+				useValue: {
+					bounds: () =>
+						of({
+							grain: 'day',
+							first: null,
+							last: null,
+							shut: [],
+							posts: [],
+							today: '2026-12-04',
+							opensOn: '2026-12-04',
+						}),
+				},
+			},
 			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: NgbModal, useValue: modals },
 			{ provide: OrdersGateway, useValue: gateway },
 			{
 				// Revision 11 (K3): the header chip on one store is where the payment is taken.
@@ -66,7 +98,7 @@ function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown; 
 		],
 	});
 	const fixture = TestBed.createComponent(OrderPaymentPopup);
-	return { fixture, popup: fixture.componentInstance, modal, gateway };
+	return { fixture, popup: fixture.componentInstance, modal, modals, gateway };
 }
 
 describe('Record payment on an order', () => {
@@ -134,6 +166,8 @@ describe('Record payment on an order', () => {
 			collector: null,
 			collectedBy: null,
 			advance: false,
+			// Its own day's month is open, so no other day to book it on.
+			bookOn: null,
 			revision: 4,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
@@ -155,19 +189,82 @@ describe('Record payment on an order', () => {
 		expect(popup.canSave()).toBe(false);
 	});
 
-	it('shows why the books refused the payment in words, and any other refusal as it came', async () => {
+	it('shows why the books refused the payment in words, and any other refusal in the order’s own', async () => {
 		const refused = (message: string) => ({ error: { error: { issues: [{ code: message, message }] } } });
 		const books = setup({ save: refused('money_lands_not_set:received_by_bank') });
 		await books.popup.start(order);
 		books.popup.reference.set('UTR 1');
+		books.popup.receivedOn.set('2026-12-04');
 		await books.popup.save();
 		expect(books.popup.error()).toBe('Set a bank account in Where money lands, then save again.');
 		expect(books.popup.busy()).toBe(false);
 		const other = setup({ save: refused('order_changed') });
 		await other.popup.start(order);
 		other.popup.reference.set('UTR 1');
+		other.popup.receivedOn.set('2026-12-04');
 		await other.popup.save();
-		expect(other.popup.error()).toBe('order_changed');
+		expect(other.popup.error()).toBe('Someone else changed the order just now.');
+		// A code nobody has worded is never shown; the server's sentence beside one is.
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		for (const [issue, words] of [
+			[over, 'Only ₹1,550 is left to take on this order.'],
+			[{ code: 'brand_new', message: 'brand_new' }, 'ord_action_failed'],
+			[{ code: 'brand_new', message: 'Not today' }, 'Not today'],
+		] as const) {
+			const next = setup({ save: { error: { error: { issues: [issue] } } } });
+			await next.popup.start(order);
+			next.popup.reference.set('UTR 1');
+			next.popup.receivedOn.set('2026-12-04');
+			await next.popup.save();
+			expect(next.popup.error()).toBe(words);
+		}
+	});
+
+	it('offers the advance’s box once a transfer on its way leaves less to take than the pop-up opened with', async () => {
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		const { popup } = setup({ save: { error: { error: { issues: [over] } } } });
+		await popup.start(order);
+		popup.reference.set('UTR 1');
+		popup.receivedOn.set('2026-12-04');
+		expect([popup.dueINR(), popup.overBalance(), popup.canSave()]).toEqual([2_000, false, true]);
+		await popup.save();
+		// What was typed stays, and nothing more goes until it is lowered or ticked as an advance.
+		expect([popup.amount(), popup.dueINR(), popup.overBalance(), popup.canSave()]).toEqual([
+			'2000',
+			1_550,
+			true,
+			false,
+		]);
+		popup.advance.set(true);
+		expect(popup.canSave()).toBe(true);
+		popup.advance.set(false);
+		popup.amount.set('1550');
+		expect([popup.overBalance(), popup.canSave()]).toEqual([false, true]);
+	});
+
+	it('offers the first open day when the payment’s own month is shut, and says so when it is declined (A-21)', async () => {
+		const locked = {
+			error: { issues: [{ code: 'voucher_problem:period_locked', params: { bookOn: '2026-12-01' } }] },
+		};
+		const accepted = setup({ save: locked, bookOn: true });
+		await accepted.popup.start(order);
+		accepted.popup.reference.set('UTR 1');
+		accepted.popup.receivedOn.set('2026-11-24');
+		await accepted.popup.save();
+		// The payment keeps its own day; only its entry in the books takes the open one.
+		expect(accepted.gateway.recordPayment.mock.calls.map(([, body]) => body)).toEqual([
+			expect.objectContaining({ receivedOn: '2026-11-24', bookOn: null }),
+			expect.objectContaining({ receivedOn: '2026-11-24', bookOn: '2026-12-01' }),
+		]);
+		expect(accepted.modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });
+		const declined = setup({ save: locked, bookOn: false });
+		await declined.popup.start(order);
+		declined.popup.reference.set('UTR 1');
+		declined.popup.receivedOn.set('2026-11-24');
+		await declined.popup.save();
+		expect(declined.gateway.recordPayment).toHaveBeenCalledTimes(1);
+		expect(declined.popup.error()).toBe('Its month is locked, so nothing was saved.');
+		expect([declined.modal.close.mock.calls.length, declined.popup.busy()]).toEqual([0, false]);
 	});
 });
 

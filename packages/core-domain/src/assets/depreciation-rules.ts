@@ -1,10 +1,15 @@
 /**
  * Fixed assets (accounts brief R1–R4). Pure: the presets per category, the book depreciation for a month (straight line
  * or written down value, from the month the asset is put to use, never below its residual value), and tax depreciation
- * for a financial year. The law's figures (Schedule II lives and residual, the Income-tax block rates, the shorter-use
+ * for an income-tax year. The law's figures (Schedule II lives and residual, the Income-tax block rates, the shorter-use
  * half rate) are dated rule data, read by the asset's own day (owner lock, 12 Dec 2026: no law value in code). Money is
  * paise.
  */
+
+import type { AssetFirstMonthBasis, AssetFirstMonthChoice, AssetMonthCharge } from '@saha-textile/contracts';
+
+import { daysBetween, daysInMonth, monthPlus } from '../days/days';
+import { financialYearOfDay } from '../purchasing/fiscal-year';
 
 export interface AssetCategoryPreset {
 	key: string;
@@ -68,21 +73,92 @@ export interface AssetForDepreciation {
 	/** Depreciation already taken in the books (paise). */
 	accumulatedPaise: number;
 	disposedOn: string | null;
+	/**
+	 * Written-down value: the book value the books' year of the month started from (`yearOpeningFor`). Left out: the
+	 * book value now, as at the year's first month charged.
+	 */
+	yearOpeningPaise?: number | null;
+	/** What its first month of use is charged (`firstMonthBasisOn`); left out: the whole month. */
+	firstMonthBasis?: AssetFirstMonthBasis;
 }
 
-const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+/** The book value a books' year started from, by the year's first day. */
+export interface YearOpening {
+	from: string;
+	paise: number;
+}
 
-/** The written down value rate a year that brings cost to residual over the life (Schedule II note 2). */
+/** A month's charge on one asset, with the later month whose run posted it, if any. */
+export type MonthCharge = AssetMonthCharge;
+
+const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+const monthAt = (index: number) => `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+
+/** The months from one to another, both included; none when the last is before the first. */
+export function monthsFrom(first: string, last: string): string[] {
+	const months: string[] = [];
+	for (let index = monthIndex(first); index <= monthIndex(last); index += 1) months.push(monthAt(index));
+	return months;
+}
+
+/**
+ * The written down value rate a year that brings cost to residual over the life (Schedule II). The rate exists only for
+ * a residual value above nothing: an asset with none has no such rate, so it is refused
+ * (`asset_wdv_needs_residual`), never worked out on a figure nobody chose.
+ */
 export function wdvRate(costPaise: number, residualPaise: number, lifeYears: number): number {
 	if (costPaise <= 0 || lifeYears <= 0) return 0;
-	const floor = Math.max(residualPaise, 1);
-	return 1 - (floor / costPaise) ** (1 / lifeYears);
+	if (residualPaise <= 0) throw new Error('asset_wdv_needs_residual');
+	return 1 - (residualPaise / costPaise) ** (1 / lifeYears);
+}
+
+/**
+ * The company's policy for an asset's first month of use, by the day it was put to use: the latest choice in force on
+ * that day, and the whole month before any choice.
+ */
+export function firstMonthBasisOn(
+	choices: readonly Pick<AssetFirstMonthChoice, 'from' | 'basis'>[] | undefined,
+	putToUseOn: string,
+): AssetFirstMonthBasis {
+	const inForce = (choices ?? [])
+		.filter((choice) => choice.from <= putToUseOn)
+		.sort((a, b) => b.from.localeCompare(a.from));
+	return inForce[0]?.basis ?? 'full_month';
+}
+
+/**
+ * The policy with a new choice, oldest first; a choice of the same day is replaced. The date rules refuse a day already
+ * past (`assetFirstMonth.from`): assets put to use then were charged by the policy of their day.
+ */
+export function withFirstMonthChoice(
+	choices: readonly AssetFirstMonthChoice[] | undefined,
+	choice: AssetFirstMonthChoice,
+): AssetFirstMonthChoice[] {
+	return [...(choices ?? []).filter((kept) => kept.from !== choice.from), choice].sort((a, b) =>
+		a.from.localeCompare(b.from),
+	);
+}
+
+/** The day of a month an asset's charge for it starts from: the day put to use, in a first month charged by days. */
+export function chargedFromDay(
+	asset: Pick<AssetForDepreciation, 'putToUseOn' | 'firstMonthBasis'>,
+	month: string,
+): number {
+	return asset.firstMonthBasis === 'by_days' && asset.putToUseOn.slice(0, 7) === month
+		? Number(asset.putToUseOn.slice(8, 10))
+		: 1;
 }
 
 /**
  * The book depreciation for `month` (YYYY-MM): nothing before the month put to use, after the month disposed, or once
- * the book value reaches residual; the last month takes only what is left above residual. (Audit 2 A-23, how a
- * written-down-value month is worked, waits for the owner's answer to its card; this is the rule as it stood.)
+ * the book value reaches residual. Straight line takes (cost − residual) ÷ months. Written-down value takes a twelfth
+ * of the Schedule II yearly rate on the book value the books' year started from (cost, in the year of purchase), so a
+ * full year takes the whole yearly rate. The life's last month takes all that is left above residual, so the asset ends
+ * its life at its residual value; a month after the life (a life shortened by an edit, or an asset whose life ended
+ * before the books start) takes what is left at once, since no life remains to spread it over.
+ *
+ * With the first month charged by days (the company's policy), that month takes its days from the day put to use, that
+ * day included, and the life ends in the month after, which takes the days the first one left out.
  */
 export function monthlyDepreciation(asset: AssetForDepreciation, month: string): number {
 	const started = monthIndex(asset.putToUseOn.slice(0, 7));
@@ -91,31 +167,161 @@ export function monthlyDepreciation(asset: AssetForDepreciation, month: string):
 	if (asset.disposedOn && now > monthIndex(asset.disposedOn.slice(0, 7))) return 0;
 	const left = asset.costPaise - asset.residualPaise - asset.accumulatedPaise;
 	if (left <= 0 || asset.lifeMonths <= 0) return 0;
+	const firstDay = chargedFromDay(asset, asset.putToUseOn.slice(0, 7));
+	if (now >= started + asset.lifeMonths - (firstDay > 1 ? 0 : 1)) return left;
+	const opening = asset.yearOpeningPaise ?? asset.costPaise - asset.accumulatedPaise;
 	const amount =
 		asset.method === 'slm'
 			? (asset.costPaise - asset.residualPaise) / asset.lifeMonths
-			: ((asset.costPaise - asset.accumulatedPaise) *
-					wdvRate(asset.costPaise, asset.residualPaise, asset.lifeMonths / 12)) /
-				12;
-	return Math.min(Math.round(amount), left);
+			: (opening * wdvRate(asset.costPaise, asset.residualPaise, asset.lifeMonths / 12)) / 12;
+	const days = daysInMonth(month);
+	const part = now === started ? (days - firstDay + 1) / days : 1;
+	return Math.min(Math.round(amount * part), left);
 }
 
 /**
- * Tax depreciation for a financial year (`2026-27`) on the block's written down value at its start: the block rate,
- * or the shorter-use part of it (half, under 180 days, in the rules in force at the year's start) when the asset was
- * first used in that year for fewer days, counting the day put to use and 31 March.
+ * The book value a written-down-value month works from: the year's opening as kept on the asset when it is of the
+ * month's books' year, else the book value now (the year's first month charged). The books' year starts in the
+ * company's own month (Settings › Company), which the caller passes.
+ */
+export function yearOpeningFor(
+	asset: { costPaise: number; accumulatedPaise: number; yearOpening?: YearOpening | null },
+	month: string,
+	yearStartMonth: number,
+): YearOpening {
+	const { from } = financialYearOfDay(`${month}-01`, yearStartMonth);
+	return asset.yearOpening?.from === from
+		? asset.yearOpening
+		: { from, paise: asset.costPaise - asset.accumulatedPaise };
+}
+
+/** An asset with what the register keeps of its depreciation. */
+export type AssetState = Omit<AssetForDepreciation, 'yearOpeningPaise'> & { yearOpening?: YearOpening | null };
+
+/**
+ * What an asset's method charges for each month from `fromMonth` to `throughMonth`, both included, starting from what
+ * was taken before: each month's charge, everything taken at the end, and the opening value of the last month's year.
+ */
+export function chargeMonths(
+	asset: AssetState,
+	fromMonth: string,
+	throughMonth: string,
+	yearStartMonth: number,
+): { charges: MonthCharge[]; accumulatedPaise: number; yearOpening: YearOpening | null } {
+	const charges: MonthCharge[] = [];
+	let accumulatedPaise = asset.accumulatedPaise;
+	let yearOpening = asset.yearOpening ?? null;
+	for (const month of monthsFrom(fromMonth, throughMonth)) {
+		yearOpening = yearOpeningFor(
+			{ costPaise: asset.costPaise, accumulatedPaise, yearOpening },
+			month,
+			yearStartMonth,
+		);
+		const paise = monthlyDepreciation({ ...asset, accumulatedPaise, yearOpeningPaise: yearOpening.paise }, month);
+		charges.push({ month, paise });
+		accumulatedPaise += paise;
+	}
+	return { charges, accumulatedPaise, yearOpening };
+}
+
+/**
+ * Whether a month's run charges an asset: every month, or for one depreciated once a year only the last month of the
+ * books' year, which then charges each month since the last.
+ */
+export function chargedByRun(run: 'monthly' | 'yearly', month: string, yearStartMonth: number): boolean {
+	return run === 'monthly' || (Number(month.slice(5, 7)) % 12) + 1 === yearStartMonth;
+}
+
+/** The key of a month's run (`once-per.ts`): a run posted again after an undo takes one of its own. */
+export const depreciationKey = (month: string, run: number): string =>
+	run === 1 ? `depreciation:${month}` : `depreciation:${month}:${run}`;
+
+/**
+ * What these books charged an asset month by month, oldest first: the figures the register keeps, and for the months
+ * before the first of them (charged before it kept each one) what the asset's method comes to from `fromMonth`. Null
+ * when the two don't add up to what was taken beyond `earlierPaise`, so nothing is ever guessed.
+ */
+export function chargesSoFar(
+	asset: AssetState & { charges: readonly MonthCharge[]; depreciatedThrough: string | null },
+	earlierPaise: number,
+	fromMonth: string,
+	yearStartMonth: number,
+): MonthCharge[] | null {
+	const total = (charges: readonly MonthCharge[]) => charges.reduce((sum, charge) => sum + charge.paise, 0);
+	const rest = asset.accumulatedPaise - earlierPaise - total(asset.charges);
+	if (rest === 0) return [...asset.charges];
+	const first = asset.charges[0];
+	const last = first ? monthPlus(first.month, -1) : asset.depreciatedThrough;
+	if (rest < 0 || !last) return null;
+	const { charges } = chargeMonths(
+		{ ...asset, disposedOn: null, accumulatedPaise: earlierPaise, yearOpening: null },
+		fromMonth,
+		last,
+		yearStartMonth,
+	);
+	return total(charges) === rest ? [...charges, ...asset.charges] : null;
+}
+
+/**
+ * An asset as it stood before a month's run charged it, by the figures the register keeps for each month; null when
+ * that run charged it nothing. Only the latest run can be taken back, so what it charged is the end of the list. The
+ * year a written-down-value month works from is worked out again when the run had moved it on to a later year.
+ */
+export function beforeRun(
+	asset: {
+		costPaise: number;
+		accumulatedPaise: number;
+		method: 'slm' | 'wdv';
+		charges: readonly MonthCharge[];
+		yearOpening?: YearOpening | null;
+	},
+	run: string,
+	yearStartMonth: number,
+): {
+	chargedPaise: number;
+	charges: MonthCharge[];
+	accumulatedPaise: number;
+	depreciatedThrough: string | null;
+	yearOpening: YearOpening | null;
+} | null {
+	const inRun = (charge: MonthCharge) => (charge.chargedIn ?? charge.month) === run;
+	const first = asset.charges.find(inRun);
+	if (!first) return null;
+	const charges = asset.charges.filter((charge) => !inRun(charge));
+	const chargedPaise = asset.charges.filter(inRun).reduce((sum, charge) => sum + charge.paise, 0);
+	const accumulatedPaise = asset.accumulatedPaise - chargedPaise;
+	const { from } = financialYearOfDay(`${first.month}-01`, yearStartMonth);
+	const inYear = charges.filter((charge) => `${charge.month}-01` >= from).reduce((sum, c) => sum + c.paise, 0);
+	return {
+		chargedPaise,
+		charges,
+		accumulatedPaise,
+		depreciatedThrough: charges.length || accumulatedPaise > 0 ? monthPlus(first.month, -1) : null,
+		yearOpening:
+			asset.method === 'slm'
+				? null
+				: asset.yearOpening?.from === from
+					? asset.yearOpening
+					: { from, paise: asset.costPaise - (accumulatedPaise - inYear) },
+	};
+}
+
+/**
+ * Tax depreciation for an income-tax year on the block's written down value at its start: the block rate, or the
+ * shorter-use part of it (half, under 180 days, in the rules in force at the year's start) when the asset was first
+ * used in that year for fewer days, counting the day put to use and the year's last day. The year is the law's own,
+ * read by the caller from the law years rule set (`incomeTaxYearOf`); none is assumed here.
  */
 export function taxDepreciation(
 	openingWdvPaise: number,
 	taxRatePct: number,
 	putToUseOn: string,
-	year: string,
+	year: { from: string; to: string },
 	sets: readonly AssetRuleSet[] = ASSET_RULE_SETS,
 ): number {
-	const start = Number(year.slice(0, 4));
-	const rules = assetRulesOn(`${start}-04-01`, sets);
-	const firstYear = putToUseOn >= `${start}-04-01` && putToUseOn <= `${start + 1}-03-31`;
-	const daysUsed = (Date.UTC(start + 1, 2, 31) - Date.parse(`${putToUseOn}T00:00:00Z`)) / 86_400_000 + 1;
+	const rules = assetRulesOn(year.from, sets);
+	const firstYear = putToUseOn >= year.from && putToUseOn <= year.to;
+	const daysUsed = daysBetween(putToUseOn, year.to) + 1;
 	const rate = firstYear && daysUsed < rules.shortUseDays ? taxRatePct * rules.shortUseRatePart : taxRatePct;
 	return Math.round((openingWdvPaise * rate) / 100);
 }

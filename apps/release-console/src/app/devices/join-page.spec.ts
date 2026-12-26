@@ -58,7 +58,13 @@ interface Page {
 }
 
 function make(
-	opts: { token?: string | null; platform?: boolean; phone?: boolean; api?: Record<string, unknown> } = {},
+	opts: {
+		token?: string | null;
+		account?: string;
+		platform?: boolean;
+		phone?: boolean;
+		api?: Record<string, unknown>;
+	} = {},
 ) {
 	vi.stubGlobal('PublicKeyCredential', {
 		isUserVerifyingPlatformAuthenticatorAvailable: async () => opts.platform ?? true,
@@ -67,12 +73,13 @@ function make(
 		lockStatus: vi.fn(async () => ({ unlocked: false, pinSet: true, passwordSet: false, preferred: 'pin' })),
 		joinVisit: vi.fn(async () => visit()),
 		joinOptions: vi.fn(async () => TICKET),
-		joinByCode: vi.fn(async () => ({ token: TOKEN })),
+		joinByCode: vi.fn(async () => ({ token: TOKEN, kind: 'device' })),
 		joinMade: vi.fn(async () => visit({ state: 'made' })),
 		...opts.api,
 	};
 	const router = { navigateByUrl: vi.fn(async () => true) };
 	const token = opts.token === undefined ? TOKEN : opts.token;
+	const link = { ...(token ? { t: token } : {}), ...(opts.account ? { a: opts.account } : {}) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -81,7 +88,7 @@ function make(
 			{ provide: Router, useValue: router },
 			{
 				provide: ActivatedRoute,
-				useValue: { snapshot: { queryParamMap: convertToParamMap(token ? { t: token } : {}) } },
+				useValue: { snapshot: { queryParamMap: convertToParamMap(link) } },
 			},
 		],
 	});
@@ -226,11 +233,13 @@ describe('Join the console (devices brief 2 · A-P1)', () => {
 		const joinByCode = vi
 			.fn()
 			.mockRejectedValueOnce(new Error('No request has this code. Check it on the device that asked.'))
-			.mockResolvedValue({ token: TOKEN });
+			.mockResolvedValue({ token: TOKEN, kind: 'device' });
 		const t = make({ token: null, api: { joinByCode } });
 		await t.c.follow();
 		t.render();
-		expect(t.el.textContent).toContain('Type the code shown on the device that asked to add this one.');
+		expect(t.el.textContent).toContain(
+			'Type the code you were sent, or the one on the device that asked to add this one.',
+		);
 		expect(button(t.el, 'Continue')?.disabled).toBe(true);
 		button(t.el, 'Cancel')?.click();
 		expect(t.router.navigateByUrl).toHaveBeenCalledWith('/lock');
@@ -250,6 +259,33 @@ describe('Join the console (devices brief 2 · A-P1)', () => {
 		expect(t.el.querySelector('#rc-join-name')).not.toBeNull();
 		button(t.el, 'Cancel')?.click();
 		expect(t.router.navigateByUrl).toHaveBeenCalledWith('/lock');
+	});
+
+	it('opens a person’s own code, from its link or typed, and goes to the sign-in when it is left', async () => {
+		const accountInvite = vi.fn(async () => ({
+			person: { id: 'rohan-rohan-rohan-rohan', name: 'Rohan Sen', photo: null },
+			login: 'rohan',
+			kind: 'join',
+			expiresAt: new Date(Date.now() + 290_000).toISOString(),
+		}));
+		const link = make({ token: null, account: 'a'.repeat(43), api: { accountInvite } });
+		await vi.waitFor(() => {
+			link.render();
+			expect(link.el.textContent).toContain('Rohan Sen');
+		});
+		expect(accountInvite).toHaveBeenCalledWith('a'.repeat(43));
+		button(link.el, 'Cancel')?.click();
+		expect(link.router.navigateByUrl).toHaveBeenCalledWith('/lock');
+		const typed = make({
+			token: null,
+			api: { accountInvite, joinByCode: vi.fn(async () => ({ token: 'b'.repeat(43), kind: 'account' })) },
+		});
+		const code = typed.el.querySelector('#rc-join-code') as HTMLInputElement;
+		code.value = 'K7Q-2MX';
+		code.dispatchEvent(new Event('input'));
+		typed.render();
+		typed.submit();
+		await vi.waitFor(() => expect(accountInvite).toHaveBeenCalledWith('b'.repeat(43)));
 	});
 
 	it('says when the link is dead, the passkey request never came, or the passkey was cancelled', async () => {

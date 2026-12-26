@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { BehaviorSubject, of, Subject, throwError, type Observable } from 'rxjs';
+import { Subject, throwError, type Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
@@ -13,17 +13,19 @@ import { EMPTY_ADDRESS, ShopAddressForm, type PostalAddressDraft } from './shop-
 import type { PinLookup } from '@saha-textile/contracts';
 
 const countryData = signal<unknown>(undefined);
+const lists = signal<unknown>(undefined);
 const asked = vi.hoisted(() => ({ code: null as null | (() => string | null) }));
 
 vi.mock('@core/geo/geo.gateway', () => ({
 	GeoGateway: class {},
+	injectCountryList: () => lists,
 	injectGeoCountryQuery: (code: () => string | null) => {
 		asked.code = code;
 		return { data: countryData };
 	},
 }));
 
-const row = (code: string, name: string, callingCode: string) => ({ code, name, callingCode });
+const row = (code: string, name: string, callingCode: string) => ({ code, name, callingCode, phoneCode: callingCode });
 const COUNTRIES = [
 	row('GB', 'United Kingdom', '44'),
 	row('IN', 'India', '91'),
@@ -31,6 +33,14 @@ const COUNTRIES = [
 	row('CA', 'Canada', '1'),
 	row('FR', 'France', '33'),
 ];
+/** The server's one list: these countries, and two staff don't offer (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: COUNTRIES,
+	notOffered: [row('CW', 'Curaçao', '599'), row('SM', 'San Marino', '378')],
+};
+const NO_LISTS = { version: '', countries: [], notOffered: [] };
+lists.set(LISTS);
 
 const pins = new Subject<PinLookup | null>();
 const lookup = (found: Partial<PinLookup>): PinLookup => ({
@@ -50,12 +60,7 @@ const transloco = {
 	translate: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
 };
 
-const render = (
-	geo: { countries: () => Observable<unknown>; pin: (pin: string) => Observable<PinLookup | null> } = {
-		countries: () => new BehaviorSubject(COUNTRIES),
-		pin: () => pins,
-	},
-) => {
+const render = (geo: { pin: (pin: string) => Observable<PinLookup | null> } = { pin: () => pins }) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -84,6 +89,7 @@ const COMPLETE: Partial<PostalAddressDraft> = {
 
 afterEach(() => {
 	countryData.set(undefined);
+	lists.set(LISTS);
 	lang = 'en';
 	vi.restoreAllMocks();
 });
@@ -176,7 +182,7 @@ describe('ShopAddressForm', () => {
 		expect(form.statesHelp()).toMatch(/^addr_states_help \{"country":"France"/);
 
 		form.set('countryCode', 'ZZ');
-		expect(form.statesHelp()).toContain('"country":"ZZ"');
+		expect(form.statesHelp()).toContain('"country":"Unknown Region"');
 	});
 
 	it('emits nothing sendable until name, line 1, city, country and a mobile are there', () => {
@@ -264,6 +270,28 @@ describe('ShopAddressForm', () => {
 		});
 	});
 
+	it('gives an address without a phone code the code of its country once the countries are here', () => {
+		lists.set(NO_LISTS);
+		const { form, fixture } = render();
+		fixture.componentRef.setInput('initial', { countryCode: 'GB', fullName: 'Jo' });
+		fixture.detectChanges();
+		expect(form.draft()).toMatchObject({ callingCode: '91', altCallingCode: '91' });
+
+		lists.set(LISTS);
+		fixture.detectChanges();
+		expect(form.draft()).toMatchObject({ callingCode: '44', altCallingCode: '44', phoneCountry: 'GB' });
+	});
+
+	it('sends a saved State by its code while the country’s list is still on its way', () => {
+		const { form } = render();
+		fill(form, { ...COMPLETE, subdivisionCode: 'WB' });
+		expect(form.value()).toMatchObject({ subdivisionCode: 'WB' });
+		expect(form.value()).not.toHaveProperty('state');
+
+		countryData.set({ subdivisions: [{ code: 'WB', name: 'West Bengal' }] });
+		expect(form.value()).toMatchObject({ subdivisionCode: 'WB', state: 'West Bengal' });
+	});
+
 	it('changes country: its code for both phones, no State, no PIN note; an unknown country keeps the codes', () => {
 		const { form } = render();
 		form.set('subdivisionCode', 'WB');
@@ -295,10 +323,65 @@ describe('ShopAddressForm', () => {
 		expect(form.draft()).toBe(before);
 	});
 
+	describe('countries we don’t offer', () => {
+		const codes = (rows: readonly { code: string }[]) => rows.map((r) => r.code);
+
+		it('offers none of them for a new address, neither as a country nor as a phone code', () => {
+			const { form } = render();
+			expect(codes(form.countryRows())).toEqual(['IN', 'CA', 'FR', 'GB', 'US']);
+			expect(codes(form.phoneRows())).toEqual(['IN', 'CA', 'FR', 'GB', 'US']);
+		});
+
+		it('shows a saved address its own country and phone codes, and still sends its other fields', () => {
+			const { form, fixture } = render();
+			fixture.componentRef.setInput('initial', {
+				...COMPLETE,
+				countryCode: 'SM',
+				phoneCountry: 'SM',
+				callingCode: '378',
+				altCallingCode: '599',
+				mobile: '66661212',
+				altMobile: '91234567',
+			});
+			fixture.detectChanges();
+			expect(codes(form.countryRows())).toEqual(['IN', 'CA', 'FR', 'SM', 'GB', 'US']);
+			expect(codes(form.phoneRows())).toEqual(['IN', 'CA', 'CW', 'FR', 'SM', 'GB', 'US']);
+			expect(form.mobilePick()).toBe('SM');
+			expect(form.altPick()).toBe('CW');
+			form.set('city', 'Serravalle');
+			expect(form.value()).toMatchObject({
+				countryCode: 'SM',
+				city: 'Serravalle',
+				mobile: { countryCallingCode: '378', number: '66661212' },
+				altMobile: { countryCallingCode: '599', number: '91234567' },
+			});
+		});
+
+		it('keeps what the shopper has typed when the list is read again while the form is open', () => {
+			const { form, fixture } = render();
+			fixture.componentRef.setInput('initial', { countryCode: 'GB', fullName: 'Jo' });
+			fixture.detectChanges();
+			form.set('city', 'Leeds');
+			lists.set({ ...LISTS, version: 'v2', countries: COUNTRIES.slice(0, 3) });
+			fixture.detectChanges();
+			expect(form.draft()).toMatchObject({ city: 'Leeds', callingCode: '44' });
+		});
+
+		it('holds the chosen country’s line while the list has not come', () => {
+			lists.set(NO_LISTS);
+			const { form, fixture } = render();
+			expect(form.countryRows()).toMatchObject([{ code: 'IN', callingCode: '91' }]);
+			fixture.componentRef.setInput('initial', { countryCode: 'GB', callingCode: '44' });
+			fixture.detectChanges();
+			expect(form.countryRows()).toMatchObject([{ code: 'GB', callingCode: '44', name: 'United Kingdom' }]);
+			expect(form.phoneRows()).toMatchObject([{ code: 'GB', callingCode: '44' }]);
+		});
+	});
+
 	describe('PIN code', () => {
 		it('looks nothing up outside India or for anything but six digits', async () => {
 			const pin = vi.fn(() => pins);
-			const { form } = render({ countries: () => of(COUNTRIES), pin });
+			const { form } = render({ pin });
 			await form.setPostalCode('70001');
 			form.setCountry('GB');
 			await form.setPostalCode('700001');
@@ -331,6 +414,48 @@ describe('ShopAddressForm', () => {
 			expect(form.draft()).toMatchObject({ city: '', subdivisionCode: 'WB' });
 		});
 
+		const open = (initial: Partial<PostalAddressDraft>) => {
+			const { form, fixture } = render();
+			fixture.componentRef.setInput('initial', { postalCode: '400001', city: 'Chennai', ...initial });
+			fixture.detectChanges();
+			return { form, fixture };
+		};
+
+		it('says where a saved address’s PIN is, and leaves its State and city as they were saved', async () => {
+			const { form } = open({ subdivisionCode: 'TN' });
+			pins.next(lookup({ pin: '400001', city: 'Mumbai', subdivisionCode: 'MH', state: 'Maharashtra' }));
+			await vi.waitFor(() => expect(form.pinFound()?.state).toBe('Maharashtra'));
+			expect(form.draft()).toMatchObject({ postalCode: '400001', subdivisionCode: 'TN', city: 'Chennai' });
+
+			// Typed by the shopper, the right PIN brings its State as it does for a new address.
+			const typing = form.setPostalCode('600001');
+			pins.next(lookup({ pin: '600001', city: 'Chennai', subdivisionCode: 'TN', state: 'Tamil Nadu' }));
+			await typing;
+			expect(form.draft()).toMatchObject({ postalCode: '600001', subdivisionCode: 'TN', city: 'Chennai' });
+			expect(form.pinFound()?.state).toBe('Tamil Nadu');
+		});
+
+		it('fills the State a saved address lacks, and marks a saved PIN the directory does not have', async () => {
+			const { form } = open({ subdivisionCode: '' });
+			pins.next(lookup({ pin: '400001', subdivisionCode: 'MH' }));
+			await vi.waitFor(() => expect(form.draft().subdivisionCode).toBe('MH'));
+
+			const unknown = open({ subdivisionCode: 'TN' }).form;
+			pins.next(lookup({ pin: '400001', found: false }));
+			await vi.waitFor(() => expect(unknown.pinNote()).toBe('unknown'));
+			expect(unknown.draft().subdivisionCode).toBe('TN');
+		});
+
+		it('drops an answer that comes after the shopper has picked another country', async () => {
+			const { form } = render();
+			const typing = form.setPostalCode('700001');
+			form.setCountry('GB');
+			pins.next(lookup({}));
+			await typing;
+			expect(form.draft()).toMatchObject({ countryCode: 'GB', subdivisionCode: '', city: '' });
+			expect(form.pinNote()).toBeNull();
+		});
+
 		it('says a PIN is unknown when the directory does not have it', async () => {
 			const { form } = render();
 			const typing = form.setPostalCode('999999');
@@ -356,10 +481,7 @@ describe('ShopAddressForm', () => {
 		});
 
 		it('stays quiet when the lookup fails', async () => {
-			const { form } = render({
-				countries: () => of(COUNTRIES),
-				pin: () => throwError(() => new Error('offline')),
-			});
+			const { form } = render({ pin: () => throwError(() => new Error('offline')) });
 			await expect(form.setPostalCode('700001')).resolves.toBeUndefined();
 			expect(form.pinNote()).toBeNull();
 		});

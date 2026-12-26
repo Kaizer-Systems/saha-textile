@@ -1,13 +1,15 @@
 import { Logger } from '@nestjs/common';
-import type { Category, ProductVariant, SaleRule, ShopEvent } from '@saha-textile/contracts';
+import type { Category, PriceSale, Product, ProductVariant, SetSaleRule, ShopEvent } from '@saha-textile/contracts';
 import {
-	type CategoryRepository,
-	type ProductRepository,
-	type SaleCandidate,
-	type ShopEventRepository,
+	endMoment,
 	resolveSaleRule,
 	salePriceINR,
 	sellingPriceINR,
+	type CategoryRepository,
+	type ProductRepository,
+	type SaleCandidate,
+	type SaleGroups,
+	type ShopEventRepository,
 } from '@saha-textile/core-domain';
 
 import { type ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
@@ -18,6 +20,12 @@ export const SALE_PRICE_BOOK_TOPIC = 'sale-price-book';
 /** The longest a copy prices from an old book, even if every change signal were lost. */
 export const SALE_BOOK_MAX_AGE_MS = 60_000;
 const PAGE = 500;
+
+/**
+ * A product row as the shop prices it now. `sale` is there only while a running sale set its price: the event comes
+ * with the price, from the one answer of the book, and is never saved to a product.
+ */
+export type ShopPricedVariant = ProductVariant & { sale?: PriceSale };
 
 interface BookEntry {
 	eventId: string;
@@ -41,6 +49,17 @@ export function descendants(tree: readonly Category[]): Map<string, Set<string>>
 	return below;
 }
 
+/** What a sale asks of one product: whether it is in a category (or one under it), and whether it has a tag. */
+export function saleGroupsOf(
+	product: Pick<Product, 'categoryIds' | 'tags'>,
+	below: ReadonlyMap<string, ReadonlySet<string>>,
+): SaleGroups {
+	return {
+		inCategory: (categoryId) => product.categoryIds.some((id) => below.get(categoryId)?.has(id)),
+		hasTag: (tagId) => product.tags.includes(tagId),
+	};
+}
+
 /**
  * Every published sale's rules, per product, held in memory so pricing never waits on a read.
  *
@@ -51,7 +70,8 @@ export function descendants(tree: readonly Category[]): Map<string, Set<string>>
  * With any number of API copies (N-11): a sale saved, cancelled or ended in one copy raises the
  * change record `sale-price-book`, and every copy reads the book again at once, so the bag and the
  * checkout never price the same item differently by copy. A copy that missed every signal reads
- * it again on the first price after `SALE_BOOK_MAX_AGE_MS`. Prices are read synchronously, so each
+ * it again on the first price after `SALE_BOOK_MAX_AGE_MS`, which is also the longest a product takes to
+ * join or leave a sale after its categories or tags change. Prices are read synchronously, so each
  * copy keeps the last book it read beside the signalled, single-flight read.
  */
 export class SalePriceBook {
@@ -112,30 +132,33 @@ export class SalePriceBook {
 		const categoryIds = [
 			...new Set(event.sale.categories.flatMap((line) => [...(below.get(line.categoryId) ?? [])])),
 		];
-		const memberOf = new Map<string, Set<string>>();
-		if (categoryIds.length) {
+		const tagIds = event.sale.tags.map((line) => line.tagId);
+		const members = new Map<string, Pick<Product, 'categoryIds' | 'tags'>>();
+		for (const filter of [
+			...(categoryIds.length ? [{ categoryIds }] : []),
+			...(tagIds.length ? [{ tagIds }] : []),
+		]) {
 			for (let page = 1; ; page += 1) {
 				const { items, total } = await this.products.list({
 					audience: 'admin',
-					categoryIds,
+					...filter,
 					page,
 					pageSize: PAGE,
 				});
-				for (const product of items) memberOf.set(product.id, new Set(product.categoryIds));
+				for (const product of items) members.set(product.id, product);
 				if (!items.length || page * PAGE >= total) break;
 			}
 		}
-		const productIds = new Set([...memberOf.keys(), ...event.sale.products.map((line) => line.productId)]);
+		const productIds = new Set([...members.keys(), ...event.sale.products.map((line) => line.productId)]);
 		for (const productId of productIds) {
-			const own = memberOf.get(productId) ?? new Set<string>();
-			const resolution = resolveSaleRule(event.sale, productId, (categoryId) =>
-				[...(below.get(categoryId) ?? [])].some((id) => own.has(id)),
-			);
+			// One the sale names by itself needs no groups: its own rule wins.
+			const groups = saleGroupsOf(members.get(productId) ?? { categoryIds: [], tags: [] }, below);
+			const resolution = resolveSaleRule(event.sale, productId, groups);
 			if (!resolution?.candidates.length) continue;
 			const entry: BookEntry = {
 				eventId: event.id,
 				startsAt: Date.parse(event.startsAt as string),
-				endsAt: Date.parse(event.endsAt as string),
+				endsAt: endMoment(event.endsAt as string).getTime(),
 				candidates: resolution.candidates,
 				includeSets: event.sale.includeSets,
 			};
@@ -163,19 +186,22 @@ export class SalePriceBook {
 	}
 
 	/**
-	 * The rules of the sales running now that include sets and reach this set; the set's quote applies the
-	 * lowest. Empty for a set no such sale reaches.
+	 * The rules of the sales running now that include sets and reach this set, each with its event; the set's quote
+	 * applies the lowest and names whose it is. Empty for a set no such sale reaches.
 	 */
-	setRules(productId: string, now = new Date()): SaleRule[] {
+	setRules(productId: string, now = new Date()): SetSaleRule[] {
 		return this.running(productId, now.getTime())
 			.filter((entry) => entry.includeSets)
-			.flatMap((entry) => entry.candidates.map((candidate) => candidate.rule));
+			.flatMap(({ candidates, eventId }) => candidates.map(({ rule }) => ({ ...rule, eventId })));
 	}
 
-	/** The row as the shop sees it now: the sale price in `salePriceINR` while a sale lowers it. */
-	overlay(row: ProductVariant, now = new Date()): ProductVariant {
+	/** The row as the shop sees it now: while a sale lowers it, the sale price in `salePriceINR` and the sale itself. */
+	overlay(row: ProductVariant, now = new Date()): ShopPricedVariant {
 		const sale = this.priceFor(row, now);
-		return sale ? { ...row, salePriceINR: sale.saleINR } : row;
+		if (!sale) return row;
+		const { eventId, saleINR } = sale;
+		const regularINR = sellingPriceINR(row.priceINR, row.salePriceINR);
+		return { ...row, salePriceINR: saleINR, sale: { eventId, regularINR, saleINR } };
 	}
 
 	/**

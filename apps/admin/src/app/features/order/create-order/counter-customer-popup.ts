@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { normalisePhone } from '@saha-textile/contracts/values';
+import { phoneNumberFrom } from '@saha-textile/core-domain/order-rules';
 
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
@@ -78,7 +80,12 @@ import type { CounterBillBuyer } from './counter-desk';
 					/>
 					@if (tried() && !phoneOk()) {
 						<div class="invalid-feedback d-block">
-							{{ (phone().trim() ? 'phone_number_is_invalid' : 'phone_number_is_required') | transloco }}
+							{{
+								(phone().trim()
+									? 'counter_problem_counter_phone_unreadable'
+									: 'phone_number_is_required'
+								) | transloco: { phone: phone().trim() }
+							}}
 						</div>
 					}
 				</app-form-fields>
@@ -112,10 +119,9 @@ export class CounterCustomerPopup {
 	/** The form says what is missing only after Submit. */
 	readonly tried = signal(false);
 
-	/** A phone number: ten digits or more, with an optional + and spaces. */
+	/** A phone number as the counter keeps it: ten digits for an Indian one, or a + and the country's code. */
 	phoneOk(): boolean {
-		const phone = this.phone().trim();
-		return /^\+?[\d\s-]+$/.test(phone) && phone.replace(/\D/g, '').length >= 10;
+		return phoneNumberFrom(this.phone().trim(), normalisePhone) !== null;
 	}
 
 	save(): void {

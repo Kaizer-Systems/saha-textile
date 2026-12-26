@@ -1,5 +1,5 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
-import { TOOLS_VOLUME } from '@saha-textile/release-console-contracts';
+import { indiaDay, TOOLS_VOLUME } from '@saha-textile/release-console-contracts';
 
 import { ServerSettings } from './server-env.js';
 import { KeySourceService } from '../keys/key-source.js';
@@ -16,7 +16,7 @@ export const SNAPSHOT_EVERY_MS = 23 * 3_600_000;
 export const SNAPSHOTS_KEPT = 7;
 /** The tag the console puts on each of its own snapshots. */
 export const SNAPSHOT_TAG = 'saha-textile-release-console';
-/** The console's own snapshots are named after its volume and the moment: `<volume>-20261207-0400`. */
+/** The console's own snapshots are named after its volume and the moment, in UTC: `<volume>-20261207-0400`. */
 const PREFIX = `${TOOLS_VOLUME}-`;
 const OWN_NAME = new RegExp(`^${TOOLS_VOLUME}-\\d{8}-\\d{4}$`);
 const stamp = (now: number) => new Date(now).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
@@ -103,7 +103,7 @@ export class ConsoleSnapshots implements OnModuleInit, OnModuleDestroy {
 				this.store.audit(null, 'console-snapshot-failed', words);
 				this.events?.note(
 					{
-						id: `console-snapshot-${new Date(now).toISOString().slice(0, 10)}`,
+						id: `console-snapshot-${indiaDay(now)}`,
 						kind: 'backup-failed',
 						where: 'Release Console',
 						body: 'The console’s daily snapshot failed.',

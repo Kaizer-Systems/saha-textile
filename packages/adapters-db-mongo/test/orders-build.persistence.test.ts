@@ -105,6 +105,12 @@ describe('orders build mapping (no database)', () => {
 				'D47512398',
 			]),
 		);
+		// A phone that can't be read as a number is found by its text; no phone adds no word.
+		const typed = { ...order, buyer: { ...order.buyer, mobile: null, mobileAsTyped: '98300-1234' } } as Order;
+		expect(orderSearchKeys(typed)).toContain('983001234');
+		expect(orderSearchKeys({ ...order, buyer: { ...order.buyer, mobile: null } } as Order)).toEqual(
+			orderSearchKeys(order).filter((word) => !word.endsWith('9830012345')),
+		);
 	});
 });
 
@@ -134,6 +140,9 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 
 	beforeAll(async () => {
 		await connectMongo();
+		// The unique keys these tests rely on are there whichever suite ran first.
+		for (const model of [OrderModel, PaymentRequestModel, PriceZoneModel, CouponModel, CouponUseModel])
+			await model.createIndexes();
 	});
 
 	afterAll(async () => {
@@ -297,7 +306,8 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 			PaymentRequest.parse({
 				id: `${P}qq${n}`,
 				orderId: `${P}a`,
-				number: `ST-1/Q${n}`,
+				// Request 1 of this order is another test's: an order's request numbers are given once.
+				number: `ST-1/Q${n + 1}`,
 				gateway: 'paypal',
 				currency: 'GBP',
 				amount: 10,
@@ -384,6 +394,9 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		await ledger.append(entry('l3', 'payable', 700));
 		expect(await ledger.balance(`${P}sup`, 'receivable')).toBe(3000);
 		expect(await ledger.balance(`${P}sup`, 'payable')).toBe(700);
+		const balances = await ledger.balances('payable');
+		expect(balances.get(`${P}sup`)).toBe(700);
+		expect([...balances.values()]).not.toContain(0);
 	});
 
 	it('saves zones with a revision and never deletes a system zone', async () => {

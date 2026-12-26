@@ -46,7 +46,7 @@ import * as m41 from '../src/shop-checkout/shop-checkout.controller';
 /**
  * Every endpoint of each admin and shop controller forwards to its service. The services here are stand-ins that
  * answer anything with "anything" (a value that is callable, has every property and iterates as empty), so each
- * endpoint runs end to end once with full arguments and once with none.
+ * endpoint runs end to end once with full arguments, once as a signed-in shopper and once with none.
  */
 const anything: unknown = new Proxy(function anythingValue() {}, {
 	get: (_target, key) => {
@@ -59,6 +59,11 @@ const anything: unknown = new Proxy(function anythingValue() {}, {
 	},
 	apply: () => anything,
 	construct: () => anything as object,
+});
+
+/** The same value, except that it says it belongs to the shop: an endpoint of shoppers' own records asks for that. */
+const shopper: unknown = new Proxy(anything as object, {
+	get: (target, key) => (key === 'audience' ? 'storefront' : Reflect.get(target, key)),
 });
 
 function standIn(calls: string[]): unknown {
@@ -89,7 +94,8 @@ async function sweep(Controller: ControllerClass): Promise<{ calls: string[]; me
 	);
 	for (const name of methods) {
 		const method = instance[name] as (...args: unknown[]) => unknown;
-		for (const args of [Array.from({ length: Math.max(method.length, 4) }, () => anything), []]) {
+		const full = (value: unknown) => Array.from({ length: Math.max(method.length, 4) }, () => value);
+		for (const args of [full(anything), full(shopper), []]) {
 			try {
 				await method.apply(instance, args);
 			} catch {

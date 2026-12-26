@@ -23,8 +23,19 @@ const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
 const customers = signal<unknown>(undefined);
 const countries = signal<unknown>(undefined);
 const states = signal<unknown>(undefined);
+/** The server's one list (Settings, Countries we don't offer). */
+const LISTS = {
+	version: 'v1',
+	countries: [{ code: 'IN', name: 'India', callingCode: '91', phoneCode: '91' }],
+	notOffered: [
+		{ code: 'CW', name: 'Curaçao', callingCode: '599', phoneCode: '599' },
+		{ code: 'SM', name: 'San Marino', callingCode: '378', phoneCode: '378' },
+	],
+};
+const lists = signal<unknown>(LISTS);
 const customerParams: Array<() => Record<string, unknown>> = [];
 
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
@@ -283,6 +294,14 @@ describe('AddCustomerModal', () => {
 	};
 	const valid = { name: ' Asha ', email: 'a@b.co', phone: '9000000000' };
 
+	it('lists the phone codes of the countries we offer', () => {
+		expect(
+			create()
+				.page.codes()
+				.map((option) => option.value),
+		).toEqual(['91']);
+	});
+
 	it('needs a channel and the contact it uses', () => {
 		const { page } = create();
 		page.form.patchValue({ ...valid, channelEmail: false });
@@ -389,13 +408,18 @@ describe('AddAddressModal', () => {
 		const { page } = create();
 		expect(await firstValueFrom(page.countries$)).toEqual([]);
 		expect(await firstValueFrom(page.states$)).toEqual([]);
-		countries.set([{ id: 1, name: 'India' }]);
+		countries.set([
+			{ id: 1, name: 'India', iso_3166_2: 'IN' },
+			{ id: 2, name: 'San Marino', iso_3166_2: 'SM' },
+		]);
 		states.set([
 			{ id: 1, name: 'WB', country_id: 1 },
 			{ id: 2, name: 'TX', country_id: 2 },
 		]);
 		TestBed.tick();
+		// San Marino is on Settings, Countries we don't offer.
 		expect(await firstValueFrom(page.countries$)).toEqual([{ label: 'India', value: 1 }]);
+		expect(page.codes().map((option) => option.value)).toEqual(['91']);
 		expect(await firstValueFrom(page.states$)).toHaveLength(2);
 		page.form.patchValue({ state_id: 2 });
 		page.countryChange({ value: 1 } as never);

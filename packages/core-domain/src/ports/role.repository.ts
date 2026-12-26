@@ -51,6 +51,15 @@ export interface AdminUserRoleAssignmentRepository {
 	listAllForUser(userId: string): Promise<AdminUserRoleAssignment[]>;
 	/** Live holders of a role. What a last-administrator check counts. */
 	listActiveForRole(roleId: string, context?: TransactionContext): Promise<AdminUserRoleAssignment[]>;
+	/**
+	 * The live holders of a role a page at a time, in the order of the assignments' ids: the first `limit` after
+	 * `afterId` (null: from the start). For a change that reaches every holder, however many there are.
+	 */
+	pageActiveForRole(
+		roleId: string,
+		page: { afterId: string | null; limit: number },
+		context?: TransactionContext,
+	): Promise<AdminUserRoleAssignment[]>;
 	findActive(userId: string, roleId: string, context?: TransactionContext): Promise<AdminUserRoleAssignment | null>;
 	/**
 	 * Grants a role.
@@ -93,8 +102,8 @@ export interface AdminUserRoleAssignmentRepository {
 export interface AdminUserExtraPermissionRepository {
 	/** The extras in force for a person. */
 	listLiveForUser(userId: string, context?: TransactionContext): Promise<AdminUserExtraPermission[]>;
-	/** The extras in force for several people at once (the Users list's "+1 extra"). */
-	listLiveForUsers(userIds: readonly string[]): Promise<AdminUserExtraPermission[]>;
+	/** The extras in force for several people at once (the Users list's "+1 extra", a page of a role's holders). */
+	listLiveForUsers(userIds: readonly string[], context?: TransactionContext): Promise<AdminUserExtraPermission[]>;
 	/** Everyone who holds a permission as an extra right now: "who may approve" reads roles and this. */
 	listLiveForCode(code: string): Promise<AdminUserExtraPermission[]>;
 	/** Everything ever given to a person, taken away included. The audit view. */

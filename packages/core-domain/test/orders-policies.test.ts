@@ -239,6 +239,19 @@ describe('balance and payment status (oo02–oo05)', () => {
 		expect(
 			derivePaymentStatus({ balance: balance({ totalINR: 100, paidINR: 100, refundedINR: 100 }), ...base }),
 		).toBe('refunded');
+		expect(
+			derivePaymentStatus({ balance: balance({ totalINR: 60, paidINR: 100, refundedINR: 40 }), ...base }),
+		).toBe('part_refunded');
+	});
+
+	it('reads as unpaid again once money that went back is owed (a lost dispute, a credit note undone)', () => {
+		const base = { cashOnDelivery: false, onAccount: false, activeRequest: false, pendingAtBank: false };
+		const all = balance({ totalINR: 100, paidINR: 100, refundedINR: 100, dueINR: 100 });
+		expect(derivePaymentStatus({ balance: all, ...base })).toBe('unpaid');
+		expect(derivePaymentStatus({ balance: all, ...base, onAccount: true })).toBe('on_account');
+		expect(derivePaymentStatus({ balance: all, ...base, activeRequest: true })).toBe('request_sent');
+		const some = balance({ totalINR: 100, paidINR: 100, refundedINR: 40, dueINR: 40 });
+		expect(derivePaymentStatus({ balance: some, ...base })).toBe('part_paid');
 	});
 
 	it('opens Record payment with the amount due; less leaves it due, more pays ahead (K3)', () => {
@@ -278,9 +291,10 @@ describe('payment requests (K1, K2, oo07)', () => {
 		expect(currentRequest([fresh], { ...fresh, expiresAt: '2026-11-19T00:00:00Z' }, now)).toBeNull();
 	});
 
-	it('sends our SMS only to Indian mobile numbers (pr01)', () => {
+	it('sends our SMS to a mobile in any country (owner, 24 Dec 2026, replacing pr01)', () => {
 		expect(canSendSms({ countryCallingCode: '91', number: '9830012345' })).toBe(true);
-		expect(canSendSms({ countryCallingCode: '44', number: '7700900123' })).toBe(false);
+		expect(canSendSms({ countryCallingCode: '44', number: '7700900123' })).toBe(true);
+		expect(canSendSms({ countryCallingCode: '91', number: '3322223333' })).toBe(false);
 		expect(canSendSms(null)).toBe(false);
 	});
 
@@ -320,7 +334,7 @@ describe('credit, set-off and receipts (K5, K9)', () => {
 	});
 
 	it('sets off at most the smaller balance, only under an agreement', () => {
-		const base = { receivableINR: 50_000, payableINR: 20_000, amountINR: 20_000, today: '2026-11-20' };
+		const base = { receivableINR: 50_000, payableINR: 20_000, amountINR: 20_000, on: '2026-11-20' };
 		expect(checkSetOff({ ...base, setting: { mode: 'never' }, basis: 'standingAgreement' })).toBe('notAllowed');
 		const agreement = { mode: 'agreement' as const, signedOn: '2026-04-01', validUntil: '2027-03-31' };
 		expect(checkSetOff({ ...base, setting: agreement, basis: 'standingAgreement' })).toBeNull();
@@ -331,6 +345,10 @@ describe('credit, set-off and receipts (K5, K9)', () => {
 			checkSetOff({ ...base, setting: { ...agreement, validUntil: '2026-10-31' }, basis: 'standingAgreement' }),
 		).toBe('agreementExpired');
 		expect(checkSetOff({ ...base, setting: { mode: 'never' }, basis: 'oneOff' })).toBeNull();
+		// A one-off signed after the set-off's own day covers nothing on that day.
+		const oneOff = { ...base, setting: { mode: 'never' as const }, basis: 'oneOff' as const };
+		expect(checkSetOff({ ...oneOff, oneOffSignedOn: '2026-11-20' })).toBeNull();
+		expect(checkSetOff({ ...oneOff, oneOffSignedOn: '2026-11-21' })).toBe('agreementNotYetSigned');
 	});
 
 	it('settles the oldest open orders first (bz06)', () => {
@@ -666,6 +684,13 @@ describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
 		expect(unit(gated({ enabled: false }), facts())).toBe(9_000);
 		expect(unit(gated({ validFrom: '2026-12-01T00:00:00Z' }), facts())).toBe(9_000);
 		expect(unit(gated({ validUntil: '2026-11-01T00:00:00Z' }), facts())).toBe(9_000);
+		// An end at 11:59 pm holds to the end of that minute, and not at midnight.
+		const endsAt1159 = gated({ validUntil: '2026-11-20T18:29:00.000Z' });
+		const priceAt = (now: string) => {
+			const { price } = zonePriceFor(endsAt1159, facts(), new Date(now));
+			return price.kind === 'priced' ? price.unitPriceINR : price.reason;
+		};
+		expect([priceAt('2026-11-20T18:29:59.999Z'), priceAt('2026-11-20T18:30:00.000Z')]).toEqual([3_000, 9_000]);
 		expect(unit(gated({ minQuantityPerLine: 5 }), facts({ quantity: 2 }))).toBe(9_000);
 		expect(unit(gated({ minQuantityPerLine: 5 }), facts({ quantity: 5 }))).toBe(3_000);
 		const subOff = {
@@ -787,8 +812,24 @@ const ctx: CouponContext = {
 	deliveryINR: 200,
 };
 const lines: CouponLine[] = [
-	{ lineId: 'l1', productId: 'p1', categoryIds: ['cat_silk'], amountINR: 10_000, onSale: false, zonePriced: false },
-	{ lineId: 'l2', productId: 'p2', categoryIds: ['cat_cotton'], amountINR: 5_000, onSale: true, zonePriced: false },
+	{
+		lineId: 'l1',
+		productId: 'p1',
+		categoryIds: ['cat_silk'],
+		tagIds: ['ptag_puja', 'ptag_slow'],
+		amountINR: 10_000,
+		onSale: false,
+		zonePriced: false,
+	},
+	{
+		lineId: 'l2',
+		productId: 'p2',
+		categoryIds: ['cat_cotton'],
+		tagIds: ['ptag_puja'],
+		amountINR: 5_000,
+		onSale: true,
+		zonePriced: false,
+	},
 ];
 const contexts = (...ids: string[]) => new Map(ids.map((id) => [id, ctx]));
 
@@ -817,11 +858,43 @@ describe('coupon engine (OD4 + stacking)', () => {
 		expect(all.applied[0]?.amountINR).toBe(1_500);
 	});
 
+	/**
+	 * 10% off by tag, on l1 (₹ 10,000, tagged Puja and Slow movers) and l2 (₹ 5,000, tagged Puja, on sale), and what
+	 * each other limit of the coupon does to it. A tag counts as a category does (owner, 2026-12-25).
+	 */
+	it.each<[string, string[], Partial<CouponDefinition>, number, Record<string, string>]>([
+		['a tag on one line', ['ptag_slow'], {}, 1_000, { l2: 'notInScope' }],
+		['a tag on both, one of them on sale', ['ptag_puja'], {}, 1_000, { l2: 'onSale' }],
+		['a tag on both, sale pieces included', ['ptag_puja'], { includeSaleItems: true }, 1_500, {}],
+		['two tags, a line with both counted once', ['ptag_puja', 'ptag_slow'], { includeSaleItems: true }, 1_500, {}],
+		[
+			'a tag nothing here has',
+			['ptag_other'],
+			{ includeSaleItems: true },
+			0,
+			{ l1: 'notInScope', l2: 'notInScope' },
+		],
+		[
+			'a tagged product left out by itself',
+			['ptag_puja'],
+			{ includeSaleItems: true, excludedProductIds: ['p1'] },
+			500,
+			{ l1: 'excluded' },
+		],
+	])('counts %s', (_name, tagIds, rest, amountINR, left) => {
+		const run = applyCoupons([coupon({ scope: { kind: 'tags', tagIds }, ...rest })], lines, contexts('c1'));
+		expect(run.applied[0]?.amountINR ?? 0).toBe(amountINR);
+		if (!amountINR) return expect(run.refused.map((row) => row.refusal)).toEqual(['nothingEligible']);
+		const reasons = (run.applied[0]?.lines ?? []).filter((row) => row.reason !== 'applied');
+		expect(Object.fromEntries(reasons.map((row) => [row.lineId, row.reason]))).toEqual(left);
+	});
+
 	it('takes sets like any product, and leaves every set out when its switch is off, whatever the scope', () => {
 		const set: CouponLine = {
 			lineId: 'l3',
 			productId: 'set1',
 			categoryIds: ['cat_silk'],
+			tagIds: [],
 			amountINR: 20_000,
 			onSale: false,
 			zonePriced: false,
@@ -880,6 +953,12 @@ describe('coupon engine (OD4 + stacking)', () => {
 	it('refuses by dates, channel, audience and uses', () => {
 		expect(couponRefusal(coupon({ enabled: false }), ctx)).toBe('off');
 		expect(couponRefusal(coupon({ validUntil: '2026-11-01T00:00:00Z' }), ctx)).toBe('expired');
+		// An end is good up to the moment it names; 11:59 pm stands for that whole minute.
+		const at = (validUntil: string, now: string) => couponRefusal(coupon({ validUntil }), { ...ctx, now });
+		expect(at('2026-11-20T10:00:00.000Z', '2026-11-20T09:59:59.999Z')).toBeNull();
+		expect(at('2026-11-20T10:00:00.000Z', '2026-11-20T10:00:00.000Z')).toBe('expired');
+		expect(at('2026-11-20T18:29:00.000Z', '2026-11-20T18:29:59.999Z')).toBeNull();
+		expect(at('2026-11-20T18:29:00.000Z', '2026-11-20T18:30:00.000Z')).toBe('expired');
 		expect(couponRefusal(coupon({ channels: { shop: false, admin: true } }), ctx)).toBe('wrongChannel');
 		expect(couponRefusal(coupon({ audience: { kind: 'firstOrder' } }), ctx)).toBe('firstOrderOnly');
 		expect(couponRefusal(coupon(), { ...ctx, usesByThisBuyer: 1 })).toBe('usedUpForCustomer');

@@ -17,6 +17,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import type { KindEffects } from '../company/company-rules';
+import { monthEnd, monthPlus } from '../days/days';
 
 /**
  * Accounts › Government corrections (brief "Refunds, fees and draft entries" round 3, E7/E7b/E9/E10, approved 19 Dec
@@ -182,22 +183,14 @@ export function periodLabel(period: GovCorrectionPeriod): string {
 	return `${MONTHS[Number(month) - 1]} ${year}`;
 }
 
-/** A day `months` months after another's first of the month, less a day: the last day of a span of months. */
-function spanEnd(year: number, month: number, months: number): string {
-	return new Date(Date.UTC(year, month - 1 + months, 0)).toISOString().slice(0, 10);
-}
-
 /**
  * The last day of the period a correction belongs to, the year's boundaries from the company's own year start (owner
  * lock, 12 Dec 2026): a year, a quarter of it, or a month.
  */
 export function periodEnd(period: GovCorrectionPeriod, startMonth: number): string {
-	if (period.kind === 'month') {
-		const [year, month] = period.month.split('-').map(Number) as [number, number];
-		return spanEnd(year, month, 1);
-	}
-	const year = Number(period.year.slice(0, 4));
-	return spanEnd(year, startMonth, period.kind === 'year' ? 12 : 3 * period.quarter);
+	if (period.kind === 'month') return monthEnd(period.month);
+	const first = `${period.year.slice(0, 4)}-${String(startMonth).padStart(2, '0')}`;
+	return monthEnd(monthPlus(first, (period.kind === 'year' ? 12 : 3 * period.quarter) - 1));
 }
 
 /** What the list's Belongs to reads: the period, and the return when there is one ("Oct 2025 · GSTR-1"). */
@@ -482,10 +475,9 @@ export function decisionPosting(
 	return lines;
 }
 
-/** Why a correction can't be recorded or changed as written (the first refusal leads). */
+/** Why a correction can't be recorded or changed as written (the first refusal leads); the date rules judge its days. */
 export function correctionProblems(
 	write: Omit<GovCorrectionWriteParsed, 'version'>,
-	today: string,
 	before: GovCorrection | null = null,
 ): string[] {
 	const problems: string[] = [];
@@ -493,14 +485,11 @@ export function correctionProblems(
 	const isOrder = GOV_CORRECTION_ORDER_FORMS.has(write.form);
 	if (formTax && formTax !== write.tax) problems.push('gc_form_tax');
 	if (isOrder && !write.order) problems.push('gc_order_needed');
-	if (write.order && write.order.date > today) problems.push('gc_order_in_future');
 	if (!splitTotal(write.demand)) problems.push('gc_demand_empty');
 	if (write.status === 'under_appeal') {
 		if (!isOrder) problems.push('gc_appeal_needs_order');
 		if (!write.appeal) problems.push('gc_appeal_needed');
 	}
-	if (write.appeal && write.appeal.filedOn > today) problems.push('gc_appeal_in_future');
-	if (write.appeal && write.order && write.appeal.filedOn < write.order.date) problems.push('gc_appeal_before_order');
 	if (!before) return problems;
 	const figures = correctionFigures(before);
 	if (before.decision) problems.push('gc_decided');
@@ -521,22 +510,19 @@ export function statusAfter(correction: GovCorrection): GovCorrectionStatus {
 	return figures.leftPaise ? correction.status : 'paid';
 }
 
-/** Why a payment can't be added. */
+/** Why a payment can't be added; the date rules judge its day. */
 export function paymentProblems(
 	correction: GovCorrection,
-	write: Pick<GovCorrectionPaymentWrite, 'kind' | 'paidOn'> & {
+	write: Pick<GovCorrectionPaymentWrite, 'kind'> & {
 		split: GovCorrectionSplit;
 		refundInterestPaise: number;
 	},
-	today: string,
 ): string[] {
 	const problems: string[] = [];
 	const figures = correctionFigures(correction);
 	const total = splitTotal(write.split);
 	if (correction.status === 'closed') problems.push('gc_closed');
-	if (write.paidOn > today) problems.push('gc_paid_in_future');
 	if (!total && !(write.kind === 'refund' && write.refundInterestPaise)) problems.push('gc_payment_empty');
-	if (correction.decision && write.paidOn < correction.decision.decidedOn) problems.push('gc_paid_before_decision');
 	const unpaid = leftOf(leftOf(correction.demand, figures.settled), figures.protest);
 	if (write.kind === 'protest') {
 		if (correction.decision || correction.status !== 'under_appeal') problems.push('gc_protest_needs_appeal');
@@ -558,16 +544,13 @@ export function disputable(correction: GovCorrection): GovCorrectionSplit {
 	return leftOf(correction.demand, correctionFigures(correction).settled);
 }
 
-/** Why a decision can't be recorded. */
+/** Why a decision can't be recorded; the date rules judge its day. */
 export function decisionProblems(
 	correction: GovCorrection,
-	write: Pick<GovCorrectionDecisionWrite, 'outcome' | 'decidedOn'> & { upheld: GovCorrectionSplit },
-	today: string,
+	write: Pick<GovCorrectionDecisionWrite, 'outcome'> & { upheld: GovCorrectionSplit },
 ): string[] {
 	const problems: string[] = [];
 	if (correction.decision || correction.status !== 'under_appeal') problems.push('gc_not_under_appeal');
-	if (write.decidedOn > today) problems.push('gc_decided_in_future');
-	if (correction.appeal && write.decidedOn < correction.appeal.filedOn) problems.push('gc_decided_before_appeal');
 	if (write.outcome === 'partly' && overAny(write.upheld, disputable(correction)))
 		problems.push('gc_upheld_over_demand');
 	return problems;

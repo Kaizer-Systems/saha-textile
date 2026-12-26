@@ -6,6 +6,7 @@ import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminLanguagesGateway } from '@core/admin-languages/admin-languages.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { FaqService } from '@data-access/services/faq.service';
 
@@ -61,7 +62,10 @@ describe('lists filtered to one language’s missing text', () => {
 		const templates = render(
 			AddonTemplate,
 			['pico'],
-			[{ provide: AddonTemplateService, useValue: { list: () => of(rows) } }],
+			[
+				{ provide: AuthStore, useValue: { permissions: () => [] } },
+				{ provide: AddonTemplateService, useValue: { list: () => of(rows) } },
+			],
 		);
 		expect(templates.tableConfig()).toMatchObject({ data: [{ code: 'pico', name: 'Pico' }], total: 1 });
 	});

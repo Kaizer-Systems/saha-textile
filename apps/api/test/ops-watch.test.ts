@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import {
+	OPS_WATCH_KEPT_MS,
 	OpsWatchClaimed,
 	OpsWatchConflict,
 	OpsWatchReport,
@@ -11,7 +12,7 @@ import type { ServerWatchPort, ServerWatchReport, ServerWatchRotation } from '@s
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpsWatchController } from '../src/ops/ops-watch.controller';
-import { OpsWatchService, WATCH_CLAIM_MS, WATCH_REPORT_FRESH_MS } from '../src/ops/ops-watch.service';
+import { OpsWatchService, WATCH_CLAIM_MS } from '../src/ops/ops-watch.service';
 import { MemoryLeases } from './cluster-memory-ports';
 
 /** The servers' health watchers on the operations address (R3-E d), on in-memory leases and an in-memory record. */
@@ -24,7 +25,8 @@ function setup() {
 		report: async (watcher, self, views) => void reports.set(watcher, { watcher, at: new Date(now), self, views }),
 		read: async (withinMs) => {
 			asked.push(withinMs);
-			return { at: new Date(now), reports: [...reports.values()], rotations: [...rotations.values()] };
+			const kept = [...reports.values()].filter((report) => now - report.at.getTime() <= withinMs);
+			return { at: new Date(now), reports: kept, rotations: [...rotations.values()] };
 		},
 		setRotation: async (server, state, by) => void rotations.set(server, { server, state, by, at: new Date(now) }),
 	};
@@ -45,12 +47,25 @@ describe('the servers’ health watchers', () => {
 		const { service, asked } = setup();
 		await service.report('production-1', report);
 		const state = OpsWatchState.parse(await service.state());
-		expect(asked).toEqual([WATCH_REPORT_FRESH_MS]);
+		expect(asked).toEqual([OPS_WATCH_KEPT_MS]);
 		expect(state).toEqual({
 			at: '2026-12-19T05:00:00.000Z',
 			watchers: [{ watcher: 'production-1', at: '2026-12-19T05:00:00.000Z', ...report }],
 			rotation: [],
 		});
+	});
+
+	it('still names a server that has been silent for hours, so the others go on checking it, and forgets it after a day', async () => {
+		const { service, advance } = setup();
+		await service.report('production-2', report);
+		const named = async () => (await service.state()).watchers.map((row) => row.watcher);
+		// A server that froze: its own watcher says nothing, and only its last report tells the others where it is.
+		advance(3 * 60_000);
+		await expect(named()).resolves.toEqual(['production-2']);
+		advance(20 * 60 * 60_000);
+		await expect(named()).resolves.toEqual(['production-2']);
+		advance(4 * 60 * 60_000);
+		await expect(named()).resolves.toEqual([]);
 	});
 
 	it('lets one watcher claim a server’s change, refuses a second with who holds it, and records the change made', async () => {

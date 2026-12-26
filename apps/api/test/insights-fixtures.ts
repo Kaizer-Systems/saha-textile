@@ -37,6 +37,8 @@ export const principal = (
 	audience: 'admin',
 	role: null,
 	permissions,
+	// The session guard's own answer, worked out for every admin request.
+	administrator: userId === 'u-owner',
 });
 
 export type FakeRepo = { [K in keyof InsightsRepository]: ReturnType<typeof vi.fn> };
@@ -47,6 +49,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 		refreshState: vi.fn(async () => ({ watermark: NOW.toISOString(), refreshedAt: NOW.toISOString() })),
 		grouped: vi.fn(async () => []),
 		returnsByDay: vi.fn(async () => []),
+		creditsByPart: vi.fn(async () => []),
 		returnsGrouped: vi.fn(async () => []),
 		returnsCube: vi.fn(async () => []),
 		stockFacts: vi.fn(async () => []),
@@ -85,6 +88,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 		searchMisses: vi.fn(async () => ({ daily: true, rows: [] })),
 		events: vi.fn(async () => []),
 		expenses: vi.fn(async () => []),
+		courierBilled: vi.fn(async () => ({ orders: 0, amount: 0 })),
 		settings: vi.fn(async () => SETTINGS),
 		saveSettings: vi.fn(async (input: object) => ({ ...SETTINGS, ...input, revision: 4 })),
 		notes: vi.fn(async () => []),

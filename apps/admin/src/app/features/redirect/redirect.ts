@@ -1,8 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Select2 } from 'ng-select2-component';
 
 import { Params } from '@data-access/interfaces/core.interface';
@@ -11,10 +12,29 @@ import { RedirectRow, RedirectService } from '@data-access/services/redirect.ser
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
 import { adminBreadcrumb } from '@shared/util/admin-breadcrumb';
 
+import type { SeoRedirectReason } from '@saha-textile/contracts';
+
 const AUTOMATIC_REASONS = new Set(['slug_change', 'product_archived', 'category_move', 'category_archived']);
+
+/** What wrote a redirect, each with the key of its word: the filter's choices and the list's Reason column. */
+export const REDIRECT_REASONS: readonly { value: SeoRedirectReason; key: string }[] = [
+	{ value: 'slug_change', key: 'rename' },
+	{ value: 'product_archived', key: 'discontinue' },
+	{ value: 'category_move', key: 'redirect_category_moved' },
+	{ value: 'category_archived', key: 'redirect_category_archived' },
+	{ value: 'legacy_woo', key: 'legacy' },
+	{ value: 'manual', key: 'manual' },
+];
+
+/** What a redirect was written for: the kinds of record the API names. */
+const ENTITY_WORDS: Readonly<Record<string, string>> = { product: 'product', category: 'category', blog_post: 'blog' };
+
+/** A row as the list shows it, its reason and its kind of record in the reader's words. */
+type ShownRedirect = RedirectRow & { reasonText: string; entityText: string };
 
 @Component({
 	selector: 'app-redirect',
@@ -26,6 +46,8 @@ export class Redirect {
 	private fb = inject(FormBuilder);
 	private router = inject(Router);
 	private route = inject(ActivatedRoute);
+	private transloco = inject(TranslocoService);
+	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 	readonly formOnly = signal(this.router.url.includes('/create') || this.router.url.includes('/edit/'));
 	readonly crumbs = adminBreadcrumb(['catalog', this.formOnly() ? 'form' : 'redirects']);
 
@@ -37,13 +59,7 @@ export class Redirect {
 		{ value: '410', label: '410' },
 	];
 
-	readonly reasons = [
-		{ value: '', label: 'all' },
-		{ value: 'slug_change', label: 'rename' },
-		{ value: 'product_archived', label: 'discontinue' },
-		{ value: 'legacy_woo', label: 'legacy' },
-		{ value: 'manual', label: 'manual' },
-	];
+	readonly reasons = translatedOptions(() => [{ value: '', key: 'all' }, ...REDIRECT_REASONS]);
 	readonly reasonFilter = signal('');
 	private search = '';
 
@@ -54,22 +70,24 @@ export class Redirect {
 		reason: ['manual', Validators.required],
 	});
 
-	readonly tableConfig = signal<ITableConfig<RedirectRow>>({
+	/** The rows left by the search and the filter. */
+	private readonly found = signal<RedirectRow[]>([]);
+	readonly tableConfig = computed<ITableConfig<ShownRedirect>>(() => ({
 		columns: [
-			{ title: 'path', dataField: 'sourcePath', sortable: true },
-			{ title: 'status', dataField: 'statusCode' },
-			{ title: 'target', dataField: 'targetPath' },
-			{ title: 'reason', dataField: 'reason' },
-			{ title: 'entity', dataField: 'entityType' },
-			{ title: 'updated', dataField: 'updatedAt', type: 'date' },
+			{ title: 'path', dataField: 'sourcePath', holds: 'text', sortable: true },
+			{ title: 'status', dataField: 'statusCode', holds: 'pill' },
+			{ title: 'target', dataField: 'targetPath', holds: 'text' },
+			{ title: 'reason', dataField: 'reasonText', holds: 'text' },
+			{ title: 'entity', dataField: 'entityText', holds: 'label' },
+			{ title: 'updated', dataField: 'updatedAt', holds: 'date', type: 'date' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.edit' },
 			{ label: 'delete', actionToPerform: 'delete', icon: 'ri-delete-bin-line', permission: 'product.edit' },
 		],
-		data: [],
-		total: 0,
-	});
+		data: this.inWords(this.found()),
+		total: this.found().length,
+	}));
 
 	constructor() {
 		this.reload();
@@ -84,7 +102,7 @@ export class Redirect {
 		this.api.list().subscribe({
 			next: (rows) => {
 				this.rows.set(rows);
-				this.show(rows);
+				this.found.set(rows);
 				const encoded = this.router.url.split('/edit/')[1]?.split('?')[0];
 				if (!encoded) return;
 				const row = rows.find((item) => item.sourcePath === decodeURIComponent(encoded));
@@ -98,7 +116,7 @@ export class Redirect {
 					reason: row.reason,
 				});
 			},
-			error: () => this.show([]),
+			error: () => this.found.set([]),
 		});
 	}
 
@@ -114,11 +132,11 @@ export class Redirect {
 
 	private applyFilters() {
 		const reason = this.reasonFilter();
-		this.show(
-			this.rows().filter(
+		this.found.set(
+			this.inWords(this.rows()).filter(
 				(row) =>
 					(!reason || row.reason === reason) &&
-					`${row.sourcePath} ${row.targetPath ?? ''} ${row.reason}`.toLowerCase().includes(this.search),
+					`${row.sourcePath} ${row.targetPath ?? ''} ${row.reasonText}`.toLowerCase().includes(this.search),
 			),
 		);
 	}
@@ -156,7 +174,14 @@ export class Redirect {
 			});
 	}
 
-	private show(rows: RedirectRow[]) {
-		this.tableConfig.update((config) => ({ ...config, data: rows, total: rows.length }));
+	/** The rows with their codes in words; read again when the language changes. */
+	private inWords(rows: RedirectRow[]): ShownRedirect[] {
+		const lang = this.lang();
+		const word = (key: string) => this.transloco.translate(key, {}, lang);
+		return rows.map((row) => ({
+			...row,
+			reasonText: word(REDIRECT_REASONS.find(({ value }) => value === row.reason)?.key ?? row.reason),
+			entityText: row.entityType ? word(ENTITY_WORDS[row.entityType] ?? row.entityType) : '',
+		}));
 	}
 }

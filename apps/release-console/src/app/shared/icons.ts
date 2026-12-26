@@ -80,6 +80,7 @@ export const CONSOLE_PAGE_ICONS: Record<string, string> = {
 	audit: 'tabler/history',
 	devices: 'tabler/devices',
 	settings: 'tabler/settings',
+	profile: 'tabler/user-circle',
 };
 
 /** Project-level menus. */
@@ -274,6 +275,8 @@ export function serviceLogo(name: string): string {
 
 /** Icons named in templates rather than in the maps above (kept whole by a test). */
 export const INLINE_ICONS = [
+	// Profile › Your details.
+	'tabler/id',
 	// Run › Layout (layouts brief): a part's grip, the Cloud Firewall card, the old copies kept.
 	'tabler/grip-vertical',
 	'tabler/wall',
@@ -389,6 +392,9 @@ export const INLINE_ICONS = [
 	'tabler/device-mobile',
 	'tabler/chart-donut',
 	'tabler/brand-google',
+	// The calendar's arrows.
+	'tabler/chevron-left',
+	'tabler/chevron-right',
 ];
 
 /** Every one-colour icon the console can show. */

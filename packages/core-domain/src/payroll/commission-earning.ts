@@ -1,6 +1,7 @@
 import type { CommissionEarningCounts } from '@saha-textile/contracts';
 
 import type { PayrollSchemes } from './payroll-statutory';
+import type { AddedLineKind } from './payslip-edits';
 
 /**
  * The Sales commission earning in payroll (Salesman and commission brief; CA round 4 X1.2). Which parts of payroll it
@@ -40,15 +41,22 @@ export function wagesWithCommission(
  * A payroll row's gross as one scheme reads it, with its Sales commission counted the way the payroll rules of its
  * month say (kept on the row): what TDS is salary on, what professional tax is worked on, and the wages ESI was
  * contributed on. The statutory files and the year's tax read these, so the wages a return shows are the wages its
- * contribution was worked on. A row with no commission reads as its gross.
+ * contribution was worked on. A row with no commission reads as its gross. An allowance added to a payslip as exempt is
+ * no salary for TDS.
  */
 export function grossFor(
 	scheme: 'tds' | 'pt' | 'esi',
-	row: { grossPaise: number; commission?: { earnedPaise: number; counts: CommissionEarningCounts } },
+	row: {
+		grossPaise: number;
+		commission?: { earnedPaise: number; counts: CommissionEarningCounts };
+		edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
+	},
 ): number {
+	const exempt = (row.edits?.added ?? []).filter((l) => scheme === 'tds' && l.kind === 'exempt');
+	const grossPaise = row.grossPaise - exempt.reduce((sum, l) => sum + l.paise, 0);
 	const earned = row.commission?.earnedPaise ?? 0;
-	if (!row.commission || earned <= 0 || row.commission.counts[scheme]) return row.grossPaise;
-	const without = row.grossPaise - earned;
+	if (!row.commission || earned <= 0 || row.commission.counts[scheme]) return grossPaise;
+	const without = grossPaise - earned;
 	// ESI: left out of the wages, except that wages are never under half of all the pay.
 	return scheme === 'esi'
 		? wagesWithCommission(without, without, earned, false, row.commission.counts.halfPayAddBack)

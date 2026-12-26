@@ -1,0 +1,39 @@
+@if (exact()) {
+<div class="row g-2">
+	<div class="col-7">
+		<select2
+			class="custom-select keep-case"
+			[id]="boxId()"
+			[title]="'time_hour_of' | transloco: { time: label() }"
+			[noResultMessage]="'no_data_found' | transloco"
+			[data]="hours"
+			[value]="value().slice(0, 2)"
+			[disabled]="disabled()"
+			(update)="pickHour($event.value)"
+		/>
+	</div>
+	<div class="col-5">
+		<select2
+			class="custom-select keep-case"
+			[id]="boxId() + '_minute'"
+			[title]="'time_minute_of' | transloco: { time: label() }"
+			[noResultMessage]="'no_data_found' | transloco"
+			[data]="minutes"
+			[value]="value().slice(3)"
+			[disabled]="disabled() || !value()"
+			(update)="pickMinute($event.value)"
+		/>
+	</div>
+</div>
+} @else {
+<select2
+	class="custom-select keep-case"
+	[id]="boxId()"
+	[title]="label()"
+	[noResultMessage]="'no_data_found' | transloco"
+	[data]="times()"
+	[value]="value()"
+	[disabled]="disabled()"
+	(update)="pick($event.value)"
+/>
+}

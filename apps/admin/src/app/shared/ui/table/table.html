@@ -254,7 +254,8 @@
 </div>
 } @if (topbar()) {
 <div class="show-box">
-	<div class="selection-box">
+	<!-- On a phone a page's filters go under "Show", at the screen's width, instead of being squeezed beside it. -->
+	<div class="selection-box flex-md-nowrap flex-wrap">
 		<label>{{ 'show' | transloco }} :</label>
 		@if (isBrowser) {
 		<select2
@@ -311,13 +312,11 @@
 		</div>
 		<div class="input-group custom-dt-picker me-3">
 			<input
-				#dpFromDate
 				class="form-control"
-				placeholder="yyyy-mm-dd"
+				[placeholder]="'start_date' | transloco"
 				name="dpFromDate"
-				[value]="formatter.format(fromDate)"
+				[value]="dayShown(fromDate)"
 				id="end_date"
-				(input)="fromDate = validateInput(fromDate, dpFromDate.value)"
 				readonly
 			/>
 			<button
@@ -331,12 +330,10 @@
 		</div>
 		<div class="input-group custom-dt-picker me-3">
 			<input
-				#dpToDate
 				class="form-control"
-				placeholder="yyyy-mm-dd"
+				[placeholder]="'end_date' | transloco"
 				name="dpToDate"
-				[value]="formatter.format(toDate)"
-				(input)="toDate = validateInput(toDate, dpToDate.value)"
+				[value]="dayShown(toDate)"
 				readonly
 			/>
 			<button
@@ -385,18 +382,133 @@
 }
 <!-- A line about what the list is showing, between the search row and the rows (orders brief ol04). -->
 <ng-content select="[tableNote]"></ng-content>
-<div>
-	<div class="table-responsive datatable-wrapper border-table">
-		@if (loader.status() && loading()) {
-		<div class="table-loader">
-			<span>{{ 'please_wait' | transloco }}...</span>
+<div class="datatable-wrapper">
+	@if (loader.status() && loading()) {
+	<div class="table-loader">
+		<span>{{ 'please_wait' | transloco }}...</span>
+	</div>
+	} @if (narrow.is()) {
+	<!-- Below desktop width each row is a small card, as the people list draws them: its picture and its name on top. -->
+	@if (tableConfig?.data?.length && (hasCheckbox || sortColumns.length)) {
+	<!-- What the table's heading row does: ticks the whole page, and sorts by a column. -->
+	<div class="d-flex align-items-center small mb-2 flex-wrap gap-3">
+		@if (hasCheckbox) {
+		<div class="custom-control custom-checkbox d-flex align-items-center gap-1">
+			<input
+				type="checkbox"
+				class="custom-control-input checkbox_animated"
+				id="table-card-checkbox"
+				[checked]="allOnPage"
+				[indeterminate]="someOnPage"
+				(change)="checkUncheckAll($event)"
+			/>
+			<label
+				class="custom-control-label mb-0"
+				for="table-card-checkbox"
+			>
+				{{ 'pick_this_page' | transloco }}
+			</label>
+		</div>
+		} @for (columnHead of sortColumns; track columnHead) {
+		<a
+			class="theme-color"
+			href="javascript:void(0)"
+			(click)="onChangeTable(columnHead, 'sort')"
+		>
+			{{ columnHead.title | transloco }} @if (columnHead.sort_direction === 'desc') {
+			<i class="ri-arrow-up-s-fill"></i>
+			} @else if (columnHead.sort_direction === 'asc') {
+			<i class="ri-arrow-down-s-fill"></i>
+			}
+		</a>
+		}
+	</div>
+	}
+	<div
+		class="row g-2 text-start"
+		id="table_cards"
+	>
+		@for (columnData of tableConfig?.data; track columnData.id; let i = $index) {
+		<div class="col-md-6 col-12">
+			<div
+				class="h-100 rounded border p-2"
+				[class.table-danger]="columnData.rowTone === 'danger'"
+			>
+				<div class="d-flex justify-content-between align-items-start gap-2">
+					@if (hasCheckbox) {
+					<div class="custom-control custom-checkbox">
+						<input
+							type="checkbox"
+							class="custom-control-input checkbox_animated"
+							id="table-card-item-{{ columnData.id }}"
+							[disabled]="columnData['system_reserve'] === '1'"
+							[value]="columnData?.id"
+							[checked]="columnData['system_reserve'] !== '1' && isPicked(columnData)"
+							(change)="onItemChecked($event)"
+						/>
+						<label
+							class="custom-control-label"
+							for="table-card-item-{{ columnData.id }}"
+						>
+							&nbsp;
+						</label>
+					</div>
+					} @if (cardName) {
+					<div
+						class="d-flex align-items-center flex-grow-1 cursor-pointer gap-2"
+						[title]="'view' | transloco"
+						(click)="columnData['system_reserve'] !== '1' && onRowClicked(columnData)"
+					>
+						@if (cardPicture; as picture) {
+						<div class="flex-shrink-0">
+							<ng-container
+								*ngTemplateOutlet="cell; context: { $implicit: columnData, columnHead: picture, at: i }"
+							/>
+						</div>
+						}
+						<div
+							[innerHtml]="columnData[cardName] | wholeNumbers: true"
+							[class.name-lines]="nameOf(columnData, nameColumn) !== null"
+							[attr.title]="nameOf(columnData, nameColumn)"
+						></div>
+					</div>
+					} @if (tableConfig?.rowActions?.length) {
+					<ng-container *ngTemplateOutlet="rowActions; context: { $implicit: columnData, card: true }" />
+					}
+				</div>
+				<div
+					class="row small gy-2 mt-0"
+					[class]="cardName ? 'row-cols-2 row-cols-lg-3 gx-2' : 'gx-3'"
+				>
+					@for (columnHead of cardColumns; track columnHead) {
+					<div [class]="cardName ? 'col' : 'col-auto'">
+						<span class="text-muted d-block">{{ columnHead?.title | transloco }}</span>
+						<ng-container
+							*ngTemplateOutlet="cell; context: { $implicit: columnData, columnHead, at: i, card: true }"
+						/>
+					</div>
+					}
+				</div>
+			</div>
+		</div>
+		} @empty {
+		<div class="col-12">
+			<div class="no-data-added">
+				<h4>{{ 'no_records_found' | transloco }}</h4>
+			</div>
 		</div>
 		}
-		<table class="all-package theme-table no-footer table">
+	</div>
+	} @else {
+	<div class="table-responsive border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			[class.table-sm]="tableConfig?.compact"
+		>
 			<thead>
 				<tr>
 					@if (hasCheckbox) {
-					<th class="sm-width">
+					<th class="sm-width holds-pick">
 						<div class="custom-control custom-checkbox">
 							<input
 								type="checkbox"
@@ -418,8 +530,8 @@
 					} @for (columnHead of tableConfig.columns; track columnHead) {
 					<th
 						[class.sm-width]="columnHead?.type === 'no' || columnHead?.type === 'image'"
+						[class]="'holds-' + columnHead.holds"
 						[class.text-end]="columnHead?.align === 'end'"
-						[style.width.px]="columnHead?.width"
 						[class.cursor-pointer]="columnHead?.sortable"
 						(click)="columnHead?.sortable && onChangeTable(columnHead, 'sort')"
 					>
@@ -436,7 +548,7 @@
 						}
 					</th>
 					} @if (tableConfig?.rowActions?.length) {
-					<th [style.width.px]="tableConfig?.actionsWidth">{{ 'actions' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 					}
 				</tr>
 			</thead>
@@ -474,101 +586,11 @@
 						class="cursor-pointer"
 						(click)="columnHead.type !== 'switch' && columnData['system_reserve'] !== '1' ? onRowClicked(columnData) : true"
 					>
-						@if (columnHead?.type && columnHead?.type === 'no') { {{ i + 1 + (tableData['page'] - 1) *
-						tableData['paginate'] }} } @else { @if (columnHead?.type && columnHead?.type === 'image') { @if
-						(columnData[columnHead?.dataField.toString()]) {
-						<img
-							[class]="columnHead?.class"
-							[src]="columnData[columnHead?.dataField.toString()]?.original_url"
-							alt="image"
-						/>
-						} @else { @if (columnHead?.placeholder) {
-						<img
-							[class]="columnHead?.class"
-							[src]="columnHead?.placeholder"
-							alt="placeholder"
-						/>
-						} @else {
-						<div class="user-round">
-							<h4>
-								{{ columnData?.[columnHead?.key ? columnHead?.key?.toString() :
-								'name'].charAt(0).toString().toUpperCase() || 'F' }}
-							</h4>
-						</div>
-						} } } @else { @if (columnHead?.type && columnHead?.type === 'switch') {
-						<div
-							class="form-check form-switch ps-0"
-							[class.d-flex]="columnHead?.labelField"
-							[class.align-items-center]="columnHead?.labelField"
-							[class.justify-content-center]="columnHead?.labelField"
-							[class.gap-2]="columnHead?.labelField"
-						>
-							<label class="switch switch-sm">
-								<input
-									type="checkbox"
-									id="status-{{i}}"
-									[disabled]="columnData['system_reserve'] === '1' || !hasPermission(['edit']) || (columnHead?.lockField && columnData[columnHead.lockField])"
-									[value]="columnData[columnHead?.dataField.toString()] === '1' ? 0 : 1"
-									[checked]="columnData[columnHead?.dataField.toString()] === '1' ? true : false"
-									(click)="ConfirmationModal().openModal(columnHead?.dataField.toString(), columnData, 
-                                                        columnData[columnHead?.dataField.toString()] === '1' ? 0 : 1); 
-                                                        $event.preventDefault(); $event.stopPropagation()"
-								/>
-								<span
-									class="switch-state"
-									[class.disabled]="columnData['system_reserve'] === '1' || !hasPermission(['edit']) || (columnHead?.lockField && columnData[columnHead.lockField])"
-								></span>
-							</label>
-							@if (columnHead?.labelField && columnData[columnHead.labelField]) {
-							<div [class]="columnHead.labelClassField ? columnData[columnHead.labelClassField] : ''">
-								<span>{{ columnData[columnHead.labelField] | transloco }}</span>
-							</div>
-							}
-						</div>
-						} @else { @if (columnHead?.type && columnHead?.type === 'price') { {{
-						columnData[columnHead?.dataField] | currencySymbol }} } @else { @if (columnHead?.type &&
-						columnHead?.type === 'date') { {{ columnData[columnHead?.dataField.toString()] | date:
-						columnHead?.date_format ? columnHead?.date_format : 'dd MMM yyyy hh:mm:a' }} } @else { @if
-						(columnHead?.type && columnHead?.type === 'rating') {
-						<ngb-rating
-							class="rating-sec"
-							[rate]="columnData[columnHead?.dataField]"
-						/>
-						} @else {
-						<div [innerHtml]="columnData[columnHead?.dataField.toString()]"></div>
-						} } } } } }
+						<ng-container *ngTemplateOutlet="cell; context: { $implicit: columnData, columnHead, at: i }" />
 					</td>
 					} @if (tableConfig?.rowActions?.length) {
 					<td>
-						<ul id="actions">
-							@if (columnData['system_reserve'] === '1') {
-							<a
-								[title]="'locked_item' | transloco"
-								href="javascript:void(0)"
-							>
-								<i [class]="'ri-lock-line'"></i>
-							</a>
-							} @else { @for ( action of tableConfig?.rowActions; track action) { @if
-							((columnData['status'] === 'deleted') === !!action.deletedRows && (!action.rowStatuses ||
-							action.rowStatuses.includes(columnData['status']))) {
-							<ng-container *hasPermission="action.permission">
-								<li>
-									<a
-										[title]="action.label | transloco"
-										href="javascript:void(0)"
-										[attr.aria-label]="action.label | transloco"
-										(click)="action?.actionToPerform === 'delete' 
-                                                                ? DeleteModal().openModal('delete', columnData) 
-                                                                : action.confirm
-                                                                ? ConfirmationModal().openModal(action.actionToPerform, columnData)
-                                                                : onActionClicked(action?.actionToPerform.toString(), columnData)"
-									>
-										<i [class]="action?.icon"></i>
-									</a>
-								</li>
-							</ng-container>
-							} } }
-						</ul>
+						<ng-container *ngTemplateOutlet="rowActions; context: { $implicit: columnData }" />
 					</td>
 					}
 				</tr>
@@ -587,6 +609,7 @@
 			</tbody>
 		</table>
 	</div>
+	}
 </div>
 @if (pagination()) {
 <nav class="custom-pagination">
@@ -608,3 +631,124 @@
 	#confirmationModal
 	(confirmed)="onActionClicked($event?.actionToPerform, $event?.data, $event?.value)"
 />
+<!-- A row's actions: the last cell of its table row, and the corner of its card. -->
+<ng-template
+	#rowActions
+	let-columnData
+	let-card="card"
+>
+	<ul
+		id="actions"
+		[class.mb-0]="card"
+	>
+		@if (columnData['system_reserve'] === '1') {
+		<a
+			[title]="'locked_item' | transloco"
+			href="javascript:void(0)"
+		>
+			<i [class]="'ri-lock-line'"></i>
+		</a>
+		} @else { @for ( action of tableConfig?.rowActions; track action) { @if ((columnData['status'] === 'deleted')
+		=== !!action.deletedRows && (!action.rowStatuses || action.rowStatuses.includes(columnData['status']))) {
+		<ng-container *hasPermission="action.permission">
+			<li>
+				<a
+					[title]="action.label | transloco"
+					href="javascript:void(0)"
+					[attr.aria-label]="action.label | transloco"
+					(click)="action?.actionToPerform === 'delete' 
+                                                                ? DeleteModal().openModal('delete', columnData) 
+                                                                : action.confirm
+                                                                ? ConfirmationModal().openModal(action.actionToPerform, columnData)
+                                                                : onActionClicked(action?.actionToPerform.toString(), columnData)"
+				>
+					<i [class]="action?.icon"></i>
+				</a>
+			</li>
+		</ng-container>
+		} } }
+	</ul>
+</ng-template>
+<!-- What one cell shows: in its table row, and under its label on a card. -->
+<ng-template
+	#cell
+	let-columnData
+	let-columnHead="columnHead"
+	let-at="at"
+	let-card="card"
+>
+	@if (columnHead?.type && columnHead?.type === 'no') { {{ at + 1 + (tableData['page'] - 1) * tableData['paginate'] }}
+	} @else { @if (columnHead?.type && columnHead?.type === 'image') { @if
+	(columnData[columnHead?.dataField.toString()]) {
+	<img
+		[class]="columnHead?.class"
+		[src]="columnData[columnHead?.dataField.toString()]?.original_url"
+		alt="image"
+	/>
+	} @else { @if (columnHead?.placeholder) {
+	<img
+		[class]="columnHead?.class"
+		[src]="columnHead?.placeholder"
+		alt="placeholder"
+	/>
+	} @else {
+	<div class="user-round">
+		<h4>
+			{{ columnData?.[columnHead?.key ? columnHead?.key?.toString() : 'name'].charAt(0).toString().toUpperCase()
+			|| 'F' }}
+		</h4>
+	</div>
+	} } } @else { @if (columnHead?.type && columnHead?.type === 'switch') {
+	<div
+		class="form-check form-switch ps-0"
+		[class.d-flex]="columnHead?.labelField"
+		[class.align-items-center]="columnHead?.labelField"
+		[class.justify-content-center]="columnHead?.labelField && !card"
+		[class.gap-2]="columnHead?.labelField"
+	>
+		<label class="switch switch-sm">
+			<input
+				type="checkbox"
+				id="{{ card ? 'card-' : '' }}status-{{ at }}"
+				[disabled]="columnData['system_reserve'] === '1' || !hasPermission(['edit']) || (columnHead?.lockField && columnData[columnHead.lockField])"
+				[value]="columnData[columnHead?.dataField.toString()] === '1' ? 0 : 1"
+				[checked]="columnData[columnHead?.dataField.toString()] === '1' ? true : false"
+				(click)="ConfirmationModal().openModal(columnHead?.dataField.toString(), columnData, 
+                                                        columnData[columnHead?.dataField.toString()] === '1' ? 0 : 1); 
+                                                        $event.preventDefault(); $event.stopPropagation()"
+			/>
+			<span
+				class="switch-state"
+				[class.disabled]="columnData['system_reserve'] === '1' || !hasPermission(['edit']) || (columnHead?.lockField && columnData[columnHead.lockField])"
+			></span>
+		</label>
+		@if (columnHead?.labelField && columnData[columnHead.labelField]) {
+		<div [class]="columnHead.labelClassField ? columnData[columnHead.labelClassField] : ''">
+			<span>{{ columnData[columnHead.labelField] | transloco }}</span>
+		</div>
+		}
+	</div>
+	} @else { @if (columnHead?.type && columnHead?.type === 'price') { {{ columnData[columnHead?.dataField] |
+	currencySymbol }} } @else { @if (columnHead?.type && columnHead?.type === 'date') { {{
+	columnData[columnHead?.dataField.toString()] | date: columnHead?.date_format ? columnHead?.date_format : 'dd MMM
+	yyyy hh:mm:a' }} } @else { @if (columnHead?.type && columnHead?.type === 'rating') {
+	<ngb-rating
+		class="rating-sec"
+		[rate]="columnData[columnHead?.dataField]"
+	/>
+	} @else { @if (columnHead?.action) {
+	<a
+		class="theme-color"
+		href="javascript:void(0)"
+		(click)="onActionClicked(columnHead.action, columnData); $event.stopPropagation()"
+	>
+		{{ columnData[columnHead?.dataField.toString()] }}
+	</a>
+	} @else {
+	<div
+		[innerHtml]="columnData[columnHead?.dataField.toString()] | wholeNumbers: true"
+		[class.name-lines]="nameOf(columnData, columnHead) !== null"
+		[attr.title]="nameOf(columnData, columnHead)"
+	></div>
+	} } } } } } }
+</ng-template>

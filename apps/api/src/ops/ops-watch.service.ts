@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	OpsWatchClaimed,
-	OpsWatchConflict,
-	OpsWatchReport,
-	OpsWatchServer,
-	OpsWatchState,
+import {
+	OPS_WATCH_KEPT_MS,
+	type OpsWatchClaimed,
+	type OpsWatchConflict,
+	type OpsWatchReport,
+	type OpsWatchServer,
+	type OpsWatchState,
 } from '@saha-textile/contracts';
 import type { AuditLogRepository, JobLease, JobLeasePort, ServerWatchPort } from '@saha-textile/core-domain';
 
@@ -15,8 +16,6 @@ import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
 
 /** The watchers' shared record (MongoServerWatchRepository in the operations module). */
 export const SERVER_WATCH = Symbol('ServerWatchPort');
-/** Reports older than this are left out of the answer: a watcher reports every 10 seconds. */
-export const WATCH_REPORT_FRESH_MS = 2 * 60_000;
 /** One watcher holds a server's rotation change this long while it runs the change. */
 export const WATCH_CLAIM_MS = 2 * 60_000;
 
@@ -43,7 +42,7 @@ export class OpsWatchService {
 	}
 
 	async state(): Promise<OpsWatchState> {
-		const read = await this.store.read(WATCH_REPORT_FRESH_MS);
+		const read = await this.store.read(OPS_WATCH_KEPT_MS);
 		return {
 			at: read.at.toISOString(),
 			watchers: read.reports.map((report) => ({

@@ -3,7 +3,7 @@ title: Payment methods
 description: Settings › Payment methods, where every way a customer pays is set up as rows of a fixed kind holding card machines, QR codes and couriers at any depth, each with its own bank; the lists payment screens offer from it, payouts matched by terminal ID, and the clearing accounts in Money on its way to the bank.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: location where was this payment taken store manager default machine move store day-end by machine payments report fee invoices from charges go to payment methods instruments card machine pos terminal id tid merchant id mid pine labs mswipe upi qr code google pay phonepe courier cash on delivery shiprocket pays into bank clearing money on its way to the bank record payment business receipt counter take payment which settlements payout file setup to finish
 source_of_truth:
     - packages/contracts/src/payment-methods.ts
@@ -51,6 +51,8 @@ On first use the page seeds Cash, UPI (with "UPI ID on our invoices" for online 
 
 A UPI or QR code, a card machine or a courier can't take a payment until it, or a level above it, has a bank. Until then it is greyed in every list with the reason, switching it on is refused, and the worklist's Setup to finish lists it ("Payment methods: choose the bank account Mswipe pays into"), opening its row on this page.
 
+The page opens with `setting.index`, and that is enough to list the bank accounts under Pays into and Straight into our bank: someone without `accounts.index` is given the accounts' names alone, never a number or a balance ([Bank accounts](./banks.md#api)).
+
 ## Where payments are marked
 
 `GET /admin/payment-methods/choices?screen=&locationId=` gives a screen its methods (switched-off rows and rows used elsewhere left out, rows without a bank greyed) and each method's instruments.
@@ -69,7 +71,7 @@ With only one usable instrument it is shown, not asked. A payment keeps `methodI
 Every level is tied to its places:
 
 - **A location on every level.** A method may be All locations. A row inside a method names where it is used (stores, Online, or both), only places inside the level above's (`placeRefusal`: `payment_method_place_needed`, `payment_method_place_outside`). A card machine (a row with a terminal ID) is one device at one store (`payment_method_machine_one_store`). The table's **Location** column reads "All locations", the stores, or Online, and a location filter sits above the tree for people with several places.
-- **Who sets it up.** People who may see every location change everything. Anyone else (a store manager) gets the methods and only the rows at their own stores, each under the nearest row they see (`shownToStore`), can add a machine or QR code inside a method at their stores, and can't add or change a method or mark a row Online (`payment_method_owner_only`, `payment_method_not_your_store`). The view says so (`scoped`, `mayEdit`, `places`). On the server the list and the choices follow the locations the person may see, and every change is refused for someone who works at no location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
+- **Who sets it up.** People who may see every location change everything. Anyone else (a store manager) gets the methods and only the rows at their own stores, each under the nearest row they see (`shownToStore`), can add a machine or QR code inside a method at their stores, and can't add or change a method or mark a row Online (`payment_method_owner_only`, `payment_method_not_your_store`). A row that is there already is theirs to change only when every one of its places is a store of theirs: its name and place, the bank it pays into, going back to the bank above, and removing it all ask the same rule (`mayChange`), and each answers with the person's own view. The view says so (`scoped`, `mayEdit`, `places`). On the server the list and the choices follow the locations the person may see, and every change is refused for someone who works at no location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 - **The list follows where the payment is taken.** `GET /admin/payment-methods/choices?screen=&locationId=` takes the store the payment was taken at (absent: not at a store, so only rows marked Online and rows used everywhere), never the order's ships-from location (`usedHere`). A method whose rows are all elsewhere is still offered there with no list, posting to its own bank. Transfers offer the banks used at that store, or everywhere.
 - **Where was this payment taken?** The shared admin pieces `app-payment-place` and `app-payment-method-picker` (`shared/ui/payment-method-picker`) are used by Record payment, business receipts and Create order: staff tied to one store, or anyone whose header chip is on a store, use that store unasked; on All locations the pop-up asks first (the stores and "Not at a store", the person's last answer kept on the device). Each payment keeps `placeLocationId` and `placeName` (null: not at a store); the server checks the place (`payment_place_not_yours`, `payment_place_unknown`) and, when none is sent, uses the person's chip store (`placeOf`).
 - **A store's default, and the last one used.** A row can be the default at its stores (one per method per store, `defaultAt`; ticking one clears the others there). Lists mark it (`isDefault`) and preselect it, after the person's own last choice at that place (kept on their device); the counter preselects it too. When a store has machines, a plain Card can't be marked without one.
@@ -83,7 +85,7 @@ A provider's row (a card machine provider, a courier, or a gateway's own row suc
 
 ## Payouts
 
-Settlements › Import payout file lists the card machine providers and couriers (`GET /admin/payment-methods/providers?kind=`): rows holding their own bank or rows inside, with their machines and the bank their payouts reach today. Picking one names the payout and fills Paid into. A card machine file's terminal ID column matches each batch to its machine at whatever store, and to that machine's card sales on the batch's day. Each batch clears its machine's own clearing; a courier's remittance clears the courier's.
+Settlements › Import payout file lists the gateways, card machine providers and couriers (`GET /admin/payment-methods/providers?kind=gateway|card|cashOnDelivery`): a gateway's own rows and the UPI providers paid out the same way, or rows holding their own bank or rows inside, with their machines and the bank their payouts reach today. Picking one names the payout and fills Paid into. A card machine file's terminal ID column matches each batch to its machine at whatever store, and to that machine's card sales on the batch's day. Each batch clears its machine's own clearing; a courier's remittance clears the courier's.
 
 ## In the books
 

@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { dayChecks, dayRefusal } from './day-checks';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const TODAY = '2026-11-24';
 
@@ -102,6 +106,8 @@ interface Parts {
 	formats?: unknown;
 	settings?: Record<string, unknown>;
 	saveError?: unknown;
+	/** The entries that still wait on the order (none). */
+	waiting?: { billNumber: string }[];
 }
 
 function build(parts: Parts = {}) {
@@ -135,7 +141,10 @@ function build(parts: Parts = {}) {
 	};
 	const service = new PurchaseOrdersService(
 		orders as never,
-		{ lastPurchases: async () => new Map([['v1', { unitPriceExGstINR: 950 }]]) } as never,
+		{
+			lastPurchases: async () => new Map([['v1', { unitPriceExGstINR: 950 }]]),
+			waitingOnOrder: async () => parts.waiting ?? [],
+		} as never,
 		{ findById: async () => ('supplierFound' in parts ? parts.supplierFound : supplier()) } as never,
 		{ codesFor: async () => new Map([['v2', 'CODE-2']]) } as never,
 		{ items: async () => parts.facts ?? new Map([['v1', fact()]]) } as never,
@@ -147,6 +156,8 @@ function build(parts: Parts = {}) {
 		(parts.inbox ?? null) as never,
 		(parts.renderer ?? null) as never,
 		(parts.formats ?? null) as never,
+		undefined,
+		dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	);
 	return { service, orders, support, document };
 }
@@ -181,12 +192,12 @@ describe('purchase orders: making one', () => {
 		).rejects.toMatchObject({ response: { message: 'supplier_inactive' } });
 		await expect(
 			build().service.create(write({ expectedBy: '2026-11-23' }) as never, 'adm_1'),
-		).rejects.toMatchObject({ response: { message: 'expected_in_past' } });
+		).rejects.toMatchObject(dayRefusal('expected_in_past'));
 	});
 
 	it('refuses lines for items that are gone, bundles and discontinued items', async () => {
 		await expect(build({ facts: new Map() }).service.create(write() as never, 'adm_1')).rejects.toMatchObject({
-			response: { message: 'unknown_item', issues: [{ path: ['unknown_item', '0'] }] },
+			response: { message: 'line_item_gone', issues: [{ path: ['line_item_gone', '0'], params: { line: 1 } }] },
 		});
 		await expect(
 			build({ facts: new Map([['v1', fact({ productType: 'bundle' })]]) }).service.create(write() as never, null),
@@ -233,7 +244,7 @@ describe('purchase orders: changing a draft', () => {
 	it('refuses an order that is not a draft or a new supplier', async () => {
 		await expect(
 			build({ found: order({ status: 'sent' }) }).service.update('po_1', write() as never, 'adm_1'),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'order_change_draft_only' } });
 		await expect(
 			build().service.update('po_1', write({ supplierId: 'sup_2' }) as never, 'adm_1'),
 		).rejects.toMatchObject({ response: { message: 'supplier_fixed' } });
@@ -282,7 +293,7 @@ describe('purchase orders: changing a draft', () => {
 describe('purchase orders: delete, copy, receive, close and cancel', () => {
 	it('deletes only a draft', async () => {
 		await expect(build({ found: order({ status: 'sent' }) }).service.remove('po_1', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'order_delete_draft_only' },
 		});
 		const { service, orders, support } = build();
 		await service.remove('po_1', 'adm_1');
@@ -318,7 +329,7 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 
 	it('closes short only an order waiting for goods', async () => {
 		await expect(build().service.closeShort('po_1', 'gone', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'order_short_open_only' },
 		});
 		const closed = await build({
 			found: order({ status: 'sent', lines: [line({ receivedQuantity: 6 })] }),
@@ -337,10 +348,61 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 		).rejects.toMatchObject({ response: { message: 'order_part_received' } });
 		for (const status of ['cancelled', 'closed_short', 'received'])
 			await expect(build({ found: order({ status }) }).service.cancel('po_1', 'x', null)).rejects.toMatchObject({
-				response: { message: 'wrong_status' },
+				response: { message: 'order_already_closed' },
 			});
 		const cancelled = await build().service.cancel('po_1', 'Not needed', 'adm_1');
 		expect(cancelled).toMatchObject({ status: 'cancelled', closedReason: 'Not needed' });
+	});
+
+	it('refuses to send with no price agreed, naming the item, and an order the books could not hold', async () => {
+		await expect(
+			build({ found: order({ lines: [line({ agreedPriceINR: null })] }) }).service.send(
+				'po_1',
+				{ via: 'pdf' } as never,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['agreed_price_missing', 'lines'], params: { sku: 'SAR-1' } }] },
+		});
+		await expect(
+			build().service.create(
+				write({
+					lines: [{ variantId: 'v1', quantity: 1_000_000, agreedPriceINR: 99_999_999, gstRatePct: 5 }],
+				}) as never,
+				null,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [{ path: ['order_too_large', 'lines'], params: { limitINR: expect.any(Number) } }] },
+		});
+	});
+
+	it('neither closes nor cancels while a purchase entry still waits on it, and names the bills', async () => {
+		const waiting = [{ billNumber: 'BW/88' }, { billNumber: 'BW/91' }];
+		const said = (action: string) => ({
+			response: {
+				message: 'order_has_waiting_entries',
+				issues: [
+					expect.objectContaining({
+						message: expect.stringMatching(
+							new RegExp(`\\(bill BW/88, BW/91\\).*before you ${action} the order`),
+						),
+					}),
+				],
+			},
+		});
+		const { service } = build({ found: order({ status: 'sent' }), waiting });
+		await expect(service.closeShort('po_1', 'gone', null)).rejects.toMatchObject(said('close'));
+		await expect(service.cancel('po_1', 'gone', null)).rejects.toMatchObject(said('cancel'));
+		// The filter keeps a value of at most 120 characters: a long list ends in dots, so the screen can still name it.
+		const long = build({
+			found: order({ status: 'sent' }),
+			waiting: Array.from({ length: 20 }, (_, at) => ({ billNumber: `BW/2026/${at}` })),
+		});
+		const named = await long.service.cancel('po_1', 'gone', null).catch((e: { getResponse(): unknown }) => e);
+		const bills = (named as { getResponse(): { issues: { params: { bills: string } }[] } }).getResponse().issues[0]
+			?.params.bills;
+		expect(bills).toMatch(/^BW\/2026\/0, BW\/2026\/1, .*…$/);
+		expect(bills).toHaveLength(120);
 	});
 
 	it('turns a stale save into the conflict the support makes', async () => {
@@ -453,10 +515,10 @@ describe('purchase orders: sending', () => {
 	it('refuses a closed order and an order without lines', async () => {
 		await expect(
 			build({ found: order({ status: 'part_received' }) }).service.send('po_1', { via: 'manual' } as never, null),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'order_resend_closed' } });
 		await expect(
 			build({ found: order({ lines: [] }) }).service.send('po_1', { via: 'manual' } as never, null),
-		).rejects.toMatchObject({ response: { message: 'no_lines' } });
+		).rejects.toMatchObject({ response: { message: 'order_no_lines' } });
 	});
 
 	it('marks an order sent by hand, snapshotting the shop details once', async () => {
@@ -495,7 +557,7 @@ describe('purchase orders: sending', () => {
 			response: { message: 'recipient_required' },
 		});
 		await expect(service.send('po_1', email() as never, null)).rejects.toMatchObject({
-			response: { message: 'mailbox_required', issues: [{ message: 'Sign in again to send mail.' }] },
+			response: { message: 'mail_needs_sign_in', issues: [{ message: 'Sign in again to send mail.' }] },
 		});
 	});
 
@@ -580,11 +642,11 @@ describe('purchase orders: Deliver to is one of your locations (§1, 7 Dec 2026)
 		]);
 		await expect(service.create(write() as never, 'adm_mad', manager)).rejects.toMatchObject({
 			response: {
-				issues: [{ code: 'location_out_of_reach', path: ['location_out_of_reach', 'deliverToLocationId'] }],
+				issues: [{ code: 'location_out_of_scope', path: ['location_out_of_scope', 'deliverToLocationId'] }],
 			},
 		});
 		await expect(service.update('po_1', write() as never, 'adm_mad', manager)).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 		await expect(service.create(write({ deliverToLocationId: 'loc_gone' }) as never, null)).rejects.toMatchObject({
 			response: { message: 'location_unknown' },

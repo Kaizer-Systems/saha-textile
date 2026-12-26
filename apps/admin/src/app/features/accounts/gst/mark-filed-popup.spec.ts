@@ -1,18 +1,25 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoTestingModule, type TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 
-import { MarkFiledPopup, type MarkFiledStart } from './mark-filed-popup';
+import { MarkFiledPopup, askTakeBackFiling, type MarkFiledStart } from './mark-filed-popup';
 
-/** G8 Mark filed and lock, the pop-up every return page opens. */
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
+
+/** G8 Mark filed and lock, the pop-up every return page opens, and a filing marked by mistake taken back. */
 
 const ABOUT: MarkFiledStart = {
 	gstRegistrationId: 'r1',
@@ -40,6 +47,7 @@ function mount(markFiled: ReturnType<typeof vi.fn> = vi.fn(() => of({}))) {
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			{ provide: LedgerGateway, useValue: { markFiled } },
 			{ provide: NotificationService, useValue: notifier },
@@ -84,6 +92,7 @@ describe('the Mark filed pop-up (G8)', () => {
 		const { fixture, popup, markFiled } = mount();
 		expect(el(fixture, '#gst_arn')).toBeNull();
 		expect(popup.lockBody()).toBe('accounts_gst_change_lock_body');
+		expect(popup.periodOver()).toEqual([{ event: 'period_over', on: null }]);
 		await popup.save();
 		expect(markFiled).not.toHaveBeenCalled();
 	});
@@ -140,14 +149,18 @@ describe('the Mark filed pop-up (G8)', () => {
 		popup.acknowledgement.set({ assetId: 'a1', name: 'ack.pdf' });
 		fixture.detectChanges();
 		await fixture.whenStable();
-		expect((el(fixture, '#gst_filed_on') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(popup.filedOn()).toBe(istDay(new Date()));
 		const confirm = el(fixture, '#gst_file_confirm') as HTMLButtonElement;
 		expect(confirm.disabled).toBe(true);
 		type(el(fixture, '#gst_arn'), '  AA1911260  ');
 		fixture.detectChanges();
 		expect(confirm.disabled).toBe(true);
 		type(el(fixture, '#gst_arn'), 'AA191126054321Z');
-		type(el(fixture, '#gst_filed_on'), '2026-11-20');
+		// October's return is filed from 1 November on.
+		pickDay(el(fixture, '#gst_filed_on'), '2026-10-31');
+		fixture.detectChanges();
+		expect(confirm.disabled).toBe(true);
+		pickDay(el(fixture, '#gst_filed_on'), '2026-11-20');
 		fixture.detectChanges();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();
@@ -163,6 +176,10 @@ describe('the Mark filed pop-up (G8)', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts', 'periods'] });
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['gst-returns'] });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_gst_filed_saved');
+		// A success message dismisses every open pop-up: the page hears the answer only when this one is closed before it.
+		expect(active.close.mock.invocationCallOrder[0]).toBeLessThan(
+			notifier.showSuccess.mock.invocationCallOrder[0] ?? 0,
+		);
 		expect(popup.busy()).toBe(false);
 	});
 
@@ -179,5 +196,88 @@ describe('the Mark filed pop-up (G8)', () => {
 		fixture.detectChanges();
 		(el(fixture, '.btn-close') as HTMLButtonElement).click();
 		expect(active.dismiss).toHaveBeenCalled();
+	});
+});
+
+describe('taking back a filing marked by mistake', () => {
+	/** The shared reason pop-up as the person answers it: `answer` gets what was asked and gives what the pop-up closes with. */
+	function takeBack(answer: (ask: ReasonAsk) => Promise<unknown>, takeBackFiling = vi.fn(() => of({}))) {
+		const asked: ReasonAsk[] = [];
+		const queries = new QueryClient();
+		const invalidate = vi.spyOn(queries, 'invalidateQueries');
+		const modals = {
+			open: () => {
+				let close: (value: unknown) => void = () => undefined;
+				const result = new Promise((resolve) => (close = resolve));
+				return {
+					result,
+					componentInstance: {
+						start: (ask: ReasonAsk) => {
+							asked.push(ask);
+							void answer(ask).then(close);
+						},
+					},
+				};
+			},
+		} as unknown as NgbModal;
+		const done = askTakeBackFiling(
+			{
+				modals,
+				transloco: {
+					translate: (key: string, values?: Record<string, unknown>) =>
+						key === 'undo_problem_gst_filing_later_first'
+							? `${values?.['returnType']} of ${values?.['month']} is marked filed after it.`
+							: key,
+				} as unknown as TranslocoService,
+				ledger: { takeBackFiling } as unknown as LedgerGateway,
+				queries,
+			},
+			ABOUT,
+		);
+		return { done, asked, takeBackFiling, invalidate };
+	}
+
+	it('asks why, takes back that return of that month and GSTIN, and has the pages read again', async () => {
+		const { done, asked, takeBackFiling, invalidate } = takeBack((ask) => ask.act('Marked by mistake'));
+		await expect(done).resolves.toBe(true);
+		expect(asked[0]).toMatchObject({
+			title: 'gst_filing_take_back_title',
+			body: 'gst_filing_take_back_body',
+			params: { type: 'GSTR-3B', month: 'October 2026', gstin: '19ABCDE1234F1Z5' },
+			help: 'gst_filing_take_back_help',
+		});
+		expect(takeBackFiling).toHaveBeenCalledWith({
+			gstRegistrationId: 'r1',
+			returnType: 'GSTR-3B',
+			month: '2026-10',
+			reason: 'Marked by mistake',
+		});
+		expect(invalidate.mock.calls.map(([about]) => about?.queryKey)).toEqual([
+			['accounts', 'periods'],
+			['gst-returns'],
+		]);
+	});
+
+	it('takes nothing back and reads nothing again when the pop-up is closed', async () => {
+		const { done, takeBackFiling, invalidate } = takeBack(async () => null);
+		await expect(done).resolves.toBe(false);
+		expect(takeBackFiling).not.toHaveBeenCalled();
+		expect(invalidate).not.toHaveBeenCalled();
+	});
+
+	it('hands a refusal to the pop-up in its own words: a later period filed is taken back first', async () => {
+		const code = 'gst_filing_later_first';
+		const issues = [
+			{ path: ['refused'], code, message: code, params: { returnType: 'GSTR-3B', month: 'November 2026' } },
+		];
+		const refused = vi.fn(() => throwError(() => ({ error: { error: { message: code, issues } } })));
+		const said: unknown[] = [];
+		const { done, invalidate } = takeBack(async (ask) => {
+			await ask.act('Marked by mistake').catch((error: unknown) => said.push(error));
+			return null;
+		}, refused);
+		await expect(done).resolves.toBe(false);
+		expect(said).toEqual([{ error: { message: 'GSTR-3B of November 2026 is marked filed after it.' } }]);
+		expect(invalidate).not.toHaveBeenCalled();
 	});
 });

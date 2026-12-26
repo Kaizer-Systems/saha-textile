@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import 'reflect-metadata';
 
 import { ExpenseBill as ExpenseBillSchema, type ExpenseBill, type ExpenseBillWrite } from '@saha-textile/contracts';
@@ -5,6 +6,11 @@ import { expenseBillTotals } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expense-bills';
+import { dayChecks, dayRefusal } from './day-checks';
+import { OPEN_REGISTER, STILL_TAX_DAY } from './bill-register-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('eb_problem_', 'pur_problem_', 'undo_problem_');
 
 /**
  * Brief 26 revision 10 on expense bills: a recharge billed at once to Prepaid expenses (H3), the supplier's credit and
@@ -12,7 +18,7 @@ import { ExpenseBillsService, prepaidLedgers } from '../src/expense-bills/expens
  */
 
 const NOW = new Date('2026-11-30T06:30:00.000Z');
-const ca = { userId: 'adm_ca' } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post'] } as never;
 const SUPPLIER = {
 	id: 'sup_msg',
 	shortName: 'MSG91',
@@ -91,7 +97,8 @@ function build(
 	};
 	const ledger = {
 		post: vi.fn(async (_request: { lines: unknown[] }) => ({ id: 'jv_9' })),
-		voucherByKey: vi.fn(async () => null),
+		// A cancel has the ledger turn the bill's own vouchers round, by their keys.
+		reverseByKey: vi.fn(async () => ({ id: 'jv_10' })),
 		chart: async () => CHART,
 		attachmentLinks: vi.fn(async (files: { assetId: string; name: string }[]) =>
 			files.map((f) => ({ ...f, url: `https://cdn/${f.assetId}` })),
@@ -101,10 +108,17 @@ function build(
 	const assets = {
 		assetLedgerFor: vi.fn(async (kind: string) => `led_fa_${kind}`),
 		fromBill: vi.fn(async (input: { name: string }) => ({ id: `fa_${input.name}`, tag: 'FA-0007' })),
+		// The register's own answer for an asset with a month's depreciation on it.
+		cancelWithBill: vi.fn(async (_ids: readonly string[]) => {
+			throw new BadRequestException('expense_bill_asset_depreciated');
+		}),
 	};
 	const service = new ExpenseBillsService(
 		bills as never,
-		{ findById: async (id: string) => (id === 'sup_msg' ? (options.supplier ?? SUPPLIER) : null) } as never,
+		{
+			findById: async (id: string) => (id === 'sup_msg' ? (options.supplier ?? SUPPLIER) : null),
+			claimPrepayments: async () => undefined,
+		} as never,
 		{ list: async () => LOCATIONS } as never,
 		{ listRegistrations: async () => REGISTRATIONS } as never,
 		ledger as never,
@@ -116,6 +130,12 @@ function build(
 		null,
 		null,
 		(options.assets === false ? null : assets) as never,
+		null,
+		null,
+		OPEN_REGISTER,
+		null,
+		STILL_TAX_DAY,
+		dayChecks(),
 	);
 	return { service, bills, ledger, log, assets };
 }
@@ -221,6 +241,10 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.creditNote', 'expenseBill', 'eb_1', [], {
 			number: 'CN/2026/0912',
 			totalINR: 1_180,
+			// Dated the 12th and keyed on the 30th.
+			date: '2026-11-12',
+			keyedLate: 18,
+			lateKind: 'supplierBills',
 		});
 		// A second note on a bill credited before adds to it; an unnumbered bill's own number is used.
 		const again = build({
@@ -236,8 +260,10 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		await expect(attempt(bill({ status: 'draft' }))).rejects.toThrow('expense_bill_not_posted');
 		await expect(attempt(bill(), { version: 1 })).rejects.toThrow('expense_bill_changed');
 		await expect(attempt(bill({ reverseCharge: true }))).rejects.toThrow('expense_bill_note_reverse_charge');
-		await expect(attempt(bill(), { date: '2026-12-01' })).rejects.toThrow('paid_in_future');
-		await expect(attempt(bill(), { date: '2026-11-02' })).rejects.toThrow('expense_bill_note_before_bill');
+		await expect(attempt(bill(), { date: '2026-12-01' })).rejects.toMatchObject(dayRefusal('paid_in_future'));
+		await expect(attempt(bill(), { date: '2026-11-02' })).rejects.toMatchObject(
+			dayRefusal('expense_bill_note_before_bill'),
+		);
 		await expect(attempt(bill(), { lines: [{ line: 7, taxableINR: 1 }] })).rejects.toThrow(
 			'expense_bill_note_line_unknown',
 		);
@@ -260,7 +286,7 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		);
 	});
 
-	it('won’t cancel a bill a credit note was recorded on, or one whose equipment is in the register', async () => {
+	it('won’t cancel a bill a credit note was recorded on, or one whose equipment the register can’t let go', async () => {
 		const noted = bill({
 			creditNotes: [
 				{
@@ -287,7 +313,7 @@ describe('H4: the supplier’s credit and debit notes', () => {
 				'Wrong',
 				ca,
 			),
-		).rejects.toThrow('expense_bill_has_assets');
+		).rejects.toThrow('expense_bill_asset_depreciated');
 	});
 });
 

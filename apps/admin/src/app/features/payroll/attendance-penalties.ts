@@ -7,9 +7,11 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+
+import { payrollRefusal } from './payroll-format';
 
 import type { PenaltyCorrectionWrite, PenaltyMonthView } from '@saha-textile/contracts';
 
@@ -89,6 +91,8 @@ export class AttendancePenalties {
 	readonly mayAsk = computed(() => this.auth.permissions().includes('attendance.index'));
 	/** After the lock, only someone who may change days at once corrects (PN-D2). */
 	readonly mayCorrect = computed(() => this.mayAsk() && (!this.view.data()?.lockedAt || this.mayEdit()));
+	/** Leave may be planned a month ahead, a penalty not: the last month that takes one comes with the view. */
+	readonly mayAdd = computed(() => this.mayCorrect() && this.month() <= (this.view.data()?.addUntil ?? this.month()));
 
 	day(date: string): string {
 		return shortDate(date);
@@ -161,7 +165,7 @@ export class AttendancePenalties {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

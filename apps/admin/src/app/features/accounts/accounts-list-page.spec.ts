@@ -11,6 +11,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -61,6 +62,7 @@ describe('the list columns', () => {
 		expect(listCell(row({ party: null }), 'party', t)).toContain('—');
 		expect(listCell(row(), 'method', t)).toBe('ord_method_upi');
 		expect(listCell(row({ detail: 'on_account' }), 'method', t)).toBe('ord_method_onAccount');
+		expect(listCell(row({ detail: 'reversal' }), 'method', t)).toBe('al_jv_reversal');
 		expect(listCell(row({ detail: 'receipt' }), 'method', t)).toBe('al_by_hand');
 		expect(listCell(row({ detail: 'bank_transfer' }), 'mode', t)).toBe('payment_mode_bank_transfer');
 		expect(listCell(row({ detail: 'payment' }), 'mode', t)).toBe('al_by_hand');
@@ -285,7 +287,7 @@ function setup(list: string, options: { fails?: boolean; permissions?: string[] 
 		imports: [
 			AccountsListPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { al_problem_nothing_to_print: 'None of them has a print.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -295,6 +297,14 @@ function setup(list: string, options: { fails?: boolean; permissions?: string[] 
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { data: of({ list }) } },
 			{ provide: AccountsListsGateway, useValue: gateway },
+			{
+				provide: LedgerGateway,
+				useValue: {
+					vouchersBeforeBooks: vi.fn(() =>
+						of({ items: [], total: 0, page: 1, pageSize: 25, booksStartOn: null }),
+					),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([{ id: 'loc_gar', name: 'Gariahat' }])) } },
 			{
@@ -377,7 +387,7 @@ describe('the accounts list page', () => {
 		expect(gateway.printPicked).toHaveBeenCalledWith('receipts', ['r1', 'r2']);
 		await page.onAction({ actionToPerform: 'print_picked' } as never);
 		await page.printPicked(['draft']);
-		expect(notifier.showError).toHaveBeenCalledWith('al_problem_nothing_to_print');
+		expect(notifier.showError).toHaveBeenCalledWith('None of them has a print.');
 		expect(page.tableConfig().bulkActions?.map((action) => action.actionToPerform)).toEqual([
 			'print_picked',
 			'export',

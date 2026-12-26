@@ -106,7 +106,8 @@ import {
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
-import { mediaRefusal } from './media-refusal';
+import { everyPage } from '../common/every-page';
+import { PHOTO_LIMIT_WORDS, mediaRefusal } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
@@ -128,10 +129,10 @@ const REFUSALS = {
 	nothing_to_undo: 'This can no longer be undone',
 	not_a_plain_file: 'Only files other than photos and videos can be made public or private here',
 	photo_needs_profiles: 'Choose at least one image profile for this photo',
-	photo_type_waits: 'This picture type is turned into versions in a later step; JPEG and PNG work now',
-	type_not_accepted: 'Only JPEG and PNG photos are processed',
-	too_large: 'The photo is over 25 MB',
-	too_many_pixels: 'The photo is larger than 8192 px on its long edge or 50 megapixels',
+	photo_type_waits: `This picture type cannot be made into versions; these can: ${PHOTO_LIMIT_WORDS.processedTypes}`,
+	type_not_accepted: `Only these photo types are processed: ${PHOTO_LIMIT_WORDS.processedTypes}`,
+	too_large: `The photo is over ${PHOTO_LIMIT_WORDS.megabytes} MB`,
+	too_many_pixels: `The photo is larger than ${PHOTO_LIMIT_WORDS.pixels}`,
 	profile_unknown: 'That image profile does not exist',
 	profile_off: 'That image profile is switched off',
 	profile_not_chosen: 'That image profile is made by itself and cannot be chosen',
@@ -949,10 +950,10 @@ export class MediaLibraryService {
 	async activity(page: number, pageSize: number, entityId?: string) {
 		if (!entityId) return this.audit.list({ entityType: 'media', page, pageSize } as never);
 		const [media, pipeline] = await Promise.all([
-			this.audit.list({ entityType: 'media', entityId, page: 1, pageSize: 200 } as never),
-			this.audit.list({ entityType: 'mediaAsset', entityId, page: 1, pageSize: 200 } as never),
+			everyPage((part) => this.audit.list({ entityType: 'media', entityId, ...part })),
+			everyPage((part) => this.audit.list({ entityType: 'mediaAsset', entityId, ...part })),
 		]);
-		const items = [...media.items, ...pipeline.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+		const items = [...media, ...pipeline].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 		return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize };
 	}
 

@@ -103,7 +103,7 @@ describe('cash this person made, still waiting', () => {
 describe('receiving a cash move (B5)', () => {
 	it('passes what arrived to the cash moves', async () => {
 		const receive = vi.fn(async () => 'received');
-		const controller = new CashController({} as never, {} as never, {} as never, { receive } as never);
+		const controller = new CashController({} as never, {} as never, {} as never, { receive } as never, {} as never);
 		const body = { receivedPaise: 49_500_00, note: 'One note torn' } as never;
 		const who = principal(['cash.count']);
 		expect(await controller.receive('cmr_2', body, who)).toBe('received');

@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PAGE_EXPLAINS_ERRORS, refusalCodes, staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 
@@ -134,6 +135,28 @@ export class CommissionGateway {
 		});
 	}
 
+	/**
+	 * The month's Print: the statement of everyone the month lists, each from a new page, on the active commission
+	 * statement format (Settings › Document formats).
+	 */
+	statementsPdf(month: string): Observable<Blob> {
+		return this.http.get(this.payroll('/statements.pdf'), {
+			responseType: 'blob',
+			params: { month },
+			...PAGE_EXPLAINS_ERRORS,
+		});
+	}
+
+	/** Print statement: one person's, or (My commission) the signed-in employee's own. */
+	statementPdf(employeeId: string | null, month: string): Observable<Blob> {
+		const whose = employeeId ? `/${this.id(employeeId)}` : '/mine';
+		return this.http.get(this.payroll(`${whose}/statement.pdf`), {
+			responseType: 'blob',
+			params: { month },
+			...PAGE_EXPLAINS_ERRORS,
+		});
+	}
+
 	/** Changes a counter bill's salesman, with a reason (order.edit, S13). */
 	changeSalesman(orderId: string, body: OrderSalesmanWrite): Observable<Order> {
 		return this.http.patch<Order>(
@@ -199,11 +222,11 @@ export function commissionProblemKey(error: unknown): string | null {
 
 /**
  * A failed commission call in words: who saved first and when on a clash (as the shipping rule pages say it), the
- * refusal's own line, or the general "That didn't save".
+ * day that can't be used with the days that can, the refusal's own line, or the general "That didn't save".
  */
 export function commissionProblemText(error: unknown, transloco: { translate: Translate }): string {
 	const translate: Translate = (key, params) => transloco.translate(key, params);
 	const stale = staleSave(error);
 	if (stale) return staleSaveText(stale, 'ship_err', translate);
-	return translate(commissionProblemKey(error) ?? 'ship_err_general');
+	return dateRefusal(error, translate) ?? translate(commissionProblemKey(error) ?? 'ship_err_general');
 }

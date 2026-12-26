@@ -97,11 +97,14 @@ test.describe('Saved through the API', () => {
 		const saved = await withDatabase((db) => db.collection('seoRedirects').findOne({ sourcePath: path }));
 		expect(saved?.['targetPath']).toBe('/en/about-us');
 
-		// The shop refreshes its copy of the rows on a short timer, so a save shows up on the next one.
-		const status = async () => (await request.get(`${SHOP}${path}`, { maxRedirects: 0 })).status();
-		await expect.poll(status, { timeout: 70_000, intervals: [1_000] }).toBe(301);
-		const answer = await request.get(`${SHOP}${path}`, { maxRedirects: 0 });
-		expect(answer.headers()['location']).toContain('/en/about-us');
+		// The shop refreshes its copy of the rows on a short timer, so a save shows up on the next one. Each shop copy
+		// has its own timer: with two copies, a second request after a 301 reached the copy that had not refreshed yet
+		// and was answered without a redirect (24 Dec 2026). So the answer that says 301 is the one whose address is read.
+		const moved = async () => {
+			const answer = await request.get(`${SHOP}${path}`, { maxRedirects: 0 });
+			return answer.status() === 301 ? `301 to ${answer.headers()['location']}` : `${answer.status()}`;
+		};
+		await expect.poll(moved, { timeout: 70_000, intervals: [1_000] }).toMatch(/^301 to .*\/en\/about-us/);
 	});
 
 	test('an answer to a product question reaches the product page', async ({ page }) => {
@@ -222,6 +225,45 @@ test.describe('Product builder', () => {
 		await expect.poll(async () => (await stored())?.['status']).toBe('live');
 		const bengali = await request.get(`${SHOP}/bn/product/${String((await stored())?.['slug'])}`);
 		expect(await bengali.text()).toContain('Saree de test');
+	});
+
+	test('a new product keeps everything typed before its first save', async ({ page }) => {
+		const typed = `E2E-TYPED-${Date.now()}`;
+		const category = await withDatabase((db) => db.collection('categories').findOne({ slug: 'pure-silk-sarees' }));
+		await open(page, '/product/create');
+		await page.locator('#name').fill('Typed Before Saving Saree');
+		await tab(page, 'Inventory').click();
+		await page.locator('#sku').fill(typed);
+		await page.locator('#price').fill('5200');
+		await page.locator('#weight').fill('650');
+		await tab(page, 'Setup').click();
+		const categories = page
+			.locator('app-form-fields', { hasText: 'The first category is the main one' })
+			.locator('app-advanced-dropdown');
+		await categories.locator('.category-breadcrumb-select').click();
+		// The search finds the top category that holds it (two are called Sarees); its arrow opens the ones inside.
+		await categories.locator('.search-input').fill('Pure Silk Sarees');
+		const listed = (label: RegExp) => categories.locator('app-dropdown-list li', { hasText: label });
+		await listed(/^\s*Sarees\s*Select/)
+			.locator('.right-arrow')
+			.click();
+		await listed(/^\s*Pure Silk Sarees/)
+			.locator('.select-btn')
+			.click();
+		await expect(categories.locator('.breadcrumb-pills')).toContainText('Pure Silk Sarees');
+		await page.locator('#hsn_code').fill('50072010');
+		await tab(page, 'SEO').click();
+		await page.locator('#meta_title').fill('A saree typed before it was saved');
+		await page.getByRole('button', { name: /save product/i }).click();
+		await expect(page).toHaveURL(/\/product$/);
+		const product = await withDatabase((db) => db.collection('products').findOne({ sku: typed }));
+		expect(product).toMatchObject({
+			title: { en: 'Typed Before Saving Saree' },
+			categoryIds: [String(category?._id)],
+			hsnCode: '50072010',
+			shippingDefaults: { weightGrams: 650 },
+			seo: { title: { en: 'A saree typed before it was saved' } },
+		});
 	});
 });
 
@@ -442,8 +484,8 @@ test.describe('What admin makes reaches the shop', () => {
 		await page.locator('app-language-switch button', { hasText: 'বাংলা' }).click();
 		await expect(page.locator('input[formcontrolname="name"]')).toHaveValue('');
 		await page.locator('input[formcontrolname="name"]').fill('ছবি সহ ক্যাটাগরি');
-		// The Media picker (step 4) lists photos with a Category 3:4 version; the test copy has no image worker, so
-		// one demo photo is given that version here (its Product 3:4 files), and loses it again at the end.
+		// The Media picker (step 4) lists photos with a Category 3:4 version; the demo photos have none, so one is
+		// given that version here (its Product 3:4 files), and loses it again at the end.
 		const photo = await withDatabase((db) =>
 			db.collection('mediaAssets').findOne({ slug: 'local-catalog-photo-1', 'versions.0': { $exists: true } }),
 		);
@@ -465,8 +507,15 @@ test.describe('What admin makes reaches the shop', () => {
 				.collection('mediaAssets')
 				.updateOne({ _id: photo?._id }, { $pull: { versions: { id: 'category_3x4.as_is' } } } as never),
 		);
-		await page.locator('#category_btn button, button#category_btn').first().click();
-		await expect.poll(() => withDatabase((db) => db.collection('categories').countDocuments({ slug }))).toBe(1);
+		// The save's own answer, not the row in the database: the row is there before the shop's menu has heard of it.
+		const [saved] = await Promise.all([
+			page.waitForResponse(
+				(response) =>
+					response.url().endsWith('/admin/catalog/categories') && response.request().method() === 'POST',
+			),
+			page.locator('#category_btn button, button#category_btn').first().click(),
+		]);
+		expect(saved.status(), await saved.text()).toBeLessThan(300);
 		try {
 			const row = await withDatabase((db) => db.collection('categories').findOne({ slug }));
 			expect(row?.['media']?.bannerImage).toEqual(expect.any(String));

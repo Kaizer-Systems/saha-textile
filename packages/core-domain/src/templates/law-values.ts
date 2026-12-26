@@ -1,5 +1,8 @@
 import type { BusinessKind, DocumentFieldRule, TaxRuleEntry, YearEndWindow } from '@saha-textile/contracts';
 
+import { addDays, dayBefore } from '../days/days';
+
+import { dueDayOf } from './due-day';
 import { entriesInForce, entryInForce } from './rule-lookup';
 
 /**
@@ -8,32 +11,25 @@ import { entriesInForce, entryInForce } from './rule-lookup';
  * a figure, a day or a section.
  */
 
-const lastDayOf = (year: number, monthIndex: number) => new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-
 /**
  * A `due` counted from the end of the document's financial year (s.16(4), s.34(2)): the entry's `day` (or the month's
  * last day, if shorter) of the month `monthsAfter` months after the year's last month. The year starts in
- * `yearStartMonth` (4: April). Null when the entry has no `due`.
+ * `yearStartMonth`, which the caller reads from the law years rule set (RS-YEARS); none is assumed here. Null when the
+ * entry has no `due`.
  */
 export function yearEndLimitDay(
 	entry: Pick<TaxRuleEntry, 'due'>,
 	documentDay: string,
-	yearStartMonth = 4,
+	yearStartMonth: number,
 ): string | null {
 	if (!entry.due) return null;
-	const [year, month] = documentDay.split('-').map(Number) as [number, number];
-	const startYear = month >= yearStartMonth ? year : year - 1;
-	// The year's last month is the month before its first, a year on (March for an April year).
-	const lastMonthIndex = yearStartMonth - 2 + 12;
-	const at = new Date(Date.UTC(startYear, lastMonthIndex + entry.due.monthsAfter, 1));
-	const day = Math.min(entry.due.day, lastDayOf(at.getUTCFullYear(), at.getUTCMonth()));
-	return `${at.toISOString().slice(0, 7)}-${String(day).padStart(2, '0')}`;
+	return dueDayOf(entry.due, yearFrom(documentDay, yearStartMonth).to.slice(0, 7));
 }
 
 /** The day an entry's `days` after a day ends (rule 37: a bill's date plus 180 days), or null without `days`. */
 export function daysAfter(entry: Pick<TaxRuleEntry, 'days'>, day: string): string | null {
 	if (!entry.days) return null;
-	return new Date(Date.parse(`${day}T00:00:00Z`) + entry.days * 86_400_000).toISOString().slice(0, 10);
+	return addDays(day, entry.days);
 }
 
 /** A window entry's window (RS-STOCK's `count_window`), or null without one. */
@@ -135,7 +131,7 @@ export function yearFrom(day: string, month: number): { label: string; from: str
 	const [year, dayMonth] = day.split('-').map(Number) as [number, number];
 	const start = dayMonth >= month ? year : year - 1;
 	const mm = String(month).padStart(2, '0');
-	const end = new Date(Date.UTC(start + 1, month - 1, 0)).toISOString().slice(0, 10);
+	const end = dayBefore(`${start + 1}-${mm}-01`);
 	const label = month === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 	return { label, from: `${start}-${mm}-01`, to: end };
 }

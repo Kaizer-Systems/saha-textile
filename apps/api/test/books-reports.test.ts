@@ -136,6 +136,7 @@ const ADMINS: Record<string, unknown> = {
 
 function build(
 	options: {
+		openings?: unknown[];
 		pages?: { items: unknown[]; total: number }[];
 		noSuperRole?: boolean;
 		businessPages?: unknown[];
@@ -221,6 +222,7 @@ function build(
 		expenseBills as never,
 		selfInvoices as never,
 		{ forSupplier: async (id: string) => options.vouchers?.[id] ?? [] } as never,
+		{ standingPayables: async () => options.openings ?? [] } as never,
 	);
 	return { service, businesses, accounts, audit, admins, roles, entries, selfInvoices, expenseBills };
 }
@@ -461,7 +463,7 @@ describe('the audit report of the books (U8)', () => {
 		const report = await service.auditReport(query());
 		expect(audit.list).toHaveBeenCalledWith({
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-30T18:29:59.999Z',
+			to: '2026-11-30T18:30:00.000Z',
 			page: 1,
 			pageSize: 200,
 		});
@@ -514,6 +516,19 @@ describe('the audit report of the books (U8)', () => {
 	it('names no super admin when the role is gone', async () => {
 		const report = await build({ noSuperRole: true }).service.auditReport(query());
 		expect(report.counts.superAdmin).toBe(0);
+	});
+
+	it('gives an entry once when one written meanwhile moves it on to the next page', async () => {
+		const [first, second] = [ENTRIES.slice(0, 2), ENTRIES.slice(1, 3)];
+		const { service } = build({
+			pages: [
+				{ items: first, total: 201 },
+				{ items: second, total: 202 },
+			],
+		});
+		const report = await service.auditReport(query());
+		expect(report.rows.map((r) => r.id).sort()).toEqual([...new Set(report.rows.map((r) => r.id))].sort());
+		expect(report.total).toBe(3);
 	});
 
 	it('stops reading at an empty page, and at 10,000 entries', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTH_RATE_LIMIT_POLICY, decideRateLimit } from '../src/auth/rate-limit-policy';
+import { AUTH_RATE_LIMIT_POLICY, codeDestinationKey, decideRateLimit } from '../src/auth/rate-limit-policy';
 import type { AuthRateLimitAction, RateLimitActionPolicy } from '../src/auth/rate-limit-policy';
 
 const actions = Object.keys(AUTH_RATE_LIMIT_POLICY) as AuthRateLimitAction[];
@@ -55,8 +55,8 @@ describe('decideRateLimit', () => {
 describe('AUTH_RATE_LIMIT_POLICY', () => {
 	it.each(actions)('%s declares at least one scope and a positive window', (action) => {
 		const entry = AUTH_RATE_LIMIT_POLICY[action];
-		expect(entry.identifier ?? entry.ip).toBeDefined();
-		for (const rule of [entry.identifier, entry.ip]) {
+		expect(entry.identifier ?? entry.ip ?? entry.shop).toBeDefined();
+		for (const rule of [entry.identifier, entry.ip, entry.shop]) {
 			if (!rule) continue;
 			expect(rule.max).toBeGreaterThan(0);
 			expect(rule.windowSeconds).toBeGreaterThan(0);
@@ -66,9 +66,19 @@ describe('AUTH_RATE_LIMIT_POLICY', () => {
 	// The whole point of the policy: an action that spends a real resource on success cannot
 	// count failures, because the cost lands whether or not the caller was honest.
 	it('counts attempts for every action that sends mail or creates an account', () => {
-		for (const action of ['storefront_register', 'otp_request', 'password_reset'] as const) {
+		for (const action of ['storefront_register', 'signup_code', 'otp_request', 'password_reset'] as const) {
 			expect(AUTH_RATE_LIMIT_POLICY[action].counting).toBe('attempts');
 		}
+	});
+
+	// A stranger may ask for a sign-up code to any address, so the shop as a whole has a ceiling, above what one
+	// caller may ask for, and starting a sign-up never uses up another person's address.
+	it('ends what sign-up codes can cost, and limits a start by caller only', () => {
+		expect(AUTH_RATE_LIMIT_POLICY.signup_code.shop?.max).toBeGreaterThan(
+			AUTH_RATE_LIMIT_POLICY.otp_request.ip?.max as number,
+		);
+		expect(AUTH_RATE_LIMIT_POLICY.storefront_register.identifier).toBeUndefined();
+		expect(AUTH_RATE_LIMIT_POLICY.storefront_register.ip).toBeDefined();
 	});
 
 	it('counts failures for every credential-guessing action', () => {
@@ -101,5 +111,16 @@ describe('AUTH_RATE_LIMIT_POLICY', () => {
 		const { identifier, ip } = AUTH_RATE_LIMIT_POLICY[action];
 		if (!identifier || !ip) return;
 		expect(ip.max).toBeGreaterThan(identifier.max);
+	});
+});
+
+describe('codeDestinationKey', () => {
+	it('counts one phone once, however it is typed', () => {
+		for (const typed of ['+919830012345', '+91 98300 12345', '91-9830012345', '+91 98300x12345'])
+			expect(codeDestinationKey(typed)).toBe('919830012345');
+	});
+
+	it('counts one email once, whatever its capitals', () => {
+		expect(codeDestinationKey(' Priya@Example.com ')).toBe('priya@example.com');
 	});
 });

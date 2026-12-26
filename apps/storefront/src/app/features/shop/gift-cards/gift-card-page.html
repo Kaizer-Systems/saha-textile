@@ -421,6 +421,7 @@
 										id="gc_day"
 										type="date"
 										[min]="today"
+										[max]="lastDay()"
 										[value]="day()"
 										(input)="day.set($any($event.target).value)"
 									/>

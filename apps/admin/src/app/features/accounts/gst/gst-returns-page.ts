@@ -9,8 +9,11 @@ import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { apiIssueParams, apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
@@ -65,6 +68,38 @@ const GST_PROBLEMS = new Set([
 	'challan_shape',
 	'gst_annual_changed',
 	'gst_return_figures_changed',
+	'gst_earlier_period_unapproved',
+	'gst_earlier_period_unfiled',
+	'gst_filing_quarter_month',
+	'gst_period_not_over',
+	'gst_filed_in_future',
+	'gst_filed_before_period_end',
+	'gst_registration_not_in_force',
+	'gst_registration_no_location',
+	'gst_lapse_unknown',
+	'gst_lapse_no_open_month',
+	'gst_return_not_approved',
+	'gst_earlier_figures_missing',
+	'gst_opening_credit_first',
+	'gst_opening_covers_month',
+	'gst_filed_2b_first',
+	'gst_filed_credit_does_not_add_up',
+	'gst_filed_cash_over_tax',
+	'gst_filed_tax_does_not_add_up',
+	'gst_filed_credit_used_across',
+	'gst_year_not_in_rules',
+	'composition_rate_missing',
+	'gst_opening_used',
+	'gst_opening_changed',
+	'opening_last_period',
+	'gstr2b_note_pending_over',
+	'gstr2b_give_back_not_here',
+	'gstr2b_give_back_over',
+	'gstr2b_note_which_bill',
+	'gstr2b_note_bill_unknown',
+	'gstr2b_goods_later',
+	// A GST route asks for someone who works at every location; the guard refuses anyone else in these words.
+	'location_out_of_scope',
 ]);
 
 /** Copy check 6: Approve refused because the books changed after Prepare (the return pages show it as a warning). */
@@ -87,10 +122,52 @@ export function returnLink(returnType: GstCalendarRow['returnType'], id: string)
 	return returnType === 'GSTR-3B' ? ['/accounts/gst/returns/3b', id] : ['/accounts/gst/returns', id];
 }
 
+/**
+ * A refusal's code apart from the period it names: a return approved or marked filed out of period order names the
+ * earlier period after a colon (`gst_earlier_period_unfiled:2026-04`).
+ */
+function refusalParts(refusal: string): { code: string; month: string } {
+	const [code = '', month = ''] = refusal.split(':');
+	return { code, month };
+}
+
+const problemKey = (code: string): string =>
+	GST_PROBLEMS.has(code) ? `gst_problem_${code.replace(/^gst_/, '')}` : 'gst_problem_failed';
+
 /** A failed GST call as its words' key: `gst_problem_<refusal without "gst_">`, or the general one. */
 export function gstProblem(error: unknown): string {
-	const code = apiProblem(error, '');
-	return GST_PROBLEMS.has(code) ? `gst_problem_${code.replace(/^gst_/, '')}` : 'gst_problem_failed';
+	return problemKey(refusalParts(apiProblem(error, '')).code);
+}
+
+/**
+ * A failed GST call in the reader's words. A day that may not be used says which days work. A refusal that names a
+ * period ("April 2026 comes first") has the month written out in the reader's language; one about figures that don't
+ * add up names both amounts (sent in paise).
+ */
+export function gstProblemWords(
+	error: unknown,
+	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
+): string {
+	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
+	if (day) return day;
+	const { used, paid } = apiIssueParams(error);
+	return gstRefusalWords(apiProblem(error, ''), transloco, {
+		...(typeof used === 'number' ? { used: rupees(used) } : {}),
+		...(typeof paid === 'number' ? { paid: rupees(paid) } : {}),
+	});
+}
+
+/** A refusal's code in words, also one the server gives before anything is asked (why a return can't be filed yet). */
+export function gstRefusalWords(
+	refusal: string,
+	transloco: Pick<TranslocoService, 'translate' | 'getActiveLang'>,
+	amounts: Record<string, string> = {},
+): string {
+	const { code, month } = refusalParts(refusal);
+	return transloco.translate(problemKey(code), {
+		...amounts,
+		...(/^\d{4}-\d{2}$/.test(month) ? { month: monthLabel(month, transloco.getActiveLang()) } : {}),
+	});
 }
 
 /**
@@ -215,7 +292,7 @@ export class GstReturnsPage {
 			);
 			void this.router.navigate(returnLink(returnType, draft.id));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			this.notifier.showError(gstProblemWords(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

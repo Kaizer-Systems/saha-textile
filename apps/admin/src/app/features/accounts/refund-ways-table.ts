@@ -10,6 +10,7 @@ import { tableAmount } from '@core/gift-cards/gift-card-words';
 
 import { BuyerAskedFields } from './buyer-asked-fields';
 
+import type { NoLedgers } from './cash-bank-ledgers';
 import type { RefundRowResult } from '@core/accounts/refund-result';
 import type { BuyerAskedHow, Ledger, RefundWayHow } from '@saha-textile/contracts';
 
@@ -38,6 +39,8 @@ export class RefundWaysTable {
 	/** Cash ledgers ("Cash in hand") and bank ledgers ("HDFC Bank") money paid by hand leaves from. */
 	readonly cashLedgers = input<readonly Ledger[]>([]);
 	readonly bankLedgers = input<readonly Ledger[]>([]);
+	/** Once they were read: what to say where a way has no account to pay from, in place of an empty list. */
+	readonly noLedgers = input<NoLedgers | null>(null);
 	/** The order has a customer account, so the buyer's shop wallet is offered (R4). */
 	readonly walletAskable = input(false);
 	/** Start a return: nothing is paid yet, so a way asks for no ledger or reference (typed at Refund now). */

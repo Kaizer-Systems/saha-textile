@@ -15,12 +15,12 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th class="text-start">{{ 'ord_col_order' | transloco }}</th>
-						<th>{{ 'cowe_since' | transloco }}</th>
-						<th class="text-start">{{ 'cowe_why' | transloco }}</th>
-						<th class="text-end">{{ 'mhc_held' | transloco }}</th>
+						<th class="holds-number text-start">{{ 'ord_col_order' | transloco }}</th>
+						<th class="holds-date">{{ 'cowe_since' | transloco }}</th>
+						<th class="holds-text text-start">{{ 'cowe_why' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'mhc_held' | transloco }}</th>
 						@if (canGiveBack()) {
-						<th>{{ 'actions' | transloco }}</th>
+						<th class="holds-actions">{{ 'actions' | transloco }}</th>
 						}
 					</tr>
 				</thead>

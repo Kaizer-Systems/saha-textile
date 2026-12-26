@@ -62,12 +62,13 @@ export function ratio(a: number, b: number): number | null {
 
 export interface BridgeItem {
 	key: string;
+	/** Pieces, or metres of fabric: the unit its price is for. */
 	pieces: number;
 	sales: number;
 }
 
 /**
- * Price–volume–mix: how sales moved from one period to the next.
+ * Price–volume–mix: how sales moved from one period to the next. Fabric is counted in metres, as it is priced.
  *   volume = (pieces now − pieces before) × the average price per piece before
  *   price  = Σ (price now − price before) × pieces now, over items sold in both periods
  *   mix    = the rest of the change
@@ -124,7 +125,10 @@ export function xyzClass(weekly: readonly number[]): XyzClass {
 	return cv < 0.5 ? 'X' : cv <= 1 ? 'Y' : 'Z';
 }
 
-/* -------------------------------------------------------- C restocking ---- */
+/* -------------------------------------------------------- C restocking ----
+ *
+ * Every quantity here is in one unit throughout: pieces, or metres of fabric, for what sold and for what is in stock.
+ */
 
 /** Safety stock for a 95% service level: 1.65 × day-to-day swing × √(delivery days). */
 export function safetyStock(dailyPieces: readonly number[], leadDays: number): number {
@@ -189,16 +193,24 @@ export function gmroi(margin: number, averageStockAtCost: number): number | null
 	return ratio(margin, averageStockAtCost);
 }
 
-/** Stretches of days with nothing in stock, from a day-by-day balance. */
+/** Days with stock and days sold out in a day-by-day balance; a day before the first stock came (null) is neither. */
+export function stockDays(balances: ReadonlyArray<number | null>): { inStock: number; soldOut: number } {
+	const known = balances.filter((balance) => balance !== null);
+	const inStock = known.filter((balance) => balance > 0).length;
+	return { inStock, soldOut: known.length - inStock };
+}
+
+/** Stretches of sold-out days, from a day-by-day balance. */
 export function stockOutRuns(
 	days: readonly string[],
-	balances: readonly number[],
+	balances: ReadonlyArray<number | null>,
 ): Array<{ from: string; to: string }> {
 	const runs: Array<{ from: string; to: string }> = [];
 	let start: string | null = null;
 	let previous = '';
 	days.forEach((day, index) => {
-		const out = itemAt(balances, index) <= 0;
+		const balance = itemAt(balances, index);
+		const out = balance !== null && balance <= 0;
 		if (out && start === null) start = day;
 		if (!out && start !== null) {
 			runs.push({ from: start, to: previous });

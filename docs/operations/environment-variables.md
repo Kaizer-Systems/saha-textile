@@ -3,7 +3,7 @@ title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: environment variables settings env reference api.env release.env NODE_ENV DEPLOY_ENV JWT CSRF MONGODB REDIS MEILISEARCH SPACES MSG91 CCAVENUE PAYPAL OPS_TOKEN SHOP_SERVER_TOKEN ST_PAGE_QUEUE config.json backup.env required optional default
 source_of_truth:
     - apps/api/src/config/app-config.ts
@@ -20,7 +20,7 @@ source_of_truth:
     - apps/admin/src/app/core/config/runtime-config.ts
     - apps/release-console-api/src/server-mode/server-env.ts
     - apps/release-console-agent/src/main.ts
-    - apps/portal-answers/src/settings.ts
+    - apps/portal-service/src/settings.ts
     - e2e/support.ts
     - scripts/server/servers.mjs
 ---
@@ -41,7 +41,7 @@ The **Deploy without it?** column answers for a server (`development`, `staging`
 | Set for you       | Compose, the release or the deploy writes it. It is never stored in Infisical                                                |
 | Never on a server | For a developer machine or a test run. The renderer leaves it out of every release                                           |
 
-A blank entry in Infisical is the same as no entry: the renderer leaves blank names out of every file it writes. The API validates every setting once at start with zod. On a server it then applies the checks under [What a server refuses](#what-a-server-refuses) and exits with the whole list of problems, naming settings and never values.
+A blank entry in Infisical is the same as no entry: the renderer leaves blank names out of every file it writes. The API applies the same rule to whatever file it is given: a name left empty (`COOKIE_SECURE=`) or holding only spaces is taken out before anything is read (`withoutBlankSettings` in `app-config.ts`), so it gets the default and the rules of a name that is not there. A flag (`COOKIE_SECURE`, `TRUST_PROXY`, `MEDIA_GC_LIVE`) reads `true`, `1`, `false` and `0` in any letter case and refuses to start on any other word, so `yes` or `on` is never taken as off. The API validates every setting once at start with zod. On a server it then applies the checks under [What a server refuses](#what-a-server-refuses) and exits with the whole list of problems, naming settings and never values.
 
 ## API and worker
 
@@ -60,6 +60,7 @@ Both read `secrets/api.env` on a server and `apps/api/.env` on a developer machi
 | `ACTIVE_LOCALES`                     | The languages this deployment serves, comma-separated. Must include `en`                                                              | `en,bn`                      | Yes                |
 | `RATE_LIMIT_MAX`                     | Requests one address may make in a window                                                                                             | `100`                        | Yes                |
 | `RATE_LIMIT_WINDOW`                  | The length of that window                                                                                                             | `1 minute`                   | Yes                |
+| `DELIVERY_REPORT_RATE_LIMIT_MAX`     | Delivery reports a minute MSG91 may send with the right key; without it `RATE_LIMIT_MAX` a minute holds                               | `6000`                       | Yes                |
 | `DRAIN_DELAY_MS`                     | How long a stopping copy keeps serving while its readiness already answers 503 (0 to 30000)                                           | `0`                          | Yes                |
 | `LOG_LEVEL`                          | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`                                                                        | `info`                       | Yes                |
 | `LOG_FORMAT`                         | `json` (one JSON line per event) or `pretty` (coloured lines for a terminal)                                                          | `json` in a production build | Yes                |
@@ -158,18 +159,18 @@ On a server the deploy works `MEILISEARCH_API_KEY` out from the search server's 
 
 ### Messages
 
-| Name                         | Purpose                                                                                  | Default                         | Deploy without it? |
-| ---------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------- | ------------------ |
-| `NOTIFICATION_PROVIDER`      | `msg91` sends. `console` writes each message to the log                                  | `console`                       | No                 |
-| `MSG91_AUTH_KEY`             | The MSG91 account key                                                                    | Unset                           | Only when named    |
-| `MSG91_SENDER_ID`            | The SMS sender header                                                                    | `SAHAT`                         | Yes                |
-| `MSG91_EMAIL_FROM_ACCOUNT`   | The From address of account messages                                                     | `no-reply@sahatextile.com`      | Yes                |
-| `MSG91_EMAIL_FROM_ORDERS`    | The From address of order messages                                                       | `orders@sahatextile.com`        | Yes                |
-| `MSG91_EMAIL_FROM_SHOP`      | The From address of shop notices                                                         | `notifications@sahatextile.com` | Yes                |
-| `MSG91_EMAIL_FROM_MARKETING` | The From address of offers                                                               | `newsletter@sahatextile.com`    | Yes                |
-| `MSG91_EMAIL_DOMAIN`         | The sending domain registered with MSG91                                                 | Unset                           | Yes                |
-| `MSG91_WHATSAPP_NUMBER`      | The WhatsApp sender number                                                               | Unset                           | Yes                |
-| `MSG91_RECEIPT_TOKEN`        | The secret in the address MSG91 calls with delivery receipts. Blank, that address is off | Unset                           | Yes                |
+| Name                         | Purpose                                                                                                                         | Default                         | Deploy without it? |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ |
+| `NOTIFICATION_PROVIDER`      | `msg91` sends. `console` writes each message to the log                                                                         | `console`                       | No                 |
+| `MSG91_AUTH_KEY`             | The MSG91 account key                                                                                                           | Unset                           | Only when named    |
+| `MSG91_SENDER_ID`            | The SMS sender header                                                                                                           | `SAHAT`                         | Yes                |
+| `MSG91_EMAIL_FROM_ACCOUNT`   | The From address of account messages                                                                                            | `no-reply@sahatextile.com`      | Yes                |
+| `MSG91_EMAIL_FROM_ORDERS`    | The From address of order messages                                                                                              | `orders@sahatextile.com`        | Yes                |
+| `MSG91_EMAIL_FROM_SHOP`      | The From address of shop notices                                                                                                | `notifications@sahatextile.com` | Yes                |
+| `MSG91_EMAIL_FROM_MARKETING` | The From address of offers                                                                                                      | `newsletter@sahatextile.com`    | Yes                |
+| `MSG91_EMAIL_DOMAIN`         | The sending domain registered with MSG91                                                                                        | Unset                           | Yes                |
+| `MSG91_WHATSAPP_NUMBER`      | The WhatsApp sender number                                                                                                      | Unset                           | Yes                |
+| `MSG91_RECEIPT_TOKEN`        | The key MSG91 sends with its delivery reports (`POST /notifications/delivery-reports/sms` and `/email`); blank, both answer 404 | Unset                           | Yes                |
 
 `MSG91_AUTH_KEY` is the one name tagged `server-only`: a release on a developer machine may leave it blank.
 
@@ -228,14 +229,15 @@ Each is 32 bytes, base64. A wrong length stops the start.
 | `OPS_SEAL_KEY`           | Seals the key of the environment's public certificate that the edges hand between them. Without it each edge renews its own | Yes                |
 | `OPS_SEAL_KEY_PREVIOUS`  | The key before a planned change                                                                                             | Yes                |
 
-`PAYROLL_PII_KEY` has no previous slot. Changing it leaves every number sealed under the old key unreadable.
+`PAYROLL_PII_KEY` has no previous slot. Changing it leaves every number sealed under the old key unreadable. Those numbers stay stored through later saves of the employee, and open again when the old key is put back.
 
 ### Operations and internal addresses
 
-| Name                | Purpose                                                                                                                                              | Deploy without it? |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `OPS_TOKEN`         | The bearer key of the `/ops` addresses: read-only counts, the environment's locks and the shared certificate. Blank, `/ops` answers 404              | Yes                |
-| `SHOP_SERVER_TOKEN` | The key the storefront's server sends to the API's `/internal/` routes. Blank, those routes answer 404 and each shop copy keeps its own critical CSS | Yes                |
+| Name                | Purpose                                                                                                                                                                                                                           | Deploy without it? |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `OPS_TOKEN`         | The servers' own bearer key of the `/ops` addresses: the environment's locks, the watchers' reports, the shared certificate and the scaler's reads. It opens every `/ops` route. Blank, the servers' routes answer 404            | Yes                |
+| `OPS_CONSOLE_TOKEN` | The Release Console's bearer key of the `/ops` addresses: its read-only counts and its background-jobs-paused notice, and nothing the servers do. Never the same value as `OPS_TOKEN`. Blank, only `OPS_TOKEN` opens those routes | Yes                |
+| `SHOP_SERVER_TOKEN` | The key the storefront's server sends to the API's `/internal/` routes. Blank, those routes answer 404 and each shop copy keeps its own critical CSS                                                                              | Yes                |
 
 Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environment's change lock, and a server that runs the scaler in `env/scaler.env`.
 
@@ -264,8 +266,8 @@ The renderer leaves these out of every release.
 | Name                   | Purpose                                                                                                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `OTP_LOCAL_FIXED_CODE` | A fixed six-digit code issued in place of a random one. Refused in a production build and with any provider but `console` |
-| `TLS_CERT_FILE`        | The API's own certificate for local HTTPS. Without both files the API listens over plain HTTP                             |
-| `TLS_KEY_FILE`         | Its key                                                                                                                   |
+| `TLS_CERT_FILE`        | The API's own certificate for local HTTPS. With neither file set the API listens over plain HTTP                          |
+| `TLS_KEY_FILE`         | Its key. With one of the two set and the other missing the API refuses to start and names the missing one                 |
 | `GEO_DATA_DIR`         | A local folder of country, State, phone and PIN data, read in place of the bucket's `geo/` files                          |
 | `JOB_SPEED`            | Divides every timed job's interval (1 to 3600). The two-copies test run sets it so that rounds collide                    |
 
@@ -313,7 +315,7 @@ With `DEPLOY_ENV` set to `development`, `staging` or `production`, or with a pro
 | No database login, `REDIS_PASSWORD` unset, or `MEILISEARCH_HOST` unset                                                                           |
 | `MEILISEARCH_API_KEY` unset, shorter than 16 characters, or a local or placeholder value                                                         |
 | The media store not configured without the release naming all three keys, or `SPACES_CDN_URL` unset or not `https`                               |
-| A set `OPS_TOKEN` or `SHOP_SERVER_TOKEN` that fails the signing-secret tests                                                                     |
+| A set `OPS_TOKEN`, `OPS_CONSOLE_TOKEN` or `SHOP_SERVER_TOKEN` that fails the signing-secret tests                                                |
 | A set `MSG91_RECEIPT_TOKEN` shorter than 48 letters or digits, a placeholder, or too repetitive                                                  |
 | With CCAvenue configured: a live host on `staging` or `development`, or a test host in production                                                |
 
@@ -324,7 +326,7 @@ The storefront's server reads its own process environment. On a server Compose s
 | Name                                 | Purpose                                                                                                                   | Default             | Deploy without it? |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------ |
 | `SAHA_TEXTILE_PUBLIC_CONFIG`         | The public config as one line of JSON, for pages drawn on the server                                                      | Local addresses     | Set for you        |
-| `DEPLOY_ENV`                         | On `staging` and `production` the server stops when its public config is missing or names a local address                 | Unset               | Set for you        |
+| `DEPLOY_ENV`                         | On `development`, `staging` and `production` the server stops when its public config is missing or names a local address  | Unset               | Set for you        |
 | `ADMIN_ORIGIN`                       | The one origin that may frame the Page Builder preview. On a server without a valid one, nothing may frame it             | The local admin     | Set for you        |
 | `SHOP_SERVER_TOKEN`                  | The key for the API's `/internal/` routes, from `secrets/storefront.env`. Without it each copy keeps its own critical CSS | Unset               | Yes                |
 | `ST_API_INTERNAL_URL`                | Where the server reaches the API's internal routes                                                                        | `http://api:4000`   | Yes                |
@@ -354,20 +356,21 @@ The storefront and the admin read no environment. Each loads `/config.json` at s
 
 ### From Infisical, folder `/deployment`
 
-| Name                  | Purpose                                                                                                  | Deploy without it?               |
-| --------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `STOREFRONT_HOST`     | The shop's public host                                                                                   | No                               |
-| `SITE_URL`            | The shop's public address. Its host must be `STOREFRONT_HOST`                                            | No                               |
-| `ADMIN_HOST`          | The admin's public host                                                                                  | No                               |
-| `ADMIN_URL`           | The admin's public address. Its host must be `ADMIN_HOST`                                                | No                               |
-| `API_HOST`            | The API's public host                                                                                    | No                               |
-| `API_URL`             | The API's public address. Its host must be `API_HOST`                                                    | No                               |
-| `CDN_HOST`            | The media CDN's host, allowed by the apps' content security policy. Must be the host of `SPACES_CDN_URL` | No                               |
-| `SPACES_HOST`         | The storage endpoint's host, for browser uploads. Must be the host of `SPACES_ENDPOINT` when that is set | No                               |
-| `CCAVENUE_HOST`       | The one host the shop's forms may post to. Must be the host of `CCAVENUE_BASE_URL`                       | No                               |
-| `PAYMENT_RETURN_PATH` | The path of the payment return, which gets its own page while the API is down                            | Yes; `/payments/ccavenue/return` |
-| `EDGE_TLS`            | `cloudflare` (an origin certificate and origin pulls) or `public` (a public certificate)                 | Yes; `cloudflare`                |
-| `ACME_EMAIL`          | The contact address for the public certificate                                                           | Yes, unless `EDGE_TLS=public`    |
+| Name                   | Purpose                                                                                                                               | Deploy without it?               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `STOREFRONT_HOST`      | The shop's public host                                                                                                                | No                               |
+| `SITE_URL`             | The shop's public address. Its host must be `STOREFRONT_HOST`                                                                         | No                               |
+| `ADMIN_HOST`           | The admin's public host                                                                                                               | No                               |
+| `ADMIN_URL`            | The admin's public address. Its host must be `ADMIN_HOST`                                                                             | No                               |
+| `API_HOST`             | The API's public host                                                                                                                 | No                               |
+| `API_URL`              | The API's public address. Its host must be `API_HOST`                                                                                 | No                               |
+| `CDN_HOST`             | The media CDN's host, allowed by the apps' content security policy. Must be the host of `SPACES_CDN_URL`                              | No                               |
+| `SPACES_HOST`          | The storage endpoint's host, for browser uploads. Must be the host of `SPACES_ENDPOINT` when that is set                              | No                               |
+| `CCAVENUE_HOST`        | The one host the shop's forms may post to. Must be the host of `CCAVENUE_BASE_URL`                                                    | No                               |
+| `PAYMENT_RETURN_PATH`  | The path of the payment return, which gets its own page while the API is down                                                         | Yes; `/payments/ccavenue/return` |
+| `EDGE_TLS`             | `cloudflare` (an origin certificate and origin pulls) or `public` (a public certificate)                                              | Yes; `cloudflare`                |
+| `ACME_EMAIL`           | The contact address for the public certificate                                                                                        | Yes, unless `EDGE_TLS=public`    |
+| `BACKUP_MAX_AGE_HOURS` | How old, in whole hours, a production server's newest backup of the database may be before the server reports it like a failed backup | Yes; `30`                        |
 
 ### Written by the release and the layout
 
@@ -383,16 +386,17 @@ The storefront and the admin read no environment. Each loads `/config.json` at s
 
 Compose gives every container a memory ceiling and every data service a port. Each has a default in `docker/production/compose.yaml`, and a layout writes values fitted to each server's size into that server's `release.env`.
 
-| Names                                                      | Purpose                                                                              | Default                          |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------- |
-| `API_MEMORY`, `WORKER_MEMORY`, `SHOP_MEMORY`               | The app containers' memory ceilings                                                  | `512m`, `1024m`, `640m`          |
-| `WORKER_CPUS`, `SHOP_HEAP_MB`                              | The worker's CPUs and the shop's heap limit                                          | `2`, `384`                       |
-| `MONGO_MEMORY`, `MONGO_CACHE_GB`                           | MongoDB's ceiling and its cache                                                      | `2304m`, `1.5`                   |
-| `REDIS_MEMORY`, `REDIS_MAXMEMORY`                          | Redis's ceiling and its own limit                                                    | `256m`, `192mb`                  |
-| `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`                   | Meilisearch's ceiling and its indexing memory                                        | `416m`, `218103808`              |
-| `MONGO_PORT`, `REDIS_PORT`, `SEARCH_PORT`, `SENTINEL_PORT` | Each data service's port                                                             | `27017`, `6379`, `7700`, `26379` |
-| `PRIVATE_SUBNET`, `PRIVATE_GATEWAY`                        | The private Docker network, by which the edge tells inside callers from outside ones | `172.30.0.0/24`, `172.30.0.1`    |
-| `EDGE_BIND`                                                | The address the edge's port is published on                                          | `0.0.0.0`                        |
+| Names                                                      | Purpose                                                                                                    | Default                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `API_MEMORY`, `WORKER_MEMORY`, `SHOP_MEMORY`               | The app containers' memory ceilings                                                                        | `512m`, `1024m`, `640m`          |
+| `WORKER_CPUS`, `SHOP_HEAP_MB`                              | The worker's CPUs and the shop's heap limit                                                                | `2`, `384`                       |
+| `MONGO_MEMORY`, `MONGO_CACHE_GB`                           | MongoDB's ceiling and its cache                                                                            | `2304m`, `1.5`                   |
+| `REDIS_MEMORY`, `REDIS_MAXMEMORY`                          | Redis's ceiling and its own limit                                                                          | `256m`, `192mb`                  |
+| `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`                   | Meilisearch's ceiling and its indexing memory                                                              | `416m`, `218103808`              |
+| `SERVER_SIZE`, `SERVER_MEMORY_MB`                          | The size the layout fitted this server's memory to. A deploy stops on a machine with less memory than this | Written by the layout            |
+| `MONGO_PORT`, `REDIS_PORT`, `SEARCH_PORT`, `SENTINEL_PORT` | Each data service's port                                                                                   | `27017`, `6379`, `7700`, `26379` |
+| `PRIVATE_SUBNET`, `PRIVATE_GATEWAY`                        | The private Docker network, by which the edge tells inside callers from outside ones                       | `172.30.0.0/24`, `172.30.0.1`    |
+| `EDGE_BIND`                                                | The address the edge's port is published on                                                                | `0.0.0.0`                        |
 
 ## Backups
 
@@ -454,13 +458,14 @@ The repository variable `SPEED_GATE_ENFORCE` makes the CI speed gate fail below 
 
 The deploy writes `agent/env/agent.env` for a server that has an agent key.
 
-| Name                                             | Purpose                                                                                 | Default                                                        |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `CONSOLE_URL`                                    | The console's address, from `AGENT_CONSOLE_URL`                                         | Required                                                       |
-| `AGENT_SERVER`, `AGENT_ENVIRONMENT`              | The server's and the environment's names                                                | Required                                                       |
-| `AGENT_KEY`                                      | The key the agent signs its frames with                                                 | Required                                                       |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | The server's Access service token                                                       | Unset                                                          |
-| `DISK_PATH`, `STATUS_DIR`, `BACKLOG_DIR`         | Where the agent reads the disk and the status files, and keeps frames it could not send | `/host/disk`, `/host/status`, `/var/lib/release-console-agent` |
+| Name                                             | Purpose                                                                                                                    | Default                                                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `CONSOLE_URL`                                    | The console's address, from `AGENT_CONSOLE_URL`                                                                            | Required                                                       |
+| `AGENT_SERVER`, `AGENT_ENVIRONMENT`              | The server's and the environment's names                                                                                   | Required                                                       |
+| `AGENT_KEY`                                      | The key the agent signs its frames with                                                                                    | Required                                                       |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | The server's Access service token                                                                                          | Unset                                                          |
+| `AGENT_STATUS_DIR`                               | The server's own status folder that Compose mounts for the agent. `receive-console.sh` sets it on the console's own server | `/opt/saha-textile/status`                                     |
+| `DISK_PATH`, `STATUS_DIR`, `BACKLOG_DIR`         | Where the agent reads the disk and the status files, and keeps frames it could not send                                    | `/host/disk`, `/host/status`, `/var/lib/release-console-agent` |
 
 ## The Release Console
 
@@ -468,33 +473,33 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 ### Folder `/release-console`
 
-| Name                                                                                                            | Purpose                                                                 | Needed |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------ |
-| `CONSOLE_DO_READ_TOKEN`, `CONSOLE_DO_WRITE_TOKEN`                                                               | DigitalOcean keys: one to read, one to change. Either is enough         | One    |
-| `CONSOLE_CF_READ_TOKEN`, `CONSOLE_CF_WRITE_TOKEN`                                                               | Cloudflare keys: one to read, one to change. Either is enough           | One    |
-| `CONSOLE_SPACES_ACCESS_KEY`, `CONSOLE_SPACES_SECRET_KEY`                                                        | The console's own Spaces key pair                                       | Yes    |
-| `CONSOLE_GITHUB_TOKEN`                                                                                          | The console's GitHub token                                              | Yes    |
-| `CONSOLE_CF_USER_TOKEN`                                                                                         | A personal Cloudflare token, which Cloudflare's Page Rules API needs    | No     |
-| `CONSOLE_OPS_TOKEN_LOCAL`, `CONSOLE_OPS_TOKEN_DEV`, `CONSOLE_OPS_TOKEN_STAGING`, `CONSOLE_OPS_TOKEN_PRODUCTION` | Each environment's `OPS_TOKEN`, for the console's reads of `/ops`       | No     |
-| `GOOGLE_SEARCH_CONSOLE_KEY`                                                                                     | A Google Search Console key, kept with the console's keys               | No     |
-| `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID`, `CONSOLE_FLEET_ACCESS_SECRET`                                   | Make a Mac read Fleet from the console on its server. All three or none | No     |
+| Name                                                                                                            | Purpose                                                                   | Needed |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------ |
+| `CONSOLE_DO_READ_TOKEN`, `CONSOLE_DO_WRITE_TOKEN`                                                               | DigitalOcean keys: one to read, one to change. Either is enough           | One    |
+| `CONSOLE_CF_READ_TOKEN`, `CONSOLE_CF_WRITE_TOKEN`                                                               | Cloudflare keys: one to read, one to change. Either is enough             | One    |
+| `CONSOLE_SPACES_ACCESS_KEY`, `CONSOLE_SPACES_SECRET_KEY`                                                        | The console's own Spaces key pair                                         | Yes    |
+| `CONSOLE_GITHUB_TOKEN`                                                                                          | The console's GitHub token                                                | Yes    |
+| `CONSOLE_CF_USER_TOKEN`                                                                                         | A personal Cloudflare token, which Cloudflare's Page Rules API needs      | No     |
+| `CONSOLE_OPS_TOKEN_LOCAL`, `CONSOLE_OPS_TOKEN_DEV`, `CONSOLE_OPS_TOKEN_STAGING`, `CONSOLE_OPS_TOKEN_PRODUCTION` | Each environment's `OPS_CONSOLE_TOKEN`, for the console's reads of `/ops` | No     |
+| `GOOGLE_SEARCH_CONSOLE_KEY`                                                                                     | A Google Search Console key, kept with the console's keys                 | No     |
+| `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID`, `CONSOLE_FLEET_ACCESS_SECRET`                                   | Make a Mac read Fleet from the console on its server. All three or none   | No     |
 
 ### Folder `/tools`
 
-| Name                                                                                                                      | Purpose                                                                             | Needed |
-| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------ |
-| `CONSOLE_ORIGIN`                                                                                                          | The console's public address                                                        | Yes    |
-| `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`                                                                               | The Cloudflare Access team and application every request must carry a sign-in for   | Yes    |
-| `CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`                                                                    | The agents' Access application, and the service token that may make read-only reads | No     |
-| `CONSOLE_TUNNEL_TOKEN`                                                                                                    | The token of the console's tunnel                                                   | Yes    |
-| `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV` | An Infisical identity of the console's own. All four or none                        | No     |
-| `CONSOLE_INFISICAL_SITE`, `CONSOLE_INFISICAL_PATH`                                                                        | Where that identity reads                                                           | No     |
-| `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`                                                                                       | The console container's memory ceiling and heap                                     | No     |
-| `CONSOLE_PUSH_PUBLIC_KEY`, `CONSOLE_PUSH_PRIVATE_KEY`, `CONSOLE_PUSH_SUBJECT`                                             | The key pair push alerts are sent with                                              | No     |
-| `PORTAL_TUNNEL_TOKEN`                                                                                                     | The token of the developer portal's tunnel                                          | No     |
-| `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`                                                                                 | The portal's Access team and application                                            | No     |
-| `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`                                 | The service token and server address the portal's release gate tests with           | No     |
-| `PORTAL_ANSWERS_PEOPLE`                                                                                                   | Who may answer the live questionnaire, as `email=role` pairs                        | No     |
+| Name                                                                                                                      | Purpose                                                                                                                   | Needed |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `CONSOLE_ORIGIN`                                                                                                          | The console's public address                                                                                              | Yes    |
+| `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`                                                                               | The Cloudflare Access team and application every request must carry a sign-in for                                         | Yes    |
+| `CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`                                                                    | The agents' Access application, and the service token that may make read-only reads                                       | No     |
+| `CONSOLE_TUNNEL_TOKEN`                                                                                                    | The token of the console's tunnel                                                                                         | Yes    |
+| `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV` | An Infisical identity of the console's own. All four or none                                                              | No     |
+| `CONSOLE_INFISICAL_SITE`, `CONSOLE_INFISICAL_PATH`                                                                        | Where that identity reads                                                                                                 | No     |
+| `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`                                                                                       | The console container's memory ceiling and heap                                                                           | No     |
+| `CONSOLE_PUSH_PUBLIC_KEY`, `CONSOLE_PUSH_PRIVATE_KEY`, `CONSOLE_PUSH_SUBJECT`                                             | The key pair push alerts are sent with                                                                                    | No     |
+| `PORTAL_TUNNEL_TOKEN`                                                                                                     | The token of the developer portal's tunnel                                                                                | No     |
+| `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`                                                                                 | The portal's Access team and application                                                                                  | No     |
+| `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`                                 | The service token and server address the portal's release gate tests with                                                 | No     |
+| `PORTAL_LOGINS`                                                                                                           | The portal's logins: names, emails, login IDs, roles and PIN hashes in one encoded value, written by `pnpm portal:logins` | No     |
 
 "No" means optional to the console. The developer portal's release needs the `PORTAL_*` names.
 
@@ -513,14 +518,14 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 ## Developer portal
 
-| Name                                                                 | Read by                  | Purpose                                                         |
-| -------------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------- |
-| `DEVELOPER_PORTAL_LOCAL_USERNAME`, `DEVELOPER_PORTAL_LOCAL_PASSWORD` | `pnpm portal:persistent` | The local sign-in. The portal does not start without both       |
-| `PORTAL_PORT`                                                        | `pnpm portal:persistent` | The port the persistent portal serves on                        |
-| `PORTAL_ANSWERS_URL`                                                 | `pnpm portal:persistent` | Where the answers program runs. Default `http://127.0.0.1:8090` |
-| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS`                | The answers program      | Its data folder and its questions file                          |
-| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`                         | The answers program      | Where it listens. Default `127.0.0.1`, `8090`                   |
-| `PORTAL_ANSWERS_ALLOW_LOCAL`                                         | The answers program      | `1` treats a request from the same machine as the developer     |
+| Name                                                  | Read by                  | Purpose                                                                                                  |
+| ----------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `PORTAL_PORT`                                         | `pnpm portal:persistent` | The port the persistent portal serves on                                                                 |
+| `PORTAL_ANSWERS_URL`                                  | `pnpm portal:persistent` | Where the portal's own program runs. Default `http://127.0.0.1:8090`, started when nothing answers there |
+| `PORTAL_ANSWERS_DATA_DIR`, `PORTAL_ANSWERS_QUESTIONS` | The portal service       | Its data folder and its questions file                                                                   |
+| `PORTAL_ANSWERS_HOST`, `PORTAL_ANSWERS_PORT`          | The portal service       | Where it listens. Default `127.0.0.1`, `8090`                                                            |
+| `PORTAL_LOGINS`, `PORTAL_LINK_CHECK_CLIENT_ID`        | The portal service       | On a server: the logins, and the service token the release gate signs in with                            |
+| `PORTAL_ANSWERS_ALLOW_LOCAL`                          | The portal service       | `1` treats a request from the same machine as the developer                                              |
 
 ## Developer tools and test runs
 
@@ -532,6 +537,7 @@ Set these in the terminal that runs the command. None is stored in Infisical, an
 | `E2E_DATABASE`                                                                                                                                                      | `pnpm e2e`, `pnpm e2e:stack`                   | The test database. Must end in `_e2e`. Default `saha_textile_e2e`                                        |
 | `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`                                                                                                                             | The admin browser tests                        | The test administrator's sign-in. `pnpm e2e:stack` makes and sets it                                     |
 | `E2E_API_COPIES`, `E2E_GATEWAY_SIMULATOR_URL`                                                                                                                       | The race tests                                 | Each API copy's own address, and the gateway simulator's. `pnpm e2e:stack -- --two-copies` sets them     |
+| `E2E_STACK_LOGS`                                                                                                                                                    | `pnpm e2e:stack`                               | A folder for what each part of the stack prints, a file each. Unset: thrown away                         |
 | `SPEED_GATE_ENFORCE`                                                                                                                                                | `pnpm e2e:stack -- --speed`                    | `true` makes a score below the floor fail                                                                |
 | `SPEED_GATE_PAGES`, `SPEED_GATE_LAYOUTS`, `SPEED_GATE_FULL`, `SPEED_GATE_LAYOUT_CASES`, `SPEED_GATE_PART`, `SPEED_GATE_PARTS`, `SPEED_GATE_RUNS`                    | `scripts/speed-gate.mjs`                       | Which pages, layouts and sizes the speed gate measures, and how many runs                                |
 | `PSI_API_KEY`                                                                                                                                                       | `scripts/psi-check.mjs`                        | Raises Google's rate limit for the PageSpeed Insights check                                              |

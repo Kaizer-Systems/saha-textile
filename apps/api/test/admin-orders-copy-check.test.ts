@@ -1,10 +1,14 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { type LedgerEntry, Order, type OrderPayment, OrderSettings } from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Copy check, brief "Refunds, fees and draft entries" §5 (owner, C1, 19 Dec 2026).
@@ -119,27 +123,8 @@ function harness(
 	} = {},
 ) {
 	let stored: Order = options.order ?? baseOrder;
-	const rows = [...(options.ledger ?? [])];
-	const appended: Array<{ entry: LedgerEntry; context: unknown }> = [];
-	const ledgers = {
-		balance: async () => 0,
-		append: vi.fn(async (next: LedgerEntry, context: unknown) => {
-			appended.push({ entry: next, context });
-			rows.push(next);
-			return next;
-		}),
-		list: vi.fn(
-			async (
-				_businessId: string,
-				_side: string,
-				range: { from?: string; page: number; pageSize: number },
-			): Promise<{ rows: LedgerEntry[]; total: number; openingINR: number }> => ({
-				rows: rows.slice((range.page - 1) * range.pageSize, range.page * range.pageSize),
-				total: rows.length,
-				openingINR: 0,
-			}),
-		),
-	};
+	const before = options.ledger ?? [];
+	const rows = [...before];
 	const update = vi.fn(async (next: Order) => {
 		stored = { ...next, revision: next.revision + 1 };
 		return stored;
@@ -151,7 +136,7 @@ function harness(
 		{ listByOrder: async () => [], courierNames: async () => [] },
 		{ get: async () => OrderSettings.parse({}) },
 		{ findById: async () => null },
-		ledgers,
+		{ balance: async () => 0 },
 		NOT_CONNECTED_EINVOICE,
 		NOT_CONNECTED_EWAYBILL,
 		{ childNumber: async () => 'x', issue: async () => 'y' },
@@ -159,12 +144,20 @@ function harness(
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) },
 		{ release: async () => undefined, sell: async () => new Map() },
 		...Array<null>(10).fill(null),
-		options.invoices === null ? null : { listForOrder: async () => options.invoices ?? [] },
+		options.invoices === null
+			? null
+			: {
+					listForOrder: async () =>
+						(options.invoices ?? []).map((row) => ({ lines: [], totalINR: 6_000, ...row })),
+				},
 		...Array<null>(6).fill(null),
 		options.vouchers === null ? null : { listForOrder: async () => options.vouchers ?? [] },
 	];
 	const service = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(...args);
-	return { service, update, ledgers, appended, stored: () => stored };
+	Object.assign(service, {
+		accountHold: accountHoldOn({ rows, business: null, payments: () => options.payments ?? [] }),
+	});
+	return { service, update, released: () => rows.slice(before.length), stored: () => stored };
 }
 
 const actor = { id: 'adm_1', name: 'Staff' };
@@ -236,78 +229,52 @@ describe('the status menu never cancels an order whose money or invoice still st
 		const controller = Object.assign(Object.create(AdminOrdersController.prototype), {
 			orders: { changeStatusFromMenu },
 		}) as AdminOrdersController;
-		await controller.changeStatus('ord_1', cancel, { userId: 'adm_1', displayName: 'Staff' } as never);
+		const person = (permissions: string[]) => ({ userId: 'adm_1', displayName: 'Staff', permissions }) as never;
+		// Cancelling is a right of its own.
+		expect(() => controller.changeStatus('ord_1', cancel, person(['order.edit']))).toThrow(ForbiddenException);
+		expect(changeStatusFromMenu).not.toHaveBeenCalled();
+		await controller.changeStatus('ord_1', cancel, person(['order.cancel']));
 		expect(changeStatusFromMenu).toHaveBeenCalledWith('ord_1', cancel, expect.objectContaining({ id: 'adm_1' }));
 	});
 });
 
-describe('a cancel releases the order’s on-account amount (copy check 5)', () => {
-	it('reverses each on-account entry of the order in the cancel’s own transaction', async () => {
+describe('a cancel lets go of what the order holds on account (copy check 5)', () => {
+	it('lets go of the whole hold in the cancel’s own transaction, whatever other orders hold', async () => {
 		const h = harness({
 			order: onAccountOrder,
-			ledger: [
-				entry({ id: 'led_other', documentId: 'ord_2', documentNumber: 'ST-2612-000002' }),
-				entry(),
-				entry({ id: 'led_receipt', kind: 'receipt', amountINR: -500, documentType: 'receipt' }),
-			],
+			ledger: [entry({ id: 'led_other', documentId: 'ord_2', documentNumber: 'ST-2612-000002' }), entry()],
 		});
 		const detail = await h.service.changeStatusFromMenu('ord_1', cancel, actor, NOW);
 		expect(detail.order.status).toBe('cancelled');
-		expect(h.appended).toEqual([
+		expect(h.released()).toEqual([
 			{
-				entry: {
-					id: expect.stringMatching(/^led_/),
-					businessId: 'biz_1',
-					side: 'receivable',
-					kind: 'reversal',
-					amountINR: -6_000,
-					documentType: 'order',
-					documentId: 'ord_1',
-					documentNumber: 'ST-2612-482190',
-					dueOn: null,
-					note: 'Order cancelled',
-					reversalOf: 'led_order',
-					agreement: null,
-					at: NOW.toISOString(),
-					by: 'adm_1',
-				},
-				context: { tx: 1 },
+				id: 'led_hold_rest_ord_1',
+				businessId: 'biz_1',
+				side: 'receivable',
+				kind: 'orderHoldRelease',
+				amountINR: -6_000,
+				documentType: 'order',
+				documentId: 'ord_1',
+				documentNumber: 'ST-2612-482190',
+				dueOn: null,
+				note: 'Order cancelled',
+				reversalOf: null,
+				agreement: null,
+				at: NOW.toISOString(),
+				by: 'adm_1',
 			},
 		]);
-		// Read from the order's own day, a page at a time.
-		expect(h.ledgers.list).toHaveBeenCalledWith('biz_1', 'receivable', {
-			from: '2026-12-18',
-			page: 1,
-			pageSize: 500,
-		});
 	});
 
-	it('reads the account page by page and never reverses an entry twice', async () => {
-		const filler = Array.from({ length: 500 }, (_, index) =>
-			entry({ id: `led_f${index}`, documentId: `ord_f${index}`, documentNumber: null }),
-		);
-		const h = harness({
-			order: onAccountOrder,
-			ledger: [
-				...filler,
-				entry(),
-				entry({ id: 'led_order_2', amountINR: 1_000 }),
-				entry({ id: 'led_undo', kind: 'reversal', amountINR: -6_000, reversalOf: 'led_order' }),
-			],
-		});
-		await h.service.changeStatus('ord_1', cancel, { id: null, name: null }, NOW);
-		expect(h.ledgers.list).toHaveBeenCalledTimes(2);
-		expect(h.appended.map(({ entry: row }) => [row.reversalOf, row.amountINR, row.by])).toEqual([
-			['led_order_2', -1_000, 'unknown'],
-		]);
-	});
-
-	it('looks through the whole account for an order without its own day', async () => {
-		const { createdAt: _day, ...undated } = onAccountOrder;
-		const h = harness({ order: undated as Order, ledger: [entry()] });
-		await h.service.changeStatusFromMenu('ord_1', cancel, actor, NOW);
-		expect(h.ledgers.list).toHaveBeenCalledWith('biz_1', 'receivable', { page: 1, pageSize: 500 });
-		expect(h.appended.map(({ entry: row }) => row.reversalOf)).toEqual(['led_order']);
+	it('lets go only of what is still held, and of nothing once it all went on invoices', async () => {
+		// ₹4,500 of the ₹6,000 went on a tax invoice already.
+		const release = entry({ id: 'led_hold_ti_1', kind: 'orderHoldRelease', amountINR: -4_500, dueOn: null });
+		const part = harness({ order: onAccountOrder, ledger: [entry(), release] });
+		await part.service.changeStatus('ord_1', cancel, { id: null, name: null }, NOW);
+		expect(part.released().map((row) => [row.amountINR, row.by])).toEqual([[-1_500, 'unknown']]);
+		const none = harness({ order: onAccountOrder, ledger: [entry(), { ...release, amountINR: -6_000 }] });
+		await none.service.changeStatus('ord_1', cancel, actor, NOW);
+		expect(none.released()).toEqual([]);
 	});
 
 	it('writes nothing for an order not on account, a person’s order, or another step', async () => {
@@ -322,10 +289,7 @@ describe('a cancel releases the order’s on-account amount (copy check 5)', () 
 			actor,
 			NOW,
 		);
-		for (const h of [notOnAccount, person, step]) {
-			expect(h.ledgers.list).not.toHaveBeenCalled();
-			expect(h.appended).toEqual([]);
-		}
+		for (const h of [notOnAccount, person, step]) expect(h.released()).toEqual([]);
 	});
 });
 

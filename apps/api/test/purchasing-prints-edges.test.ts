@@ -3,6 +3,9 @@ import type { DocumentRenderRequest } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_LABELS, PurchasingPrints } from '../src/purchasing/purchasing-prints';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const shopDetails = ShopDetails.parse({ legalName: '', gstin: null, address: '1 Lake Road' });
 const named = ShopDetails.parse({
@@ -252,14 +255,26 @@ describe('debit note and challan, edges', () => {
 		};
 		await build({ formats }).service.returnPdf('pr_1', 'challan');
 		expect(formats.renderActive).toHaveBeenLastCalledWith('deliveryChallan', expect.anything());
-		// Locations brief §9b: our side is where the goods were sent from (none recorded: the default location).
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'deliveryChallan', id: 'pr_1', locationId: null });
+		// Locations brief §9b: our side is where the goods were sent from (none recorded: the default location), as it
+		// was when the return was sent (NA-13).
+		const { sentAt: issuedAt } = purchaseReturn();
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'deliveryChallan',
+			id: 'pr_1',
+			locationId: null,
+			issuedAt,
+		});
 		await build({ formats, ret: purchaseReturn({ locationId: 'loc_gar' }) }).service.returnPdf(
 			'pr_1',
 			'debit-note',
 		);
 		expect(formats.renderActive).toHaveBeenLastCalledWith('debitNote', expect.anything());
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'debitNote', id: 'pr_1', locationId: 'loc_gar' });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'debitNote',
+			id: 'pr_1',
+			locationId: 'loc_gar',
+			issuedAt,
+		});
 	});
 });
 
@@ -299,7 +314,7 @@ describe('label sheets, edges', () => {
 		await expect(
 			build({ items }).service.labelsPdf(request({ items: [{ variantId: 'v9', count: 1 }] }), null),
 		).rejects.toMatchObject({
-			response: { message: 'unknown_item', issues: [{ path: ['unknown_item', 'v9'] }] },
+			response: { message: 'label_item_gone', issues: [{ path: ['label_item_gone', 'v9'] }] },
 		});
 		await expect(
 			build({ items }).service.labelsPdf(request({ items: [{ variantId: 'v1', count: MAX_LABELS + 1 }] }), null),

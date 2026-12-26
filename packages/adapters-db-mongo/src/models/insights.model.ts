@@ -44,3 +44,27 @@ const InsightBoardSchema = new Schema<AggregateDoc>(
 InsightBoardSchema.index({ ownerId: 1 });
 export const InsightBoardModel: Model<AggregateDoc> =
 	(models.InsightBoard as Model<AggregateDoc>) ?? model<AggregateDoc>('InsightBoard', InsightBoardSchema);
+
+/** One order whose Insights rows are out of date (`insightOrderChanges`). */
+export interface InsightOrderChangeDoc {
+	orderId: string;
+	at: Date;
+}
+
+/**
+ * The list of orders whose money or goods changed since the summaries were last written. Whatever writes an order, one
+ * of its payments, returns, credit notes, debit notes, refund vouchers or payment disputes adds a row here in the same
+ * transaction, through `withOrderListed`; the Insights refresh rewrites those orders' rows and removes exactly the list
+ * rows it read, in one transaction. A row is only ever added and removed, never changed, so two writers never wait on
+ * each other and nothing is compared with a clock: a write that commits late simply shows its row late. `at` is when
+ * the row was added, for a person reading the list; no rule reads it.
+ */
+const InsightOrderChangeSchema = new Schema<InsightOrderChangeDoc>(
+	{ orderId: { type: String, required: true }, at: { type: Date, required: true } },
+	{ collection: COLLECTION_NAMES.InsightOrderChange, versionKey: false, timestamps: false },
+);
+/** The refresh reads every row of the orders it takes. */
+InsightOrderChangeSchema.index({ orderId: 1 });
+export const InsightOrderChangeModel: Model<InsightOrderChangeDoc> =
+	(models.InsightOrderChange as Model<InsightOrderChangeDoc>) ??
+	model<InsightOrderChangeDoc>('InsightOrderChange', InsightOrderChangeSchema);

@@ -1,4 +1,4 @@
-import type { DocumentRenderRequest } from '@saha-textile/core-domain';
+import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/core-domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChromiumDocumentRenderer } from '../src/chromium-document-renderer';
@@ -191,6 +191,60 @@ describe('Chromium document renderer', () => {
 		pending.reject(launchError);
 		await Promise.all([rendered, closed]);
 		expect(browser.close).not.toHaveBeenCalled();
+		await renderer.close();
+	});
+
+	it.each([
+		['Protocol error (Page.printToPDF): Printing failed', 'document_too_large'],
+		['page.pdf: Target crashed', 'document_too_large'],
+		['page.goto: Page crashed', 'document_too_large'],
+		['browserContext.newPage: Target page, context or browser has been closed', 'document_too_large'],
+	])(
+		'names a document the server had no memory for (%s), and starts the next one with a new browser',
+		async (said, fault) => {
+			const { browser, page } = browserFixture();
+			const renderer = new ChromiumDocumentRenderer(config);
+			page.pdf.mockRejectedValueOnce(new Error(said));
+			const refused = renderer.renderPdf(request);
+			await expect(refused).rejects.toBeInstanceOf(DocumentRenderError);
+			await expect(refused).rejects.toMatchObject({ fault, message: fault });
+			expect(browser.close).toHaveBeenCalledTimes(1);
+			await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
+			expect(launch).toHaveBeenCalledTimes(2);
+			await renderer.close();
+		},
+	);
+
+	it('ends a print that never ends when its time is up, lets the browser go, and draws the one waiting after it', async () => {
+		vi.useFakeTimers();
+		const { browser, page } = browserFixture();
+		page.pdf.mockReturnValueOnce(new Promise<never>(() => undefined));
+		// A browser that is out of memory may not close in peace either.
+		browser.close.mockRejectedValueOnce(new Error('no answer'));
+		const renderer = new ChromiumDocumentRenderer(config);
+		const stuck = renderer.renderPdf(request);
+		const said = expect(stuck).rejects.toMatchObject({ name: 'DocumentRenderError', fault: 'document_too_slow' });
+		const next = renderer.renderPdf(request);
+		await vi.advanceTimersByTimeAsync(config.timeoutMs - 1);
+		expect(browser.close).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await said;
+		await expect(next).resolves.toEqual(new Uint8Array(bytes));
+		expect(launch).toHaveBeenCalledTimes(2);
+		await renderer.close();
+	});
+
+	it('calls a page that took too long to load too slow, and leaves what is no error as it came', async () => {
+		const { browser, page } = browserFixture();
+		const renderer = new ChromiumDocumentRenderer(config);
+		page.goto.mockRejectedValueOnce(
+			Object.assign(new Error('page.goto: Timeout 5000ms exceeded.'), { name: 'TimeoutError' }),
+		);
+		await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_slow' });
+		expect(browser.close).toHaveBeenCalledTimes(1);
+		page.pdf.mockRejectedValueOnce('stopped');
+		await expect(renderer.renderPdf(request)).rejects.toBe('stopped');
+		expect(browser.close).toHaveBeenCalledTimes(1);
 		await renderer.close();
 	});
 });

@@ -69,7 +69,7 @@
 		<thead>
 			<tr>
 				@if (!trash()) {
-				<th class="sm-width">
+				<th class="sm-width holds-pick">
 					<div class="custom-control custom-checkbox">
 						<input
 							type="checkbox"
@@ -82,19 +82,19 @@
 					</div>
 				</th>
 				}
-				<th class="fm-namecol">{{ 'name' | transloco }}</th>
+				<th class="fm-namecol holds-name">{{ 'name' | transloco }}</th>
 				@if (showLocation() || trash()) {
-				<th>{{ (trash() ? 'fm_deleted_from' : 'fm_location') | transloco }}</th>
+				<th class="holds-text">{{ (trash() ? 'fm_deleted_from' : 'fm_location') | transloco }}</th>
 				}
-				<th>{{ 'type' | transloco }}</th>
+				<th class="holds-label">{{ 'type' | transloco }}</th>
 				@if (trash()) {
-				<th>{{ 'fm_removed_in' | transloco }}</th>
-				<th>{{ 'fm_action' | transloco }}</th>
+				<th class="holds-text">{{ 'fm_removed_in' | transloco }}</th>
+				<th class="holds-actions">{{ 'fm_action' | transloco }}</th>
 				} @else {
-				<th>{{ 'status' | transloco }}</th>
-				<th>{{ 'fm_used_on' | transloco }}</th>
-				<th>{{ 'fm_modified' | transloco }}</th>
-				<th></th>
+				<th class="holds-text">{{ 'status' | transloco }}</th>
+				<th class="holds-date">{{ 'fm_used_on' | transloco }}</th>
+				<th class="holds-date">{{ 'fm_modified' | transloco }}</th>
+				<th class="holds-actions"></th>
 				}
 			</tr>
 		</thead>
@@ -189,7 +189,12 @@
 						</div>
 						}
 						<div style="min-width: 0">
-							<h6>{{ file.name }}</h6>
+							<h6
+								class="name-lines"
+								[title]="file.name"
+							>
+								{{ file.name }}
+							</h6>
 							<p>
 								{{ file.bytes | fileSize }}@if (file.width && file.height) { · {{ file.width }} × {{
 								file.height }} } @if (file.visibility === 'private' && file.kind === 'file') { ·

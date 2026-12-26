@@ -15,6 +15,7 @@ import {
 	tokenValues,
 } from '../src/index.mjs';
 import { layout, totals } from '../src/layout.mjs';
+import { SUBJECT_MAX } from '../src/register.mjs';
 
 /** The production values file, exactly as the build reads it. */
 const PRODUCTION = JSON.parse(readFileSync(new URL('../values/production.json', import.meta.url), 'utf8'));
@@ -37,11 +38,11 @@ const PROD = {
 	preview_assets: 'https://sahatextile.com/media',
 };
 
-describe('the 29 MSG91 email templates', () => {
+describe('the 30 MSG91 email templates', () => {
 	it('has every template once, including order_payment_link, payment_receipt and order_extra_delivery', () => {
 		const names = TEMPLATES.map((template) => template.name);
-		expect(names).toHaveLength(29);
-		expect(new Set(names).size).toBe(29);
+		expect(names).toHaveLength(30);
+		expect(new Set(names).size).toBe(30);
 		expect(names).toEqual(
 			expect.arrayContaining([
 				'order_payment_link',
@@ -53,8 +54,14 @@ describe('the 29 MSG91 email templates', () => {
 				'gift_card_to_give',
 				'gift_card_reminder',
 				'newsletter_confirm',
+				'payment_reminder',
 			]),
 		);
+	});
+
+	it('keeps every subject within the 255 characters MSG91 takes', () => {
+		for (const template of TEMPLATES)
+			expect(template.subject.length, template.name).toBeLessThanOrEqual(SUBJECT_MAX);
 	});
 
 	it('passes MSG91’s Handlebars subset and our email rules, subjects included', () => {
@@ -279,18 +286,18 @@ describe('registering with MSG91', () => {
 		expect(registeredName('otp_login')).toBe('saha_textile_email_otp_login');
 	});
 
-	it('lists the templates in the brief’s order, C1 to C29', () => {
-		expect(TEMPLATES.map((t) => t.c).sort((a, b) => a - b)).toEqual(Array.from({ length: 29 }, (_, n) => n + 1));
+	it('lists the templates in the brief’s order, C1 to C30', () => {
+		expect(TEMPLATES.map((t) => t.c).sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, n) => n + 1));
 		const { index } = registrable();
-		expect(index.map((entry) => entry.c)).toEqual(Array.from({ length: 29 }, (_, n) => `C${n + 1}`));
+		expect(index.map((entry) => entry.c)).toEqual(Array.from({ length: 30 }, (_, n) => `C${n + 1}`));
 		expect(index.slice(0, 2).map((entry) => entry.key)).toEqual(['otp_register', 'otp_login']);
-		expect(index.at(-1).key).toBe('newsletter_confirm');
+		expect(index.at(-1).key).toBe('payment_reminder');
 	});
 
 	it('keeps the environment marks without values, and lists each file once with index.json last', () => {
 		const { files, problems } = registrable();
 		expect(problems).toEqual([]);
-		expect(files).toHaveLength(30);
+		expect(files).toHaveLength(31);
 		expect(files.at(-1)[0]).toBe('index.json');
 		expect(files[0]).toEqual(['saha_textile_email_otp_register.html', render(TEMPLATES[0])]);
 		expect(files[0][1]).toContain('[[logo_url]]');
@@ -391,5 +398,305 @@ describe('the newsletter confirmation email (consent brief, 23 Dec 2026)', () =>
 		expect(withCoupon).toContain('we’ll show you your welcome coupon');
 		expect(without).not.toContain('welcome coupon');
 		expect(without).toContain('Confirm my email');
+	});
+});
+
+/** A template's words as a reader sees them: tags out, spaces folded, none before a comma or full stop. */
+const wordsOf = (html) =>
+	html
+		.replace(/<[^>]+>/g, ' ')
+		.replace(/\s+/g, ' ')
+		.replace(/ ([,.])/g, '$1')
+		.trim();
+
+describe('the payment link email (templates brief j3, version 1.1, approved 24 Dec 2026)', () => {
+	const link = TEMPLATES.find((template) => template.name === 'order_payment_link');
+	const html = render(link);
+	/** Version 1.0, as registered on 22 Dec 2026: three fixed rows where 1.1 has its own; nothing else differs. */
+	const TOTALS_1_0 = totals([
+		['Subtotal', '{{subtotal}}'],
+		['Shipping', '{{shipping}}'],
+		['Total to pay', '{{total}}', true],
+	]);
+	const from = html.indexOf(TOTALS_1_0.slice(0, TOTALS_1_0.indexOf('{{subtotal}}')));
+	const until = html.indexOf('</table>', from) + '</table>'.length;
+	const html10 = html.slice(0, from) + TOTALS_1_0 + html.slice(until);
+	const row = (name, options, price) => ({ image: '', name, options, quantity: '1', price, total: price, note: '' });
+	/** What version 1.0 reads, as the server sent it before. */
+	const RUPEES = {
+		name: 'Kavita',
+		order_number: 'ST-2612-810894',
+		items: [
+			row('Ivory Tussar Silk Saree, Pink Border', '', '₹6,800'),
+			row('Bottle Green Katan Silk Saree', '', '₹8,900'),
+			row('Grey Paithani Silk Saree', 'With blouse piece', '₹7,250'),
+		],
+		subtotal: '₹22,950',
+		shipping: '₹100',
+		total: '₹23,050',
+		pays_by: 'card, UPI or net banking',
+		pay_url: 'https://sahatextile.com/pay/k8Qz2a',
+		valid_until: '30 Dec 2026, 10:42 India time',
+	};
+	const POUNDS = {
+		...RUPEES,
+		items: [
+			row('Ivory Tussar Silk Saree, Pink Border', '', '£65.45'),
+			row('Bottle Green Katan Silk Saree', '', '£85.66'),
+			row('Grey Paithani Silk Saree', 'With blouse piece', '£69.78'),
+		],
+		subtotal: '£220.89',
+		shipping: '£23.10',
+		total: '£243.99',
+		pays_by: 'PayPal balance or card',
+	};
+	/** What the server adds for version 1.1 when none of its rows applies. */
+	const NONE = { discount: '', extra_delivery: '', order_total: '', paid: '', left_later: '', is_part: false };
+	const PART = { ...RUPEES, order_total: '₹23,050', paid: '−₹5,000', left_later: '₹8,050', total: '₹10,000' };
+	const read = (data, source = html) => wordsOf(renderSample(source, data));
+
+	it.each([
+		['rupees', { ...RUPEES, ...NONE }],
+		['pounds', { ...POUNDS, ...NONE }],
+		['pounds, for an order in rupees (a link made before 25 Dec 2026)', { ...RUPEES, ...NONE, total: '£221.86' }],
+	])('renders a full payment in %s exactly as version 1.0 does', (_, data) => {
+		expect(renderSample(html, data)).toBe(renderSample(html10, data));
+		expect(read(data)).toContain(`Shipping ${data.shipping} Total to pay ${data.total} Pay ${data.total}`);
+	});
+
+	it('leaves version 1.0 as it was while 1.1 waits: none of the new values reaches it', () => {
+		const { order_total: _total, paid: _paid, left_later: _left, ...before } = PART;
+		const sent = { ...PART, discount: '−₹500', extra_delivery: '₹150', is_part: true };
+		expect(renderSample(html10, sent)).toBe(renderSample(html10, before));
+		expect(read(sent, html10)).toContain('Subtotal ₹22,950 Shipping ₹100 Total to pay ₹10,000 Pay ₹10,000');
+	});
+
+	it('shows a part payment’s rows, the last one the same as the button', () => {
+		expect(read({ ...PART, is_part: true })).toContain(
+			'Subtotal ₹22,950 Shipping ₹100 Order total ₹23,050 Already paid −₹5,000 Left to pay later ₹8,050 To pay now ₹10,000 Pay ₹10,000 The link works until',
+		);
+	});
+
+	it('shows a coupon under Subtotal and a split order’s extra delivery under Shipping', () => {
+		expect(
+			read({ ...PART, discount: '−₹500', extra_delivery: '₹150', order_total: '₹22,700', is_part: true }),
+		).toContain(
+			'Subtotal ₹22,950 Discount −₹500 Shipping ₹100 Extra delivery ₹150 Order total ₹22,700 Already paid',
+		);
+	});
+
+	it('draws one strong row, the last, in every case', () => {
+		for (const data of [RUPEES, { ...PART, is_part: true }, POUNDS]) {
+			const drawn = renderSample(html, data);
+			const table = drawn.slice(drawn.indexOf('>Subtotal<'));
+			const rowsDrawn = table.slice(0, table.indexOf('</table>')).split('</tr>').slice(0, -1);
+			expect(rowsDrawn.map((one) => one.includes('font-weight:700'))).toEqual([
+				...rowsDrawn.slice(1).map(() => false),
+				true,
+			]);
+		}
+	});
+
+	it('is registered with its new variables under the same name and subject', () => {
+		const { index } = registrable(PRODUCTION);
+		expect(index.find((entry) => entry.key === 'order_payment_link')).toMatchObject({
+			name: 'saha_textile_email_order_payment_link',
+			c: 'C23',
+			subject: 'Pay for your Saha Textile order {{order_number}}',
+			variables: [
+				'name',
+				'order_number',
+				'items',
+				'subtotal',
+				'discount',
+				'shipping',
+				'extra_delivery',
+				'order_total',
+				'paid',
+				'left_later',
+				'total',
+				'is_part',
+				'pays_by',
+				'pay_url',
+				'valid_until',
+			],
+		});
+	});
+});
+
+describe('the tax invoice email (templates brief round 11, k, approved 24 Dec 2026)', () => {
+	const invoice = TEMPLATES.find((template) => template.name === 'tax_invoice');
+	const html = render(invoice);
+	const PAID = {
+		order_number: 'ST-2612-810894',
+		invoice_number: 'TI/26-27/000005',
+		invoice_date: '23 Dec 2026',
+		order_url: 'https://sahatextile.com/account/orders/ST-2612-810894',
+		several_invoices: false,
+		is_unpaid: false,
+		amount: '',
+		credit_days: '',
+		due_date: '',
+		pay_url: '',
+	};
+	const CREDIT = {
+		...PAID,
+		order_number: 'ST-2612-632974',
+		invoice_number: 'TI/26-27/000006',
+		invoice_date: '22 Dec 2026',
+		order_url: '',
+		is_unpaid: true,
+		amount: '₹11,548',
+		credit_days: 30,
+		due_date: '21 Jan 2027',
+	};
+	const read = (data) => wordsOf(renderSample(html, data));
+
+	it('tells a paid order its invoice was made after the check, before it ships', () => {
+		expect(renderSample(invoice.subject, PAID)).toBe('Tax invoice for your Saha Textile order ST-2612-810894');
+		expect(read(PAID)).toContain(
+			'Your order ST-2612-810894 has been checked and packed. Its tax invoice is attached to this email as a PDF. We’ll email you again when it ships. Invoice number TI/26-27/000005 Invoice date 23 Dec 2026 You can also download it any time from your order page.',
+		);
+		expect(read(PAID)).not.toMatch(/dispatched|Amount due|Not paid yet|Pay online|payment link|more than one/);
+	});
+
+	it('tells a business on credit what is due and by when, and how to pay without a link', () => {
+		expect(renderSample(invoice.subject, CREDIT)).toBe(
+			'Saha Textile tax invoice TI/26-27/000006: ₹11,548 due by 21 Jan 2027',
+		);
+		expect(read(CREDIT)).toContain(
+			'Invoice number TI/26-27/000006 Invoice date 22 Dec 2026 Amount due ₹11,548 Payment Not paid yet, on 30 days’ credit Due by 21 Jan 2027 To pay online, reply to this email and we’ll send you a payment link.',
+		);
+		// A business order has no shop account, so no order page line.
+		expect(read(CREDIT)).not.toContain('your order page');
+		expect(read(CREDIT)).not.toContain('Pay online ');
+	});
+
+	it('shows the pay button only while a payment link is out', () => {
+		const withLink = renderSample(html, { ...CREDIT, pay_url: 'https://sahatextile.com/pay/k8Qz2a' });
+		expect(withLink).toContain('href="https://sahatextile.com/pay/k8Qz2a"');
+		expect(wordsOf(withLink)).toContain('Pay online');
+		expect(wordsOf(withLink)).not.toContain('reply to this email');
+		// A paid order never shows it, even if a link was left out.
+		expect(read({ ...PAID, pay_url: 'https://sahatextile.com/pay/k8Qz2a' })).not.toContain('Pay online');
+	});
+
+	it('says so when the order has one invoice for each place it leaves from', () => {
+		const sentence =
+			'Your order leaves from more than one of our places, so it has one tax invoice for each place. This email carries one of them.';
+		expect(read({ ...PAID, several_invoices: true })).toContain(sentence);
+		expect(read({ ...CREDIT, several_invoices: true })).toContain(sentence);
+		expect(read(PAID)).not.toContain(sentence);
+	});
+
+	it('keeps v1.0’s page title and is registered with its new variables', () => {
+		expect(html).toContain('<title>Tax invoice for your Saha Textile order</title>');
+		const { index } = registrable(PRODUCTION);
+		expect(index.find((entry) => entry.key === 'tax_invoice')).toMatchObject({
+			name: 'saha_textile_email_tax_invoice',
+			c: 'C18',
+			variables: [
+				'order_number',
+				'invoice_number',
+				'invoice_date',
+				'order_url',
+				'several_invoices',
+				'is_unpaid',
+				'amount',
+				'credit_days',
+				'due_date',
+				'pay_url',
+			],
+		});
+	});
+});
+
+describe('the payment reminder email (templates brief round 11, l, schedule set 24 Dec 2026)', () => {
+	const reminder = TEMPLATES.find((template) => template.name === 'payment_reminder');
+	const html = render(reminder);
+	const REM = {
+		name: 'Nandini Boutique',
+		invoice_number: 'TI/26-27/000006',
+		invoice_date: '22 Dec 2026',
+		order_number: 'ST-2612-632974',
+		amount: '₹11,548',
+		due_date: '21 Jan 2027',
+		pay_url: '',
+	};
+	const before = (days) => ({ ...REM, days, is_due_today: false, is_overdue: false });
+	const TODAY = { ...REM, days: '0 days', is_due_today: true, is_overdue: false };
+	const overdue = (days) => ({ ...REM, days, is_due_today: false, is_overdue: true });
+	const read = (data) => wordsOf(renderSample(html, data));
+	const BOX =
+		'Invoice number TI/26-27/000006 Invoice date 22 Dec 2026 Order ST-2612-632974 Amount due ₹11,548 Due date 21 Jan 2027';
+
+	it.each(['23 days', '21 days', '14 days', '7 days', '3 days', '1 day'])(
+		'reads right %s before the due day (weekly, then 7 and 3 days before)',
+		(days) => {
+			expect(renderSample(reminder.subject, before(days))).toBe(
+				'Reminder: ₹11,548 due on 21 Jan 2027 for Saha Textile invoice TI/26-27/000006',
+			);
+			expect(read(before(days))).toContain(
+				`Payment reminder Hello Nandini Boutique, payment for invoice TI/26-27/000006 is due in ${days}, on 21 Jan 2027. ${BOX} A copy of the invoice is attached to this email as a PDF.`,
+			);
+			expect(read(before(days))).not.toMatch(/Overdue by|soon/);
+		},
+	);
+
+	it('reads right on the due day, without the days', () => {
+		expect(renderSample(reminder.subject, TODAY)).toBe(
+			'Due today: ₹11,548 for Saha Textile invoice TI/26-27/000006',
+		);
+		expect(read(TODAY)).toContain(
+			`A payment is due today Hello Nandini Boutique, payment for invoice TI/26-27/000006 is due today, 21 Jan 2027. ${BOX} A copy`,
+		);
+		expect(read(TODAY)).not.toMatch(/0 days|Overdue by|due in/);
+	});
+
+	it.each(['1 day', '2 days', '4 days'])('reads right %s past the due day (every other day)', (days) => {
+		expect(renderSample(reminder.subject, overdue(days))).toBe(
+			'Overdue: ₹11,548 for Saha Textile invoice TI/26-27/000006',
+		);
+		expect(read(overdue(days))).toContain(
+			`A payment is overdue Hello Nandini Boutique, payment for invoice TI/26-27/000006 was due on 21 Jan 2027, ${days} ago. ${BOX} Overdue by ${days} A copy`,
+		);
+	});
+
+	it('offers the pay button only while a payment link is out, else the reply line', () => {
+		expect(read(before('3 days'))).toContain(
+			'To pay online, reply to this email and we’ll send you a payment link.',
+		);
+		const withLink = renderSample(html, { ...overdue('2 days'), pay_url: 'https://sahatextile.com/pay/k8Qz2a' });
+		expect(withLink).toContain('href="https://sahatextile.com/pay/k8Qz2a"');
+		expect(wordsOf(withLink)).not.toContain('reply to this email and we’ll send you a payment link');
+	});
+
+	it('is a transactional C30 email that says why it came, with no Unsubscribe', () => {
+		expect(reminder.kind).toBeUndefined();
+		expect(html).not.toContain('unsubscribe_url');
+		expect(wordsOf(html)).toContain(
+			'You’re getting this email because this address is the accounts contact of a business that buys from Saha Textile on credit.',
+		);
+		expect(wordsOf(html)).toContain(
+			'We send these reminders before and after a credit invoice’s due date until it is paid. Already paid? Thank you: a payment can take a day or two to reach our books. Reply with its reference and we’ll match it.',
+		);
+		expect(html).toContain('<title>Payment reminder from Saha Textile</title>');
+		const { index } = registrable(PRODUCTION);
+		expect(index.find((entry) => entry.key === 'payment_reminder')).toMatchObject({
+			name: 'saha_textile_email_payment_reminder',
+			c: 'C30',
+			variables: [
+				'name',
+				'invoice_number',
+				'invoice_date',
+				'order_number',
+				'amount',
+				'due_date',
+				'days',
+				'is_due_today',
+				'is_overdue',
+				'pay_url',
+			],
+		});
 	});
 });

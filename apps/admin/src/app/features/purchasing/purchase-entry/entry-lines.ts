@@ -360,6 +360,15 @@ export function warningText(
 			return t('warn_rate_mismatch', { bill: v['rateOnBill'], product: v['productRatePct'] });
 		case 'lookalike_bill':
 			return t('warn_lookalike_bill', { bill: v['billNumber'] });
+		// MC-03: the same bill number in another financial year (allowed, but a mistyped year looks just like it).
+		case 'bill_seen_other_year':
+			return v['number']
+				? t('warn_bill_seen_other_year', {
+						bill: v['billNumber'],
+						year: v['financialYear'],
+						number: v['number'],
+					})
+				: t('warn_bill_seen_other_year_draft', { bill: v['billNumber'], year: v['financialYear'] });
 		default:
 			return t(`warn_${warning.code}`);
 	}

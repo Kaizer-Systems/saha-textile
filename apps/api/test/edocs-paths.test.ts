@@ -8,6 +8,7 @@ import {
 	type EInvoiceGateway,
 	type EInvoiceResult,
 	type OrderSettingsRepository,
+	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,6 +99,8 @@ interface Options {
 	turnoverINR?: number;
 	locations?: unknown[];
 	shop?: Record<string, unknown> | null;
+	/** Settings › Shipping, for an order sent abroad; the shop's defaults when left out. */
+	shippingRules?: Pick<ShippingRuleRepository, 'getSettings'>;
 }
 
 function setup(options: Options = {}) {
@@ -141,7 +144,11 @@ function setup(options: Options = {}) {
 		save: async () => undefined,
 	};
 	let order = OrderSettings.parse({});
-	const orderRepo: OrderSettingsRepository = { get: async () => order, save: async (s) => (order = s) };
+	const orderRepo: OrderSettingsRepository = {
+		get: async () => order,
+		read: async () => ({ settings: order, unreadable: [], reason: '' }),
+		save: async (s) => (order = s),
+	};
 	const sent: unknown[] = [];
 	const gateway: EInvoiceGateway = {
 		test: async () => {
@@ -180,6 +187,7 @@ function setup(options: Options = {}) {
 			shop,
 			null,
 			signals,
+			options.shippingRules,
 		);
 	const bridge = copy();
 	const connect = async (path: 'irpDirect' | 'ewbDirect', enabledFrom: string | null = '2026-04-01') => {
@@ -219,7 +227,13 @@ const order = (patch: Record<string, unknown> = {}) =>
 		createdAt: '2026-11-22T10:00:00.000Z',
 		buyer: { name: 'Rang Mahal', gstin: '27AAKFR1234M1Z2', email: 'a@b.test', mobile: { number: '9830012345' } },
 		addresses: {
-			delivery: { fullName: 'Rang Mahal', line1: 'Linking Road', city: 'Mumbai', postalCode: '400050' },
+			delivery: {
+				fullName: 'Rang Mahal',
+				line1: 'Linking Road',
+				city: 'Mumbai',
+				postalCode: '400050',
+				gstStateCode: '27',
+			},
 		},
 		totalINR: 21_000,
 		...patch,
@@ -414,11 +428,11 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 	it('leaves an automatic e-way bill by hand until Part B comes from the courier, and a wrong adapter too', async () => {
 		const ewb = setup({ invoices: [INVOICE] });
 		await ewb.connect('ewbDirect');
-		expect(await ewb.bridge.raise(order(), 'eWayBill')).toEqual({ kind: 'notConnected' });
+		expect(await ewb.bridge.raise(order(), 'eWayBill')).toEqual({ kind: 'notConnected', why: 'part_b_needed' });
 		expect(ewb.calls.at(-1)).toMatchObject({ code: 'part_b_needed', documentNumber: INVOICE.number });
 		const wrong = setup({ invoices: [INVOICE], gatewayKind: 'eWayBill' });
 		await wrong.connect('irpDirect');
-		expect(await wrong.bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+		expect(await wrong.bridge.raise(order(), 'eInvoice')).toMatchObject({ kind: 'notConnected' });
 	});
 
 	it('cites the shipped invoice when none waits, and refuses where the law asks for no e-invoices', async () => {
@@ -439,7 +453,7 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 				},
 			});
 			await connect('irpDirect');
-			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected', why: 'unreachable' });
 			expect(calls.at(-1)).toMatchObject({ code: 'unreachable' });
 		}
 		for (const byDocument of [async () => null, async () => Promise.reject(new Error('gone'))]) {
@@ -451,18 +465,151 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 				byDocument,
 			});
 			await connect('irpDirect');
-			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
+			expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+				kind: 'notConnected',
+				why: 'duplicate_not_found',
+			});
 			expect(calls.at(-1)).toMatchObject({ code: 'duplicate_not_found' });
 		}
 	});
 
-	it('fills the parties from what is known, with stand-ins where nothing is', async () => {
+	it('fills the seller from what is known, with stand-ins where nothing is', async () => {
 		const { bridge, connect, sent } = setup({ invoices: [INVOICE], locations: [], shop: { gstin: GSTIN } });
 		await connect('irpDirect');
-		await bridge.raise(order({ addresses: undefined, buyer: undefined }), 'eInvoice');
+		await bridge.raise(order({ buyer: undefined }), 'eInvoice');
 		expect(sent[0]).toMatchObject({
 			SellerDtls: { LglNm: 'K.R. Marketing', Addr1: 'Barasat', Loc: 'NA' },
-			BuyerDtls: { LglNm: 'Rang Mahal', Addr1: 'Linking Road, Mumbai', Loc: 'NA' },
+			BuyerDtls: { LglNm: 'Rang Mahal', Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27' },
 		});
+	});
+
+	const surat = {
+		fullName: 'Rang Mahal',
+		line1: '14 Ring Road',
+		city: 'Surat',
+		postalCode: '395 002',
+		gstStateCode: '24',
+		country: 'IN',
+	};
+	const mumbai = {
+		fullName: 'Rang Mahal, Bandra store',
+		line1: 'Linking Road',
+		city: 'Mumbai',
+		postalCode: '400050',
+		gstStateCode: '27',
+		country: 'IN',
+	};
+	const billedTo = {
+		name: 'Rang Mahal',
+		line1: 'Linking Road',
+		line2: null,
+		city: 'Mumbai',
+		postalCode: '400050',
+		stateCode: '27',
+	};
+
+	it('names the buyer at the address the invoice is made out to, whole, wherever the parcel goes', async () => {
+		const { bridge, connect, sent } = setup({ invoices: [{ ...INVOICE, billedTo }] });
+		await connect('irpDirect');
+		// The invoice's own copy is sent, whatever stands on the order now.
+		await bridge.raise(order({ addresses: { billing: surat, delivery: surat } }), 'eInvoice');
+		expect(sent[0]).not.toHaveProperty('ShipDtls');
+		expect(sent[0]).toMatchObject({
+			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27', Pos: '27' },
+		});
+	});
+
+	it('sends the parcel’s own address as "Ship to" when the invoice keeps one, and refuses one without its PIN', async () => {
+		const shippedTo = {
+			name: 'Rang Mahal',
+			line1: '14 Ring Road',
+			line2: null,
+			city: 'Surat',
+			postalCode: '395 002',
+			stateCode: '24',
+		};
+		const away = setup({ invoices: [{ ...INVOICE, billedTo, shippedTo }] });
+		await away.connect('irpDirect');
+		await away.bridge.raise(order(), 'eInvoice');
+		expect(away.sent[0]).toMatchObject({
+			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27', Pos: '27' },
+			ShipDtls: {
+				Gstin: 'URP',
+				LglNm: 'Rang Mahal',
+				Addr1: '14 Ring Road',
+				Loc: 'Surat',
+				Pin: 395002,
+				Stcd: '24',
+			},
+			ValDtls: { AssVal: 20_000, IgstVal: 1_000, CgstVal: 0, SgstVal: 0, TotInvVal: 21_000 },
+		});
+		const lacking = setup({
+			invoices: [{ ...INVOICE, billedTo, shippedTo: { ...shippedTo, postalCode: '', stateCode: null } }],
+		});
+		await lacking.connect('irpDirect');
+		expect(await lacking.bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'delivery_address_pin, delivery_address_state',
+		});
+		expect(lacking.sent).toEqual([]);
+	});
+
+	it('takes the address of an older invoice from its order only when it is in the invoice’s State, and never guesses', async () => {
+		const old = setup({ invoices: [INVOICE] });
+		await old.connect('irpDirect');
+		// Billed in Mumbai, sent to Surat: the billing address, whole, and the parcel's beside it.
+		await old.bridge.raise(order({ addresses: { billing: mumbai, delivery: surat } }), 'eInvoice');
+		expect(old.sent[0]).toMatchObject({
+			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27' },
+		});
+		expect(old.sent[0]).toMatchObject({
+			ShipDtls: { Addr1: '14 Ring Road', Loc: 'Surat', Pin: 395002, Stcd: '24' },
+		});
+		// The invoice is for Maharashtra and the order's billing address is in Gujarat, or there is none.
+		for (const addresses of [{ billing: surat, delivery: mumbai }, undefined]) {
+			const answer = await old.bridge.raise(order({ addresses }), 'eInvoice');
+			expect(answer).toEqual({ kind: 'refused', message: 'billed_address_unknown' });
+			expect(old.calls.at(-1)).toMatchObject({ ok: false, code: 'billed_address_unknown' });
+		}
+		expect(old.sent).toHaveLength(1);
+	});
+
+	it('sends no invoice whose address lacks a PIN or a State, and says which', async () => {
+		for (const [lacks, message] of [
+			[{ postalCode: '' }, 'billed_address_pin'],
+			[{ postalCode: '040005' }, 'billed_address_pin'],
+			[{ stateCode: null }, 'billed_address_state'],
+			[{ postalCode: '4000', stateCode: null }, 'billed_address_pin, billed_address_state'],
+		] as const) {
+			const { bridge, connect, sent, calls } = setup({
+				invoices: [{ ...INVOICE, billedTo: { ...billedTo, ...lacks } }],
+			});
+			await connect('irpDirect');
+			expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'refused', message });
+			expect(calls.at(-1)).toMatchObject({ ok: false, message });
+			expect(sent).toEqual([]);
+		}
+	});
+
+	it('a parcel abroad under export off: the address in India the invoice is made out to, with no "Ship to"', async () => {
+		const london = {
+			fullName: 'Rang Mahal UK',
+			line1: '3 Drummond Street',
+			city: 'London',
+			postalCode: 'NW1 2HP',
+			country: 'GB',
+		};
+		const shippingRules = {
+			getSettings: async () => ({ abroadPolicy: 'exportOffIndianInvoice', homeCountry: 'IN' }) as never,
+		};
+		const made = setup({ invoices: [INVOICE], shippingRules });
+		await made.connect('irpDirect');
+		await made.bridge.raise(order({ addresses: { billing: mumbai, delivery: london } }), 'eInvoice');
+		expect(made.sent[0]).toMatchObject({
+			TranDtls: { SupTyp: 'B2B' },
+			BuyerDtls: { Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27', Pos: '27' },
+			ValDtls: { AssVal: 20_000, IgstVal: 1_000, CgstVal: 0, SgstVal: 0, TotInvVal: 21_000 },
+		});
+		expect(made.sent[0]).not.toHaveProperty('ShipDtls');
 	});
 });

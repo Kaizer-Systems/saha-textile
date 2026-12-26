@@ -11,6 +11,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseReturnUndoService } from './purchase-return-undo.service';
 import { AtPlace } from '../locations/place.decorator';
@@ -37,8 +38,9 @@ export class PurchaseReturnUndoController {
 	checks(
 		@Param('id') id: string,
 		@Query(new ZodValidationPipe(PurchaseReturnUndoQuery)) query: PurchaseReturnUndoQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.undos.checks(id, query.on);
+		return this.undos.checks(id, query.on, mayPostWhenClosed(principal));
 	}
 
 	@AtPlace('purchaseReturn', 'act')

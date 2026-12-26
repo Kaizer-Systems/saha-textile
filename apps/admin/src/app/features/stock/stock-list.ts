@@ -8,6 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
+import { everyRow } from '@core/lists/every-row';
 import {
 	PILLS,
 	RupeesPipe,
@@ -42,44 +43,88 @@ export interface StockTableRow {
 	id: string;
 	productId: string;
 	item: string;
-	category: string;
 	onHand: string;
 	held: string;
 	inOrders: string;
 	free: string;
+	sold: string;
 	status: string;
 	value: string;
 	lastReceived: string;
-	oldest: string;
 	row: StockListRow;
 }
 
 const muted = (text: string) => `<span class="text-muted">${text}</span>`;
+const small = (text: string, tone = 'text-muted') => `<small class="d-block ${tone}">${text}</small>`;
 
-/** One variant as i01 draws it: metres in every column for fabric, cost only for those allowed (P8). */
-export function toStockRow(
-	row: StockListRow,
-	t: (key: string, params?: Record<string, unknown>) => string,
-): StockTableRow {
+/** A piece older than this many days is drawn in red, as the "Older than 180 days" filter counts it. */
+const OLD_PIECE_DAYS = 180;
+
+type Translate = (key: string, params?: Record<string, unknown>) => string;
+
+/** Where the pieces are, under the item's name: being checked for an order, and each reason pieces are held for. */
+export function whereLines(row: StockListRow, t: Translate): string[] {
+	const qty = (units: number) => quantityText(units, row.soldBy, t);
+	return [
+		...(row.beingChecked ? [t('stock_being_checked', { qty: qty(row.beingChecked) })] : []),
+		...row.heldBy.map((hold) =>
+			t('stock_held_as', { qty: qty(hold.quantity), reason: t(`stock_held_as_${hold.reason}`) }),
+		),
+	];
+}
+
+/**
+ * Last received with its age under it; when an older piece is still on the shelf, that piece's age as well (in red
+ * past 180 days). The stock list's "Oldest piece" column is read here.
+ */
+export function lastReceivedCell(row: StockListRow, t: Translate): string {
+	if (!row.lastReceivedOn) return '—';
+	const days = row.lastReceivedDays;
+	const ago =
+		days === null
+			? ''
+			: small(
+					days === 0
+						? t('received_today')
+						: days === 1
+							? t('received_1_day_ago')
+							: t('received_n_days_ago', { count: days }),
+				);
+	const oldest = row.oldestPieceDays;
+	const older =
+		oldest !== null && days !== null && oldest > days
+			? small(
+					t('stock_oldest_piece_days', { count: oldest }),
+					oldest > OLD_PIECE_DAYS ? 'text-danger fw-semibold' : 'text-muted',
+				)
+			: '';
+	return `${shortDate(row.lastReceivedOn)}${ago}${older}`;
+}
+
+/**
+ * One variant as the stock list draws it: metres in every column for fabric, cost only for those allowed (P8). The
+ * category sits beside the SKU, and where the pieces are (being checked, held and why) under it.
+ */
+export function toStockRow(row: StockListRow, t: Translate): StockTableRow {
 	const qty = (units: number) => quantityText(units, row.soldBy, t);
 	return {
 		id: row.variantId,
 		productId: row.productId,
-		item: itemCell({ imageUrl: row.imageUrl, title: row.title, sku: row.sku, optionsLabel: row.optionsLabel }),
-		category: row.categoryName ? escapeHtml(row.categoryName) : '—',
+		item: itemCell({
+			imageUrl: row.imageUrl,
+			title: row.title,
+			sku: row.sku,
+			optionsLabel: [row.optionsLabel, row.categoryName].filter(Boolean).join(' · '),
+			note: whereLines(row, t),
+		}),
 		onHand: qty(row.onHand),
 		held: row.held ? qty(row.held) : muted('0'),
 		inOrders: row.inOrders ? qty(row.inOrders) : muted('0'),
 		free: `<strong>${qty(row.freeToSell)}</strong>`,
+		sold: row.soldToShip ? qty(row.soldToShip) : muted('0'),
 		status: pill(PILLS.stock[row.status], t(`stock_status_${row.status}`)),
 		value: row.valueAtCostINR === null ? '—' : rupees(row.valueAtCostINR),
-		lastReceived: row.lastReceivedOn ? shortDate(row.lastReceivedOn) : '—',
-		oldest:
-			row.oldestPieceDays === null
-				? '—'
-				: row.oldestPieceDays > 180
-					? `<span class="text-danger fw-semibold">${t('days_n', { count: row.oldestPieceDays })}</span>`
-					: t('days_n', { count: row.oldestPieceDays }),
+		lastReceived: lastReceivedCell(row, t),
 		row,
 	};
 }
@@ -162,16 +207,20 @@ export class StockList {
 	);
 	readonly categoryOptions = computed(() => categoryPaths(this.categoryRows(), this.transloco.getActiveLang()));
 	readonly tiles = computed(() => this.query.data()?.tiles ?? null);
-	readonly counts = computed(() => this.query.data()?.counts ?? { low: 0, out: 0, held: 0, older180: 0 });
+	readonly counts = computed(
+		() => this.query.data()?.counts ?? { low: 0, out: 0, held: 0, older180: 0, soldToShip: 0 },
+	);
 	readonly filters: ReadonlyArray<{
 		key: StockFilter;
 		label: string;
-		count: 'low' | 'out' | 'held' | 'older180' | null;
+		count: 'low' | 'out' | 'held' | 'soldToShip' | 'older180' | null;
 	}> = [
 		{ key: 'all', label: 'filter_all', count: null },
 		{ key: 'low', label: 'filter_low', count: 'low' },
 		{ key: 'out', label: 'filter_out', count: 'out' },
 		{ key: 'held', label: 'filter_held', count: 'held' },
+		// Sold on a tax invoice and not gone yet: no longer in On hand, though the pieces are still in the building.
+		{ key: 'sold_to_ship', label: 'sold_to_ship', count: 'soldToShip' },
 		{ key: 'older_180', label: 'filter_older_180', count: 'older180' },
 	];
 
@@ -183,17 +232,27 @@ export class StockList {
 			const cost = this.canSeeCost();
 			const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 			this.tableConfig.set({
+				// Columns sized to what they hold; below desktop width each row is a small card, so nothing scrolls sideways.
+				compact: true,
 				columns: [
-					{ title: 'item', dataField: 'item', width: 280 },
-					{ title: 'category', dataField: 'category' },
-					{ title: 'on_hand', dataField: 'onHand', align: 'end' },
-					{ title: 'held', dataField: 'held', align: 'end' },
-					{ title: 'in_orders', dataField: 'inOrders', align: 'end' },
-					{ title: 'free_to_sell', dataField: 'free', align: 'end' },
-					{ title: 'status', dataField: 'status', width: 130 },
-					...(cost ? [{ title: 'value_at_cost', dataField: 'value', align: 'end' as const }] : []),
-					{ title: 'last_received', dataField: 'lastReceived' },
-					{ title: 'oldest_piece', dataField: 'oldest' },
+					{ title: 'item', dataField: 'item', holds: 'name' },
+					{ title: 'on_hand', dataField: 'onHand', holds: 'count', align: 'end' },
+					{ title: 'held', dataField: 'held', holds: 'count', align: 'end' },
+					{ title: 'in_orders', dataField: 'inOrders', holds: 'count', align: 'end' },
+					{ title: 'free_to_sell', dataField: 'free', holds: 'count', align: 'end' },
+					{ title: 'sold_to_ship', dataField: 'sold', holds: 'count', align: 'end' },
+					{ title: 'status', dataField: 'status', holds: 'pill' },
+					...(cost
+						? [
+								{
+									title: 'value_at_cost',
+									dataField: 'value',
+									holds: 'money' as const,
+									align: 'end' as const,
+								},
+							]
+						: []),
+					{ title: 'last_received', dataField: 'lastReceived', holds: 'date' },
 				],
 				rowActions: [
 					{
@@ -299,14 +358,18 @@ export class StockList {
 
 	async exportList(save: CsvWriter = downloadCsv): Promise<void> {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
-		const all = await firstValueFrom(
-			this.gateway.list({
-				...this.where(),
-				filter: this.filter(),
-				...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
-				page: 1,
-				pageSize: 100,
-			}),
+		const query = {
+			...this.where(),
+			filter: this.filter(),
+			...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
+			pageSize: 100,
+		};
+		const all = await everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.gateway.list({ ...query, page }));
+				return { rows: items, total };
+			},
+			(row) => row.variantId,
 		);
 		const cost = this.canSeeCost();
 		save(
@@ -318,20 +381,26 @@ export class StockList {
 				t('on_hand'),
 				t('held'),
 				t('in_orders'),
+				t('being_checked'),
 				t('free_to_sell'),
+				t('sold_to_ship'),
 				...(cost ? [t('value_at_cost')] : []),
 				t('last_received'),
+				t('oldest_piece'),
 			],
-			all.items.map((row) => [
+			all.map((row) => [
 				row.sku,
 				[row.title, row.optionsLabel].filter(Boolean).join(' · '),
 				row.categoryName,
 				quantityText(row.onHand, row.soldBy, t),
 				quantityText(row.held, row.soldBy, t),
 				quantityText(row.inOrders, row.soldBy, t),
+				quantityText(row.beingChecked, row.soldBy, t),
 				quantityText(row.freeToSell, row.soldBy, t),
+				quantityText(row.soldToShip, row.soldBy, t),
 				...(cost ? [row.valueAtCostINR] : []),
 				row.lastReceivedOn,
+				row.oldestPieceDays === null ? null : t('days_n', { count: row.oldestPieceDays }),
 			]),
 		);
 	}

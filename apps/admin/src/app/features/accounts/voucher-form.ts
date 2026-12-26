@@ -1,10 +1,11 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter } from '@saha-textile/core-domain/days';
 import {
 	editTaxLines,
 	taxHeadOf,
@@ -14,6 +15,7 @@ import {
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { ledgerRefusal } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
@@ -22,7 +24,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
 
@@ -33,8 +35,8 @@ import type {
 	VoucherDraftWrite,
 	VoucherKind,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blankRow = (locationId = ''): JournalRow => ({ ledgerId: '', locationId, debit: '', credit: '', narration: '' });
 /** Paise as the rupees a box shows: blank for none. */
 const typed = (paise: number): string => (paise ? String(paise / 100) : '');
@@ -61,7 +63,7 @@ export function bankLineStart(
 	const locationId = params.get('location') ?? '';
 	return {
 		kind: into ? 'receipt' : 'payment',
-		date: params.get('date') ?? today(),
+		date: params.get('date') ?? '',
 		narration: params.get('narration') ?? '',
 		rows: [
 			{
@@ -100,7 +102,7 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner, PeriodPicker],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {
@@ -145,15 +147,20 @@ export class VoucherFormPage {
 	readonly kind = signal<HandKind>('journal');
 	/** Q4 Contra: money moving between your own cash and bank, written as its two lines. */
 	readonly contra = signal({ from: '', to: '', amount: '', slip: '' });
-	readonly date = signal(today());
+	readonly date = signal('');
 	readonly reverseOn = signal('');
+	private readonly dayBoxes = viewChildren(DateBox);
+	/** A planned reversal comes at least a day after the voucher's own. */
+	readonly ownDay = computed((): DateThing[] => [
+		{ event: 'after_voucher', on: this.date() ? dayAfter(this.date()) : null },
+	]);
 	readonly narration = signal('');
 	readonly rows = signal<JournalRow[]>([blankRow(), blankRow()]);
 	readonly posting = signal(false);
 	/** One key per form: a double click or a retry never posts twice. */
 	private readonly key = `jv-${crypto.randomUUID()}`;
 	readonly rupees = rupees;
-	/** How the date pickers show a day, in the admin's words (BN-3). */
+	/** A day in the admin's words (BN-3). */
 	readonly dayShown = (day: string): string => shortDate(day);
 
 	readonly chart = injectQuery(() => ({
@@ -293,6 +300,8 @@ export class VoucherFormPage {
 			c.enoughLines &&
 			c.locationsSet &&
 			!c.bothSides &&
+			!!this.date() &&
+			!this.dayBoxes().some((box) => box.invalid()) &&
 			this.periodState() !== 'locked' &&
 			(this.kind() !== 'contra' || this.contra().from !== this.contra().to)
 		);
@@ -363,15 +372,6 @@ export class VoucherFormPage {
 		if (voucher.kind === 'contra') this.contra.set(contraOf(rows));
 	}
 
-	/** B6-ED3: a day picked on the date picker (one day: from and to are that day). */
-	pickDate(choice: PeriodChoice): void {
-		if (choice.from) this.date.set(choice.from);
-	}
-
-	pickReverseOn(choice: PeriodChoice): void {
-		if (choice.from) this.reverseOn.set(choice.from);
-	}
-
 	/** Q3 Attach: files from the Media Library (bills, receipts), several allowed. */
 	async attach(): Promise<void> {
 		const popup = this.modals.open(FmPicker, {
@@ -430,10 +430,7 @@ export class VoucherFormPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_draft_saved'));
 			if (!this.draftId()) await this.router.navigate(['/accounts/vouchers/drafts', saved.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			this.notifier.showError(
-				this.transloco.translate(code === 'draft_changed' ? 'accounts_draft_changed' : 'accounts_draft_failed'),
-			);
+			this.refused(error, 'accounts_draft_failed');
 		} finally {
 			this.savingDraft.set(false);
 		}
@@ -524,25 +521,15 @@ export class VoucherFormPage {
 			);
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			const known: Record<string, string> = {
-				voucher_changed: 'accounts_voucher_changed',
-				cash_sheet_closed: 'accounts_cash_sheet_closed',
-				voucher_posted_by_document: 'accounts_refused_posted_by_document',
-				voucher_not_editable: 'accounts_voucher_not_editable',
-				location_out_of_scope: 'accounts_location_out_of_scope',
-			};
-			this.notifier.showError(
-				this.transloco.translate(
-					known[code] ??
-						(code.startsWith('voucher_problem:')
-							? `accounts_problem_${code.split(':')[1]}`
-							: 'accounts_post_failed'),
-				),
-			);
+			this.refused(error);
 		} finally {
 			this.posting.set(false);
 		}
+	}
+
+	/** Why the books refused the entry, in words: cash that is not there, a locked month, a draft posted meanwhile. */
+	private refused(error: unknown, failed = 'accounts_post_failed'): void {
+		this.notifier.showError(ledgerRefusal(error, (key, params) => this.transloco.translate(key, params), failed));
 	}
 
 	async post(): Promise<void> {
@@ -554,14 +541,7 @@ export class VoucherFormPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_voucher_posted', { number: voucher.number }));
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			this.notifier.showError(
-				this.transloco.translate(
-					code.startsWith('voucher_problem:')
-						? `accounts_problem_${code.split(':')[1]}`
-						: 'accounts_post_failed',
-				),
-			);
+			this.refused(error);
 		} finally {
 			this.posting.set(false);
 		}

@@ -1,7 +1,7 @@
 /**
  * The commands a change goes through on GitHub, in the order `pnpm pipeline:local` runs them on this
- * Mac (plan step 6). `.github/workflows/ci.yml` and `publish-images.yml` run each of these as a
- * `run:` line, and `stages.test.mjs` (part of `pnpm test:scripts`, so CI too) fails when the two
+ * Mac (plan step 6). `.github/workflows/ci.yml` (with its action `test-area`) and `publish-images.yml` run each of these as a
+ * `run:` line, or its `ci` form when the runners split the work, and `stages.test.mjs` (part of `pnpm test:scripts`, so CI too) fails when the two
  * drift apart: a listed command CI no longer runs, or a `pnpm`/`bash` command CI runs that is not
  * listed here or in CI_ONLY.
  */
@@ -14,9 +14,11 @@ export const CHECKS = [
 	{ name: 'Workspace packages', run: 'pnpm turbo run build --filter="./packages/*"' },
 	{ name: 'MongoDB', run: 'pnpm mongo:up' },
 	{ name: 'Redis', run: 'pnpm redis:up' },
-	{ name: 'Tests at 100% coverage', run: 'pnpm coverage' },
+	// On GitHub a job for each area (scripts/test-report/areas.mjs), in parallel; here all of them, one after the other.
+	{ name: 'Tests at 100% coverage', run: 'pnpm coverage', ci: 'pnpm coverage -- --area="$AREA" --tests' },
 	{ name: 'Production builds', run: 'pnpm build:product-apps' },
 	{ name: 'Browser tests on production builds', run: 'pnpm e2e:stack' },
+	{ name: 'The admin and the shop on their development servers', run: 'node e2e/stack/dev-servers.mjs' },
 	{ name: 'Business flows with two of every part', run: 'pnpm e2e:stack -- --two-copies' },
 	{
 		name: 'Two search copies kept in step',
@@ -45,6 +47,8 @@ export const PROOF = { name: 'Production stack proof', run: 'bash scripts/produc
 /**
  * Commands only a fresh GitHub runner needs: this Mac already has its packages, certificates and a
  * real apps/api/.env. The Release Console has its own job and is not part of the shop's pipeline.
+ * The developer portal and the layouts have theirs too, which run `node` commands (the portal's needs the git history,
+ * which a clean copy of a commit does not carry).
  */
 export const CI_ONLY = ['pnpm install --frozen-lockfile', 'pnpm setup:local-https', 'pnpm check:console'];
 

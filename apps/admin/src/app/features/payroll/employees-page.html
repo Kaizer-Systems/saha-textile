@@ -17,27 +17,40 @@
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold, the code under the name, the actions in one row. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table-fit table">
+		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_name' | transloco }}</th>
-					<th>{{ 'statement_location' | transloco }}</th>
-					<th>{{ 'payroll_col_joined' | transloco }}</th>
-					<th>PAN</th>
-					<th>UAN</th>
-					<th class="text-end">{{ 'payroll_col_monthly' | transloco }}</th>
-					<th></th>
+					<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
+					<th class="holds-name">{{ 'statement_location' | transloco }}</th>
+					<th class="holds-date">{{ 'payroll_col_joined' | transloco }}</th>
+					<th class="holds-number">PAN</th>
+					<th class="holds-number">UAN</th>
+					<th class="holds-money text-end">{{ 'payroll_col_monthly' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (e of employees.data() ?? []; track e.id) {
 				<tr [class.text-muted]="!!e.leftOn">
 					<td class="text-nowrap">
-						{{ e.name }} @if (e.code) {
+						<span
+							class="name-lines"
+							[title]="e.name"
+						>
+							{{ e.name }}
+						</span>
+						@if (e.code) {
 						<small class="d-block text-muted">{{ e.code }}</small>
 						}
 					</td>
-					<td class="text-nowrap">{{ locationName(e.locationId) }}</td>
+					<td class="text-nowrap">
+						<span
+							class="name-lines"
+							[title]="locationName(e.locationId)"
+						>
+							{{ locationName(e.locationId) }}
+						</span>
+					</td>
 					<td class="text-nowrap">{{ day(e.joinedOn) }}</td>
 					<td>{{ e.pan || '—' }}</td>
 					<td>{{ e.uan || '—' }}</td>
@@ -123,11 +136,11 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'payroll_col_scheme' | transloco }}</th>
-					<th>{{ 'payroll_col_starts_at' | transloco }}</th>
-					<th>{{ 'payroll_col_you_have' | transloco }}</th>
-					<th>{{ 'payroll_col_status' | transloco }}</th>
-					<th>{{ 'payroll_col_next_step' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_scheme' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_starts_at' | transloco }}</th>
+					<th class="holds-label">{{ 'payroll_col_you_have' | transloco }}</th>
+					<th class="holds-pill">{{ 'payroll_col_status' | transloco }}</th>
+					<th class="holds-text">{{ 'payroll_col_next_step' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -188,15 +201,6 @@
 						[ngModel]="f.name"
 						(ngModelChange)="patch({ name: $event })"
 					/>
-					@if (editing() && !f.userId) {
-					<!-- Brief 26 B8: My attendance needs the employee linked to a login. -->
-					<small
-						class="help-text d-block"
-						id="emp_no_login"
-					>
-						{{ 'payroll_emp_no_login' | transloco }}
-					</small>
-					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -227,6 +231,37 @@
 						[ngModel]="f.designation"
 						(ngModelChange)="patch({ designation: $event })"
 					/>
+				</div>
+				<div class="col-md-6">
+					<!-- My attendance, the person's own calendar and their leave find them by this login. -->
+					<label
+						class="form-label-title"
+						for="emp_login"
+					>
+						{{ 'payroll_emp_login' | transloco }}
+					</label>
+					<select2
+						class="custom-select keep-case"
+						id="emp_login"
+						[data]="loginOptions()"
+						[value]="f.userId ?? ''"
+						(update)="patch({ userId: $any($event.value) || null })"
+					/>
+					@if (!f.userId) {
+					<small
+						class="help-text d-block"
+						id="emp_no_login"
+					>
+						{{ 'payroll_emp_no_login' | transloco }}
+					</small>
+					} @else if (loginNote(); as note) {
+					<small
+						class="help-text d-block"
+						id="emp_login_note"
+					>
+						{{ note | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -268,13 +303,37 @@
 					>
 						{{ 'payroll_col_joined' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_joined"
-						type="date"
-						[ngModel]="f.joinedOn"
-						(ngModelChange)="patch({ joinedOn: $event })"
+					<app-date-box
+						boxId="emp_joined"
+						field="employee.joinedOn"
+						[record]="editing()?.id"
+						[required]="true"
+						[filled]="!editing()"
+						[saved]="editing()?.joinedOn"
+						[follows]="near().joinedOn.follows ?? []"
+						[precedes]="near().joinedOn.precedes ?? []"
+						[limits]="near().joinedOn"
+						[value]="f.joinedOn"
+						(valueChange)="patch({ joinedOn: $event })"
+						#joinedBox
 					/>
+					<!-- Date rules, Q19: words only; what the rules for adolescents ask isn't in the law data. -->
+					@if (adolescentUnder(); as years) {
+					<p
+						class="help-text text-warning mb-0"
+						id="emp_adolescent"
+					>
+						<i class="ri-error-warning-line"></i>
+						{{ 'payroll_adolescent_rules' | transloco: { years } }}
+					</p>
+					} @else if (ageUnknown()) {
+					<p
+						class="help-text mb-0"
+						id="emp_age_unknown"
+					>
+						{{ 'payroll_age_unknown' | transloco }}
+					</p>
+					}
 					<!-- Brief 26 OB-D2: a date set from memory, flagged for gratuity and service reports. -->
 					<div class="form-check mt-1">
 						<input
@@ -299,12 +358,15 @@
 					>
 						{{ 'payroll_left' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_left"
-						type="date"
-						[ngModel]="f.leftOn ?? ''"
-						(ngModelChange)="patch({ leftOn: $event || null })"
+					<app-date-box
+						boxId="emp_left"
+						field="employee.leftOn"
+						[record]="editing()?.id"
+						[saved]="editing()?.leftOn"
+						[follows]="near().leftOn.follows ?? []"
+						[value]="f.leftOn ?? ''"
+						(valueChange)="patch({ leftOn: $event || null })"
+						#leftBox
 					/>
 				</div>
 				<div class="col-md-3">
@@ -336,6 +398,14 @@
 						[ngModel]="f.aadhaar"
 						(ngModelChange)="patch({ aadhaar: $event })"
 					/>
+					@if (editing()?.unreadable?.includes('aadhaar')) {
+					<small
+						class="text-danger"
+						id="emp_aadhaar_unreadable"
+					>
+						{{ 'payroll_pii_unreadable' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -397,6 +467,14 @@
 						[ngModel]="f.bankAccount"
 						(ngModelChange)="patch({ bankAccount: $event })"
 					/>
+					@if (editing()?.unreadable?.includes('bankAccount')) {
+					<small
+						class="text-danger"
+						id="emp_bank_unreadable"
+					>
+						{{ 'payroll_pii_unreadable' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label
@@ -464,7 +542,7 @@
 				</div>
 			</div>
 			<span class="form-label-title d-block mt-3">{{ 'payroll_structure' | transloco }}</span>
-			@if (templates.data()?.length) {
+			@if (templates.data()?.length && !editing()?.payByRevision) {
 			<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 				<select
 					class="form-select w-auto"
@@ -483,8 +561,8 @@
 					id="emp_template_pay"
 					type="number"
 					min="0"
-					[attr.aria-label]="'payroll_monthly_pay' | transloco"
-					[placeholder]="'payroll_monthly_pay' | transloco"
+					[attr.aria-label]="(templateFromCtc() ? 'payroll_ctc_year' : 'payroll_monthly_pay') | transloco"
+					[placeholder]="(templateFromCtc() ? 'payroll_ctc_year' : 'payroll_monthly_pay') | transloco"
 					[ngModel]="templatePay()"
 					(ngModelChange)="templatePay.set(+$event)"
 				/>
@@ -512,6 +590,7 @@
 						type="number"
 						min="0"
 						[id]="'emp_s_' + h"
+						[disabled]="!!editing()?.payByRevision"
 						[ngModel]="f.structure[h] ?? 0"
 						(ngModelChange)="patchStructure(h, +$event)"
 					/>
@@ -523,6 +602,20 @@
 				{{ (c.meetsHalf ? 'payroll_half_ok' : 'payroll_half_short') | transloco: { share: c.basicShare, total:
 				c.total } }}
 			</small>
+			<!-- A change dated and used already: typed over here it would pay unseen arrears, so Revise pay asks for its day. -->
+			@if (editing(); as e) { @if (e.payByRevision) {
+			<small class="text-muted d-block mt-2">
+				{{ 'payroll_pay_by_revision' | transloco }}
+				<button
+					type="button"
+					class="btn btn-link btn-sm p-0"
+					id="emp_pay_revise"
+					(click)="revise(e)"
+				>
+					{{ 'payroll_revise_pay' | transloco }}
+				</button>
+			</small>
+			} }
 			<div class="row g-3 mt-1">
 				<div class="col-md-4">
 					<label
@@ -559,14 +652,19 @@
 			</div>
 			<!-- Brief 26 OB1, OB2: leave on the day added, worked out by the State's leave rules and editable. -->
 			@if (openingRows().length) {
-			<h6 class="mt-4 mb-2">{{ 'payroll_opening_title' | transloco: { day: day(today) } }}</h6>
+			<h6 class="mt-4 mb-2">{{ 'payroll_opening_title' | transloco: { day: day(today()) } }}</h6>
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_opening_balance' | transloco }}</th>
+							<th class="holds-money">{{ 'payroll_opening_balance' | transloco }}</th>
 							@for (r of openingRows(); track r.key) {
-							<th [title]="r.name">{{ r.key }}</th>
+							<th
+								class="holds-entry"
+								[title]="r.name"
+							>
+								{{ r.key }}
+							</th>
 							}
 						</tr>
 					</thead>
@@ -643,7 +741,7 @@
 						</tr>
 						<tr>
 							<td>
-								<b>{{ 'payroll_opening_balance_on' | transloco: { day: day(today) } }}</b>
+								<b>{{ 'payroll_opening_balance_on' | transloco: { day: day(today()) } }}</b>
 							</td>
 							@for (r of openingRows(); track r.key) {
 							<td [id]="'emp_open_balance_' + r.key">
@@ -712,12 +810,11 @@
 					>
 						{{ 'emp_shift_start' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="time"
-						id="emp_shift_start"
-						[ngModel]="sh.start"
-						(ngModelChange)="patchShift({ start: $event })"
+					<app-time-box
+						boxId="emp_shift_start"
+						[label]="'emp_shift_start' | transloco"
+						[value]="sh.start"
+						(valueChange)="patchShift({ start: $event })"
 					/>
 				</div>
 				<div class="col-md-3 col-6">
@@ -727,12 +824,11 @@
 					>
 						{{ 'emp_shift_end' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="time"
-						id="emp_shift_end"
-						[ngModel]="sh.end"
-						(ngModelChange)="patchShift({ end: $event })"
+					<app-time-box
+						boxId="emp_shift_end"
+						[label]="'emp_shift_end' | transloco"
+						[value]="sh.end"
+						(valueChange)="patchShift({ end: $event })"
 					/>
 				</div>
 				<div class="col-md-3 col-6">
@@ -864,6 +960,14 @@
 				</div>
 			</div>
 			<p class="help-text mt-1">{{ 'payroll_pt_person_help' | transloco }}</p>
+			<!-- GL-1: this company's own pay from before the books start, month by month. -->
+			<app-opening-pay-table
+				[setup]="openingPay.data() ?? null"
+				[joinedOn]="f.joinedOn"
+				[leftOn]="f.leftOn ?? null"
+				[value]="f.openingPay"
+				(valueChange)="patch({ openingPay: $event })"
+			/>
 			<h6 class="mt-4 mb-2">{{ 'payroll_tax_title' | transloco: { year: taxYear } }}</h6>
 			<div class="row g-3">
 				<div class="col-md-4">
@@ -873,12 +977,16 @@
 					>
 						{{ 'payroll_dob' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_dob"
-						type="date"
-						[ngModel]="f.dateOfBirth"
-						(ngModelChange)="patch({ dateOfBirth: $event || null })"
+					<app-date-box
+						boxId="emp_dob"
+						field="employee.dateOfBirth"
+						[record]="editing()?.id"
+						[saved]="editing()?.dateOfBirth"
+						[precedes]="near().dateOfBirth.precedes ?? []"
+						[limits]="near().dateOfBirth"
+						[value]="f.dateOfBirth ?? ''"
+						(valueChange)="patch({ dateOfBirth: $event || null })"
+						#bornBox
 					/>
 				</div>
 				<div class="col-md-4">
@@ -888,12 +996,14 @@
 					>
 						{{ 'payroll_tax_chosen_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="emp_chosen_on"
-						type="date"
-						[ngModel]="declaration()?.chosenOn"
-						(ngModelChange)="setDeclaration({ chosenOn: $event || null })"
+					<app-date-box
+						boxId="emp_chosen_on"
+						field="employee.regimeChosenOn"
+						[record]="taxYear"
+						[saved]="savedChoice()"
+						[value]="declaration()?.chosenOn ?? ''"
+						(valueChange)="setDeclaration({ chosenOn: $event || null })"
+						#choiceBox
 					/>
 				</div>
 			</div>
@@ -902,11 +1012,11 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'payroll_decl_what' | transloco }}</th>
-							<th>{{ 'payroll_decl_amount' | transloco }}</th>
-							<th>{{ 'payroll_decl_senior' | transloco }}</th>
-							<th>{{ 'payroll_decl_proof' | transloco }}</th>
-							<th>{{ 'payroll_decl_counts' | transloco }}</th>
+							<th class="holds-choice">{{ 'payroll_decl_what' | transloco }}</th>
+							<th class="holds-entry">{{ 'payroll_decl_amount' | transloco }}</th>
+							<th class="holds-text">{{ 'payroll_decl_senior' | transloco }}</th>
+							<th class="holds-pick">{{ 'payroll_decl_proof' | transloco }}</th>
+							<th class="holds-text">{{ 'payroll_decl_counts' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1109,12 +1219,12 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>
+							<th class="holds-text">
 								{{ 'payroll_tax_compare_title' | transloco: { age: ('payroll_age_' + t.ageBand |
 								transloco) } }}
 							</th>
-							<th class="text-end">{{ 'payroll_regime_old' | transloco }}</th>
-							<th class="text-end">{{ 'payroll_regime_new' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'payroll_regime_old' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'payroll_regime_new' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1147,7 +1257,17 @@
 				type="button"
 				class="btn btn-theme"
 				id="emp_save"
-				[disabled]="busy() || f.name.trim().length < 2 || !f.locationId"
+				[disabled]="
+					busy() ||
+					f.name.trim().length < 2 ||
+					!f.locationId ||
+					!f.joinedOn ||
+					!openingPayReady() ||
+					joinedBox.invalid() ||
+					leftBox.invalid() ||
+					bornBox.invalid() ||
+					choiceBox.invalid()
+				"
 				(click)="save()"
 			>
 				{{ 'save' | transloco }}
@@ -1175,10 +1295,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'emp_letter' | transloco }}</th>
-							<th>{{ 'emp_letter_issued' | transloco }}</th>
-							<th>{{ 'emp_letter_format' | transloco }}</th>
-							<th></th>
+							<th class="holds-text">{{ 'emp_letter' | transloco }}</th>
+							<th class="holds-date">{{ 'emp_letter_issued' | transloco }}</th>
+							<th class="holds-label">{{ 'emp_letter_format' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -1237,9 +1357,9 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'emp_form16_year' | transloco }}</th>
-							<th>{{ 'docf_field_taxRegime' | transloco }}</th>
-							<th></th>
+							<th class="holds-label">{{ 'emp_form16_year' | transloco }}</th>
+							<th class="holds-label">{{ 'docf_field_taxRegime' | transloco }}</th>
+							<th class="holds-actions"></th>
 						</tr>
 					</thead>
 					<tbody>

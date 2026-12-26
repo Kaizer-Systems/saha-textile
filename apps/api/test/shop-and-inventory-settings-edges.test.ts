@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /** A GSTIN with its right check character. */
 const valid = (gstin: string) => gstin.slice(0, 14) + (gstinProblem(gstin)?.expected ?? gstin.slice(14));
@@ -13,17 +16,44 @@ const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 
 describe('inventory settings, edges', () => {
 	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}) {
 		const settings = InventorySettings.parse(before);
-		const repository = { get: async () => settings, save: vi.fn(async () => undefined) };
+		const repository = { get: async () => settings, save: vi.fn(async (_next: unknown) => undefined) };
 		const support = {
 			record: vi.fn(async () => undefined),
 			nameOf: async () => 'Rina',
 			findRole: async (id: string) => roles[id] ?? null,
 			roleLabels: async () => ({}),
+			staleConflict: async ({ current }: { current: unknown }) => ({ stale: current }),
+			guardStale: async (work: () => Promise<void>) => work(),
 		};
-		return { service: new InventorySettingsService(repository as never, support as never), settings, support };
+		const service = new InventorySettingsService(repository as never, support as never);
+		return { service, settings, support, repository, saved: repository.save };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
-		({ ...settings, ...over }) as never;
+		({ ...settings, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
+
+	it('keeps who does each step and the books-closed date to the super admin, saying which was tried', async () => {
+		const { service, settings, support } = build();
+		const steps = write(settings, { stepRules: { ...settings.stepRules, postRoleId: 'role_1' } });
+		await expect(service.update(steps, 'adm_1')).rejects.toMatchObject({
+			response: { issues: [{ path: ['step_rules_super_admin', 'stepRules'] }] },
+		});
+		await expect(service.update(write(settings, { booksClosedUpTo: '2026-10-31' }), 'adm_1')).rejects.toMatchObject(
+			{
+				response: { issues: [{ path: ['books_closed_super_admin', 'booksClosedUpTo'] }] },
+			},
+		);
+		expect(support.record).toHaveBeenCalledTimes(2);
+	});
+
+	it('leaves the year-end count’s distance to Settings › Date rules unless the save names it', async () => {
+		const { service, settings, saved } = build({ yearEndCount: { rollDays: 45 } });
+		const { yearEndCount, ...rest } = settings;
+		await service.update(write(rest as InventorySettings, { heldReminderDays: 21 }), 'adm_1');
+		expect(saved.mock.lastCall?.[0]).toMatchObject({ heldReminderDays: 21 });
+		expect(saved.mock.lastCall?.[0]).not.toHaveProperty('yearEndCount');
+		await service.update(write(settings), 'adm_1');
+		expect(saved.mock.lastCall?.[0]).toMatchObject({ yearEndCount });
+	});
 
 	it('refuses a step role that no longer exists', async () => {
 		const { service, settings } = build();
@@ -46,13 +76,34 @@ describe('inventory settings, edges', () => {
 		await expect(
 			service.update(write(settings, { business: business(wrongDigit(WB)) }), null),
 		).rejects.toMatchObject({
-			response: { issues: [{ message: `The GSTIN should end in ${WB[14]}.` }] },
+			response: { issues: [{ code: 'gstin_check_digit', params: { expected: WB[14] } }] },
 		});
 		await expect(
 			service.update(write(settings, { business: business('NOT-A-GSTIN') }), null),
 		).rejects.toMatchObject({
 			response: { issues: [{ message: 'That is not a GSTIN.' }] },
 		});
+	});
+
+	it('refuses a role that lacks the step’s permission, naming the role', async () => {
+		const { service, settings } = build({}, { role_1: { id: 'role_1', label: 'Store keeper', permissions: [] } });
+		for (const step of ['draft', 'check', 'post', 'payment'])
+			await expect(
+				service.update(
+					write(settings, { stepRules: { ...settings.stepRules, [`${step}RoleId`]: 'role_1' } }),
+					'adm_1',
+					{ superAdmin: true },
+				),
+			).rejects.toMatchObject({
+				response: {
+					issues: [
+						{
+							path: [`role_cannot_${step}`, `stepRules.${step}RoleId`],
+							params: { role: 'Store keeper' },
+						},
+					],
+				},
+			});
 	});
 
 	it('stores a typed GSTIN upper-case and says the shop’s details changed', async () => {
@@ -98,6 +149,42 @@ describe('inventory settings, edges', () => {
 		await service.update(write(settings), 'adm_1');
 		expect(support.record).not.toHaveBeenCalled();
 	});
+
+	it('refuses a page older than someone’s save, before its old books date reads as an attempt to change it', async () => {
+		const saved = { updatedAt: '2026-12-26T04:00:00.000Z', updatedBy: 'adm_owner' };
+		const { service, settings, support, repository } = build({ booksClosedUpTo: '2026-11-30', ...saved });
+		for (const expectedUpdatedAt of [null, '2026-12-25T04:00:00.000Z'])
+			await expect(
+				service.update(write(settings, { booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
+			).rejects.toEqual({ stale: { version: 0, ...saved } });
+		expect([support.record.mock.calls, repository.save.mock.calls]).toEqual([[], []]);
+		await service.update(write(settings, { marginFloorPct: 25 }), 'adm_1');
+		expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ marginFloorPct: 25 }), saved.updatedAt);
+		// Never saved, so read by nobody before: no one to name.
+		const first = build();
+		await expect(
+			first.service.update(write(first.settings, { expectedUpdatedAt: saved.updatedAt }), 'adm_1'),
+		).rejects.toEqual({ stale: { version: 0, updatedAt: '', updatedBy: null } });
+	});
+
+	it('names a change of how the year-end stock is counted', async () => {
+		const said = async (before: unknown, yearEndCount: unknown) => {
+			const { service, settings, support } = build({ yearEndCount: before });
+			await service.update(write(settings, { yearEndCount }), 'adm_1');
+			return (support.record.mock.lastCall as unknown as [{ text: string }] | undefined)?.[0].text;
+		};
+		const days = "Rina changed the most days between the year-end count and the year's last day from";
+		expect(await said(undefined, { rollDays: 30, cycleCounts: false })).toBe(
+			`${days} the rules' own number to 30.`,
+		);
+		expect(await said({ rollDays: 30 }, { cycleCounts: true })).toBe(
+			`${days} 30 to the rules' own number; "cycle counts settle the year-end stock" on.`,
+		);
+		expect(await said({ rollDays: 30, cycleCounts: true }, { rollDays: 30, cycleCounts: false })).toBe(
+			'Rina changed "cycle counts settle the year-end stock" off.',
+		);
+		expect(await said({ rollDays: 30 }, { rollDays: 30, cycleCounts: false })).toBeUndefined();
+	});
 });
 
 describe('shop details, edges', () => {
@@ -140,6 +227,16 @@ describe('shop details, edges', () => {
 		const impact = await build({ home: '00' }).service.impact(WB);
 		expect(impact.stateFrom).toEqual({ code: '00', name: '00' });
 		expect(impact.stateTo).toEqual({ code: '19', name: 'West Bengal' });
+	});
+
+	it('refuses someone without Edit shop details, and keeps the attempt', async () => {
+		const { service, support } = build();
+		await expect(
+			service.update({ legalName: 'Saha Textile', gstin: WB, expectedUpdatedAt: null } as never, 'adm_1', {
+				canEdit: false,
+			}),
+		).rejects.toMatchObject({ response: { message: 'shop_details_edit_only' } });
+		expect(support.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'shop_details.refused' }));
 	});
 
 	it('refuses a GSTIN that is not a GSTIN', async () => {

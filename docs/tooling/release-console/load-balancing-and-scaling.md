@@ -3,7 +3,7 @@ title: Load balancing and scaling
 description: Run › Load balancing, Edge › Cloudflare › Server rotation, the Copies panel and Run › Servers › Scaling in the Release Console; how visitors are spread over servers and copies, taking a server or a copy out of traffic, scaling a part, and the scaling settings and activity.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 search_keywords: release console load balancing server rotation cloudflare nginx copies take out put back traffic watchers scale copies scaling settings activity watch only scale.yml traffic.yml rotation.yml
 source_of_truth:
     - apps/release-console/src/app/screens/balancing-screen.ts

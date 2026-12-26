@@ -24,6 +24,11 @@
       "import": "./dist/esm/ist-time.js",
       "default": "./dist/catalog/ist-time.js"
     },
+    "./days": {
+      "types": "./dist/days/days.d.ts",
+      "import": "./dist/esm/days/days.js",
+      "default": "./dist/days/days.js"
+    },
     "./title-case": {
       "types": "./dist/catalog/title-case.d.ts",
       "import": "./dist/esm/title-case.js",
@@ -104,17 +109,37 @@
       "import": "./dist/esm/gift-cards/gift-card-basics.js",
       "default": "./dist/gift-cards/gift-card-basics.js"
     },
+    "./countries": {
+      "types": "./dist/countries/country-choices.d.ts",
+      "import": "./dist/esm/countries/country-choices.js",
+      "default": "./dist/countries/country-choices.js"
+    },
     "./edit-tax-lines": {
       "types": "./dist/ledger/edit-tax-lines.d.ts",
       "import": "./dist/esm/edit-tax-lines/ledger/edit-tax-lines.js",
       "default": "./dist/ledger/edit-tax-lines.js"
+    },
+    "./access": {
+      "types": "./dist/auth/access-entry.d.ts",
+      "import": "./dist/esm/access/auth/access-entry.js",
+      "default": "./dist/auth/access-entry.js"
+    },
+    "./order-rules": {
+      "types": "./dist/orders/order-rules-entry.d.ts",
+      "import": "./dist/esm/order-rules/orders/order-rules-entry.js",
+      "default": "./dist/orders/order-rules-entry.js"
+    },
+    "./date-rules": {
+      "types": "./dist/date-rules/date-rules-entry.d.ts",
+      "import": "./dist/esm/date-rules/date-rules/date-rules-entry.js",
+      "default": "./dist/date-rules/date-rules-entry.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.days-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.countries-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json && tsc -p tsconfig.access-esm.json && tsc -p tsconfig.order-rules-esm.json && tsc -p tsconfig.date-rules-esm.json",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint .",
     "test": "vitest run"

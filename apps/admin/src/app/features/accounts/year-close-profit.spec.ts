@@ -1,14 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -142,18 +146,19 @@ function mount(view: unknown, gateway: Record<string, unknown> = {}, permissions
 		imports: [
 			YearClosePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { year_close_problem_year_close_closed: 'This year is already closed.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: YearCloseGateway, useValue: calls },
 			{ provide: CompanyGateway, useValue: { profile: () => of({ booksStartOn: null }) } },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({ year: '2025-26' })) } },
 		],
 	});
@@ -443,11 +448,15 @@ describe('a loss year and a refused choice at year close (YC1)', () => {
 	});
 
 	it('keeps what was picked and typed when saving the choice is refused, so it can be put right', async () => {
-		const confirm = vi.fn(() => throwError(() => ({ error: { message: 'year_close_closed' } })));
+		const confirm = vi.fn(() =>
+			throwError(() => ({
+				error: { error: { issues: [{ code: 'year_close_closed', message: 'year_close_closed' }] } },
+			})),
+		);
 		const { page, notifier } = await opened(COMPANY, { confirm });
 		page.setReserve({ reserveBasis: 'amount', reserveValue: 30_000 });
 		await page.saveChoice();
-		expect(notifier.showError).toHaveBeenCalledWith('year_close_problem_year_close_closed');
+		expect(notifier.showError).toHaveBeenCalledWith('This year is already closed.');
 		expect(page.picked()).toEqual(choice('to_general_reserve', { reserveBasis: 'amount', reserveValue: 30_000 }));
 		expect(page.dirty()).toBe(true);
 	});

@@ -5,16 +5,18 @@ import { FormControl, FormGroup } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { NgbDate, NgbDateParserFormatter, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import { FormProduct } from './form-product';
 
@@ -27,9 +29,6 @@ vi.mock('@data-access/queries/product.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
-}));
-vi.mock('@data-access/queries/tag.queries', () => ({
-	injectTagsQuery: (p: () => unknown) => (p(), { data: signal(undefined) }),
 }));
 vi.mock('@data-access/queries/tax.queries', () => ({
 	injectTaxesQuery: (p: () => unknown) => (p(), { data: taxes }),
@@ -150,6 +149,12 @@ const render = (
 			{ provide: HttpClient, useValue: {} },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
 			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
+			{
 				provide: ActivatedRoute,
 				useValue: {
 					params: new BehaviorSubject(options.params ?? {}),
@@ -172,6 +177,7 @@ const render = (
 		],
 	});
 	TestBed.overrideComponent(FormProduct, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormProduct);
 	fixture.componentRef.setInput('type', options.type ?? 'edit');
 	fixture.detectChanges();
@@ -180,7 +186,6 @@ const render = (
 };
 const editing = (overrides: Record<string, unknown> = {}) =>
 	render({ params: { id: 'p1' }, product: detail(overrides) });
-const day = (value: number) => new NgbDate(2026, 11, value);
 
 afterEach(() => {
 	for (const value of [catalog, categories, taxes, shippingOverview]) value.set(undefined);
@@ -394,61 +399,16 @@ describe('FormProduct search', () => {
 	});
 });
 
-describe('FormProduct dates', () => {
-	it('builds a range and restarts on an earlier pick', () => {
-		const { page } = render();
-		page.fromDate = null;
-		page.toDate = null;
-		page.onDateSelection(day(5));
-		expect(page.form.value.sale_starts_at).toBe('2026-11-5');
-		page.onDateSelection(day(9));
-		expect(page.form.value.sale_expired_at).toBe('2026-11-9');
-		page.onDateSelection(day(7));
-		expect(page.toDate).toBeNull();
-		page.onDateSelection(day(2));
-		expect(page.fromDate?.day).toBe(2);
-		page.onDateSelection(null as never);
-		expect(page.fromDate).toBeNull();
-	});
-
-	it('marks hovered, inside and range days', () => {
-		const { page } = render();
-		page.fromDate = day(5);
-		page.toDate = null;
-		page.hoveredDate = day(9);
-		expect(page.isHovered(day(7))).toBe(true);
-		expect(page.isRange(day(7))).toBe(true);
-		page.toDate = day(9);
-		expect(page.isInside(day(7))).toBe(true);
-		expect(page.isRange(day(5))).toBe(true);
-		expect(page.isRange(day(9))).toBe(true);
-		expect(page.isRange(day(7))).toBe(true);
-		expect(page.isRange(day(20))).toBeFalsy();
-	});
-
-	it('validates typed dates', () => {
-		const { page } = render();
-		const formatter = TestBed.inject(NgbDateParserFormatter);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 11, day: 5 });
-		expect(page.validateInput(null, 'ok')?.day).toBe(5);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce(null);
-		expect(page.validateInput(day(1), 'no')?.day).toBe(1);
-		vi.spyOn(formatter, 'parse').mockReturnValueOnce({ year: 2026, month: 13, day: 5 });
-		expect(page.validateInput(day(1), 'bad')?.day).toBe(1);
-	});
-});
-
 describe('FormProduct pickers', () => {
 	const image = { id: 4 } as never;
 
 	it('stores categories and tags, ignoring anything else', () => {
 		const { page } = render();
 		page.selectCategoryItem([1] as never);
-		page.selectTagItem([2] as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: [2] });
+		page.selectTagItem(['ptag_2']);
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['ptag_2'] });
 		page.selectCategoryItem('x' as never);
-		page.selectTagItem('x' as never);
-		expect(page.form.value).toMatchObject({ categories: [1], tags: [2] });
+		expect(page.form.value).toMatchObject({ categories: [1], tags: ['ptag_2'] });
 	});
 
 	it('stores single images, clears them, and ignores lists', () => {
@@ -640,6 +600,7 @@ describe('FormProduct.submit', () => {
 			hsnCode: null,
 			soldBy: 'piece',
 			returnable: null,
+			tagChange: { putOn: [], takeOff: [] },
 			variants: [
 				{
 					id: 'v1',
@@ -816,6 +777,29 @@ describe('FormProduct inventory and HSN (F01, F02, A01)', () => {
 		open.mockRestore();
 	});
 
+	it('keeps the saved main category when the box opens, and asks about the HSN once it is taken off', () => {
+		const { page } = editing({ content: content({ categoryIds: ['tant', 'banarasi'] }) });
+		categories.set(tree());
+		page.form.get('hsn_code')?.setValue('5208');
+		const open = vi.spyOn(TestBed.inject(NgbModal), 'open').mockReturnValue({
+			componentInstance: { start: vi.fn() },
+			result: Promise.reject(new Error('closed')),
+		} as never);
+		const box = TestBed.createComponent(AdvancedDropdown);
+		box.componentInstance.selectedItem.subscribe((ids) => page.selectCategoryItem(ids.map(String)));
+		box.componentRef.setInput('subArrayKey', 'subcategories');
+		box.componentRef.setInput('options', tree().data);
+		box.componentRef.setInput('selectedOption', page.selectedCategories);
+		box.detectChanges();
+		expect(page.form.get('categories')?.value).toEqual(['tant', 'banarasi']);
+		expect(open).not.toHaveBeenCalled();
+		box.componentInstance.removeItem({ id: 'tant' });
+		expect(page.form.get('categories')?.value).toEqual(['banarasi']);
+		expect(page.form.get('hsn_code')?.value).toBe('5007');
+		expect(open).toHaveBeenCalledTimes(1);
+		open.mockRestore();
+	});
+
 	it('fills the HSN quietly on the first category of a new product', () => {
 		const { page } = render();
 		categories.set(tree());
@@ -972,7 +956,11 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		expect(page.form.get('sku')?.value).toBe('KAN-1');
 		expect(page.soldBy()).toBe('metre');
 		expect(page.draft()?.kind).toBe('new');
-		const missing = render({ type: 'create', query: { draft: 'gone' } });
+		const missing = render({
+			type: 'create',
+			query: { draft: 'gone' },
+			drafts: { get: vi.fn(() => throwError(() => ({ status: 404 }))) },
+		});
 		await flush();
 		expect(missing.toasts.showError).toHaveBeenCalledWith('draft_not_found');
 	});
@@ -1042,6 +1030,88 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		expect(page.form.get('weight')?.value).toBe(700);
 		expect(page.conflicts()).toEqual([]);
 		expect(service.saveCatalogProduct).toHaveBeenCalled();
+	});
+
+	it('opens and saves a draft of changes kept while the form had boxes it no longer has', async () => {
+		const mine = editing();
+		await flush();
+		mine.page.form.get('low_stock_threshold')?.setValue(9);
+		const kept = mine.page.snapshot();
+		const gone = {
+			safe_checkout: 0,
+			encourage_view: 0,
+			return_policy_text: 'Within a week',
+			stock_status: 'out_of_stock',
+		};
+		const { page, service } = render({
+			params: { id: 'p1' },
+			product: detail({}),
+			query: { draft: 'pdr_3' },
+			drafts: {
+				get: vi.fn(() =>
+					of({
+						id: 'pdr_3',
+						kind: 'edit',
+						productId: 'p1',
+						form: { ...kept, raw: { ...kept.raw, ...gone } },
+						changes: [
+							{ path: 'raw.safe_checkout', from: 1 },
+							{ path: 'raw.encourage_view', from: 1 },
+							{ path: 'raw.return_policy_text', from: null },
+							{ path: 'raw.stock_status', from: 'in_stock' },
+							{ path: 'raw.low_stock_threshold', from: 2 },
+						],
+						updatedAt: 'u',
+						createdAt: 'c',
+					}),
+				),
+			},
+		});
+		await flush();
+		expect(page.conflicts()).toEqual([]);
+		expect(page.form.get('low_stock_threshold')?.value).toBe(9);
+		page.submit();
+		await flush();
+		expect(service.saveCatalogProduct).toHaveBeenCalledWith(
+			'p1',
+			expect.objectContaining({ lowStockThreshold: 9 }),
+		);
+	});
+
+	it('sends the tags it put on and took off, never the list, and lays a draft’s over what others changed', async () => {
+		const sent = (service: { saveCatalogProduct: ReturnType<typeof vi.fn> }) =>
+			(service.saveCatalogProduct.mock.calls[0]?.[1] as { tagChange: unknown }).tagChange;
+		const open = render({ params: { id: 'p1' }, product: detail({ tags: ['a', 'b'] }) });
+		await flush();
+		open.page.selectTagItem(['b', 'c']);
+		const form = open.page.snapshot();
+		open.page.submit();
+		expect(sent(open.service)).toEqual({ putOn: ['c'], takeOff: ['a'] });
+		// The same change kept as a draft; by the time it is opened again somebody took "b" off and put "x" on.
+		const { page, service } = render({
+			params: { id: 'p1' },
+			product: detail({ tags: ['a', 'x'] }),
+			query: { draft: 'pdr_4' },
+			drafts: {
+				get: vi.fn(() =>
+					of({
+						id: 'pdr_4',
+						kind: 'edit',
+						productId: 'p1',
+						form,
+						changes: [{ path: 'raw.tags', from: ['a', 'b'] }],
+						updatedAt: 'u',
+						createdAt: 'c',
+					}),
+				),
+			},
+		});
+		await flush();
+		expect(page.conflicts()).toEqual([]);
+		expect(page.selectedTags).toEqual(['x', 'c']);
+		page.submit();
+		await flush();
+		expect(sent(service)).toEqual({ putOn: ['c'], takeOff: ['a'] });
 	});
 
 	it('names a waiting draft: yours to continue or discard, a colleague’s as a note', async () => {

@@ -53,15 +53,30 @@ describe('the books start day (DT-03)', () => {
 	});
 
 	it('never moves after the earliest posted document, and only the super admin moves it earlier', () => {
-		const at = { current: '2025-04-01', earliestEntryOn: '2025-04-10', superAdmin: false };
+		const at = {
+			current: '2025-04-01',
+			earliestEntryOn: '2025-04-10',
+			openingBalancesOn: null,
+			superAdmin: false,
+		};
 		expect(booksStartMoveProblem({ ...at, next: '2025-04-11' })).toBe('books_start_after_first_entry');
 		expect(booksStartMoveProblem({ ...at, next: '2025-04-10' })).toBeNull();
 		expect(booksStartMoveProblem({ ...at, next: '2025-04-01' })).toBeNull();
 		expect(booksStartMoveProblem({ ...at, next: '2024-04-01' })).toBe('books_start_earlier_super_admin');
 		expect(booksStartMoveProblem({ ...at, next: '2024-04-01', superAdmin: true })).toBeNull();
 		expect(
-			booksStartMoveProblem({ current: null, next: '2030-01-01', earliestEntryOn: null, superAdmin: false }),
+			booksStartMoveProblem({
+				current: null,
+				next: '2030-01-01',
+				earliestEntryOn: null,
+				openingBalancesOn: null,
+				superAdmin: false,
+			}),
 		).toBeNull();
+		// The opening balances stay on the eve: the books can't start later than the day after them.
+		const eve = { ...at, earliestEntryOn: null, openingBalancesOn: '2025-03-31' };
+		expect(booksStartMoveProblem({ ...eve, next: '2025-04-01' })).toBeNull();
+		expect(booksStartMoveProblem({ ...eve, next: '2025-04-02' })).toBe('books_start_after_first_entry');
 		expect(BOOKS_START_NEEDED).toBe('books_start_needed');
 	});
 
@@ -83,9 +98,9 @@ describe('last year’s turnover (MC-01)', () => {
 	});
 
 	it('reads the year before the payment’s year', () => {
-		expect(precedingFinancialYear('2026-04-01')).toBe('2025-26');
-		expect(precedingFinancialYear('2026-03-31')).toBe('2024-25');
-		expect(precedingFinancialYear('2000-01-15')).toBe('1998-99');
+		expect(precedingFinancialYear('2026-04-01', 4)).toBe('2025-26');
+		expect(precedingFinancialYear('2026-03-31', 4)).toBe('2024-25');
+		expect(precedingFinancialYear('2000-01-15', 4)).toBe('1998-99');
 		expect(precedingFinancialYear('2026-07-01', 1)).toBe('2025');
 	});
 

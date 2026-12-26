@@ -1,4 +1,4 @@
-import { Order, OrderSettings, type PaymentAttempt } from '@saha-textile/contracts';
+import { Order, OrderPayment, OrderSettings, type PaymentAttempt, type PaymentRequest } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { cancelledAsUnpaid } from '../src/shop-checkout/shop-payments.service';
@@ -105,7 +105,7 @@ describe('a shop order still unpaid a day after Pay', () => {
 		});
 	});
 
-	it('asks about every attempt but those already refunded, and an attempt whose gateway is gone needs no answer', async () => {
+	it('asks about every attempt but those already refunded', async () => {
 		const asked = vi.fn(async () => null);
 		const h = await waiting({
 			gateways: (g) => ({ ...g, inr: { ...(g.inr as object), fetchPaymentStatus: asked } }),
@@ -118,7 +118,6 @@ describe('a shop order still unpaid a day after Pay', () => {
 			state: 'captured',
 			refund: { reference: 'R1', outcome: 'accepted', soldOutLineIds: [], at: NOW.toISOString() },
 		});
-		h.attempts.set('a-gone', { ...base, id: 'a-gone', gateway: 'stripe' } as never);
 		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(1);
 		expect(asked).toHaveBeenCalledOnce();
 	});
@@ -140,6 +139,153 @@ describe('a shop order still unpaid a day after Pay', () => {
 	it('carries on past an order that fails', async () => {
 		const h = await waiting({ failGet: 'ord_1' });
 		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+	});
+});
+
+/** A payment of the order, as staff record one: ₹15,000 of its ₹20,000 by bank transfer. */
+const recorded = (over: Partial<OrderPayment> = {}): OrderPayment =>
+	OrderPayment.parse({
+		id: 'pay_staff',
+		orderId: 'ord_1',
+		method: 'bankTransfer',
+		state: 'received',
+		amountINR: 15_000,
+		currency: 'INR',
+		amount: 15_000,
+		reference: 'UTR123',
+		receivedOn: '2026-11-20',
+		recordedBy: 'adm_1',
+		recordedAt: NOW.toISOString(),
+		...over,
+	});
+
+describe('a shop order with money on it, or on its way, is not cancelled as unpaid', () => {
+	it.each([
+		['staff recorded a part of its price', recorded()],
+		['a bank transfer for it is still expected', recorded({ state: 'pending' })],
+		['part of a payment was given back', recorded({ state: 'partRefunded', refundedINR: 5_000 })],
+		['its wallet share was given back in part', recorded({ method: 'wallet', state: 'partRefunded' })],
+	])('when %s; no gateway is asked about it', async (_when, payment) => {
+		const h = await waiting();
+		h.payments.push(payment);
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')?.status).toBe('awaiting_payment');
+		expect(h.attempts.get(h.attempt.id)?.checks).toBe(0);
+		// It is on a list of its own ("Customer money we hold", or the bank transfer to watch): no other flag.
+		expect(h.calls.flags).toEqual([]);
+	});
+
+	it.each([
+		['bounced', recorded({ state: 'void' })],
+		['failed', recorded({ state: 'failed' })],
+		['went back to the buyer in full', recorded({ state: 'refunded', refundedINR: 15_000 })],
+	])('is cancelled when the only payment %s', async (_how, payment) => {
+		const h = await waiting();
+		h.payments.push(payment);
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(1);
+	});
+
+	it('waits for a payment link staff sent until the link ends', async () => {
+		const links: Array<Pick<PaymentRequest, 'status'>> = [{ status: 'replaced' }, { status: 'active' }];
+		const h = await waiting({ links });
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')?.status).toBe('awaiting_payment');
+		links[1] = { status: 'expired' };
+		expect((await h.service.sweep(LATER)).cancelled).toBe(1);
+	});
+
+	it('waits for its bank, stands under Needs attention, and is cancelled once the bank says no', async () => {
+		const h = await waiting();
+		h.setStatus({ state: 'pending' });
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')).toMatchObject({
+			status: 'awaiting_payment',
+			paymentReview: { attemptId: h.attempt.id, reason: 'paymentNotFinal' },
+		});
+		// Said once, however many rounds pass.
+		expect((await h.service.sweep(LATER)).cancelled).toBe(0);
+		expect(h.calls.flags).toEqual(['paymentNotFinal']);
+
+		h.setStatus({ state: 'failed' });
+		await h.service.settle(h.attempts.get(h.attempt.id) as PaymentAttempt, undefined, LATER);
+		expect(h.orders.get('ord_1')?.paymentReview).toBeNull();
+		expect((await h.service.sweep(LATER)).cancelled).toBe(1);
+	});
+
+	it('is placed when that bank says yes, and leaves Needs attention', async () => {
+		const h = await waiting();
+		h.setStatus({ state: 'pending' });
+		await h.service.sweep(DAY_LATER);
+		h.setStatus({ state: 'captured' });
+		await h.service.settle(h.attempts.get(h.attempt.id) as PaymentAttempt, undefined, LATER);
+		expect(h.orders.get('ord_1')).toMatchObject({ status: 'placed', paymentReview: null });
+	});
+
+	it('leaves Needs attention too when the gateway gave that payment back itself', async () => {
+		const h = await waiting();
+		h.setStatus({ state: 'pending' });
+		await h.service.sweep(DAY_LATER);
+		h.setStatus({ state: 'refunded' });
+		await h.service.settle(h.attempts.get(h.attempt.id) as PaymentAttempt, undefined, LATER);
+		expect(h.orders.get('ord_1')?.paymentReview).toBeNull();
+		expect((await h.service.sweep(LATER)).cancelled).toBe(1);
+	});
+
+	it.each([
+		['is paid at the gateway though not recorded here', { state: 'captured' as const }],
+		['went to a gateway this shop can no longer ask', { gateway: 'stripe' as never }],
+	])('waits for staff when an attempt %s', async (_how, over) => {
+		const h = await waiting();
+		h.attempts.set('a-other', { ...h.attempt, id: 'a-other', nextCheckAt: null, ...over });
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')?.paymentReview).toMatchObject({ attemptId: 'a-other', reason: 'paymentNotFinal' });
+	});
+
+	it('waits when one gateway gives no answer and another has nothing', async () => {
+		let answers = 0;
+		const h = await waiting({
+			gateways: (g) => ({
+				...g,
+				inr: {
+					...(g.inr as object),
+					fetchPaymentStatus: async () => {
+						answers += 1;
+						if (answers === 1) throw new Error('timeout');
+						return null;
+					},
+				},
+			}),
+		});
+		h.attempts.set('a-second', { ...h.attempt, id: 'a-second', nextCheckAt: null });
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')).toMatchObject({ status: 'awaiting_payment' });
+		// Not for staff: the next round asks again, and cancels it.
+		expect(h.calls.flags).toEqual([]);
+		expect((await h.service.sweep(LATER)).cancelled).toBe(1);
+	});
+
+	it.each([
+		[
+			'a payment is saved',
+			(orders: Map<string, Order>, payments: OrderPayment[]) => {
+				payments.push(recorded());
+				return orders;
+			},
+		],
+		[
+			'someone else changes the order',
+			(orders: Map<string, Order>) => {
+				const order = orders.get('ord_1') as Order;
+				orders.set('ord_1', { ...order, revision: order.revision + 1 });
+				return orders;
+			},
+		],
+	])('is left alone when %s just as the cancel starts', async (_what, meanwhile) => {
+		let armed = false;
+		const h = await waiting({ atTransaction: (orders, payments) => void (armed && meanwhile(orders, payments)) });
+		armed = true;
+		expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(0);
+		expect(h.orders.get('ord_1')?.status).toBe('awaiting_payment');
 	});
 });
 
@@ -172,11 +318,11 @@ describe('a payment that comes in after the not-paid cancel (OD1)', () => {
 		const h = await cancelledThenPaid({ soldOut: ['l1'] });
 		expect(h.orders.get('ord_1')?.status).toBe('cancelled');
 		expect(h.calls.refunds).toHaveLength(1);
-		expect(h.calls.entries.at(-1)).toMatchObject({
-			kind: 'payment',
-			messages: [],
-			detail: { outcome: 'accepted', gateway: 'ccavenue', amountINR: 20_000, soldOutLines: 'l1' },
-		});
+		// The refund's own row names what sold; the gateway's answer follows it once it has one.
+		expect(h.calls.entries.slice(-2)).toMatchObject([
+			{ kind: 'payment', messages: [], detail: { outcome: 'unknown', gateway: 'ccavenue', soldOutLines: 'l1' } },
+			{ kind: 'payment', messages: [], detail: { outcome: 'accepted', gateway: 'ccavenue', amountINR: 20_000 } },
+		]);
 		expect(h.calls.told).toEqual(['order_refunded_sold_out']);
 	});
 
@@ -206,5 +352,39 @@ describe('cancelledAsUnpaid', () => {
 		expect(cancelledAsUnpaid(cancelled({ reason: 'notPaid' }))).toBe(false);
 		expect(cancelledAsUnpaid(cancelled({ reason: 'customerAsked' }))).toBe(false);
 		expect(cancelledAsUnpaid(cancelled({ reason: 'notPaid', auto: true, hours: 24 }))).toBe(true);
+		// The shopper's newer order took its place: never opened again, and it names that order.
+		const replaced = cancelled({ reason: 'notPaid', replacedBy: 'ST/26-27/0002' });
+		expect(cancelledAsUnpaid(replaced)).toBe(false);
+	});
+});
+
+describe('the shopper’s unpaid orders left for another currency (owner, 25 Dec 2026)', () => {
+	const bagOf = (...ids: string[]) => new Set(ids);
+	const left = (h: Awaited<ReturnType<typeof waiting>>, currency: string, bag: Set<string>) =>
+		h.service.leftForAnotherCurrency('cus_1', currency, bag, DAY_LATER);
+
+	it('finds the order of the same bag in another currency, by a piece or a gift card, and no other', async () => {
+		const h = await waiting();
+		const order = h.orders.get('ord_1') as Order;
+		const lineId = order.lines[0]?.lineId as string;
+		expect(await left(h, 'GBP', bagOf(lineId))).toEqual([
+			expect.objectContaining({ kind: 'free', order: expect.objectContaining({ id: 'ord_1' }) }),
+		]);
+		expect(await left(h, order.currency, bagOf(lineId))).toEqual([]);
+		expect(await left(h, 'GBP', bagOf('line_other'))).toEqual([]);
+		h.orders.set('ord_1', { ...order, giftCards: [{ lineId: 'line_card' }] as never });
+		expect(await left(h, 'GBP', bagOf('line_card'))).toHaveLength(1);
+	});
+
+	it('leaves out one cancelled while its gateway was asked', async () => {
+		const h = await waiting();
+		const order = h.orders.get('ord_1') as Order;
+		h.setStatus({ state: 'pending', onlyOpened: true });
+		const asked = h.service.earlier.bind(h.service);
+		h.service.earlier = async (id, now) => {
+			h.orders.set('ord_1', { ...order, status: 'cancelled' });
+			return asked(id, now);
+		};
+		expect(await left(h, 'GBP', bagOf(order.lines[0]?.lineId as string))).toEqual([]);
 	});
 });

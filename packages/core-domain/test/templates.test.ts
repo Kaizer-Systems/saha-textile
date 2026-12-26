@@ -82,9 +82,16 @@ describe('accounts templates (T2)', () => {
 			'RS-HSN-RATES',
 			'RS-STOCK',
 			'RS-CARO',
+			'RS-PARTNERS',
+			'RS-ITC-BLOCKED',
+			'RS-CASH-EXCEPTIONS',
+			'RS-MSME',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
+			'RS-GSTR1-DOCS',
+			'RS-GST-RETURNS',
+			'RS-TDS-CHALLANS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -116,8 +123,8 @@ describe('accounts templates (T2)', () => {
 		const rcm = templates.find((t) => t.code === 'RS-RCM')!;
 		const entries = (rcm.versions[0]!.content as { entries: { expenseRole: string; kinds: string[] | null }[] })
 			.entries;
-		expect(byKey(templates, 'CH-PROP').versions.map((v) => v.version)).toEqual([1, 2]);
-		expect(byKey(templates, 'CH-PVT').versions.map((v) => v.version)).toEqual([1, 2, 3]);
+		expect(byKey(templates, 'CH-PROP').versions.map((v) => v.version)).toEqual([1, 2, 3]);
+		expect(byKey(templates, 'CH-PVT').versions.map((v) => v.version)).toEqual([1, 2, 3, 4]);
 		for (const kind of Object.keys(KIND_CHART_CODES)) {
 			const chart = mergeCharts(
 				unlockedFor(
@@ -132,6 +139,26 @@ describe('accounts templates (T2)', () => {
 				kind,
 			).toEqual([]);
 		}
+	});
+
+	it('gives every kind the common expense heads, and its own ledger for interest its owners’ people are paid (F-11)', () => {
+		const templates = starterTemplates('2026-12-24T00:00:00.000Z');
+		const common = latestVersion(byKey(templates, 'CH-COMMON')).content as ChartTemplateContent;
+		const heads = ['electricity', 'telephone_internet', 'repairs_maintenance', 'audit_fees', 'interest_on_loans'];
+		expect(common.ledgers.filter((l) => heads.includes(l.key)).map((l) => [l.key, l.groupKey])).toEqual(
+			heads.map((key) => [key, 'indirect_expenses']),
+		);
+		const own = Object.values(KIND_CHART_CODES).map((code) => {
+			const ledgers = (latestVersion(byKey(templates, code)).content as ChartTemplateContent).ledgers;
+			return [code, ledgers.at(-1)?.key, ledgers.at(-1)?.ruleSetCode];
+		});
+		expect(own).toEqual([
+			['CH-PROP', 'interest_on_family_loans', 'RS-TDS'],
+			['CH-FIRM', 'interest_on_partners_loans', 'RS-TDS'],
+			['CH-LLP', 'interest_on_partners_loans', 'RS-TDS'],
+			['CH-OPC', 'interest_on_directors_loans', 'RS-TDS'],
+			['CH-PVT', 'interest_on_directors_loans', 'RS-TDS'],
+		]);
 	});
 
 	it('adds missing starter templates and newer starter versions, never over a person’s own versions', () => {
@@ -160,9 +187,16 @@ describe('accounts templates (T2)', () => {
 			'RS-HSN-RATES',
 			'RS-STOCK',
 			'RS-CARO',
+			'RS-PARTNERS',
+			'RS-ITC-BLOCKED',
+			'RS-CASH-EXCEPTIONS',
+			'RS-MSME',
 			'RS-YEARS',
 			'RS-LABOUR',
 			'RS-DOC-FIELDS',
+			'RS-GSTR1-DOCS',
+			'RS-GST-RETURNS',
+			'RS-TDS-CHALLANS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -174,7 +208,7 @@ describe('accounts templates (T2)', () => {
 		]);
 		expect(
 			updates.map((u) => [u.template.code, u.template.versions.map((v) => v.version), u.expectedUpdatedAt]),
-		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 'old']]);
+		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], 'old']]);
 		expect(updates[0]?.template.updatedAt).toBe(at);
 	});
 
@@ -218,29 +252,46 @@ describe('what a kind opens (AT1)', () => {
 		};
 		const opens = whatOpens([...templates, report], 'proprietorship', '2026-11-24');
 		expect(opens.charts).toEqual([
-			{ code: 'CH-COMMON', name: 'Shared chart', version: 13 },
-			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 2 },
+			{ code: 'CH-COMMON', name: 'Shared chart', version: 14 },
+			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([
-			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 4 },
+			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 3, entries: 6 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
-			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 15 },
+			{ code: 'RS-TDS', name: 'TDS sections', version: 4, entries: 18 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
-			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
+			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 2, entries: 6 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 37 },
+			{ code: 'RS-GST', name: 'GST law values', version: 2, entries: 38 },
 			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A proprietor's books year is its own: the company row is not for it.
-			{ code: 'RS-YEARS', name: 'Law years and dates', version: 1, entries: 3 },
+			{ code: 'RS-ITC-BLOCKED', name: 'Input tax credit usually blocked', version: 1, entries: 2 },
+			{
+				code: 'RS-CASH-EXCEPTIONS',
+				name: 'Cash payments above the limit that stay deductible',
+				version: 1,
+				entries: 7,
+			},
+			// The two days, two sizes, traders left out, and the 2025 Act's section: the 1961 Act's ended on 31 March.
+			{ code: 'RS-MSME', name: 'Paying small suppliers in time', version: 1, entries: 6 },
+			{ code: 'RS-YEARS', name: 'Law years and dates', version: 2, entries: 3 },
 			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
 			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
+			{
+				code: 'RS-GSTR1-DOCS',
+				name: 'GSTR-1 documents issued: the row of each paper',
+				version: 1,
+				entries: 9,
+			},
+			{ code: 'RS-GST-RETURNS', name: 'GST return rules', version: 1, entries: 10 },
+			{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', version: 1, entries: 15 },
 		]);
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
-		// RS-CARO is for companies only.
-		expect(opens.locked).toBe(11);
-		expect(whatOpens(templates, 'private_limited', '2026-11-24').taxRules[0]?.entries).toBe(6);
+		// RS-CARO is for companies only, RS-PARTNERS for firms and LLPs.
+		expect(opens.locked).toBe(12);
+		expect(whatOpens(templates, 'private_limited', '2026-11-24').taxRules[0]?.entries).toBe(8);
 	});
 });
 

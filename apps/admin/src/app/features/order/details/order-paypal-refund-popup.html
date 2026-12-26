@@ -35,13 +35,13 @@
 			>
 				{{ 'ppr_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="ppr_date"
-				type="date"
-				[max]="today"
-				[ngModel]="date()"
-				(ngModelChange)="date.set($event)"
+			<app-date-box
+				boxId="ppr_date"
+				field="paypalRefund.date"
+				[record]="detail()?.order?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="date"
 			/>
 		</div>
 		<div class="col-md-6">

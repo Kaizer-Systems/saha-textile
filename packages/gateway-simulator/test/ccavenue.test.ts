@@ -1,3 +1,4 @@
+import { istDay } from '@saha-textile/core-domain/days';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RunningSimulator } from '../src/index.ts';
@@ -49,6 +50,8 @@ describe('a CCAvenue payment on the simulator', () => {
 		expect(back.action).toBe(RETURN_URL);
 		const claim = await ccavenue.verifyCallback(back.fields);
 		expect(claim).toMatchObject({ state: 'authorized', amountMinor: 149_910, wayOfPaying: 'upi' });
+		const [day, month, year] = istDay(new Date()).split('-').reverse();
+		expect(claim.auditRecord['trans_date']).toMatch(new RegExp(`^${day}/${month}/${year} \\d\\d:\\d\\d:\\d\\d$`));
 		const status = await ccavenue.fetchPaymentStatus({
 			attemptId: 'ST-2512-000001-1',
 			gatewayReference: claim.gatewayReference,

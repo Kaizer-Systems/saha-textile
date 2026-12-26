@@ -164,6 +164,18 @@ describe('the setup still to finish (B7, B8)', () => {
 		expect(rows({ inr: false, inrBank: false, paypal: false, paypalBank: false })).toEqual([]);
 		expect(rows({})).toEqual([]);
 	});
+
+	it('names the saved order settings that cannot be read in one step, gone once each reads', () => {
+		expect(setupItems(facts({ orderSettingsUnreadable: ['paymentLinkDays', 'openOrders'] }))).toEqual([
+			{
+				check: 'order_settings_unreadable',
+				key: 'orders',
+				params: { settings: 'paymentLinkDays, openOrders' },
+				recordId: null,
+			},
+		]);
+		expect(setupItems(facts({ orderSettingsUnreadable: [] }))).toEqual([]);
+	});
 });
 
 describe('leave types, penalty sets and shifts still in use (B8)', () => {
@@ -275,5 +287,44 @@ describe('leave types, penalty sets and shifts still in use (B8)', () => {
 		];
 		expect(shiftsInUse(shifts, [{ key: 'S1' }], people)).toEqual([{ name: 'Evening', people: ['Amit'] }]);
 		expect(shiftsInUse(shifts, shifts, people)).toEqual([]);
+	});
+});
+
+describe('what was added to the setup list in December 2026', () => {
+	const facts = (over: Partial<SetupFacts>): SetupFacts => ({
+		locations: [],
+		people: [],
+		ruleStates: ['19'],
+		gateway: { inr: true, inrName: 'CCAvenue', paypal: true, inrBank: true, paypalBank: true },
+		messages: true,
+		pfMissing: 0,
+		esiMissing: 0,
+		...over,
+	});
+	const missing = (over: Partial<SetupFacts>) => setupItems(facts(over)).map((i) => [i.check, i.key]);
+
+	it('names a channel whose messages have no approved template', () => {
+		const items = setupItems(
+			facts({ messagesNotReady: [{ channel: 'sms', messages: ['order_confirmed'] }] as never }),
+		);
+		expect(items).toMatchObject([{ check: 'message_templates_missing', key: 'sms' }]);
+	});
+
+	it('names opening numbers nobody confirmed, and a books start not set or not confirmed', () => {
+		expect(missing({ openingNumbersConfirmed: false })).toEqual([['opening_numbers_not_confirmed', 'numbering']]);
+		expect(missing({ openingNumbersConfirmed: true })).toEqual([]);
+		expect(missing({ booksStart: { on: null, confirmed: false } })).toEqual([['books_start_not_set', 'company']]);
+		expect(setupItems(facts({ booksStart: { on: '2026-04-01', confirmed: false } }))).toMatchObject([
+			{ check: 'books_start_not_confirmed', params: { day: '2026-04-01' } },
+		]);
+		expect(missing({ booksStart: { on: '2026-04-01', confirmed: true } })).toEqual([]);
+	});
+
+	it('names staff whose pay before the first run is missing, and tax invoices off for a GST-registered company', () => {
+		expect(missing({ openingPayMissing: { count: 2 } as never })).toEqual([['opening_pay_missing', 'payroll']]);
+		expect(missing({ openingPayMissing: { count: 0 } as never })).toEqual([]);
+		expect(missing({ taxInvoices: { registered: true, on: false } })).toEqual([['tax_invoices_off', 'features']]);
+		expect(missing({ taxInvoices: { registered: true, on: true } })).toEqual([]);
+		expect(missing({ taxInvoices: { registered: false, on: false } })).toEqual([]);
 	});
 });

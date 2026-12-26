@@ -1,6 +1,8 @@
 import type {
 	AuditLog,
 	AuditLogListQuery,
+	DeliveryReport,
+	DeliveryReportChannel,
 	MessageOutboxEntry,
 	NotificationCategory,
 	NotificationChannel,
@@ -9,9 +11,12 @@ import type {
 } from '@saha-textile/contracts';
 import type {
 	AuditLogRepository,
+	DeliveryRecordOutcome,
+	MessageDeliveryRecorder,
 	MessageOutboxClaim,
 	MessageOutboxFilter,
 	MessageOutboxRepository,
+	NotificationPlanChoices,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
 	Paginated,
@@ -81,13 +86,14 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 		if (query.from || query.to) {
 			filter.createdAt = {
 				...(query.from ? { $gte: new Date(query.from) } : {}),
-				...(query.to ? { $lte: new Date(query.to) } : {}),
+				...(query.to ? { $lt: new Date(query.to) } : {}),
 			};
 		}
 
 		const [docs, total] = await Promise.all([
 			AuditLogModel.find(filter)
-				.sort({ createdAt: -1 })
+				// Entries of one moment stand by their id, so none is on two pages of the list and none is on no page.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AuditLogDoc[]>()
@@ -118,9 +124,23 @@ const toSettings = (doc: NotificationChannelSettingsDoc): NotificationChannelSet
 		usedThisPeriod: doc.usedThisPeriod ?? 0,
 		warnThresholdPct: doc.warnThresholdPct ?? 80,
 		autoDisableAtLimit: doc.autoDisableAtLimit ?? false,
+		planPeriod: doc.planPeriod ?? 'month',
 		periodResetAt: isoOrNull(doc.periodResetAt),
+		stoppedAtLimitAt: isoOrNull(doc.stoppedAtLimitAt),
 		updatedAt: doc.updatedAt ? iso(doc.updatedAt) : undefined,
 	}) as NotificationChannelSettings;
+
+/** The row's times as the database keeps them; a field left out stays out. */
+function withDates<T extends Partial<Pick<NotificationChannelSettings, 'periodResetAt' | 'stoppedAtLimitAt'>>>(row: T) {
+	const { periodResetAt, stoppedAtLimitAt, ...rest } = row;
+	return {
+		...rest,
+		...(periodResetAt === undefined ? {} : { periodResetAt: periodResetAt ? new Date(periodResetAt) : null }),
+		...(stoppedAtLimitAt === undefined
+			? {}
+			: { stoppedAtLimitAt: stoppedAtLimitAt ? new Date(stoppedAtLimitAt) : null }),
+	};
+}
 
 export class MongoNotificationSettingsRepository implements NotificationSettingsRepository {
 	async findSettings(
@@ -139,19 +159,79 @@ export class MongoNotificationSettingsRepository implements NotificationSettings
 	}
 
 	async upsertSettings(settings: NotificationChannelSettings): Promise<NotificationChannelSettings> {
-		const { id, periodResetAt, updatedAt: _updatedAt, ...rest } = settings;
+		const { id, updatedAt: _updatedAt, ...rest } = settings;
 		// Unique key is (channel, category), not _id — upserting by a fresh id for an
 		// existing pair collides with E11000. Preserve the first _id via $setOnInsert.
 		await NotificationChannelSettingsModel.findOneAndUpdate(
 			{ channel: settings.channel, category: settings.category },
 			{
-				$set: { ...rest, periodResetAt: periodResetAt ? new Date(periodResetAt) : null },
+				$set: withDates(rest),
 				$setOnInsert: { _id: id },
 			},
 			{ upsert: true, setDefaultsOnInsert: true },
 		).exec();
 		const saved = await this.findSettings(settings.channel, settings.category);
 		return saved ?? settings;
+	}
+
+	async addMissingSettings(settings: NotificationChannelSettings): Promise<void> {
+		const { id, updatedAt: _updatedAt, channel, category, ...rest } = settings;
+		// Only an insert writes anything: a row added meanwhile keeps its count and its choices.
+		await NotificationChannelSettingsModel.updateOne(
+			{ channel, category },
+			{ $setOnInsert: { _id: id, ...withDates(rest) } },
+			{ upsert: true },
+		).exec();
+	}
+
+	async saveChoices(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		choices: Partial<NotificationPlanChoices>,
+	): Promise<NotificationChannelSettings | null> {
+		const doc = await NotificationChannelSettingsModel.findOneAndUpdate(
+			{ channel: row.channel, category: row.category },
+			{ $set: withDates(choices) },
+			{ returnDocument: 'after' },
+		)
+			.lean<NotificationChannelSettingsDoc>()
+			.exec();
+		return doc ? toSettings(doc) : null;
+	}
+
+	async startPeriod(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category' | 'periodResetAt'>,
+		nextResetAt: string,
+		clear: boolean,
+	): Promise<boolean> {
+		const result = await NotificationChannelSettingsModel.updateOne(
+			{
+				channel: row.channel,
+				category: row.category,
+				periodResetAt: row.periodResetAt ? new Date(row.periodResetAt) : null,
+			},
+			{ $set: { periodResetAt: new Date(nextResetAt), ...(clear ? { usedThisPeriod: 0 } : {}) } },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
+	async stopAtLimit(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const result = await NotificationChannelSettingsModel.updateOne(
+			{
+				channel: row.channel,
+				category: row.category,
+				enabled: true,
+				autoDisableAtLimit: true,
+				planLimit: { $ne: null },
+				$expr: { $gte: ['$usedThisPeriod', '$planLimit'] },
+			},
+			{ $set: { enabled: false, stoppedAtLimitAt: new Date(at) } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	/** Atomic: usage decides whether a plan limit has been hit, so it cannot be raced. */
@@ -269,9 +349,10 @@ const toOutboxEntry = (doc: MessageOutboxDoc): MessageOutboxEntry =>
 		attempts: doc.attempts ?? 0,
 		createdAt: iso(doc.createdAt),
 		sentAt: isoOrNull(doc.sentAt),
+		...(doc.deliveryReportedAt ? { deliveryReportedAt: iso(doc.deliveryReportedAt) } : {}),
 	}) as MessageOutboxEntry;
 
-export class MongoMessageOutboxRepository implements MessageOutboxRepository {
+export class MongoMessageOutboxRepository implements MessageOutboxRepository, MessageDeliveryRecorder {
 	async append(
 		entry: MessageOutboxEntry & { idempotencyKey?: string | null },
 		context?: TransactionContext,
@@ -373,6 +454,31 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository {
 		).exec();
 	}
 
+	/**
+	 * One conditional write on the row the report names (its channel and the provider's id): `sent` becomes the report's
+	 * outcome, and `undelivered` becomes `delivered`. The time is the database's, never the report's. `errorMessage`
+	 * holds the provider's reason for an undelivered message and is cleared by a delivery. Nothing else of the row
+	 * changes: its send time, provider id and attempts stay as the send left them. A row the write did not change is
+	 * `unchanged` when it exists (already reported, or never accepted by the provider) and `unknown` when no message
+	 * on the channel has that id.
+	 */
+	async recordDelivery(report: DeliveryReport & { channel: DeliveryReportChannel }): Promise<DeliveryRecordOutcome> {
+		const { channel, providerMessageId, outcome } = report;
+		const changed = await MessageOutboxModel.updateOne(
+			{
+				providerMessageId,
+				channel,
+				status: { $in: outcome === 'delivered' ? ['sent', 'undelivered'] : ['sent'] },
+			},
+			{
+				$set: { status: outcome, errorMessage: outcome === 'undelivered' ? report.reason : null },
+				$currentDate: { deliveryReportedAt: true },
+			},
+		).exec();
+		if (changed.modifiedCount === 1) return 'recorded';
+		return (await MessageOutboxModel.exists({ providerMessageId, channel }).exec()) ? 'unchanged' : 'unknown';
+	}
+
 	async list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>> {
 		const query: Record<string, unknown> = {};
 		if (filter.channel) query.channel = filter.channel;
@@ -382,7 +488,7 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository {
 		if (filter.from || filter.to) {
 			query.createdAt = {
 				...(filter.from ? { $gte: new Date(filter.from) } : {}),
-				...(filter.to ? { $lte: new Date(filter.to) } : {}),
+				...(filter.to ? { $lt: new Date(filter.to) } : {}),
 			};
 		}
 
@@ -391,7 +497,7 @@ export class MongoMessageOutboxRepository implements MessageOutboxRepository {
 
 		const [docs, total] = await Promise.all([
 			MessageOutboxModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<MessageOutboxDoc[]>()

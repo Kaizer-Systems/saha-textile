@@ -3,8 +3,9 @@ import { chartInstallPlan, type GeneralLedgerRepository } from '@saha-textile/co
 
 /**
  * Adds a chart template's groups and ledgers the books lack, by key (accounts templates AT7, and T3 setting up the
- * books over a chart read before the kind was chosen). Nothing of the company's is renamed, moved or removed. Returns
- * the names of what was added.
+ * books over a chart read before the kind was chosen). Nothing of the company's is renamed, moved or removed: a ledger
+ * it already keeps under a template ledger's name takes that ledger's roles instead of getting a second of the name.
+ * Returns the names of what was added.
  */
 export async function addChartItems(
 	books: Pick<GeneralLedgerRepository, 'saveGroup' | 'saveLedger'>,
@@ -52,5 +53,7 @@ export async function addChartItems(
 			}),
 			null,
 		);
+	for (const { ledger, roles } of plan.adopts)
+		await books.saveLedger({ ...ledger, roles, updatedAt: at }, ledger.updatedAt);
 	return [...plan.groups, ...plan.ledgers].map((item) => item.name);
 }

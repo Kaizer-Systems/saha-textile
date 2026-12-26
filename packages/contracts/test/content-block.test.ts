@@ -48,6 +48,12 @@ describe('ContentBlockInput', () => {
 				block({ startsAt: '2026-11-10T00:00:00.000Z', endsAt: '2026-11-01T00:00:00.000Z' }),
 			).success,
 		).toBe(false);
+		// The moments are compared, not their texts: 5:00 am in India is before 00:00 in UTC.
+		expect(
+			ContentBlockInput.safeParse(
+				block({ startsAt: '2026-11-10T00:00:00.000Z', endsAt: '2026-11-10T05:00:00+05:30' }),
+			).success,
+		).toBe(false);
 	});
 });
 

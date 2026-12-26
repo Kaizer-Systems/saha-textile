@@ -133,13 +133,13 @@ other on a phone; the month's days full width below. -->
 		class="table-responsive datatable-wrapper border-table"
 		id="att_days"
 	>
-		<table class="theme-table no-footer table-fit table">
+		<table class="theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'date' | transloco }}</th>
-					<th>{{ 'att_day' | transloco }}</th>
-					<th>{{ 'att_in' | transloco }}</th>
-					<th>{{ 'att_out' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-pill">{{ 'att_day' | transloco }}</th>
+					<th class="holds-date">{{ 'att_in' | transloco }}</th>
+					<th class="holds-date">{{ 'att_out' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -181,7 +181,7 @@ other on a phone; the month's days full width below. -->
 		class="text-muted mb-0"
 		id="att_problem"
 	>
-		{{ 'payroll_problem_' + problem() | transloco }}
+		{{ problem() }}
 	</p>
 	}
 </app-page-wrapper>

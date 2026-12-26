@@ -1,5 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { environment } from '../../../../public/environments/environment';
 
@@ -38,8 +40,11 @@ export class BundleService {
 		return this.http.get<BundleBuilderView>(`${products}/${id(productId)}/bundle/builder`);
 	}
 
+	/** Works the set out as it stands, after every change. A half-made set is no mistake, so a refusal here says nothing. */
 	draft(productId: string, body: ProductBundleWrite): Observable<BundleDraftResponse> {
-		return this.http.post<BundleDraftResponse>(`${products}/${id(productId)}/bundle/draft`, body);
+		return this.http.post<BundleDraftResponse>(`${products}/${id(productId)}/bundle/draft`, body, {
+			context: new HttpContext().set(QUIET_ERRORS, true),
+		});
 	}
 
 	build(productId: string, body: ProductBundleWrite): Observable<BundleBuilderView> {

@@ -3,6 +3,7 @@ import type {
 	PendingSignupField,
 	PendingSignupFieldName,
 	PendingSignupRepository,
+	ProvenSignupValues,
 } from '@saha-textile/core-domain';
 
 import {
@@ -18,10 +19,36 @@ import {
  * interleave — one recording a send while the other records a verification — and lose whichever
  * update landed first. The document is small and short-lived, so there is no reason to take
  * that risk for a marginal saving.
+ *
+ * A write that depends on a proof, or that counts a send, matches the VALUE it is about as well as
+ * the id (the port's rule): the id alone stays the same while the values change.
  */
 export class MongoPendingSignupRepository implements PendingSignupRepository {
+	/**
+	 * One upsert on the browser's key, so of two tabs that begin together one inserts and the other reads what it
+	 * inserted. The key is not among the values written: Mongo then answers the loser of that race with the winner's
+	 * record instead of a duplicate-key error.
+	 */
+	async open(pending: PendingSignup): Promise<PendingSignup> {
+		const { sessionKey, displayName, guestCartId, ...begins } = toDoc(pending);
+		// The TTL sweep runs on its own schedule, and a record past its time is no sign-up to go on with.
+		await PendingSignupModel.deleteOne({ sessionKey, expiresAt: { $lte: new Date() } }).exec();
+		const given: Partial<PendingSignupDoc> = {};
+		const notGiven: Partial<PendingSignupDoc> = {};
+		(displayName === null ? notGiven : given).displayName = displayName;
+		(guestCartId === null ? notGiven : given).guestCartId = guestCartId;
+		const doc = await PendingSignupModel.findOneAndUpdate(
+			{ sessionKey },
+			{ $set: given, $setOnInsert: { ...begins, ...notGiven } },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+		)
+			.lean<PendingSignupDoc>()
+			.exec();
+		return toDomain(doc);
+	}
+
 	async start(pending: PendingSignup): Promise<PendingSignup> {
-		// Upsert on the session: starting over replaces the abandoned attempt rather than
+		// Upsert on the session: another sign-up replaces the one this browser had open rather than
 		// colliding with it. Someone who walked away should not be refused by their own ghost.
 		//
 		// `_id` goes in `$setOnInsert`, never `$set`: Mongo rejects any update that touches the
@@ -31,7 +58,7 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 		const doc = await PendingSignupModel.findOneAndUpdate(
 			{ sessionKey: pending.sessionKey },
 			{ $set: mutable, $setOnInsert: { _id } },
-			{ upsert: true, new: true, setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
 		)
 			.lean<PendingSignupDoc>()
 			.exec();
@@ -45,43 +72,54 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 
 	async setFieldValue(id: string, field: PendingSignupFieldName, value: string): Promise<PendingSignup | null> {
 		// Verified is cleared in the SAME update as the value. Two writes would leave a window in
-		// which a new address wore the old address's proof.
-		return this.update(id, {
-			[`${field}.value`]: value,
-			[`${field}.verified`]: false,
-		});
+		// which a new address wore the old address's proof. A locked field does not match, nor does
+		// one that holds this value already: its proof is about this very value.
+		return this.update(
+			{ _id: id, [`${field}.locked`]: { $ne: true }, [`${field}.value`]: { $ne: value } },
+			{ [`${field}.value`]: value, [`${field}.verified`]: false },
+		);
 	}
 
-	async recordSend(
+	/** The count seen before is part of the match, so of several presses that read the same count one gets the send. */
+	async claimSend(
 		id: string,
 		field: PendingSignupFieldName,
-		sentAt: string,
-		expiresAt: string,
+		claim: { value: string; sendsBefore: number; sentAt: string; expiresAt: string },
 	): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndUpdate(
-			{ _id: id },
+		return this.update(
+			{ _id: id, [`${field}.value`]: claim.value, [`${field}.sends`]: claim.sendsBefore },
 			{
-				$inc: { [`${field}.sends`]: 1 },
-				$set: { [`${field}.lastSentAt`]: new Date(sentAt), expiresAt: new Date(expiresAt) },
+				[`${field}.sends`]: claim.sendsBefore + 1,
+				[`${field}.lastSentAt`]: new Date(claim.sentAt),
+				expiresAt: new Date(claim.expiresAt),
 			},
-			{ new: true },
-		)
-			.lean<PendingSignupDoc>()
-			.exec();
-		return doc ? toDomain(doc) : null;
+		);
 	}
 
-	async markVerified(id: string, field: PendingSignupFieldName, expiresAt: string): Promise<PendingSignup | null> {
-		return this.update(id, { [`${field}.verified`]: true, expiresAt: new Date(expiresAt) });
-	}
-
-	async attachProvider(
+	async returnSend(
 		id: string,
-		provider: 'google' | 'facebook',
-		subject: string,
+		field: PendingSignupFieldName,
+		claim: { value: string; sendsBefore: number; lastSentBefore: string | null },
+	): Promise<void> {
+		await this.update(
+			{ _id: id, [`${field}.value`]: claim.value, [`${field}.sends`]: claim.sendsBefore + 1 },
+			{
+				[`${field}.sends`]: claim.sendsBefore,
+				[`${field}.lastSentAt`]: claim.lastSentBefore ? new Date(claim.lastSentBefore) : null,
+			},
+		);
+	}
+
+	async markVerified(
+		id: string,
+		field: PendingSignupFieldName,
+		provenValue: string,
 		expiresAt: string,
 	): Promise<PendingSignup | null> {
-		return this.update(id, { provider, providerSubject: subject, expiresAt: new Date(expiresAt) });
+		return this.update(
+			{ _id: id, [`${field}.value`]: provenValue },
+			{ [`${field}.verified`]: true, expiresAt: new Date(expiresAt) },
+		);
 	}
 
 	/**
@@ -89,10 +127,17 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 	 *
 	 * The single-use guarantee. Two finalise requests racing the same proof would otherwise both
 	 * read a live record and both mint an account; here the loser gets `null` and is told the
-	 * signup expired — which is the truth from its point of view.
+	 * signup expired — which is the truth from its point of view. The proved values are part of the
+	 * match, so a value changed at the same moment leaves the record where it is.
 	 */
-	async consume(id: string): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndDelete({ _id: id }).lean<PendingSignupDoc>().exec();
+	async consume(id: string, proven: ProvenSignupValues): Promise<PendingSignup | null> {
+		const doc = await PendingSignupModel.findOneAndDelete({
+			_id: id,
+			...(proven.email === undefined ? {} : { 'email.value': proven.email, 'email.verified': true }),
+			...(proven.phone === undefined ? {} : { 'phone.value': proven.phone, 'phone.verified': true }),
+		})
+			.lean<PendingSignupDoc>()
+			.exec();
 		return doc ? toDomain(doc) : null;
 	}
 
@@ -101,8 +146,11 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 		return (result.deletedCount ?? 0) > 0;
 	}
 
-	private async update(id: string, set: Record<string, unknown>): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndUpdate({ _id: id }, { $set: set }, { new: true })
+	private async update(
+		match: { _id: string; [path: string]: unknown },
+		set: Record<string, unknown>,
+	): Promise<PendingSignup | null> {
+		const doc = await PendingSignupModel.findOneAndUpdate(match, { $set: set }, { returnDocument: 'after' })
 			.lean<PendingSignupDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;

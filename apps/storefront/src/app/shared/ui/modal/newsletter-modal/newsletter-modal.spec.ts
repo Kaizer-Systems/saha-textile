@@ -68,10 +68,10 @@ const render = (
 		noWindow?: boolean;
 		banners?: unknown;
 		result?: Promise<unknown>;
-		join?: (email: string) => Promise<unknown>;
+		join?: (email: string, place: string) => Promise<unknown>;
 	} = {},
 ) => {
-	const join = vi.fn(options.join ?? (async (_email: string) => null));
+	const join = vi.fn(options.join ?? (async (_email: string, _place: string) => null));
 	const win = fakeWindow(options.fineHover);
 	const docListeners = new Map<string, Listener>();
 	const doc = {
@@ -411,7 +411,7 @@ describe('NewsletterModal answers', () => {
 	it('says nothing when nothing was sent', async () => {
 		const { modal, join, doc } = render();
 		await modal.submit('   ');
-		expect(join).toHaveBeenCalledWith('   ');
+		expect(join).toHaveBeenCalledWith('   ', 'newsletter_popup');
 		expect(modal.notice()).toBeNull();
 		expect(doc.cookie).toBe('');
 	});

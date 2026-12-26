@@ -37,6 +37,8 @@ import {
 } from '../src/infra/tokens';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { MoneyHeldModule } from '../src/admin-orders/money-held.module';
+import { CatalogModule } from '../src/catalog/catalog.module';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -58,8 +60,11 @@ import { PayslipEditsController, PayslipEditsService } from '../src/payroll/pays
 import { SetupChecksService } from '../src/payroll/setup-checks';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
 import { CashModule } from '../src/cash/cash.module';
+import { CommissionModule } from '../src/commission/commission.module';
 import { DisputesModule } from '../src/disputes/disputes.module';
 import { TransfersModule } from '../src/transfers/transfers.module';
+import { EmployeeLoginsController, EmployeeLoginsService } from '../src/payroll/employee-logins';
+import { OpeningPayController, OpeningPayService } from '../src/payroll/opening-pay';
 import { PenaltiesService } from '../src/payroll/penalties';
 import { Form16Controller, Form16Service } from '../src/payroll/form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from '../src/payroll/salary-revisions';
@@ -80,7 +85,7 @@ const load = (overrides: Record<string, string | undefined> = {}) =>
 	loadConfig({ ...baseEnv, ...overrides } as NodeJS.ProcessEnv);
 
 describe('the payroll routes', () => {
-	it('hand each call to the service: reading needs accounts.index, changing accounts.edit, a step accounts.post', () => {
+	it('hand each call to the service: reading needs payroll.index, changing payroll.edit, a step either of its two', () => {
 		const payroll = new Proxy(
 			{},
 			{
@@ -97,8 +102,8 @@ describe('the payroll routes', () => {
 		expect([
 			c.employees(owner),
 			c.employees(),
-			c.createEmployee(employee),
-			c.updateEmployee('emp_1', edit),
+			c.createEmployee(employee, owner),
+			c.updateEmployee('emp_1', edit, owner),
 			c.attendance('2026-11'),
 			c.saveAttendance('2026-11', attendance, owner),
 			c.saveAttendance('2026-11', attendance),
@@ -110,8 +115,8 @@ describe('the payroll routes', () => {
 		]).toEqual([
 			['listEmployees', owner],
 			['listEmployees', undefined],
-			['createEmployee', employee],
-			['updateEmployee', 'emp_1', edit],
+			['createEmployee', employee, expect.any(Date), owner],
+			['updateEmployee', 'emp_1', edit, expect.any(Date), owner],
 			['getAttendance', '2026-11'],
 			['saveAttendance', '2026-11', attendance, owner],
 			['saveAttendance', '2026-11', attendance, undefined],
@@ -135,15 +140,15 @@ describe('the payroll routes', () => {
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, PayrollController.prototype[m]);
 		expect(routes.map(perm)).toEqual([
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.edit'],
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.post'],
+			['payroll.index'],
+			['payroll.edit'],
+			['payroll.edit'],
+			['payroll.index'],
+			['payroll.edit'],
+			['payroll.index'],
+			['payroll.index'],
+			['payroll.edit'],
+			[['payroll.approve', 'payroll.post']],
 		]);
 	});
 });
@@ -167,14 +172,20 @@ describe('the payroll module', () => {
 			OrdersSetupModule,
 			TransfersModule,
 			CashModule,
+			CommissionModule,
 			DisputesModule,
 			// Audit fixes V-20, F-19 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules.
 			GstModule,
 			AccountsTemplatesModule,
 			MoneyHeldModule,
+			// The worklist's live products whose HSN gives no GST rate.
+			CatalogModule,
+			DateRulesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,
+			EmployeeLoginsController,
+			OpeningPayController,
 			PayrollSetupController,
 			AttendanceDaysController,
 			// K A (section 14): the attendance calendars.
@@ -192,6 +203,7 @@ describe('the payroll module', () => {
 		]);
 		expect(Reflect.getMetadata('providers', PayrollModule)).toEqual([
 			PayrollService,
+			OpeningPayService,
 			PayrollRulesService,
 			SalaryTemplatesService,
 			PayrollReturnsService,
@@ -204,6 +216,7 @@ describe('the payroll module', () => {
 			PenaltiesService,
 			IncrementsService,
 			PayslipEditsService,
+			EmployeeLoginsService,
 			PayrollDraftsService,
 			WorklistService,
 			SetupChecksService,

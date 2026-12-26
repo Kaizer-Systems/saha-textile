@@ -4,20 +4,27 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { CatchUpCard } from './catch-up-card';
+import { gstProblem, gstProblemWords } from './gst/gst-returns-page';
+import { askTakeBackFiling } from './gst/mark-filed-popup';
 
-import type { BookPart, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
+import type { BookPart, GstRegistration, PeriodLock, PeriodState, VoucherAttachment } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** T1's columns: "Cash and bank" is one column over the two parts. */
 export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
@@ -30,6 +37,16 @@ export const PERIOD_COLUMNS: { key: string; parts: BookPart[] }[] = [
 	{ key: 'money', parts: ['money'] },
 	{ key: 'journal', parts: ['journal'] },
 ];
+
+/** The words of each refusal the lock pop-up can meet (core `lockChangeRefusal`, and a lock changed meanwhile). */
+export const LOCK_REFUSALS: Readonly<Record<string, string>> = {
+	reopen_super_admin_only: 'accounts_reopen_super_admin',
+	reopen_gst_filed: 'accounts_reopen_gst_filed',
+	year_closed_reopen_year_first: 'accounts_reopen_year_closed',
+	year_finalised: 'accounts_reopen_year_finalised',
+	period_lock_changed: 'accounts_period_lock_changed',
+	location_out_of_scope: 'accounts_period_out_of_scope',
+};
 
 /** A column's state in a month: the strictest of its parts (locked > closed for staff > open). */
 export function columnState(locks: readonly PeriodLock[], month: string, parts: readonly BookPart[]): PeriodState {
@@ -46,7 +63,7 @@ export function columnState(locks: readonly PeriodLock[], month: string, parts: 
  */
 @Component({
 	selector: 'app-periods',
-	imports: [PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink, AdminDatePipe],
 	templateUrl: './periods.html',
 })
 export class PeriodsPage {
@@ -79,6 +96,9 @@ export class PeriodsPage {
 	});
 	readonly state = (month: string, parts: readonly BookPart[]) =>
 		columnState(this.grid.data()?.locks ?? [], month, parts);
+	/** A column's part reopened today: who reopened it and the day it holds through (it locks again the day after). */
+	readonly reopened = (month: string, parts: readonly BookPart[]) =>
+		(this.grid.data()?.reopened ?? []).find((row) => row.month === month && parts.includes(row.part)) ?? null;
 
 	readonly lockMonth = signal('');
 	readonly modalOpen = signal(false);
@@ -113,27 +133,51 @@ export class PeriodsPage {
 	readonly fileMonth = signal('');
 	readonly fileRegistration = signal('');
 	readonly arn = signal('');
-	readonly filedOn = signal(new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10));
+	readonly filedOn = signal('');
+	/** A return is filed from the day after its month on. */
+	readonly periodOver = computed((): DateThing[] => [
+		{ event: 'period_over', on: this.fileMonth() ? dayAfter(monthEnd(this.fileMonth())) : null },
+	]);
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly filing = signal(false);
 	private fileModal: NgbModalRef | null = null;
-	readonly unfiledRegistrations = computed(() =>
-		this.activeRegistrations().filter(
-			(r) =>
-				!(this.grid.data()?.filings ?? []).some(
-					(f) => f.returnType === 'GSTR-3B' && f.month === this.fileMonth() && f.gstRegistrationId === r.id,
-				),
-		),
-	);
+	/** The GSTINs whose GSTR-3B for a month can be marked filed today, as the server answers it. */
+	readonly toFile = (month: string) => {
+		const due = (this.grid.data()?.gstr3bToFile ?? []).filter((f) => f.month === month);
+		return this.activeRegistrations().filter((r) => due.some((f) => f.gstRegistrationId === r.id));
+	};
+	readonly unfiledRegistrations = computed(() => this.toFile(this.fileMonth()));
+	readonly administrator = this.auth.administrator;
+	/** The GSTINs whose filing for a month is their latest, which an Administrator can take back. */
+	readonly toTakeBack = (month: string) => {
+		const latest = (this.grid.data()?.gstr3bToTakeBack ?? []).filter((f) => f.month === month);
+		return (this.registrations.data() ?? []).filter((r) => latest.some((f) => f.gstRegistrationId === r.id));
+	};
+
+	async takeBackFiling(registration: Pick<GstRegistration, 'id' | 'gstin'>, month: string): Promise<void> {
+		const done = await askTakeBackFiling(
+			{ modals: this.modals, transloco: this.transloco, ledger: this.gateway, queries: this.queryClient },
+			{
+				gstRegistrationId: registration.id,
+				gstin: registration.gstin ?? '',
+				returnType: 'GSTR-3B',
+				month,
+				monthName: this.monthWords(month),
+			},
+		);
+		if (done) this.notifier.showSuccess(this.transloco.translate('gst_filing_taken_back'));
+	}
 	readonly fileGstin = computed(
 		() => this.activeRegistrations().find((r) => r.id === this.fileRegistration())?.gstin ?? '',
 	);
 
 	openFile(template: TemplateRef<unknown>, month: string): void {
-		if (!this.canLock()) return;
+		const [first] = this.toFile(month);
+		if (!this.canLock() || !first) return;
 		this.fileMonth.set(month);
-		this.fileRegistration.set(this.unfiledRegistrations()[0]?.id ?? '');
+		this.fileRegistration.set(first.id);
 		this.arn.set('');
+		this.filedOn.set('');
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });
 	}
@@ -172,11 +216,14 @@ export class PeriodsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_gst_filed_saved'));
 			this.fileModal?.close();
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			// The refusal's own words (an earlier period not filed yet names its month); the pop-up's own for the rest.
+			const code = apiProblem(error, '');
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'gst_already_filed' ? 'accounts_gst_already_filed' : 'accounts_gst_file_failed',
-				),
+				code === 'gst_already_filed'
+					? this.transloco.translate('accounts_gst_already_filed')
+					: gstProblem(error) === 'gst_problem_failed'
+						? this.transloco.translate('accounts_gst_file_failed')
+						: gstProblemWords(error, this.transloco),
 			);
 		} finally {
 			this.filing.set(false);
@@ -184,7 +231,7 @@ export class PeriodsPage {
 	}
 
 	open(template: TemplateRef<unknown>, month?: string): void {
-		const currentMonth = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const currentMonth = todayInIndia().slice(0, 7);
 		this.lockMonth.set(month ?? this.months().find((m) => m === currentMonth) ?? this.months()[0] ?? '');
 		this.everything.set(true);
 		this.chosen.set(new Set());
@@ -217,12 +264,20 @@ export class PeriodsPage {
 			this.notifier.showSuccess(this.transloco.translate('accounts_period_saved'));
 			this.modal?.close();
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			// The refusal's own words, with the month, the part and the year it names.
+			const code = apiProblem(error, '');
+			const params = apiIssueParams(error);
+			const key = LOCK_REFUSALS[code] ?? 'accounts_period_failed';
 			this.notifier.showError(
-				this.transloco.translate(
-					code === 'reopen_super_admin_only' ? 'accounts_reopen_super_admin' : 'accounts_period_failed',
-				),
+				this.transloco.translate(key, {
+					...params,
+					month: typeof params['month'] === 'string' ? this.monthWords(params['month']) : '',
+					part: this.transloco.translate(`accounts_part_${params['part'] ?? ''}`),
+				}),
 			);
+			// Someone else changed a lock: the grid reads again, so the next change is made on what stands.
+			if (code === 'period_lock_changed')
+				await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 		} finally {
 			this.busy.set(false);
 		}

@@ -7,12 +7,17 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	authRateLimits: 'identity-access',
 	pendingSignups: 'identity-access',
 	pendingContactChanges: 'identity-access',
+	pendingAccountMessages: 'identity-access',
 	releaseMigrations: 'platform-sequencing',
 	releaseMarkers: 'platform-sequencing',
 	searchChecks: 'search-discovery',
 	storageReservations: 'content-seo-media',
 	mailboxOutbox: 'governance-messaging',
 	giftCardWrongCodes: 'commerce-fulfilment',
+	insightOrderChanges: 'analytics-reporting',
+	cashTurns: 'banking-cash',
+	supplierBillKeys: 'inventory-procurement',
+	supplierReturnNotes: 'inventory-procurement',
 };
 
 export type NebulaCluster = { id: string; label: string; summary: string };

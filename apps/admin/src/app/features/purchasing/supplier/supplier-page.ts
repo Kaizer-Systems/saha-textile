@@ -6,27 +6,46 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { BUSINESSES_KEY } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { everyItem } from '@core/lists/every-row';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
-import { PILLS, RupeesPipe, ShortDatePipe, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
+import {
+	PILLS,
+	RupeesPipe,
+	ShortDatePipe,
+	ShortDateTimePipe,
+	rupees,
+	shortDate,
+} from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askUndo } from '@features/accounts/document-undo';
+import { inWords } from '@features/business/opening-words';
+import { PartyOpeningsCard } from '@features/business/party-openings-card';
+import { PayByLawNotice } from '@features/purchasing/shared/pay-by-law';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { termsText } from './supplier-list';
 import { SupplierPrepayPopup, type PrepayStep } from './supplier-prepay-popup';
-import { exportSupplierStatement, recordSupplierPayment } from '../shared/supplier-actions';
+import { returnNumberWords } from '../shared/purchasing-labels';
+import { exportSupplierStatement, recordSupplierPayment, setAgainstAdvance } from '../shared/supplier-actions';
 
-import type { SupplierStatementRow } from '@saha-textile/contracts';
+import type { SupplierPrepayments, SupplierStatementRow } from '@saha-textile/contracts';
 
 export type SupplierTab = 'purchases' | 'payments' | 'returns' | 'statement' | 'activity';
 
 /** Where a statement row's document opens. */
-export function statementLink(row: SupplierStatementRow): string[] | null {
+export function statementLink(row: SupplierStatementRow, supplierId: string): string[] | null {
+	// A set-off between the business's two accounts is read, and undone, on the business's own page.
+	if (row.kind === 'business_set_off' || row.kind === 'business_set_off_undone') return ['/businesses', supplierId];
 	// Reverse charge (accounts brief D): the self-invoice, or the payment voucher that paid it.
 	if (row.kind === 'self_invoice' || row.kind === 'self_invoice_cancelled') {
 		return ['/accounts/self-invoices', row.documentId];
@@ -37,6 +56,10 @@ export function statementLink(row: SupplierStatementRow): string[] | null {
 	// Brief 25 EB: the expense bill, or the payment voucher that paid it.
 	if (row.kind === 'expense_bill' || row.kind === 'expense_bill_cancelled') return ['/expense-bills', row.documentId];
 	if (row.kind === 'expense_bill_payment' || row.kind === 'expense_bill_payment_cancelled') {
+		return ['/accounts/payment-vouchers', row.documentId];
+	}
+	// A bill still unpaid when the books started has no page; the payment voucher that paid it does.
+	if (row.kind === 'opening_bill_payment' || row.kind === 'opening_bill_payment_cancelled') {
 		return ['/accounts/payment-vouchers', row.documentId];
 	}
 	if (row.kind === 'bill' || row.kind === 'payment' || row.kind === 'payment_reversed') {
@@ -59,8 +82,11 @@ export function statementLink(row: SupplierStatementRow): string[] | null {
 	selector: 'app-supplier-page',
 	templateUrl: './supplier-page.html',
 	imports: [
+		WholeNumbersPipe,
 		HasPermissionDirective,
 		PageWrapper,
+		PartyOpeningsCard,
+		PayByLawNotice,
 		PluralPipe,
 		RouterModule,
 		RupeesPipe,
@@ -75,6 +101,7 @@ export class SupplierPage {
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly expenseBills = inject(ExpenseBillsGateway);
+	private readonly openings = inject(PartyOpeningsGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -95,13 +122,14 @@ export class SupplierPage {
 	readonly entries = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.entries, 'supplier', this.id()],
 		queryFn: () =>
-			firstValueFrom(this.gateway.entries({ supplierId: this.id(), pageSize: 100, page: 1, filter: 'all' })),
+			everyItem((page) => this.gateway.entries({ supplierId: this.id(), pageSize: 100, page, filter: 'all' })),
 		enabled: !!this.id() && this.tab() === 'purchases',
 	}));
+	readonly returnNumberWords = returnNumberWords;
 	readonly returns = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.returns, 'supplier', this.id()],
 		queryFn: () =>
-			firstValueFrom(this.gateway.returns({ supplierId: this.id(), pageSize: 100, page: 1, filter: 'all' })),
+			everyItem((page) => this.gateway.returns({ supplierId: this.id(), pageSize: 100, page, filter: 'all' })),
 		enabled: !!this.id() && this.tab() === 'returns' && this.auth.permissions().includes('purchase_return.index'),
 	}));
 	readonly activity = injectQuery(() => ({
@@ -110,11 +138,9 @@ export class SupplierPage {
 		enabled: !!this.id() && this.tab() === 'activity',
 	}));
 
-	/** Payments are the statement's payment rows (one place for the numbers). */
+	/** The statement's payment rows: paid on any of their bills (goods, costs, reverse charge, earlier) or taken back. */
 	readonly payments = computed(() =>
-		(this.summary.data()?.statement ?? []).filter(
-			(row) => row.kind === 'payment' || row.kind === 'payment_reversed',
-		),
+		(this.summary.data()?.statement ?? []).filter((row) => /(^|_)payment(_|$)/.test(row.kind)),
 	);
 
 	readonly terms = computed(() => {
@@ -132,7 +158,7 @@ export class SupplierPage {
 		return supplier.taxType === 'intra_state' ? 'tax_cgst_sgst' : 'tax_igst';
 	});
 
-	link = statementLink;
+	link = (row: SupplierStatementRow) => statementLink(row, this.id());
 
 	/** Revision 10, H3: the supplier's advances held and prepaid recharges, when they pay before their bills. */
 	readonly prepayments = injectQuery(() => ({
@@ -150,12 +176,79 @@ export class SupplierPage {
 			step,
 			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
 			this.prepayments.data()?.prepaidINR ?? 0,
+			this.prepayments.data()?.prepaidFrom ?? null,
 		);
 		const done: unknown = await popup.result.catch(() => null);
 		if (!done) return;
 		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()) });
 		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 		this.notifier.showSuccess(this.transloco.translate('supplier_prepay_done_' + step));
+	}
+
+	/** The uses listed: the last three, or every one once "View all" is pressed. */
+	readonly everyUse = signal(false);
+	readonly usesShown = computed(() => {
+		const used = this.prepayments.data()?.used ?? [];
+		return this.everyUse() ? used : used.slice(-3);
+	});
+
+	/** R5-10: a use typed by mistake is undone here: its entry is turned round and the recharge is prepaid again. */
+	async undoUse(use: { id: string; date: string; amountINR: number }): Promise<void> {
+		const supplierId = this.id();
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'undo_prepaid_use_title',
+			body: 'undo_prepaid_use_body',
+			params: { amount: rupees(use.amountINR), date: shortDate(use.date) },
+			act: (reason) => firstValueFrom(this.expenseBills.undoUse(supplierId, use.id, { reason })),
+		});
+		if (!done) return;
+		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(supplierId) });
+		this.notifier.showSuccess(this.transloco.translate('undo_done'));
+	}
+
+	/** An advance set against a purchase entry or an opening bill; an expense bill's own page has its set-off. */
+	async useAdvance(): Promise<void> {
+		const supplier = this.supplier();
+		if (!supplier) return;
+		const done = await setAgainstAdvance(
+			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
+			{
+				heldINR: this.prepayments.data()?.advanceHeldINR ?? 0,
+				from: this.prepayments.data()?.advancesFrom ?? null,
+			},
+			{
+				gateway: this.gateway,
+				openings: this.openings,
+				modals: this.modals,
+				notifier: this.notifier,
+				t: (key) => this.transloco.translate(key),
+			},
+		);
+		if (done) await this.advanceChanged('ahead_done_payable');
+	}
+
+	async undoAdvanceUse(use: SupplierPrepayments['uses'][number]): Promise<void> {
+		const supplierId = this.id();
+		const done = await askReason(this.modals, {
+			title: 'undo_advance_use_title',
+			body: 'undo_advance_use_body',
+			params: { amount: rupees(use.amountINR), number: use.number },
+			label: 'undo_reason',
+			help: 'undo_reason_help',
+			confirm: 'undo_confirm',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				inWords(this.transloco, firstValueFrom(this.openings.undoAdvanceUse(supplierId, use.useId, reason))),
+		});
+		if (done) await this.advanceChanged('undo_done');
+	}
+
+	private async advanceChanged(message: string): Promise<void> {
+		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()) });
+		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
+		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });
+		await this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
+		this.notifier.showSuccess(this.transloco.translate(message));
 	}
 
 	edit(): void {
@@ -183,6 +276,7 @@ export class SupplierPage {
 		await recordSupplierPayment(this.id(), {
 			gateway: this.gateway,
 			expenseBills: this.expenseBills,
+			openings: this.auth.permissions().includes('accounts.edit') ? this.openings : null,
 			modals: this.modals,
 			notifier: this.notifier,
 			queryClient: this.queryClient,

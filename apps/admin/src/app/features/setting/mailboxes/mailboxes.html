@@ -27,18 +27,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'mailbox' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th>{{ 'mailbox_access' | transloco }}</th>
-					<th>{{ 'mailbox_connected_by' | transloco }}</th>
-					<th>{{ 'actions' | transloco }}</th>
+					<th class="holds-name">{{ 'mailbox' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-text">{{ 'mailbox_access' | transloco }}</th>
+					<th class="holds-person">{{ 'mailbox_connected_by' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.mailbox.id) {
 				<tr [attr.data-mailbox-id]="row.mailbox.id">
 					<td>
-						{{ row.mailbox.address }} @if (row.contactTarget) {
+						<span
+							class="name-lines"
+							[title]="row.mailbox.address"
+						>
+							{{ row.mailbox.address }}
+						</span>
+						@if (row.contactTarget) {
 						<span class="badge bg-info ms-1">{{ 'mailbox_contact_badge' | transloco }}</span>
 						}
 					</td>
@@ -57,7 +63,14 @@
 						}
 					</td>
 					<td>{{ 'mailbox_people' | transloco: { readers: row.readers, senders: row.senders } }}</td>
-					<td>{{ row.mailbox.connectedAt ? (row.mailbox.connectedAt | date: 'd MMM y') : '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.mailbox.connectedAt ? (row.mailbox.connectedAt | date: 'd MMM y') : '—'"
+						>
+							{{ row.mailbox.connectedAt ? (row.mailbox.connectedAt | date: 'd MMM y') : '—' }}
+						</span>
+					</td>
 					<td>
 						<div class="d-flex flex-wrap gap-2">
 							<button
@@ -197,13 +210,16 @@
 			<table class="all-package theme-table no-footer mb-0 table">
 				<thead>
 					<tr>
-						<th class="text-start">{{ 'mailbox_admin_user' | transloco }}</th>
+						<th class="holds-pill text-start">{{ 'mailbox_admin_user' | transloco }}</th>
 						@for (right of rights; track right) {
-						<th [title]="'mailbox_right_' + right + '_help' | transloco">
+						<th
+							class="holds-pick"
+							[title]="'mailbox_right_' + right + '_help' | transloco"
+						>
 							{{ 'mailbox_right_' + right | transloco }}
 						</th>
 						}
-						<th><span class="visually-hidden">{{ 'remove' | transloco }}</span></th>
+						<th class="holds-actions"><span class="visually-hidden">{{ 'remove' | transloco }}</span></th>
 					</tr>
 				</thead>
 				<tbody>

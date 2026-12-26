@@ -27,6 +27,10 @@ describe('returns gateway (accounts brief B)', () => {
 			[gateway.issue('c1', 2), 'POST', '/admin/accounts/credit-notes/c1/issue'],
 			[gateway.cancelChecks('c1'), 'GET', '/admin/accounts/credit-notes/c1/cancel-checks'],
 			[gateway.cancel('c1', 'why'), 'POST', '/admin/accounts/credit-notes/c1/cancel'],
+			[gateway.refundUndoChecks('c1', '2026-12-26'), 'GET', '/admin/accounts/credit-notes/c1/refund-undo'],
+			// Its day not picked yet: the API answers for its own today.
+			[gateway.refundUndoChecks('c1'), 'GET', '/admin/accounts/credit-notes/c1/refund-undo'],
+			[gateway.undoRefund('c1', {} as never), 'POST', '/admin/accounts/credit-notes/c1/refund-undo'],
 			[gateway.debitNote('c1', 'why'), 'POST', '/admin/accounts/credit-notes/c1/debit-note'],
 			[gateway.refundSplit('c1'), 'GET', '/admin/accounts/credit-notes/c1/refund-split'],
 			[gateway.refund('c1', { how: 'gateway' }), 'POST', '/admin/accounts/credit-notes/c1/refund'],
@@ -68,10 +72,16 @@ describe('returns gateway (accounts brief B)', () => {
 			key: 'ret_problem_past_deadline',
 			params: { sku: '' },
 		});
+		expect(returnProblemKey('credit_note_refund_undo_refused:wallet_short')).toEqual({
+			key: 'cn_undo_problem_wallet_short',
+			params: { sku: '' },
+		});
 		expect(returnProblemKey('credit_note_changed')).toEqual({
 			key: 'ret_problem_credit_note_changed',
 			params: { sku: '' },
 		});
 		expect(returnProblemKey('Someone else changed the order')).toBeNull();
+		// The books' own refusal: `cashShortWords` names the box, the day and the amount.
+		expect(returnProblemKey('cash_box_below_zero')).toBeNull();
 	});
 });

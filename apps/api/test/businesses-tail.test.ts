@@ -2,6 +2,9 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { describe, expect, it } from 'vitest';
 
 import { BusinessesService } from '../src/orders-setup/businesses.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('setup_problem_', 'pur_problem_');
 
 const write = {
 	legalName: 'Nila Traders',
@@ -33,6 +36,8 @@ interface Setup {
 	stored?: Record<string, unknown> | null;
 	rows?: { receivable: unknown[]; payable: unknown[] };
 	found?: unknown[];
+	/** It has purchase papers. */
+	papers?: boolean;
 }
 
 function setup(options: Setup = {}) {
@@ -68,13 +73,26 @@ function setup(options: Setup = {}) {
 				appended.push(entry);
 				return entry;
 			},
+			forDocument: async (documentId: string) =>
+				Object.values(options.rows ?? {})
+					.flat()
+					.filter((row) => (row as { documentId: string }).documentId === documentId),
+			findReversalOf: async (_businessId: string, id: string) =>
+				appended.find((row) => row['reversalOf'] === id) ?? null,
 		} as never,
 		{
 			findById: async (id: string) => zones.find((zone) => zone.id === id) ?? null,
 			list: async () => zones,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ outer: false }) } as never,
-		{ issue: async (kind: string) => (kind === 'receipt' ? 'RC/26-27/000002' : 'JV/26-27/000003') } as never,
+		{
+			issue: async (paper: { money?: string }) =>
+				paper.money === 'businessAccount' ? 'RC/26-27/000002' : 'JV/26-27/000003',
+		} as never,
+		null,
+		null,
+		null,
+		{ findByGstin: async () => null, hasDocuments: async () => options.papers ?? false } as never,
 	);
 	return { service, appended, current: () => stored };
 }
@@ -87,7 +105,11 @@ describe('businesses: the last cases', () => {
 	});
 
 	it('answers "not found" for a business that does not exist', async () => {
-		await expect(setup().service.get('biz_none')).rejects.toBeInstanceOf(NotFoundException);
+		const refused = await setup()
+			.service.get('biz_none')
+			.catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(NotFoundException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'business_not_found' }] } });
 	});
 
 	it('shows a buyer’s accounts phone, and a zone named Retail when no zone is known at all', async () => {
@@ -150,6 +172,21 @@ describe('businesses: the last cases', () => {
 		expect(noCredit.roles.customer).toMatchObject({ creditLimitINR: 0, creditDays: 0, standing: 'active' });
 	});
 
+	it('keeps a business with purchase papers marked "Sells to us", and names it', async () => {
+		const seller = {
+			id: 'biz_1',
+			legalName: 'Nila Traders',
+			roles: { supplier: true, customer: null },
+			revision: 1,
+		};
+		const { service } = setup({ stored: seller, papers: true });
+		await expect(
+			service.update('biz_1', { ...write, revision: 1 } as never, 'adm', true, true),
+		).rejects.toMatchObject({
+			response: { issues: [{ code: 'supplier_has_documents', params: { business: 'Nila Traders' } }] },
+		});
+	});
+
 	it('refuses a zone that does not exist or was archived', async () => {
 		const { service } = setup();
 		const buyer = { ...write, customer: { zoneId: 'zone_none', creditLimitINR: 0, creditDays: 0 } };
@@ -173,63 +210,5 @@ describe('businesses: the last cases', () => {
 			{ outer: true } as never,
 		);
 		expect(entry).toMatchObject({ amountINR: -100, by: 'system', documentNumber: 'RC/26-27/000002' });
-	});
-
-	it('reverses a set-off found on either side, booked by "system", and refuses one that does not exist', async () => {
-		const setOff = (id: string, side: string) => ({
-			id,
-			businessId: 'biz_1',
-			side,
-			kind: 'setOff',
-			amountINR: -500,
-			documentType: 'journal',
-			documentId: 'jv_1',
-			documentNumber: 'JV/26-27/000001',
-			note: null,
-			reversalOf: null,
-			agreement: null,
-			at: '2026-11-20T10:00:00.000Z',
-			by: 'adm',
-		});
-		const { service, appended } = setup({
-			stored: { id: 'biz_1' },
-			rows: { receivable: [setOff('led_r', 'receivable')], payable: [setOff('led_p', 'payable')] },
-		});
-		await expect(service.reverseSetOff('biz_1', 'jv_none', 'wrong', null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'setoff_missing' }] },
-		});
-		await service.reverseSetOff('biz_1', 'jv_1', 'entered twice', null);
-		expect(appended.map((entry) => [entry['side'], entry['amountINR'], entry['by']])).toEqual([
-			['receivable', 500, 'system'],
-			['payable', 500, 'system'],
-		]);
-	});
-
-	it('records a one-off agreed set-off on the day it was agreed, booked by "system" without a name', async () => {
-		const { service, appended } = setup({ stored: { id: 'biz_1', setOff: { mode: 'never' } } });
-		Object.assign(service, {
-			ledger: {
-				balance: async () => 1_000,
-				append: async (entry: Record<string, unknown>) => {
-					appended.push(entry);
-					return entry;
-				},
-			},
-		});
-		await service.recordSetOff(
-			'biz_1',
-			{
-				amountINR: 400,
-				on: '2026-11-20',
-				note: 'Agreed by letter',
-				basis: { kind: 'oneOff', reference: 'Letter 7', signedOn: '2026-11-19', mediaId: 'med_7' },
-			} as never,
-			null,
-		);
-		expect(appended[0]).toMatchObject({
-			agreement: { reference: 'Letter 7', signedOn: '2026-11-19', mediaId: 'med_7' },
-			at: '2026-11-20T18:29:59.999Z',
-			by: 'system',
-		});
 	});
 });

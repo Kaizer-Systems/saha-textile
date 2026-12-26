@@ -22,6 +22,8 @@ import { PbVideos } from './sections/pb-videos';
 })
 export class PageLayout {
 	readonly sections = input.required<ResolvedPageSectionView[]>();
+	/** The published revision these sections come from; none in the builder's preview. */
+	readonly revisionId = input<string | null>(null);
 	/** Inside the builder's preview: each section carries its id, so a click can choose it (preview-messages.ts). */
 	readonly preview = input(false);
 	readonly classes = sectionClasses;

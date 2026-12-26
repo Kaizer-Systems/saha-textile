@@ -102,6 +102,22 @@
 				</button>
 				}
 			</div>
+			@if (current.booked; as booked) {
+			<!-- A-21: an entry booked late says where it sits in the books; its own dates stay as they are. -->
+			<small
+				class="d-block text-muted mb-2"
+				id="pe_booked"
+			>
+				@if (booked.on !== current.goodsReceivedOn) { {{ 'pe_booked_on' | transloco: { day: (booked.on |
+				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'pe_input_claimed_in' | transloco: { month:
+				monthWords(booked.inputTaxClaimedOn) } }} }
+			</small>
+			} @if (current.status === 'posted') {
+			<app-pay-by-law
+				[supplierId]="current.supplierId"
+				[paperId]="current.id"
+			/>
+			}
 			<ul class="nav nav-tabs mb-3">
 				@for (item of tabs; track item) {
 				<li class="nav-item">
@@ -118,20 +134,25 @@
 			</ul>
 			@switch (tab()) { @case ('lines') {
 			<div class="table-responsive datatable-wrapper border-table">
-				<table class="all-package theme-table no-footer table">
+				<table class="all-package theme-table no-footer table-sm table">
 					<thead>
 						<tr>
-							<th style="width: 300px">{{ 'item' | transloco }}</th>
-							<th>{{ 'hsn_on_bill' | transloco }}</th>
-							<th class="text-end">{{ 'qty' | transloco }}</th>
-							<th class="text-end">{{ 'unit_price_bill' | transloco }}</th>
-							<th class="text-end">{{ 'line_total' | transloco }}</th>
+							<th
+								class="holds-name"
+								style="width: 300px"
+							>
+								{{ 'item' | transloco }}
+							</th>
+							<th class="holds-label">{{ 'hsn_on_bill' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'qty' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'unit_price_bill' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'line_total' | transloco }}</th>
 							@if (canSeeCost()) {
-							<th class="text-end">{{ 'into_stock_at' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'into_stock_at' | transloco }}</th>
 							}
-							<th class="text-end">{{ 'selling_price' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'selling_price' | transloco }}</th>
 							@if (canSeeCost()) {
-							<th class="text-end">{{ 'margin' | transloco }}</th>
+							<th class="holds-count text-end">{{ 'margin' | transloco }}</th>
 							}
 						</tr>
 					</thead>
@@ -151,9 +172,15 @@
 									/>
 									}
 									<div>
-										<h6 class="mb-0">{{ line.title }}</h6>
+										<h6
+											class="name-lines mb-0"
+											[title]="line.title"
+										>
+											{{ line.title }}
+										</h6>
 										<small class="text-muted">
-											{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} }
+											<span class="d-inline text-nowrap">{{ line.sku }}</span>
+											@if (line.optionsLabel) { · {{ line.optionsLabel }} }
 										</small>
 										@if (line.damaged > 0 || line.missing > 0) {
 										<div class="small text-warning mt-1">
@@ -203,20 +230,26 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'paid_on' | transloco }}</th>
-							<th>{{ 'payment_how' | transloco }}</th>
-							<th>{{ 'payment_reference' | transloco }}</th>
-							<th class="text-end">{{ 'amount_rupees' | transloco }}</th>
-							<th>{{ 'pv_voucher' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
-							<th style="width: 60px"></th>
+							<th class="holds-date">{{ 'paid_on' | transloco }}</th>
+							<th class="holds-label">{{ 'payment_how' | transloco }}</th>
+							<th class="holds-number">{{ 'payment_reference' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'amount_rupees' | transloco }}</th>
+							<th class="holds-number">{{ 'pv_voucher' | transloco }}</th>
+							<th class="holds-pill">{{ 'status' | transloco }}</th>
+							<th
+								class="holds-actions"
+								style="width: 60px"
+							></th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (payment of payments.data() ?? []; track payment.id) {
 						<tr [class.text-muted]="!!payment.reversedAt">
 							<td>{{ payment.paidOn | shortDate }}</td>
-							<td>{{ 'payment_mode_' + payment.mode | transloco }}</td>
+							<td>
+								{{ 'payment_mode_' + payment.mode | transloco }}@if
+								(paidFrom.data()?.[payment.paidFromLedgerId ?? '']; as name) { · {{ name }} }
+							</td>
 							<td>{{ payment.reference ?? '—' }}</td>
 							<td class="text-end text-nowrap">{{ payment.amountINR | rupees }}</td>
 							<td class="text-nowrap">
@@ -245,7 +278,32 @@
 								}
 							</td>
 						</tr>
-						} @empty {
+						}
+						<!-- A set-off between the business's two accounts, undone on the business's page; or part of an advance
+							they hold, undone on the supplier's. -->
+						@for (setOff of current.businessSetOffs ?? []; track setOff.setOffId) {
+						<tr [class.text-muted]="!!setOff.undone">
+							<td>{{ setOff.date | shortDate }}</td>
+							<td>
+								{{ (setOff.from === 'advance' ? 'accounts_doc_advanceSetOff' : 'biz_entry_setOff') |
+								transloco }}
+							</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ setOff.amountINR | rupees }}</td>
+							<td class="text-nowrap">
+								<a
+									[routerLink]="[setOff.from === 'advance' ? '/suppliers' : '/businesses', current.supplierId]"
+								>
+									{{ setOff.number }}
+								</a>
+							</td>
+							<td>
+								@if (setOff.undone) { {{ 'payment_reversed_on' | transloco: { reason:
+								setOff.undone.reason } }} } @else { {{ 'payment_recorded' | transloco }} }
+							</td>
+							<td></td>
+						</tr>
+						} @if (!payments.data()?.length && !current.businessSetOffs?.length) {
 						<tr>
 							<td colspan="7">
 								<div class="no-data-added">
@@ -262,10 +320,10 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th>{{ 'debit_note' | transloco }}</th>
-							<th>{{ 'pr_why' | transloco }}</th>
-							<th class="text-end">{{ 'value' | transloco }}</th>
-							<th>{{ 'status' | transloco }}</th>
+							<th class="holds-number">{{ 'purchase_return_note' | transloco }}</th>
+							<th class="holds-text">{{ 'pr_why' | transloco }}</th>
+							<th class="holds-money text-end">{{ 'value' | transloco }}</th>
+							<th class="holds-label">{{ 'status' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -273,8 +331,7 @@
 						<tr>
 							<td>
 								<a [routerLink]="['/purchase-returns', doc.id]">
-									{{ doc.number ?? ((doc.kind === 'short_supply' ? 'pr_no_goods_to_send' :
-									'pr_number_on_sending') | transloco) }}
+									{{ doc.number ?? (returnNumberWords(doc) | transloco) }}
 								</a>
 							</td>
 							<td>{{ returnWhy(doc, t) }}</td>
@@ -302,16 +359,33 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th style="width: 190px">{{ 'when' | transloco }}</th>
-							<th style="width: 140px">{{ 'who' | transloco }}</th>
-							<th>{{ 'what_happened' | transloco }}</th>
+							<th
+								class="holds-moment"
+								style="width: 190px"
+							>
+								{{ 'when' | transloco }}
+							</th>
+							<th
+								class="holds-person"
+								style="width: 140px"
+							>
+								{{ 'who' | transloco }}
+							</th>
+							<th class="holds-text">{{ 'what_happened' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						@for (row of activity.data() ?? []; track row.id) {
 						<tr>
-							<td>{{ row.at | shortDateTime }}</td>
-							<td>{{ row.actorName }}</td>
+							<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
+							<td>
+								<span
+									class="name-lines"
+									[title]="row.actorName"
+								>
+									{{ row.actorName }}
+								</span>
+							</td>
 							<td>{{ row.text }}</td>
 						</tr>
 						} @empty {

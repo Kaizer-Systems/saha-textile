@@ -1,16 +1,25 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { FixedAsset, FixedAssetWrite } from '@saha-textile/contracts';
-import { assetRulesOn, istDay } from '@saha-textile/core-domain';
+import { AssetDisposal, type FixedAsset, type FixedAssetWrite } from '@saha-textile/contracts';
+import { ACCUMULATED_DEPRECIATION, assetRulesOn, istDay } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { AppModule } from '../src/app.module';
+import { AssetUndoService } from '../src/assets/asset-undo.service';
 import { AssetsController } from '../src/assets/assets.controller';
 import { AssetsModule } from '../src/assets/assets.module';
-import { ACCUMULATED_LEDGER_NAME, AssetsService } from '../src/assets/assets.service';
+import { AssetsService } from '../src/assets/assets.service';
 import { RecurringService } from '../src/assets/recurring.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
+import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
+
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
 
@@ -65,6 +74,11 @@ const asset = (id: string, over: Partial<FixedAsset> = {}): FixedAsset => ({
 	disposalINR: null,
 	accumulatedPaise: 700_000,
 	depreciatedThrough: '2026-10',
+	charges: [],
+	disposal: null,
+	disposalRuns: 0,
+	salesTakenBack: [],
+	cancellation: null,
 	assetLedgerId: 'led_furniture',
 	acquisitionVoucherId: null,
 	createdBy: 'adm_acc',
@@ -104,14 +118,27 @@ function build(
 	let posted = 0;
 	const ledger = {
 		chart: async () => options.chart ?? CHART,
-		addLedger: vi.fn(async (_write: unknown, _by: string | null) => ({ id: `led_new_${++made}` })),
-		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
+		ensureRoleLedger: vi.fn(async (_role: string, _name: string, _group: string, _by: string | null) => {
+			if (!((options.chart ?? CHART) as typeof CHART).groups.length)
+				throw new BadRequestException('books_not_set_up');
+			return `led_new_${++made}`;
+		}),
+		post: vi.fn(async (request: { date: string }, _context: unknown, _by: string | null) => ({
+			id: `jv_${++posted}`,
+			date: request.date,
+		})),
 	};
 	const service = new AssetsService(
 		repo as never,
 		ledger as never,
 		{ findVoucherByKey: async (key: string) => options.posted?.[key] ?? null } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
 	return { service, repo, ledger, store };
 }
@@ -131,7 +158,7 @@ describe('adding a fixed asset (R2)', () => {
 	it('tags it, puts it in its kind’s ledger, and posts its purchase against the ledger it was paid from', async () => {
 		const { service, ledger, repo } = build({ assets: [asset('a1'), asset('a2')] });
 		const added = await service.create(write(), accountant, now);
-		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
 		expect(added).toMatchObject({
 			name: 'Billing counter',
 			tag: 'FA-0003',
@@ -156,6 +183,7 @@ describe('adding a fixed asset (R2)', () => {
 					{ ledger: { id: 'led_furniture' }, locationId: 'loc_bar', debitPaise: 6_000_000 },
 					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: 6_000_000 },
 				],
+				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
 			'adm_acc',
@@ -169,8 +197,10 @@ describe('adding a fixed asset (R2)', () => {
 			write({ categoryKey: 'computers', acquisition: { kind: 'books' } }),
 			undefined,
 		);
-		expect(ledger.addLedger).toHaveBeenCalledWith(
-			{ name: 'Computers', groupId: 'g_fa', active: true, expectedUpdatedAt: null },
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'fixed_asset_computers',
+			'Computers',
+			'fixed_assets',
 			null,
 		);
 		expect(ledger.post).not.toHaveBeenCalled();
@@ -202,6 +232,49 @@ describe('adding a fixed asset (R2)', () => {
 		await expect(build({ insertFails: diskFull }).service.create(write(), accountant)).rejects.toBe(diskFull);
 		const odd = { code: 'not an error' };
 		await expect(build({ insertFails: odd }).service.create(write(), accountant)).rejects.toBe(odd);
+	});
+});
+
+describe('one asset for one opening of the form (R5-15)', () => {
+	const form = (over: Record<string, unknown> = {}) => ({ ...write(over), requestKey: 'fixed-asset-1' });
+	const code = (error: { getResponse: () => { issues: unknown } }) => error.getResponse().issues;
+	const said = (tag: string) => [
+		{ path: 'request', code: 'asset_already_added', message: 'asset_already_added', params: { tag } },
+	];
+
+	it('answers a second press with the first one’s asset, and posts its purchase once', async () => {
+		const { service, ledger, store } = build();
+		const added = await service.add(form(), accountant, now);
+		expect(added.id).toBe('fa_fixed-asset-1');
+		expect(await service.add(form(), accountant, now)).toEqual(added);
+		expect(ledger.post).toHaveBeenCalledTimes(1);
+		expect(store.size).toBe(1);
+	});
+
+	it('finds the asset the other press added at the same moment', async () => {
+		const { service, repo, store } = build({ insertFails: new Error('fixed_asset_tag_taken') });
+		const other = { ...asset('fa_fixed-asset-1'), ...write(), acquisitionVoucherId: 'jv_9' };
+		repo.insert.mockImplementationOnce(async () => {
+			store.set(other.id, other);
+			throw new Error('fixed_asset_tag_taken');
+		});
+		expect((await service.add(form(), accountant, now)).acquisitionVoucherId).toBe('jv_9');
+	});
+
+	it.each([
+		['another cost', { costINR: 61_000 }],
+		['another name', { name: 'Glass counter' }],
+		['another kind', { categoryKey: 'computers' }],
+		['another place', { locationId: 'loc_other' }],
+		['another day', { putToUseOn: '2026-11-02' }],
+		['a purchase already in the books', { acquisition: { kind: 'books' } }],
+	])('refuses the same form with other details, by the first one’s tag: %s', async (_what, over) => {
+		const { service, ledger } = build();
+		const { tag } = await service.add(form(), accountant, now);
+		const refused = await service.add(form(over), accountant, now).catch((error) => error);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(code(refused)).toEqual(said(tag));
+		expect(ledger.post).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -243,20 +316,32 @@ describe('changing and disposing of an asset (R4)', () => {
 	});
 
 	it('disposes of it once, not before it was put to use, keeping the day and what it fetched', async () => {
-		const { service } = build({ assets: [asset('a1')] });
-		await expect(service.dispose('a1', { on: '2026-04-09', proceedsINR: 0, version: 3 })).rejects.toMatchObject(
-			refusal('fixed_asset_disposed_before_use'),
+		const chart = {
+			groups: [...CHART.groups, { id: 'g_bank', systemKey: 'bank_accounts' }],
+			ledgers: [...CHART.ledgers, { id: 'led_hdfc', groupId: 'g_bank', name: 'HDFC', roles: [], active: true }],
+		};
+		const { service, ledger } = build({ assets: [asset('a1')], chart });
+		const going = (over: Record<string, unknown>) =>
+			AssetDisposal.parse({ on: '2026-11-20', proceedsINR: 0, version: 3, ...over });
+		await expect(service.dispose('a1', going({ on: '2026-04-09' }), accountant, now)).rejects.toMatchObject(
+			dayRefusal('fixed_asset_disposed_before_use'),
 		);
-		expect(await service.dispose('a1', { on: '2026-11-20', proceedsINR: 15_000, version: 3 }, now)).toMatchObject({
+		await expect(service.dispose('a1', going({ on: '2026-12-02' }), accountant, now)).rejects.toMatchObject(
+			dayRefusal('asset_disposal_in_future'),
+		);
+		const sold = going({ proceedsINR: 15_000, receivedInLedgerId: 'led_hdfc' });
+		expect(await service.dispose('a1', sold, accountant, now)).toMatchObject({
 			status: 'disposed',
 			disposedOn: '2026-11-20',
 			disposalINR: 15_000,
+			disposal: { voucherId: 'jv_1', bookedOn: '2026-11-20' },
 			updatedAt: at,
 			version: 4,
 		});
-		await expect(service.dispose('a1', { on: '2026-11-21', proceedsINR: 0, version: 4 })).rejects.toMatchObject(
-			refusal('fixed_asset_disposed'),
-		);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: 'fixedAssetDisposal:a1:1' });
+		await expect(
+			service.dispose('a1', going({ on: '2026-11-21', version: 4 }), accountant, now),
+		).rejects.toMatchObject(refusal('fixed_asset_disposed'));
 	});
 });
 
@@ -298,14 +383,23 @@ describe('a month’s depreciation (R3)', () => {
 			assets: ASSETS,
 			posted: { 'depreciation:2026-11': { id: 'jv_dep' } },
 		}).service.preview('2026-11');
-		expect(posted).toEqual({ month: '2026-11', rows: [], totalPaise: 0, voucherId: 'jv_dep' });
+		expect(posted).toEqual({
+			month: '2026-11',
+			rows: [],
+			totalPaise: 0,
+			voucherId: 'jv_dep',
+			needResidual: [],
+			needEarlier: [],
+		});
 	});
 
 	it('posts the month once as one journal per location, making Accumulated depreciation, and keeps what each took', async () => {
 		const { service, ledger, repo } = build({ assets: ASSETS });
 		const run = await service.post('2026-11', accountant, now);
-		expect(ledger.addLedger).toHaveBeenCalledWith(
-			{ name: ACCUMULATED_LEDGER_NAME, groupId: 'g_fa', active: true, expectedUpdatedAt: null },
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'accumulated_depreciation',
+			'Accumulated depreciation',
+			'fixed_assets',
 			'adm_acc',
 		);
 		expect(ledger.post).toHaveBeenCalledWith(
@@ -321,6 +415,8 @@ describe('a month’s depreciation (R3)', () => {
 					{ ledger: { id: 'led_dep' }, locationId: 'loc_shop', debitPaise: 100_000 },
 					{ ledger: { id: 'led_new_1' }, locationId: 'loc_shop', creditPaise: 100_000 },
 				],
+				mayPostWhenClosed: false,
+				late: 'automatic',
 			},
 			{ session: 'tx' },
 			'adm_acc',
@@ -346,11 +442,14 @@ describe('a month’s depreciation (R3)', () => {
 	it('uses Accumulated depreciation when the chart has it, posting by nobody when no one is signed in', async () => {
 		const chart = {
 			...CHART,
-			ledgers: [...CHART.ledgers, { id: 'led_acc', groupId: 'g_fa', name: ACCUMULATED_LEDGER_NAME, roles: [] }],
+			ledgers: [
+				...CHART.ledgers,
+				{ id: 'led_acc', groupId: 'g_fa', name: ACCUMULATED_DEPRECIATION.name, roles: [] },
+			],
 		};
 		const { service, ledger } = build({ assets: [asset('a1')], chart });
 		await service.post('2026-11', undefined);
-		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			lines: [expect.anything(), { ledger: { id: 'led_acc' }, locationId: 'loc_bar', creditPaise: 100_000 }],
 		});
@@ -385,7 +484,7 @@ describe('a month’s depreciation (R3)', () => {
 });
 
 describe('the asset routes and module', () => {
-	it('hand each call to the service with its permission and code, and are wired into the app', () => {
+	it('hand each call to the service with its permission and code, and are wired into the app', async () => {
 		const assets = new Proxy(
 			{},
 			{
@@ -394,12 +493,12 @@ describe('the asset routes and module', () => {
 					(...args: unknown[]) => [name, ...args],
 			},
 		);
-		const c = new AssetsController(assets as never, {} as never);
-		const body = write();
-		const disposal = { on: '2026-11-20', proceedsINR: 0, version: 3 };
+		const c = new AssetsController(assets as never, {} as never, {} as never);
+		const body = { ...write(), requestKey: 'fixed-asset-1' };
+		const disposal = AssetDisposal.parse({ on: '2026-11-20', proceedsINR: 0, version: 3 });
 		const change = { name: 'x', version: 3 } as never;
 		expect([
-			c.list(),
+			await c.list(),
 			c.preview('2026-11'),
 			c.post('2026-11', accountant),
 			c.post('2026-11'),
@@ -407,17 +506,20 @@ describe('the asset routes and module', () => {
 			c.create(body, accountant),
 			c.create(body),
 			c.update('a1', change),
-			c.dispose('a1', disposal),
+			c.disposePreview('a1', disposal, accountant),
+			c.dispose('a1', disposal, accountant),
 		]).toEqual([
-			['list'],
+			// The register shows the assets of the locations the reader may see: with nobody signed in, none.
+			[],
 			['preview', '2026-11'],
 			['post', '2026-11', accountant],
 			['post', '2026-11', undefined],
 			['get', 'a1'],
-			['create', body, accountant],
-			['create', body, undefined],
+			['add', body, accountant],
+			['add', body, undefined],
 			['update', 'a1', change],
-			['dispose', 'a1', disposal],
+			['disposalPreview', 'a1', disposal, accountant],
+			['dispose', 'a1', disposal, accountant],
 		]);
 		const perm = (m: keyof AssetsController) => new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
 		expect((['list', 'preview', 'post', 'get', 'create', 'update', 'dispose'] as const).map(perm)).toEqual([
@@ -431,8 +533,17 @@ describe('the asset routes and module', () => {
 		]);
 		const code = (m: keyof AssetsController) => Reflect.getMetadata('__httpCode__', AssetsController.prototype[m]);
 		expect([code('post'), code('dispose')]).toEqual([200, 200]);
-		expect(Reflect.getMetadata('imports', AssetsModule)).toEqual([LedgerModule]);
-		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([AssetsService, RecurringService]);
+		expect(Reflect.getMetadata('imports', AssetsModule)).toEqual([
+			LedgerModule,
+			GstModule,
+			AccountsTemplatesModule,
+			DateRulesModule,
+		]);
+		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([
+			AssetsService,
+			AssetUndoService,
+			RecurringService,
+		]);
 		expect(AppModule.forRoot({} as never).imports).toContain(AssetsModule);
 	});
 
@@ -443,19 +554,19 @@ describe('the asset routes and module', () => {
 			update: vi.fn((...args: unknown[]) => ['update', ...args]),
 			remove: vi.fn(async () => undefined),
 		};
-		const c = new AssetsController({} as never, recurring as never);
+		const c = new AssetsController({} as never, recurring as never, {} as never);
 		const entry = { what: 'Shop rent' } as never;
 		const change = { what: 'Shop rent', version: 1 } as never;
 		expect([
 			c.recurringList(),
 			c.recurringCreate(entry, accountant),
 			c.recurringCreate(entry),
-			c.recurringUpdate('rec_1', change),
+			c.recurringUpdate('rec_1', change, accountant),
 		]).toEqual([
 			['list'],
 			['create', entry, accountant],
 			['create', entry, undefined],
-			['update', 'rec_1', change],
+			['update', 'rec_1', change, accountant],
 		]);
 		expect(await c.recurringDelete('rec_1')).toBeUndefined();
 		expect(recurring.remove).toHaveBeenCalledWith('rec_1');
@@ -470,10 +581,12 @@ describe('the asset routes and module', () => {
 	});
 
 	it('offers the kinds of asset with their presets and the residual percent, before an asset by id', () => {
-		const c = new AssetsController({} as never, {} as never);
+		const c = new AssetsController({} as never, {} as never, {} as never);
 		const rules = assetRulesOn(istDay(new Date()));
 		expect(c.categories()).toEqual({ categories: rules.categories, residualPercent: rules.residualPercent });
-		expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype.categories)).toEqual(['accounts.index']);
+		expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype.categories)).toEqual([
+			['accounts.index', 'expense_bill.create'],
+		]);
 		expect(Reflect.getMetadata('path', AssetsController.prototype.categories)).toBe('categories');
 		// Routes are matched in the order they are declared: "categories" must come before ":id".
 		const order = Object.getOwnPropertyNames(AssetsController.prototype);
@@ -486,8 +599,10 @@ describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
 		const { service, ledger } = build();
 		expect(await service.assetLedgerFor('furniture', null)).toBe('led_furniture');
 		expect(await service.assetLedgerFor('computers', 'adm_acc')).toBe('led_new_1');
-		expect(ledger.addLedger).toHaveBeenCalledWith(
-			{ name: 'Computers', groupId: 'g_fa', active: true, expectedUpdatedAt: null },
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'fixed_asset_computers',
+			'Computers',
+			'fixed_assets',
 			'adm_acc',
 		);
 		await expect(service.assetLedgerFor('spaceships', null)).rejects.toThrow('asset_category_unknown');

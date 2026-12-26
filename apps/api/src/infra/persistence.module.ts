@@ -9,6 +9,12 @@ import {
 	MongoConsentRepository,
 	MongoMarketingConsentRepository,
 	MongoHeldOfferSmsRepository,
+	MongoCountryHolidaysRepository,
+	MongoCountryNotOfferedRepository,
+	MongoCountryTimeZonesRepository,
+	MongoCountryUseRepository,
+	MongoPromotionalSmsCountRepository,
+	MongoPromotionalSmsHoursRepository,
 	MongoTermsAcceptanceRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
@@ -19,6 +25,7 @@ import {
 	MongoOAuthStateRepository,
 	MongoPendingSignupRepository,
 	MongoPendingContactChangeRepository,
+	MongoPendingAccountMessageRepository,
 	MongoAuthIdentityRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
@@ -68,6 +75,7 @@ import {
 	MongoSiteSettingsRepository,
 	MongoSearchAnalyticsRepository,
 	MongoSearchOutboxRepository,
+	MongoProductTagRepository,
 	MongoSearchTermRepository,
 	connectMongo,
 	disconnectMongo,
@@ -118,6 +126,7 @@ import {
 	MongoAccountsTemplateRepository,
 	MongoTemplateInstallRepository,
 	MongoLawUpdatesRepository,
+	MongoPartyOpeningRepository,
 	MongoSelfInvoiceRepository,
 	MongoGovCorrectionRepository,
 	MongoCashRepository,
@@ -135,6 +144,7 @@ import {
 	MongoPayrollRunRepository,
 	MongoYearCloseRepository,
 	MongoExpenseBillRepository,
+	MongoSupplierBillRegister,
 	MongoBooksImportRepository,
 	MongoRecurringEntryRepository,
 	MongoPaymentVoucherRepository,
@@ -163,29 +173,40 @@ import {
 	MongoCouponRepository,
 	MongoDocumentNumberingRepository,
 	MongoOrderSettingsRepository,
+	MongoDateRulesRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { CloudflareCdnPurge } from '@saha-textile/adapters-cdn-cloudflare';
 import { BullMqDocumentRenderer, BullMqMediaJobQueue, BullMqQueueStats } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import { YouTubeDataApi } from '@saha-textile/adapters-youtube';
-import type {
-	CommunicationSwitchRepository,
-	MarketingConsentRepository,
-	LanguageRepository,
-	LocationRepository,
-	MessageOutboxRepository,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
-	ProductRepository,
-	ProductVariantRepository,
+import { IntlTimeZoneData, LibphonenumberPhoneCodes, LibphonenumberPhoneCountry } from '@saha-textile/adapters-geo';
+import {
+	type CommunicationSwitchRepository,
+	type CountryHolidaysRepository,
+	type CountryTimeZonesRepository,
+	type MarketingConsentRepository,
+	type CountryNotOfferedRepository,
+	type LanguageRepository,
+	type PhoneNumbersPort,
+	type LocationRepository,
+	type MessageOutboxRepository,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
+	type ProductRepository,
+	type ProductVariantRepository,
+	type PromotionalSmsHoursRepository,
+	SmsSendWindow,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { BackInStockMovement } from './back-in-stock-movement';
+import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
-import { buildInrPaymentGateway } from './payment-gateway-factory';
+import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
+import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
 import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
@@ -227,6 +248,7 @@ import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
 	TEMPLATE_INSTALL_REPOSITORY,
 	LAW_UPDATES_REPOSITORY,
+	PARTY_OPENING_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 	GOV_CORRECTION_REPOSITORY,
 	CASH_REPOSITORY,
@@ -247,6 +269,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 	YEAR_CLOSE_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	SUPPLIER_BILL_REGISTER,
 	BOOKS_IMPORT_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
@@ -265,6 +288,7 @@ import {
 	COUPON_REPOSITORY,
 	DOCUMENT_NUMBERING_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	DATE_RULES_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
@@ -301,7 +325,6 @@ import {
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	DOCUMENT_ISSUER_REPOSITORY,
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	LISTING_PORT,
 	READINESS_PROBES,
 	SEARCH_OUTBOX,
@@ -314,6 +337,12 @@ import {
 	CONSENT_REPOSITORY,
 	MARKETING_CONSENT_REPOSITORY,
 	HELD_OFFER_SMS_REPOSITORY,
+	COUNTRY_HOLIDAYS_REPOSITORY,
+	COUNTRY_TIME_ZONES_REPOSITORY,
+	PROMOTIONAL_SMS_COUNT_REPOSITORY,
+	PROMOTIONAL_SMS_HOURS_REPOSITORY,
+	TIME_ZONE_DATA_PORT,
+	SMS_SEND_WINDOW,
 	TERMS_ACCEPTANCE_REPOSITORY,
 	AUTH_RATE_LIMIT_REPOSITORY,
 	AUTH_SESSION_REPOSITORY,
@@ -325,6 +354,7 @@ import {
 	OAUTH_STATE_REPOSITORY,
 	PENDING_SIGNUP_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
+	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
@@ -353,6 +383,9 @@ import {
 	COMMISSION_REPOSITORY,
 	COMMUNICATION_SWITCH_REPOSITORY,
 	LANGUAGE_COVERAGE_REPOSITORY,
+	COUNTRY_NOT_OFFERED_REPOSITORY,
+	COUNTRY_USE_REPOSITORY,
+	PHONE_NUMBERS_PORT,
 	LANGUAGE_REPOSITORY,
 	MEDIA_BROWSE_REPOSITORY,
 	MEDIA_CUT_REPOSITORY,
@@ -372,6 +405,7 @@ import {
 	SITE_SETTINGS_REPOSITORY,
 	SEARCH_ANALYTICS_REPOSITORY,
 	SEARCH_TERM_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
 	REVIEW_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	CDN_PURGE,
@@ -381,9 +415,10 @@ import {
 	QUEUE_STATS,
 } from './tokens';
 import { SaleAwareVariantRepository } from '../events/sale-aware-variant.repository';
+import { suppliersRefusingIncomplete } from '../purchasing/supplier-reads';
 import { BundleReader } from '../catalog/bundles/bundle-reader';
-import { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { SalePriceBook } from '../events/sale-price-book';
+import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 
 @Global()
@@ -440,15 +475,6 @@ import { LanguageStore } from '../languages/language-store';
 				book: SalePriceBook,
 			) => new BundleReader(products, variants, methods, book),
 			inject: [PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY, BUNDLE_PRICE_METHOD_REPOSITORY, SALE_PRICE_BOOK],
-		},
-		{
-			provide: BUNDLE_STOCK,
-			useFactory: (
-				bundles: MongoProductBundleRepository,
-				products: MongoProductRepository,
-				reader: BundleReader,
-			) => new BundleStockService(bundles, products, reader),
-			inject: [PRODUCT_BUNDLE_REPOSITORY, PRODUCT_REPOSITORY, BUNDLE_READER],
 		},
 		{
 			provide: SEARCH_PORT,
@@ -518,6 +544,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: OAUTH_STATE_REPOSITORY, useClass: MongoOAuthStateRepository },
 		{ provide: PENDING_SIGNUP_REPOSITORY, useClass: MongoPendingSignupRepository },
 		{ provide: PENDING_CONTACT_CHANGE_REPOSITORY, useClass: MongoPendingContactChangeRepository },
+		{ provide: PENDING_ACCOUNT_MESSAGE_REPOSITORY, useClass: MongoPendingAccountMessageRepository },
 		{ provide: AUTH_IDENTITY_REPOSITORY, useClass: MongoAuthIdentityRepository },
 		{ provide: PASSWORD_RESET_TOKEN_REPOSITORY, useClass: MongoPasswordResetTokenRepository },
 		{ provide: EMAIL_VERIFICATION_TOKEN_REPOSITORY, useClass: MongoEmailVerificationTokenRepository },
@@ -527,6 +554,21 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: MARKETING_CONSENT_REPOSITORY, useClass: MongoMarketingConsentRepository },
 		{ provide: TERMS_ACCEPTANCE_REPOSITORY, useClass: MongoTermsAcceptanceRepository },
 		{ provide: HELD_OFFER_SMS_REPOSITORY, useClass: MongoHeldOfferSmsRepository },
+		// The offer SMS sending window (owner, 24 Dec 2026): each country's zones and the dated sending hours, both data.
+		{ provide: COUNTRY_TIME_ZONES_REPOSITORY, useClass: MongoCountryTimeZonesRepository },
+		{ provide: PROMOTIONAL_SMS_HOURS_REPOSITORY, useClass: MongoPromotionalSmsHoursRepository },
+		{ provide: COUNTRY_HOLIDAYS_REPOSITORY, useClass: MongoCountryHolidaysRepository },
+		{ provide: PROMOTIONAL_SMS_COUNT_REPOSITORY, useClass: MongoPromotionalSmsCountRepository },
+		{ provide: TIME_ZONE_DATA_PORT, useFactory: () => new IntlTimeZoneData() },
+		{
+			provide: SMS_SEND_WINDOW,
+			useFactory: (
+				zones: CountryTimeZonesRepository,
+				hours: PromotionalSmsHoursRepository,
+				holidays: CountryHolidaysRepository,
+			) => new SmsSendWindow({ phones: new LibphonenumberPhoneCountry(), zones, holidays }, hours),
+			inject: [COUNTRY_TIME_ZONES_REPOSITORY, PROMOTIONAL_SMS_HOURS_REPOSITORY, COUNTRY_HOLIDAYS_REPOSITORY],
+		},
 		// Owner lock: every admin mutation writes an audit record.
 		{ provide: AUDIT_LOG_REPOSITORY, useClass: MongoAuditLogRepository },
 		{ provide: NOTIFICATION_SETTINGS_REPOSITORY, useClass: MongoNotificationSettingsRepository },
@@ -558,7 +600,18 @@ import { LanguageStore } from '../languages/language-store';
 				outbox: MessageOutboxRepository,
 				offers: MarketingConsentRepository,
 				switches: CommunicationSwitchRepository,
-			) => buildNotificationPort(config, { settings, templates, outbox, offers, switches }),
+				smsWindow: SmsSendWindow,
+				countries: CountryOffer,
+			) =>
+				buildNotificationPort(config, {
+					settings,
+					templates,
+					outbox,
+					offers,
+					switches,
+					smsWindow,
+					countries,
+				}),
 			inject: [
 				APP_CONFIG,
 				NOTIFICATION_SETTINGS_REPOSITORY,
@@ -566,6 +619,8 @@ import { LanguageStore } from '../languages/language-store';
 				MESSAGE_OUTBOX_REPOSITORY,
 				MARKETING_CONSENT_REPOSITORY,
 				COMMUNICATION_SWITCH_REPOSITORY,
+				SMS_SEND_WINDOW,
+				CountryOffer,
 			],
 		},
 		// Media pipeline (owner log § Media).
@@ -608,6 +663,20 @@ import { LanguageStore } from '../languages/language-store';
 				new LanguageStore(languages, config, signals ?? null),
 			inject: [LANGUAGE_REPOSITORY, APP_CONFIG, { token: ChangeSignals, optional: true }],
 		},
+		// Settings › Countries we don't offer (owner, 24 Dec 2026): the list every check reads, kept in memory.
+		{ provide: COUNTRY_NOT_OFFERED_REPOSITORY, useClass: MongoCountryNotOfferedRepository },
+		{ provide: COUNTRY_USE_REPOSITORY, useClass: MongoCountryUseRepository },
+		{ provide: PHONE_NUMBERS_PORT, useFactory: () => new LibphonenumberPhoneCodes() },
+		{
+			provide: CountryOffer,
+			// Kept current in every copy by the change record `countries-not-offered`; absent outside the API app.
+			useFactory: (
+				countries: CountryNotOfferedRepository,
+				phones: PhoneNumbersPort,
+				signals: ChangeSignals | undefined,
+			) => new CountryOffer(countries, phones, signals ?? null),
+			inject: [COUNTRY_NOT_OFFERED_REPOSITORY, PHONE_NUMBERS_PORT, { token: ChangeSignals, optional: true }],
+		},
 		// Gmail mailboxes and Contact Us (owner log § stores, Contact Us and Gmail mailboxes).
 		{ provide: MAILBOX_REPOSITORY, useClass: MongoMailboxRepository },
 		{ provide: MAILBOX_ACCESS_REPOSITORY, useClass: MongoMailboxAccessRepository },
@@ -623,7 +692,8 @@ import { LanguageStore } from '../languages/language-store';
 		},
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
-		{ provide: SUPPLIER_REPOSITORY, useClass: MongoSupplierRepository },
+		// A stored party that is not a complete supplier is refused in words wherever a supplier is read.
+		{ provide: SUPPLIER_REPOSITORY, useFactory: () => suppliersRefusingIncomplete(new MongoSupplierRepository()) },
 		// Orders and checkout (brief approved 2026-11-20).
 		{ provide: ADMIN_ORDER_REPOSITORY, useClass: MongoAdminOrderRepository },
 		{ provide: ORDER_PAYMENT_REPOSITORY, useClass: MongoOrderPaymentRepository },
@@ -636,6 +706,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: COUPON_REPOSITORY, useClass: MongoCouponRepository },
 		{ provide: DOCUMENT_NUMBERING_REPOSITORY, useClass: MongoDocumentNumberingRepository },
 		{ provide: ORDER_SETTINGS_REPOSITORY, useClass: MongoOrderSettingsRepository },
+		{ provide: DATE_RULES_REPOSITORY, useClass: MongoDateRulesRepository },
 		{ provide: SUPPLIER_ITEM_CODE_REPOSITORY, useClass: MongoSupplierItemCodeRepository },
 		{ provide: PURCHASE_ORDER_REPOSITORY, useClass: MongoPurchaseOrderRepository },
 		{ provide: PURCHASE_ENTRY_REPOSITORY, useClass: MongoPurchaseEntryRepository },
@@ -672,6 +743,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: TEMPLATE_INSTALL_REPOSITORY, useClass: MongoTemplateInstallRepository },
 		{ provide: LAW_UPDATES_REPOSITORY, useClass: MongoLawUpdatesRepository },
 		{ provide: SELF_INVOICE_REPOSITORY, useClass: MongoSelfInvoiceRepository },
+		{ provide: PARTY_OPENING_REPOSITORY, useClass: MongoPartyOpeningRepository },
 		{ provide: GOV_CORRECTION_REPOSITORY, useClass: MongoGovCorrectionRepository },
 		{ provide: CASH_REPOSITORY, useClass: MongoCashRepository },
 		{ provide: CASH_MOVE_REPOSITORY, useClass: MongoCashMoveRepository },
@@ -691,6 +763,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PAYROLL_RUN_REPOSITORY, useClass: MongoPayrollRunRepository },
 		{ provide: YEAR_CLOSE_REPOSITORY, useClass: MongoYearCloseRepository },
 		{ provide: EXPENSE_BILL_REPOSITORY, useClass: MongoExpenseBillRepository },
+		{ provide: SUPPLIER_BILL_REGISTER, useClass: MongoSupplierBillRegister },
 		{ provide: BOOKS_IMPORT_REPOSITORY, useClass: MongoBooksImportRepository },
 		{ provide: PAYMENT_VOUCHER_REPOSITORY, useClass: MongoPaymentVoucherRepository },
 		{ provide: MONEY_LANDING_REPOSITORY, useClass: MongoMoneyLandingRepository },
@@ -703,17 +776,25 @@ import { LanguageStore } from '../languages/language-store';
 				locations: LocationRepository,
 				products: ProductRepository,
 				variants: ProductVariantRepository,
+				queue: MongoSearchOutboxRepository,
+				transactions: TransactionManagerPort,
 				signals: ChangeSignals | undefined,
 			) =>
-				new LocationStockMovement(
-					new BackInStockMovement(new MongoStockMovement(), products, variants),
-					locations,
-					signals ?? null,
+				new FollowedStockMovement(
+					new LocationStockMovement(
+						new BackInStockMovement(new MongoStockMovement(), products, variants),
+						locations,
+						signals ?? null,
+					),
+					queue,
+					transactions,
 				),
 			inject: [
 				LOCATION_REPOSITORY,
 				PRODUCT_REPOSITORY,
 				PRODUCT_VARIANT_REPOSITORY,
+				SEARCH_OUTBOX,
+				TRANSACTION_MANAGER,
 				{ token: ChangeSignals, optional: true },
 			],
 		},
@@ -725,14 +806,29 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: SEARCH_ANALYTICS_REPOSITORY, useClass: MongoSearchAnalyticsRepository },
 		// The admin's search words (owner log § search words, 2026-11-08).
 		{ provide: SEARCH_TERM_REPOSITORY, useClass: MongoSearchTermRepository },
+		{ provide: PRODUCT_TAG_REPOSITORY, useClass: MongoProductTagRepository },
 		{ provide: REVIEW_REPOSITORY, useClass: MongoReviewRepository },
 		// Product changes waiting for search (search change queue).
 		{ provide: SEARCH_OUTBOX, useClass: MongoSearchOutboxRepository },
 		{
 			provide: READINESS_PROBES,
-			useFactory: readinessProbes,
-			inject: [MEDIA_JOB_QUEUE, SEARCH_PORT, SEARCH_OUTBOX],
+			// PayPal has a line only where it is on, so an environment without its keys reads no line about it.
+			useFactory: (
+				queue: BullMqMediaJobQueue,
+				search: Parameters<typeof readinessProbes>[1],
+				outbox: MongoSearchOutboxRepository,
+				signIns: ProviderSignIns,
+				config: AppConfig,
+			) =>
+				readinessProbes(
+					queue,
+					search,
+					outbox,
+					payPalConfigOf(config).configured ? [signIns.probe(PAYPAL_SIGN_IN)] : [],
+				),
+			inject: [MEDIA_JOB_QUEUE, SEARCH_PORT, SEARCH_OUTBOX, ProviderSignIns, APP_CONFIG],
 		},
+		{ provide: ProviderSignIns, useFactory: () => new ProviderSignIns() },
 		{
 			provide: MEDIA_JOB_QUEUE,
 			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis),
@@ -797,9 +893,9 @@ import { LanguageStore } from '../languages/language-store';
 		DOCUMENT_SIGNATURE_REPOSITORY,
 		DOCUMENT_ISSUER_REPOSITORY,
 		BUNDLE_READER,
-		BUNDLE_STOCK,
 		LISTING_PORT,
 		READINESS_PROBES,
+		ProviderSignIns,
 		SEARCH_PORT,
 		ADDON_TEMPLATE_REPOSITORY,
 		ATTRIBUTE_DEFINITION_REPOSITORY,
@@ -829,6 +925,7 @@ import { LanguageStore } from '../languages/language-store';
 		OAUTH_STATE_REPOSITORY,
 		PENDING_SIGNUP_REPOSITORY,
 		PENDING_CONTACT_CHANGE_REPOSITORY,
+		PENDING_ACCOUNT_MESSAGE_REPOSITORY,
 		AUTH_IDENTITY_REPOSITORY,
 		PASSWORD_RESET_TOKEN_REPOSITORY,
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,
@@ -837,6 +934,12 @@ import { LanguageStore } from '../languages/language-store';
 		CONSENT_REPOSITORY,
 		MARKETING_CONSENT_REPOSITORY,
 		HELD_OFFER_SMS_REPOSITORY,
+		COUNTRY_HOLIDAYS_REPOSITORY,
+		COUNTRY_TIME_ZONES_REPOSITORY,
+		PROMOTIONAL_SMS_COUNT_REPOSITORY,
+		PROMOTIONAL_SMS_HOURS_REPOSITORY,
+		TIME_ZONE_DATA_PORT,
+		SMS_SEND_WINDOW,
 		TERMS_ACCEPTANCE_REPOSITORY,
 		AUTH_RATE_LIMIT_REPOSITORY,
 		AUTH_PORT,
@@ -861,6 +964,10 @@ import { LanguageStore } from '../languages/language-store';
 		LANGUAGE_REPOSITORY,
 		LANGUAGE_COVERAGE_REPOSITORY,
 		LanguageStore,
+		COUNTRY_NOT_OFFERED_REPOSITORY,
+		COUNTRY_USE_REPOSITORY,
+		PHONE_NUMBERS_PORT,
+		CountryOffer,
 		MEDIA_FOLDER_REPOSITORY,
 		MEDIA_FAVOURITE_REPOSITORY,
 		SHARE_LINK_REPOSITORY,
@@ -888,6 +995,7 @@ import { LanguageStore } from '../languages/language-store';
 		COUPON_REPOSITORY,
 		DOCUMENT_NUMBERING_REPOSITORY,
 		ORDER_SETTINGS_REPOSITORY,
+		DATE_RULES_REPOSITORY,
 		SUPPLIER_ITEM_CODE_REPOSITORY,
 		PURCHASE_ORDER_REPOSITORY,
 		PURCHASE_ENTRY_REPOSITORY,
@@ -923,6 +1031,7 @@ import { LanguageStore } from '../languages/language-store';
 		ACCOUNTS_TEMPLATE_REPOSITORY,
 		TEMPLATE_INSTALL_REPOSITORY,
 		LAW_UPDATES_REPOSITORY,
+		PARTY_OPENING_REPOSITORY,
 		SELF_INVOICE_REPOSITORY,
 		GOV_CORRECTION_REPOSITORY,
 		CASH_REPOSITORY,
@@ -943,6 +1052,7 @@ import { LanguageStore } from '../languages/language-store';
 		PAYROLL_RUN_REPOSITORY,
 		YEAR_CLOSE_REPOSITORY,
 		EXPENSE_BILL_REPOSITORY,
+		SUPPLIER_BILL_REGISTER,
 		BOOKS_IMPORT_REPOSITORY,
 		PAYMENT_VOUCHER_REPOSITORY,
 		MONEY_LANDING_REPOSITORY,
@@ -953,6 +1063,7 @@ import { LanguageStore } from '../languages/language-store';
 		SITE_SETTINGS_REPOSITORY,
 		SEARCH_ANALYTICS_REPOSITORY,
 		SEARCH_TERM_REPOSITORY,
+		PRODUCT_TAG_REPOSITORY,
 		REVIEW_REPOSITORY,
 		MEDIA_JOB_QUEUE,
 		CDN_PURGE,

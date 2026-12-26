@@ -499,6 +499,7 @@
 				[label]="'biz_setoff_setting'"
 				[for]="'setoff_never'"
 			>
+				@if (setOffOn() || setOffKept()) {
 				<div class="d-grid gap-2">
 					@for (mode of setOffModes; track mode) {
 					<div
@@ -512,6 +513,7 @@
 								name="business_setoff"
 								[id]="'setoff_' + mode"
 								[checked]="setOffMode() === mode"
+								[disabled]="mode === 'agreement' && !setOffOn()"
 								(change)="setOffMode.set(mode)"
 							/>
 							<label
@@ -527,6 +529,9 @@
 					</div>
 					}
 				</div>
+				} @if (!setOffOn()) {
+				<p class="small text-muted mb-0">{{ 'biz_setoff_closed' | transloco }}</p>
+				}
 			</app-form-fields>
 			@if (setOffMode() === 'agreement') {
 			<app-form-fields
@@ -534,35 +539,50 @@
 				[for]="'setoff_reference'"
 			>
 				<div class="row g-2">
-					<div class="col-md-5">
+					<div class="col-xl-4 col-12">
 						<input
 							class="form-control"
 							id="setoff_reference"
+							[class.is-invalid]="setOffTried() && setOffLacks().reference"
 							maxlength="80"
 							[placeholder]="'biz_setoff_reference' | transloco"
 							[attr.aria-label]="'biz_setoff_reference' | transloco"
 							[value]="setOffReference()"
 							(input)="setOffReference.set($any($event.target).value)"
 						/>
+						@if (setOffTried() && setOffLacks().reference) {
+						<div class="invalid-feedback d-block">{{ 'biz_setoff_reference_required' | transloco }}</div>
+						}
 					</div>
-					<div class="col-md-3">
-						<input
-							class="form-control"
-							type="date"
-							[attr.aria-label]="'biz_setoff_signed_on' | transloco"
-							[title]="'biz_setoff_signed_on' | transloco"
+					<div
+						class="col-sm-6 col-xl-4"
+						[title]="'biz_setoff_signed_on' | transloco"
+					>
+						<app-date-box
+							boxId="setoff_signed_on"
+							field="businessAgreement.signedOn"
+							[label]="'biz_setoff_signed_on' | transloco"
+							[required]="true"
+							[saved]="setOffDays()?.signedOn"
 							[value]="setOffSignedOn()"
-							(input)="setOffSignedOn.set($any($event.target).value)"
+							(valueChange)="setOffSignedOn.set($event)"
 						/>
+						@if (setOffTried() && setOffLacks().signedOn) {
+						<div class="invalid-feedback d-block">{{ 'biz_setoff_signed_on_required' | transloco }}</div>
+						}
 					</div>
-					<div class="col-md-4">
-						<input
-							class="form-control"
-							type="date"
-							[attr.aria-label]="'biz_setoff_valid_until' | transloco"
-							[title]="'biz_setoff_valid_until' | transloco"
+					<div
+						class="col-sm-6 col-xl-4"
+						[title]="'biz_setoff_valid_until' | transloco"
+					>
+						<app-date-box
+							boxId="setoff_valid_until"
+							field="businessAgreement.validUntil"
+							[label]="'biz_setoff_valid_until' | transloco"
+							[saved]="setOffEndSaved()"
+							[follows]="[{ event: 'agreementSigned', on: setOffSignedOn() }]"
 							[value]="setOffValidUntil()"
-							(input)="setOffValidUntil.set($any($event.target).value)"
+							(valueChange)="setOffValidUntil.set($event)"
 						/>
 					</div>
 				</div>
@@ -581,6 +601,9 @@
 						{{ (setOffCopy() ? 'biz_replace' : 'biz_choose_signed_copy') | transloco }}
 					</a>
 				</div>
+				@if (setOffTried() && setOffLacks().copy) {
+				<div class="invalid-feedback d-block">{{ 'biz_setoff_copy_required' | transloco }}</div>
+				}
 				<p class="help-text">{{ 'biz_setoff_agreement_help' | transloco }}</p>
 			</app-form-fields>
 			}

@@ -16,9 +16,10 @@ import { type InsightFact, type InsightFactGroup, foldFacts, tidy } from '@saha-
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { InsightsContext, type InsightsContextApi } from './insights-context';
+import { COURIER_HEADS } from './insights-sales.service';
 
 /** Running costs leave out what the Money tab names on its own: goods sold, courier, gateway and bank charges. */
-const NAMED_COSTS = ['cost_of_goods_sold', 'courier_charges', 'gateway_charges', 'bank_charges'];
+const NAMED_COSTS = ['cost_of_goods_sold', ...COURIER_HEADS, 'gateway_charges', 'bank_charges'];
 
 /**
  * The chart builder's returns, stock, purchases and running costs. Returns are read from the sales summaries;

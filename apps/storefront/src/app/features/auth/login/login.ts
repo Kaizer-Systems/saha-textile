@@ -5,21 +5,25 @@ import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } 
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { everyCountry, phoneCodesFor } from '@saha-textile/core-domain/countries';
 import { Select2 } from 'ng-select2-component';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ResendCountdown } from '@core/auth/resend-countdown';
 import { clearNotifyIntent, readNotifyIntent } from '@core/catalog/notify-intent';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { AuthService } from '@data-access/services/auth.service';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
+import { Loader } from '@shared/ui/loader/loader';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 import { environment } from '../../../../../public/environments/environment';
-import * as data from '../../../shared/data/country-code';
 
 /** Owner lock: six-digit CSPRNG code, 10-minute expiry, five attempts. */
 const OTP_CODE_LENGTH = 6;
@@ -55,7 +59,18 @@ type Method = 'password' | 'code';
 	selector: 'app-login',
 	templateUrl: './login.html',
 	styleUrls: ['./login.scss'],
-	imports: [Breadcrumb, Alert, ReactiveFormsModule, RouterLink, Button, TranslocoModule, SocialSignIn, Select2],
+	imports: [
+		Breadcrumb,
+		Alert,
+		Loader,
+		ReactiveFormsModule,
+		RouterLink,
+		Button,
+		TranslocoModule,
+		SocialSignIn,
+		Select2,
+		SearchFromStartDirective,
+	],
 })
 export class Login {
 	private authStore = inject(AuthStore);
@@ -66,7 +81,22 @@ export class Login {
 
 	public form: FormGroup;
 	public breadcrumb = translatedBreadcrumb('log_in');
-	public codes = data.countryCodes;
+
+	private readonly countries = injectCountryList();
+	/**
+	 * Every phone code, also of a country we don't offer: somebody whose country was put on that list after they signed
+	 * up must still get in. The list only keeps such a code from a new entry.
+	 */
+	public readonly codes = computed(() =>
+		phoneCodeOptions(phoneCodesFor({ countries: everyCountry(this.countries()), notOffered: [] }, ['91'])),
+	);
+
+	/**
+	 * Drawn by the server in place of a page for signed-in shoppers (checkout, account). The server never knows who is
+	 * asking (the session cookie stays with the API), so it draws a loader: Log In would show for a moment to somebody
+	 * who is signed in. The browser knows before it draws, and shows the page asked for or this form.
+	 */
+	public readonly asking = computed(() => this.authStore.isResolving() && !!this.authService.redirectUrl);
 
 	/** Bound by the template so a failed sign-in is visible instead of silent. */
 	public readonly error = this.authStore.error;
@@ -213,15 +243,16 @@ export class Login {
 		this.form.controls['code'].reset('');
 	}
 
-	/** Sends a one-time code, then always advances. */
+	/** Asks for a one-time code, then opens the code box when the server took the request. */
 	async requestCode(): Promise<void> {
 		this.identifierControl.markAsTouched();
 		if (this.identifierControl.invalid || this.pending()) return;
 
-		await this.authStore.requestLoginOtp(this.identifier(), 'login');
-		// Advance unconditionally. The API accepts the request identically for a registered and
-		// an unregistered identifier, so stopping here for unknown ones would disclose which is
-		// which; somebody who is not registered simply never receives a code.
+		// The API accepts the request identically for a registered and an unregistered identifier, so
+		// advancing says nothing about which it is; somebody who is not registered simply never
+		// receives a code. It refuses, for every identifier alike, only when no code can go now: then
+		// the page says that and stays, instead of asking for a code that will not come.
+		if (!(await this.authStore.requestLoginOtp(this.identifier(), 'login'))) return;
 		this.codeSent.set(true);
 		// No server timestamp on purpose — see `ResendCountdown` for why this path cannot have one.
 		this.resend.start();

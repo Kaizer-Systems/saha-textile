@@ -31,3 +31,11 @@ export function claimsFrom(prior: () => Partial<MessageOutboxEntry> | null, appe
 		return { claimed: entry };
 	});
 }
+
+/** The plan writes a person or the plan round makes: a send never calls one. */
+export const NO_PLAN_CHANGES = {
+	addMissingSettings: async () => undefined,
+	saveChoices: async () => null,
+	startPeriod: async () => false,
+	stopAtLimit: async () => false,
+};

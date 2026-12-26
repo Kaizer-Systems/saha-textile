@@ -8,7 +8,8 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { catchError, debounceTime, distinctUntilChanged, filter, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { ShortDateTimePipe, apiProblem } from '@core/purchasing/purchasing-format';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -278,7 +279,7 @@ export class ShopDetailsSettings {
 						? known.result
 						: await firstValueFrom(this.gateway.shopDetailsImpact(gstin));
 			} catch (error) {
-				this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+				this.error.set(purchaseRefusal(error, this.transloco));
 				return;
 			} finally {
 				this.busy.set(false);
@@ -310,7 +311,7 @@ export class ShopDetailsSettings {
 			this.touched.set(new Set());
 			this.notifier.showSuccess(this.transloco.translate('shop_details_saved'));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

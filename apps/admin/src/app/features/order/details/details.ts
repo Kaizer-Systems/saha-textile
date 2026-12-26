@@ -1,31 +1,51 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import {
+	Component,
+	type ElementRef,
+	afterRenderEffect,
+	computed,
+	inject,
+	linkedSignal,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { smsDestination } from '@saha-textile/core-domain/order-rules';
+import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { INVOICE_KEYS, invoiceProblemKey } from '@core/accounts/invoices.gateway';
+import { INVOICE_KEYS } from '@core/accounts/invoices.gateway';
 import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { refundToast } from '@core/accounts/refund-result';
-import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { edocRefusal } from '@core/edocs/edoc-refusal';
+import { ORDER_STATUS_PILL, money, orderMoment, shippingReason } from '@core/orders/order-format';
+import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
 import { roundOffWords } from '@core/orders/round-off';
-import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
+import { sendOrBookOnInWords } from '@features/accounts/book-on';
+import { askUndo } from '@features/accounts/document-undo';
+import { askBounced } from '@features/accounts/receipt-bounced-popup';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
 import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { orderLocations } from '@shared/util/location-reach';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
+import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
@@ -45,11 +65,12 @@ import { OrderReturnsCard } from './order-returns';
 import { OrderSalesmanCard } from './order-salesman';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
-import { OrderStatusPopup, indiaToday, parcelShort, parcelStatusOf } from './order-status-popup';
+import { OrderStatusPopup, parcelOnWay, parcelPill, parcelShort, parcelStatusOf } from './order-status-popup';
 import { OrderStockOutNotes } from './order-stock-out-notes';
 
 import type {
 	AdminOrderDetail,
+	DateFieldId,
 	Order,
 	OrderAddress,
 	OrderHistoryEntry,
@@ -81,10 +102,14 @@ const STEP_AT: Partial<Record<Order['status'], number>> = {
 	shipped: 4,
 	out_for_delivery: 4,
 	delivered: 5,
+	// Every parcel came back or was lost: the order went as far as Shipped.
+	not_delivered: 4,
 };
 
 /** The order was paid, then gave some or all of it back: its total still reads as paid (B7-RF3). */
 const PAID_WORDS: readonly Order['paymentStatus'][] = ['paid', 'part_refunded', 'refunded'];
+/** The methods a person types in on this page (the server's `ManualPaymentMethod`): only these are taken back here. */
+const TYPED_BY_HAND: readonly OrderPayment['method'][] = ['upi', 'bankTransfer', 'cashOnDelivery', 'card'];
 
 /** "Moulik Patra" → "Moulik", as the brief's history and request lines write staff names. */
 function firstName(name: string): string {
@@ -103,8 +128,10 @@ function firstName(name: string): string {
 	templateUrl: './details.html',
 	styleUrls: ['./details.scss'],
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		RecordAtDirective,
+		DateBox,
 		EWayBillActionsView,
 		HasPermissionDirective,
 		NgTemplateOutlet,
@@ -118,6 +145,7 @@ function firstName(name: string): string {
 		OrderSalesmanCard,
 		OrderParcelChallans,
 		OrderPapers,
+		OrderCreditReminders,
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
@@ -127,6 +155,7 @@ export class Details {
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);
+	private readonly dates = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -215,10 +244,29 @@ export class Details {
 	readonly places = computed(() => orderLocations(this.order()));
 	readonly busy = signal<string | null>(null);
 
+	/** Who may change the order may say when it is to go. */
+	readonly mayPlan = computed(() => this.auth.permissions().includes('order.edit'));
+	/** Ship on or after as its box holds it: the order's own, until a pick is saved. */
+	readonly shipDay = linkedSignal(() => this.order()?.shipOnOrAfter ?? '');
+	/** Who asked for the wait and when, while the day is still to come. */
+	readonly shipAfterNote = computed(() => {
+		if (!this.detail()?.shipAfter?.ahead) return null;
+		const set = this.history().find(({ kind }) => kind === 'shipOnOrAfter');
+		return set ? { name: this.historyLine(set).by, date: this.day(set.at) } : null;
+	});
+
 	readonly steps = STEPS;
 	readonly stepAt = computed(() => {
 		const order = this.order();
 		return order ? (STEP_AT[order.status] ?? -1) : -1;
+	});
+	/** On a phone the progress strip scrolls sideways; it is brought to the step the order is at. */
+	private readonly strip = viewChild<ElementRef<HTMLElement>>('strip');
+	protected readonly stripAtStep = afterRenderEffect(() => {
+		const list = this.strip()?.nativeElement;
+		const now = list?.children.item(this.stepAt());
+		if (list && now instanceof HTMLElement && list.scrollWidth > list.clientWidth + 2)
+			list.scrollLeft = Math.max(0, now.offsetLeft - 8);
 	});
 	readonly statusPill = computed(() => {
 		const order = this.order();
@@ -274,12 +322,25 @@ export class Details {
 	/** Wallet brief W13–W17: the order's disputes, and whether the one looking may approve a write-off. */
 	readonly disputes = computed(() => this.moneyRows.data()?.disputes.disputes ?? []);
 	readonly canApproveWriteOff = computed(() => !!this.moneyRows.data()?.disputes.canApproveWriteOff);
-	/** W13/W15: a draft to confirm or an open case, said at the top of the order. */
+	/** A-46: the disputes that keep the order's pieces here now, as the server says. */
+	readonly heldByDisputes = computed(() =>
+		this.detail()?.disputeHold ? (this.order()?.disputeHolds ?? []).map((hold) => hold.disputeId) : [],
+	);
+
+	/** W13/W15: a draft to confirm or an open case, said at the top of the order; A-46: and a lost one that holds it. */
 	readonly disputeAlerts = computed(() => {
 		const name = this.order()?.buyer?.name ?? '';
+		const held = this.heldByDisputes();
 		return this.disputes()
-			.filter((dispute) => dispute.status === 'draft' || dispute.status === 'open')
+			.filter((dispute) => dispute.status === 'draft' || dispute.status === 'open' || held.includes(dispute.id))
 			.map((dispute) => {
+				if (dispute.status === 'lost')
+					return {
+						id: dispute.id,
+						open: true,
+						lead: this.t('dsp_alert_lost_lead', { what: this.t(`dsp_what_${dispute.kind}`) }),
+						text: this.t('dsp_alert_lost'),
+					};
 				const open = dispute.status === 'open';
 				const wallet = dispute.walletHeldINR > 0 ? rupees(dispute.walletHeldINR) : null;
 				return {
@@ -292,10 +353,13 @@ export class Details {
 								date: this.day(dispute.openedOn),
 							})
 						: this.t('dsp_alert_draft_lead'),
-					text: this.t(`dsp_alert_${open ? 'open' : 'draft'}${wallet ? '_wallet' : ''}`, {
-						amount: wallet,
-						name,
-					}),
+					text: [
+						this.t(`dsp_alert_${open ? 'open' : 'draft'}${wallet ? '_wallet' : ''}`, {
+							amount: wallet,
+							name,
+						}),
+						...(held.includes(dispute.id) ? [this.t('dsp_alert_held')] : []),
+					].join(' '),
 				};
 			});
 	});
@@ -436,6 +500,36 @@ export class Details {
 		return shortDateTime(value);
 	}
 
+	/**
+	 * The page's heading in parts: the words before the order's day, the day, its time, and the words after. The
+	 * template draws the time by itself, in small letters ("12:10 am"), where the heading's style would write "Am".
+	 */
+	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt' | 'orderedOn'>): {
+		before: string;
+		day: string;
+		time: string;
+		after: string;
+	} {
+		const key =
+			order.status === 'open'
+				? 'ord_order_title_open'
+				: order.channel === 'shop'
+					? 'ord_order_title_placed'
+					: 'ord_order_title';
+		const mark = '\u0001';
+		const text = this.t(key, { number: order.orderNumber, date: mark });
+		const at = text.indexOf(mark);
+		// A title with no date in it (an open order) is all "before".
+		if (at < 0) return { before: text, day: '', time: '', after: '' };
+		const before = text.slice(0, at);
+		const after = text.slice(at + mark.length);
+		const when = orderMoment(order);
+		const cut = when.lastIndexOf(', ');
+		return cut < 0
+			? { before, day: when, time: '', after }
+			: { before, day: when.slice(0, cut), time: when.slice(cut + 2), after };
+	}
+
 	address(address: OrderAddress | null | undefined): string {
 		if (!address) return '—';
 		const parts = [
@@ -474,7 +568,7 @@ export class Details {
 
 	requestPill(request: PaymentRequest): string {
 		if (request.status === 'paid') return 'success';
-		if (request.status === 'active') return 'pending';
+		if (request.status === 'active' || request.status === 'making') return 'pending';
 		if (request.status === 'expired' || request.status === 'failed') return 'failed';
 		return 'cancelled';
 	}
@@ -510,6 +604,16 @@ export class Details {
 			// The shop's own cancels (owner, 2026-11-27): not paid in time, or paid after pieces had sold (OD1).
 			if (str('reason') === 'notPaid' && detail['auto'] === true) {
 				parts.push(t('ord_hist_cancel_not_paid', { hours: num('hours') }));
+			}
+			// Unpaid, and the shopper paid again from a changed checkout: their newer order has its pieces, and its coupon.
+			// Or staff switched it to rupees.
+			if (str('replacedBy')) {
+				const byShopper = str('coupon') ? 'ord_hist_cancel_replaced' : 'ord_hist_cancel_replaced_by';
+				parts.push(
+					t(detail['inRupees'] === true ? 'ord_hist_cancel_in_rupees' : byShopper, {
+						order: str('replacedBy'),
+					}),
+				);
 			}
 			const sold = str('soldOutLines');
 			if (sold) parts.push(t('ord_hist_sold_before_payment', { items: this.lineTitles(sold) }));
@@ -571,8 +675,11 @@ export class Details {
 			const items = num('items');
 			const corrected = entry.detail['corrected'] === true;
 			const to = str('to');
+			// A parcel marked by mistake, set back to on the way: what it had been marked as.
+			const was = entry.detail['backOnWay'] === true ? str('was') : null;
 			text = [
 				corrected && !to ? '' : t(`ord_status_${to ?? 'shipped'}`),
+				was ? t('ord_hist_parcel_back_on_way', { was: t(`ord_status_${was}`) }) : '',
 				corrected ? t('ord_hist_parcel_corrected') : '',
 				[str('courier'), str('tracking')].filter(Boolean).join(' '),
 				items !== null
@@ -586,6 +693,9 @@ export class Details {
 		} else if (entry.kind === 'comment') {
 			text = t('ord_hist_comment', { comment: entry.comment ?? '' });
 			comment = null;
+		} else if (entry.kind === 'payment' && detail['nothingDue'] === true) {
+			// Placed with no payment step: the order's discounts took its whole price, so nothing was paid.
+			text = t('ord_hist_nothing_due');
 		} else if (entry.kind === 'payment' && str('refund') && str('gateway') && num('amountINR') !== null) {
 			// A payment that went back in full (OD1): refunded, or still waiting for the gateway to confirm it.
 			const words = { amount: rupees(num('amountINR')), via: t(`ord_req_gateway_${str('gateway')}`) };
@@ -620,6 +730,8 @@ export class Details {
 			lead = flow?.lead ?? null;
 			text = flow ? flow.text : t(HISTORY_WORDS[entry.kind]);
 		}
+		// The shopper's unpaid orders this one took the place of; their own history names this one.
+		if (str('replaces')) text = `${text} · ${t('ord_hist_replaces', { orders: str('replaces') })}`;
 		const order = this.order();
 		const by =
 			(entry.by ? this.staffNames().get(entry.by) : undefined) ??
@@ -702,9 +814,9 @@ export class Details {
 			: this.t('ord_req_checked_at', { time: this.when(request.lastCheckedAt), gateway });
 	}
 
+	/** Our own SMS carries our own pay link to a mobile in any country (owner, 24 Dec 2026), by core's check. */
 	smsReachable(request: PaymentRequest): boolean {
-		const mobile = (request.sentTo.mobile ?? '').replace(/[\s-]/g, '');
-		return /^(\+?91)?[6-9]\d{9}$/.test(mobile);
+		return smsDestination(request.sentTo.mobile) !== null;
 	}
 
 	/* ------------------------------------------------------------------ payments table (pl02, pl04, od08) */
@@ -773,15 +885,23 @@ export class Details {
 		}
 		const expected = payment.expected;
 		if (!expected || !payment.gateway) return null;
-		// PayPal crediting more rupees than were paid kept nothing: the extra is an exchange gain, not a charge below zero.
 		const charges = expected.chargesPaise + expected.gstPaise;
-		const gain = expected.netPaise + charges - Math.round(payment.amountINR * 100);
+		// A gateway that converts the money itself (PayPal) keeps its fee and its exchange result apart on the payment
+		// (core `expectedSettlement`): the page reads both figures and works out neither. A gain and a loss have their
+		// own words; a record with no exchange figure, or none to speak of, reads as its fee alone.
+		const exchange = expected.exchangePaise ?? 0;
+		const key =
+			exchange > 0
+				? 'ord_payment_expected_exchange_gain'
+				: exchange < 0
+					? 'ord_payment_expected_exchange_loss'
+					: `ord_payment_expected_${expected.source}`;
 		// The gateway's own name, as its clearing account is named ("waiting in CCAvenue clearing").
-		return this.t(gain > 0 ? 'ord_payment_expected_gain' : `ord_payment_expected_${expected.source}`, {
+		return this.t(key, {
 			gateway: GATEWAY_NAMES[payment.gateway.id],
 			gross: rupees(payment.amountINR),
 			charges: rupees(charges / 100),
-			gain: rupees(gain / 100),
+			exchange: rupees(Math.abs(exchange) / 100),
 			net: rupees(expected.netPaise / 100),
 		});
 	}
@@ -795,9 +915,11 @@ export class Details {
 		return mrp && mrp > line.unitPriceINR ? this.t('ord_line_mrp_price', { mrp: rupees(mrp), price }) : price;
 	}
 
+	/** The buyer's phone; a counter bill's that can't be read as a number, as it was typed. */
 	buyerPhone(): string {
-		const mobile = this.order()?.buyer?.mobile;
-		if (!mobile) return '';
+		const buyer = this.order()?.buyer;
+		const mobile = buyer?.mobile;
+		if (!mobile) return buyer?.mobileAsTyped ?? '';
 		const digits = mobile.number.replace(/\D/g, '');
 		const spaced =
 			mobile.countryCallingCode === '91' && digits.length === 10
@@ -931,7 +1053,7 @@ export class Details {
 			({ shipment, count }) => {
 				const at = this.parcelStatus(shipment);
 				return {
-					pill: at === 'delivered' ? 'delivered' : 'completed',
+					pill: parcelPill(shipment),
 					key: split ? 'ord_line_in_parcel_count' : 'ord_line_in_parcel',
 					params: { count, status: this.t(`ord_status_${at}`), parcel: parcelShort(shipment.number) },
 				};
@@ -1042,8 +1164,62 @@ export class Details {
 	}
 
 	/** OD11: a parcel's own status ("Delivered"), read the same way for parcels saved before it had one. */
-	parcelStatus(parcel: Shipment): 'shipped' | 'out_for_delivery' | 'delivered' {
+	parcelStatus(parcel: Shipment): NonNullable<Shipment['status']> {
 		return parcelStatusOf(parcel);
+	}
+	/** Still with the courier: its row offers Update; a parcel that has ended offers "Set back to on the way". */
+	readonly parcelOnWay = parcelOnWay;
+	/** The theme's pill for a parcel's status. */
+	readonly parcelPill = parcelPill;
+
+	/**
+	 * A parcel marked delivered, come back or lost by mistake (a courier's wrong scan): set back to "on the way", with
+	 * the reason. A refusal the server names (a credit note or a return still stands) is said in the page's language.
+	 */
+	async parcelBackOnWay(parcel: Shipment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askReason(this.modals, {
+			title: 'ord_parcel_back_on_way',
+			body: 'ord_parcel_back_help',
+			params: { parcel: parcel.number, status: this.t(`ord_status_${this.parcelStatus(parcel)}`) },
+			label: 'ord_parcel_back_reason',
+			confirm: 'ord_parcel_back_on_way',
+			act: async (reason) => {
+				try {
+					return await firstValueFrom(
+						this.gateway.parcelBackOnWay(order.id, parcel.id, {
+							reason,
+							from: this.parcelStatus(parcel),
+							revision: order.revision,
+						}),
+					);
+				} catch (error) {
+					// The page behind reads the order again, so one changed meanwhile is not told to be reloaded.
+					const { code } = orderRefusal(error);
+					const words =
+						code === 'stale_revision' ? this.t('ships_from_changed') : orderProblem(error, this.transloco);
+					throw refusedAs(words);
+				}
+			},
+		});
+		if (done) await this.refresh('ord_status_saved');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+	}
+
+	/** Ship on or after, saved as it is picked or cleared; one that is refused goes back to the day the order has. */
+	async shipOnOrAfter(order: Order, day: string): Promise<void> {
+		await this.run('shipAfter', async () => {
+			try {
+				await firstValueFrom(
+					this.gateway.setShipOnOrAfter(order.id, { day: day || null, revision: order.revision }),
+				);
+			} catch (error) {
+				this.shipDay.set(order.shipOnOrAfter ?? '');
+				throw error;
+			}
+			await this.refresh(day ? 'ord_ship_after_saved' : 'ord_ship_after_cleared');
+		});
 	}
 
 	async addComment(): Promise<void> {
@@ -1054,7 +1230,10 @@ export class Details {
 			label: 'ord_comment',
 			help: 'ord_comment_help',
 			confirm: 'ord_add_comment',
-			act: (comment) => firstValueFrom(this.gateway.comment(order.id, { comment, revision: order.revision })),
+			act: (comment) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.comment(order.id, { comment, revision: order.revision })),
+				),
 		});
 		if (done) await this.refresh('ord_comment_saved');
 	}
@@ -1094,21 +1273,40 @@ export class Details {
 	/** W13–W18: what a dispute block asked for; a write-off approval needs no popup. */
 	async onDisputeAction(action: DisputeAction): Promise<void> {
 		if (action.kind === 'printReceipt') return this.printDisputeReceipt(action.dispute.id, action.index ?? 0);
+		if (action.kind === 'letGo') return this.letDisputeHoldGo(action.dispute);
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
+			const on = await this.todayFor('dispute.writtenOffOn', action.dispute.id);
 			await firstValueFrom(
 				this.gateway.approveDisputeWriteOff(action.dispute.id, {
 					version: action.dispute.version,
-					on: indiaToday(),
+					on,
 				}),
 			);
 			await this.refresh('dsp_approved');
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}
+	}
+
+	/** A-46: the order goes on although this dispute holds it; the reason stays in its History. */
+	private async letDisputeHoldGo(dispute: PaymentDispute): Promise<void> {
+		const done = await askReason(this.modals, {
+			title: 'dsp_let_go_title',
+			body: 'dsp_let_go_text',
+			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
+			label: 'dsp_let_go_why',
+			confirm: 'dsp_let_go_button',
+			act: (reason) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.letDisputeHoldGo(dispute.id, { reason })),
+				),
+		});
+		if (done) await this.refresh('dsp_let_go_done');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	/** Wallet brief v5 (Q21 A): a payment back's receipt opens as a payment's does. */
@@ -1144,8 +1342,14 @@ export class Details {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_request_popup_title',
 		});
-		await (popup.componentInstance as OrderRequestPopup).start(order, previous, this.heldPieces());
-		if (await popup.result.catch(() => null)) await this.refresh('ord_request_sent_toast');
+		const instance = popup.componentInstance as OrderRequestPopup;
+		await instance.start(order, previous, this.heldPieces());
+		const sent = await popup.result.catch(() => null);
+		// "Switch to ₹" there made this order again in rupees: its page opens, however the popup was closed.
+		const remade = instance.remade();
+		if (remade) await this.router.navigate(['/order/details', remade.order.id]);
+		if (sent) await this.refresh('ord_request_sent_toast');
+		else if (remade) await this.refresh('ord_rupees_made_toast');
 	}
 
 	/** The latest request, when it ended unpaid and nothing newer is waiting (pl05). */
@@ -1393,22 +1597,75 @@ export class Details {
 		}
 	}
 
+	/**
+	 * A-31: the two ways a payment typed in by hand is taken back, offered while it still counts as received and no
+	 * refund has reached it (the server's own rule, `paymentUndoRefusal`).
+	 */
+	paymentStands(payment: OrderPayment): boolean {
+		return (
+			payment.state === 'received' &&
+			TYPED_BY_HAND.includes(payment.method) &&
+			!(payment.refundedINR ?? 0) &&
+			!(payment.refundClaimedINR ?? 0)
+		);
+	}
+
+	/** A-31 "Cheque bounced": the money came and failed; the order is due again from the bank's return day. */
+	async paymentBounced(payment: OrderPayment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askBounced(this.modals, {
+			what: rupees(payment.amountINR),
+			receivedOn: payment.receivedOn ?? istDay(payment.recordedAt),
+			// An order's buyer has no account to carry a bank's charge: none is offered here.
+			chargeLedgers: [],
+			act: (write) => firstValueFrom(this.gateway.paymentBounced(order.id, payment.id, write)),
+		});
+		if (done) await this.refresh('bounced_done');
+	}
+
+	/** A-31 "Receipt entered wrongly": the payment never happened; the order is due again. */
+	async paymentEnteredWrongly(payment: OrderPayment): Promise<void> {
+		const order = this.order();
+		if (!order) return;
+		const done = await askUndo(this.modals, this.transloco, {
+			title: 'receipt_wrong_title',
+			body: 'receipt_wrong_body',
+			params: { what: rupees(payment.amountINR) },
+			act: (reason) => firstValueFrom(this.gateway.paymentEnteredWrongly(order.id, payment.id, reason)),
+		});
+		if (done) await this.refresh('receipt_wrong_done');
+	}
+
+	/** Today in India by the API's clock, never this computer's: the day of a step that asks for none. */
+	private async todayFor(field: DateFieldId, record: string): Promise<string> {
+		return (await firstValueFrom(this.dates.bounds({ field, record }))).today;
+	}
+
 	async markReceived(payment: OrderPayment): Promise<void> {
 		const order = this.order();
 		if (!order) return;
+		const receivedOn = signal('');
 		const done = await askReason(this.modals, {
 			title: 'ord_mark_received',
 			body: 'ord_mark_received_body',
 			params: { amount: rupees(payment.amountINR) },
 			label: 'ord_utr',
+			day: { label: 'ord_received_on', field: 'payment.receivedOn', record: order.id, value: receivedOn },
 			confirm: 'ord_mark_received',
+			// A-21, A-22: that day's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
-				firstValueFrom(
-					this.gateway.markReceived(order.id, payment.id, {
-						reference,
-						receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
-						revision: order.revision,
-					}),
+				inOrderWords(this.transloco, () =>
+					sendOrBookOnInWords(this.modals, this.transloco, async (bookOn) =>
+						firstValueFrom(
+							this.gateway.markReceived(order.id, payment.id, {
+								reference,
+								receivedOn: receivedOn(),
+								bookOn,
+								revision: order.revision,
+							}),
+						),
+					),
 				),
 		});
 		if (done) await this.refresh('ord_payment_saved');
@@ -1493,15 +1750,21 @@ export class Details {
 			// by-hand popup names the invoice the server will record the details against (OS-11), since its number
 			// is what goes on the portal. The server says which; the page picks none itself.
 			await this.queryClient.invalidateQueries({ queryKey: INVOICE_KEYS.forOrder(order.id) });
-			const invoice = raised.outcome === 'notConnected' ? (raised.invoice ?? null) : null;
-			// No integration yet: the details are typed in by hand (owner, 2026-11-20).
+			// A refusal is said, and the by-hand way stays open with the reason in it (owner, 23 Nov 2026: by hand is
+			// always there beside a direct or provider path).
+			const refused = raised.outcome === 'refused' ? edocRefusal(kind, raised.message, this.t) : null;
+			if (refused) this.notifier.showError(refused);
+			// No connection, or one that could not be used this time: the details are typed in by hand (owner,
+			// 2026-11-20), and the pop-up says which of the two it is (AE7).
 			const popup = this.modals.open(OrderEDocPopup, {
 				centered: true,
 				size: 'lg',
 				windowClass: 'theme-modal',
 				ariaLabelledBy: 'order_edoc_popup_title',
 			});
-			(popup.componentInstance as OrderEDocPopup).start(order, kind, invoice?.number ?? null);
+			const box = popup.componentInstance as OrderEDocPopup;
+			box.start(order, kind, raised.invoice?.number ?? null, refused);
+			if (raised.outcome === 'notConnected' && raised.why) box.why.set(raised.why);
 			if (await popup.result.catch(() => null)) await this.refresh('ord_edoc_saved');
 		});
 	}
@@ -1511,9 +1774,7 @@ export class Details {
 		try {
 			await work();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = invoiceProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(null);
 		}

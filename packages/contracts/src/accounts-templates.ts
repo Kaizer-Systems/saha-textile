@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { BusinessKind } from './company';
+import { BusinessKind, GstTaxpayerKind } from './company';
 import { AccountNature, RoleKey } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -78,10 +78,13 @@ export type DeductorTest = z.infer<typeof DeductorTest>;
 /**
  * MC-01: a TDS or TCS entry's terms (RS-TDS). `deduct` is a section a payment deducts under (offered as a choice);
  * `collect` is tax collected on a sale (206C(1H)); `higher_rate` raises the rate for a payee (206AA without a PAN,
- * 206AB and 206CCA for a non-filer) and is never offered as a section.
+ * 206AB and 206CCA for a non-filer) and is never offered as a section. `salary` is the section payroll deducts tax
+ * from salary under (its `code` names salary TDS on TDS payable and its challans; the tax itself is payroll's own
+ * rule versions' slabs); `interest` is the interest on tax deducted or paid late, a month or part of a month
+ * (`ratePercent`). Neither is offered as a section of a payment.
  */
 export const TdsTerms = z.object({
-	effect: z.enum(['deduct', 'collect', 'higher_rate']).default('deduct'),
+	effect: z.enum(['deduct', 'collect', 'higher_rate', 'salary', 'interest']).default('deduct'),
 	/** The deductor classes the entry is for; null = every class. */
 	deductors: z.array(DeductorClass).min(1).max(3).nullable().default(null),
 	test: DeductorTest.default({ test: 'always' }),
@@ -166,6 +169,11 @@ export const TaxRuleEntry = z.object({
 	ratePercent: z.number().min(0).max(100),
 	/** The role the expense posts to (a self-invoice's expense ledger). */
 	expenseRole: RoleKey.nullable().default(null),
+	/**
+	 * RS-RCM: the roles of the other ledgers such a service is booked to (a transporter's bill on Courier charges, R5-12).
+	 * A line on one of them with no service code is asked about too; a self-invoice still posts to `expenseRole`.
+	 */
+	alsoRoles: z.array(RoleKey).max(10).optional(),
 	/** The kinds it applies to; null = every kind the rule set applies to. */
 	kinds: z.array(BusinessKind).nullable().default(null),
 	from: IsoDate,
@@ -218,6 +226,16 @@ export const TaxRuleEntry = z.object({
 			 * day), as "within one month from the end of the month" reads; `day` is then not read.
 			 */
 			fromPeriodEnd: z.boolean().optional(),
+			/**
+			 * Counted in days from the period's last day, as "within thirty days from the end of the month" reads; `day` and
+			 * `monthsAfter` are then not read.
+			 */
+			daysAfter: z.number().int().min(1).max(366).optional(),
+			/**
+			 * The TDS sections (their keys in RS-TDS) a day of their own is for: property, and rent and contract work paid by
+			 * someone with no other TDS duty. None = every section no other rule in force names.
+			 */
+			sections: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
 		})
 		.nullable()
 		.default(null),
@@ -228,19 +246,21 @@ export const TaxRuleEntry = z.object({
 	days: z.number().int().positive().max(3660).nullable().optional(),
 	/**
 	 * A law value counted in another unit: months (s.36's 72 months, rule 96A's 3 months), years (ages), working days
-	 * (Code on Wages s.17(2)), kilometres a day (rule 138(10)), or days before a year starts (composition's opt-in).
+	 * (Code on Wages s.17(2)), kilometres a day (rule 138(10)), days before a year starts (composition's opt-in), or a
+	 * GSTIN's own return periods (how long a supplier's note may be kept pending on the portal).
 	 */
 	count: z
 		.object({
 			value: z.number().nonnegative().max(100_000),
-			unit: z.enum(['months', 'years', 'working_days', 'km_per_day', 'days_before_year_start']),
+			unit: z.enum(['months', 'years', 'working_days', 'km_per_day', 'days_before_year_start', 'return_periods']),
 		})
 		.optional(),
 	/** A calendar month a law value names (RS-YEARS: the month a law's year starts in, 4 = April). */
 	month: z.number().int().min(1).max(12).optional(),
 	/**
 	 * The numbered row of a return's table the entry lists its `code` in (RS-GSTR1-DOCS: the "nature of document" row
-	 * of GSTR-1 table 13 a numbered paper is reported in; `code` is the paper's document type).
+	 * of GSTR-1 table 13 a numbered paper is reported in; `code` is the paper's document type; RS-GST-RETURNS: the row of
+	 * GSTR-3B table 4(B) credit taken back for a reason is reported in; `code` is the reason).
 	 */
 	tableRow: z.number().int().min(1).max(99).optional(),
 	/** A window around the financial year's end (RS-STOCK's year-end count window). */
@@ -261,13 +281,32 @@ export const TaxRuleEntry = z.object({
 		.optional(),
 	/** The day the law tests the entry on (see `RuleTestDate`); the caller passes that day. */
 	testedOn: RuleTestDate.optional(),
+	/**
+	 * RS-RCM (audit A-03): whose supplies the entry is for (`unregistered`: only a supplier with no GST registration;
+	 * `any`: whoever supplies it) and the kinds of registered buyer it leaves out. Absent on an older entry: not said.
+	 * `registeredPaper` (CA round 2, D6.4): the paper a supply from a supplier registered for GST takes: a self-invoice
+	 * of ours (also when absent), or the supplier's own bill alone. The tax is ours to pay either way.
+	 */
+	reverseCharge: z
+		.object({
+			supplier: z.enum(['unregistered', 'any']),
+			exceptBuyers: z.array(GstTaxpayerKind).max(4).default([]),
+			registeredPaper: z.enum(['self_invoice', 'supplier_bill']).optional(),
+		})
+		.optional(),
+	/**
+	 * RS-TDS-CHALLANS: the line of a TDS section a challan pays and the return quotes, for the TDS section of the same
+	 * `key` (RS-TDS); `code` is the section code of that line and `name` its words. `companyPan` is the fourth letter of
+	 * a company's PAN where TDS on company payees goes on a challan apart from everyone else's; null = one challan.
+	 */
+	challan: z.object({ companyPan: z.string().length(1).nullable() }).optional(),
 });
 export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 
 /**
  * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
  * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
- * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR, RS-GSTR1-DOCS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR, RS-GSTR1-DOCS, RS-GST-RETURNS, RS-TDS-CHALLANS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
  * of an HSN prefix by price band (RS-HSN-RATES).
  */
 export const TaxRuleList = z.enum([
@@ -502,6 +541,16 @@ export type TemplatesOpenQuery = z.infer<typeof TemplatesOpenQuery>;
 
 const OpenTemplate = z.object({ code: TemplateCode, name: z.string(), version: z.number().int().positive() });
 
+/** What the income-tax law allows a firm for its partners this year (RS-PARTNERS), as Settings › Company says it. */
+export const PartnerPayAllowed = z.object({
+	interestCapPercent: z.number(),
+	leastINR: z.number(),
+	firstPartINR: z.number(),
+	firstPercent: z.number(),
+	restPercent: z.number(),
+});
+export type PartnerPayAllowed = z.infer<typeof PartnerPayAllowed>;
+
 export const TemplatesOpen = z.object({
 	charts: z.array(OpenTemplate),
 	taxRules: z.array(OpenTemplate.extend({ entries: z.number().int().nonnegative() })),
@@ -510,6 +559,8 @@ export const TemplatesOpen = z.object({
 	locked: z.number().int().nonnegative(),
 	/** The books are installed: the kind is changed only through Convert (AT-D3). */
 	booksSetUp: z.boolean(),
+	/** For a kind with partners, the rule in force for the year running today; null for any other kind. */
+	partnerPay: PartnerPayAllowed.nullable().default(null),
 });
 export type TemplatesOpen = z.infer<typeof TemplatesOpen>;
 

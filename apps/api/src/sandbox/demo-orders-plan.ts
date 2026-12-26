@@ -1,3 +1,5 @@
+import { firstMomentOf, istDay } from '@saha-textile/core-domain';
+
 /**
  * The sandbox's demo orders, planned (portal brief 16.5, owner-approved 3 Dec 2026): about 600 orders from
  * October 2025 to November 2026, heavier in the Puja season; about 85% to 20 Indian States with real PIN codes and
@@ -15,7 +17,6 @@ export const DEMO_ORDERS_WINDOW = { from: '2025-10-01', to: '2026-11-30' } as co
 export const DEMO_ORDERS_DEFAULT_COUNT = 600;
 export const DEMO_ORDERS_DEFAULT_SEED = 20251001;
 
-const IST_MS = (5 * 60 + 30) * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -346,8 +347,7 @@ export const ABROAD_COUNTRIES: readonly Country[] = [
 	},
 ];
 
-const isoDay = (ms: number) => new Date(ms + IST_MS).toISOString().slice(0, 10);
-const dayStart = (day: string) => Date.parse(`${day}T00:00:00.000Z`) - IST_MS;
+const dayStart = (day: string) => Date.parse(firstMomentOf(day));
 
 /**
  * How busy a day is. Durga Puja, Lakshmi Puja and Kali Puja with Diwali are the shop's season (the tail of 2025's
@@ -387,7 +387,7 @@ export function planDemoOrders(count = DEMO_ORDERS_DEFAULT_COUNT, seed = DEMO_OR
 	const end = dayStart(DEMO_ORDERS_WINDOW.to) + DAY - 1;
 	const days: Array<readonly [string, number]> = [];
 	for (let ms = dayStart(DEMO_ORDERS_WINDOW.from); ms <= end; ms += DAY) {
-		const day = isoDay(ms);
+		const day = istDay(new Date(ms));
 		days.push([day, dayWeight(day)]);
 	}
 	// Shopping hours in India, busiest in the evening.

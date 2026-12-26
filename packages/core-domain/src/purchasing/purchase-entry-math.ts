@@ -104,6 +104,15 @@ export function billedUnits(quantity: number, soldBy: SoldBy): number {
 	return soldBy === 'metre' ? quantity / 10 : quantity;
 }
 
+/**
+ * A bill line's price before GST for one piece or metre: its taxable value over the units it bills, to the paisa. It is
+ * kept on the entry's line, where the next purchase reads it as the last price paid.
+ */
+export function unitPriceBeforeGst(line: { taxableINR: number; quantity: number; soldBy: SoldBy }): number {
+	const units = billedUnits(line.quantity, line.soldBy);
+	return units > 0 ? fromPaise(roundPaise(toPaise(line.taxableINR) / units)) : 0;
+}
+
 /** Splits a tax amount into CGST and SGST halves that add back to it exactly. */
 function splitIntraState(taxPaise: number): { cgst: number; sgst: number } {
 	const cgst = Math.round(taxPaise / 2);
@@ -173,7 +182,11 @@ export function computePurchaseEntry(input: EntryMathInput): EntryMathResult {
 		const priced = billedUnits(line.quantity, line.soldBy);
 		const unitCost = priced > 0 ? roundUnitCost(costPaise / 100 / priced) : 0;
 		const unitCostPerStockUnit = line.quantity > 0 ? roundUnitCost(costPaise / 100 / line.quantity) : 0;
-		const unitPriceExGst = priced > 0 ? roundUnitCost(entry.taxable / 100 / priced) : 0;
+		const unitPriceExGst = unitPriceBeforeGst({
+			taxableINR: fromPaise(entry.taxable),
+			quantity: line.quantity,
+			soldBy: line.soldBy,
+		});
 		const sellingExGst = line.sellingPriceINR / (1 + line.gstRatePct / 100);
 		const margin =
 			line.sellingPriceINR > 0 && !line.freeOnBill

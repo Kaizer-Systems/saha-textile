@@ -2,7 +2,9 @@ import type {
 	CreditNote,
 	CreditNoteKind,
 	CreditNoteLine,
+	FaultReturnReason,
 	ReturnOutcome,
+	ReturnReason,
 	TaxInvoice,
 	TaxInvoiceLine,
 } from '@saha-textile/contracts';
@@ -144,22 +146,31 @@ export function deliveryBackLine(
 /**
  * NA-30: the pieces of each invoice line already gone through the notes in force: pieces that came back, never arrived
  * or were lost (every note that is not a price adjustment), and pieces a price-adjustment note cancelled before they
- * left. A plain price cut takes money off a line and no pieces. `creditLinesFor` spreads what is left of a line over the
+ * left or refunded in full because the fault was ours (the buyer keeps those). A plain price cut takes money off a line and no pieces. `creditLinesFor` spreads what is left of a line over the
  * pieces still out, so a return after cancelled pieces credits the whole of what is left, never a share of it.
  */
 export function piecesGoneBefore(
 	notes: readonly {
 		kind: CreditNoteKind;
-		lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'delivery' | 'piecesCancelled'>[];
+		lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'delivery' | 'piecesCancelled' | 'piecesKept'>[];
 	}[],
 ): Map<string, number> {
 	const pieces = new Map<string, number>();
 	for (const note of notes)
 		for (const line of note.lines.filter((row) => !row.delivery)) {
-			const gone = note.kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) : line.quantity;
+			const gone =
+				note.kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) + (line.piecesKept ?? 0) : line.quantity;
 			if (gone > 0) pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + gone);
 		}
 	return pieces;
+}
+
+/**
+ * Whether a credit note still stands, a draft included: not cancelled, and not undone by a debit note (the way to undo
+ * one whose GST month is filed; the note itself then stays issued).
+ */
+export function creditNoteStands(note: { status: string; debitNoteId?: string | null }): boolean {
+	return note.status !== 'cancelled' && !note.debitNoteId;
 }
 
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
@@ -171,6 +182,25 @@ export function returnWindow(
 	if (!deliveredOn) return { ends: null, open: false };
 	const ends = addDays(deliveredOn, windowDays);
 	return { ends, open: today <= ends };
+}
+
+/**
+ * The reasons for a return that are the shop's or the courier's doing, not the buyer's choice: it came damaged, it is the
+ * wrong item, or it isn't as described.
+ */
+export const FAULT_RETURN_REASONS: readonly ReturnReason[] = [
+	'damaged_on_arrival',
+	'wrong_item',
+	'not_as_described',
+] satisfies FaultReturnReason[];
+
+/**
+ * Whether the returns desk takes a line back for this reason. The Refund & Returns page always puts right "a defect or
+ * the wrong piece"; only a piece the buyer doesn't like depends on the product. So a line sold as not returnable is
+ * refused for the buyer's own reasons (size or fit, a change of mind, something else) and still taken back for a fault.
+ */
+export function returnTaken(returnable: boolean, reason: ReturnReason): boolean {
+	return returnable || FAULT_RETURN_REASONS.includes(reason);
 }
 
 export interface NotePick {
@@ -204,6 +234,26 @@ export function moneyTakenBefore(
 		);
 	}
 	return taken;
+}
+
+/**
+ * What a part of an invoice line is worth, as the buyer paid for it: its share of the line's own total, to the paisa,
+ * which is what a credit note for that part gives back. Never the line's unit price times the quantity: cloth's price
+ * per tenth of a metre is rounded, so 25 m at ₹175.55 came to ₹4,390 for a line of ₹4,388.75.
+ */
+export function partOfInvoiceLine(line: Pick<TaxInvoiceLine, 'quantity' | 'totalINR'>, quantity: number): number {
+	return rupees(Math.round((paise(line.totalINR) * quantity) / line.quantity));
+}
+
+/** What the picked parts of an invoice's lines are worth together (`partOfInvoiceLine`). */
+export function partOfInvoice(
+	invoiceLines: readonly Pick<TaxInvoiceLine, 'lineId' | 'quantity' | 'totalINR'>[],
+	picks: readonly Pick<NotePick, 'lineId' | 'quantity'>[],
+): number {
+	const picked = new Map(picks.map((pick) => [pick.lineId, pick.quantity]));
+	return rupees(
+		invoiceLines.reduce((sum, line) => sum + paise(partOfInvoiceLine(line, picked.get(line.lineId) ?? 0)), 0),
+	);
 }
 
 /**
@@ -282,6 +332,27 @@ export function priceAdjustmentLines(
 		});
 	}
 	return out;
+}
+
+/**
+ * A faulty or wrong piece the buyer keeps (owner, 30 Nov 2026 Q8): its lines give back exactly what is left of what was
+ * invoiced for those pieces, as a return's lines do, and say how many pieces the buyer keeps. No goods move.
+ */
+export function keptPieceLines(
+	invoiceLines: readonly TaxInvoiceLine[],
+	pieces: readonly Pick<NotePick, 'lineId' | 'quantity'>[],
+	goneBefore: ReadonlyMap<string, number>,
+	takenBefore: ReadonlyMap<string, LineMoney>,
+): CreditNoteLine[] {
+	return creditLinesFor(invoiceLines, pieces, goneBefore, takenBefore).map((line) => ({
+		...line,
+		piecesKept: line.quantity,
+	}));
+}
+
+/** Whether a note refunded pieces in full that the buyer keeps, because the fault was ours. */
+export function keepsPieces(note: { lines: readonly Pick<CreditNoteLine, 'piecesKept'>[] }): boolean {
+	return note.lines.some((line) => (line.piecesKept ?? 0) > 0);
 }
 
 /**
@@ -411,7 +482,7 @@ export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'past_dea
  * never more money than the invoice less earlier notes, and not after the s.34 deadline.
  */
 export function creditNoteProblems(input: {
-	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery'>[];
+	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery' | 'piecesKept'>[];
 	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'> & { roundOffINR?: number };
 	creditedINR: number;
 	/**
@@ -434,12 +505,13 @@ export function creditNoteProblems(input: {
 	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);
 	if (before + total > invoiced) problems.add('more_than_invoiced');
 	if (input.today > input.deadline) problems.add('past_deadline');
-	if (input.kind !== 'price_adjustment')
-		for (const line of goods) {
-			const invoiced = input.invoice.lines.find((l) => l.lineId === line.lineId)?.quantity ?? 0;
-			if ((input.creditedPieces.get(line.lineId) ?? 0) + line.quantity > invoiced)
-				problems.add('too_many_pieces');
-		}
+	for (const line of goods) {
+		// A price cut names no pieces; a price adjustment for our fault names the ones the buyer keeps.
+		const pieces = input.kind === 'price_adjustment' ? (line.piecesKept ?? 0) : line.quantity;
+		const invoiced = input.invoice.lines.find((l) => l.lineId === line.lineId)?.quantity ?? 0;
+		if (pieces > 0 && (input.creditedPieces.get(line.lineId) ?? 0) + pieces > invoiced)
+			problems.add('too_many_pieces');
+	}
 	return [...problems];
 }
 
@@ -528,12 +600,18 @@ export function oppositePosting(rows: readonly PostingRow[]): PostingRow[] {
 	}));
 }
 
-/** B8: only a super admin, only while the note's month isn't filed or its books closed, and before the refund. */
+/**
+ * B8: only a super admin, only while the note's month isn't filed or its books closed, and before any of its money has
+ * gone back or is on its way (a refund a gateway was asked for and has not finished).
+ */
 export function creditNoteCancelAllowed(checks: {
 	monthFiled: boolean;
 	booksClosed: boolean;
 	refundPaid: boolean;
+	refundSending: boolean;
 	superAdmin: boolean;
 }): boolean {
-	return checks.superAdmin && !checks.monthFiled && !checks.booksClosed && !checks.refundPaid;
+	return (
+		checks.superAdmin && !checks.monthFiled && !checks.booksClosed && !checks.refundPaid && !checks.refundSending
+	);
 }

@@ -52,11 +52,13 @@ running() {
 }
 need_value() { [[ -n "$VALUE" ]] || die "$STEP needs a value."; }
 
-# Runs JavaScript in this server's database as its administrator; the script comes on standard input.
-mongo_js() {
-	docker exec -i -e VALUE="$VALUE" "$(running)" sh -c 'cat >/tmp/move.js && mongosh --quiet --port "${MONGO_PORT:-27017}" \
-		--username "$(cat /run/secrets/mongo-root-username)" --password "$(cat /run/secrets/mongo-root-password)" \
-		--authenticationDatabase admin admin /tmp/move.js; status=$?; rm -f /tmp/move.js; exit $status'
+# Runs JavaScript in this server's database as its administrator (lib.sh, MONGO_RUN); the script comes on standard
+# input. The container is found by its service, not through a release: a new copy may be here before its release is live.
+move_js() {
+	{
+		printf '%s\n' "$MONGO_LOGIN"
+		cat
+	} | docker exec -i -e VALUE="$VALUE" "$(running)" sh -c "$MONGO_RUN"
 }
 
 # Runs one redis-cli command with this server's Redis password (read inside the container).
@@ -64,6 +66,12 @@ redis_cli() {
 	docker exec -i "$(running)" sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning "$@"' sh "$@"
 }
 redis_info() { redis_cli INFO replication | tr -d '\r' | sed -n "s/^$1://p"; }
+# Says a number that is compared with the other server's: with none, the step fails, so that two servers whose Redis
+# does not answer never look alike.
+say_number() {
+	[[ "$2" =~ ^[0-9]+$ ]] || die "This server's Redis gave no $1."
+	say "$1 $2"
+}
 
 # The release the API runs here, for the readiness check and the search rebuild.
 api_release() {
@@ -111,7 +119,7 @@ case "$PART:$STEP" in
 	if [[ "$PART" == mongo ]]; then
 		need_value
 		# Alone again, under its own member name, whatever set it last knew.
-		mongo_js <<'JS'
+		move_js <<'JS'
 const conf = rs.conf();
 conf.members = [{ _id: 0, host: process.env.VALUE }];
 rs.reconfig(conf, { force: true });
@@ -134,7 +142,7 @@ JS
 	;;
 mongo:add)
 	need_value
-	mongo_js <<'JS'
+	move_js <<'JS'
 const host = process.env.VALUE;
 if (!rs.conf().members.some((member) => member.host === host)) rs.add({ host, priority: 0, votes: 0 });
 print('added');
@@ -142,7 +150,7 @@ JS
 	;;
 mongo:caught-up)
 	need_value
-	mongo_js <<'JS'
+	move_js <<'JS'
 const status = rs.status();
 const primary = status.members.find((member) => member.stateStr === 'PRIMARY');
 const member = status.members.find((item) => item.name === process.env.VALUE);
@@ -155,17 +163,19 @@ JS
 mongo:counts)
 	need_value
 	# Each collection's documents and indexes, read from this copy (a following copy too).
-	mongo_js <<'JS'
+	move_js <<'JS'
 db.getMongo().setReadPref('nearest');
 const app = db.getSiblingDB(process.env.VALUE);
-for (const name of app.getCollectionNames().filter((item) => !item.startsWith('system.')).sort()) {
+const names = app.getCollectionNames().filter((item) => !item.startsWith('system.')).sort();
+if (names.length === 0) throw new Error('This copy holds nothing of the database.');
+for (const name of names) {
 	print(`${name} ${app.getCollection(name).countDocuments({})} ${app.getCollection(name).getIndexes().length}`);
 }
 JS
 	;;
 mongo:handover)
 	need_value
-	mongo_js <<'JS'
+	move_js <<'JS'
 const host = process.env.VALUE;
 const conf = rs.conf();
 const member = conf.members.find((item) => item.host === host);
@@ -181,7 +191,7 @@ JS
 	;;
 mongo:demote)
 	need_value
-	mongo_js <<'JS'
+	move_js <<'JS'
 const conf = rs.conf();
 const member = conf.members.find((item) => item.host === process.env.VALUE);
 if (!member) quit(1);
@@ -193,13 +203,13 @@ JS
 	;;
 mongo:remove)
 	need_value
-	mongo_js <<'JS'
+	move_js <<'JS'
 if (rs.conf().members.some((member) => member.host === process.env.VALUE)) rs.remove(process.env.VALUE);
 print('removed');
 JS
 	;;
 mongo:primary)
-	mongo_js <<'JS'
+	move_js <<'JS'
 print(db.hello().isWritablePrimary ? 'primary yes' : 'primary no');
 JS
 	;;
@@ -223,24 +233,38 @@ redis:unpause)
 	say 'writes resumed'
 	;;
 redis:offset)
-	say "offset $(redis_info master_repl_offset)"
+	say_number offset "$(redis_info master_repl_offset)"
 	;;
 redis:promote)
 	redis_cli REPLICAOF NO ONE >/dev/null
 	say 'promoted'
 	;;
 redis:master)
-	say "master $([[ "$(redis_info role)" == master ]] && echo yes || echo no)"
+	case "$(redis_info role)" in
+	master) say 'master yes' ;;
+	slave) say 'master no' ;;
+	*) die "This server's Redis gave no role." ;;
+	esac
 	;;
 redis:keys)
-	say "keys $(redis_cli DBSIZE | tr -d '\r')"
+	say_number keys "$(redis_cli DBSIZE | tr -d '\r')"
 	;;
 redis:workers-stop | redis:workers-start)
 	workers="$(docker ps --all --quiet --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
 		--filter 'label=com.docker.compose.service=worker')"
 	[[ -n "$workers" ]] || die 'No worker runs here.'
 	# shellcheck disable=SC2086 # one container id per word
-	if [[ "$STEP" == workers-stop ]]; then docker stop --time 60 $workers >/dev/null; else docker start $workers >/dev/null; fi
+	if [[ "$STEP" == workers-stop ]]; then
+		# A server that restarts meanwhile leaves its workers stopped while this mark is fresh (bin/boot.sh).
+		install -d -m 0700 "$MOVES"
+		date -u +%s >"$MOVES/workers"
+		# shellcheck disable=SC2086
+		docker stop --time 60 $workers >/dev/null
+	else
+		# shellcheck disable=SC2086
+		docker start $workers >/dev/null
+		rm -f "$MOVES/workers"
+	fi
 	say "${STEP#workers-}: background jobs"
 	;;
 search:rebuild)

@@ -189,6 +189,23 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 			'jv_3',
 		]);
 		expect([...(await repo.heldVoucherIds('bank_1', ['accepted']))].sort()).toEqual(['jv_1', 'jv_2']);
+		// The lines still to match, and what the statements come to by a day: every line, and what the accepted ones hold.
+		expect((await repo.inPeriod('bank_1', '2026-11-01', '2026-12-31', true)).map((l) => l.id)).toEqual([
+			'm1',
+			'm3',
+		]);
+		const [toNovember, none] = await Promise.all([
+			repo.statementTo('bank_1', '2026-11-30'),
+			repo.statementTo('bank_none', '2026-11-30'),
+		]);
+		expect([toNovember.netPaise, [...toNovember.clearedIds].sort()]).toEqual([
+			(await repo.inPeriod('bank_1', '2026-11-01', '2026-11-30')).reduce(
+				(sum, l) => sum + l.inPaise - l.outPaise,
+				0,
+			),
+			['jv_1', 'jv_2'],
+		]);
+		expect([none.netPaise, none.clearedIds.size]).toEqual([0, 0]);
 		// Brief 26 revision 8 (E3): only an accepted line counts as matched.
 		expect(await repo.acceptedDays(['jv_2', 'jv_3', 'jv_none'])).toEqual(new Map([['jv_2', '2026-11-01']]));
 		// Copy-check fix 7: the accepted lines holding an entry, read inside a transaction or outside one.
@@ -199,5 +216,29 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 				['m2', 'accepted', undefined],
 			]);
 		});
+	});
+
+	it('reads and adds up every line of an account that has more than five thousand (R2-09)', async () => {
+		await BankLineModel.deleteMany({}).exec();
+		const many = Array.from({ length: 5_203 }, (_x, n) =>
+			line(`n${String(n).padStart(5, '0')}`, {
+				key: `k_n${n}`,
+				date: n < 5_000 ? '2026-11-02' : '2026-11-29',
+				inPaise: 100,
+				outPaise: 0,
+				...(n < 4
+					? {
+							status: 'accepted' as const,
+							match: { voucherIds: [`jv_n${n}`], why: 'linked', sure: true, by: null, at } as never,
+						}
+					: {}),
+			}),
+		);
+		await repo.insertLines(many);
+		const all = await repo.inPeriod('bank_1', '2026-11-01', '2026-11-30');
+		expect([all.length, all.at(-1)?.id]).toEqual([5_203, 'n05202']);
+		expect((await repo.inPeriod('bank_1', '2026-11-01', '2026-11-30', true)).length).toBe(5_199);
+		const statement = await repo.statementTo('bank_1', '2026-11-30');
+		expect([statement.netPaise, statement.clearedIds.size]).toEqual([520_300, 4]);
 	});
 });

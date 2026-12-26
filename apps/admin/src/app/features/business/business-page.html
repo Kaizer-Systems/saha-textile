@@ -139,12 +139,17 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'biz_col_date' | transloco }}</th>
-									<th>{{ 'biz_col_document' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_debit' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_credit' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_balance' | transloco }}</th>
-									<th>{{ 'biz_col_due' | transloco }}</th>
+									<th class="holds-date">{{ 'biz_col_date' | transloco }}</th>
+									<th
+										class="holds-text"
+										style="min-width: 230px"
+									>
+										{{ 'biz_col_document' | transloco }}
+									</th>
+									<th class="holds-money text-end">{{ 'biz_col_debit' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'biz_col_credit' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'biz_col_balance' | transloco }}</th>
+									<th class="holds-date">{{ 'biz_col_due' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -158,11 +163,13 @@
 								</tr>
 								@for (row of statement.rows; track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>
 										@if (row.kind === 'setOff') {
 										<b>{{ documentWords(row) }}</b>
-										} @else { {{ documentWords(row) }} } @if (printable(row)) {
+										} @else { {{ documentWords(row) }} } @if (setOffPapers(row); as papers) {
+										<small class="d-block text-muted">{{ papers }}</small>
+										} @if (printable(row)) {
 										<a
 											href="javascript:void(0)"
 											class="ms-1"
@@ -172,12 +179,47 @@
 										>
 											<i class="ri-printer-line"></i>
 										</a>
+										} @if (receiptStands(row)) {
+										<ng-container *hasPermission="'order.payment'">
+											<a
+												href="javascript:void(0)"
+												class="ms-2"
+												[id]="'biz_receipt_bounced_' + row.documentId"
+												[title]="'bounced_action' | transloco"
+												[attr.aria-label]="'bounced_action' | transloco"
+												(click)="receiptBounced(row)"
+											>
+												<i class="ri-arrow-go-back-line"></i>
+											</a>
+											<a
+												href="javascript:void(0)"
+												class="ms-2"
+												[id]="'biz_receipt_wrong_' + row.documentId"
+												[title]="'receipt_wrong_action' | transloco"
+												[attr.aria-label]="'receipt_wrong_action' | transloco"
+												(click)="receiptEnteredWrongly(row)"
+											>
+												<i class="ri-close-circle-line"></i>
+											</a>
+										</ng-container>
+										} @if (canTakeOff(row)) {
+										<a
+											*hasPermission="'business.settle'"
+											href="javascript:void(0)"
+											class="ms-2"
+											[id]="'biz_account_money_undo_' + row.documentId"
+											[title]="'undo_account_money_action' | transloco"
+											[attr.aria-label]="'undo_account_money_action' | transloco"
+											(click)="takeOffAccountMoney(row)"
+										>
+											<i class="ri-arrow-go-back-line"></i>
+										</a>
 										}
 									</td>
 									<td class="text-end">{{ row.amountINR > 0 ? money(row.amountINR) : '' }}</td>
 									<td class="text-end">{{ row.amountINR < 0 ? money(-row.amountINR) : '' }}</td>
 									<td class="fw-bold text-end">{{ row.balanceINR | rupees }}</td>
-									<td>{{ row.dueOn ? day(row.dueOn) : '' }}</td>
+									<td class="text-nowrap">{{ row.dueOn ? day(row.dueOn) : '' }}</td>
 								</tr>
 								}
 							</tbody>
@@ -205,25 +247,37 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'date' | transloco }}</th>
-									<th>{{ 'document' | transloco }}</th>
-									<th>{{ 'details' | transloco }}</th>
-									<th class="text-end">{{ 'bill_amount' | transloco }}</th>
-									<th class="text-end">{{ 'paid_or_credited' | transloco }}</th>
-									<th class="text-end">{{ 'balance' | transloco }}</th>
+									<th class="holds-date">{{ 'date' | transloco }}</th>
+									<th class="holds-text">{{ 'document' | transloco }}</th>
+									<th
+										class="holds-text"
+										style="min-width: 120px"
+									>
+										{{ 'details' | transloco }}
+									</th>
+									<th class="holds-money text-end">{{ 'bill_amount' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'paid_or_credited' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'balance' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of supplierSummary.data()?.statement ?? []; track row.documentId + row.kind +
 								$index; let last = $last) {
 								<tr>
-									<td>{{ row.date | shortDate }}</td>
+									<td class="text-nowrap">{{ row.date | shortDate }}</td>
 									<td>
-										@if (statementLink(row); as target) {
-										<a [routerLink]="target">{{ row.documentNumber }}</a>
-										} @else { {{ row.documentNumber }} }
+										@if (statementLink(row, b.id); as target) {
+										<a
+											class="text-nowrap"
+											[routerLink]="target"
+										>
+											{{ row.documentNumber }}
+										</a>
+										} @else {
+										<span class="d-inline text-nowrap">{{ row.documentNumber }}</span>
+										}
 									</td>
-									<td>{{ row.details }}</td>
+									<td [innerHTML]="row.details | wholeNumbers"></td>
 									<td class="text-end text-nowrap">
 										{{ row.billINR ? (row.billINR | rupees) : '' }}
 									</td>
@@ -254,15 +308,15 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'biz_col_date' | transloco }}</th>
-									<th>{{ 'biz_col_document' | transloco }}</th>
-									<th class="text-end">{{ 'biz_col_paid_set_off' | transloco }}</th>
+									<th class="holds-date">{{ 'biz_col_date' | transloco }}</th>
+									<th class="holds-text">{{ 'biz_col_document' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'biz_col_paid_set_off' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of supplierEntries(); track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>
 										<b>{{ documentWords(row) }}</b>
 									</td>
@@ -277,16 +331,16 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'biz_col_date' | transloco }}</th>
-									<th>{{ 'biz_col_account' | transloco }}</th>
-									<th>{{ 'biz_col_document' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_amount' | transloco }}</th>
+									<th class="holds-date">{{ 'biz_col_date' | transloco }}</th>
+									<th class="holds-name">{{ 'biz_col_account' | transloco }}</th>
+									<th class="holds-text">{{ 'biz_col_document' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'ord_col_amount' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (row of activity(); track row.id) {
 								<tr>
-									<td>{{ day(row.at) }}</td>
+									<td class="text-nowrap">{{ day(row.at) }}</td>
 									<td>{{ row.sideKey | transloco }}</td>
 									<td>{{ documentWords(row) }}</td>
 									<td class="text-end">{{ row.amountINR | rupees }}</td>
@@ -329,6 +383,11 @@
 								<label>{{ 'biz_they_owe_us' | transloco }}:</label>
 								<h4>{{ owesUs() | rupees }} ({{ 'biz_side_customer' | transloco }})</h4>
 							</li>
+							} @if (unspent() > 0) {
+							<li>
+								<label>{{ 'ahead_on_account' | transloco }}:</label>
+								<h4 id="biz_account_money">{{ unspent() | rupees }}</h4>
+							</li>
 							} @if (b.roles.supplier) {
 							<li>
 								<label>{{ 'biz_we_owe_them' | transloco }}:</label>
@@ -366,6 +425,12 @@
 					</div>
 				</div>
 			</div>
+			} @if (b.roles.supplier && tab() === 'supplier') {
+			<app-party-openings-card
+				[businessId]="b.id"
+				[name]="b.legalName"
+				[side]="'payable'"
+			/>
 			} @if (b.roles.customer && tab() !== 'supplier') {
 			<div class="card">
 				<div class="card-body">
@@ -389,18 +454,34 @@
 							[disabled]="!receivable.data()"
 							[source]="statementSource"
 						/>
-						@if (b.roles.supplier) {
+						@if (unspent() > 0 && accountMoney.data()?.papers?.length) {
+						<button
+							type="button"
+							class="btn btn-outline"
+							id="biz_use_account_money"
+							(click)="useAccountMoney()"
+						>
+							<i class="ri-wallet-3-line me-1"></i>
+							{{ 'ahead_action_receivable' | transloco }}
+						</button>
+						} @if (b.roles.supplier) { @if (balances.data()?.setOffOpen) {
 						<button
 							*hasPermission="'business.settle'"
 							type="button"
 							class="btn btn-outline"
-							[disabled]="!balances.data()"
 							(click)="recordSetOff()"
 						>
 							<i class="ri-arrow-left-right-line me-1"></i>
 							{{ 'biz_record_setoff' | transloco }}
 						</button>
-						}
+						} @else if (balances.data()) {
+						<p
+							*hasPermission="'business.settle'"
+							class="small text-muted mb-0"
+						>
+							{{ 'biz_setoff_closed' | transloco }}
+						</p>
+						} }
 						<button
 							*hasPermission="'business.hold'"
 							type="button"
@@ -413,6 +494,11 @@
 					</div>
 				</div>
 			</div>
+			<app-party-openings-card
+				[businessId]="b.id"
+				[name]="b.legalName"
+				[side]="'receivable'"
+			/>
 			}
 		</div>
 	</div>

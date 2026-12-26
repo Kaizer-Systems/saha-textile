@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 229;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 212;
+const SCHEMA_NEBULA_NODE_COUNT = 235;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 219;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -44,6 +44,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['legalPages', 'legal-page.model.ts'],
 	['legalPageRevisions', 'legal-page.model.ts'],
 	['productDrafts', 'product-draft.model.ts'],
+	['productTags', 'product-tag.model.ts'],
 	['shippingRuleSets', 'shipping.model.ts'],
 	['shippingRuleSetVersions', 'shipping.model.ts'],
 	['shippingExceptions', 'shipping.model.ts'],
@@ -63,6 +64,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['analyticsDailyAggregates', 'search-analytics.model.ts'],
 	['storeLocations', 'store-location.model.ts'],
 	['communicationSwitches', 'communication-switch.model.ts'],
+	['countriesNotOffered', 'country-not-offered.model.ts'],
 	['mediaFolders', 'media-library.model.ts'],
 	['mediaFavourites', 'media-library.model.ts'],
 	['mediaShareLinks', 'media-library.model.ts'],
@@ -155,6 +157,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['templateInstalls', 'ledger.model.ts'],
 	['yearCloses', 'bank.model.ts'],
 	['booksImports', 'bank.model.ts'],
+	['partyOpenings', 'party-openings.model.ts'],
 	['reportDefinitions', 'bank.model.ts'],
 	['fixedAssets', 'bank.model.ts'],
 	['recurringEntries', 'bank.model.ts'],
@@ -230,6 +233,11 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['issuedNumbers', 'issued-number.model.ts'],
 	['serverWatches', 'server-watch.model.ts'],
 	['sharedCertificates', 'shared-certificate.model.ts'],
+	// When offer SMS go to each country: its zones, its dated hours, its holidays and the count a number.
+	['countryTimeZones', 'sms-send-window.model.ts'],
+	['promotionalSmsHours', 'sms-send-window.model.ts'],
+	['countryHolidays', 'sms-send-window.model.ts'],
+	['promotionalSmsCounts', 'sms-send-window.model.ts'],
 ]);
 const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	// The auth architecture keeps transient runtime machinery outside the locked
@@ -237,6 +245,7 @@ const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	'auth-rate-limit.model.ts',
 	'pending-signup.model.ts',
 	'pending-contact-change.model.ts',
+	'pending-account-message.model.ts',
 	// The release-steps runner's record of which data migrations ran: machinery, not shop data.
 	'release-migration.model.ts',
 	// The search change queue and the nightly search check's runs.
@@ -705,6 +714,16 @@ function compileMissionControl(raw, truth, repositoryRoot, failures) {
 	};
 }
 
+/**
+ * The decisions still waiting for the owner: every id the pending-decisions page names, less the ones its index strikes
+ * through as resolved (~~`DEC-…`~~), whose question is kept as it was asked.
+ */
+function openDecisionsOf(pendingDecisionText) {
+	const resolved = new Set([...pendingDecisionText.matchAll(/~~`(DEC-[A-Z0-9-]+)`~~/g)].map((match) => match[1]));
+	const named = new Set(pendingDecisionText.match(/\bDEC-[A-Z0-9-]+\b/g) ?? []);
+	return [...named].filter((id) => !resolved.has(id));
+}
+
 function compileDecisionGates(raw, truth, repositoryRoot, failures) {
 	validateSources(repositoryRoot, raw.sourceOfTruth, 'decisionGates', failures);
 	if (raw.lastVerified !== truth.lastVerified) {
@@ -720,7 +739,7 @@ function compileDecisionGates(raw, truth, repositoryRoot, failures) {
 	const ownerLogPath = path.join(repositoryRoot, 'docs/engineering-live-context/owner-decisions-log.mdx');
 	const pendingDecisionText = fs.readFileSync(pendingDecisionPath, 'utf8');
 	const ownerLogText = fs.readFileSync(ownerLogPath, 'utf8');
-	const openDecisionIds = [...new Set(pendingDecisionText.match(/\bDEC-[A-Z0-9-]+\b/g) ?? [])];
+	const openDecisionIds = openDecisionsOf(pendingDecisionText);
 	if (decisionRegister.openCount !== openDecisionIds.length) {
 		failures.push(
 			`Decision Gate register openCount must match pending-decisions (${openDecisionIds.length}); found ${decisionRegister.openCount}.`,
@@ -1546,5 +1565,6 @@ module.exports = {
 	compileFirstFlight,
 	compilePortalData,
 	normalizeRoute,
+	openDecisionsOf,
 	parseFrontMatter,
 };

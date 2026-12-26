@@ -1,11 +1,13 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import type { GstReturnCredit } from '@saha-textile/contracts';
+import { GST_LAW, LAW_YEARS, type CreditByReturn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstLapsedCreditController } from '../src/gst/gst-lapsed-credit.controller';
 import { GstLapsedCreditService } from '../src/gst/gst-lapsed-credit.service';
+import { inputTaxDocuments, type TestInputTax } from './input-tax-documents';
 
 /**
  * Audit 2 C-07: credit the books took and can no longer claim under s.16(4) — never claimed by the day the claim ended,
@@ -28,6 +30,7 @@ const purchase = (id: string, over: Record<string, unknown> = {}) => ({
 	supplierName: 'Rang Textiles',
 	billNumber: `B-${id}`,
 	billDate: '2024-06-10',
+	goodsReceivedOn: over['billDate'] ?? '2024-06-10',
 	totals: { taxableINR: 100, igstINR: 18, cgstINR: 0, sgstINR: 0 },
 	...over,
 });
@@ -43,26 +46,18 @@ const expense = (id: string, over: Record<string, unknown> = {}) => ({
 	igstINR: 0,
 	cgstINR: 90,
 	sgstINR: 90,
+	blockedTaxINR: 0,
 	...over,
 });
-/** A 2B line matching a bill, accepted by default. */
-const line = (number: string, date: string) => ({
-	key: `${RANG.toUpperCase()}|invoice|${number}`,
-	kind: 'invoice',
+/** A bill's whole credit as an approved return's list claims it. */
+const claimed = (number: string, date: string): GstReturnCredit => ({
+	why: 'claimed',
 	supplierGstin: RANG.toUpperCase(),
 	supplierName: 'Rang Textiles',
 	number,
 	date,
-	supplierPeriod: date.slice(0, 7),
-	filedOn: date,
-	taxable: 10_000,
-	igst: 1_800,
-	cgst: 0,
-	sgst: 0,
-	reverseCharge: false,
-	itcAvailable: true,
-	reason: null,
-	amends: null,
+	billId: null,
+	tax: { igst: 1_800, cgst: 0, sgst: 0 },
 });
 
 function build(
@@ -73,10 +68,13 @@ function build(
 		entries?: unknown[];
 		expenseBills?: unknown[];
 		filings?: unknown[];
-		imports?: unknown[];
+		/** What the GSTIN's approved GSTR-3Bs claimed. */
+		returns?: CreditByReturn[];
 		vouchers?: Record<string, { id: string; number: string }>;
 		closed?: string[];
 		law?: unknown[];
+		/** Fee invoices, petty cash bills and branch invoices. */
+		books?: Omit<TestInputTax, 'places'>;
 	} = {},
 ) {
 	const posted: unknown[] = [];
@@ -104,13 +102,14 @@ function build(
 						: null,
 			getProfile: async () => ({ booksStartOn: 'booksStartOn' in options ? options.booksStartOn : '2024-04-01' }),
 		} as never,
-		{
-			under: async () => ({ here: new Set(options.here ?? ['loc_wh']), all: LOCATIONS }),
-		} as never,
 		{ list: async () => options.filings ?? [] } as never,
-		{ listForRegistration: async () => options.imports ?? [] } as never,
-		entries as never,
-		expenseBills as never,
+		{ of: async () => options.returns ?? [] },
+		inputTaxDocuments({
+			places: { under: async () => ({ here: new Set(options.here ?? ['loc_wh']), all: LOCATIONS }) },
+			entries,
+			expenseBills,
+			...options.books,
+		}),
 		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		ledger as never,
 		transactions as never,
@@ -125,7 +124,7 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 			expenseBills: [expense('eb_1')],
 		});
 		const view = await service.list({ gstRegistrationId: 'reg_wb' }, NOW);
-		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2025-12-15');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2025-12-15', true);
 		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2024-04-01', to: '2025-12-15' });
 		expect(view.gstin).toBe('19DBYPS6736R1ZZ');
 		expect(view.rows).toEqual([
@@ -155,12 +154,12 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 		]);
 	});
 
-	it('reads claims from the 2Bs and their GSTR-3B’s filing: in time kept, late listed', async () => {
+	it('reads claims from what the returns claimed and their filing: in time kept, late listed', async () => {
 		const { service } = build({
 			entries: [purchase('pe_ok'), purchase('pe_late', { billDate: '2024-06-12' })],
-			imports: [
-				{ month: '2024-07', lines: [line('B-pe_ok', '2024-06-10')], decisions: {} },
-				{ month: '2025-10', lines: [line('B-pe_late', '2024-06-12')], decisions: {} },
+			returns: [
+				{ months: ['2024-07'], credit: [claimed('B-pe_ok', '2024-06-10')] },
+				{ months: ['2025-10'], credit: [claimed('B-pe_late', '2024-06-12')] },
 			],
 			filings: [
 				{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2024-07', filedOn: '2024-08-20' },
@@ -204,16 +203,61 @@ describe('credit lost under s.16(4), by GSTIN and GST year', () => {
 				getRegistration: async () => ({ id: 'reg_wb', gstin: 'G', stateCode: '19', terms: [] }),
 				getProfile: async () => ({ booksStartOn: '2024-04-01' }),
 			} as never,
-			{ under: async () => ({ here: new Set(['loc_wh']), all: [] }) } as never,
 			{ list: async () => [] } as never,
-			{ listForRegistration: async () => [] } as never,
-			{ postedBetween: async () => [purchase('pe_stock', { locationId: null })] } as never,
-			{ list: async () => [] } as never,
+			{ of: async () => [] },
+			inputTaxDocuments({
+				places: { under: async () => ({ here: new Set(['loc_wh']), all: [] }) },
+				entries: { postedBetween: async () => [purchase('pe_stock', { locationId: null })] },
+			}),
 			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 			none.ledger as never,
 			none.transactions as never,
 		);
 		expect((await placesless.list({ gstRegistrationId: 'reg_wb' }, NOW)).rows).toEqual([]);
+	});
+
+	it('lists a provider’s fee invoice and a petty cash bill never claimed (R2-02, R4-14)', async () => {
+		const { service } = build({
+			books: {
+				feeInvoices: [
+					{
+						id: 'fee_1',
+						number: 'CC/06/118',
+						date: '2024-06-30',
+						supplierName: 'Infibeam Avenues Limited',
+						supplierGstin: '27AAACI1234A1Z5',
+						interState: true,
+						status: 'matched',
+						expenseBillId: null,
+						lines: [{ what: 'Fees', taxableINR: 2_000, gstINR: 360, how: 'keptFromPayouts' }],
+					},
+				],
+				petty: [
+					{
+						id: 'pc_1',
+						number: 'PC/24-25/000412',
+						date: '2024-06-12',
+						locationId: 'loc_wh',
+						gst: {
+							supplierGstin: RANG,
+							supplierName: 'Rang Textiles',
+							billNumber: 'RP/77',
+							billDate: '2024-06-10',
+							taxablePaise: 100_000,
+							cgstPaise: 9_000,
+							sgstPaise: 9_000,
+							igstPaise: 0,
+							credit: 'claim',
+						},
+					} as never,
+				],
+			},
+		});
+		const view = await service.list({ gstRegistrationId: 'reg_wb' }, NOW);
+		expect(view.rows.map((r) => [r.kind, r.billId, r.billNumber, r.locationId, r.tax.igst + r.tax.cgst])).toEqual([
+			['petty', 'pc_1', 'RP/77', 'loc_wh', 9_000],
+			['fee_invoice', 'fee_1', 'CC/06/118', 'loc_wh', 36_000],
+		]);
 	});
 
 	it('picks one GST year, and lists nothing without the year’s rule, the books start, or a location', async () => {
@@ -245,7 +289,7 @@ describe('writing lost credit off', () => {
 		const { service, ledger, transactions } = build({ expenseBills: [expense('eb_1')] });
 		const row = await service.writeOff(
 			{ gstRegistrationId: 'reg_wb', kind: 'expense', billId: 'eb_1' },
-			{ userId: 'adm_acc' } as never,
+			{ userId: 'adm_acc', permissions: ['accounts.post'] } as never,
 			NOW,
 		);
 		expect(ledger.closedForInputTax).toHaveBeenCalledWith('reg_wb');
@@ -263,6 +307,7 @@ describe('writing lost credit off', () => {
 				'Input tax time-barred (s.16(4)): Rang Textiles bill E-eb_1 of 2024-07-01, claim ended 2025-11-30',
 			source: { type: 'gstLapsedCredit', id: 'eb_1', number: 'EB/24-25/eb_1' },
 			idempotencyKey: 'gstLapsedCredit:expense:eb_1',
+			mayPostWhenClosed: false,
 			lines: [
 				{ ledger: { id: 'led_input_tax_time_barred' }, locationId: 'loc_wh', debitPaise: 18_000 },
 				{ ledger: { role: 'input_cgst' }, locationId: 'loc_wh', creditPaise: 9_000 },
@@ -312,6 +357,10 @@ describe('writing lost credit off', () => {
 		await expect(
 			closed.service.writeOff({ gstRegistrationId: 'reg_wb', kind: 'purchase', billId: 'pe_1' }, undefined, NOW),
 		).rejects.toMatchObject({ response: { message: 'gst_lapse_no_open_month' } });
+		// Goods that came after the limit: the books hold no credit on them before that day.
+		const late = build({ entries: [purchase('pe_1', { goodsReceivedOn: '2025-12-05' })] });
+		await late.service.writeOff({ gstRegistrationId: 'reg_wb', kind: 'purchase', billId: 'pe_1' }, undefined, NOW);
+		expect(late.ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2025-12-05' });
 		// The clock's own day when none is given.
 		const today = build({ entries: [purchase('pe_1')] });
 		expect(

@@ -5,7 +5,7 @@ import { type QueryClient, injectQuery } from '@tanstack/angular-query-experimen
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 
 import type {

@@ -101,31 +101,37 @@ export class AdminPaymentMethodsController {
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'setPaymentMethodBank', summary: 'The bank a row pays into, from a day' })
-	setBank(
+	async setBank(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodBankWrite)) body: PaymentMethodBankWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.methods.setBank(id, body, actor(principal));
+		return this.methods.setBank(id, body, actor(principal), new Date(), await this.methods.who(principal));
 	}
 
 	@Post(':id/bank/clear')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'clearPaymentMethodBank', summary: 'Take the bank from the level above again' })
-	clearBank(
+	async clearBank(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodBankClear)) body: PaymentMethodBankClear,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.methods.clearBank(id, body.version, actor(principal));
+		return this.methods.clearBank(
+			id,
+			body.version,
+			actor(principal),
+			new Date(),
+			await this.methods.who(principal),
+		);
 	}
 
 	@Post(':id/remove')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'removePaymentMethod', summary: 'Remove a row no payment used' })
-	remove(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
-		return this.methods.remove(id, actor(principal));
+	async remove(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.methods.remove(id, actor(principal), new Date(), await this.methods.who(principal));
 	}
 }

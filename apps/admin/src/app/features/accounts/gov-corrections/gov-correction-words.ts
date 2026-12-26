@@ -1,4 +1,5 @@
-import { dateWords } from '@core/i18n/date-language';
+import { wordsOfDay } from '@core/i18n/date-language';
+import { shortDate } from '@core/purchasing/purchasing-format';
 
 import { rupees } from '../ledger-helpers';
 
@@ -28,13 +29,7 @@ export function inr(paise: number): string {
 
 /** A day as the admin writes it ("12 Nov 2026"; Bengali month words in বাংলা). */
 export function dayWords(iso: string): string {
-	return dateWords(
-		new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		}),
-	);
+	return shortDate(iso);
 }
 
 /** The period it belongs to ("FY 2023-24", "Q2 2026-27", "Oct 2025"), with the return when there is one. */
@@ -49,12 +44,7 @@ export function periodWords(
 			? t('govc_period_year', { year: period.year })
 			: period.kind === 'quarter'
 				? t('govc_period_quarter', { quarter: period.quarter, year: period.year })
-				: dateWords(
-						new Date(`${period.month}-01T00:00:00`).toLocaleDateString('en-GB', {
-							month: 'short',
-							year: 'numeric',
-						}),
-					);
+				: wordsOfDay(period.month, { month: 'short', year: 'numeric' });
 	return withReturn && correction.returnType ? `${words} · ${correction.returnType}` : words;
 }
 

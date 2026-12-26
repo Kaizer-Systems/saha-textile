@@ -4,9 +4,7 @@ import {
 	REFUND_VOUCHER_OLD_PAYMENT_INDEX,
 	RefundVoucherModel,
 } from '../models/returns.model';
-
-/** MongoDB's answers for "no such index" and "no such collection": nothing to drop on a database that never had it. */
-const NOTHING_TO_DROP: ReadonlySet<number> = new Set([26, 27]);
+import { dropIndexByName } from './drop-index';
 
 /**
  * Migration 0037 (audit verdict, 23 Dec 2026: RR-01, A-76, NA-32): one refund voucher per payment AND refund event.
@@ -26,13 +24,7 @@ const NOTHING_TO_DROP: ReadonlySet<number> = new Set([26, 27]);
  * cap are left alone. Old code still reads every row (both fields are additions), so it is an expand step.
  */
 export async function refundVouchersPerEvent(): Promise<string> {
-	let dropped = 0;
-	try {
-		await RefundVoucherModel.collection.dropIndex(REFUND_VOUCHER_OLD_PAYMENT_INDEX);
-		dropped = 1;
-	} catch (error) {
-		if (!NOTHING_TO_DROP.has((error as { code?: number }).code ?? 0)) throw error;
-	}
+	const dropped = await dropIndexByName(RefundVoucherModel.collection, REFUND_VOUCHER_OLD_PAYMENT_INDEX);
 	const keyed = (
 		await RefundVoucherModel.collection.updateMany({ eventKey: { $exists: false } }, [
 			{ $set: { eventKey: { $concat: ['legacy:', { $toString: '$_id' }] } } },

@@ -180,12 +180,18 @@ export const DashboardTopProductsResponse = z.object({
 			title: I18nString,
 			thumbnailUrl: z.string().nullable(),
 			lastSoldAt: IsoDateTime,
-			/** Amount ÷ pieces (da-top, 19 Dec 2026), not the price of the last sale. */
+			soldBy: z.enum(['piece', 'metre']),
+			/** Amount ÷ pieces, or ÷ metres of fabric (da-top, 19 Dec 2026), not the price of the last sale. */
 			averagePriceINR: PriceINR,
 			/** Orders it sold in, each order once however many lines it had. */
 			orders: z.number().int().nonnegative(),
+			/** Pieces, as Insights counts them: a cut of fabric is one, and a set's own line (its pieces sell) is none. */
 			quantitySold: z.number().int().nonnegative(),
+			/** Metres of fabric in those cuts; null for a product sold by the piece. */
+			metresSold: z.number().nonnegative().nullable(),
+			/** What the lines came to after their coupons. */
 			revenueINR: PriceINR,
+			/** In stock units: pieces, or tenths of a metre of fabric. */
 			stock: z.number().int(),
 		}),
 	),
@@ -204,6 +210,8 @@ export const DashboardStockResponse = z.object({
 			sku: z.string().min(1),
 			title: I18nString,
 			thumbnailUrl: z.string().nullable(),
+			soldBy: z.enum(['piece', 'metre']),
+			/** In stock units: pieces, or tenths of a metre of fabric. */
 			quantity: z.number().int(),
 			state: DashboardStockState,
 		}),

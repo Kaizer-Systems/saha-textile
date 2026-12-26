@@ -55,13 +55,19 @@ export function supportedLocales(): readonly Locale[] {
 	return locales;
 }
 
-/** Adopts a list that came with the request or the page (`ACTIVE_LOCALE`), or from a test. */
+/**
+ * Adopts a list that came with the request or the page (`ACTIVE_LOCALE`), or from a test.
+ *
+ * Only the first one starts the list's minute. A development server runs its middleware and draws its pages with one
+ * copy of this file, and every page hands over the list its request came with: a minute started again by each page
+ * would keep the server from ever asking the API while pages are asked for.
+ */
 export function setSupportedLocales(next: unknown): void {
 	const list = parseLanguageList(next);
 	if (!list) return;
 	locales = list;
+	if (!loaded) loadedAt = Date.now();
 	loaded = true;
-	loadedAt = Date.now();
 }
 
 /** Languages switched off or deleted in Settings › Languages after the shop showed them. */
@@ -104,6 +110,7 @@ export function refreshSupportedLocales(apiUrl: string, now: number = Date.now()
 			if (list) {
 				setSupportedLocales(list);
 				setRetiredLocales(body);
+				loadedAt = Date.now();
 			} else loadedAt = Date.now() - LOCALES_TTL_MS + RETRY_MS;
 		} catch {
 			loadedAt = Date.now() - LOCALES_TTL_MS + RETRY_MS;
@@ -179,6 +186,9 @@ const PRIVATE_PREFIXES = [
 	'/auth',
 	'/cart',
 	'/checkout',
+	// Our pay page (`/pay/{token}`): the address carries the payment request's own token, so it is for the person
+	// it was sent to and never a page to find.
+	'/pay',
 	'/wishlist',
 	'/compare',
 	'/search',

@@ -1,9 +1,10 @@
-import { INVOICE_COPY_LABELS, type InvoiceCopy, type TaxInvoice } from '@saha-textile/contracts';
+import { INVOICE_COPY_LABELS, type InvoiceAddress, type InvoiceCopy, type TaxInvoice } from '@saha-textile/contracts';
 import {
 	documentQuantityText,
 	documentUnitPrice,
 	exportEndorsement,
-	gstStateName,
+	gstPlaceName,
+	invoiceAddressText,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -25,6 +26,21 @@ export interface InvoiceEDocs {
 }
 
 /**
+ * The Payment line of a tax invoice on credit while money is still due on its order (picture 22). The days and the due
+ * day are the invoice's own, kept as issued.
+ */
+export function creditPaymentLine(credit: NonNullable<TaxInvoice['credit']>): string {
+	const days = credit.days === 1 ? '1 day’s credit' : `${credit.days} days’ credit`;
+	return `Not paid yet · on ${days} · payment due by ${longDate(credit.dueOn)}`;
+}
+
+/** "Shipped to" when the parcel goes to another address than the billed one: who is named there, the address, its State. */
+export const shippedToLines = (address: InvoiceAddress): string[] =>
+	[address.name, invoiceAddressText(address), address.stateCode ? gstPlaceName(address.stateCode) : ''].filter(
+		Boolean,
+	);
+
+/**
  * A tax invoice as its print reads it (accounts brief D1, AE5): one of the three Rule 48 copies, the HSN summary,
  * and the IRN band only when the invoice has an IRN. "Rates wait for the CA" is marked on the admin screens (the
  * order's invoice card and the invoice's Checks), never on the buyer's copy.
@@ -40,8 +56,13 @@ export function taxInvoiceData(
 	 * line out (R3-4), as do counter bills made before salesmen were kept.
 	 */
 	salesman: string | null = null,
+	/**
+	 * The Payment line of an invoice on credit that is not paid yet (Order to Invoice brief, picture 22): "Not paid yet
+	 * · on 30 days’ credit · payment due by 21 Jan 2027" (`creditPaymentLine`). Null: no Payment line, as on every paid
+	 * invoice.
+	 */
+	payment: string | null = null,
 ): DocumentData {
-	const state = (code: string) => (code === '96' ? 'Outside India (96)' : `${gstStateName(code) ?? code} (${code})`);
 	const rows: DocumentRow[] = invoice.lines.map((line, index) => ({
 		kind: 'line',
 		depth: 0,
@@ -78,7 +99,7 @@ export function taxInvoiceData(
 		[
 			name,
 			address,
-			state(code),
+			gstPlaceName(code),
 			...(gstin ? [`GSTIN ${gstin}`] : []),
 			...(taxId ? [`Tax ID ${taxId}`] : []),
 		].filter(Boolean);
@@ -95,9 +116,10 @@ export function taxInvoiceData(
 			invoiceDate: longDate(invoice.date),
 			orderNo: invoice.orderNumber,
 			...(salesman ? { salesman } : {}),
-			placeOfSupply: state(invoice.placeOfSupply),
+			placeOfSupply: gstPlaceName(invoice.placeOfSupply),
 			reverseCharge: 'No',
 			amountInWords: rupeesInWords(invoice.totalINR),
+			...(payment ? { payment } : {}),
 			...(edocs?.irn ? { irn: edocs.irn } : {}),
 			...(edocs?.ackNo ? { ackNo: edocs.ackNo } : {}),
 			...(edocs?.ackDate ? { ackDate: edocs.ackDate } : {}),
@@ -116,7 +138,9 @@ export function taxInvoiceData(
 			},
 			shipTo: {
 				heading: 'Shipped to',
-				lines: party(invoice.buyer.name, null, invoice.buyer.address, invoice.placeOfSupply),
+				lines: invoice.shippedTo
+					? shippedToLines(invoice.shippedTo)
+					: party(invoice.buyer.name, null, invoice.buyer.address, invoice.placeOfSupply),
 			},
 		},
 		// A bill of supply (composition) shows no GST rate, tax or tax summary.

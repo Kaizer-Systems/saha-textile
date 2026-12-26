@@ -22,7 +22,6 @@ import {
 	shortDay,
 	signedRupees2,
 	statementAmount,
-	todayInIndia,
 	typedCode,
 	wholeMoney,
 } from './gift-card-words';
@@ -94,10 +93,8 @@ describe('gift card words on the shop', () => {
 		expect(monthYear('2027-12-07', 'bn')).toContain('2027');
 	});
 
-	it('counts days to a lot’s last day and knows today in India', () => {
+	it('counts days to a lot’s last day by India’s day', () => {
 		const now = new Date('2026-12-07T20:00:00Z');
-		expect(todayInIndia(now)).toBe('2026-12-08');
-		expect(todayInIndia()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		expect(daysLeft('2027-01-10', now)).toBe(33);
 		expect(typeof daysLeft('2027-01-10')).toBe('number');
 	});

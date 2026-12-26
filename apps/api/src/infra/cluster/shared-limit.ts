@@ -16,6 +16,8 @@ export interface SharedLimitResult {
 export interface SharedCounterStore {
 	/** Adds 1 to `key` in a window of `windowMs` and answers the count and the window's time left. */
 	hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }>;
+	/** Takes 1 off `key` in its running window, never below 0. */
+	back?(key: string): Promise<void>;
 	/** Opens the connection (the long-running API, once it starts). */
 	open?(): void;
 	close?(): Promise<void>;
@@ -63,15 +65,33 @@ export class SharedLimit implements OnApplicationBootstrap, OnApplicationShutdow
 		}
 	}
 
+	/**
+	 * Takes back one use counted by `take`, for a use that turned out not to belong to this limit. While Redis is away
+	 * nothing was counted, so nothing is taken back.
+	 */
+	async giveBack(key: string): Promise<void> {
+		await this.store.back?.(`${SHARED_LIMIT_PREFIX}${key}`).catch(() => undefined);
+	}
+
 	async onApplicationShutdown(): Promise<void> {
 		await this.store.close?.();
 	}
 }
 
+/**
+ * How long a request waits for its count in Redis. A Redis on a frozen server keeps its connections open and says
+ * nothing: without a limit every counted request waits until the Sentinels have made a standby the main one.
+ */
+export const COUNT_WITHIN_MS = 500;
+
 /** One round trip: add 1, start the window on the first hit (or a key that lost its expiry), read the time left. */
 const HIT = `local n = redis.call('INCR', KEYS[1])
 if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {n, redis.call('PTTL', KEYS[1])}`;
+
+/** One round trip: take 1 off a count that is above 0; its window goes on as it was. */
+const BACK = `if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then redis.call('DECR', KEYS[1]) end
+return 0`;
 
 const HitReply = z.tuple([z.number().int(), z.number().int()]);
 
@@ -96,7 +116,9 @@ export class RedisCounterStore implements SharedCounterStore {
 		const client = createRedisClient(config, 'shared-limit', {
 			enableOfflineQueue: false,
 			maxRetriesPerRequest: 1,
-			commandTimeout: 500,
+			commandTimeout: COUNT_WITHIN_MS,
+			// Its request was let through already: counted later, minutes of them at once would use up the limit.
+			autoResendUnfulfilledCommands: false,
 			lazyConnect: true,
 		});
 		// Each failed count is reported by SharedLimit; the client's own error events would only repeat it.
@@ -112,6 +134,10 @@ export class RedisCounterStore implements SharedCounterStore {
 	async hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }> {
 		const [count, ttl] = HitReply.parse(await this.client.eval(HIT, 1, key, windowMs));
 		return { count, resetInMs: ttl < 0 ? windowMs : ttl };
+	}
+
+	async back(key: string): Promise<void> {
+		await this.client.eval(BACK, 1, key);
 	}
 
 	/**

@@ -3,6 +3,10 @@ import { ExpenseBill, PaymentVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
+import { NO_OPENINGS, paidAheadOf } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('si_problem_', 'pur_problem_', 'eb_problem_', 'location_problem_');
 
 /**
  * Cancelling an expense bill's payment voucher (brief 25 EB2): the payment is reversed as any voucher's is, and the
@@ -90,7 +94,10 @@ function build(
 	};
 	const ledger = {
 		isSuperAdmin: async () => true,
-		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_undo' })),
+		// The ledger turns round the voucher posted under a key, line for line.
+		reverseByKey: vi.fn(async (_key: string, _write: unknown, _context: unknown, _by: string | null) => ({
+			id: 'jv_undo',
+		})),
 	};
 	const log = { append: vi.fn(async () => undefined) };
 	const unused = {} as never;
@@ -110,6 +117,9 @@ function build(
 		unused,
 		{ list: async () => [] } as never,
 		expenseBills as never,
+		paidAheadOf(vouchers, expenseBills),
+		NO_OPENINGS,
+		NO_OPENINGS,
 		...(options.tds ? [tds as never] : []),
 	);
 	return { service, invoices, vouchers, expenseBills, ledger, log, tds };
@@ -122,14 +132,18 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 		const { service, invoices, vouchers, expenseBills, ledger, log } = build();
 		const cancelled = await cancel(service);
 		expect(invoices.get).not.toHaveBeenCalled();
-		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
-			date: '2026-11-25',
-			lines: [
-				{ ledger: { role: 'creditors_control' }, locationId: 'loc_bar', creditPaise: 13_600_00 },
-				{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', debitPaise: 13_600_00 },
+		expect(ledger.reverseByKey.mock.calls).toEqual([
+			[
+				'paymentVoucher:pv_11',
+				{
+					date: '2026-11-25',
+					reason: 'Cancelled payment voucher PV/26-27/000011 · Paid twice',
+					idempotencyKey: 'paymentVoucher:pv_11:cancel',
+				},
+				{ session: 'tx' },
+				'adm_owner',
 			],
-			idempotencyKey: 'paymentVoucher:pv_11:cancel',
-		});
+		]);
 		expect(cancelled).toMatchObject({
 			status: 'cancelled',
 			reversalVoucherId: 'jv_undo',
@@ -157,12 +171,26 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 		);
 	});
 
-	it('puts a cash payment back in the cash', async () => {
-		const { service, ledger } = build({ voucher: voucher({ mode: 'cash', paidFromLedgerId: null }) });
-		await cancel(service);
-		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
-			lines: [{ ledger: { role: 'creditors_control' } }, { ledger: { role: 'cash' }, debitPaise: 13_600_00 }],
+	/*
+	 * R5-09: a payment settles the bill by the foreign money at the bill's own rate; the bank or card may take more or
+	 * less, and the difference is on the voucher. Cancelled, all it settled is owed again. Hand-worked: USD 100 at ₹80.
+	 */
+	it.each([
+		['the card took ₹300 more', { amountINR: 8_300, exchangeINR: -300 }, 8_000, 0],
+		['the card took ₹100 less', { amountINR: 7_900, exchangeINR: 100 }, 8_000, 0],
+		['the card took the same', { amountINR: 8_000, exchangeINR: 0 }, 8_000, 0],
+		['USD 40 of it, ₹120 more, the rest still paid', { amountINR: 3_320, exchangeINR: -120 }, 8_000, 4_800],
+		['USD 0.01 of it, one paisa less', { amountINR: 0.79, exchangeINR: 0.01 }, 8_000, 7_999.2],
+	])('gives back what a payment abroad settled: %s', async (_how, paid, paidINR, left) => {
+		const { service, expenseBills } = build({
+			bill: { ...BILL, currency: 'USD', foreignTotal: 100, rateINR: 80, totalINR: 8_000, paidINR },
+			voucher: voucher({ ...paid, foreign: { currency: 'USD', amount: 100, rateINR: 80 } }),
 		});
+		await cancel(service);
+		const saved = expenseBills.save.mock.calls[0]?.[0] as ExpenseBill;
+		expect(saved.paidINR).toBe(left);
+		// A value the bill's own shape takes: never below nothing.
+		expect(ExpenseBill.parse(saved).paidINR).toBe(left);
 	});
 
 	it('refuses when the bill is gone or changed meanwhile, and passes any other failure on', async () => {
@@ -181,15 +209,9 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 
 describe('a cancelled voucher’s TDS (B2)', () => {
 	it('takes an expense bill’s deduction back, and owes the bill what was paid and deducted', async () => {
-		const { service, tds, ledger, expenseBills } = build({ tds: true, voucher: voucher({ tdsINR: 1_000 }) });
+		const { service, tds, expenseBills } = build({ tds: true, voucher: voucher({ tdsINR: 1_000 }) });
 		await cancel(service);
 		expect(tds.reverse).toHaveBeenCalledWith('expenseBillPayment', 'pv_11', { session: 'tx' });
-		// The TDS payable line goes back too.
-		expect((ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
-			{ ledger: { role: 'creditors_control' }, locationId: 'loc_bar', creditPaise: 14_600_00 },
-			{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', debitPaise: 13_600_00 },
-			{ ledger: { role: 'tds_payable' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
-		]);
 		expect(expenseBills.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 9_000 });
 	});
 

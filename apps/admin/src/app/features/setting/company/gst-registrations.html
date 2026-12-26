@@ -23,13 +23,13 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'gstin' | transloco }}</th>
-					<th>{{ 'state' | transloco }}</th>
-					<th>{{ 'gst_kind' | transloco }}</th>
-					<th>{{ 'gst_returns' | transloco }}</th>
-					<th>{{ 'gst_from' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-number">{{ 'gstin' | transloco }}</th>
+					<th class="holds-label">{{ 'state' | transloco }}</th>
+					<th class="holds-label">{{ 'gst_kind' | transloco }}</th>
+					<th class="holds-label">{{ 'gst_returns' | transloco }}</th>
+					<th class="holds-label">{{ 'gst_from' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -38,7 +38,7 @@
 					<td class="text-nowrap">{{ row.registration.gstin }}</td>
 					<td>{{ stateLabel(row.registration.stateCode) }} ({{ row.registration.stateCode }})</td>
 					<td>{{ 'gst_kind_' + row.terms?.kind | transloco }}</td>
-					<td>{{ 'gst_scheme_' + row.terms?.scheme | transloco }}</td>
+					<td [innerHTML]="'gst_scheme_' + row.terms?.scheme | transloco | wholeNumbers"></td>
 					<td>{{ row.terms?.from }}</td>
 					<td>{{ (row.registration.active ? 'active' : 'inactive') | transloco }}</td>
 					<td>

@@ -1,5 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
+import { monthPlus } from '../days/days';
+
 import { financialYear } from './gst-calendar';
 
 /**
@@ -25,11 +27,7 @@ export function fyMonths(year: string, law: readonly TaxRuleEntry[]): string[] {
 	const start = Number(year.slice(0, 4));
 	for (let m = 1; m <= 12; m += 1) {
 		const span = financialYear(`${start}-${String(m).padStart(2, '0')}`, law);
-		if (span?.label === year)
-			return Array.from({ length: 12 }, (_, i) => {
-				const [y, mm] = span.firstMonth.split('-').map(Number) as [number, number];
-				return new Date(Date.UTC(y, mm - 1 + i, 1)).toISOString().slice(0, 7);
-			});
+		if (span?.label === year) return Array.from({ length: 12 }, (_, i) => monthPlus(span.firstMonth, i));
 	}
 	return [];
 }
@@ -53,8 +51,11 @@ export function tablesTotal(
 		});
 }
 
-/** GSTR-1's tables of supplies: B2B, B2C large, B2C others, and notes (export notes among them). */
-export const GSTR1_SUPPLY_TABLES = ['4A', '5', '7', '9B'] as const;
+/**
+ * GSTR-1's tables of supplies: B2B, B2C large, B2C others, and notes (export notes among them); and, on a return filed
+ * outside the app, what was filed beyond the books' working (`gstr1FiledOutside`).
+ */
+export const GSTR1_SUPPLY_TABLES = ['4A', '5', '7', '9B', 'filed_difference'] as const;
 export const GSTR1_EXPORT_TABLES = ['6A'] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

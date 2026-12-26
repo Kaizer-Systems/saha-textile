@@ -2,6 +2,7 @@ import { CustomerStatus } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Every status that still HOLDS an email/phone, derived from the contract enum.
@@ -15,7 +16,11 @@ import { COLLECTION_NAMES } from '../collection-names';
  * Derived from the enum, so a status added later is covered without anybody remembering to
  * come back here.
  */
-const UNIQUENESS_HOLDING_STATUSES = CustomerStatus.options.filter((status) => status !== 'deleted');
+/**
+ * The statuses whose email and mobile stay taken: all but `deleted`. A lookup by either names them the same way, as the
+ * two unique indexes below do; `{ $ne: 'deleted' }` finds the same customers by reading every one of them.
+ */
+export const UNIQUENESS_HOLDING_STATUSES = CustomerStatus.options.filter((status) => status !== 'deleted');
 
 /**
  * Storefront customer (`customers`).
@@ -80,20 +85,21 @@ CustomerSchema.index(
 	{ email: 1 },
 	{
 		unique: true,
-		partialFilterExpression: { email: { $type: 'string' }, status: { $in: UNIQUENESS_HOLDING_STATUSES } },
+		partialFilterExpression: { email: IS_TEXT, status: { $in: UNIQUENESS_HOLDING_STATUSES } },
 	},
 );
 CustomerSchema.index(
 	{ phone: 1 },
 	{
 		unique: true,
-		partialFilterExpression: { phone: { $type: 'string' }, status: { $in: UNIQUENESS_HOLDING_STATUSES } },
+		partialFilterExpression: { phone: IS_TEXT, status: { $in: UNIQUENESS_HOLDING_STATUSES } },
 	},
 );
-CustomerSchema.index({ guestCartId: 1 }, { partialFilterExpression: { guestCartId: { $type: 'string' } } });
+CustomerSchema.index({ guestCartId: 1 }, { partialFilterExpression: { guestCartId: IS_TEXT } });
 CustomerSchema.index({ status: 1 });
-CustomerSchema.index({ createdAt: -1 });
-CustomerSchema.index({ status: 1, createdAt: -1 });
+// The customer list, newest first: its own order to its end, so no page of it is sorted in memory.
+CustomerSchema.index({ createdAt: -1, _id: -1 });
+CustomerSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const CustomerModel: Model<CustomerDoc> =
 	(models.Customer as Model<CustomerDoc>) ?? model<CustomerDoc>('Customer', CustomerSchema);

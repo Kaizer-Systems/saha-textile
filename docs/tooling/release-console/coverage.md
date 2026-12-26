@@ -3,7 +3,7 @@ title: Coverage screen
 description: The Ship › Code › Coverage screen of the Release Console; where its numbers come from, the tree and the map, a file's lines, gaps and tests, running a test file on the Mac, comparing runs, and its routes.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console coverage istanbul vitest tree map honeycomb gaps tests failures changed lines compare runs slowest tests run a test file coverage-final.json meta.json artifact floor
 source_of_truth:
     - apps/release-console/src/app/screens/coverage-screen.ts
@@ -35,7 +35,7 @@ source_of_truth:
 
 A run of some workspaces keeps the others' entries in `meta.json`.
 
-The CI job **Tests at 100% coverage** keeps these files as the run's `coverage` artifact for 90 days, also when tests fail.
+CI runs the tests as one job for each area of the code. Its last one, **Tests at 100% coverage**, puts their files together and keeps them as the run's `coverage` artifact for 90 days, also when tests fail. An area whose code a change left alone is skipped, so that run has no figures for its files ([The test areas in CI](../../backend/testing-and-coverage.md#the-test-areas-in-ci)).
 
 ### Reading a CI run
 

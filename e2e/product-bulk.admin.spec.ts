@@ -41,11 +41,14 @@ async function copyProduct(suffix: string): Promise<{ id: string; sku: string; t
 	});
 }
 
+/** A row's tick box: in its table on a desktop, on its card on a tablet and a phone. */
+const TICK_BOX = 'input[id^="table-checkbox-item-"], input[id^="table-card-item-"]';
+
 async function openList(page: Page, search = '') {
 	await page.goto(`${ADMIN}/product`);
 	await page.waitForLoadState('networkidle');
 	if (search) await searchFor(page, search);
-	await expect(page.locator('input[id^="table-checkbox-item-"]').first()).toBeVisible();
+	await expect(page.locator(TICK_BOX).first()).toBeVisible();
 }
 
 async function searchFor(page: Page, text: string) {
@@ -103,7 +106,7 @@ test.describe('Product list: ticks that stay', () => {
 	test('pins the bar to the bottom on a phone', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });
 		await openList(page);
-		await page.locator('input[id^="table-checkbox-item-"]').first().check();
+		await page.locator(TICK_BOX).first().check();
 		await expect(page.locator('.table-picks')).toHaveCSS('position', 'fixed');
 		await page.locator('#table_clear_picks').click();
 	});

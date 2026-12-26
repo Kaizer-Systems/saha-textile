@@ -19,6 +19,7 @@ import {
 	SelfInvoiceModel,
 } from '../models/self-invoices.model';
 import { counterId } from '../repositories/purchasing.repository';
+import { dropIndexByName } from './drop-index';
 import { registrationOfPlaces } from './issued-numbers-fill';
 
 /**
@@ -58,32 +59,8 @@ export const SERIES_MOVED_TO_REGISTRATIONS: readonly NumberedDocumentType[] = [
 	'selfInvoice',
 ];
 
-/** MongoDB's answers for "no such index" and "no such collection": nothing to drop on a database that never had it. */
-const NOTHING_TO_DROP: ReadonlySet<number> = new Set([26, 27]);
-
 type Row = Record<string, unknown>;
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
-
-/** A collection as far as dropping one index goes. */
-interface IndexedCollection {
-	indexes(): Promise<Array<{ name?: string }>>;
-	dropIndex(name: string): Promise<unknown>;
-}
-
-/**
- * Drops an index by name and answers 1, or 0 when it is not there. The index is looked for first: some servers answer
- * a drop of a missing index without an error, so the drop's own answer cannot say whether anything was dropped.
- */
-async function dropByName(collection: IndexedCollection, name: string): Promise<number> {
-	try {
-		if (!(await collection.indexes()).some((index) => index.name === name)) return 0;
-		await collection.dropIndex(name);
-		return 1;
-	} catch (error) {
-		if (!NOTHING_TO_DROP.has((error as { code?: number }).code ?? 0)) throw error;
-		return 0;
-	}
-}
 
 /**
  * Step 3 by itself: raises each registration's counter of the moved series to the company's, year by year. Answers how
@@ -189,9 +166,9 @@ export async function countVouchersPerRegistration(): Promise<string> {
 		partialFilterExpression: HAS_NUMBER,
 	});
 	const dropped =
-		(await dropByName(RefundVoucherModel.collection, REFUND_VOUCHER_OLD_NUMBER_INDEX)) +
-		(await dropByName(PaymentVoucherModel.collection, OLD_NUMBER_INDEX)) +
-		(await dropByName(SelfInvoiceModel.collection, OLD_NUMBER_INDEX));
+		(await dropIndexByName(RefundVoucherModel.collection, REFUND_VOUCHER_OLD_NUMBER_INDEX)) +
+		(await dropIndexByName(PaymentVoucherModel.collection, OLD_NUMBER_INDEX)) +
+		(await dropIndexByName(SelfInvoiceModel.collection, OLD_NUMBER_INDEX));
 
 	// 3. Each registration's counter starts above the company's.
 	const registrations = (await GstRegistrationModel.find({}).select('_id').lean<Array<{ _id: string }>>().exec()).map(

@@ -25,8 +25,10 @@ import {
 	shareOpenState,
 	websitePicture,
 } from '@saha-textile/core-domain';
+import { lastDayOf } from '@saha-textile/core-domain/days';
 
 import { AuthService } from '../auth/auth.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -82,6 +84,8 @@ export class MediaSharingService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly limits: AuthService,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Not optional where the app wires it. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/** The share popup (A35): the file's links, and its permanent address when it is public. */
@@ -117,8 +121,7 @@ export class MediaSharingService {
 			hasPassword: !!body.password,
 		});
 		if (refusal) throw refuse(refusal);
-		const expires = shareExpiresAt(body.expiry, now, body.expiresAt);
-		if (!expires.ok) throw refuse(expires.reason);
+		const expiresAt = await this.endOf(body, null, now);
 
 		const code = newShareCode();
 		const link: ShareLink = {
@@ -127,7 +130,7 @@ export class MediaSharingService {
 			codeHash: shareCodeHash(code),
 			codeEnd: code.slice(-4),
 			who: body.who,
-			expiresAt: expires.expiresAt,
+			expiresAt,
 			passwordHash: body.password ? await this.passwords.hashPassword(body.password) : null,
 			stoppedAt: null,
 			stoppedBecause: null,
@@ -146,23 +149,40 @@ export class MediaSharingService {
 		return { ...this.view(link, now), code };
 	}
 
-	/** Stops a link for good, or gives a live link a new end (B: “its date changed”). */
+	/**
+	 * Stops a link for good, or gives a live link a new end (B: “its date changed”). Each writes its own field only, and
+	 * the date only while the link is not stopped, so a stop sent by a colleague at the same moment always holds. What
+	 * is recorded is what this call did.
+	 */
 	async update(actor: string, linkId: string, body: ShareLinkUpdate, now = new Date()): Promise<ShareLinkView> {
 		const link = await this.links.findById(linkId);
 		if (!link) throw new NotFoundException('No such link');
-		let next = link;
 		if (body.stop) {
-			if (!link.stoppedAt) next = { ...link, stoppedAt: now.toISOString(), stoppedBecause: 'stopped' };
-			await this.record(actor, 'media.share.stop', link.assetId, { linkId });
+			if (await this.links.stop(linkId, now.toISOString()))
+				await this.record(actor, 'media.share.stop', link.assetId, { linkId });
 		} else if (body.expiry) {
-			if (link.stoppedAt) throw refuse('link_stopped');
-			const expires = shareExpiresAt(body.expiry, now, body.expiresAt);
-			if (!expires.ok) throw refuse(expires.reason);
-			next = { ...link, expiresAt: expires.expiresAt };
-			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt: expires.expiresAt });
+			const expiresAt = await this.endOf({ ...body, expiry: body.expiry }, link.expiresAt, now);
+			if (!(await this.links.setExpiry(linkId, expiresAt))) throw refuse('link_stopped');
+			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt });
 		}
-		if (next !== link) await this.links.save(next);
-		return this.view(next, now);
+		return this.view((await this.links.findById(linkId)) ?? link, now);
+	}
+
+	/** When a link stops: after a length of time, with a picked day, or never. A day it already ends on may stay. */
+	private async endOf(
+		{ expiry, expiresAt }: Pick<ShareLinkCreate, 'expiry' | 'expiresAt'>,
+		saved: string | null,
+		now: Date,
+	): Promise<string | null> {
+		if (expiry === 'date' && expiresAt)
+			await this.dates?.check('shareLink.expiresAt', lastDayOf(expiresAt), {
+				person: null,
+				saved: saved && lastDayOf(saved),
+				now,
+			});
+		const end = shareExpiresAt(expiry, now, expiresAt);
+		if (!end.ok) throw refuse(end.reason);
+		return end.expiresAt;
 	}
 
 	/**
@@ -190,10 +210,14 @@ export class MediaSharingService {
 		const asksPassword =
 			!!link?.passwordHash && link.who === 'anyone' && fileAvailable && shareLinkState(link, now) === 'active';
 		if (asksPassword && input.password !== undefined && link?.passwordHash) {
-			const scopes = { identifier: link.id, ip: input.ip };
-			this.enforce(await this.limits.checkRateLimit('share_password', scopes));
+			this.enforce(await this.limits.checkRateLimit('share_password', { ip: input.ip }));
+			// The try is taken against the link before the password is looked at, in one atomic step, so tries sent
+			// together get the limit between them on any number of API copies. A right password gives its one back
+			// and no more: the password is shared, so a person who knows it must not wipe a guesser's count.
+			this.enforce({ allowed: await this.limits.reserveRateLimitAttempt('share_password', link.id) });
 			passwordOk = await this.passwords.verifyPassword(input.password, link.passwordHash);
-			if (!passwordOk) await this.limits.recordRateLimitFailure('share_password', scopes);
+			if (passwordOk) await this.limits.returnRateLimitAttempt('share_password', link.id);
+			else await this.limits.recordRateLimitFailure('share_password', { ip: input.ip });
 		}
 
 		const state = shareOpenState({ link, fileAvailable, now, signedInAdmin: input.signedInAdmin, passwordOk });

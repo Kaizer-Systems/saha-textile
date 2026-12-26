@@ -66,7 +66,7 @@
 			>
 				@for (l of layouts(); track l.id) {
 				<option [value]="l.id">
-					{{ 'bank_import_layout_saved' | transloco: { name: l.name, date: l.updatedAt.slice(0, 10) } }}
+					{{ 'bank_import_layout_saved' | transloco: { name: l.name, date: (l.updatedAt | shortDate) } }}
 				</option>
 				}
 				<option value="">{{ 'bank_import_layout_new' | transloco }}</option>

@@ -21,7 +21,8 @@ export interface AbandonsSignupOnLeave {
  * nothing on screen explaining any of it.
  *
  * `canDeactivate` separates the two precisely: Angular runs it on an in-app navigation and never
- * when the browser tears the page down itself. Reload keeps; leave discards.
+ * when the browser tears the page down itself. Reload keeps; leave discards, once no other tab of the
+ * browser still shows the signup (the screen knows, `OpenSignupTab`).
  *
  * ## It never blocks
  *

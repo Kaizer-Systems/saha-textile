@@ -56,12 +56,16 @@ import {
 	type SalaryStructure,
 	type SalaryTemplateRepository,
 	type WageHead,
+	monthPlus,
 } from '@saha-textile/core-domain';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { payFromFacts } from '../date-rules/records-people';
 import {
 	ADMIN_USER_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
@@ -102,10 +106,6 @@ const rupeesOf = (s: SalaryStructure): Employee['structure'] => ({
 });
 const daysIn = (month: string) =>
 	new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-const nextMonth = (month: string) => {
-	const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1));
-	return d.toISOString().slice(0, 7);
-};
 
 /** The way in, in paise. */
 function wayOf(input: SalaryRevisionInput): RevisionWay {
@@ -165,6 +165,7 @@ export class SalaryRevisionsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/** The one accepting, named as Users names them: their display name, else username, else email; '' if unknown. */
@@ -353,7 +354,7 @@ export class SalaryRevisionsService {
 					? {
 							inr: inr(due.paise),
 							months: due.months,
-							paidIn: nextMonth(latest),
+							paidIn: monthPlus(latest, 1),
 							extraDays: extra.map((d) => ({
 								month: d.month,
 								day: d.day,
@@ -384,6 +385,12 @@ export class SalaryRevisionsService {
 		now = new Date(),
 	): Promise<Employee> {
 		const e = await this.employee(employeeId);
+		await this.dates?.check('payChange.from', input.from, {
+			person: datePersonOf(principal),
+			record: payFromFacts(e),
+			now,
+			path: 'from',
+		});
 		const w = await this.working(e, input);
 		const blocking = w.preview.checks.find((c) => c.blocking);
 		if (blocking) throw new BadRequestException(accountsRefusal(`revision_${blocking.code}`));

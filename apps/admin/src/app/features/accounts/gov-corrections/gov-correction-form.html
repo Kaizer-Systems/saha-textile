@@ -92,12 +92,12 @@
 			>
 				{{ 'govc_period_kind_month' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="govc_form_month"
-				type="month"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+			<app-date-box
+				boxId="govc_form_month"
+				field="govCorrection.month"
+				[required]="true"
+				[saved]="savedMonth()"
+				[(value)]="month"
 			/>
 		</div>
 		} @else {
@@ -165,13 +165,13 @@
 			>
 				{{ 'govc_order_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="govc_form_order_date"
-				type="date"
-				[max]="today"
-				[ngModel]="orderDate()"
-				(ngModelChange)="orderDate.set($event)"
+			<app-date-box
+				boxId="govc_form_order_date"
+				field="govCorrection.orderDate"
+				[follows]="periodOver()"
+				[required]="true"
+				[saved]="editing()?.order?.date"
+				[(value)]="orderDate"
 			/>
 		</div>
 		<div class="col-md-8">
@@ -333,13 +333,13 @@
 			>
 				{{ 'govc_appeal_filed_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="govc_form_appeal_on"
-				type="date"
-				[max]="today"
-				[ngModel]="appealOn()"
-				(ngModelChange)="appealOn.set($event)"
+			<app-date-box
+				boxId="govc_form_appeal_on"
+				field="govCorrection.appealOn"
+				[follows]="ordered()"
+				[required]="true"
+				[saved]="editing()?.appeal?.filedOn"
+				[(value)]="appealOn"
 			/>
 		</div>
 		<div class="col-md-8">

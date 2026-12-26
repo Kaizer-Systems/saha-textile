@@ -6,7 +6,12 @@ import type { AccountsListPage, AccountsListQuery, AccountsListTab } from '@saha
  * `approvedBy` come back as user ids for the caller to name.
  */
 export interface AccountsListsReader {
-	list(tab: AccountsListTab, query: AccountsListQuery, today: string): Promise<AccountsListPage>;
+	/** `dueSoon`: the days received whose self-invoice drafts are due soon (`selfInvoicesDueSoon`); null for none. */
+	list(
+		tab: AccountsListTab,
+		query: AccountsListQuery,
+		dueSoon: { from: string; to: string } | null,
+	): Promise<AccountsListPage>;
 	/** Every issued or posted voucher by date; `query.chip` is a Day book chip. */
 	dayBook(query: AccountsListQuery): Promise<AccountsListPage>;
 }

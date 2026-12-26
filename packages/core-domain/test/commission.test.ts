@@ -29,7 +29,6 @@ import {
 	commissionWeekdayOf,
 	evaluateCommission,
 	lineDiscountPercent,
-	nextMonth,
 	NO_COMMISSION,
 	payrollMonthOf,
 	planCommissionTakeBack,

@@ -1,6 +1,10 @@
 import { istDay } from '@saha-textile/core-domain';
 
-/** PayPal's own day at a moment: its clock is California's, 12 hours 30 minutes behind India's (13:30 in winter). */
+/**
+ * The day in California at a moment, 12 hours 30 minutes behind India (13:30 in winter). PayPal's documents say no zone
+ * for `payment_date`, so reading a day that is still today there as "just now" is our own allowance, not PayPal's word:
+ * California is where PayPal is, and no zone a payment's day is likely to be written in lies further behind India.
+ */
 const paypalDay = (at: Date): string =>
 	new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(at);
 

@@ -573,7 +573,7 @@ export class PayPalSimulator {
 				transactions: invoice.payments.filter(shown).map((payment) => ({
 					payment_id: payment.reference,
 					amount: { currency_code: invoice.currency, value: payment.amount },
-					// PayPal writes both: the moment, and the day alone on its own clock.
+					// Both are in PayPal's "Show invoice details" (see the adapter): the moment in UTC, and the day alone.
 					payment_date_time: payment.at,
 					payment_date: payment.at.slice(0, 10),
 					method: 'PAYPAL',

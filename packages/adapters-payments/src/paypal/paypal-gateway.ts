@@ -488,9 +488,13 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				transactions?: Array<{
 					payment_id?: string;
 					amount?: { value?: string; currency_code?: string };
-					/** The moment, with its zone. */
+					/**
+					 * The moment the invoice was paid, in UTC: the answer of "Show invoice details", specification 2.13, at
+					 * https://developer.paypal.com/api/invoicing/v2/invoices-get (the 2.6 file on PayPal's GitHub lacks it, so
+					 * an answer without it is read by its day).
+					 */
 					payment_date_time?: string;
-					/** The day alone, `yyyy-mm-dd`, on PayPal's clock. */
+					/** The day alone, `yyyy-mm-dd`; its zone is not documented. */
 					payment_date?: string;
 					method?: string;
 				}>;

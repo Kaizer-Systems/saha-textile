@@ -208,8 +208,23 @@ You need `accounts.lock` (**Close and lock months**) and every location.
 3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
 4. Under **Lock for**, choose **Staff only (people who hold “Close and lock months” may still adjust)** or **Everyone**.
 5. Type the **Reason** (5 to 300 characters).
-6. Read the checks listed under the form.
+6. Read the notices under **Lock for** and the checks listed under the form.
 7. Press **Lock**.
+
+Months are locked oldest first. When a month before the chosen one, from the books' first, still has a picked part open, the pop-up names the oldest of them and how many there are. It is a warning: the lock can go ahead.
+
+### A month that stays locked
+
+`GET /admin/accounts/periods` lists under `held` each month that a filed return or a closed year holds shut, with the parts, the returns and their filing days, and the year. While something holds the picked parts, **Staff only** and **Reopen (super admin)** can't be chosen, **Everyone** is, and a yellow notice says why:
+
+| What holds the month                           | The notice says                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| A filed return, and its year is closed         | Which returns were filed and on which days, that the year is closed, and that a correction goes into an open month and the next return |
+| A filed return, in a year still open           | The same with the parts that stay locked. The other parts can be reopened by themselves: pick them under **Choose parts**              |
+| A closed year, for parts no filed return shuts | To reopen the year first on [Year close](./year-close.md#after-the-close-reopening-and-the-finalised-mark)                             |
+| A finalised year                               | That nothing in it can change, and that a correction is a prior-period entry of the open year                                          |
+
+In the list of months, a month with a filed return that shuts a part of the books reads **GST-filed**.
 
 ### The checks before a lock
 

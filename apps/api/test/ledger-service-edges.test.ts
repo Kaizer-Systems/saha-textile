@@ -449,6 +449,69 @@ describe('month locks and filings', () => {
 		expect((await ledgerBench(options).service.periodGrid()).gstr3bToFile).toEqual([]);
 	});
 
+	it('says what holds each month shut: its filed returns and the parts they shut, and its year once closed', async () => {
+		const grid = await ledgerBench({
+			profile: { kind: 'proprietorship', booksStartOn: '2024-04-01' },
+			locks: [lock('2024-06', 'cash', 'locked')],
+			filings: [
+				filed('GSTR-3B', '2026-03', { filedOn: '2026-04-20' }),
+				filed('GSTR-1', '2026-03', { filedOn: '2026-04-11' }),
+				// The second GSTIN filed the same return on the same day: named once.
+				filed('GSTR-1', '2026-03', { filedOn: '2026-04-11', gstRegistrationId: 'reg_tr' }),
+				// A payment made during a quarter shuts nothing.
+				filed('PMT-06', '2026-10', { filedOn: '2026-11-25' }),
+				// A quarter's return shuts each of its three months, here of a year the grid no longer shows.
+				filed('GSTR-1', '2024-09', { months: ['2024-07', '2024-08', '2024-09'], filedOn: '2024-10-12' }),
+			],
+			parts: {
+				yearCloses: {
+					list: async () => [
+						{ year: '2024-25', closedAt: '2025-09-30', finalised: { on: '2025-10-31' } },
+						{ year: '2025-26', closedAt: '2026-09-30' },
+						{ year: '2026-27', closedAt: null },
+					],
+				},
+			},
+		}).service.periodGrid();
+		expect(grid.booksStartMonth).toBe('2024-04');
+		expect(grid.held.map(({ month, yearStanding }) => `${month} ${yearStanding}`)).toEqual([
+			...['2024-06', '2024-07', '2024-08', '2024-09'].map((month) => `${month} finalised`),
+			...grid.months.slice(0, 12).map((month) => `${month} closed`),
+		]);
+		expect(grid.held.find(({ month }) => month === '2024-08')).toEqual({
+			month: '2024-08',
+			parts: ['sales'],
+			returns: [{ returnType: 'GSTR-1', filedOn: '2024-10-12' }],
+			year: '2024-25',
+			yearStanding: 'finalised',
+		});
+		expect(grid.held.at(-1)).toEqual({
+			month: '2026-03',
+			parts: ['sales', 'purchases'],
+			returns: [
+				{ returnType: 'GSTR-1', filedOn: '2026-04-11' },
+				{ returnType: 'GSTR-3B', filedOn: '2026-04-20' },
+			],
+			year: '2025-26',
+			yearStanding: 'closed',
+		});
+	});
+
+	it('says a filed month of a running year, and nothing where no return is filed and no year is closed', async () => {
+		const running = await ledgerBench({ filings: [filed('CMP-08', '2026-09')] }).service.periodGrid();
+		expect(running.held).toEqual([
+			{
+				month: '2026-09',
+				parts: ['sales', 'purchases'],
+				returns: [{ returnType: 'CMP-08', filedOn: '2026-12-11' }],
+				year: '2026-27',
+				yearStanding: 'open',
+			},
+		]);
+		const bare = await ledgerBench({ profile: null }).service.periodGrid();
+		expect([bare.held, bare.booksStartMonth]).toEqual([[], null]);
+	});
+
 	it('takes a month out of locked for today only, never of a finalised year, and says when another saved first', async () => {
 		const change = (month: string, state: string) =>
 			({ months: [month], parts: ['cash'], state, reason: 'Till recount' }) as never;

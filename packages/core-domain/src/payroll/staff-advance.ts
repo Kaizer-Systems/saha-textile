@@ -15,6 +15,20 @@ export function wasGiven(advance: Pick<PayrollAdvance, 'id'>): boolean {
 	return !['adv_over_', 'adv_short_'].some((start) => advance.id.startsWith(start));
 }
 
+/**
+ * The day the oldest advance still owed was given. What comes off pay or is paid back clears the oldest advance first,
+ * so what is owed now belongs to the newest ones. Null when nothing is owed, or more than the advances on file hold.
+ */
+export function oldestOpenAdvanceDay(
+	advances: readonly Pick<PayrollAdvance, 'givenOn' | 'amountPaise' | 'undone'>[],
+	owedPaise: number,
+): string | null {
+	if (owedPaise <= 0) return null;
+	let newer = 0;
+	const standing = advances.filter((a) => !a.undone).sort((a, b) => b.givenOn.localeCompare(a.givenOn));
+	return standing.find((a) => (newer += a.amountPaise) >= owedPaise)?.givenOn ?? null;
+}
+
 /** What a person owes, and repays each month, once an advance given by mistake is undone. */
 export interface AdvanceUndone {
 	advanceDueINR: number;

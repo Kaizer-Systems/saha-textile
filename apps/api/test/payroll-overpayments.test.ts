@@ -343,6 +343,21 @@ describe('settling what someone who has left owes (F-20)', () => {
 				first: '2025-04-01',
 				last: '2027-04-10',
 			});
+		// ₹20,000 given on 5 January and ₹20,000 on 8 March; ₹3,871 has come back, so January's is still open.
+		const given = ['2027-01-05', '2027-03-08'].map(
+			(givenOn) =>
+				({ id: `adv_${givenOn}`, employeeId: owing.id, givenOn, amountPaise: 20_000_00 }) as PayrollAdvance,
+		);
+		const back = (on: string, person = owing) =>
+			refusedDay(
+				build({ employees: [person], given }).service.settleOverpayment(owing.id, { ...write, on }, ca, now),
+			);
+		expect(await back('2027-01-04')).toMatchObject({ code: 'date_before_event', first: '2027-01-05' });
+		expect(await back('2027-01-05')).toBe('taken');
+		// Once ₹20,000 has come back only March's is owed.
+		const less = { ...owing, advanceDueINR: 20_000 };
+		expect(await back('2027-03-07', less)).toMatchObject({ code: 'date_before_event', first: '2027-03-08' });
+		expect(await back('2027-03-08', less)).toBe('taken');
 		expect(await settle([owing], { version: 1 })).toBe('employee_changed');
 		expect(await settle([owing], { ledgerId: 'led_salaries' })).toBe('cash_move_needs_bank');
 		expect(await settle([owing], {}, [])).toBe('books_not_set_up');

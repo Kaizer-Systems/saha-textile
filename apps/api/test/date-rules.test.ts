@@ -10,6 +10,7 @@ import {
 	type GstReturnFiling,
 	type JournalVoucher,
 	type Order,
+	type PayrollAdvance,
 	type PeriodLock,
 	type Shipment,
 } from '@saha-textile/contracts';
@@ -53,8 +54,13 @@ const NOTES = [
 const VOUCHER_DAYS: Record<string, string> = { jv_1: '2026-05-06', jv_ahead: '2026-06-10' };
 /** Two on the staff: one's joining day is known, the other's was set from memory. */
 const PEOPLE = [
-	{ id: 'emp_1', joinedOn: '2026-02-10' },
-	{ id: 'emp_2', joinedOn: '2026-05-01', joinedOnApproximate: true },
+	{ id: 'emp_1', joinedOn: '2026-02-10', advanceDueINR: 4_000 },
+	{ id: 'emp_2', joinedOn: '2026-05-01', joinedOnApproximate: true, advanceDueINR: 0 },
+];
+/** emp_1 took ₹3,000 on 2 March and ₹3,000 on 6 April; ₹2,000 has come back, so March's is still open. */
+const ADVANCES = [
+	{ employeeId: 'emp_1', givenOn: '2026-03-02', amountPaise: 300_000 },
+	{ employeeId: 'emp_1', givenOn: '2026-04-06', amountPaise: 300_000 },
 ];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
@@ -144,7 +150,10 @@ function setup(
 			{ sheet: async (id) => (id === 'cs_1' ? ({ date: '2026-05-05' } as CashSheet) : null) },
 		),
 		new BusinessDateRecords(),
-		new PayrollDateRecords({ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null }),
+		new PayrollDateRecords(
+			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
+			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+		),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -325,15 +334,17 @@ describe('the read a calendar makes when it opens', () => {
 			await first('payroll.statutoryFiledOn', '2026-03'),
 			await first('payroll.advanceGivenOn', 'emp_1'),
 			await first('payroll.advanceSettledOn', 'emp_1'),
-			// Joined "about 1 May": a guess limits nothing, the books' start does.
+			// Joined "about 1 May": a guess limits nothing, the books' start does. Nothing is owed, so no advance does.
 			await first('payroll.advanceGivenOn', 'emp_2'),
+			await first('payroll.advanceSettledOn', 'emp_2'),
 		]).toEqual([
 			['2026-04-01', 'payMonth'],
 			['2026-04-01', 'bonusYear'],
 			['2026-04-01', 'returnStart'],
 			['2026-03-31', 'returnEnd'],
 			['2026-02-10', 'joining'],
-			['2026-02-10', 'joining'],
+			['2026-03-02', 'advance'],
+			['2025-04-01', undefined],
 			['2025-04-01', undefined],
 		]);
 		for (const [field, record] of [

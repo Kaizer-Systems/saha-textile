@@ -1,13 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type Employee, type PAYROLL_MONEY_DATE_FIELDS, YearMonth } from '@saha-textile/contracts';
+import { type Employee, type PAYROLL_MONEY_DATE_FIELDS, type PayrollAdvance, YearMonth } from '@saha-textile/contracts';
 import {
 	type DateRecordFacts,
 	type EmployeeRepository,
 	financialYearMonths,
 	monthEnd,
+	oldestOpenAdvanceDay,
+	type PayrollAdvanceRepository,
 } from '@saha-textile/core-domain';
 
-import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import type { DateReader } from './date-records';
 
 /** A month's salaries leave on or after its first day: pay can go out before the month is over. */
@@ -30,9 +32,26 @@ export const statutoryFiledFacts = (periodTo: string): DateRecordFacts => ({
 	follows: [{ event: 'returnEnd', on: monthEnd(periodTo) }],
 });
 
-/** An advance is given, and paid back, on or after the joining day; a joining day only guessed limits nothing. */
-export const staffMoneyFacts = (person: Pick<Employee, 'joinedOn' | 'joinedOnApproximate'>): DateRecordFacts => ({
-	follows: [{ event: 'joining', on: person.joinedOnApproximate ? null : person.joinedOn }],
+type Joined = Pick<Employee, 'joinedOn' | 'joinedOnApproximate'>;
+/** A joining day only guessed limits nothing. */
+const joining = (person: Joined) =>
+	({ event: 'joining', on: person.joinedOnApproximate ? null : person.joinedOn }) as const;
+
+/** An advance is given on or after the joining day. */
+export const staffMoneyFacts = (person: Joined): DateRecordFacts => ({ follows: [joining(person)] });
+
+/**
+ * It is paid back on or after the day it was given, the oldest one still owed when there are several: money can't come
+ * back before it went out. What no advance on file explains keeps the joining day as its first.
+ */
+export const staffRepaidFacts = (
+	person: Joined & Pick<Employee, 'advanceDueINR'>,
+	advances: readonly PayrollAdvance[],
+): DateRecordFacts => ({
+	follows: [
+		joining(person),
+		{ event: 'advance', on: oldestOpenAdvanceDay(advances, Math.round(person.advanceDueINR * 100)) },
+	],
 });
 
 const YEAR = /^\d{4}-\d{2}$/;
@@ -45,19 +64,22 @@ const YEAR = /^\d{4}-\d{2}$/;
 export class PayrollDateRecords {
 	readonly readers: Readonly<Record<(typeof PAYROLL_MONEY_DATE_FIELDS)[number], DateReader>>;
 
-	constructor(@Inject(EMPLOYEE_REPOSITORY) people: Pick<EmployeeRepository, 'get'>) {
+	constructor(
+		@Inject(EMPLOYEE_REPOSITORY) people: Pick<EmployeeRepository, 'get'>,
+		@Inject(PAYROLL_ADVANCE_REPOSITORY) advances: Pick<PayrollAdvanceRepository, 'list'>,
+	) {
 		const step = { ask: ['payroll.post'], enter: 'payroll.post', place: null } as const;
 		const ofMonth = (factsOf: (month: string) => DateRecordFacts): DateReader => ({
 			...step,
 			read: async ({ record }) => (YearMonth.safeParse(record).success ? factsOf(record as string) : null),
 		});
-		const ofPerson: DateReader = {
+		const ofPerson = (factsOf: (person: Employee) => DateRecordFacts | Promise<DateRecordFacts>): DateReader => ({
 			...step,
 			read: async ({ record }) => {
 				const person = record ? await people.get(record) : null;
-				return person && staffMoneyFacts(person);
+				return person && factsOf(person);
 			},
-		};
+		});
 		this.readers = {
 			'payroll.paidOn': ofMonth(salaryPaidFacts),
 			'payroll.bonusPaidOn': {
@@ -66,8 +88,10 @@ export class PayrollDateRecords {
 			},
 			'payroll.statutoryPaidOn': ofMonth(statutoryPaidFacts),
 			'payroll.statutoryFiledOn': ofMonth(statutoryFiledFacts),
-			'payroll.advanceGivenOn': ofPerson,
-			'payroll.advanceSettledOn': ofPerson,
+			'payroll.advanceGivenOn': ofPerson(staffMoneyFacts),
+			'payroll.advanceSettledOn': ofPerson(async (person) =>
+				staffRepaidFacts(person, await advances.list(person.id)),
+			),
 		};
 	}
 }

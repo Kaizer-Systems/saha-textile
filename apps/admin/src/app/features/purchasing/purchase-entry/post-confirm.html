@@ -92,11 +92,9 @@
 			role="note"
 		>
 			@if (count.taken; as what) {
-			<p class="mb-0">{{ 'pc_note_taken' | transloco: { what, day: (count.day | shortDate) } }}</p>
+			<div>{{ 'pc_note_taken' | transloco: { what, day: (count.day | shortDate) } }}</div>
 			} @if (count.unseen; as what) {
-			<p class="mb-0">
-				{{ 'pc_note_unseen' | transloco: { what, sku: count.skus, day: (count.day | shortDate) } }}
-			</p>
+			<div>{{ 'pc_note_unseen' | transloco: { what, sku: count.skus, day: (count.day | shortDate) } }}</div>
 			}
 		</div>
 		}

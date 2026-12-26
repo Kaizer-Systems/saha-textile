@@ -214,6 +214,9 @@ export const prepaidUseFacts = (prepaidFrom: string | null): DateRecordFacts => 
 	follows: [{ event: 'bill', on: prepaidFrom }],
 });
 
+/** A purchase entry not posted yet: store staff write the day its goods truly came, and whoever posts it is judged on it. */
+export const DRAFT_FACTS: DateRecordFacts = { draft: true };
+
 /** A self-invoice is paid on or after the day of its supply, also before the self-invoice was made (audit C4-1.11). */
 export const supplyPaidFacts = (invoice: Pick<SelfInvoice, 'receivedOn'>): DateRecordFacts => ({
 	follows: [{ event: 'supplied', on: invoice.receivedOn }],
@@ -294,7 +297,11 @@ export class BooksDateRecords {
 				read: ({ record }) => by(record, (id) => books.getVoucher(id), reversalFacts),
 			},
 			'purchase.billDate': plain('purchase.create', 'purchaseEntry', ['purchase.create', 'purchase.post']),
-			'purchase.goodsReceivedOn': plain('purchase.create', 'purchaseEntry', ['purchase.create', 'purchase.post']),
+			// Its calendar opens on a draft. Only posting refuses an older day, so the refusal names who may post one.
+			'purchase.goodsReceivedOn': {
+				...plain('purchase.post', 'purchaseEntry', ['purchase.create', 'purchase.post']),
+				read: async () => DRAFT_FACTS,
+			},
 			'purchasePayment.paidOn': plain('purchase.payment', 'purchaseEntry'),
 			'purchaseOrder.expectedBy': plain('purchase_order.create'),
 			'purchaseReturn.settledOn': {

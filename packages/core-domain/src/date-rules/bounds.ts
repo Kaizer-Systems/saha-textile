@@ -68,6 +68,8 @@ export interface DateRecordFacts extends DateNeighbours {
 	ownDay?: string | null;
 	/** The oldest record a list shows, which may be older than the books. */
 	oldestOn?: string | null;
+	/** It is still a draft, which keeps any day: how far back staff may go is judged when it is posted. */
+	draft?: boolean;
 }
 
 type Limits = Omit<DateLimit, 'on'> & { on: string | null };
@@ -213,7 +215,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 				...(field.claim && !record.forAnother
 					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
 					: []),
-				...(rule.roleLimit && !facts.accountant
+				...(rule.roleLimit && !facts.accountant && !record.draft
 					? [
 							{
 								on: back(settings[rule.roleLimit === true ? 'staffBackDays' : rule.roleLimit]),

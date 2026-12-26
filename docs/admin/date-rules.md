@@ -90,6 +90,8 @@ A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 
 The shop has no calendar of the admin's. A gift card's page gets the last moment its card can go with the page itself (`sendUntil`, from `DateRulesService.limits`), and the route that takes the card judges it as step 3 says ([Gift cards](../business-flows/gift-cards.md)).
 
+A draft keeps the day its goods truly came, however long ago; posting judges it. So the calendar of **Goods received on** and the two lines under it leave out how far back staff may date an entry (`draft` among the record's facts), and **Post to stock** keeps it. Its refusal names the people who may post an older day: those with both `purchase.post` and `accounts.post`.
+
 An unchanged day on an edit passes, whatever the limits say now. A new field is one entry in `DATE_FIELDS`, the facts of its record in `apps/api/src/date-rules`, and `app-date-box` with the field's name on the page; [Engineering standards](../governance/engineering-standards.md) has the rules for the screen side.
 
 ## The calendars

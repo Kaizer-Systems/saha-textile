@@ -27,6 +27,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { DRAFT_FACTS } from '../date-rules/records-books';
 import { CreditReturns } from '../gst/credit-returns';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GST_RETURN_REPOSITORY, PERIOD_LOCK_REPOSITORY, SUPPLIER_REPOSITORY } from '../infra/tokens';
@@ -62,7 +63,9 @@ export class PurchaseTwoPlacesReader {
 		const { billDate, goodsReceivedOn, supplierId, locationId } = query;
 		const how = { person: datePersonOf(principal), now };
 		if (await this.dates.problem('purchase.billDate', billDate, how)) return null;
-		if (await this.dates.problem('purchase.goodsReceivedOn', goodsReceivedOn, how)) return null;
+		// A draft, as its calendar has it (`BooksDateRecords`): staff write goods of any day, and posting judges how old.
+		if (await this.dates.problem('purchase.goodsReceivedOn', goodsReceivedOn, { ...how, record: DRAFT_FACTS }))
+			return null;
 		const open = (await this.templates.booksSetUp()) && (await this.takes(goodsReceivedOn, principal, now));
 		const supplier = supplierId ? await this.suppliers.findById(supplierId) : null;
 		const at = locationId ? await this.places.registrationAt({ id: locationId }) : null;

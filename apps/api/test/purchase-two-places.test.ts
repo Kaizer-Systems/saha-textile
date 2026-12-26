@@ -39,7 +39,9 @@ function reader(
 		terms: [{ from: '2020-01-01', kind: o.kind ?? 'regular', scheme: o.scheme ?? 'monthly' }],
 	} as unknown as GstRegistration;
 	const registrationAt = vi.fn(async (_place: { id: string }) => (o.at === null ? null : registration));
-	const problem = vi.fn(async (id: string) => (id === o.refused ? { why: 'after_today' } : null));
+	const problem = vi.fn(async (id: string, _day: string, _how: object) =>
+		id === o.refused ? { why: 'after_today' } : null,
+	);
 	const it = new PurchaseTwoPlacesReader(
 		{ list: async () => o.locks ?? [] },
 		{ list: async () => o.filings ?? [] },
@@ -134,6 +136,16 @@ describe('a bill being entered', () => {
 		const { it: read, problem } = reader();
 		await read.before(WHOLE, staff);
 		expect(problem.mock.calls.map(([id]) => id)).toEqual(['purchase.billDate', 'purchase.goodsReceivedOn']);
+	});
+
+	it('is asked as the draft it is: staff write goods of any day, and posting judges how old they are', async () => {
+		const { it: read, problem } = reader();
+		await read.before(WHOLE, staff, now);
+		expect(problem).toHaveBeenLastCalledWith(
+			'purchase.goodsReceivedOn',
+			'2026-04-29',
+			expect.objectContaining({ record: { draft: true } }),
+		);
 	});
 });
 

@@ -317,6 +317,21 @@ describe('the latest start and the earliest end win', () => {
 		});
 	});
 
+	it('a draft keeps the day its goods came, however long ago; posted, it goes back as far as staff may', () => {
+		const of = (over: Partial<DateFacts>, record: DateRecordFacts = {}) =>
+			dateBounds(DATE_FIELDS['purchase.goodsReceivedOn'], facts(over), record);
+		const books = { on: '2025-04-01', why: 'before_books' };
+		const posting = of({ accountant: false });
+		expect(posting.first).toEqual({ on: '2026-05-01', why: 'past_role_limit' });
+		expect(dateProblem('2026-04-28', posting)?.why).toBe('past_role_limit');
+		const draft = of({ accountant: false }, { draft: true });
+		expect([draft.first, draft.last]).toEqual([books, { on: '2026-05-08', why: 'after_today' }]);
+		expect(dateProblem('2026-04-28', draft)).toBeNull();
+		// Whoever posts by hand has the same days either way.
+		expect(of({ accountant: true }).first).toEqual(books);
+		expect(of({ accountant: true }, { draft: true })).toEqual(of({ accountant: true }));
+	});
+
 	it('a set-off is undone in no shut month, and what a carrier paid goes into the books all the same', () => {
 		const of = (id: DateFieldId, part: 'journal' | 'stock') =>
 			dateBounds(DATE_FIELDS[id], facts({ locks: [lock('2026-04', 'locked', { part })] }));

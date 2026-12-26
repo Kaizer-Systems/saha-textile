@@ -10,7 +10,7 @@ import type {
 	PayrollRun,
 	TaxInvoice,
 } from '@saha-textile/contracts';
-import { PREMADE_COMMISSION_RULE_SETS } from '@saha-textile/core-domain';
+import { PREMADE_COMMISSION_RULE_SETS, addDays, monthEnd } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { CommissionEntriesService } from '../src/commission/commission-entries.service';
@@ -498,6 +498,8 @@ const lockedMonth = (month: string, days: number): Attendance => ({
 	lockedBy: 'adm_1',
 	version: 1,
 });
+/** Noon in India on a month's last day, or some days before it. */
+const endOf = (month: string, before = 0) => new Date(`${addDays(monthEnd(month), -before)}T06:30:00.000Z`);
 /** A payroll step as the screen sends it. */
 const stepTo = (to: 'approved' | 'posted', version: number) => ({ to, version, bankLedgerId: null, paidOn: null });
 const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
@@ -640,14 +642,16 @@ describe('payroll pays commission in the month its pay date falls in (d3, S6), o
 		const made = setup();
 		await made.sell();
 		const pay = payroll(made, [lockedMonth('2026-11', 30), lockedMonth('2026-12', 31), lockedMonth('2027-01', 31)]);
-		const november = await pay.service.prepare('2026-11');
-		const paid = await pay.service.step('2026-11', stepTo('approved', november.version), ca);
-		await pay.service.step('2026-11', stepTo('posted', paid.version), ca);
+		// Each month's payroll is prepared, approved and posted at its own time: on the month's last day.
+		const november = await pay.service.prepare('2026-11', endOf('2026-11'));
+		const paid = await pay.service.step('2026-11', stepTo('approved', november.version), ca, endOf('2026-11'));
+		await pay.service.step('2026-11', stepTo('posted', paid.version), ca, endOf('2026-11'));
 		// 5 Dec: one cotton saree comes back after its commission was paid: a minus line of ₹22.85.
 		await made.giveBack(creditNote('cn_1', '2026-12-05', [['cotton', 1]]), '2026-12-05T08:00:00.000Z');
 		const plain = payroll(made, [lockedMonth('2026-12', 31)], false);
-		const without = plain.row(await plain.service.prepare('2026-12'));
-		const december = await pay.service.prepare('2026-12');
+		const without = plain.row(await plain.service.prepare('2026-12', endOf('2026-12')));
+		const dayBeforeTheLast = endOf('2026-12', 1);
+		const december = await pay.service.prepare('2026-12', dayBeforeTheLast);
 		const row = pay.row(december);
 		// No commission falls due in December, so the ₹22.85 comes off the salary, within the limit on deductions.
 		expect(row.commission).toMatchObject({
@@ -660,26 +664,33 @@ describe('payroll pays commission in the month its pay date falls in (d3, S6), o
 		});
 		expect(row.grossPaise).toBe(without.grossPaise);
 		expect(row.netPaise).toBe(without.netPaise - 2_285);
-		const approved = await pay.service.step('2026-12', stepTo('approved', december.version), ca);
-		expect(made.line('cotton', 'takeBack')).toMatchObject([
-			{ recovered: [{ month: '2026-12', amountINR: 22.85, runId: december.id }], status: 'open' },
-		]);
-		await pay.service.step('2026-12', stepTo('posted', approved.version), ca);
+		const approved = await pay.service.step('2026-12', stepTo('approved', december.version), ca, dayBeforeTheLast);
+		const recovered = [{ recovered: [{ month: '2026-12', amountINR: 22.85, runId: december.id }], status: 'open' }];
+		expect(made.line('cotton', 'takeBack')).toMatchObject(recovered);
+		// Its entry carries 31 Dec, so it waits for that day: nothing is booked meanwhile, and the recovery stays claimed.
+		const post = (now: Date) => pay.service.step('2026-12', stepTo('posted', approved.version), ca, now);
+		const before = made.account.balance('Commission payable — on hold');
+		await expect(post(dayBeforeTheLast)).rejects.toMatchObject({
+			response: { issues: [{ code: 'payroll_month_not_over', params: { month: '2026-12' } }] },
+		});
+		expect(made.account.balance('Commission payable — on hold')).toBe(before);
+		await post(endOf('2026-12'));
+		expect(made.line('cotton', 'takeBack')).toMatchObject(recovered);
 		expect(made.account.balanced('payroll:2026-12')).toBe(true);
 		// On hold: 1,521.90 earned, 45.71 paid, 22.85 taken back and recovered: the silk line's 1,476.19 is left.
 		expect(made.account.balance('Commission payable — on hold')).toBe(-147_619);
 		expect(made.account.balance('Sales commission')).toBe(152_190 - 2_285);
 
 		// January takes the silk line; nothing is left on hold and nothing is recovered twice.
-		const january = await pay.service.prepare('2027-01');
+		const january = await pay.service.prepare('2027-01', endOf('2027-01'));
 		expect(pay.row(january).commission).toMatchObject({
 			earnedPaise: 147_619,
 			deductionPaise: 0,
 			takeBacks: [],
 			onHold: [],
 		});
-		const last = await pay.service.step('2027-01', stepTo('approved', january.version), ca);
-		await pay.service.step('2027-01', stepTo('posted', last.version), ca);
+		const last = await pay.service.step('2027-01', stepTo('approved', january.version), ca, endOf('2027-01'));
+		await pay.service.step('2027-01', stepTo('posted', last.version), ca, endOf('2027-01'));
 		expect(made.account.balance('Commission payable — on hold')).toBe(0);
 		expect(made.account.balanced('payroll:2027-01')).toBe(true);
 	});

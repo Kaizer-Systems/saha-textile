@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { PageBuilderService, pictureFacts } from '../src/page-builder/page-builder.service';
 import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-go-live.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -116,6 +117,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[]; bare?: 
 						}),
 				},
 		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
+		options.bare ? null : dateRulesOver(),
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -270,9 +272,11 @@ describe('Go Live: the remaining cases', () => {
 		const h = harness();
 		await h.filledSettings();
 		const made = await h.layout('Home', [letter]);
-		await expect(
-			h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'ends_before_start', path: 'until' }] } });
+		expect(
+			await refusedDay(
+				h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
+			),
+		).toMatchObject({ code: 'date_before_now', path: 'until' });
 	});
 
 	it('refuses a draft that is gone', async () => {

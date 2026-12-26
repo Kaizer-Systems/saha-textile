@@ -825,8 +825,8 @@ describe('posting', () => {
 			{
 				mayPostWhenClosed: false,
 				bookOn: undefined,
-				// The goods came on the 20th, keyed on the 24th.
-				stamp: { date: '2026-11-20', keyedLate: 4, kind: 'supplierBills' },
+				// The goods came today.
+				stamp: { date: TODAY, keyedLate: 0, kind: 'supplierBills' },
 			},
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');

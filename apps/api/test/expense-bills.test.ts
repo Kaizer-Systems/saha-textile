@@ -432,7 +432,7 @@ describe('posting a bill (EB1)', () => {
 				source: { type: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003' },
 				idempotencyKey: 'expenseBill:eb_1',
 				stamp: { date: '2026-11-20', keyedLate: 5, kind: 'supplierBills' },
-				about: { party: 'Kolkata Rentals' },
+				about: { party: bill().supplierName },
 				lines: expenseBillPosting(bill()),
 				mayPostWhenClosed: false,
 			},

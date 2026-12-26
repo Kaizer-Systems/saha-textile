@@ -126,11 +126,14 @@ interface TipRow {
 							<button
 								type="button"
 								class="add-button addcart-button btn buy-button"
-								[class.disabled]="soldOut()"
-								[disabled]="soldOut()"
+								[class.disabled]="soldOut() && !soldAlready()"
+								[disabled]="soldOut() && !soldAlready()"
 								(click)="add.emit(item)"
 							>
-								@if (notHere()) {
+								@if (soldAlready() && soldOut()) {
+									<i class="ri-add-line"></i>
+									{{ 'add' | transloco }}
+								} @else if (notHere()) {
 									<i class="ri-store-2-line"></i>
 									{{ 'ord_not_here' | transloco }}
 								} @else if (soldOut()) {
@@ -420,6 +423,8 @@ export class OrderProductCard implements OnDestroy {
 	/** Part 7 (§8): the counter's store; none on an online order. */
 	readonly at = input<string | null>(null);
 	readonly atName = input('');
+	/** Sold on a paper leaf already: an item with no stock left is still added to its bill. */
+	readonly soldAlready = input(false);
 	readonly add = output<AdminProductCard>();
 
 	readonly atCounter = computed(() => !!this.at());

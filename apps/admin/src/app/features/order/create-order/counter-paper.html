@@ -1,0 +1,100 @@
+<div
+	class="card"
+	id="cp_card"
+>
+	<div class="card-body">
+		<div class="title-header">
+			<h5>{{ 'cp_title' | transloco }}</h5>
+		</div>
+		<div class="row g-3">
+			<div class="col-md-4">
+				<label
+					class="form-label-title d-block mb-2"
+					for="cp_book"
+				>
+					{{ 'cp_book' | transloco }}
+				</label>
+				<select2
+					class="custom-select keep-case"
+					id="cp_book"
+					[data]="books()"
+					[value]="paper.book()?.id"
+					(update)="paper.bookId.set($any($event.value))"
+				/>
+			</div>
+			<div class="col-md-4">
+				<label
+					class="form-label-title d-block mb-2"
+					for="cp_leaf"
+				>
+					{{ 'cp_leaf' | transloco }}
+				</label>
+				<input
+					numbersOnly
+					class="form-control"
+					id="cp_leaf"
+					inputmode="numeric"
+					maxlength="8"
+					autocomplete="off"
+					[class.is-invalid]="!!problem()"
+					[ngModel]="paper.leaf()"
+					(ngModelChange)="paper.leaf.set($event)"
+				/>
+				@if (paper.number(); as number) {
+				<p class="help-text mt-1 mb-0">{{ 'cp_leaf_help' | transloco: { number } }}</p>
+				}
+			</div>
+			<div class="col-md-4">
+				<label
+					class="form-label-title d-block mb-2"
+					for="cp_day"
+				>
+					{{ 'cp_day' | transloco }}
+				</label>
+				<app-date-box
+					boxId="cp_day"
+					field="paperLeaf.day"
+					[required]="true"
+					[(value)]="paper.day"
+				/>
+			</div>
+		</div>
+		@if (problem(); as why) {
+		<p
+			class="small text-danger mt-2 mb-0"
+			role="alert"
+			id="cp_problem"
+		>
+			{{ why.key | transloco: why.params }}
+		</p>
+		} @if (repeat(); as bill) {
+		<div
+			class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+			role="alert"
+			id="cp_repeat"
+		>
+			<i class="ri-error-warning-line mt-1"></i>
+			<div>
+				<b>{{ 'cp_repeat_lead' | transloco }}</b>
+				{{ 'cp_repeat' | transloco: bill }}
+			</div>
+		</div>
+		} @if (where(); as leaf) {
+		<div
+			class="alert alert-info d-flex align-items-start mt-3 mb-0 gap-2"
+			role="status"
+			id="cp_where"
+		>
+			<i class="ri-information-line mt-1"></i>
+			<div>
+				<b class="d-block">{{ 'cp_where_lead' | transloco }}</b>
+				@if (leaf.books) {
+				<span class="d-block">{{ 'cp_where_books' | transloco: { text: leaf.books } }}</span>
+				} @if (leaf.gst) {
+				<span class="d-block">{{ 'cp_where_return' | transloco: { text: leaf.gst } }}</span>
+				}
+			</div>
+		</div>
+		}
+	</div>
+</div>

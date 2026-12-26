@@ -34,6 +34,8 @@ export interface AdjustmentToPost {
 	layers?: readonly AdjustmentLayer[];
 	/** Where the stock changed (§1, 2026-12-07): the voucher is booked there; left out, the stock location. */
 	locationId?: string | null;
+	/** The person waiting on it may post into a month closed for staff: pieces found with a paper leaf's sale. */
+	mayPostWhenClosed?: boolean;
 }
 
 /**
@@ -94,6 +96,7 @@ export class StockAdjustmentBooks {
 				inputTaxINR: await this.inputTaxINR(adjustment, at),
 				at: at.toISOString(),
 				locationId: adjustment.locationId ?? null,
+				mayPostWhenClosed: adjustment.mayPostWhenClosed,
 			},
 			context,
 			actor,

@@ -1182,6 +1182,17 @@ describe('the papers of an order, a refund that came back and the counter’s da
 	it('the counter’s day goes back to the day before the books', async () => {
 		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
 	});
+
+	it('a paper leaf’s day is the paper’s own, for whoever sells: however old, whatever month is shut, never ahead', async () => {
+		const { service } = setup({ locks: [lock('2026-04')], filings: [filed('2026-04')] });
+		const day = (who: AuthenticatedPrincipal) => service.bounds({ field: 'paperLeaf.day' }, who, everywhere, NOW);
+		expect(await day(person('cash.count'))).toMatchObject({
+			first: { on: '2025-04-01', why: 'before_books' },
+			last: { on: '2026-05-08', why: 'after_today' },
+			shut: [],
+		});
+		await expect(day(person('order.ship'))).rejects.toBeInstanceOf(ForbiddenException);
+	});
 });
 
 describe('what a step of the books follows, or may not pass', () => {

@@ -14,6 +14,7 @@ import {
 	type DocumentNumberingView,
 	type DocumentNumberingWrite,
 	type GstRegistration,
+	type NumberFormatProblem,
 	type NumberSeriesStanding,
 	type NumberingGoLiveConfirm,
 	type OpeningNumber,
@@ -32,6 +33,7 @@ import {
 	orderFormatProblems,
 	orderSeriesKey,
 	orderYearOf,
+	prefixProblem,
 	renderSeriesNumber,
 	seriesFormatProblems,
 	seriesKey,
@@ -48,6 +50,7 @@ import {
 	type NumberAllocatorPort,
 	type NumberingYears,
 	type OrderSettingsRepository,
+	type PaperBookRepository,
 	type RoleRepository,
 } from '@saha-textile/core-domain';
 
@@ -61,6 +64,7 @@ import {
 	DOCUMENT_NUMBERING_REPOSITORY,
 	NUMBER_ALLOCATOR,
 	ORDER_SETTINGS_REPOSITORY,
+	PAPER_BOOK_REPOSITORY,
 	ROLE_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentNumbersService } from './document-numbers.service';
@@ -100,7 +104,17 @@ export class OrderSettingsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/**
+		 * Each paper invoice book is a series of its own, so no other series and no order number may take its prefix.
+		 * Always wired: a missing provider stops the start.
+		 */
+		@Inject(PAPER_BOOK_REPOSITORY)
+		private readonly paperBooks: Pick<PaperBookRepository, 'list'> | null = null,
 	) {}
+
+	private async paperPrefixes(): Promise<string[]> {
+		return ((await this.paperBooks?.list()) ?? []).map((book) => book.prefix);
+	}
 
 	/** The saved settings, and the names of any that cannot be read (shown at their starting value, used nowhere). */
 	async getSettings(): Promise<OrderSettingsView> {
@@ -256,14 +270,15 @@ export class OrderSettingsService {
 			updatedBy: actor,
 		});
 		const years = await this.numbers.years();
+		const paper = await this.paperPrefixes();
 		const issues = NumberedDocumentType.options.flatMap((type) =>
-			seriesFormatProblems(type, next.series[type], next, current.series[type]).map((problem) => ({
+			seriesFormatProblems(type, next.series[type], next, current.series[type], paper).map((problem) => ({
 				path: `series.${type}`,
 				message: problem,
 				code: problem,
 			})),
 		);
-		for (const problem of await this.orderProblems(next, years))
+		for (const problem of await this.orderProblems(next, years, paper))
 			issues.push({ path: 'order', message: problem, code: problem });
 		if (issues.length) throw new BadRequestException({ message: 'Validation failed', issues });
 		const saved = await refuseStale(
@@ -297,7 +312,13 @@ export class OrderSettingsService {
 		const next = { ...settings, series: { ...settings.series, [input.type]: input.format } };
 		return {
 			example: renderSeriesNumber(input.format, year, 1),
-			problems: seriesFormatProblems(input.type, input.format, next, settings.series[input.type]),
+			problems: seriesFormatProblems(
+				input.type,
+				input.format,
+				next,
+				settings.series[input.type],
+				await this.paperPrefixes(),
+			),
 		};
 	}
 
@@ -333,7 +354,13 @@ export class OrderSettingsService {
 	 * B-24: a running order number's first number under the format being saved, checked against the highest number the
 	 * register holds after the same prefix. Other order formats have nothing to move back.
 	 */
-	private async orderProblems(next: DocumentNumberingSettings, years: NumberingYears) {
+	private async orderProblems(
+		next: DocumentNumberingSettings,
+		years: NumberingYears,
+		paperPrefixes: readonly string[],
+	): Promise<NumberFormatProblem[]> {
+		const clash = prefixProblem(next.order.prefix, paperPrefixes);
+		if (clash) return [clash];
 		const key = orderSeriesKey(next.order, orderYearOf(istDay(new Date()), years));
 		if (!key || next.order.kind !== 'runningNumber') return [];
 		return orderFormatProblems(

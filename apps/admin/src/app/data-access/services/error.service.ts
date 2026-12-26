@@ -9,7 +9,7 @@ import { booksWords } from '@core/accounts/books-refusal';
 import { pageCallWords } from '@core/accounts/page-refusals';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
 import { setRefusalKey } from '@core/catalog/set-refusal';
-import { counterRefusalKey } from '@core/counter/counter-refusal';
+import { counterRefusalKey, leafProblem } from '@core/counter/counter-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { orderCallWords } from '@core/orders/order-refusal';
@@ -93,9 +93,10 @@ export class ErrorService {
 			);
 		if (!transloco) return message;
 		const values = apiIssueParams(error);
-		// The cash pages, the counter, a supplier's bill that is already in the books and a set's save send codes with words
-		// of their own.
+		// A leaf of a paper book, the cash pages, the counter, a supplier's bill that is already in the books and a set's
+		// save send codes with words of their own.
 		const own =
+			leafProblem(error, (key, params) => transloco.translate(key, params)) ??
 			cashRefusalKey(message, values) ??
 			counterRefusalKey(message, values) ??
 			billSeenKey(message) ??

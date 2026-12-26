@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException } from '@nestjs/common';
 import type { AuditLog } from '@saha-textile/contracts';
-import { StaleRevisionError, type AuditLogRepository } from '@saha-textile/core-domain';
+import { StaleRevisionError, type AuditLogRepository, type TransactionContext } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 
@@ -17,6 +17,7 @@ export async function auditOrdersChange(
 	entityType: string,
 	entityId: string | null,
 	metadata: Record<string, unknown>,
+	context?: TransactionContext,
 ): Promise<void> {
 	if (!audit) return;
 	const entry: AuditLog = {
@@ -36,7 +37,7 @@ export async function auditOrdersChange(
 		userAgentHash: null,
 		createdAt: new Date().toISOString(),
 	};
-	await audit.append(entry);
+	await (context ? audit.append(entry, context) : audit.append(entry));
 }
 
 /** A save over a newer one becomes the coded refusal the admin explains (`stale_revision`). */

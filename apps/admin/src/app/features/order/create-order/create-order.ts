@@ -25,6 +25,7 @@ import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Loader } from '@layout/loader/loader';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
 import { NoData } from '@shared/ui/no-data/no-data';
@@ -33,6 +34,7 @@ import { ProductBoxSkeleton } from '@shared/ui/skeleton/product-box-skeleton/pro
 
 import { cartKidRows, CartKidRow } from './cart-kids';
 import { CounterDesk } from './counter-desk';
+import { CounterPaper } from './counter-paper';
 import { CounterSale } from './counter-sale';
 import { CounterSoldBy } from './counter-sold-by';
 import { OrderBuyerCard } from './order-buyer-card';
@@ -100,6 +102,8 @@ export interface ShownRow {
 		OrderProductCard,
 		CounterSale,
 		CounterSoldBy,
+		CounterPaper,
+		NumberDirective,
 	],
 })
 export class CreateOrder {
@@ -176,8 +180,7 @@ export class CreateOrder {
 					amount: priced ? this.rupees(priced.lineTotalINR) : '—',
 					quantity: this.desk.quantityWords(line),
 					scanned: line.scanned,
-					// The counter sells what the store holds; "limited" says only that, so it is not shown.
-					problem: priced?.problem && priced.problem !== 'limited' ? priced.problem : null,
+					problem: this.desk.stops(priced?.problem),
 					goesFrom: null,
 				}))
 			: this.rows().map((row, index) => ({
@@ -221,6 +224,8 @@ export class CreateOrder {
 		const params = this.route.snapshot?.queryParamMap;
 		const addTo = params?.get('addTo');
 		if (addTo && this.draft.addingTo()?.orderId !== addTo) void this.startAddingTo(addTo);
+		const paperBook = params?.get('paperBook');
+		if (paperBook) this.desk.openLeaf(paperBook, params?.get('leaf') ?? '');
 		const heldFrom = params?.get('heldFrom');
 		if (heldFrom && this.draft.heldFrom()?.orderId !== heldFrom) void this.startUsingHeld(heldFrom);
 	}

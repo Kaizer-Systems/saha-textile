@@ -2,18 +2,20 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { PAPER_BOOK_KEYS } from '@core/orders/paper-books.gateway';
 import { roundOffWords } from '@core/orders/round-off';
 import { openPdf, requestKey } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { CounterLeaf } from './counter-leaf';
 import { CounterPayment, type CounterPaymentStart } from './counter-payment';
 import { OrderSetPopup } from './order-set-popup';
 import { OrderVariantPopup } from './order-variant-popup';
@@ -25,6 +27,7 @@ import type {
 	BundleChoice,
 	BusinessBuyerOption,
 	CounterBuyerWrite,
+	CounterHere,
 	CounterLineWrite,
 	CounterQuoteWrite,
 	CounterSale as CounterSaleDone,
@@ -55,15 +58,25 @@ const stepOf = (soldBy: 'piece' | 'metre') => (soldBy === 'metre' ? 10 : 1);
 let counter = 0;
 const nextKey = () => `c${++counter}`;
 
-/** The order lines a sale or a quote sends: the screen's own keys and units stay behind. */
-export function counterWrites(lines: readonly CounterLine[]): CounterLineWrite[] {
-	return lines.map((line) => ({
-		productId: line.productId,
-		variationId: line.variationId,
-		quantity: line.quantity,
-		scanned: line.scanned,
-		...(line.bundle ? { bundle: line.bundle } : {}),
-	}));
+/**
+ * The order lines a sale or a quote sends: the screen's own keys and units stay behind. `priceOf` gives a leaf's lines
+ * the price written on it.
+ */
+export function counterWrites(
+	lines: readonly CounterLine[],
+	priceOf: (key: string) => number | undefined = () => undefined,
+): CounterLineWrite[] {
+	return lines.map((line) => {
+		const priceINR = priceOf(line.key);
+		return {
+			productId: line.productId,
+			variationId: line.variationId,
+			quantity: line.quantity,
+			scanned: line.scanned,
+			...(line.bundle ? { bundle: line.bundle } : {}),
+			...(priceINR === undefined ? {} : { priceINR }),
+		};
+	});
 }
 
 /** A saved address on one line, as the counter bill takes it: the default one, else the first. */
@@ -95,6 +108,7 @@ export class CounterDesk {
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
+	private readonly queryClient = inject(QueryClient);
 
 	readonly here = injectQuery(() => ({
 		queryKey: COUNTER_KEYS.here,
@@ -105,17 +119,31 @@ export class CounterDesk {
 	readonly on = signal(false);
 	/** A store picked when the chip is on all locations and there are several. */
 	readonly picked = signal<string | null>(null);
-	readonly store = computed(() => {
+	/** A sale entered from a paper book (date rules, version 2, pictures 3 and 4). */
+	readonly paper: CounterLeaf = new CounterLeaf(
+		() => this.store()?.locationId ?? null,
+		() => this.on(),
+	);
+	readonly store = computed((): CounterHere['stores'][number] | null => {
 		const stores = this.stores();
-		const id = this.picked() ?? this.here.data()?.current ?? (stores.length === 1 ? stores[0]?.locationId : null);
+		const id =
+			this.picked() ??
+			this.paper.bookShop() ??
+			this.here.data()?.current ??
+			(stores.length === 1 ? stores[0]?.locationId : null);
 		return stores.find((s) => s.locationId === id) ?? null;
 	});
 
 	readonly lines = signal<CounterLine[]>([]);
 	readonly write = computed<CounterQuoteWrite | null>(() => {
 		const store = this.store();
+		const paper = this.paper.taken();
 		return store && this.lines().length
-			? { locationId: store.locationId, lines: counterWrites(this.lines()) }
+			? {
+					locationId: store.locationId,
+					lines: counterWrites(this.lines(), (key) => this.paper.priceOf(key)),
+					...(paper ? { paper } : {}),
+				}
 			: null;
 	});
 	readonly quote = injectQuery(() => ({
@@ -133,6 +161,10 @@ export class CounterDesk {
 			priced: priced.length === lines.length ? (priced[index] as AdminCartLine) : null,
 		}));
 	});
+	/** Where the leaf goes and the bill that looks the same: the whole bill's answer, else the leaf's own. */
+	readonly leafPlan = computed(() =>
+		this.paper.taken() ? (this.lines().length && this.quote.data()?.paper) || this.paper.plan() : null,
+	);
 	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? 0) : 0));
 	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? 0) : 0));
 	/** The bill's "Round off" row ("− ₹0.25" or "+₹0.10"), from the server's quote; null when it has no paise. */
@@ -204,10 +236,12 @@ export class CounterDesk {
 
 	/**
 	 * Take payment waits for the salesman, priced lines the invoice can take, a business when Business is chosen, and
-	 * rule 46.
+	 * rule 46. A leaf's sale waits for the server to take the leaf, for a month that can take it, and for the price of
+	 * each line; an item sold out since doesn't stop it, because the customer has it.
 	 */
 	readonly canPay = computed(() => {
 		const quote = this.quote.data();
+		const paper = this.paper.on();
 		return (
 			!!this.store() &&
 			!!this.salesman() &&
@@ -216,11 +250,34 @@ export class CounterDesk {
 			!!quote &&
 			quote.lines.length === this.lines().length &&
 			!quote.problems.length &&
-			quote.lines.every((line) => !line.problem || line.problem === 'limited') &&
+			quote.lines.every(({ problem }) => !this.stops(problem)) &&
+			(!paper || this.leafReady()) &&
 			(this.kind() === 'person' || !!this.business()) &&
 			(!this.addressNeeded() || (!!this.address().trim() && !this.nameMissing()))
 		);
 	});
+
+	/**
+	 * What keeps a line from being sold here; null when nothing does. The counter sells what the store holds, and "limited"
+	 * says only that. An item sold on a paper leaf already is gone, so none left in stock doesn't stop it either.
+	 */
+	stops(problem: AdminCartLine['problem'] | undefined): NonNullable<AdminCartLine['problem']> | null {
+		if (!problem || problem === 'limited') return null;
+		return this.paper.on() && problem === 'out_of_stock' ? null : problem;
+	}
+
+	private readonly leafReady = computed(
+		() =>
+			this.paper.settled() &&
+			!!this.quote.data()?.paper?.booksOn &&
+			this.lines().every((line) => this.paper.priceOf(line.key) !== undefined),
+	);
+
+	/** "Enter this leaf" on a paper book's page: the counter at that book's shop, with the leaf's number filled in. */
+	openLeaf(bookId: string, leaf: string): void {
+		this.toggle(true);
+		this.paper.open(bookId, leaf);
+	}
 
 	toggle(on: boolean): void {
 		this.on.set(on);
@@ -275,7 +332,13 @@ export class CounterDesk {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_variant_popup_title',
 		});
-		await (popup.componentInstance as OrderVariantPopup).start(card, 'INR', null, this.store()?.locationId ?? null);
+		await (popup.componentInstance as OrderVariantPopup).start(
+			card,
+			'INR',
+			null,
+			this.store()?.locationId ?? null,
+			this.paper.on(),
+		);
 		const chosen = (await popup.result.catch(() => null)) as AdminVariantChoice | null;
 		if (chosen)
 			this.addLine({
@@ -372,6 +435,9 @@ export class CounterDesk {
 		const quote = this.quote.data();
 		const salesman = this.salesman();
 		if (!this.canPay() || !store || !quote || !salesman) return;
+		const leaf = this.paper.taken();
+		// Only a leaf the books can take reaches here (`canPay`), so its plan names their day.
+		const sold = leaf && quote.paper?.booksOn ? { leaf, plan: quote.paper, booksOn: quote.paper.booksOn } : null;
 		// Revision 9 (F3): the methods taken at this store's counter; the popup keeps its fixed rows if they can't be read.
 		const methods = await firstValueFrom(
 			this.methodsGateway.choices({ screen: 'counter', locationId: store.locationId }),
@@ -393,27 +459,41 @@ export class CounterDesk {
 			pieces: this.lines().reduce((sum, line) => sum + (line.soldBy === 'metre' ? 1 : line.quantity), 0),
 			sale: {
 				locationId: store.locationId,
-				lines: counterWrites(this.lines()),
+				lines: counterWrites(this.lines(), (key) => this.paper.priceOf(key)),
 				buyer: this.buyer(),
 				expectedTotalINR: quote.totalINR,
 				salesmanEmployeeId: salesman.employeeId,
 				requestKey: (this.billKey ??= requestKey('counter')),
+				...(sold ? { paper: { ...sold.leaf, booksOn: sold.booksOn } } : {}),
 			},
 			methods,
+			...(sold ? { leaf: { day: sold.leaf.day, plan: sold.plan } } : {}),
 		};
 		const payment = popup.componentInstance as CounterPayment;
 		payment.start(start);
-		const sold = (await popup.result.catch(() => null)) as CounterSaleDone | null;
+		const done = (await popup.result.catch(() => null)) as CounterSaleDone | null;
 		// Sold, or told that this bill is already made with other things on it: what is taken next is another bill.
-		if (sold || payment.alreadyMade()) this.billKey = null;
-		if (!sold) return;
+		if (done || payment.alreadyMade()) this.billKey = null;
+		// The leaf is used now, or was refused for what changed meanwhile: neither is answered from what was read before. A
+		// used leaf is not asked about again.
+		if (sold) {
+			if (done) this.paper.next();
+			void this.queryClient.invalidateQueries({ queryKey: PAPER_BOOK_KEYS.list });
+			void this.queryClient.invalidateQueries({
+				queryKey: COUNTER_KEYS.quotes,
+				refetchType: done ? 'none' : 'active',
+			});
+		}
+		if (!done) return;
 		this.lines.set([]);
 		this.setKind('person');
 		// One salesman per bill: the next bill asks who sold it.
 		this.soldBy.set(null);
-		this.notifier.showSuccess(this.transloco.translate('counter_sold', { number: sold.invoiceNumber }));
+		this.notifier.showSuccess(this.transloco.translate('counter_sold', { number: done.invoiceNumber }));
+		// The customer holds the paper itself: nothing is printed.
+		if (sold) return;
 		try {
-			openPdf(await firstValueFrom(this.gateway.print(sold.orderId, sold.print)));
+			openPdf(await firstValueFrom(this.gateway.print(done.orderId, done.print)));
 		} catch {
 			// The sale stands; the invoice prints again from the order's Documents.
 			this.notifier.showError(this.transloco.translate('counter_print_failed'));

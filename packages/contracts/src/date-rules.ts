@@ -318,6 +318,8 @@ export const ORDER_PAPER_DATE_FIELDS = [
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
+	/** The day written on a leaf of a paper invoice book, entered at the counter. */
+	'paperLeaf.day',
 ] as const;
 /** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
 export const TRANSFER_DATE_FIELDS = [

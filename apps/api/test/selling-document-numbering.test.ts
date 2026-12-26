@@ -37,6 +37,8 @@ interface Options {
 	people?: Record<string, unknown>;
 	highestOrder?: number | null;
 	nextOrder?: number;
+	/** The prefixes of the paper invoice books. */
+	paperBooks?: string[];
 	/** Built by hand without a register of people or an answer to who is an Administrator. */
 	bare?: boolean;
 }
@@ -99,6 +101,7 @@ function setup(options: Options = {}) {
 						return (options.people ?? {})[id] ?? null;
 					},
 				} as never),
+		options.paperBooks ? ({ list: async () => options.paperBooks?.map((prefix) => ({ prefix })) } as never) : null,
 	);
 	return { service, logged, openings, asked, saved: () => stored };
 }
@@ -325,6 +328,27 @@ describe('saving the number formats', () => {
 		const order: OrderNumberFormat = { kind: 'financialYearSequence', prefix: 'SO', separator: '/', digits: 6 };
 		await yearly.service.saveNumbering(written(yearly.saved(), {}, order), BOSS);
 		expect(yearly.asked).toEqual({ peeked: [], highest: [] });
+	});
+
+	it('keeps a paper invoice book’s prefix for the book: no series and no order number may take it', async () => {
+		const { service, saved, logged } = setup({ paperBooks: ['HB/', 'HC/'] });
+		const order: OrderNumberFormat = { kind: 'yearMonthRandom', prefix: 'HC', separator: '-', randomDigits: 6 };
+		const series = { journal: { prefix: 'HB' }, stockCount: { prefix: 'HB2' } };
+		expect(await refusal(service.saveNumbering(written(saved(), series, order), BOSS))).toEqual({
+			status: 400,
+			issues: [
+				'series.journal: prefix_clash',
+				'series.stockCount: not_unique_without_separators',
+				'order: prefix_clash',
+			],
+		});
+		expect(logged).toEqual([]);
+		const typed = {
+			type: 'journal' as const,
+			format: { ...saved().series.journal, prefix: 'HB' },
+			year: '2026-27',
+		};
+		expect((await service.previewSeries(typed)).problems).toEqual(['prefix_clash']);
 	});
 
 	it('saves who changed what, keeping the locks and the go-live answer as they are', async () => {

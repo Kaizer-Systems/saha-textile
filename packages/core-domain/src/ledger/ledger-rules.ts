@@ -180,8 +180,10 @@ export function lateDocumentPlan(input: {
 	filedGst: readonly FiledGstMonth[];
 	mayPostWhenClosed: boolean;
 	sourceType?: string | null;
+	/** Another voucher of the same moment has to carry the same day: its part of the books must take the month too. */
+	alongside?: BookPart | null;
 }): LateDocumentPlan | null {
-	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType } = input;
+	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType, alongside } = input;
 	const month = monthOf(day);
 	// Only the input tax head ledgers can wait: the rest of the voucher restates nothing the filed return holds.
 	const heads = lines.filter((line) => {
@@ -189,9 +191,10 @@ export function lateDocumentPlan(input: {
 		return !!ledger && rolesOf(ledger).some((role) => INPUT_TAX_HEAD_ROLES.includes(role));
 	});
 	const rest = lines.filter((line) => !heads.includes(line));
-	/** A month open for the part, whose return, when it is filed, holds none of these lines. */
+	/** A month open for the part and the one beside it, whose return, when it is filed, holds none of these lines. */
 	const takes = (m: string, of: readonly GstLine[]) =>
-		monthTakes(locks, m, part, mayPostWhenClosed, today) && !gstFiledFor(of, ledgers, m, filedGst, sourceType);
+		[part, alongside ?? part].every((one) => monthTakes(locks, m, one, mayPostWhenClosed, today)) &&
+		!gstFiledFor(of, ledgers, m, filedGst, sourceType);
 	const nextTaking = (after: string, of: readonly GstLine[]): string | undefined =>
 		monthsBetween(monthPlus(after, 1), monthOf(today)).find((m) => takes(m, of));
 	const books = takes(month, rest) ? month : nextTaking(month, rest);

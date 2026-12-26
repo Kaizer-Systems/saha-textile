@@ -29,6 +29,9 @@ export const timeText = (moment: string): string =>
 export const monthText = (value: string): string =>
 	grainOf(value) === 'year' ? value : part(`${dayOf(value).slice(0, 7)}-01`, { month: 'long', year: 'numeric' });
 
+/** "November": the month a day or a month lies in, where the sentence around it names the year. */
+export const monthNameText = (value: string): string => part(`${value.slice(0, 7)}-01`, { month: 'long' });
+
 /** "31 March": a day of every year. */
 export const dayMonthText = (day: string): string => part(day, { day: 'numeric', month: 'long' });
 

@@ -772,6 +772,10 @@ describe('a counter’s variant popup and the card stock route (§8)', () => {
 		const popup = TestBed.createComponent(OrderVariantPopup).componentInstance;
 		await popup.start(card(), 'INR', null, 'mad');
 		expect(orders.variantChoices).toHaveBeenLastCalledWith('p1', { currency: 'INR', at: 'mad' });
+		expect(popup.soldAlready()).toBe(false);
+		// Sold on a leaf of a paper book already: a variant with none left can still be added.
+		await popup.start(card(), 'INR', null, 'mad', true);
+		expect(popup.soldAlready()).toBe(true);
 		await popup.start(card(), 'INR', 'biz_1');
 		expect(orders.variantChoices).toHaveBeenLastCalledWith('p1', { currency: 'INR', businessId: 'biz_1' });
 	});

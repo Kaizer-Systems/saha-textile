@@ -20,6 +20,8 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	paid_in_future: 'date_refused_after_today',
 	depreciation_before_books: 'date_refused_before_books',
 	statutory_paid_before_period: 'date_refused_before_event',
+	revision_not_after_last: 'date_refused_before_event',
+	revision_after_leaving: 'date_refused_after_event',
 };
 const DELIVERED = DATE_NAMED['delivered_before_shipped'];
 

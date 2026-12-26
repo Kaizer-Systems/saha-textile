@@ -19,7 +19,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { AdvancesPage } from './advances-page';
 import { PayrollRunPage } from './payroll-run-page';
 import { StatutoryReturnsPage } from './statutory-returns-page';
-import en from '../../../../../public/assets/i18n/en.json';
+import en from '../../../../public/assets/i18n/en.json';
 
 import type { PayrollRun, StatutoryReturn } from '@saha-textile/contracts';
 

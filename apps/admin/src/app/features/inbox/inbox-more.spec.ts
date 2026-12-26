@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -65,6 +66,7 @@ vi.mock('@core/mailboxes/mailbox.gateway', async (original) => {
 				data: () => result().data,
 				isPending: () => Boolean(result().pending),
 				isError: () => Boolean(result().error),
+				error: () => result().error ?? null,
 				refetch: state.summaryRefetch,
 			};
 		},
@@ -127,6 +129,17 @@ const conversation = (...ids: string[]) => ({
 let fixture: ComponentFixture<Inbox>;
 let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 let query: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+/** A refusal as the API answers it: its status, its code and values. */
+const refusal = (status: number, code: string, params: Record<string, string | number> = {}) =>
+	new HttpErrorResponse({ status, error: refusedStep(code, params).error });
+const refused = (status: number, code: string, params?: Record<string, string | number>) =>
+	throwError(() => refusal(status, code, params));
+/** From here on the page speaks the admin's own words, not their keys: a code finds its words only among those. */
+const speak = (lang: 'en' | 'bn' = 'en') =>
+	vi
+		.spyOn(TestBed.inject(TranslocoService), 'translate')
+		.mockImplementation(((key: string, params?: Record<string, unknown>) => said(lang, key, params)) as never);
 
 const setup = (url: Params = { mailbox: 'care', folder: 'inbox' }, queryParams: Params = {}) => {
 	state.queries = [];
@@ -292,6 +305,27 @@ const label = (id: string, name: string, kind = 'label') =>
 	};
 
 describe('Inbox lists: drafts, all mailboxes, labels and checks (C2, F1, X1)', () => {
+	it.each(['en', 'bn'] as const)('says why a list or a conversation could not be read, in %s', (lang) => {
+		const { page, summary, flush, threadsQuery } = setup({ mailbox: 'care', folder: 'inbox', thread: 't1' });
+		const nothing = { key: 'inbox_gmail_unavailable', params: {} };
+		speak(lang);
+		const reads: [problem: () => object, fail: (error: unknown) => void][] = [
+			[page.summaryProblem, (error) => summary(undefined, { error })],
+			[page.listProblem, (error) => threadsQuery.result.set({ error })],
+			[page.allProblem, (error) => keyed('all-mailboxes').result.set({ error })],
+			[page.draftsProblem, (error) => keyed('drafts').result.set({ error })],
+			[page.threadProblem, (error) => keyed('thread').result.set({ error })],
+		];
+		for (const [problem, fail] of reads) {
+			fail(new HttpErrorResponse({ status: 0 }));
+			flush();
+			expect(problem()).toEqual(nothing);
+			fail(refusal(403, 'mailbox_right_missing_read'));
+			flush();
+			expect(problem()).toEqual({ key: 'mbx_problem_mailbox_right_missing_read', params: {} });
+		}
+	});
+
 	it('reads each list’s state', () => {
 		const { page, summary, flush, threadsQuery } = setup({ mailbox: 'care', folder: 'Label_1' });
 		summary([box('care')]);
@@ -437,12 +471,14 @@ describe('Inbox selection and bulk actions (D7, bulk brief)', () => {
 		page.bulkBusy.set(true);
 		await page.bulk('archive');
 		page.bulkBusy.set(false);
-		gateway.bulk.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
-		await page.bulk('archive', undefined, ['t2']);
-		expect(notifier.showError).toHaveBeenCalledWith('inbox_reconnect_needed_for');
 		gateway.bulk.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
 		await page.bulk('archive', undefined, ['t2']);
-		expect(notifier.showError).toHaveBeenCalledWith('inbox_refresh_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith('inbox_refresh_failed');
+		const spoken = speak();
+		gateway.bulk.mockReturnValueOnce(refused(409, 'mailbox_reconnect_for_feature'));
+		await page.bulk('archive', undefined, ['t2']);
+		expect(notifier.showError).toHaveBeenLastCalledWith(said('en', 'inbox_reconnect_needed_for'));
+		spoken.mockRestore();
 		page.retryBulk();
 		expect(bulkReport({ done: ['a'], failed: [], partlyKept: [], truncated: false } as never).key).toBe(
 			'inbox_bulk_done',
@@ -972,13 +1008,14 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 		const { page, gateway } = replying();
 		page.editDraft('body', 'Hello');
 		page.draft.update((draft) => (draft ? { ...draft, gmailDraftId: 'g1' } : draft));
-		gateway.send.mockReturnValueOnce(error(409));
+		speak();
+		gateway.send.mockReturnValueOnce(refused(409, 'already_sending'));
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_already_sending');
-		page.draft.update((draft) => (draft ? { ...draft, gmailDraftId: undefined } : draft));
-		gateway.send.mockReturnValueOnce(error(409));
+		expect(page.sendProblem()).toEqual({ key: 'inbox_already_sending', params: {} });
+		// A saved draft in a mailbox that lost its access is not "on its way": it says which mailbox to connect again.
+		gateway.send.mockReturnValueOnce(refused(409, 'mailbox_needs_reconnect', { address: 'care@shop.test' }));
 		await page.send();
-		expect(page.sendProblem()).toBe('inbox_send_reconnect');
+		expect(page.sendProblem()).toEqual({ key: 'inbox_needs_reconnect', params: { address: 'care@shop.test' } });
 		const fresh = setup({ mailbox: 'care', folder: 'inbox' }, { draft: 'new' });
 		fresh.summary([box('care')]);
 		fresh.page.editDraft('to', 'ananya@example.com');
@@ -986,7 +1023,7 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 		fresh.page.editDraft('body', 'Hello');
 		fresh.gateway.send.mockReturnValueOnce(error(412));
 		await fresh.page.send();
-		expect(fresh.page.sendProblem()).toBe('inbox_not_sent');
+		expect(fresh.page.sendProblem()?.key).toBe('inbox_not_sent');
 	});
 
 	it('saves one at a time, and saves again what changed during a save', async () => {
@@ -1082,12 +1119,13 @@ describe('Inbox: every remaining path, before and around the redesign', () => {
 		expect(router.navigate).toHaveBeenLastCalledWith(['/inbox', '', 'drafts'], {
 			queryParams: { draft: 'open', d: 'd1' },
 		});
-		gateway.cancelSend.mockReturnValueOnce(error(409));
-		await page.undoSend('mbx-care', queued);
-		expect(notifier.showError).toHaveBeenLastCalledWith('inbox_undo_too_late');
 		gateway.cancelSend.mockReturnValueOnce(error(500));
 		await page.undoSend('mbx-care', queued);
 		expect(notifier.showError).toHaveBeenLastCalledWith('inbox_undo_failed');
+		speak();
+		gateway.cancelSend.mockReturnValueOnce(refused(409, 'already_sent'));
+		await page.undoSend('mbx-care', queued);
+		expect(notifier.showError).toHaveBeenLastCalledWith(said('en', 'inbox_undo_too_late'));
 	});
 
 	it('keeps asking while a send is queued or unreadable, and stops for Undo, an unknown answer or a closed page', async () => {

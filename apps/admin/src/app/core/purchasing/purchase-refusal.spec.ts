@@ -110,6 +110,26 @@ describe('why a purchases or stock step was refused', () => {
 		},
 	);
 
+	it.each(['en', 'bn'] as const)('says in the Inbox’s words why an order was not emailed: %s', (lang) => {
+		const { page } = words(lang);
+		const its = PURCHASE_REFUSALS[lang];
+		for (const [code, key, params] of [
+			['attachments_too_large', 'mbx_problem_attachments_too_large', { limitMB: 10 }],
+			['from_not_allowed', 'inbox_from_rejected', {}],
+			['gmail_busy', 'mbx_problem_gmail_busy', {}],
+			['gmail_not_answering', 'inbox_gmail_unavailable', {}],
+			['gmail_refused', 'mbx_problem_gmail_refused', {}],
+			['mailbox_needs_reconnect', 'inbox_needs_reconnect', { address: 'orders@shop.test' }],
+			['mailbox_not_found', 'mbx_problem_mailbox_not_found', {}],
+			['mailbox_right_missing_send', 'mbx_problem_mailbox_right_missing_send', {}],
+		] as const) {
+			const said = page(refusedPurchase(code, params));
+			const [[name, value] = ['', '']] = Object.entries(params);
+			expect([code, said]).toEqual([code, its[key]?.replace(`{{${name}}}`, String(value))]);
+			expect(said).not.toMatch(/\{\{|_problem_|^inbox_/);
+		}
+	});
+
 	it('shows the API’s sentence for a code it doesn’t know, and says that it didn’t work when there is none', () => {
 		const { page } = words('en');
 		expect(page(refusedPurchase('brand_new_code'))).toBe('In English');

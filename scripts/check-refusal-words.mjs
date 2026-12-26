@@ -64,6 +64,7 @@ export const FOLDERS = [
 	'invoicing',
 	'ledger',
 	'locations',
+	'mailboxes',
 	'orders-setup',
 	'page-builder',
 	'party-openings',
@@ -148,6 +149,14 @@ export const SCREENS = [
 		file: 'documents/',
 		prefix: 'docf_problem_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'DOCUMENT_FORMATS_NAMED'],
+	},
+	// Settings › Mailboxes and the Inbox (`MAILBOXES_PAGES`). A label or a conversation the page itself forgot to send is
+	// no refusal a person meets, and the contact form's links are the shop's.
+	{
+		file: 'mailboxes/',
+		prefix: 'mbx_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'MAILBOXES_NAMED'],
+		contracts: { files: ['mailbox.ts'], start: /^(label_name_|criteria_|action_|message_|end_before_)/ },
 	},
 	{ file: 'banks/settlements.service.ts', by: ['undo', 'refuseFeeInvoiced', 'get'], prefix: 'undo_problem_' },
 	{

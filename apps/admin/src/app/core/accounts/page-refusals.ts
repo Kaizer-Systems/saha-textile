@@ -1,7 +1,7 @@
 import { purchaseWords } from '@core/purchasing/purchase-refusal';
 import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
 
-import { apiSentence, refusalWords } from './books-refusal';
+import { type RefusalWords, apiSentence, refusalWords } from './books-refusal';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -52,6 +52,31 @@ export const DOCUMENT_FORMATS_NAMED: Readonly<Record<string, string>> = {
 	document_format_switch_another: 'docf_switch_another',
 	document_signature_no_place: 'docf_sig_no_place',
 	document_signature_super_admin_only: 'docf_sig_super_admin_only',
+};
+
+/** Refusals of the Gmail mailboxes and the Inbox whose words are not under `mbx_problem_<code>`. */
+export const MAILBOXES_NAMED: Readonly<Record<string, string>> = {
+	action_needed: 'inbox_filter_need',
+	already_sending: 'inbox_already_sending',
+	already_sent: 'inbox_undo_too_late',
+	conversation_gone: 'inbox_thread_gone',
+	criteria_needed: 'inbox_filter_need',
+	draft_changed: 'inbox_changed_elsewhere',
+	draft_gone: 'inbox_draft_gone',
+	end_before_start: 'inbox_vacation_end_before_start',
+	filter_gone: 'inbox_filter_gone',
+	forwarding_filter: 'inbox_filter_forwarding',
+	from_not_allowed: 'inbox_from_rejected',
+	gmail_not_answering: 'inbox_gmail_unavailable',
+	gmail_not_set_up: 'mailbox_not_set_up',
+	mailbox_access_changed: 'mailbox_access_changed',
+	mailbox_needs_reconnect: 'inbox_needs_reconnect',
+	mailbox_reconnect_for_feature: 'inbox_reconnect_needed_for',
+	mailbox_reconnect_for_settings: 'inbox_settings_reconnect',
+	mailbox_right_missing_settings: 'inbox_settings_no_right',
+	message_needed: 'inbox_vacation_need_message',
+	signature_has_pictures: 'inbox_signature_pictures',
+	too_many_saved_replies: 'inbox_reply_too_many',
 };
 
 type Words = Pick<TranslocoService, 'translate'>;
@@ -121,6 +146,14 @@ export const DOCUMENT_FORMATS_PAGES: RefusingPages = {
 	failed: 'docf_not_saved',
 };
 
+/** Settings › Mailboxes and the Inbox: reading, writing and sending mail, a mailbox's Gmail settings and saved replies. */
+export const MAILBOXES_PAGES: RefusingPages = {
+	prefix: 'mbx_problem_',
+	named: MAILBOXES_NAMED,
+	calls: /\/admin\/(mailboxes|inbox)(\/|\?|$)/,
+	failed: 'inbox_gmail_unavailable',
+};
+
 /** Every group, for a call's address (`pageCallWords`). */
 const PAGES: readonly RefusingPages[] = [
 	SETUP_PAGES,
@@ -129,6 +162,7 @@ const PAGES: readonly RefusingPages[] = [
 	PAGE_BUILDER_PAGES,
 	REPORTS_PAGES,
 	DOCUMENT_FORMATS_PAGES,
+	MAILBOXES_PAGES,
 ];
 
 /**
@@ -150,6 +184,17 @@ export function pageWords(error: unknown, transloco: Words, pages: RefusingPages
 /** `pageWords`, else the API's own sentence for a code this admin doesn't know, else that the step `failed`. */
 export function pageProblem(error: unknown, transloco: Words, pages: RefusingPages, failed = pages.failed): string {
 	return pageWords(error, transloco, pages) ?? apiSentence(error, transloco.translate(failed));
+}
+
+/** Why a step or a read was refused, as a word key and its values, for a page that keeps it on screen; else `failed`. */
+export function pageRefusal(
+	error: unknown,
+	transloco: Words,
+	pages: RefusingPages,
+	failed = pages.failed,
+): RefusalWords {
+	const say = (key: string, params?: Record<string, string>): string => transloco.translate(key, params);
+	return refusalWords(error, pages.prefix, say, { named: pages.named, failed });
 }
 
 /** `pageWords` for the admin's one toast (`ErrorService`), by the address that refused; null for any other call. */

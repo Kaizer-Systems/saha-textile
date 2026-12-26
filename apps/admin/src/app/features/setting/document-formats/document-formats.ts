@@ -7,8 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { refusalWords } from '@core/accounts/books-refusal';
-import { DOCUMENT_FORMATS_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { DOCUMENT_FORMATS_PAGES, pageProblem, pageRefusal } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
@@ -84,11 +83,11 @@ export class DocumentFormatsSettings {
 		try {
 			if (format.active) {
 				await firstValueFrom(this.service.switchOff(format.id)).catch((error: unknown) => {
-					const { key, params } = refusalWords(
+					const { key, params } = pageRefusal(
 						error,
-						DOCUMENT_FORMATS_PAGES.prefix,
-						(word, values) => this.transloco.translate(word, values),
-						{ named: DOCUMENT_FORMATS_PAGES.named, failed: 'docf_switch_failed' },
+						this.transloco,
+						DOCUMENT_FORMATS_PAGES,
+						'docf_switch_failed',
 					);
 					this.note.set({
 						kind: 'warning',

@@ -15,6 +15,15 @@ export const PURCHASE_NAMED: Readonly<Record<string, string>> = {
 	location_needed: 'location_problem_location_needed',
 	location_out_of_scope: 'location_problem_location_out_of_scope',
 	void_wrong_status: 'pur_problem_void_posted_only',
+	// An order emailed to its supplier goes out through a Gmail mailbox, which refuses in the Inbox's words.
+	attachments_too_large: 'mbx_problem_attachments_too_large',
+	from_not_allowed: 'inbox_from_rejected',
+	gmail_busy: 'mbx_problem_gmail_busy',
+	gmail_not_answering: 'inbox_gmail_unavailable',
+	gmail_refused: 'mbx_problem_gmail_refused',
+	mailbox_needs_reconnect: 'inbox_needs_reconnect',
+	mailbox_not_found: 'mbx_problem_mailbox_not_found',
+	mailbox_right_missing_send: 'mbx_problem_mailbox_right_missing_send',
 	// A part of the server a service was started without: one sentence for all of them.
 	bill_register_unavailable: 'pur_problem_part_not_set_up',
 	cash_limit_unavailable: 'pur_problem_part_not_set_up',

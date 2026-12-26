@@ -1,7 +1,7 @@
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 
 const KEYS =
-	/^((pur|purchase|pr|sa|count|location|accounts)_problem_|books_|bill_seen_|void_moved_|unit_metres$|purchasing_action_failed$)/;
+	/^((pur|purchase|pr|sa|count|location|accounts|mbx)_problem_|books_|bill_seen_|void_moved_|unit_metres$|purchasing_action_failed$|inbox_(from_rejected|gmail_unavailable|needs_reconnect)$)/;
 
 /** For specs only: the refusals of purchases and stock, and the books', in the sentences the admin ships. */
 export const PURCHASE_REFUSALS = { en: shippedWords('en', KEYS), bn: shippedWords('bn', KEYS) };

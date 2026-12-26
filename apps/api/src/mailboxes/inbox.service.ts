@@ -3,12 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	ConflictException,
-	ForbiddenException,
 	HttpException,
 	Inject,
 	Injectable,
 	NotFoundException,
-	PayloadTooLargeException,
 	PreconditionFailedException,
 } from '@nestjs/common';
 import {
@@ -65,7 +63,15 @@ import {
 	MAILBOX_REPOSITORY,
 	MAILBOX_TOKEN_STORE,
 } from '../infra/tokens';
-import { MESSAGE_SENT, MailboxBookkeeping, needsReconnect, type SentFromAdmin } from './mailbox-support';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import {
+	MESSAGE_SENT,
+	MailboxBookkeeping,
+	attachmentsTooLarge,
+	needsReconnect,
+	rightMissing,
+	type SentFromAdmin,
+} from './mailbox-support';
 
 /** The audit action for archive, move, spam, star, important, labels and the Bin. */
 export const CONVERSATION_CHANGED = 'mailbox.conversation_changed';
@@ -237,7 +243,7 @@ export class InboxService {
 		const file = await this.books.guard(mailbox, () =>
 			this.gmail.getAttachment(credentials, messageId, attachmentId),
 		);
-		if (!file) throw new NotFoundException('Attachment not found');
+		if (!file) throw new NotFoundException(accountsRefusal('attachment_gone'));
 		return file.data;
 	}
 
@@ -260,7 +266,7 @@ export class InboxService {
 	): Promise<Opened & { from: Mailbox['sendAs'][number]; outgoing: OutgoingMail }> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId, 'send');
 		const from = mailbox.sendAs.find((entry) => entry.address === request.from.toLowerCase());
-		if (!from) throw new BadRequestException({ code: 'from_not_allowed' });
+		if (!from) throw new BadRequestException(accountsRefusal('from_not_allowed'));
 		const attachments: { filename: string; mimeType: string; data: Uint8Array }[] = request.attachments.map(
 			(file) => ({
 				filename: file.filename,
@@ -269,20 +275,20 @@ export class InboxService {
 			}),
 		);
 		const uploaded = attachments.reduce((sum, file) => sum + file.data.length, 0);
-		if (uploaded > MAX_SEND_ATTACHMENT_BYTES) throw new PayloadTooLargeException({ code: 'attachments_too_large' });
+		if (uploaded > MAX_SEND_ATTACHMENT_BYTES) throw attachmentsTooLarge(MAX_SEND_ATTACHMENT_BYTES);
 
 		// Read once into a const, so the call below sees it set (a never-run `?? ''` went).
 		const threadId = request.threadId;
 		const conversation = threadId
 			? await this.books.guard(mailbox, () => this.gmail.getThread(credentials, threadId))
 			: null;
-		if (threadId && !conversation) throw new NotFoundException('Conversation not found');
+		if (threadId && !conversation) throw new NotFoundException(accountsRefusal('conversation_gone'));
 		// Someone replied after the writer last looked (C5): checked here at the moment of sending,
 		// not only in the browser, so two people cannot both answer without knowing.
 		if (purpose === 'send' && conversation && request.knownMessageIds && !request.sendAnyway) {
 			const seen = new Set(request.knownMessageIds);
 			if (conversation.messages.some((message) => !seen.has(message.id))) {
-				throw new PreconditionFailedException({ code: 'conversation_moved_on' });
+				throw new PreconditionFailedException(accountsRefusal('conversation_moved_on'));
 			}
 		}
 		const answered = conversation?.messages.find((message) => message.messageId === request.inReplyTo);
@@ -292,16 +298,16 @@ export class InboxService {
 			const source = request.forwardAttachmentsFrom;
 			const original = await this.books.guard(mailbox, () => this.gmail.getThread(credentials, source.threadId));
 			const message = original?.messages.find((entry) => entry.id === source.messageId);
-			if (!message) throw new NotFoundException('Message not found');
+			if (!message) throw new NotFoundException(accountsRefusal('forwarded_message_gone'));
 			for (const file of message.attachments) {
 				const copy = await this.books.guard(mailbox, () =>
 					this.gmail.getAttachment(credentials, message.id, file.id),
 				);
-				if (!copy) throw new NotFoundException('Attachment not found');
+				if (!copy) throw new NotFoundException(accountsRefusal('attachment_gone'));
 				attachments.push({ filename: file.filename, mimeType: file.mimeType, data: copy.data });
 			}
 			const total = attachments.reduce((sum, file) => sum + file.data.length, 0);
-			if (total > MAX_FORWARD_BYTES) throw new PayloadTooLargeException({ code: 'attachments_too_large' });
+			if (total > MAX_FORWARD_BYTES) throw attachmentsTooLarge(MAX_FORWARD_BYTES);
 		}
 
 		const outgoing: OutgoingMail = {
@@ -358,7 +364,7 @@ export class InboxService {
 	 */
 	async queueSend(adminUserId: string, mailboxId: string, request: InboxSendRequest): Promise<InboxSendQueued> {
 		if (request.draftId && (await this.outbox.findActiveForDraft(mailboxId, request.draftId))) {
-			throw new ConflictException({ code: 'already_sending' });
+			throw new ConflictException(accountsRefusal('already_sending'));
 		}
 		const { mailbox, credentials, from, outgoing } = await this.prepare(adminUserId, mailboxId, request);
 		// Send-as addresses are email addresses (the contract checks them), so the domain part is always there.
@@ -377,7 +383,7 @@ export class InboxService {
 					);
 					if (updated) return updated;
 					// Deleted or sent elsewhere: its saved files went with it, so never send without them.
-					if (request.keepDraftAttachments) throw new NotFoundException({ code: 'draft_gone' });
+					if (request.keepDraftAttachments) throw new NotFoundException(accountsRefusal('draft_gone'));
 				}
 				return this.gmail.createDraft(credentials, mail);
 			});
@@ -412,7 +418,7 @@ export class InboxService {
 	async cancelSend(adminUserId: string, mailboxId: string, outboxId: string): Promise<{ draftId: string }> {
 		await this.ownOutboxItem(adminUserId, mailboxId, outboxId);
 		const cancelled = await this.outbox.cancel(outboxId);
-		if (!cancelled) throw new ConflictException({ code: 'already_sent' });
+		if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
 		await this.books.record(adminUserId, 'mailbox.send_undone', mailboxId, { outboxId });
 		return { draftId: cancelled.draftId };
 	}
@@ -434,7 +440,7 @@ export class InboxService {
 		await this.requireRight(adminUserId, mailboxId, 'send');
 		const item = await this.outbox.findById(outboxId);
 		if (!item || item.mailboxId !== mailboxId || item.adminUserId !== adminUserId) {
-			throw new NotFoundException('Message not found');
+			throw new NotFoundException(accountsRefusal('queued_message_not_found'));
 		}
 		return item;
 	}
@@ -522,7 +528,7 @@ export class InboxService {
 
 	private async credentialsFor(mailboxId: string): Promise<Opened> {
 		const mailbox = await this.mailboxes.findById(mailboxId);
-		if (!mailbox) throw new NotFoundException('Mailbox not found');
+		if (!mailbox) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
 		if (mailbox.status !== 'connected') throw needsReconnect(mailbox.address);
 		return this.credentials(mailbox);
 	}
@@ -563,7 +569,7 @@ export class InboxService {
 	async getDraft(adminUserId: string, mailboxId: string, draftId: string): Promise<InboxDraft> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId, 'send');
 		const draft = await this.books.guard(mailbox, () => this.gmail.getDraft(credentials, draftId));
-		if (!draft) throw new NotFoundException('Draft not found');
+		if (!draft) throw new NotFoundException(accountsRefusal('draft_gone'));
 		return draft;
 	}
 
@@ -578,7 +584,7 @@ export class InboxService {
 		write: InboxDraftWrite,
 	): Promise<InboxDraftSaved> {
 		if (draftId && (await this.outbox.findActiveForDraft(mailboxId, draftId))) {
-			throw new ConflictException({ code: 'already_sending' });
+			throw new ConflictException(accountsRefusal('already_sending'));
 		}
 		const request: InboxSendRequest = {
 			...write,
@@ -591,12 +597,12 @@ export class InboxService {
 		const saved = await this.books.guard(mailbox, async () => {
 			if (!draftId) return this.gmail.createDraft(credentials, outgoing);
 			const current = await this.gmail.getDraft(credentials, draftId);
-			if (!current) throw new NotFoundException({ code: 'draft_gone' });
+			if (!current) throw new NotFoundException(accountsRefusal('draft_gone'));
 			if (write.version && current.version !== write.version) {
-				throw new PreconditionFailedException({ code: 'draft_changed' });
+				throw new PreconditionFailedException(accountsRefusal('draft_changed'));
 			}
 			const updated = await this.gmail.updateDraft(credentials, draftId, outgoing, write.keepAttachments);
-			if (!updated) throw new NotFoundException({ code: 'draft_gone' });
+			if (!updated) throw new NotFoundException(accountsRefusal('draft_gone'));
 			return updated;
 		});
 		return { draftId: saved.draftId, version: saved.version, savedAt: new Date().toISOString() };
@@ -605,7 +611,7 @@ export class InboxService {
 	/** Discard: deletes the Gmail draft. A draft on its way out (Undo running) is left alone. */
 	async deleteDraft(adminUserId: string, mailboxId: string, draftId: string): Promise<void> {
 		if (await this.outbox.findActiveForDraft(mailboxId, draftId)) {
-			throw new ConflictException({ code: 'already_sending' });
+			throw new ConflictException(accountsRefusal('already_sending'));
 		}
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId, 'send');
 		await this.books.guard(mailbox, () => this.gmail.deleteDraft(credentials, draftId));
@@ -660,7 +666,7 @@ export class InboxService {
 	): Promise<InboxLabel> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId, 'labels');
 		const label = await this.books.guard(mailbox, () => this.gmail.renameLabel(credentials, labelId, write.name));
-		if (!label) throw new NotFoundException('Label not found');
+		if (!label) throw new NotFoundException(accountsRefusal('label_gone'));
 		await this.books.record(adminUserId, 'mailbox.label_renamed', mailboxId, { labelId });
 		return label;
 	}
@@ -810,7 +816,7 @@ export class InboxService {
 	/** A feature Google has not been given permission for answers 409 with what to reconnect for. */
 	private requireFeature(mailbox: Mailbox, feature: MailboxFeature): void {
 		if (this.gmail.featuresMissing(mailbox.grantedScopes).includes(feature)) {
-			throw new ConflictException({ code: 'mailbox_reconnect_for_feature', feature });
+			throw new ConflictException(accountsRefusal('mailbox_reconnect_for_feature'));
 		}
 	}
 
@@ -820,7 +826,7 @@ export class InboxService {
 		threadId: string,
 	): Promise<InboxThread> {
 		const thread = await this.books.guard(mailbox, () => this.gmail.getThread(credentials, threadId));
-		if (!thread) throw new NotFoundException('Conversation not found');
+		if (!thread) throw new NotFoundException(accountsRefusal('conversation_gone'));
 		const since = oldest(thread.messages.map((message) => message.date));
 		if (!since) return thread;
 		const sent = await this.sentSince(mailbox.id, since);
@@ -852,7 +858,7 @@ export class InboxService {
 		const sendAs = await this.gmail.listSendAs(credentials).catch(() => null);
 		if (!sendAs || sendAs.some((entry) => entry.address === address)) return;
 		await this.mailboxes.save({ ...mailbox, sendAs });
-		throw new BadRequestException({ code: 'from_not_allowed' });
+		throw new BadRequestException(accountsRefusal('from_not_allowed'));
 	}
 
 	/**
@@ -863,7 +869,7 @@ export class InboxService {
 	private async open(adminUserId: string, mailboxId: string, need: MailboxRight): Promise<Opened> {
 		await this.requireRight(adminUserId, mailboxId, need);
 		const mailbox = await this.mailboxes.findById(mailboxId);
-		if (!mailbox) throw new NotFoundException('Mailbox not found');
+		if (!mailbox) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
 		if (mailbox.status !== 'connected') throw needsReconnect(mailbox.address);
 		return this.credentials(mailbox);
 	}
@@ -871,8 +877,8 @@ export class InboxService {
 	/** The access check alone, for calls that do not need Gmail (Undo, a queued message's state). */
 	private async requireRight(adminUserId: string, mailboxId: string, need: MailboxRight): Promise<void> {
 		const rights = mailboxRights(await this.access.listForAdminUser(adminUserId), adminUserId, mailboxId);
-		if (!rights.size) throw new NotFoundException('Mailbox not found');
-		if (!rights.has(need)) throw new ForbiddenException({ code: 'mailbox_right_missing', right: need });
+		if (!rights.size) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
+		if (!rights.has(need)) throw rightMissing(need);
 	}
 
 	private async credentials(mailbox: Mailbox): Promise<Opened> {

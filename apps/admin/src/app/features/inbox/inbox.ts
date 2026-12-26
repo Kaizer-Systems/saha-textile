@@ -33,6 +33,8 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
+import { type RefusalWords } from '@core/accounts/books-refusal';
+import { MAILBOXES_PAGES, pageRefusal } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { INBOX_KEY, INBOX_REFRESH_MS, MailboxGateway, injectInboxSummaryQuery } from '@core/mailboxes/mailbox.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -155,10 +157,6 @@ const DONE: Readonly<Record<InboxModifyRequest['action'], string>> = {
 
 /** Why a send failed, by the API's HTTP status, as a translation key. The text is always kept. */
 const SEND_FAILED: Readonly<Record<number, string>> = {
-	400: 'inbox_from_rejected',
-	403: 'inbox_read_only',
-	404: 'inbox_thread_gone',
-	409: 'inbox_send_reconnect',
 	413: 'inbox_files_too_big',
 	429: 'inbox_gmail_busy',
 };
@@ -278,6 +276,7 @@ export class Inbox {
 	private readonly summary = injectInboxSummaryQuery();
 	readonly loadingMailboxes = computed(() => this.summary.isPending());
 	readonly summaryFailed = computed(() => this.summary.isError() && !this.summary.data());
+	readonly summaryProblem = computed(() => this.refusal(this.summary.error()));
 	readonly mailboxes = computed(() => this.summary.data() ?? []);
 	/**
 	 * The address named a mailbox this person may not open (access removed while it was open, or a
@@ -389,6 +388,7 @@ export class Inbox {
 	readonly allThreads = computed(() => this.allQuery.data() ?? { threads: [], skipped: [] });
 	readonly loadingAll = computed(() => this.allQuery.isPending());
 	readonly allFailed = computed(() => this.allQuery.isError() && !this.allQuery.data());
+	readonly allProblem = computed(() => this.refusal(this.allQuery.error()));
 
 	allLink(): string[] {
 		return ['/inbox', mailboxKey(this.mailbox()?.address ?? ''), ALL_FOLDER];
@@ -419,9 +419,10 @@ export class Inbox {
 	);
 	/** The saved reply waiting for "Delete it?" in the manage popup. */
 	readonly replyToDelete = signal<SavedReply | null>(null);
-	readonly replyProblem = signal<string | null>(null);
+	readonly replyProblem = signal<RefusalWords | null>(null);
 	readonly loadingDrafts = computed(() => this.connected() && this.draftsQuery.isPending());
 	readonly draftsFailed = computed(() => this.draftsQuery.isError() && !this.draftsQuery.data());
+	readonly draftsProblem = computed(() => this.refusal(this.draftsQuery.error()));
 	readonly estimate = computed(() => this.threadsQuery.data()?.estimate ?? null);
 	/** When Gmail last answered for this list: what "Checked 10:42" shows. */
 	readonly checkedAt = computed(() => this.threadsQuery.dataUpdatedAt() || null);
@@ -477,6 +478,7 @@ export class Inbox {
 		pageRange(this.pages().length, this.fullPage(), this.threads().length, this.estimate()),
 	);
 	readonly listFailed = computed(() => this.threadsQuery.isError() && !this.threadsQuery.data());
+	readonly listProblem = computed(() => this.refusal(this.threadsQuery.error()));
 	/** Gmail stopped answering after the list loaded: the rows stay, with when they were read (X1). */
 	readonly listStale = computed(() => this.threadsQuery.isError() && Boolean(this.threadsQuery.data()));
 
@@ -572,6 +574,7 @@ export class Inbox {
 	readonly loadingThread = computed(() => Boolean(this.openId()) && this.threadQuery.isPending());
 	readonly threadGone = computed(() => this.threadQuery.isError() && statusOf(this.threadQuery.error()) === 404);
 	readonly threadFailed = computed(() => this.threadQuery.isError() && !this.threadGone());
+	readonly threadProblem = computed(() => this.refusal(this.threadQuery.error()));
 	readonly gmailLink = computed(() => {
 		const mailbox = this.mailbox();
 		const thread = this.thread();
@@ -621,7 +624,7 @@ export class Inbox {
 	private readonly draftId = signal<string | null>(null);
 	readonly files = signal<File[]>([]);
 	readonly sending = signal(false);
-	readonly sendProblem = signal<string | null>(null);
+	readonly sendProblem = signal<RefusalWords | null>(null);
 	/** Autosave to Gmail (C2): what the line beside Send says. */
 	readonly saveState = signal<'idle' | 'saving' | 'saved' | 'offline' | 'failed' | 'conflict'>('idle');
 	readonly savedAt = signal<string | null>(null);
@@ -1016,11 +1019,7 @@ export class Inbox {
 				this.back();
 			}
 		} catch (error) {
-			this.notifier.showError(
-				this.transloco.translate(
-					statusOf(error) === 409 ? 'inbox_reconnect_needed_for' : 'inbox_refresh_failed',
-				),
-			);
+			this.notifier.showError(this.why(error, 'inbox_refresh_failed'));
 		} finally {
 			this.bulkBusy.set(false);
 			await this.reload();
@@ -1510,7 +1509,7 @@ export class Inbox {
 				await firstValueFrom(this.gateway.deleteDraft(mailboxId, gmailId));
 			} catch (error) {
 				if (statusOf(error) !== 404) {
-					this.notifier.showError(this.transloco.translate('inbox_discard_failed'));
+					this.notifier.showError(this.why(error, 'inbox_discard_failed'));
 					return;
 				}
 			}
@@ -1536,7 +1535,7 @@ export class Inbox {
 		if (!mailboxId || !draft || this.sending()) return;
 		const problem = draftProblem(draft, this.files());
 		if (problem) {
-			this.sendProblem.set(problem);
+			this.sendProblem.set({ key: problem, params: {} });
 			return;
 		}
 		this.sendProblem.set(null);
@@ -1597,12 +1596,7 @@ export class Inbox {
 				);
 				return;
 			}
-			if (status === 409 && this.draft()?.gmailDraftId) {
-				// A reconnect, or this draft is already on its way from another tab.
-				this.sendProblem.set('inbox_already_sending');
-				return;
-			}
-			this.sendProblem.set(SEND_FAILED[status] ?? 'inbox_not_sent');
+			this.sendProblem.set(this.refusal(error, SEND_FAILED[status] ?? 'inbox_not_sent'));
 			if (status === 400 || status === 404) await this.reload();
 		} finally {
 			this.sending.set(false);
@@ -1697,7 +1691,7 @@ export class Inbox {
 					: this.gateway.createSavedReply(mailboxId, { title, body, scope: edit.scope }),
 			);
 		} catch (error) {
-			this.replyProblem.set(statusOf(error) === 409 ? 'inbox_reply_too_many' : 'inbox_reply_failed');
+			this.replyProblem.set(this.refusal(error, 'inbox_reply_failed'));
 			return;
 		}
 		this.replyEdit.set(null);
@@ -1714,7 +1708,7 @@ export class Inbox {
 			await firstValueFrom(this.gateway.deleteSavedReply(mailboxId, reply.id));
 		} catch (error) {
 			if (statusOf(error) !== 404) {
-				this.replyProblem.set('inbox_reply_failed');
+				this.replyProblem.set(this.refusal(error, 'inbox_reply_failed'));
 				return;
 			}
 		}
@@ -1829,9 +1823,7 @@ export class Inbox {
 			void this.router.navigate(['/inbox', key, DRAFTS_FOLDER], { queryParams: { draft: 'open', d: draftId } });
 		} catch (error) {
 			this.undone.delete(queued.outboxId);
-			this.notifier.showError(
-				this.transloco.translate(statusOf(error) === 409 ? 'inbox_undo_too_late' : 'inbox_undo_failed'),
-			);
+			this.notifier.showError(this.why(error, 'inbox_undo_failed'));
 		}
 	}
 
@@ -1903,9 +1895,7 @@ export class Inbox {
 		} catch (error) {
 			if (this.draftId() !== id) return;
 			this.draftId.set(null);
-			this.notifier.showError(
-				this.transloco.translate(statusOf(error) === 404 ? 'inbox_draft_gone' : 'inbox_gmail_unavailable'),
-			);
+			this.notifier.showError(this.why(error, 'inbox_gmail_unavailable'));
 			this.closeDraft();
 			await this.reload();
 		} finally {
@@ -1988,6 +1978,17 @@ export class Inbox {
 		} catch {
 			// A blocked store only means the Inbox opens on the first mailbox next time.
 		}
+	}
+
+	/** Why something was refused, as a word key and its values; `failed` when no answer says. */
+	private refusal(error: unknown, failed = 'inbox_gmail_unavailable'): RefusalWords {
+		return pageRefusal(error, this.transloco, MAILBOXES_PAGES, failed);
+	}
+
+	/** The same as a sentence, for the notice. */
+	private why(error: unknown, failed: string): string {
+		const { key, params } = this.refusal(error, failed);
+		return this.transloco.translate(key, params);
 	}
 
 	/** After anything changes in Gmail, the lists and counts are read again and taken fresh. */

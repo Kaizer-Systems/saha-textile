@@ -47,7 +47,7 @@ flowchart LR
 
 A super admin connects a mailbox once through Google's own sign-in. Every Settings › Mailboxes route needs `mailbox.manage` and the system Administrator role (`SUPER_ADMIN_ROLE_KEY`); the permission alone is not enough.
 
-- **Scopes.** The sign-in asks for `gmail.modify` (read, send, label, Bin), `gmail.settings.basic` (filters, vacation reply, signature) and full mail access (`https://mail.google.com/`), which Gmail requires for permanent delete. The scopes Google granted are stored per mailbox. A mailbox connected with fewer scopes keeps working; `needsReconnectFor` lists the features it cannot use until a super admin connects it again, and those routes answer 409 `mailbox_reconnect_for_feature`.
+- **Scopes.** The sign-in asks for `gmail.modify` (read, send, label, Bin), `gmail.settings.basic` (filters, vacation reply, signature) and full mail access (`https://mail.google.com/`), which Gmail requires for permanent delete. The scopes Google granted are stored per mailbox. A mailbox connected with fewer scopes keeps working; `needsReconnectFor` lists the features it cannot use until a super admin connects it again, and those routes answer 409 `mailbox_reconnect_for_feature` (the settings routes `mailbox_reconnect_for_settings`).
 - **Sign-in state.** The OAuth `state` is signed with a key derived from `MAILBOX_TOKEN_KEY`, expires after 10 minutes, and its nonce is stored hashed in `oauthStates` so it works once. The callback trusts the state, not the session cookie, because the access cookie can expire while someone reads Google's consent screen. It then checks that the admin who started it is still an active super admin.
 - **Allowed addresses.** Only addresses on `MAILBOX_DOMAIN` are accepted.
 - **Tokens.** The refresh token is encrypted before it is stored. See [Mailbox tokens](../backend/security-and-identity#mailbox-tokens). Access tokens live in memory only: calls at the same moment share one refresh, a refresh that fails or gets no answer in 15 seconds is not kept, and when Gmail refuses a token, a new one is fetched and the call is made once more.
@@ -183,6 +183,17 @@ People with a mailbox's Settings right see **Mailbox settings** in the Inbox sid
 
 Every send writes a `mailbox.message_sent` audit record with Gmail's message and thread ids. Gmail records only that the mailbox sent a message; the Inbox reads these records to show which operator sent each reply from the admin.
 
+### How a refusal is said
+
+Every refusal of the mailbox and Inbox routes travels as a code in the answer's `issues`, with the values its words name, and the admin says it in the reader's language (`MAILBOXES_PAGES` in `core/accounts/page-refusals.ts`, words `mbx_problem_<code>` or the Inbox's own).
+
+- **A missing right names itself.** 403 answers `mailbox_right_missing_<right>`, and the words name the right to ask for.
+- **On the page.** The compose box, the saved replies popup, Mailbox settings, and a list or conversation that could not be read keep the reason on screen. Every other step says it in the notice. An answer with no code keeps the page's general sentence.
+- **By status.** What the page does next still follows the status: 412 opens the collision or draft-version choice, 404 on a draft starts a new one, and 409 on the Access popup shows the newer list.
+- **Orders to suppliers.** An order emailed from the purchase order page says a mailbox's refusal in the same words (`PURCHASE_NAMED` in `core/purchasing/purchase-refusal.ts`).
+
+`pnpm check:refusal-words` fails when a code has no words in both languages.
+
 ### Gmail calls
 
 `GmailMailbox` in `packages/adapters-mail-gmail` keeps Gmail traffic inside the mailbox quota.
@@ -195,7 +206,7 @@ Every send writes a `mailbox.message_sent` audit record with Gmail's message and
 | Rate-limit retries      | A call Gmail refuses as too fast is retried after 500 ms and again after 1,500 ms                                                                                                                                                                              |
 | List cache              | A folder page is reused while the mailbox's `historyId` is unchanged (200 pages kept)                                                                                                                                                                          |
 | Conversation-line cache | A list line is reused while that conversation's `historyId` is unchanged (5,000 lines kept)                                                                                                                                                                    |
-| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 with no detail                                                                                                                                                              |
+| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 (`gmail_refused` when Gmail turned the change down, else `gmail_not_answering`)                                                                                             |
 | Last checked            | Written at most every 5 minutes per mailbox, however many people have it open                                                                                                                                                                                  |
 | Label list              | Reused while the mailbox's `historyId` is unchanged; counts read once per label otherwise                                                                                                                                                                      |
 | Batch changes           | `messages.batchModify` and `messages.batchDelete`, at most 1,000 ids per call                                                                                                                                                                                  |

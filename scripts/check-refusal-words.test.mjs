@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { FOLDERS, codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
+import { codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
 
 /**
  * The refusal-words guard: which codes it reads out of a service (a helper's own parameter, a type that lists its
@@ -68,6 +68,8 @@ const FILES = {
 				throw new ConflictException({ code: 'receipt_missing', message: 'In English' });
 			}
 		}`,
+	'apps/api/src/main.ts': 'export {};',
+	'apps/api/src/banks/banks.service.test.ts': 'export {};',
 	'apps/admin/src/app/bank.ts': `
 		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long', 'line_empty', 'line_twice', 'row_needs_price']);
 		export const NAMED = { account_unknown: 'account_gone' };`,
@@ -76,8 +78,6 @@ for (const [file, text] of Object.entries(FILES)) {
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), text);
 }
-// Every folder the check reads, so one added to its list needs no change here.
-for (const folder of FOLDERS) mkdirSync(join(root, 'apps/api/src', folder), { recursive: true });
 
 const files = serviceFiles(root);
 const thrown = refusalsThrown(files, root);
@@ -112,6 +112,14 @@ const judged = (more = {}) =>
 const problems = (list) => list.filter((one) => one.problem).map(({ code, problem }) => [code, problem]);
 
 describe('what the guard reads', () => {
+	test('every folder of the API is read, with no list to forget one in; tests are left out', () => {
+		assert.deepEqual(files, [
+			'apps/api/src/banks/banks.service.ts',
+			'apps/api/src/ledger/accounts-refusal.ts',
+			'apps/api/src/main.ts',
+		]);
+	});
+
 	test('a code handed to a helper by itself or in a problem, every answer of a type, and a code before its value', () => {
 		assert.deepEqual(
 			thrown.map(({ by, code }) => [by, code]),
@@ -183,6 +191,31 @@ describe('what the guard says', () => {
 			judge([refusal], { root, screens: [{ ...SCREEN, also: 'box_' }], words: [said(words)] })[0];
 		assert.equal(of(['box_box_closed']).problem, null);
 		assert.equal(of(['bank_box_closed']).problem, 'not-listed');
+	});
+
+	test('a code its screen answers with more than one line of words, or with none, needs no key; any other still does', () => {
+		const screens = [{ file: 'banks/', prefix: 'bank_', without: ['price_moved'] }];
+		const of = (code) =>
+			judge([{ file: 'banks/banks.service.ts', by: 'one', line: 1, code }], {
+				root,
+				screens,
+				words: [said([])],
+			})[0];
+		assert.deepEqual([of('price_moved').key, of('price_moved').problem], [null, null]);
+		assert.equal(of('price_gone').problem, 'no-words');
+	});
+
+	test('a step that is closed is said by its reason, the value of its code', () => {
+		const screens = [{ file: 'banks/', prefix: 'bank_why_', strip: /^bank_[a-z]+_closed:/, also: 'bank_problem_' }];
+		const words = [said(['bank_why_too_late', 'bank_problem_gone'])];
+		const of = (code) =>
+			judge([{ file: 'banks/banks.service.ts', by: 'one', line: 1, code }], { root, screens, words })[0];
+		assert.deepEqual(
+			[of('bank_extend_closed:too_late').key, of('bank_extend_closed:too_late').problem],
+			['bank_why_too_late', null],
+		);
+		assert.equal(of('gone').key, 'bank_problem_gone');
+		assert.equal(of('bank_extend_closed:too_early').problem, 'no-words');
 	});
 
 	test('a code with words in one language only has no words', () => {

@@ -286,6 +286,11 @@ describe('printing', () => {
 		gateway.statementsPdf.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await c.print();
 		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_failed');
+		// Nobody in reach has earned a commission: said in words, not as a failed file.
+		const issues = [{ code: 'commission_statement_none', message: 'commission_statement_none' }];
+		gateway.statementsPdf.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })) as never);
+		await c.print();
+		expect(notifier.showError).toHaveBeenLastCalledWith('scm_err_commission_statement_none');
 		expect([h.saved.mock.calls.length, c.printing()]).toEqual([0, false]);
 	});
 });

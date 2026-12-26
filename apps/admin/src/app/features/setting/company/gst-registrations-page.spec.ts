@@ -267,15 +267,20 @@ describe('adding and editing a registration (G1, G2)', () => {
 		);
 	});
 
-	it('says that somebody saved a registration meanwhile, and keeps the form open', async () => {
-		const issues = [{ message: 'gst_registration_changed', code: 'gst_registration_changed' }];
+	it.each([
+		'gst_registration_changed',
+		'gst_registration_not_found',
+		'gstin_already_registered',
+		'company_edit_needed',
+	])('says why a registration was refused (%s), and keeps the form open', async (code) => {
+		const issues = [{ message: code, code }];
 		const { fixture, page, notifier } = await opened({
 			gateway: { saveRegistration: vi.fn(() => throwError(() => ({ error: { issues } }))) },
 		});
 		page.edit(IN_FORCE);
 		await settle(fixture);
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('co_problem_gst_registration_changed');
+		expect(notifier.showError).toHaveBeenCalledWith(`co_problem_${code}`);
 		expect(page.draft()?.id).toBe('reg_1');
 	});
 

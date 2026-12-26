@@ -151,7 +151,7 @@ export class StatutoryPaymentsService {
 		const key = `${returnKey}:${write.reference}`;
 		const postingKey = await this.postingKey(`statutoryPayment:${key}`);
 		const at = now.toISOString();
-		const paid = await this.tx
+		await this.tx
 			.withTransaction(async (context) => {
 				const voucher = await this.ledger.post(
 					{
@@ -205,7 +205,21 @@ export class StatutoryPaymentsService {
 						},
 						context,
 					);
-				return voucher;
+				await this.log.append(
+					by,
+					'statutory.payment.record',
+					'statutoryPayment',
+					key,
+					[
+						{
+							field: 'amount',
+							before: null,
+							after: (amount + (interest?.paise ?? 0) + (damages?.paise ?? 0)) / 100,
+						},
+					],
+					{ voucherId: voucher.id },
+					context,
+				);
 			})
 			.catch((error: unknown) => {
 				if (
@@ -215,14 +229,6 @@ export class StatutoryPaymentsService {
 					throw new ConflictException(accountsRefusal('statutory_already_paid'));
 				throw error;
 			});
-		await this.log.append(
-			by,
-			'statutory.payment.record',
-			'statutoryPayment',
-			key,
-			[{ field: 'amount', before: null, after: (amount + (interest?.paise ?? 0) + (damages?.paise ?? 0)) / 100 }],
-			{ voucherId: paid.id },
-		);
 		const paidPaise = paidBefore + amount;
 		const full = found.paidOn ?? (paidPaise >= found.amountPaise ? write.paidOn : null);
 		return {
@@ -293,13 +299,16 @@ export class StatutoryPaymentsService {
 			);
 			// Someone undid it at the same moment: this transaction is undone and theirs stands.
 			if (!taken) throw new ConflictException(accountsRefusal('statutory_payment_not_found'));
+			await this.log.append(
+				by,
+				'statutory.payment.undo',
+				'statutoryPayment',
+				base,
+				[],
+				{ reason: write.reason, on, amountPaise: payment.amountPaise, voucherId: payment.voucherId },
+				context,
+			);
 			return taken;
-		});
-		await this.log.append(by, 'statutory.payment.undo', 'statutoryPayment', base, [], {
-			reason: write.reason,
-			on,
-			amountPaise: payment.amountPaise,
-			voucherId: payment.voucherId,
 		});
 		return { undone };
 	}

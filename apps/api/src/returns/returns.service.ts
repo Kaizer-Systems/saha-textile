@@ -923,8 +923,8 @@ export class ReturnsService {
 		await this.tx.withTransaction(async (context) => {
 			await this.notes.insert(note, context);
 			await this.saveReturn(entry, { creditNoteId: note.id }, actorId, now, context);
+			await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { from: entry.number }, context);
 		});
-		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { from: entry.number });
 		return note;
 	}
 

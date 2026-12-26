@@ -555,26 +555,30 @@ export class PayrollService {
 		after: Employee,
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
+		context?: TransactionContext,
 	): Promise<void> {
 		const was = before?.userId ?? null;
 		if (was === after.userId) return;
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: principal?.userId ?? null,
-			targetUserId: after.userId ?? was,
-			audience: 'admin',
-			action: 'payroll.employee.login',
-			entityType: 'employee',
-			entityId: after.id,
-			severity: 'info',
-			retentionTier: 'books',
-			diffs: [{ field: 'userId', before: was, after: after.userId }],
-			metadata: { name: after.name },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: now.toISOString(),
-		});
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: principal?.userId ?? null,
+				targetUserId: after.userId ?? was,
+				audience: 'admin',
+				action: 'payroll.employee.login',
+				entityType: 'employee',
+				entityId: after.id,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs: [{ field: 'userId', before: was, after: after.userId }],
+				metadata: { name: after.name },
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: now.toISOString(),
+			},
+			context,
+		);
 	}
 
 	async createEmployee(
@@ -627,16 +631,16 @@ export class PayrollService {
 			updatedAt: now.toISOString(),
 		};
 		await this.personDays?.check(current, next, datePersonOf(principal), now);
-		const saved = await this.keyed(() =>
+		return this.keyed(() =>
 			this.transactions.withTransaction(async (context) => {
 				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
 				for (const draft of drafts) await this.save(draft, draft.version, context);
-				return this.employees.save(next, version, context);
+				const saved = await this.employees.save(next, version, context);
+				await this.openingPay?.log(current, saved, principal, now, context);
+				await this.logLogin(current, saved, principal, now, context);
+				return saved;
 			}),
 		);
-		await this.openingPay?.log(current, saved, principal, now);
-		await this.logLogin(current, saved, principal, now);
-		return saved;
 	}
 
 	/**

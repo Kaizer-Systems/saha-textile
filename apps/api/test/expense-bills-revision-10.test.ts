@@ -124,7 +124,7 @@ function build(
 		{ listRegistrations: async () => REGISTRATIONS } as never,
 		ledger as never,
 		{ issue: async () => 'EB/26-27/000042' } as never,
-		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
+		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		{ insert: vi.fn(), forDocument: vi.fn() } as never,
 		log as never,
 		null,
@@ -239,10 +239,18 @@ describe('H4: the supplier’s credit and debit notes', () => {
 				{ number: 'CN/2026/0912', taxableINR: 1_000, igstINR: 180, totalINR: 1_180, journalVoucherId: 'jv_9' },
 			],
 		});
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.creditNote', 'expenseBill', 'eb_1', [], {
-			number: 'CN/2026/0912',
-			totalINR: 1_180,
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'expenseBill.creditNote',
+			'expenseBill',
+			'eb_1',
+			[],
+			{
+				number: 'CN/2026/0912',
+				totalINR: 1_180,
+			},
+			{ session: 'tx' },
+		);
 		// Dated the 12th and keyed on the 30th: the books' own line of the log says so, with whose note it is.
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			stamp: { date: '2026-11-12', keyedLate: 18, kind: 'supplierBills' },

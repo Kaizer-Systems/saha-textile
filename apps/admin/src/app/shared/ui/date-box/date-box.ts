@@ -593,6 +593,11 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	/** Down, Enter or Space opens the calendar and goes into it; Tab leaves the box and shuts it. */
 	protected keyed(event: KeyboardEvent, menu: NgbDropdown): void {
 		if (event.key === 'Tab') menu.close();
+		// Esc shuts the calendar alone: what the box stands in, a pop-up or a menu, hears of the next one.
+		if (event.key === 'Escape' && menu.isOpen()) {
+			event.stopPropagation();
+			menu.close();
+		}
 		if (!OPENING_KEYS.has(event.key)) return;
 		event.preventDefault();
 		this.open(menu, true);

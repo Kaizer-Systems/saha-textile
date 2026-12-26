@@ -497,14 +497,18 @@ export class FeeInvoicesService {
 				matchedAt: now.toISOString(),
 			};
 			await this.store.saveFeeInvoice(next, context);
+			await this.log.append(
+				by,
+				'feeInvoice.match',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{ chargesDiffPaise: chargesDiff, gstDiffPaise: gstDiff },
+				context,
+			);
 			return next;
 		});
-		const matched = await matching.catch(this.register.rethrow(own));
-		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
-			chargesDiffPaise: chargesDiff,
-			gstDiffPaise: gstDiff,
-		});
-		return matched;
+		return matching.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -550,14 +554,21 @@ export class FeeInvoicesService {
 				matchedAt: now.toISOString(),
 			};
 			await this.store.saveFeeInvoice(next, context);
+			await this.log.append(
+				by,
+				'feeInvoice.match',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{
+					chargesDiffPaise: chargesPaise - booked.chargesPaise,
+					gstDiffPaise: gstPaise - booked.gstPaise,
+				},
+				context,
+			);
 			return next;
 		});
-		const matched = await matching.catch(this.register.rethrow(own));
-		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
-			chargesDiffPaise: chargesPaise - booked.chargesPaise,
-			gstDiffPaise: gstPaise - booked.gstPaise,
-		});
-		return matched;
+		return matching.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -588,7 +599,7 @@ export class FeeInvoicesService {
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
 		const run = invoice.matchRun ?? 0;
-		const next = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const reversal = await this.ledger.undoByKeys(
 				keys,
 				{ on, reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}` },
@@ -627,10 +638,17 @@ export class FeeInvoicesService {
 			// Someone unmatched it at the same moment: this transaction is undone and theirs stands.
 			if (!(await this.store.unmatchFeeInvoice(saved, run, context)))
 				throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+			await this.log.append(
+				by,
+				'feeInvoice.unmatch',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{ reason: write.reason, on },
+				context,
+			);
 			return saved;
 		});
-		await this.log.append(by, 'feeInvoice.unmatch', 'feeInvoice', invoice.id, [], { reason: write.reason, on });
-		return next;
 	}
 
 	/**

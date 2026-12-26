@@ -290,15 +290,22 @@ export class BundleAdminService {
 			showOnShop: body.showOnShop,
 			lowStockThreshold: body.lowStockThreshold,
 		};
-		await this.catalog.inTransaction(async () => {
+		await this.catalog.inTransaction(async (context) => {
 			await this.products.save(next);
 			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
+			await this.catalog.record(
+				actor,
+				'catalog.bundle.details',
+				product.id,
+				{ showOnShop: body.showOnShop },
+				undefined,
+				context,
+			);
 		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
 		await this.catalog.syncSaved(product, next);
-		await this.catalog.record(actor, 'catalog.bundle.details', product.id, { showOnShop: body.showOnShop });
 		return { id: product.id, slug: next.slug };
 	}
 

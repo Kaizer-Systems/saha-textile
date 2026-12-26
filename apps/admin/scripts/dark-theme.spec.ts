@@ -184,9 +184,12 @@ describe('the real admin theme', () => {
 			0,
 		);
 	const strongestFirst = new Map<string, { selector: string; value: string; rank: number }[]>();
-	/** Everything the admin's two stylesheets say about a property, the light one read first, as in the browser. */
-	const rulesFor = (prop: string) => {
-		const known = strongestFirst.get(prop);
+	/**
+	 * Everything the admin's two stylesheets say about a property, the light one read first, as in the browser: at rest,
+	 * or for an element `reached` with the Tab key while the cursor is elsewhere.
+	 */
+	const rulesFor = (prop: string, reached = false) => {
+		const known = strongestFirst.get(`${prop} ${reached}`);
 		if (known) return known;
 		const found: { selector: string; value: string; rank: number }[] = [];
 		for (const root of [lightRoot, darkRoot]) {
@@ -194,13 +197,18 @@ describe('the real admin theme', () => {
 				const rule = decl.parent as postcss.Rule;
 				// Only the plain states: no hover, no before or after, no rule for one screen width.
 				if (rule.parent?.type !== 'root') return;
-				for (const selector of rule.selectors.filter((one) => !/:(?!not\()/.test(one)))
-					found.unshift({ selector, value: decl.value, rank: weight(selector) + (decl.important ? 1e6 : 0) });
+				for (const written of rule.selectors) {
+					const selector = reached
+						? written.replace(/:focus(-visible)?(?![\w-])|:not\(:hover\)/g, '') || '*'
+						: written;
+					if (/:(?!not\(|root)/.test(selector)) continue;
+					found.unshift({ selector, value: decl.value, rank: weight(written) + (decl.important ? 1e6 : 0) });
+				}
 			});
 		}
 		// The sort keeps the order of equals, so the last written stands before the ones above it.
 		found.sort((a, b) => b.rank - a.rank);
-		strongestFirst.set(prop, found);
+		strongestFirst.set(`${prop} ${reached}`, found);
 		return found;
 	};
 	/**
@@ -208,8 +216,8 @@ describe('the real admin theme', () => {
 	 * most closely, then the last one written. An element is judged where it stands, because the theme writes some
 	 * rules for everything on a page.
 	 */
-	const painted = (element: Element, prop: string) =>
-		rulesFor(prop).find((rule) => element.matches(rule.selector))?.value ?? '';
+	const painted = (element: Element, prop: string, reached = false) =>
+		rulesFor(prop, reached).find((rule) => element.matches(rule.selector))?.value ?? '';
 	/** The same for what an element takes from the ones around it: its words' colour, a named colour. */
 	const inherited = (element: Element, prop: string): string => {
 		for (let at: Element | null = element; at; at = at.parentElement) {
@@ -230,15 +238,20 @@ describe('the real admin theme', () => {
 		if (strength) return over('#ffffff', ground, Number(strength));
 		return value.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3');
 	};
-	/** Puts a piece of a screen into the dark page while `look` reads it: on a page's card, or in a popup beside it. */
-	const inTheDark = (html: string, look: (at: Element) => void, place: 'page' | 'popup' = 'page') => {
+	/** Puts a piece of a screen into the page while `look` reads it: on a page's card, or in a popup beside it. */
+	const shown = (
+		mode: 'light' | 'dark',
+		html: string,
+		look: (at: Element) => void,
+		place: 'page' | 'popup' = 'page',
+	) => {
 		const outer = document.createElement('div');
 		outer.innerHTML =
 			place === 'page'
 				? `<div class="page-wrapper"><div class="page-body-wrapper"><div class="page-body"><div class="card">
 					<div class="card-body">${html}</div></div></div></div></div>`
 				: `<div class="modal"><div class="modal-dialog"><div class="modal-content"><div class="modal-body">${html}</div></div></div></div>`;
-		document.body.classList.add('dark-only');
+		document.body.classList.toggle('dark-only', mode === 'dark');
 		document.body.append(outer);
 		try {
 			look(outer);
@@ -247,6 +260,8 @@ describe('the real admin theme', () => {
 			document.body.classList.remove('dark-only');
 		}
 	};
+	const inTheDark = (html: string, look: (at: Element) => void, place?: 'page' | 'popup') =>
+		shown('dark', html, look, place);
 	const HEX = /^#[0-9a-f]{6}$/;
 
 	it('draws the grey note box as a dark surface whose words, help lines and links can be read', () => {
@@ -324,6 +339,109 @@ describe('the real admin theme', () => {
 			expect(ground).toMatch(HEX);
 			expect(contrast(asSeen(inherited(card, 'color'), card, ground), ground)).toBeGreaterThanOrEqual(AA_TEXT);
 		});
+	});
+
+	it.each(['page', 'popup'] as const)('writes everything in a red box in white, on a %s', (place) => {
+		inTheDark(
+			`<div class="alert alert-danger"><b>2 days need an answer</b> <a href="/">a link</a>
+			<button class="btn btn-link p-0">Go to it</button>
+			<table class="mb-0 table"><tbody><tr><th>Day</th><td>Fri, 25 Dec 2026</td>
+			<td><button class="btn btn-sm btn-outline">Open the day</button></td></tr></tbody></table></div>`,
+			(at) => {
+				const box = at.querySelector('.alert') as Element;
+				const [, red, strength] =
+					/^rgba\((\d+, \d+, \d+), ([\d.]+)\)$/.exec(painted(box, 'background-color')) ?? [];
+				const hex = `#${(red ?? '')
+					.split(', ')
+					.map((one) => Number(one).toString(16).padStart(2, '0'))
+					.join('')}`;
+				expect(hex).toMatch(HEX);
+				// The red is see-through: a page's card or a popup lies under it.
+				const under = at.querySelector(place === 'page' ? '.card' : '.modal-content') as Element;
+				const ground = over(hex, asSeen(painted(under, 'background-color'), box), Number(strength));
+				for (const word of box.querySelectorAll('b, a, button, th, td')) {
+					const ink = asSeen(inherited(word, 'color'), word, ground);
+					expect(ink, word.outerHTML).toMatch(HEX);
+					expect(contrast(ink, ground), word.outerHTML).toBeGreaterThanOrEqual(AA_TEXT);
+				}
+				const button = box.querySelector('.btn-outline') as Element;
+				expect(painted(button, 'border-color')).toBe('#fff');
+				// Under the cursor the button is filled with the deep theme colour, and keeps its white words.
+				const fill = asSeen('var(--theme-strong)', button);
+				expect(fill).toMatch(HEX);
+				expect(theme).toMatch(/\.btn-outline:hover \{\s*background-color: var\(--theme-strong\) !important/);
+				expect(contrast('#ffffff', fill), 'under the cursor').toBeGreaterThanOrEqual(AA_TEXT);
+			},
+			place,
+		);
+	});
+
+	it.each(['light', 'dark'] as const)(
+		'keeps the fill and the words of a button reached with the Tab key, and draws a ring round it, in %s mode',
+		(mode) => {
+			const card = mode === 'light' ? '#ffffff' : '#1c2128';
+			shown(
+				mode,
+				`<a class="btn btn-theme" href="/">Add Tag</a><button class="btn btn-theme">Save Tag</button>
+				<button class="btn btn-primary">Apply</button><button class="btn btn-secondary">Archive</button>
+				<button class="btn btn-danger">Delete</button><button class="btn btn-outline">Export</button>`,
+				(at) => {
+					for (const button of at.querySelectorAll('.btn')) {
+						// A fill whose colour nobody named is no fill.
+						const look = (reached: boolean) =>
+							['background-color', 'color'].map(
+								(prop) => asSeen(painted(button, prop, reached), button, card) || 'transparent',
+							);
+						const [fill, words] = look(false);
+						expect(words).toMatch(HEX);
+						// Every kind here is filled but the outlined one.
+						if (button.matches('.btn-outline')) expect(fill).toBe('transparent');
+						else expect(fill, button.outerHTML).toMatch(HEX);
+						expect(look(true), button.outerHTML).toEqual([fill, words]);
+						expect(painted(button, 'outline', true), button.outerHTML).toBe('2px solid var(--theme-ink)');
+						expect(painted(button, 'outline'), 'at rest').toBe('');
+						const ring = asSeen('var(--theme-ink)', button);
+						expect(ring).toMatch(HEX);
+						expect(contrast(ring, card), 'the ring').toBeGreaterThanOrEqual(3);
+					}
+				},
+			);
+			// Its fill is written as a whole `background`, so only what the Tab key brings is read here.
+			shown(mode, '<button class="btn btn-animation">Place Order</button>', (at) => {
+				const button = at.querySelector('.btn') as Element;
+				expect(painted(button, 'background-color', true)).toBe('var(--theme-color)');
+				expect(painted(button, 'color', true)).toBe('#fff');
+			});
+		},
+	);
+
+	it('draws that ring in white in a coloured box of dark mode', () => {
+		inTheDark(
+			`<div class="alert alert-danger"><button class="btn btn-sm btn-outline">Open the day</button></div>
+			<div class="alert alert-success"><button class="btn btn-sm btn-theme">Open the bill</button></div>`,
+			(at) => {
+				for (const button of at.querySelectorAll('.btn'))
+					expect(painted(button, 'outline-color', true)).toBe('#fff');
+			},
+		);
+	});
+
+	it('writes a coloured letter on a white badge in light mode’s colour', () => {
+		// Bootstrap's `bg-light`, which is as light in dark mode.
+		const white = '#f8f9fa';
+		for (const name of ['info', 'danger', 'warning', 'success']) {
+			inTheDark(`<span class="badge bg-light text-${name} border">H</span>`, (at) => {
+				const badge = at.querySelector('.badge') as Element;
+				expect(painted(badge, 'background-color')).toBe('rgba(var(--bs-light-rgb), var(--bs-bg-opacity))');
+				const ink = asSeen(painted(badge, 'color'), badge);
+				expect(ink, name).toMatch(HEX);
+				expect(contrast(ink, white), name).toBeGreaterThanOrEqual(AA_TEXT);
+			});
+		}
+		// Off a white badge the words keep dark mode's pale colours.
+		inTheDark('<p class="text-danger">-1</p>', (at) =>
+			expect(asSeen('var(--admin-bad)', at.querySelector('p') as Element)).toBe('#ff9b93'),
+		);
 	});
 
 	it('keeps the colour of a line drawn in a colour, on a plain box, a badge and a field', () => {

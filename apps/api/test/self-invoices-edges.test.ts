@@ -185,12 +185,20 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 		expect(s.invoices.get(draft.id)?.status).toBe('draft');
 		const second = await s.service.issue(draft.id, draft.version, owner, NOW, 'The second lorry of the month');
 		expect(second.status).toBe('issued');
-		expect(s.log.append).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.issue', 'selfInvoice', draft.id, [], {
-			number: second.number,
-			late: false,
-			besides: first.number,
-			reason: 'The second lorry of the month',
-		});
+		expect(s.log.append).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			draft.id,
+			[],
+			{
+				number: second.number,
+				late: false,
+				besides: first.number,
+				reason: 'The second lorry of the month',
+			},
+			{},
+		);
 		// Another month's is a supply of its own without a word.
 		expect((await issued(s, { forMonth: '2026-10' })).status).toBe('issued');
 	});

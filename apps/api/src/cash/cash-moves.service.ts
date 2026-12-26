@@ -97,23 +97,23 @@ export class CashMovesService {
 		if (request.kind === 'box_move') {
 			// A-67: the box must still hold it, beside the other moves approved from it and on their way. The box's turn
 			// and the approval are one transaction, so two approvals at once cannot both take the same cash.
-			const saved = await this.tx.withTransaction(async (context) => {
+			return this.tx.withTransaction(async (context) => {
 				await this.stillWaiting(request, context);
 				await this.cash.takeFromBox(box, request.amountPaise, access, context, {
 					waiting: false,
 					except: request.id,
 				});
-				return this.saved(this.store.save({ ...decided, status: 'approved' }, request.version, context));
+				const moved = await this.saved(
+					this.store.save({ ...decided, status: 'approved' }, request.version, context),
+				);
+				await this.logApproved(access.userId, id, context);
+				return moved;
 			});
-			await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
-				{ field: 'status', before: 'waiting', after: 'approved' },
-			]);
-			return saved;
 		}
 		// A deposit goes only to a bank still linked to the box's location.
 		if (!(await this.cash.banksHere(box)).some((b) => b.id === request.toId))
 			throw refuse('cash_bank_not_linked_here');
-		const saved = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			await this.stillWaiting(request, context);
 			await this.cash.takeFromBox(box, request.amountPaise, access, context, {
 				waiting: false,
@@ -136,14 +136,25 @@ export class CashMovesService {
 					context,
 				},
 			);
-			return this.saved(
+			const deposited = await this.saved(
 				this.store.save({ ...decided, status: 'approved', voucherId: voucher.id }, request.version, context),
 			);
+			await this.logApproved(access.userId, id, context);
+			return deposited;
 		});
-		await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
-			{ field: 'status', before: 'waiting', after: 'approved' },
-		]);
-		return saved;
+	}
+
+	/** The edit log's line of an approval, saved in its transaction: both are kept, or neither is. */
+	private logApproved(by: string | null, id: string, context: TransactionContext): Promise<void> {
+		return this.log.append(
+			by,
+			'cash.move.approve',
+			'cashMove',
+			id,
+			[{ field: 'status', before: 'waiting', after: 'approved' }],
+			{},
+			context,
+		);
 	}
 
 	/** B5: the receiving location counts what arrived; the move posts then, a shortfall to cash short and over. */
@@ -167,7 +178,7 @@ export class CashMovesService {
 			{ id: to.ledgerId },
 		);
 		if (typeof lines === 'string') throw refuse(lines);
-		const saved = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.ledger.post(
 				{
 					kind: 'contra',
@@ -187,7 +198,7 @@ export class CashMovesService {
 				context,
 				access.userId,
 			);
-			return this.saved(
+			const received = await this.saved(
 				this.store.save(
 					{
 						...request,
@@ -201,11 +212,17 @@ export class CashMovesService {
 					context,
 				),
 			);
+			await this.log.append(
+				access.userId,
+				'cash.move.receive',
+				'cashMove',
+				id,
+				[{ field: 'received', before: request.amountPaise / 100, after: write.receivedPaise / 100 }],
+				{},
+				context,
+			);
+			return received;
 		});
-		await this.log.append(access.userId, 'cash.move.receive', 'cashMove', id, [
-			{ field: 'received', before: request.amountPaise / 100, after: write.receivedPaise / 100 },
-		]);
-		return saved;
 	}
 
 	/** V-10: the bank accounts the books show below what they may hold, for the worklist. */

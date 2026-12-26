@@ -170,21 +170,21 @@ export class ClaimsService {
 				context,
 				now,
 			);
+			await this.log.append(
+				access.userId,
+				'cash.claim.create',
+				'expenseClaim',
+				id,
+				[],
+				stamped(
+					{ number: row.number, amountPaise: row.amountPaise, ...(lateReason ? { lateReason } : {}) },
+					stamp,
+				),
+				context,
+			);
 			return row;
 		});
-		const claim = await claiming.catch(this.register.rethrow(null));
-		await this.log.append(
-			access.userId,
-			'cash.claim.create',
-			'expenseClaim',
-			id,
-			[],
-			stamped(
-				{ number: claim.number, amountPaise: claim.amountPaise, ...(lateReason ? { lateReason } : {}) },
-				stamp,
-			),
-		);
-		return claim;
+		return claiming.catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -242,78 +242,100 @@ export class ClaimsService {
 	): Promise<ExpenseClaim> {
 		const access = await this.cash.access(principal);
 		const chart = await this.ledger.chart();
-		const decided = await this.tx.withTransaction(async (context) => {
-			const claim = await this.claimFor(id, access, context);
-			// Approved to go with a salary no payroll has taken yet (the person left before the next one, say): it can
-			// still be paid back another way, once, and the payroll then finds it paid.
-			const payNow =
-				claim.status === 'approved' &&
-				claim.payBack === 'salary' &&
-				!claim.payrollRunId &&
-				write.decision === 'approve' &&
-				write.payBack !== 'salary';
-			if (claim.status !== 'waiting' && !payNow)
-				throw new ConflictException(accountsRefusal('expense_claim_decided'));
-			if (claim.staffUserId === access.userId && !access.superAdmin)
-				throw new ForbiddenException(accountsRefusal('claim_own_approval'));
-			const at = now.toISOString();
-			const base = { ...claim, decidedAt: at, decidedBy: access.userId };
-			if (write.decision === 'reject') {
-				// A rejected claim frees its bill photo in the register, in the same transaction: the spend can be
-				// claimed again correctly, or paid another way.
-				await this.register.release({ kind: 'expenseClaim', id: claim.id }, context);
-				return this.save({ ...base, status: 'rejected', rejectReason: write.reason }, write.version, context);
-			}
-			const today = istDay(now);
-			// First of all that is saved: the person's cash of the day, when this claim is paid back in cash.
-			const cashOverLimit =
-				write.payBack === 'petty' ? await this.cashAnswer(claim, write, access, now, context) : null;
-			const paying = { access, chart, now, late: !!principal?.permissions.includes('accounts.lock') };
-			if (payNow)
-				return this.payNow(
-					{ ...claim, payBack: write.payBack, payrollMonth: null, employeeId: null, cashOverLimit },
-					write,
-					paying,
-					context,
-				);
-			const approval = await this.ledger.post(
-				{
-					kind: 'journal',
-					date: await this.bookedOn(claim, today),
-					narration: `Expense claim ${claim.number} · ${claim.staffName} · ${claim.headName}`,
-					lines: claimApprovalPosting(claim.headLedgerId, claim.amountPaise).map((line) => ({
-						...line,
-						locationId: claim.locationId,
-					})),
-					source: { type: 'expenseClaim', id: claim.id, number: claim.number },
-					idempotencyKey: `expenseClaim:${claim.id}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					// The manager approves a spend, not a month of the books: a shut month moves it by itself to the
-					// first open day, its true day in the entry's words.
-					late: 'automatic',
-				},
-				context,
+		return this.tx.withTransaction(async (context) => {
+			const decided = await this.decideIn(id, write, { access, chart, principal, now }, context);
+			// The edit log's line is saved with the decision: both are kept, or neither is.
+			await this.log.append(
 				access.userId,
+				`cash.claim.${write.decision}`,
+				'expenseClaim',
+				id,
+				[],
+				{ number: decided.number, status: decided.status },
+				context,
 			);
-			const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id, cashOverLimit };
-			if (write.payBack === 'salary')
-				return this.save(
-					{
-						...approved,
-						status: 'approved',
-						payrollMonth: today.slice(0, 7),
-						employeeId: await this.salaried(claim.staffUserId, today),
-					},
-					write.version,
-					context,
-				);
-			return this.payNow(approved, write, paying, context);
+			return decided;
 		});
-		await this.log.append(access.userId, `cash.claim.${write.decision}`, 'expenseClaim', id, [], {
-			number: decided.number,
-			status: decided.status,
-		});
-		return decided;
+	}
+
+	/** The decision itself, inside its transaction. */
+	private async decideIn(
+		id: string,
+		write: ClaimDecisionWrite,
+		by: {
+			access: CashAccess;
+			chart: Awaited<ReturnType<LedgerService['chart']>>;
+			principal: AuthenticatedPrincipal | undefined;
+			now: Date;
+		},
+		context: TransactionContext,
+	): Promise<ExpenseClaim> {
+		const { access, chart, principal, now } = by;
+		const claim = await this.claimFor(id, access, context);
+		// Approved to go with a salary no payroll has taken yet (the person left before the next one, say): it can
+		// still be paid back another way, once, and the payroll then finds it paid.
+		const payNow =
+			claim.status === 'approved' &&
+			claim.payBack === 'salary' &&
+			!claim.payrollRunId &&
+			write.decision === 'approve' &&
+			write.payBack !== 'salary';
+		if (claim.status !== 'waiting' && !payNow)
+			throw new ConflictException(accountsRefusal('expense_claim_decided'));
+		if (claim.staffUserId === access.userId && !access.superAdmin)
+			throw new ForbiddenException(accountsRefusal('claim_own_approval'));
+		const at = now.toISOString();
+		const base = { ...claim, decidedAt: at, decidedBy: access.userId };
+		if (write.decision === 'reject') {
+			// A rejected claim frees its bill photo in the register, in the same transaction: the spend can be
+			// claimed again correctly, or paid another way.
+			await this.register.release({ kind: 'expenseClaim', id: claim.id }, context);
+			return this.save({ ...base, status: 'rejected', rejectReason: write.reason }, write.version, context);
+		}
+		const today = istDay(now);
+		// First of all that is saved: the person's cash of the day, when this claim is paid back in cash.
+		const cashOverLimit =
+			write.payBack === 'petty' ? await this.cashAnswer(claim, write, access, now, context) : null;
+		const paying = { access, chart, now, late: !!principal?.permissions.includes('accounts.lock') };
+		if (payNow)
+			return this.payNow(
+				{ ...claim, payBack: write.payBack, payrollMonth: null, employeeId: null, cashOverLimit },
+				write,
+				paying,
+				context,
+			);
+		const approval = await this.ledger.post(
+			{
+				kind: 'journal',
+				date: await this.bookedOn(claim, today),
+				narration: `Expense claim ${claim.number} · ${claim.staffName} · ${claim.headName}`,
+				lines: claimApprovalPosting(claim.headLedgerId, claim.amountPaise).map((line) => ({
+					...line,
+					locationId: claim.locationId,
+				})),
+				source: { type: 'expenseClaim', id: claim.id, number: claim.number },
+				idempotencyKey: `expenseClaim:${claim.id}`,
+				mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+				// The manager approves a spend, not a month of the books: a shut month moves it by itself to the
+				// first open day, its true day in the entry's words.
+				late: 'automatic',
+			},
+			context,
+			access.userId,
+		);
+		const approved = { ...base, payBack: write.payBack, approvalVoucherId: approval.id, cashOverLimit };
+		if (write.payBack === 'salary')
+			return this.save(
+				{
+					...approved,
+					status: 'approved',
+					payrollMonth: today.slice(0, 7),
+					employeeId: await this.salaried(claim.staffUserId, today),
+				},
+				write.version,
+				context,
+			);
+		return this.payNow(approved, write, paying, context);
 	}
 
 	/** Audit A-70: cash to the person that day above the limit is paid only with an answer, which the claim keeps. */

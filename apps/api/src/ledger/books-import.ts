@@ -36,6 +36,7 @@ import {
 	type ImportedLedger,
 	type LedgerMatch,
 	type LocationRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 	dayBefore,
 } from '@saha-textile/core-domain';
@@ -188,7 +189,7 @@ export class BooksImportService {
 		);
 		// The opening journal and the import's own record stand together or not at all: the record carries the once-only
 		// key, so when two are sent at the same moment the second's save is refused and its journal leaves with it.
-		const entry = await this.transactions
+		return this.transactions
 			.withTransaction(async (context) => {
 				const voucher = await this.ledger.post(
 					{
@@ -225,6 +226,13 @@ export class BooksImportService {
 					vouchersAtImport,
 				};
 				await this.store.save(kept, context);
+				await this.log(
+					'accounts.import',
+					by,
+					id,
+					{ source: write.source, ledgers: rows.length, made: made.length },
+					context,
+				);
 				return kept;
 			})
 			.catch((error: unknown) => {
@@ -232,27 +240,34 @@ export class BooksImportService {
 					throw new ConflictException(accountsRefusal('import_already_brought_in'));
 				throw error;
 			});
-		await this.log('accounts.import', by, id, { source: write.source, ledgers: rows.length, made: made.length });
-		return entry;
 	}
 
-	private log(action: string, by: string | null, id: string, metadata: Record<string, unknown>) {
-		return this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: by,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType: 'booksImport',
-			entityId: id,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: [],
-			metadata,
-			requestId: null,
-			ipHash: null,
-			createdAt: new Date().toISOString(),
-		} as never);
+	private log(
+		action: string,
+		by: string | null,
+		id: string,
+		metadata: Record<string, unknown>,
+		context: TransactionContext,
+	) {
+		return this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: by,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: 'booksImport',
+				entityId: id,
+				severity: 'info',
+				retentionTier: 'financial_security',
+				diffs: [],
+				metadata,
+				requestId: null,
+				ipHash: null,
+				createdAt: new Date().toISOString(),
+			} as never,
+			context,
+		);
 	}
 
 	async list(): Promise<BooksImport[]> {
@@ -265,14 +280,18 @@ export class BooksImportService {
 		if (!entry) throw new NotFoundException(accountsRefusal('import_not_found'));
 		if (entry.undoneAt) throw refuse('import_undone');
 		if ((await this.voucherCount()) > entry.vouchersAtImport + 1) throw refuse('import_books_in_use');
-		await this.ledger.reverse(
-			entry.voucherId,
-			{ date: dayBefore(entry.startOn), reason: 'Import undone', idempotencyKey: `booksImportUndo:${id}` },
-			principal,
-		);
 		const undone = { ...entry, undoneAt: now.toISOString(), undoneBy: principal?.userId ?? null };
-		await this.store.save(undone);
-		await this.log('accounts.import.undo', undone.undoneBy, id, {});
+		// The reversal, the record and the edit log's line are one transaction. However many ledgers came in, it saves
+		// one voucher with as many lines as the opening journal had, which bringing them in saved the same way.
+		await this.transactions.withTransaction(async (context) => {
+			await this.ledger.reverse(
+				entry.voucherId,
+				{ date: dayBefore(entry.startOn), reason: 'Import undone', idempotencyKey: `booksImportUndo:${id}` },
+				principal,
+			);
+			await this.store.save(undone, context);
+			await this.log('accounts.import.undo', undone.undoneBy, id, {}, context);
+		});
 		return BooksImport.parse(undone);
 	}
 }

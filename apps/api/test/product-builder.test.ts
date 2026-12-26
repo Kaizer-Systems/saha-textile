@@ -10,6 +10,8 @@ import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
 
 const both = { en: 'Text', bn: 'Texte' };
+/** The transaction a save runs in. */
+const TX = { session: 'tx' };
 const product = (over: Record<string, unknown> = {}) =>
 	Product.parse({
 		id: 'prd_1',
@@ -330,7 +332,7 @@ describe('TaxonomyService', () => {
 	let spots: Array<ReturnType<typeof placement>>;
 	const repositories = () => {
 		const catalog = {
-			inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+			inTransaction: vi.fn(async (write: (context: object) => Promise<void>) => write(TX)),
 			record: vi.fn(async () => undefined),
 			upsertRedirect: vi.fn(async () => undefined),
 			syncSearch: vi.fn(async () => undefined),
@@ -419,6 +421,9 @@ describe('TaxonomyService', () => {
 			'catalog.category.save',
 			'cat_1',
 			expect.objectContaining({ hsnFrom: '5007', hsnTo: '5208', productsUpdated: ['ST-1', 'ST-2'] }),
+			undefined,
+			// The save's own transaction.
+			TX,
 		]);
 	});
 

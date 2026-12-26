@@ -42,6 +42,7 @@ import {
 	type GstReturnRepository,
 	type RoleRepository,
 	type ShopDetailsRepository,
+	type TransactionContext,
 	booksFactsOf,
 	booksStartForPosting,
 	booksStartMoveProblem,
@@ -249,8 +250,7 @@ export class CompanyService implements OnModuleInit {
 			updatedAt: at,
 			updatedBy: actorId,
 		});
-		await this.saveWithStart(next, before.booksStartOn, expectedUpdatedAt).catch(profileChanged);
-		await this.logChanges('company.books_start.confirm', 'companyProfile', 'profile', before, next, actorId);
+		await this.saveWithStart('company.books_start.confirm', before, next, expectedUpdatedAt, actorId);
 		return this.booksStart();
 	}
 
@@ -267,20 +267,24 @@ export class CompanyService implements OnModuleInit {
 	}
 
 	/**
-	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction.
-	 * A first start moves nothing: no load is posted before there is one.
+	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
+	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one.
 	 */
 	private async saveWithStart(
+		action: string,
+		before: CompanyProfile | null,
 		next: CompanyProfile,
-		current: string | null,
 		expectedUpdatedAt: string | null,
+		actorId: string | null,
 	): Promise<void> {
+		const current = before?.booksStartOn;
 		const start = next.booksStartOn;
-		if (!this.openingStock || !current || !start || start === current)
-			return this.repository.saveProfile(next, expectedUpdatedAt);
-		return this.openingStock.moveWith({ from: current, to: start }, (context) =>
-			this.repository.saveProfile(next, expectedUpdatedAt, context),
-		);
+		const write = async (context?: TransactionContext) => {
+			await this.repository.saveProfile(next, expectedUpdatedAt, context).catch(profileChanged);
+			await this.logChanges(action, 'companyProfile', 'profile', before, next, actorId, context);
+		};
+		if (!this.openingStock || !current || !start || start === current) return write();
+		return this.openingStock.moveWith({ from: current, to: start }, write);
 	}
 
 	/** The books start among the days it may be; `path` is what the route calls it. */
@@ -432,9 +436,8 @@ export class CompanyService implements OnModuleInit {
 		if (problems.length) throw refuse(problems);
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
-		await this.saveWithStart(next, kept, expectedUpdatedAt).catch(profileChanged);
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
-		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);
+		await this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
 		return next;
 	}
 
@@ -514,6 +517,7 @@ export class CompanyService implements OnModuleInit {
 		before: T | null,
 		after: T,
 		actorId: string | null,
+		context?: TransactionContext,
 	): Promise<void> {
 		const skip = new Set(['revision', 'updatedAt', 'updatedBy', 'createdAt']);
 		const was = (before ?? {}) as Record<string, unknown>;
@@ -534,6 +538,7 @@ export class CompanyService implements OnModuleInit {
 				diffs,
 				createdAt: new Date().toISOString(),
 			}),
+			context,
 		);
 	}
 

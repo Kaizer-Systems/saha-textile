@@ -28,6 +28,7 @@ import type {
 	AuditLogRepository,
 	ProductRepository,
 	ProductTagRepository,
+	TransactionContext,
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -130,12 +131,19 @@ export class ProductTagsService {
 	async remove(id: string, actorUserId: string | null): Promise<ProductTagRemoved> {
 		const tag = await this.tags.findById(id);
 		if (!tag) throw noSuchTag();
-		const products = await this.transactions.withTransaction(async () => {
+		const products = await this.transactions.withTransaction(async (context) => {
 			const uses = (await this.tags.uses([id], new Date())).get(id);
 			if (uses) throw inUse(tag, uses);
-			return this.tags.remove(id);
+			const taken = await this.tags.remove(id);
+			await this.record(
+				actorUserId,
+				'catalog.product_tag.delete',
+				id,
+				{ name: tag.name, products: taken },
+				context,
+			);
+			return taken;
 		});
-		await this.record(actorUserId, 'catalog.product_tag.delete', id, { name: tag.name, products });
 		return { products };
 	}
 
@@ -151,7 +159,7 @@ export class ProductTagsService {
 			if (product) found.set(id, product);
 		}
 		const tagsOnThem = [...new Set([...found.values()].flatMap((product) => product.tags))];
-		const changed = body.dryRun ? null : await this.write(body, [...found.keys()]);
+		const changed = body.dryRun ? null : await this.write(body, [...found.keys()], actorUserId);
 		const rows = body.ids.map((id): ProductBulkRow => {
 			const blank = { id, title: '', gaps: [], copyId: null, copySku: null };
 			const product = found.get(id);
@@ -167,20 +175,17 @@ export class ProductTagsService {
 				reason: does ? null : 'tags_same',
 			};
 		});
-		if (changed?.size) {
-			await this.record(actorUserId, 'catalog.product_tag.bulk', null, {
-				products: [...changed],
-				putOn: body.putOn,
-				takeOff: body.takeOff,
-			});
-			await this.pricesFollow([...changed], [...body.putOn, ...body.takeOff]);
-		}
+		if (changed?.size) await this.pricesFollow([...changed], [...body.putOn, ...body.takeOff]);
 		return ProductBulkTagsResult.parse({ dryRun: body.dryRun, rows, tagsOnThem });
 	}
 
 	/** The products the change reached. The tags put on are held first: one deleted meanwhile refuses the whole change. */
-	private write(body: ProductBulkTagsWrite, productIds: readonly string[]): Promise<Set<string>> {
-		return this.transactions.withTransaction(async () => {
+	private write(
+		body: ProductBulkTagsWrite,
+		productIds: readonly string[],
+		actorUserId: string | null,
+	): Promise<Set<string>> {
+		return this.transactions.withTransaction(async (context) => {
 			const held = await this.tags.hold(body.putOn);
 			if (held.length < new Set(body.putOn).size)
 				throw new BadRequestException(
@@ -188,6 +193,14 @@ export class ProductTagsService {
 				);
 			const changed = new Set<string>();
 			for (const id of productIds) if (await this.tags.changeOnProduct(id, body)) changed.add(id);
+			if (changed.size)
+				await this.record(
+					actorUserId,
+					'catalog.product_tag.bulk',
+					null,
+					{ products: [...changed], putOn: body.putOn, takeOff: body.takeOff },
+					context,
+				);
 			return changed;
 		});
 	}
@@ -206,6 +219,7 @@ export class ProductTagsService {
 		action: string,
 		entityId: string | null,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -225,6 +239,6 @@ export class ProductTagsService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

@@ -269,6 +269,20 @@ export class SupplierPrepaymentsService {
 				createdBy: by,
 			});
 			await this.vouchers.insert(paid, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.advance',
+				'paymentVoucher',
+				paid.id,
+				[],
+				{
+					number: paid.number,
+					supplier: supplier.legalName,
+					amountINR: paid.amountINR,
+					...overLimitFacts(paid.cashOverLimit),
+				},
+				context,
+			);
 			return { voucher: paid, made: true };
 		});
 		if (!made) {
@@ -280,14 +294,7 @@ export class SupplierPrepaymentsService {
 				(voucher.reference ?? null) === (write.reference ?? null) &&
 				(voucher.paidFromLedgerId ?? null) === paidFromLedgerId;
 			if (!same) throw bookedAlready('supplier_advance_already_booked', { number: voucher.number });
-			return voucher;
 		}
-		await this.log.append(by, 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
-			number: voucher.number,
-			supplier: supplier.legalName,
-			amountINR: voucher.amountINR,
-			...overLimitFacts(voucher.cashOverLimit),
-		});
 		return voucher;
 	}
 
@@ -313,7 +320,7 @@ export class SupplierPrepaymentsService {
 		const { billTaxDay } = this;
 		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
 		const at = now.toISOString();
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const { advanceHeldINR } = await this.held(bill.supplierId, context);
 			if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 			const posted = await this.ledger.post(
@@ -347,13 +354,17 @@ export class SupplierPrepaymentsService {
 				context,
 			);
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			await this.log.append(
+				by,
+				'expenseBill.setOff',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: bill.number, amountINR: write.amountINR },
+				context,
+			);
 			return kept;
 		});
-		await this.log.append(by, 'expenseBill.setOff', 'expenseBill', bill.id, [], {
-			number: bill.number,
-			amountINR: write.amountINR,
-		});
-		return saved;
 	}
 
 	/** The bill saved at the version it was read with: refused in words when someone else changed it meanwhile. */
@@ -398,7 +409,7 @@ export class SupplierPrepaymentsService {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const entry = await this.ledger.voucher(entryId);
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.suppliers.claimPrepayments(bill.supplierId, context);
 			if (!entry.reversedById)
 				await this.ledger.reverseForDocument(
@@ -423,14 +434,17 @@ export class SupplierPrepaymentsService {
 				context,
 			);
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			await this.log.append(
+				by,
+				'expenseBill.setOff.undo',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: bill.number, amountINR: setOff.amountINR, reason: write.reason },
+				context,
+			);
 			return kept;
 		});
-		await this.log.append(by, 'expenseBill.setOff.undo', 'expenseBill', bill.id, [], {
-			number: bill.number,
-			amountINR: setOff.amountINR,
-			reason: write.reason,
-		});
-		return saved;
 	}
 
 	/**
@@ -482,6 +496,15 @@ export class SupplierPrepaymentsService {
 				now.toISOString(),
 				context,
 			);
+			await this.log.append(
+				by,
+				'supplier.prepaidUse',
+				'supplier',
+				supplierId,
+				[],
+				{ amountINR: write.amountINR },
+				context,
+			);
 			return null;
 		});
 		if (earlier) {
@@ -492,9 +515,7 @@ export class SupplierPrepaymentsService {
 					dateOn: earlier.date,
 					amountINR: earlier.amountINR,
 				});
-			return this.view(supplierId);
 		}
-		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });
 		return this.view(supplierId);
 	}
 
@@ -530,11 +551,15 @@ export class SupplierPrepaymentsService {
 				!!principal?.permissions.includes('accounts.lock'),
 			);
 			await this.suppliers.removePrepaidUse(supplierId, useId, now.toISOString(), context);
-		});
-		await this.log.append(by, 'supplier.prepaidUse.undo', 'supplier', supplierId, [], {
-			date: use.date,
-			amountINR: use.amountINR,
-			reason: write.reason,
+			await this.log.append(
+				by,
+				'supplier.prepaidUse.undo',
+				'supplier',
+				supplierId,
+				[],
+				{ date: use.date, amountINR: use.amountINR, reason: write.reason },
+				context,
+			);
 		});
 		return this.view(supplierId);
 	}

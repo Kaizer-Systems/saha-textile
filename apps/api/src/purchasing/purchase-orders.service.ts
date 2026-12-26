@@ -241,9 +241,10 @@ export class PurchaseOrdersService {
 		const lines = await this.lines(supplier.id, write, null);
 		const now = new Date().toISOString();
 		const id = `po_${randomUUID()}`;
+		const by = await this.support.nameOf(actor);
 		// P7: an order gets its number when it is made, so it can be quoted from the first call. The number is taken in
 		// the same transaction as the order's save (numbering review, 23 Dec 2026): an order that fails to save uses none.
-		const order = await this.support.inTransaction(async (context) => {
+		return this.support.inTransaction(async (context) => {
 			const number = await this.numbers.issue(
 				'purchaseOrder',
 				{ date: today, holder: { kind: 'purchaseOrder', id }, by: actor },
@@ -251,17 +252,18 @@ export class PurchaseOrdersService {
 			);
 			const made = this.newOrder(id, number, write, supplier, place, lines, actor, now);
 			await this.orders.save(made, null, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.order.create',
+					entityType: 'purchase_order',
+					entityId: id,
+					text: `${by} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(made.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
+				},
+				context,
+			);
 			return made;
 		});
-		const { number } = order;
-		await this.support.record({
-			actor,
-			action: 'purchase.order.create',
-			entityType: 'purchase_order',
-			entityId: order.id,
-			text: `${await this.support.nameOf(actor)} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(order.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
-		});
-		return order;
 	}
 
 	/** A new draft order as it is first saved. */

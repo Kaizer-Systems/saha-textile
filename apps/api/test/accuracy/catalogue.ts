@@ -55,6 +55,7 @@ export async function addCatalogue(): Promise<void> {
 			status: 'live',
 			basePriceINR: item.priceINR,
 			categoryIds: ['cat_acc_sarees'],
+			tags: [],
 			hsnCode: item.hsn,
 		})),
 	);

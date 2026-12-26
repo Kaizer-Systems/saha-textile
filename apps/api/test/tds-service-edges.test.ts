@@ -300,10 +300,18 @@ describe('a challan undone (NB-01)', () => {
 		);
 		expect(store.undoChallan).toHaveBeenCalledWith('tdc_1', stamp, { session: 'tx' });
 		expect(store.claimMonth).toHaveBeenCalledWith('2026-11', '393', { session: 'tx' });
-		expect(log.append).toHaveBeenCalledWith('adm_owner', 'tds.challan.undo', 'tdsChallan', 'tdc_1', [], {
-			reason: 'Wrong month',
-			on: '2026-12-07',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_owner',
+			'tds.challan.undo',
+			'tdsChallan',
+			'tdc_1',
+			[],
+			{
+				reason: 'Wrong month',
+				on: '2026-12-07',
+			},
+			{ session: 'tx' },
+		);
 	});
 
 	it('is India’s today when no day is given, and needs no entry of its own nor a known person', async () => {

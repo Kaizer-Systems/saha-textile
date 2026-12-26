@@ -1052,7 +1052,7 @@ export class ExpenseBillsService {
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const result = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
 			const cashOverLimit =
 				write.mode === 'cash'
@@ -1181,14 +1181,21 @@ export class ExpenseBillsService {
 				context,
 			);
 			if (saved.selfInvoiceId) await this.taxDays.follow(saved, { paidOn: write.paidOn }, { at, by }, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{
+					number: voucher.number,
+					against: saved.number ?? saved.billNumber,
+					...overLimitFacts(voucher.cashOverLimit),
+				},
+				context,
+			);
 			return { bill: saved, voucher };
 		});
-		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			number: result.voucher.number,
-			against: result.bill.number ?? result.bill.billNumber,
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/**
@@ -1256,7 +1263,7 @@ export class ExpenseBillsService {
 				context,
 				by,
 			);
-			return this.saved(
+			const noted = await this.saved(
 				{
 					...bill,
 					creditNotes: [
@@ -1276,13 +1283,18 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
+			await this.log.append(
+				by,
+				'expenseBill.creditNote',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: write.number, totalINR: totals.totalINR },
+				context,
+			);
+			return noted;
 		});
-		const saved = await noting.catch(this.register.rethrow(null));
-		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
-			number: write.number,
-			totalINR: totals.totalINR,
-		});
-		return saved;
+		return noting.catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -1334,7 +1346,7 @@ export class ExpenseBillsService {
 		const hold = await this.ledger.undoHold([key], on, istDay(now));
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const reversal = await this.ledger.undoByKeys(
 				[key],
 				{ on, reason: `Credit note ${note.number} undone: ${write.reason}` },
@@ -1344,7 +1356,7 @@ export class ExpenseBillsService {
 			);
 			// The undone note frees its number in the register, in the undo's own transaction.
 			await this.register.release({ kind: 'expenseBillCreditNote', id: noteId }, context);
-			return this.saved(
+			const undone = await this.saved(
 				{
 					...bill,
 					creditNotes: notes.filter((n) => n.id !== noteId),
@@ -1367,13 +1379,17 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
+			await this.log.append(
+				by,
+				'expenseBill.creditNote.undo',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: note.number, totalINR: note.totalINR, reason: write.reason },
+				context,
+			);
+			return undone;
 		});
-		await this.log.append(by, 'expenseBill.creditNote.undo', 'expenseBill', bill.id, [], {
-			number: note.number,
-			totalINR: note.totalINR,
-			reason: write.reason,
-		});
-		return saved;
 	}
 
 	/** Revision 10, H6: the files kept with a bill, replaced whole; any bill but a cancelled one. */

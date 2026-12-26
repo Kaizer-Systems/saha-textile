@@ -173,6 +173,7 @@ describe('stock counts: starting one (c02)', () => {
 		expect(whole.label).toBe('Whole shop');
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('expected figures shown') }),
+			{ session: 'tx' },
 		);
 		const some = await service.start(
 			{

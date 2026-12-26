@@ -71,16 +71,10 @@ const count = (over: Record<string, unknown> = {}) => ({
 type Near = { year: string; yearEnd: string; days: number; within: boolean; closed: boolean } | null;
 const NEAR: Near = { year: '2026-27', yearEnd: '2027-03-31', days: 20, within: true, closed: false };
 
-function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?: boolean; listed?: unknown[] } = {}) {
+function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?: boolean } = {}) {
 	let current = count(parts.found);
 	const counts = {
-		findById: vi.fn(async (id: string) =>
-			id === current.id ? current : (((parts.listed ?? []) as { id: string }[]).find((c) => c.id === id) ?? null),
-		),
-		list: vi.fn(async ({ page }: { page: number }) => {
-			const all = (parts.listed ?? []) as unknown[];
-			return { items: all.slice((page - 1) * 100, page * 100), total: all.length };
-		}),
+		findById: vi.fn(async () => current),
 		save: vi.fn(async (next: typeof current, version: number | null) => {
 			current = { ...next, version: (version ?? 0) + 1 };
 			return (version ?? 0) + 1;
@@ -294,50 +288,6 @@ describe('a count after a year’s end (A-27)', () => {
 		const plain = build({ found: counted(), noYearEnd: true });
 		await plain.service.post('sc_1', poster);
 		expect(plain.current().yearEnd).toBeNull();
-	});
-});
-
-describe('surplus a count found, for a late goods receipt (A-27 ↔ Part 9)', () => {
-	it('lists the surplus posted counts found on the items from the receipt’s day, at its location or every one', async () => {
-		const summary = (id: string, startedAt: string, locationId: string | null) => ({
-			id,
-			number: `SC/${id}`,
-			startedAt,
-			locationId,
-		});
-		const full = (id: string, startedAt: string, locationId: string | null, lines: unknown[]) => ({
-			...summary(id, startedAt, locationId),
-			lines,
-		});
-		const listed = [
-			full('a', '2027-04-20T04:00:00.000Z', 'loc_bar', [
-				line('v1', 5, { difference: 3 }),
-				line('v2', 5, { difference: -1 }),
-				line('v9', 5, { difference: 2 }),
-			]),
-			full('b', '2027-04-01T04:00:00.000Z', null, [line('v2', 5, { difference: 1 })]),
-			full('c', '2027-03-01T04:00:00.000Z', 'loc_bar', [line('v1', 5, { difference: 4 })]),
-			full('d', '2027-04-25T04:00:00.000Z', 'loc_shop', [line('v1', 5, { difference: 9 })]),
-			summary('gone', '2027-04-25T04:00:00.000Z', 'loc_bar'),
-		];
-		const { service } = build({ listed });
-		expect(await service.countedSurplus(['v1', 'v2'], '2027-03-30', 'loc_bar')).toEqual([
-			{ countId: 'a', number: 'SC/a', variantId: 'v1', surplus: 3 },
-			{ countId: 'b', number: 'SC/b', variantId: 'v2', surplus: 1 },
-		]);
-		expect((await service.countedSurplus(['v1'], '2027-03-30', null)).map((r) => r.countId)).toEqual(['a', 'd']);
-		expect(await build({ listed: [] }).service.countedSurplus(['v1'], '2027-03-30', null)).toEqual([]);
-		// Page after page; a line with no difference worked out yet is no surplus.
-		const pages = [
-			...Array.from({ length: 100 }, (_, i) => summary(`old_${i}`, '2027-01-01T04:00:00.000Z', null)),
-			full('late', '2027-04-21T04:00:00.000Z', null, [
-				line('v1', 5, { difference: null }),
-				line('v2', 5, { difference: 2 }),
-			]),
-		];
-		expect(await build({ listed: pages }).service.countedSurplus(['v1', 'v2'], '2027-03-30', null)).toEqual([
-			{ countId: 'late', number: 'SC/late', variantId: 'v2', surplus: 2 },
-		]);
 	});
 });
 

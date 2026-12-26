@@ -127,6 +127,7 @@ const gateway = {
 	approve: vi.fn(() => of({})),
 	reject: vi.fn(() => of({})),
 	counts: vi.fn(() => of({})),
+	toCountAgain: vi.fn(() => of([])),
 	startCount: vi.fn((_body: unknown) => of({ id: 'cnt_1' })),
 	count: vi.fn(() => of(count())),
 	enterCounts: vi.fn((_id: string, _body: unknown) => of(count())),

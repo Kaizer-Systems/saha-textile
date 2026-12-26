@@ -13,6 +13,7 @@ import type {
 	GstHsnRates,
 	GstRates,
 	LabelSheetRequest,
+	PurchaseCountMet,
 	PurchaseEntry,
 	PurchaseEntryRead,
 	PurchaseEntryListQuery,
@@ -100,6 +101,8 @@ export interface PostPreview {
 	paymentTermsDays: number;
 	warnings: PurchaseWarning[];
 	totalINR: number;
+	/** The posted stock counts that met these goods: what each had of them already, and what it didn't see. */
+	counts: PurchaseCountMet[];
 }
 
 export interface DraftProductDefaults {
@@ -252,8 +255,12 @@ export class PurchasingGateway {
 			context: new HttpContext().set(QUIET_ERRORS, true).set(NO_PAGE_COVER, true),
 		});
 	}
-	postPreview(id: string): Observable<PostPreview> {
-		return this.http.get<PostPreview>(this.api(`purchases/entries/${this.id(id)}/post-preview`), QUIET);
+	/** `counted`: the answer for goods that came on the day of a stock count; null before it is asked. */
+	postPreview(id: string, counted: boolean | null = null): Observable<PostPreview> {
+		return this.http.get<PostPreview>(this.api(`purchases/entries/${this.id(id)}/post-preview`), {
+			...QUIET,
+			params: counted === null ? {} : { counted },
+		});
 	}
 	post(id: string, body: PurchasePost): Observable<PurchaseEntry> {
 		return this.http.post<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}/post`), body, QUIET);

@@ -11,6 +11,7 @@ import {
 	PurchaseItemSearchQuery,
 	PurchaseItemsByVariantQuery,
 	PurchasePost,
+	PurchasePostPreviewQuery,
 	PurchaseTwoPlaces,
 	PurchaseTwoPlacesQuery,
 	PurchaseVoid,
@@ -283,8 +284,12 @@ export class PurchaseEntriesController {
 		operationId: 'previewPurchasePost',
 		summary: 'What posting will change, and the warnings to accept',
 	})
-	postPreview(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.entries.postPreview(id, principal);
+	postPreview(
+		@Param('id') id: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Query(new ZodValidationPipe(PurchasePostPreviewQuery)) query: PurchasePostPreviewQuery = {},
+	) {
+		return this.entries.postPreview(id, principal, query.counted ? query.counted === 'true' : null);
 	}
 
 	@AtPlace('purchaseEntry', 'act')

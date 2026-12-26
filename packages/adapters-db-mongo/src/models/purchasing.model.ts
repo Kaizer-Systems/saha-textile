@@ -184,6 +184,8 @@ PurchaseInvoiceSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
 PurchaseInvoiceSchema.index({ 'lines.variantId': 1, postedAt: -1 });
 PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
+/** The entries with items on the list to count again, read for the list and by each count posted: few ever have any. */
+PurchaseInvoiceSchema.index({ goodsReceivedOn: 1 }, { partialFilterExpression: { countAgain: { $exists: true } } });
 /** A-51: the entries still waiting on an order, asked before it is cancelled or closed short. */
 PurchaseInvoiceSchema.index(
 	{ purchaseOrderId: 1, status: 1 },
@@ -374,6 +376,8 @@ const StockCountSchema = new Schema<AggregateDoc>(
 );
 StockCountSchema.index({ number: 1 }, { unique: true });
 StockCountSchema.index({ status: 1, startedAt: -1 });
+/** The counts posted from a day on, asked when a bill of goods that came before them is posted. */
+StockCountSchema.index({ status: 1, postedAt: 1 });
 
 export const StockCountModel: Model<AggregateDoc> =
 	(models.StockCount as Model<AggregateDoc>) ?? model<AggregateDoc>('StockCount', StockCountSchema);

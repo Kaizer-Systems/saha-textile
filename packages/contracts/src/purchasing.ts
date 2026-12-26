@@ -694,6 +694,38 @@ export const BusinessSetOffShare = z.object({
 });
 export type BusinessSetOffShare = z.infer<typeof BusinessSetOffShare>;
 
+/**
+ * One item of a bill entered after a stock count that had its goods in hand already (developer, 26 Dec 2026). The bill
+ * took the place of `units` the count had found over, so they are counted once, at the bill's cost.
+ */
+export const EntryAgainstCount = z.object({
+	countId: Id,
+	/** Copied values, kept as issued on purpose: the count's number and the day the item was counted. */
+	number: z.string(),
+	day: IsoDate,
+	variantId: Id,
+	units: z.number().int().positive(),
+	/** What of the count's gain was turned back; null for anyone without `stock.cost`. */
+	gainINR: z.number().nonnegative().nullable(),
+	/** The count's cost layer they came off, and the bill's layers that stand in for those already gone from it. */
+	countLayerId: Id,
+	swapped: z.array(z.object({ layerId: Id, units: z.number().int().positive() })),
+});
+export type EntryAgainstCount = z.infer<typeof EntryAgainstCount>;
+
+/** An item of a bill that a stock count after its goods' day didn't see: it came into stock, and is counted again. */
+export const EntryCountAgain = z.object({
+	variantId: Id,
+	units: z.number().int().positive(),
+	countId: Id,
+	/** Copied values, kept as issued on purpose: the count's number and the day the item was counted. */
+	countNumber: z.string(),
+	countDay: IsoDate,
+	/** The posted count that counted it since, set and taken off in that count's own transaction; null while it waits. */
+	countedIn: Id.nullable(),
+});
+export type EntryCountAgain = z.infer<typeof EntryCountAgain>;
+
 export const PurchaseEntry = z.object({
 	id: Id,
 	number: z.string().nullable(),
@@ -748,6 +780,10 @@ export const PurchaseEntry = z.object({
 	voidedAt: IsoDateTime.nullable(),
 	voidReason: z.string().nullable(),
 	returnDraftIds: z.array(Id),
+	/** The stock counts that had its goods already, as pieces found over, and what each gave up to it. */
+	againstCounts: z.array(EntryAgainstCount).optional(),
+	/** Its items a stock count after the goods' day didn't see: on the list to count again until one counts them. */
+	countAgain: z.array(EntryCountAgain).optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 	updatedBy: Id.nullable().default(null),
@@ -902,8 +938,51 @@ export const PurchasePost = z.object({
 	 * when the goods-received month is shut for purchases. The entry keeps its bill and goods-received dates.
 	 */
 	bookOn: IsoDate.nullable().optional(),
+	/**
+	 * Whether goods that came on the very day of a stock count were counted. Asked only when that count found some of
+	 * them over; the preview says so (`PurchaseCountMet.asks`), and posting without the answer is refused.
+	 */
+	counted: z.boolean().nullable().optional(),
 });
 export type PurchasePost = z.infer<typeof PurchasePost>;
+
+/** The answer the posting window already has, for its preview. */
+export const PurchasePostPreviewQuery = z.object({ counted: z.enum(['true', 'false']).optional() });
+export type PurchasePostPreviewQuery = z.infer<typeof PurchasePostPreviewQuery>;
+
+/** An item of the bill that a posted stock count counted on or after the day its goods came, before it is posted. */
+export const PurchaseCountMet = z.object({
+	variantId: Id,
+	sku: z.string(),
+	soldBy: z.enum(['piece', 'metre']),
+	/** How many of it the bill brings. */
+	units: z.number().int().positive(),
+	/** The count, and the day it counted the item. */
+	number: z.string(),
+	day: IsoDate,
+	/** What the count still has over, what of it the bill takes the place of, and what the count didn't see. */
+	found: z.number().int().nonnegative(),
+	takes: z.number().int().nonnegative(),
+	unseen: z.number().int().nonnegative(),
+	/** The count's gain on `takes`, turned back; null for anyone without `stock.cost`. */
+	gainINR: z.number().nonnegative().nullable(),
+	/** The goods came on the count's own day and it found some over: a person says whether they were counted. */
+	asks: z.boolean(),
+});
+export type PurchaseCountMet = z.infer<typeof PurchaseCountMet>;
+
+/** One item to count again: goods a stock count didn't see, whose bill was entered after it. */
+export const CountAgainItem = z.object({
+	item: PurchaseItemOption,
+	locationId: Id.nullable(),
+	units: z.number().int().positive(),
+	entryId: Id,
+	entryNumber: z.string().nullable(),
+	goodsOn: IsoDate,
+	countNumber: z.string(),
+	countDay: IsoDate,
+});
+export type CountAgainItem = z.infer<typeof CountAgainItem>;
 
 export const PurchaseVoid = z.object({ reason: z.string().trim().min(3).max(500) });
 export type PurchaseVoid = z.infer<typeof PurchaseVoid>;

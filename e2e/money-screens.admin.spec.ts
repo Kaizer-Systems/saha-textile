@@ -14,6 +14,7 @@ import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMonth, tamper, turnTo } from './date-box';
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
+import { copyProduct } from './product-copy';
 import { ADMIN, openDropdown } from './support';
 import { wordKeysOn } from './word-keys';
 
@@ -247,6 +248,77 @@ async function bought(
 	});
 	return { entryId: entry.id as string, variantId, billNumber, gstin };
 }
+
+/** A supplier's bill of one item, entered and its goods checked, every piece good; it waits to be posted. */
+async function billToPost(
+	api: AdminApi,
+	variantId: string,
+	pieces: number,
+	unitPriceINR: number,
+	came: string,
+	letters: string,
+): Promise<string> {
+	const supplier = await api.ok('POST', '/admin/suppliers', {
+		legalName: `Phulia Weavers ${letters} Pvt Ltd`,
+		shortName: `Phulia ${letters}`,
+		kind: 'regular',
+		gstin: gstinFor('19', letters),
+		pan: null,
+		stateCode: '19',
+		address: { line: 'Station Road', city: 'Phulia', pin: '741402' },
+		contactName: null,
+		phone: null,
+		email: null,
+		paymentTermsDays: 30,
+		usesItemCodes: false,
+		notes: '',
+		active: true,
+	});
+	const entry = await api.ok<Json & { lines: { lineId: string }[] }>('POST', '/admin/purchases/entries', {
+		supplierId: supplier.id,
+		billNumber: `${letters}-${run}`,
+		billDate: came,
+		goodsReceivedOn: came,
+		locationId: (await warehouse(api)).id,
+		lines: [{ variantId, quantity: pieces, unitPriceINR, gstRatePct: 5, hsnOnBill: null }],
+		printedTotalINR: pieces * unitPriceINR * 1.05,
+	});
+	await api.ok('POST', `/admin/purchases/entries/${entry.id}/goods-check`, {
+		lines: [
+			{
+				lineId: entry.lines[0]?.lineId,
+				accepted: pieces,
+				damaged: 0,
+				missing: 0,
+				damageReason: null,
+				damageNote: null,
+				damagePhotoAssetIds: [],
+			},
+		],
+	});
+	return entry.id as string;
+}
+
+/** A count at the warehouse, from its start to its posting: what is on the shelf of each item. */
+async function countedShelf(api: AdminApi, shelf: Record<string, number>): Promise<{ id: string; number: string }> {
+	const count = await api.ok<{ id: string; number: string }>('POST', '/admin/stock-counts', {
+		scope: { kind: 'skus', variantIds: Object.keys(shelf) },
+		locationId: (await warehouse(api)).id,
+		label: `Shelf ${run}`,
+	});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/entries`, {
+		lines: Object.entries(shelf).map(([variantId, on]) => ({ variantId, counted: on })),
+	});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/finish`, {});
+	await api.ok('POST', `/admin/stock-counts/${count.id}/post`, {});
+	return count;
+}
+
+/** The pieces an item has in stock, everywhere. */
+const inStock = (variantId: string): Promise<number> =>
+	withDatabase(async (db) =>
+		Number((await db.collection('productVariants').findOne({ _id: variantId as never }))?.['stock']?.quantity),
+	);
 
 /** What stands on each named ledger today, in rupees: owed to the company above nothing. The whole books come to nought. */
 async function standsOn(api: AdminApi, ...ledgers: string[]): Promise<number[]> {
@@ -924,6 +996,78 @@ test.describe('Money screens', () => {
 		expect(await standsOn(api, 'Gateway bank e2e', 'staff_advance')).toEqual([bank, owed]);
 		const advance = await api.ok<{ leftPaise: number }>('GET', `/admin/payroll/advances/${employeeId}`);
 		expect(advance.leftPaise).toBe(0);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a bill entered after a stock count: its pieces are counted once, and what the count missed is counted again', async ({
+		page,
+		behind,
+	}) => {
+		const LOST = 'Stock lost, damaged and written off';
+		const [part, same] = [await copyProduct('late-bill', 0), await copyProduct('same-day', 0)];
+		// Two of each bought before, at ₹3,000; the shelf then holds three and four more, their bills not entered yet.
+		await bought(api, part.id, 2, 'LBPAA', indianDay(-2));
+		await bought(api, same.id, 2, 'LBSAA', indianDay(-2));
+		const [stock = 0, lost = 0] = await standsOn(api, 'Stock in hand', LOST);
+		const count = await countedShelf(api, { [part.variantId]: 5, [same.variantId]: 6 });
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 21_000, lost - 21_000]);
+
+		// Five came yesterday, before the count: it found three of them over and didn't see two.
+		const late = await billToPost(api, part.variantId, 5, 2_800, indianDay(-1), 'LBPAB');
+		await page.goto(`${ADMIN}/purchase-entries/${late}/check`);
+		await page.locator('#pe_post').click();
+		const popup = page.locator('.modal-content');
+		await expect(popup).toContainText('2 pieces across 1 SKU');
+		await expect(page.locator('#pc_already')).toHaveText('Not again: 3 pieces are in stock since the count');
+		await expect(popup.locator('.pc-count')).toContainText(`${count.number} of ${dayInWords(today)} found 3 over`);
+		await expect(page.locator('#pc_gain_back')).toContainText('₹9,000');
+		await expect(popup).toContainText(`${part.sku} goes on the list to count again.`);
+		await readsRight(page);
+		await page.locator('#post_confirm_yes').click();
+		await expect(page.locator('.pe-against-count')).toContainText(
+			`The stock count of ${dayInWords(today)} had found these 3 pieces over.`,
+		);
+		await readsRight(page);
+		expect(await inStock(part.variantId)).toBe(7);
+		// The bill's ₹14,000 in, the count's ₹9,000 on three of them out.
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 26_000, lost - 12_000]);
+
+		// Four came on the count's own day: the day can't say which was first, so the person does.
+		const own = await billToPost(api, same.variantId, 4, 3_000, today, 'LBSAB');
+		await page.goto(`${ADMIN}/purchase-entries/${own}/check`);
+		await page.locator('#pe_post').click();
+		await expect(popup).toContainText('Were these 4 pieces counted?');
+		await page.getByRole('button', { name: 'Yes, counted' }).click();
+		await expect(page.locator('#pc_already')).toHaveText('Not again: 4 pieces are in stock since the count');
+		await page.locator('#post_confirm_yes').click();
+		await expect(page.locator('.pe-against-count')).toBeVisible();
+		expect(await inStock(same.variantId)).toBe(6);
+		expect(await standsOn(api, 'Stock in hand', LOST)).toEqual([stock + 26_000, lost]);
+
+		// The count names the bills; only the item it missed two of is to be counted again, and then it is.
+		await page.goto(`${ADMIN}/stock-counts/${count.id}`);
+		await expect(page.locator('.count-came-with')).toHaveCount(2);
+		await readsRight(page);
+		await page.goto(`${ADMIN}/stock-counts`);
+		const again = page.locator('#count_again_list');
+		await expect(again).toContainText(part.sku);
+		await expect(again).not.toContainText(same.sku);
+		await readsRight(page);
+		await page.locator('#count_again_start').click();
+		await page.locator('#count_start').click();
+		await page.waitForURL(/\/stock-counts\/[^/]+$/);
+		const next = page.url().split('/').pop() as string;
+		const lines = (await api.ok<{ lines: { variantId: string }[] }>('GET', `/admin/stock-counts/${next}`)).lines;
+		expect(lines.map((line) => line.variantId)).toContain(part.variantId);
+		const shelf = await Promise.all(
+			lines.map(async ({ variantId }) => ({ variantId, counted: await inStock(variantId) })),
+		);
+		await api.ok('POST', `/admin/stock-counts/${next}/entries`, { lines: shelf });
+		await api.ok('POST', `/admin/stock-counts/${next}/finish`, {});
+		await api.ok('POST', `/admin/stock-counts/${next}/post`, {});
+		await page.goto(`${ADMIN}/stock-counts`);
+		await page.waitForLoadState('networkidle');
+		await expect(again).toHaveCount(0);
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 });

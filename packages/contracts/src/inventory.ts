@@ -674,6 +674,24 @@ export const StockCountLine = z.object({
 	 * read while it waits for review or approval; null to a counter on a blind count, left out otherwise.
 	 */
 	movedAfter: z.number().int().nullable().optional(),
+	/**
+	 * The bills entered after this count whose goods were among the pieces it found over (developer, 26 Dec 2026): they
+	 * took those pieces' place, so the count's gain on them is turned back. The count's own figures stay as counted.
+	 * Copied values: the bill's number and days are kept as issued on purpose; a voided bill takes its row off in its own
+	 * transaction. `gainINR` is null for anyone without `stock.cost`.
+	 */
+	cameWith: z
+		.array(
+			z.object({
+				entryId: Id,
+				number: z.string(),
+				units: z.number().int().positive(),
+				goodsOn: IsoDay,
+				enteredOn: IsoDay,
+				gainINR: z.number().nonnegative().nullable(),
+			}),
+		)
+		.optional(),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 

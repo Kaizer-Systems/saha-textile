@@ -97,10 +97,13 @@ describe.skipIf(!canRun())('the undo of a year-end count gives its input tax bac
 			owner,
 		);
 	}, 180_000);
-	/** Each case files its own months. */
+	/** Each case files its own months, and starts in April again: what the cases before it moved was recorded by then. */
 	beforeEach(async () => {
-		for (const name of ['gstReturns', 'gstReturnDrafts'])
-			await getMongoose().connection.collection(name).deleteMany({});
+		const { connection } = getMongoose();
+		for (const name of ['gstReturns', 'gstReturnDrafts']) await connection.collection(name).deleteMany({});
+		await connection
+			.collection('inventoryLedger')
+			.updateMany({}, { $set: { createdAt: new Date('2027-03-31T06:00:00.000Z') } });
 	});
 	afterAll(async () => {
 		vi.useRealTimers();

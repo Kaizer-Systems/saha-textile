@@ -118,6 +118,19 @@
 				shortDate) } }} } @if (booked.inputTaxClaimedOn) { {{ 'pe_input_claimed_in' | transloco: { month:
 				monthWords(booked.inputTaxClaimedOn) } }} }
 			</small>
+			} @for (row of againstCounts(); track row.countId + row.variantId) {
+			<!-- A stock count had these goods already, found over: the bill took their place. -->
+			<small class="d-block text-muted pe-against-count mb-2">
+				@if (againstCounts().length > 1) { {{ row.sku }}: } {{ row.said | transloco: { day: (row.day |
+				shortDate), pieces: row.units, qty: (row.units | stockQty: row.soldBy), cost: (row.costINR | rupees),
+				gain: (row.gainINR | rupees) } }}
+				<a
+					class="theme-color"
+					[routerLink]="['/stock-counts', row.countId]"
+				>
+					{{ row.number }}
+				</a>
+			</small>
 			} @if (current.status === 'posted') {
 			<app-pay-by-law
 				[supplierId]="current.supplierId"

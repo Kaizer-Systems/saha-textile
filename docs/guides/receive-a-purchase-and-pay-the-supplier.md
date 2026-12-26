@@ -131,6 +131,12 @@ In one step the software gives the entry its number, adds the good pieces to sto
 
 A posted entry is locked. A mistake found later is put right with a purchase return or a stock adjustment, never by editing the entry.
 
+**When the goods were counted before the bill was entered.** A stock count posted after the goods came may have them already, as pieces found over. The confirmation then says so under **Stock count**:
+
+- **Not again: … are in stock since the count**: the bill takes the place of the pieces the count found over. They are counted once, at the bill's cost, and the count's gain on them is turned back.
+- **The count … didn't see these**: the pieces come into stock, nothing is written off, and the item goes on **Items to count again** under **Stock › Stock counts**.
+- **Were these … counted?** is asked when the goods came on the day of the count itself. Press **Yes, counted** when they were on the shelf while counting, or **No, came after**.
+
 ### Print barcode labels
 
 On the posted entry, press **Print barcode labels**. The label sheet lists every piece that came in, ready to print and stick on.

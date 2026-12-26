@@ -10,6 +10,7 @@ import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
+import { CountAgainController, LateReceipts } from './late-receipts';
 import { OpeningStockBooks } from './opening-stock-books';
 import { OpeningStockService } from './opening-stock.service';
 import {
@@ -100,6 +101,7 @@ import { SuppliersService } from './suppliers.service';
 		StockAdjustmentPagesController,
 		StockCountsController,
 		StockCountUndoController,
+		CountAgainController,
 		OpeningStockController,
 		StockReportsController,
 		InventorySettingsController,
@@ -127,6 +129,7 @@ import { SuppliersService } from './suppliers.service';
 		StockService,
 		StockCountsService,
 		StockCountUndoService,
+		LateReceipts,
 		StockApprovalsService,
 		OpeningStockService,
 		OpeningStockBooks,

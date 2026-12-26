@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1382 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1383 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -788,6 +788,7 @@ The bell's two routes need only an admin session: each operator reads and clears
 
 | Method   | Route                                                      | Access                                                                                                                                                               | Purpose                                                                                               |
 | -------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/stock-counts/again`                                | `stock_count.count`                                                                                                                                                  | Items to count again: goods that came before a count that did not see them, billed after it           |
 | `GET`    | `/admin/purchases/items/search`                            | `purchase.index`                                                                                                                                                     | Find by SKU, name, barcode or the supplier's own code                                                 |
 | `GET`    | `/admin/purchases/items/by-variants`                       | `purchase.index`                                                                                                                                                     | Item details for lines that arrive as variant ids (receiving an order)                                |
 | `GET`    | `/admin/purchases/items/products/:productId/variants`      | `purchase.index`                                                                                                                                                     | Every colour or size of a product, for the variant grid                                               |

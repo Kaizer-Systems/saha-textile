@@ -31,6 +31,7 @@ import {
 	keptOutWriteOffPosting,
 	firstOpenGstMonth,
 	istDay,
+	countGainKey,
 	lapsedCreditKey,
 	owedAgainKey,
 	purchaseEntryPosting,
@@ -41,6 +42,7 @@ import {
 	registrationOfLocation,
 	remittanceFigures,
 	reversesInputTax,
+	soldCostPosting,
 	stockAdjustmentPosting,
 	supplierPaymentFrom,
 	supplierPaymentPosting,
@@ -438,6 +440,87 @@ export class BooksPostingService {
 		const writeOff = lapsedCreditKey('purchase', entry.id);
 		await this.reverse(writeOff, { ...at, key: `${writeOff}:void` }, context, by);
 		return this.reverse(`purchaseEntry:${entry.id}`, { ...at, key: `purchaseEntry:${entry.id}:void` }, context, by);
+	}
+
+	/**
+	 * A bill whose goods a stock count had already, as pieces found over (developer, 26 Dec 2026): the gain the count
+	 * booked on them is turned back on the count's own day, and what those already sold cost more or less by the bill
+	 * goes to the cost of goods sold today. One entry of each for all the count's items on the bill. The late-document
+	 * rule moves the first off a shut month by itself (the poster has accepted the bill's own day already), unless the
+	 * count was booked to a closing year still open and the poster may post there. An item whose count never reached the
+	 * books, or stands reversed there, has nothing to turn back.
+	 */
+	async countGainTurnedBack(
+		bill: { id: string; number: string },
+		count: { id: string; number: string; on: string; yearEnd: boolean; locationId: string | null },
+		items: readonly { variantId: string; gainINR: number; costINR: number }[],
+		today: string,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed: boolean,
+	): Promise<void> {
+		if (!(await this.templates.booksSetUp())) return;
+		let gainINR = 0;
+		let costINR = 0;
+		for (const item of items) {
+			const booked = await this.ledger.voucherByKey(`stockAdjustment:${count.id}:${item.variantId}`, context);
+			// Found at no known cost, a count books no gain: only the sold pieces' cost is put right.
+			if (item.gainINR && (!booked || booked.reversedById)) continue;
+			gainINR += item.gainINR;
+			costINR += item.costINR;
+		}
+		const place = await this.placeOf(count.locationId);
+		const source = { type: 'purchaseEntry', id: bill.id, number: bill.number } as const;
+		const key = countGainKey(bill.id, count.id);
+		const entries = [
+			{
+				rows: stockAdjustmentPosting('remove', gainINR),
+				at: {
+					date: count.on,
+					narration: `Goods of ${bill.number} were in stock count ${count.number} already: its gain on them turned back`,
+					source,
+					key,
+					...(count.yearEnd && mayPostWhenClosed ? { yearEndAdjustment: true } : { automatic: true }),
+				},
+			},
+			{
+				rows: soldCostPosting(costINR),
+				at: {
+					date: today,
+					narration: `Pieces of ${bill.number} sold since stock count ${count.number}, at the bill's cost`,
+					source,
+					key: `${key}:cost`,
+					automatic: true,
+				},
+			},
+		];
+		for (const { rows, at } of entries)
+			if (rows.length)
+				await this.post(
+					rows.map(({ role, ...amounts }) => ({ ledger: { role }, ...amounts })),
+					{ ...at, mayPostWhenClosed },
+					place,
+					context,
+					by,
+				);
+	}
+
+	/** The bill voided: what it turned back of a count's gain stands again, dated the day it is voided. */
+	async countGainRestored(
+		bill: { id: string; number: string | null; voidedOn: string },
+		countId: string,
+		context: TransactionContext,
+		by: string | null,
+	): Promise<void> {
+		if (!(await this.templates.booksSetUp())) return;
+		const gain = countGainKey(bill.id, countId);
+		for (const key of [gain, `${gain}:cost`])
+			await this.reverse(
+				key,
+				{ date: bill.voidedOn, narration: `Purchase entry ${bill.number} voided`, key: `${key}:void` },
+				context,
+				by,
+			);
 	}
 
 	/**

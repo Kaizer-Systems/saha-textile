@@ -14,6 +14,7 @@ import type {
 	PurchaseReturn,
 	ShopDetails,
 	StockCount,
+	StockCountLine,
 	Supplier,
 	SupplierMsme,
 	SupplierPayment,
@@ -239,6 +240,20 @@ export interface PurchaseEntryRepository {
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
 	/**
+	 * Posted entries with items still on the list to count again (`countAgain`), the oldest goods first; `reach`: the
+	 * locations the reader works for, null for every location.
+	 */
+	toCountAgain(reach?: readonly string[] | null): Promise<PurchaseEntry[]>;
+	/**
+	 * A posted count's part in that list, in the count's own transaction. `countedIn`: the items it counted, at its
+	 * place (null: at every location), leave the list. `reopen`: the count is reversed, so what it had taken off waits
+	 * again. Each entry it changes gets its next version, so nobody saves an older copy over it.
+	 */
+	settleCountAgain(
+		change: { countedIn: string; variantIds: readonly string[]; locationId: string | null } | { reopen: string },
+		context?: TransactionContext,
+	): Promise<void>;
+	/**
 	 * A-51: the entries still waiting on a purchase order (a draft or a checked entry that names it), oldest first,
 	 * as a refusal names them: an order cannot be cancelled or closed short under them.
 	 */
@@ -363,6 +378,29 @@ export interface StockCountRepository {
 	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	/** Variants whose last posted count had a difference ("items that differed last time"). */
 	lastDifferences(): Promise<string[]>;
+	/**
+	 * What posted counts that stand (never a reversed one) counted of these items from a day on, at one location or at
+	 * every location: one row per count and item. Read inside `context`, it is what a bill posting there is judged on.
+	 */
+	countedFrom(
+		filter: { variantIds: readonly string[]; day: string; locationId: string | null },
+		context?: TransactionContext,
+	): Promise<CountedLine[]>;
+	/** Keeps the bills that took the place of what a posted count found over on one item (`StockCountLine.cameWith`). */
+	keepCameWith(
+		countId: string,
+		variantId: string,
+		cameWith: NonNullable<StockCountLine['cameWith']>,
+		context?: TransactionContext,
+	): Promise<void>;
+}
+
+/** One item of a posted count, with what of the count itself a bill entered after it needs. */
+export interface CountedLine {
+	count: Pick<StockCount, 'id' | 'number' | 'startedAt' | 'locationId' | 'posting' | 'yearEnd'> & {
+		postedAt: string;
+	};
+	line: StockCountLine;
 }
 
 /** One posted opening-stock load (o01): every row with its cost, kept for audit. */
@@ -769,7 +807,8 @@ export interface StockReadRepository {
 	/**
 	 * Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named.
 	 * `until` (audit 2 A-64): per variant, only movements up to that instant (when the count's line was counted); a
-	 * variant not in it counts to now.
+	 * variant not in it counts to now. A move recorded after that instant of a day before it (a bill of last week's goods
+	 * entered while the count waits for its review) had happened when the line was counted, so it counts too.
 	 */
 	movedSince(
 		variantIds: readonly string[],

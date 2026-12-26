@@ -30,6 +30,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import { currentMonth } from './attendance-page';
 import { OpeningPayTable, openingPayKept, openingPayReady } from './opening-pay-table';
@@ -210,6 +211,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		Select2,
 		OpeningPayTable,
 		DateBox,
+		TimeBox,
 	],
 	templateUrl: './employees-page.html',
 })

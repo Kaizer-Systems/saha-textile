@@ -6,8 +6,8 @@ import { ADMIN, ADMIN_STATE } from './support';
 
 /**
  * The date rules (Part 9) on the shop's own plans and rules: a promotional gift card's last day, a season of one year,
- * a holiday in the payroll rules, and the year of a tax declaration. Each is picked on its screen, changed by hand in the
- * page, and sent by a script, which is refused by name.
+ * a holiday in the payroll rules, a location's hours, and the year of a tax declaration. Each is picked on its screen,
+ * changed by hand in the page, and sent by a script, which is refused by name.
  */
 
 const run = Date.now().toString(36);
@@ -137,6 +137,56 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			},
 		]);
 		expect(await api.ok<Json[]>('GET', '/admin/payroll/rules')).toHaveLength(versions.length);
+	});
+
+	test('a location’s hours are picked in quarter hours, and a day closes after it opens', async ({ page }) => {
+		const api = new AdminApi(page.request);
+		const hours = [{ day: 1, open: true, from: '10:00', to: '20:00' }];
+		const place = {
+			name: `Hours ${tag}`,
+			shortCode: `H${run.slice(-5).toUpperCase()}`,
+			warehouse: true,
+			store: false,
+			office: false,
+			stateCode: '19',
+			address: '11/1A, K.B. Bose Road',
+			city: 'Barasat',
+			pin: '700124',
+		};
+		const made = await api.ok('POST', '/admin/locations', { ...place, hours });
+		const saved = async () => {
+			const all = listOf(await api.ok<Json[]>('GET', '/admin/locations'));
+			return all.find((one) => one['id'] === made['id']) as Json;
+		};
+		await page.goto(`${ADMIN}/setting/locations/${String(made['id'])}`);
+		await page.locator('#location_tab_hours').click();
+		const list = (id: string) => page.locator(`select2#${id}`);
+		const row = (time: string) =>
+			page.locator('.select2-results__option').filter({ hasText: new RegExp(`^\\s*${time}\\s*$`) });
+		await list('location_from_1').locator('.select2-selection').click();
+		await row('10:30 am').click();
+		await expect(list('location_from_1')).toContainText('10:30 am');
+		// To begins a quarter of an hour after From. What the page's HTML is made to say is not what is picked.
+		await list('location_to_1').locator('.select2-selection').click();
+		await expect(page.locator('.select2-results__option').first()).toHaveText(/^\s*10:45 am\s*$/);
+		await row('8:30 pm').evaluate((shown) => {
+			shown.textContent = '3:07 am';
+		});
+		await row('3:07 am').click();
+		await expect(list('location_to_1')).toContainText('8:30 pm');
+		await page.locator('#location_save').click();
+		const picked = [{ day: 1, open: true, from: '10:30', to: '20:30' }];
+		await expect.poll(async () => (await saved())['hours']).toEqual(picked);
+
+		const script = await api.try('PUT', `/admin/locations/${String(made['id'])}`, {
+			...place,
+			hours: [{ day: 1, open: true, from: '20:30', to: '10:30' }],
+			expectedUpdatedAt: (await saved())['updatedAt'],
+		});
+		expect(script.status).toBe(400);
+		expect(JSON.stringify(script.body)).toContain('location_problem:closes_too_early');
+		expect((await saved())['hours']).toEqual(picked);
+		await api.ok('POST', `/admin/locations/${String(made['id'])}/active`, { active: false });
 	});
 
 	test('a script can’t declare tax for a year far ahead, nor for one long over', async ({ page }) => {

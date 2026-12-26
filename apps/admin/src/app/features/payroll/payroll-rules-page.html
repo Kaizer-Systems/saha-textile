@@ -1930,23 +1930,19 @@
 								</select>
 							</td>
 							<td>
-								<input
-									class="form-control"
-									type="time"
-									[id]="'pr_shift_start_' + i"
-									[attr.aria-label]="'payroll_shift_start' | transloco"
-									[ngModel]="sh.start"
-									(ngModelChange)="setShift(i, { start: $event })"
+								<app-time-box
+									[boxId]="'pr_shift_start_' + i"
+									[label]="'payroll_shift_start' | transloco"
+									[value]="sh.start"
+									(valueChange)="setShift(i, { start: $event })"
 								/>
 							</td>
 							<td>
-								<input
-									class="form-control"
-									type="time"
-									[id]="'pr_shift_end_' + i"
-									[attr.aria-label]="'payroll_shift_end' | transloco"
-									[ngModel]="sh.end"
-									(ngModelChange)="setShift(i, { end: $event })"
+								<app-time-box
+									[boxId]="'pr_shift_end_' + i"
+									[label]="'payroll_shift_end' | transloco"
+									[value]="sh.end"
+									(valueChange)="setShift(i, { end: $event })"
 								/>
 							</td>
 							<td>

@@ -495,34 +495,34 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					</select>
 				</div>
 				} @if (worked(f)) {
-				<div class="col-6">
+				<div class="col-sm-6 col-12">
 					<label
 						class="form-label-title"
 						for="att_day_in"
 					>
 						{{ 'att_in' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="att_day_in"
-						type="time"
-						[ngModel]="f.inTime"
-						(ngModelChange)="setForm({ inTime: $event })"
+					<app-time-box
+						boxId="att_day_in"
+						[label]="'att_in' | transloco"
+						[exact]="true"
+						[value]="f.inTime"
+						(valueChange)="setForm({ inTime: $event })"
 					/>
 				</div>
-				<div class="col-6">
+				<div class="col-sm-6 col-12">
 					<label
 						class="form-label-title"
 						for="att_day_out"
 					>
 						{{ 'att_out' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="att_day_out"
-						type="time"
-						[ngModel]="f.outTime"
-						(ngModelChange)="setForm({ outTime: $event })"
+					<app-time-box
+						boxId="att_day_out"
+						[label]="'att_out' | transloco"
+						[exact]="true"
+						[value]="f.outTime"
+						(valueChange)="setForm({ outTime: $event })"
 					/>
 				</div>
 				}

@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow } from '@shared/ui/time-box/time-box.testing';
 
 import { EmployeesPage, employeeWrite } from './employees-page';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -500,8 +501,8 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 				box.dispatchEvent(new Event('input'));
 				await redraw();
 			};
-			await enter('emp_shift_start', '09:00');
-			await enter('emp_shift_end', '18:00');
+			pickRow(modal('#emp_shift_start'), '09:00');
+			pickRow(modal('#emp_shift_end'), '18:00');
 			await enter('emp_shift_hours', '30');
 			await enter('emp_shift_grace', '300');
 			expect(page.form().shift).toMatchObject({

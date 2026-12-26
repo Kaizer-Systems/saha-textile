@@ -34,6 +34,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { payrollRefusal } from './payroll-format';
@@ -724,7 +725,7 @@ export function ruleRows(
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, TimeBox],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {

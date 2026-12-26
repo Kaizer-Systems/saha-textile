@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow, timeIn } from '@shared/ui/time-box/time-box.testing';
 
 import { PAYROLL_REFUSALS } from '../payroll-refusals.testing';
 import { PersonCalendar, phoneKinds } from './person-calendar';
@@ -540,7 +541,11 @@ describe('a person’s calendar (K A)', { timeout: 20_000 }, () => {
 			inPanel<HTMLButtonElement>('#cal_day_send')?.disabled,
 			text(inPanel('.alert-warning')),
 		]).toEqual(['cal_ask_change · Mon, 30 Nov 2026', true, 'cal_ask_goes_to']);
-		c.setForm({ reason: 'The machine missed me', inTime: '10:20', outTime: '19:40' });
+		expect([timeIn(inPanel('#cal_day_in')), timeIn(inPanel('#cal_day_out'))]).toEqual(['10:30', '19:30']);
+		// The minute the machine should have kept is picked; the hour stays.
+		pickRow(inPanel('#cal_day_in_minute'), '20');
+		pickRow(inPanel('#cal_day_out_minute'), '40');
+		c.setForm({ reason: 'The machine missed me' });
 		await c.sendAsk();
 		expect(gateway.askMyChange).toHaveBeenCalledWith('2026-11-30', {
 			status: 'present',

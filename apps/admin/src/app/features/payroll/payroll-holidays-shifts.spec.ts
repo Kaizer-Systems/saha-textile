@@ -13,6 +13,7 @@ import { dayLimits, pickDay, saidBy } from '@core/date-rules/day-limits.testing'
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow } from '@shared/ui/time-box/time-box.testing';
 
 import { PayrollRulesPage, startingForm, stateToForm, stateToWrite, toForm, toWrite } from './payroll-rules-page';
 
@@ -293,7 +294,7 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 		for (let i = 0; i < 3; i++) await click(redraw, add);
 		expect(page.form()?.shifts.map((sh) => sh.locationId)).toEqual(['loc_b', 'loc_s', 'loc_p', 'loc_w']);
 		// A change to one shift leaves the others as they were.
-		await enter(redraw, modal('#pr_shift_start_1'), '09:00');
+		pickRow(modal('#pr_shift_start_1'), '09:00');
 		expect(page.form()?.shifts.map((sh) => sh.start)).toEqual(['10:00', '09:00', '10:00', '10:00']);
 		expect(add.disabled).toBe(true);
 		page.addShift();
@@ -304,8 +305,8 @@ describe('holidays and shifts in the add-a-version pop-up (LV1, AT1, AT2)', () =
 		const { page, redraw } = await editing({ version: version([state('19')], { shifts: [SHIFT] }) });
 		expect(modal<HTMLSelectElement>('#pr_shift_store_0')?.value).toBe('loc_s');
 		await enter(redraw, modal('#pr_shift_store_0'), 'loc_b');
-		await enter(redraw, modal('#pr_shift_start_0'), '09:30');
-		await enter(redraw, modal('#pr_shift_end_0'), '18:30');
+		pickRow(modal('#pr_shift_start_0'), '09:30');
+		pickRow(modal('#pr_shift_end_0'), '18:30');
 		await enter(redraw, modal('#pr_shift_hours_0'), '7.5');
 		await enter(redraw, modal('#pr_shift_grace_0'), '10');
 		expect(page.form()?.shifts[0]).toEqual({

@@ -24,7 +24,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="location_save"
-			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift()"
+			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift() || hoursWrong()"
 			(click)="save()"
 		>
 			{{ 'location_save' | transloco }}
@@ -90,25 +90,22 @@
 										/>
 									</td>
 									<td>
-										<input
-											class="form-control"
-											type="time"
-											[id]="'location_from_' + h.day"
-											[attr.aria-label]="'location_from' | transloco"
+										<app-time-box
+											[boxId]="'location_from_' + h.day"
+											[label]="'location_from' | transloco"
 											[disabled]="!canEdit() || !h.open"
-											[ngModel]="h.from"
-											(ngModelChange)="setHour(h.day, { from: $event })"
+											[value]="h.from"
+											(valueChange)="setHour(h.day, { from: $event })"
 										/>
 									</td>
 									<td>
-										<input
-											class="form-control"
-											type="time"
-											[id]="'location_to_' + h.day"
-											[attr.aria-label]="'location_to' | transloco"
+										<app-time-box
+											[boxId]="'location_to_' + h.day"
+											[label]="'location_to' | transloco"
 											[disabled]="!canEdit() || !h.open"
-											[ngModel]="h.to"
-											(ngModelChange)="setHour(h.day, { to: $event })"
+											[after]="h.from"
+											[value]="h.to"
+											(valueChange)="setHour(h.day, { to: $event })"
 										/>
 									</td>
 								</tr>
@@ -116,6 +113,9 @@
 							</tbody>
 						</table>
 					</div>
+					@if (hoursWrong()) {
+					<div class="invalid-feedback d-block">{{ 'location_problem_closes_too_early' | transloco }}</div>
+					}
 					<p class="help-text mt-2 mb-0">{{ 'location_open_help' | transloco }}</p>
 				</div>
 			</div>
@@ -164,25 +164,21 @@
 										/>
 									</td>
 									<td>
-										<input
-											class="form-control"
-											type="time"
-											[id]="'location_shift_start_' + i"
-											[attr.aria-label]="'location_from' | transloco"
+										<app-time-box
+											[boxId]="'location_shift_start_' + i"
+											[label]="'location_from' | transloco"
 											[disabled]="!canEdit()"
-											[ngModel]="sh.start"
-											(ngModelChange)="setShift(i, { start: $event })"
+											[value]="sh.start"
+											(valueChange)="setShift(i, { start: $event })"
 										/>
 									</td>
 									<td>
-										<input
-											class="form-control"
-											type="time"
-											[id]="'location_shift_end_' + i"
-											[attr.aria-label]="'location_to' | transloco"
+										<app-time-box
+											[boxId]="'location_shift_end_' + i"
+											[label]="'location_to' | transloco"
 											[disabled]="!canEdit()"
-											[ngModel]="sh.end"
-											(ngModelChange)="setShift(i, { end: $event })"
+											[value]="sh.end"
+											(valueChange)="setShift(i, { end: $event })"
 										/>
 									</td>
 									<td>

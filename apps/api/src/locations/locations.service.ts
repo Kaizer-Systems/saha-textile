@@ -437,6 +437,7 @@ export class LocationsService {
 			registrationStateCode: registration?.stateCode ?? null,
 			wasWarehouse: current?.warehouse ?? false,
 			stockUnits,
+			savedHours: current?.hours,
 		});
 		if (problems.length) throw new BadRequestException(`location_problem:${problems[0]}`);
 		return normal;

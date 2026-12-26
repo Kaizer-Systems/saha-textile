@@ -123,6 +123,8 @@ const NUMBER_KEY: Partial<Record<DocumentKind, string>> = {
 	returnNote: 'return',
 	// A supplementary invoice is a debit note in law: it takes the debit note's DN number (picture 24).
 	supplementaryInvoice: 'debitNote',
+	// Its credit notes' series; the few debit notes undoing one count in their own (CD).
+	commercialNote: 'commercialCreditNote',
 };
 
 /**

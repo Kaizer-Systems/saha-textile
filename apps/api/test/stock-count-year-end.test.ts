@@ -109,6 +109,7 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 		inputTaxDay: vi.fn(async () => '2027-04-20'),
 	};
 	const yearEnd = { nearestYearEnd: vi.fn(async () => (parts.near === undefined ? NEAR : parts.near)) };
+	const entries = { settleCountAgain: vi.fn(async () => undefined) };
 	const service = new StockCountsService(
 		counts as never,
 		stock as never,
@@ -118,8 +119,19 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 		support as never,
 		books as never,
 		parts.noYearEnd ? null : (yearEnd as never),
+		null,
+		entries,
 	);
-	return { service, counts, support, books, writer, yearEnd, current: () => current as unknown as StockCount };
+	return {
+		service,
+		counts,
+		support,
+		books,
+		writer,
+		yearEnd,
+		entries,
+		current: () => current as unknown as StockCount,
+	};
 }
 
 describe('none found for the rest (V-17)', () => {
@@ -214,6 +226,21 @@ describe('blank lines at Finish and Post (V-17)', () => {
 		const fresh = build({ found: { status: 'review' } });
 		await fresh.service.post('sc_1', poster, { reason: 'Top shelf sealed' });
 		expect(fresh.current().uncountedReason).toBe('Top shelf sealed');
+	});
+});
+
+describe('the items waiting to be counted again', () => {
+	it('leave the list once a count has them: a blank line does not, and a count of every location is for all', async () => {
+		const lines = [line('v1', 5, { counted: 5 }), line('v2', 0)];
+		const found = { status: 'review', uncountedReason: 'Top shelf sealed', lines };
+		for (const locationId of ['loc_bar', null]) {
+			const { service, entries } = build({ found: { ...found, locationId } });
+			await service.post('sc_1', poster);
+			expect(entries.settleCountAgain).toHaveBeenCalledExactlyOnceWith(
+				{ countedIn: 'sc_1', variantIds: ['v1'], locationId },
+				{ session: 'tx' },
+			);
+		}
 	});
 });
 

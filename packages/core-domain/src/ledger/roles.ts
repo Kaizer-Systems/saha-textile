@@ -23,6 +23,9 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('output_cgst', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('output_sgst', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('output_igst', 'taxInvoice', 'creditNote', 'debitNote'),
+	// The GST in a credit note issued after the s.34(2) deadline, which stays paid (date rules, QG). Its own document
+	// types, so books without the ledger yet still post every other note (the ledger is made at first use).
+	ledger('gst_borne_on_credit_notes', 'commercialCreditNote', 'commercialDebitNote'),
 	ledger('input_cgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
 	ledger('input_sgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
 	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill', 'paypalRefund', 'paymentDispute'),

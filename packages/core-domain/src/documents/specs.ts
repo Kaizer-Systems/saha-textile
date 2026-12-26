@@ -359,6 +359,35 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			footer,
 		],
 	},
+	/**
+	 * Date rules, QG (developer, 26 Dec 2026): a commercial credit note, or the debit note undoing one. It changes what the
+	 * buyer owes and no GST, so it has the shop's own lines and no tax columns, and says that GST is not reduced (locked).
+	 */
+	commercialNote: {
+		doc: 'commercialNote',
+		group: 'sales',
+		gst: false,
+		blocks: [
+			sellerBlock('party'),
+			block('title', []),
+			block('facts', ['noteNo', 'noteDate', 'originalInvoiceNo', 'originalInvoiceDate'], {
+				locked: ['noteNo', 'noteDate', 'originalInvoiceNo'],
+				required: true,
+			}),
+			block('parties', ['billTo'], { locked: ['billTo'], required: true }),
+			block('table', ['index', 'item', 'qty', 'rate', 'amount'], {
+				locked: ['item', 'qty', 'amount'],
+				required: true,
+			}),
+			block('totals', ['totals', 'roundOff'], { locked: ['totals'], required: true }),
+			block('words', ['amountInWords']),
+			block('note', ['gstNote', 'reason'], { locked: ['gstNote'], required: true }),
+			block('payment', ['refundTo']),
+			text,
+			block('signature', ['signature'], { locked: ['signature'], required: true }),
+			footer,
+		],
+	},
 	receipt: {
 		doc: 'receipt',
 		group: 'sales',

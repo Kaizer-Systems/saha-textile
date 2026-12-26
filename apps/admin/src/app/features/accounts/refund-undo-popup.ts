@@ -74,6 +74,11 @@ export class RefundUndoPopup {
 	readonly onePiece = computed(
 		() => (this.note()?.lines ?? []).reduce((sum, l) => sum + (l.delivery ? 0 : l.quantity), 0) === 1,
 	);
+	/** What the undo leaves as it is: the pieces and the tax taken off; a commercial note took none off (QG). */
+	readonly stockTaxKey = computed(() => {
+		const key = this.onePiece() ? 'cn_undo_stock_tax_one' : 'cn_undo_stock_tax';
+		return this.note()?.commercial ? `${key}_commercial` : key;
+	});
 	readonly entries = computed(() => this.checks()?.entries.join(', ') || '—');
 	readonly intoName = computed(() => this.ledgers().find((l) => l.id === this.into())?.name ?? '');
 	/** "bank transfer", "UPI", "cash"…: how it went, in the sentence's words. */

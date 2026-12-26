@@ -44,6 +44,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { afterPaymentFacts, paypalPaymentOf } from '../date-rules/records-money';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -111,7 +112,7 @@ export class PaypalRefundsService {
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
 		// Whoever records it posts by hand already, so nobody's rights change its day.
-		await this.dates?.check('paypalRefund.date', write.date, {
+		const stamp = await this.dates?.check('paypalRefund.date', write.date, {
 			person: null,
 			record: afterPaymentFacts(payment),
 			now,
@@ -193,14 +194,24 @@ export class PaypalRefundsService {
 							: error;
 					});
 			await owed.settle(record, actorId, context);
-			await this.log.append(actorId, 'paypalRefund.record', 'order', orderId, [], {
-				kind: record.kind,
-				transactionId: record.transactionId,
-				against: `${record.against.type}:${record.against.id}`,
-				number: record.against.number,
-				owedINR: record.owedINR,
-				rupeesDebitedINR: record.rupeesDebitedINR,
-			});
+			await this.log.append(
+				actorId,
+				'paypalRefund.record',
+				'order',
+				orderId,
+				[],
+				stamped(
+					{
+						kind: record.kind,
+						transactionId: record.transactionId,
+						against: `${record.against.type}:${record.against.id}`,
+						number: record.against.number,
+						owedINR: record.owedINR,
+						rupeesDebitedINR: record.rupeesDebitedINR,
+					},
+					stamp ?? null,
+				),
+			);
 			return record;
 		});
 	}

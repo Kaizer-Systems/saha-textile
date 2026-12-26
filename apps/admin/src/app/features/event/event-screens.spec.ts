@@ -446,7 +446,7 @@ describe('the event form: languages, saving and publishing', () => {
 	it('lists the refusal’s problems on Review, in words', () => {
 		const { c, events, notifier } = setup();
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'overlap', path: ['sale', 'p1'] }, {}] } })),
+			throwError(() => ({ error: { error: { issues: [{ code: 'overlap', path: ['sale', 'p1'] }, {}] } } })),
 		);
 		c.submit();
 		expect(c.problems().map((p) => [p.code, p.target])).toEqual([
@@ -462,7 +462,7 @@ describe('the event form: languages, saving and publishing', () => {
 		// Someone else saved first: said so, with nothing marked wrong on the form.
 		const listed = c.problems();
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } })),
+			throwError(() => ({ error: { error: { issues: [{ code: 'stale_revision', path: ['revision'] }] } } })),
 		);
 		c.submit();
 		expect(notifier.showError).toHaveBeenLastCalledWith('event_changed_first');
@@ -528,7 +528,9 @@ describe('the event form: languages, saving and publishing', () => {
 		c.active = 'review';
 		const params = { field: 'saleEvent.endsAt', sent: '2028-01-01T05:00:00.000Z', boundary: '2027-12-26' };
 		events.save.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } })),
+			throwError(() => ({
+				error: { error: { issues: [{ code: 'date_beyond_horizon', path: ['endsAt'], params }] } },
+			})),
 		);
 		c.submit();
 		expect(c.active).toBe('general');

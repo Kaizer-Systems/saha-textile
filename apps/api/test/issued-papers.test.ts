@@ -76,6 +76,15 @@ describe('whether a number’s paper was cancelled since', () => {
 		const asked = issuedBetween.mock.calls[0]?.[0];
 		expect(asked).toMatchObject({ scopes: [HOME.id, COMPANY_NUMBER_SCOPE] });
 		expect(asked?.series).toEqual(expect.arrayContaining(['taxInvoice', 'creditNote', 'deliveryChallan']));
+		expect(asked).not.toHaveProperty('months');
+	});
+
+	it('asks for a return’s papers by its months, so one entered late is in the return that lists it', async () => {
+		const { service, issuedBetween } = papersOf([line({ day: '2026-11-28', reportedIn: '2026-12' })]);
+		const known = { invoices: [], creditNotes: [] };
+		const { issued } = await service.between(HOME, '2026-12-01', '2026-12-31', known, ['2026-12']);
+		expect(issued).toMatchObject([{ number: 'TI/26-27/000001', day: '2026-11-28' }]);
+		expect(issuedBetween.mock.calls[0]?.[0]).toMatchObject({ from: '2026-12-01', months: ['2026-12'] });
 	});
 
 	it.each([

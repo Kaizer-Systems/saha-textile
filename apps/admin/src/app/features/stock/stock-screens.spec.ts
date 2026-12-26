@@ -939,6 +939,12 @@ describe('Stock reports (i08–i10)', () => {
 		c.exportUnpaid();
 		c.exportRegister();
 		expect(h.csv).toHaveBeenCalledTimes(6);
+		// Too long for a PDF, a list of bills is cut after a whole day; the stock value's parts add up pieces and cost.
+		expect(h.csv.mock.calls.slice(-3).map((call) => call[3])).toEqual([
+			{ total: { sums: [1, 2] } },
+			{ days: ['2026-11-01'] },
+			{ days: ['2026-11-01', '2026-11-02'], asked: monthRange(c.month()) },
+		]);
 		const plain = make(Reports, { permissions: [], query: { tab: 'register' } });
 		expect(plain.c.tab()).toBe('register');
 		plain.c.exportAgeing([ageingRow() as never]);

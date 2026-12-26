@@ -467,9 +467,8 @@
 						</div>
 						}
 						<div
-							[innerHtml]="columnData[cardName] | wholeNumbers: true"
-							[class.name-lines]="nameOf(columnData, nameColumn) !== null"
-							[attr.title]="nameOf(columnData, nameColumn)"
+							[appCellWords]="columnData[cardName]"
+							[column]="nameColumn"
 						></div>
 					</div>
 					} @if (tableConfig?.rowActions?.length) {
@@ -483,9 +482,16 @@
 					@for (columnHead of cardColumns; track columnHead) {
 					<div [class]="cardName ? 'col' : 'col-auto'">
 						<span class="text-muted d-block">{{ columnHead?.title | transloco }}</span>
+						@if (isWords(columnHead)) {
+						<div
+							[appCellWords]="columnData[columnHead.dataField]"
+							[column]="columnHead"
+						></div>
+						} @else {
 						<ng-container
 							*ngTemplateOutlet="cell; context: { $implicit: columnData, columnHead, at: i, card: true }"
 						/>
+						}
 					</div>
 					}
 				</div>
@@ -586,7 +592,14 @@
 						class="cursor-pointer"
 						(click)="columnHead.type !== 'switch' && columnData['system_reserve'] !== '1' ? onRowClicked(columnData) : true"
 					>
+						@if (isWords(columnHead)) {
+						<div
+							[appCellWords]="columnData[columnHead.dataField]"
+							[column]="columnHead"
+						></div>
+						} @else {
 						<ng-container *ngTemplateOutlet="cell; context: { $implicit: columnData, columnHead, at: i }" />
+						}
 					</td>
 					} @if (tableConfig?.rowActions?.length) {
 					<td>
@@ -669,7 +682,7 @@
 		} } }
 	</ul>
 </ng-template>
-<!-- What one cell shows: in its table row, and under its label on a card. -->
+<!-- A cell that is more than words (`isWords`): in its table row, and under its label on a card. -->
 <ng-template
 	#cell
 	let-columnData
@@ -736,7 +749,7 @@
 		class="rating-sec"
 		[rate]="columnData[columnHead?.dataField]"
 	/>
-	} @else { @if (columnHead?.action) {
+	} @else {
 	<a
 		class="theme-color"
 		href="javascript:void(0)"
@@ -744,11 +757,5 @@
 	>
 		{{ columnData[columnHead?.dataField.toString()] }}
 	</a>
-	} @else {
-	<div
-		[innerHtml]="columnData[columnHead?.dataField.toString()] | wholeNumbers: true"
-		[class.name-lines]="nameOf(columnData, columnHead) !== null"
-		[attr.title]="nameOf(columnData, columnHead)"
-	></div>
-	} } } } } } }
+	} } } } } }
 </ng-template>

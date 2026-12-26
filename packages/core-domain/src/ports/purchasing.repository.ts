@@ -8,6 +8,7 @@ import type {
 	NumberSeries,
 	NumberSeriesKey,
 	OpeningNumber,
+	PaperReturnMonth,
 	PurchaseEntry,
 	PurchaseOrder,
 	PurchaseReturn,
@@ -426,6 +427,8 @@ export interface NumberIssueFacts {
 	/** Who took it, and when. */
 	by: string | null;
 	at: string;
+	/** The GSTR-1 whose table 13 lists a paper entered late (`IssuedNumber.reportedIn`). */
+	reportedIn?: PaperReturnMonth;
 }
 
 /** How setting an opening number ended. */
@@ -489,13 +492,15 @@ export interface NumberAllocatorPort {
 	/**
 	 * The register's lines of some series under some scopes whose paper is dated from `from` to `to` (India days): by
 	 * the line's own day, or, for a line found by the release step (no day), by the India day of the moment it keeps.
-	 * GSTR-1 table 13 reads a registration's papers of a period with it.
+	 * GSTR-1 table 13 reads a registration's papers of a period with it: `months` are the period's, and a line that
+	 * carries a month (`reportedIn`) is then read by that month instead of its day.
 	 */
 	issuedBetween(query: {
 		series: readonly NumberSeries[];
 		scopes: readonly string[];
 		from: string;
 		to: string;
+		months?: readonly string[];
 	}): Promise<IssuedNumber[]>;
 	/**
 	 * Writes the register line of a number that was not taken through `issue`: one issued before the register, kept

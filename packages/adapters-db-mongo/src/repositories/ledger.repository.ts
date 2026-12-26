@@ -21,6 +21,7 @@ import {
 	type DocumentLockClaim,
 	type MoneyLandingRepository,
 	type OnCreditQuery,
+	type PapersOfReturn,
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
@@ -35,6 +36,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { IS_TEXT } from '../models/is-text';
 import {
 	AccountGroupModel,
 	AccountsTemplateModel,
@@ -551,6 +553,18 @@ export class MongoGstReturnRepository implements GstReturnRepository {
 
 const invoiceOf = (doc: AggregateDoc): TaxInvoice => TaxInvoice.parse({ ...strip(doc), id: doc._id });
 
+/** The invoices a return's period reads: by the month a paper carries, else by its own day. */
+const papersOfReturn = (ofDays: Record<string, unknown>, { take, months }: PapersOfReturn): Record<string, unknown> =>
+	take === 'moved'
+		? {
+				$or: [
+					{ reportedIn: { $in: [...months] } },
+					{ taxIn: { $in: [...months] } },
+					{ ...ofDays, $or: [{ reportedIn: IS_TEXT }, { taxIn: IS_TEXT }] },
+				],
+			}
+		: { $or: [{ [take]: { $in: [...months] } }, { ...ofDays, [take]: null }] };
+
 /** Tax invoices (accounts brief D1). */
 export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	/** Lists the order for the Insights refresh in the same write: a sale's GST is what its issued invoice charges. */
@@ -587,8 +601,9 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return docs.map(invoiceOf);
 	}
 
-	async listForGstin(gstin: string, from: string, to: string): Promise<TaxInvoice[]> {
-		const docs = await TaxInvoiceModel.find({ gstin, date: { $gte: from, $lte: to } })
+	async listForGstin(gstin: string, from: string, to: string, of?: PapersOfReturn): Promise<TaxInvoice[]> {
+		const ofDays = { date: { $gte: from, $lte: to } };
+		const docs = await TaxInvoiceModel.find({ gstin, ...(of ? papersOfReturn(ofDays, of) : ofDays) })
 			.setOptions({ strictQuery: false })
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()

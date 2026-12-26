@@ -1,4 +1,3 @@
-import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -9,16 +8,15 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { runtimeConfig } from '@core/config/runtime-config';
 import { everyRow } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
 import { openPdf } from '@core/purchasing/purchasing-format';
-import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { exportRefusal, exportRequest } from '@shared/ui/export-menu/export-menu';
+import { exportRefusal } from '@shared/ui/export-menu/export-source';
+import { ExportWriter } from '@shared/ui/export-menu/export-writer';
 
 /** K1's chips, as drawn: every location, the warehouses, the stores, and the ones switched off. */
 export const LOCATION_CHIPS = ['all', 'warehouses', 'stores', 'inactive'] as const;
@@ -51,7 +49,7 @@ export class LocationsListPage {
 	private readonly gateway = inject(LocationsGateway);
 	private readonly company = inject(CompanyGateway);
 	private readonly auth = inject(AuthStore);
-	private readonly http = inject(HttpClient);
+	private readonly writer = inject(ExportWriter);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	readonly canEdit = computed(() => this.auth.permissions().includes('location.edit'));
@@ -127,7 +125,7 @@ export class LocationsListPage {
 			);
 			const t = (key: string) => this.transloco.translate(key);
 			const cost = this.seesCost();
-			const request = exportRequest(
+			await this.writer.write(
 				{
 					fileName: `stock-${l.shortCode}`,
 					// The Value column, and "at cost" in the title, only for someone who holds See stock cost. At a location
@@ -152,15 +150,7 @@ export class LocationsListPage {
 					kinds: { 2: 'number', 3: 'number', 4: 'number', ...(cost ? { 5: 'money' as const } : {}) },
 				},
 				'pdf',
-				t,
-			);
-			openPdf(
-				await firstValueFrom(
-					this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, {
-						...PAGE_EXPLAINS_ERRORS,
-						responseType: 'blob',
-					}),
-				),
+				(_, file) => openPdf(file),
 			);
 		} catch (error) {
 			this.notifier.showError(exportRefusal(error, this.transloco));

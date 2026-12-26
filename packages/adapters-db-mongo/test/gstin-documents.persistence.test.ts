@@ -157,6 +157,47 @@ describe.skipIf(!hasMongoEnv())('a GSTIN’s invoices and notes for a month (int
 		expect(await invoices.listForGstin(HOME, '2027-01-01', '2027-01-31')).toEqual([]);
 	});
 
+	it('gives a return the papers it takes: one entered late by the month it carries, every other by its day', async () => {
+		const invoices = new MongoTaxInvoiceRepository();
+		const [year, from, to] = ['27-28', '2027-05-01', '2027-05-31'];
+		const late = (id: string, number: number, date: string, months: Partial<TaxInvoice> = {}) =>
+			invoice(id, `TI/${year}/00000${number}`, date, months);
+		for (const next of [
+			late('ti_late_none', 1, '2027-05-04'),
+			// May's GSTR-1 had gone, its GSTR-3B had not.
+			late('ti_late_listed', 2, '2027-05-10', { reportedIn: '2027-06' }),
+			late('ti_late_both', 3, '2027-05-20', { reportedIn: '2027-06', taxIn: '2027-06' }),
+			late('ti_late_never', 4, '2027-05-21', { reportedIn: 'none', taxIn: 'none' }),
+			// April's papers, taken by May.
+			late('ti_late_april', 5, '2027-04-28', { reportedIn: '2027-05', taxIn: '2027-05' }),
+			late('ti_late_bill', 6, '2027-04-29', { taxIn: '2027-05' }),
+			late('ti_late_june', 7, '2027-06-02'),
+			late('ti_late_other', 8, '2027-05-10', { gstin: OTHER, reportedIn: '2027-06' }),
+		])
+			await invoices.insert(next);
+		const read = async (take: 'reportedIn' | 'taxIn' | 'moved', months = ['2027-05']) =>
+			(await invoices.listForGstin(HOME, from, to, { take, months })).map(({ id }) => id.replace('ti_late_', ''));
+		expect(await read('reportedIn')).toEqual(['april', 'none']);
+		expect(await read('taxIn')).toEqual(['april', 'bill', 'none', 'listed']);
+		expect(await read('moved')).toEqual(['april', 'bill', 'listed', 'both', 'never']);
+		// Without a return, by the day alone, as the year's books read them.
+		expect((await invoices.listForGstin(HOME, from, to)).map(({ id }) => id.replace('ti_late_', ''))).toEqual([
+			'none',
+			'listed',
+			'both',
+			'never',
+		]);
+		const june = await invoices.listForGstin(HOME, '2027-06-01', '2027-06-30', {
+			take: 'reportedIn',
+			months: ['2027-06'],
+		});
+		expect(june.map(({ id, reportedIn }) => [id, reportedIn])).toEqual([
+			['ti_late_listed', '2027-06'],
+			['ti_late_both', '2027-06'],
+			['ti_late_june', undefined],
+		]);
+	});
+
 	it('lists the GSTIN’s numbered credit notes in the days, never a draft, by date then number', async () => {
 		const notes = new MongoCreditNoteRepository();
 		for (const next of [

@@ -403,10 +403,11 @@ describe('the trial balance page (U4)', () => {
 		expect(all(fixture, 'tbody td')[0]?.classList.contains('ps-2')).toBe(true);
 		expect(el(fixture, '#tb_export')).not.toBeNull();
 		const source = page.exportSource();
-		expect([source.fileName, source.header, source.area]).toEqual([
+		expect([source.fileName, source.header, source.area, source.whole]).toEqual([
 			`trial-balance-${todayInIndia()}`,
 			['', 'accounts_debit', 'accounts_credit'],
 			'accounts',
+			true,
 		]);
 		page.download();
 		const [name, header, csv] = vi.mocked(downloadCsv).mock.lastCall as [string, string[], unknown[][]];

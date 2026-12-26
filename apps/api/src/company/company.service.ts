@@ -217,7 +217,7 @@ export class CompanyService implements OnModuleInit {
 		if (problem) {
 			// With no day set, only a day the books already hold stops this one: the first entry's, or the opening's.
 			const first = (facts.earliestEntryOn ?? facts.openingBalancesOn) as string;
-			throw new ConflictException(accountsRefusal(problem, { typed: day, first }));
+			throw new ConflictException(accountsRefusal('books_start_after_first_entry', { typed: day, first }));
 		}
 		const kept = await this.setBooksStart(profile, day, actorId);
 		if (kept !== day)
@@ -234,7 +234,7 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
 	): Promise<BooksStartState> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
 		const now = new Date();
@@ -316,7 +316,7 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		now = new Date(),
 	): Promise<AssetFirstMonthChoice[]> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
 		await checkDay(this.dates, 'assetFirstMonth.from', write.from, undefined, { now, path: 'from' });
@@ -343,7 +343,7 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		now = new Date(),
 	): Promise<YearTurnover[]> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
 		await checkDay(this.dates, 'yearTurnover.financialYear', write.financialYear, undefined, {
@@ -389,7 +389,7 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		const now = new Date();
 		const at = now.toISOString();
@@ -449,7 +449,7 @@ export class CompanyService implements OnModuleInit {
 		newId: () => string,
 		actorId: string | null = null,
 	): Promise<GstRegistration> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const stateCode = write.gstin.slice(0, 2);
 		// Owner lock: the turnover limits come from the company's installed limits rule set (RS-LIMITS).
 		const limits = registrationLimitsFrom(await this.templates.ruleSetEntries('RS-LIMITS'));
@@ -460,8 +460,8 @@ export class CompanyService implements OnModuleInit {
 		const existing = id
 			? await this.repository.getRegistration(id)
 			: await this.repository.findRegistrationByGstin(write.gstin);
-		if (id && !existing) throw new NotFoundException('gst_registration_not_found');
-		if (!id && existing) throw refuse(['gstin_already_registered']);
+		if (id && !existing) throw new NotFoundException(accountsRefusal('gst_registration_not_found'));
+		if (!id && existing) throw new BadRequestException(accountsRefusal('gstin_already_registered'));
 		// The same terms sent again, with a new trade name or LUT, start nothing.
 		const same = existing?.terms.find((terms) => terms.from === write.terms.from);
 		if (!isDeepStrictEqual(same, write.terms))
@@ -560,7 +560,7 @@ export class CompanyService implements OnModuleInit {
 		expectedUpdatedAt: string | null,
 		inUse: Partial<Record<FeatureKey, number>> = {},
 	): Promise<FeatureSwitches> {
-		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const saved = (await this.repository.getFeatures()) ?? FeatureSwitches.parse({});
 		const refusals = switchRefusals(next, saved.on, inUse);
 		if (refusals.length) throw refuse(refusals.map((refusal) => `feature_${refusal.reason}:${refusal.key}`));

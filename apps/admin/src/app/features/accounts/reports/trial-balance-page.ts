@@ -105,6 +105,7 @@ export class TrialBalancePage {
 		]),
 		kinds: { 1: 'money', 2: 'money' },
 		area: 'accounts',
+		whole: true,
 	});
 
 	download(): void {

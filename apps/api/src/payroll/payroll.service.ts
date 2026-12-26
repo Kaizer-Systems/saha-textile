@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -30,6 +31,7 @@ import {
 	type PayrollRunChange,
 	type PayrollRunView,
 	type PayrollStep,
+	type PayrollStepResult,
 	type PayrollPostingUndo,
 } from '@saha-textile/contracts';
 import {
@@ -147,7 +149,7 @@ import { AttendanceDaysService } from './attendance-days';
 import { cashPaymentsOf, holdsMoney, isCashOrBank, movesAsCash } from './money-ledger';
 import { OpeningPayService } from './opening-pay';
 import { PayrollRulesService } from './payroll-rules.service';
-import { applyEdits, taxKept } from './payslip-edits';
+import { PayslipEditsService, applyEdits, taxKept } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -382,6 +384,12 @@ export function allocate(totalPaise: number, weights: readonly number[]): number
 	return out;
 }
 
+/** Why a month's payroll can't be posted on a day: its own month still running, or what the books would refuse. */
+interface PostHold {
+	code: 'payroll_month_not_over' | NonNullable<Awaited<ReturnType<LedgerService['postingHold']>>>;
+	params: Record<string, string>;
+}
+
 /**
  * Payroll (accounts brief S). Employees with their statutory details (Aadhaar and bank numbers sealed, shown masked
  * unless the person may lock the books, each full view logged: D29); a month's attendance locked before the run; the
@@ -396,7 +404,15 @@ export class PayrollService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucher' | 'voucherByKey' | 'undoHold' | 'undoByKeys'
+			| 'chart'
+			| 'addLedger'
+			| 'saveLedger'
+			| 'post'
+			| 'postingHold'
+			| 'voucher'
+			| 'voucherByKey'
+			| 'undoHold'
+			| 'undoByKeys'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
@@ -442,6 +458,9 @@ export class PayrollService {
 		/** The days a person joined, left and was born on, and what limits each. The app always wires it. */
 		@Inject(PersonDaysCheck)
 		private readonly personDays: Pick<PersonDaysCheck, 'check'> | null = null,
+		/** PE4: keeps a published run's edited figures as the salary. The app always wires it. */
+		@Inject(PayslipEditsService)
+		private readonly edits: Pick<PayslipEditsService, 'keep'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -1158,17 +1177,63 @@ export class PayrollService {
 	}
 
 	/**
-	 * A month's run, and on a draft whether what it was worked out from has changed since: its page says so before
-	 * anyone presses Approve.
+	 * A month's run, and on a draft whether what it was worked out from has changed since, and why it couldn't be posted
+	 * today: its page says so before anyone presses Approve or Publish.
 	 */
-	async getRun(month: string): Promise<PayrollRunView | null> {
+	async getRun(month: string, principal?: AuthenticatedPrincipal, now = new Date()): Promise<PayrollRunView | null> {
 		const run = await this.runs.get(month);
 		if (!run) return null;
-		if (run.status !== 'draft') return { ...run, outOfDate: null };
+		if (run.status !== 'draft') return { ...run, outOfDate: null, postHold: null };
+		const postHold = await this.postHold(month, principal, now);
 		const sheet = await this.attendance.get(month);
 		// A month whose sheet is no longer locked cannot be worked out: it is locked, then prepared again.
-		if (!sheet?.lockedAt) return { ...run, outOfDate: [] };
-		return { ...run, outOfDate: await this.changesSince(run, sheet, new Date()) };
+		if (!sheet?.lockedAt) return { ...run, outOfDate: [], postHold };
+		return { ...run, outOfDate: await this.changesSince(run, sheet, now), postHold };
+	}
+
+	/**
+	 * The day a month's payroll entry carries when it is posted on `day`, or null while that month may not be posted yet.
+	 * The one place that decides it, for Post, Publish and the run's page: the entry carries the month's last day, and
+	 * no entry carries a day to come, so it waits for that day in India.
+	 */
+	private entryDay(month: string, day: string): string | null {
+		const last = monthEnd(month);
+		return day < last ? null : last;
+	}
+
+	/** Why a month can't be posted today, or null: its own day first, then what the books take. */
+	private async postHold(
+		month: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<PostHold | null> {
+		const today = istDay(now);
+		const on = this.entryDay(month, today);
+		if (!on) return { code: 'payroll_month_not_over', params: { month } };
+		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
+		const shut = await this.ledger.postingHold(on, 'payroll', mayPostWhenClosed, today);
+		return shut ? { code: shut, params: {} } : null;
+	}
+
+	/**
+	 * PE4: the figures Publish was told to keep, kept as each person's salary once the month is in the books, in the name
+	 * of the approver who answered. Post does it; what a stop in between left, Mark paid does. A second run changes no
+	 * salary (its revision must start after the last one), and the answer is emptied over the version just saved: a run
+	 * someone moved on at this moment is left to that step.
+	 */
+	private async keepAnswered(
+		run: PayrollRun,
+		principal: AuthenticatedPrincipal,
+		now: Date,
+	): Promise<PayrollStepResult> {
+		const { approvedBy, keepFigures } = run;
+		if (!this.edits || !approvedBy || !keepFigures?.length) return run;
+		const kept = await this.edits.keep(run.month, keepFigures, { ...principal, userId: approvedBy }, now);
+		const done = await this.runs.save({ ...run, keepFigures: [] }, run.version).catch((error: unknown) => {
+			if (error instanceof Error && error.message === 'payroll_run_changed') return run;
+			throw error;
+		});
+		return { ...done, kept };
 	}
 
 	/**
@@ -1663,6 +1728,8 @@ export class PayrollService {
 						...run,
 						status: 'approved',
 						voucherId: null,
+						// Publish's answer goes back with the posting it was given for: a new posting changes no salary by it.
+						...(run.keepFigures ? { keepFigures: [] } : {}),
 						postRun: (run.postRun ?? 0) + 1,
 						postingsUndone: [
 							...(run.postingsUndone ?? []),
@@ -1702,7 +1769,12 @@ export class PayrollService {
 	 * S5: Approve (the Approve payroll permission alone), Post (one journal, its lines location by location) and Paid
 	 * (net pay from a cash or bank ledger, location by location as it was posted), both the Pay payroll permission's.
 	 */
-	async step(month: string, write: PayrollStep, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	async step(
+		month: string,
+		write: PayrollStep,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PayrollStepResult> {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
 		if (run.version !== write.version) throw new ConflictException(accountsRefusal('payroll_run_changed'));
@@ -1712,6 +1784,15 @@ export class PayrollService {
 			// Approving a run is its own permission, apart from preparing it, paying it, and from closing and locking
 			// months: it asks for "Approve payroll" alone, never also for "Pay payroll".
 			if (!principal?.permissions.includes('payroll.approve')) throw refuse('payroll_approver_only');
+			// PE1: Publish approves only what it can post at once. Approve alone may come before the month's last day.
+			const keepFigures = write.publish?.keepFigures ?? [];
+			if (write.publish) {
+				if (!principal.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
+				if (keepFigures.length && !principal.permissions.includes('payroll.edit'))
+					throw new ForbiddenException('Insufficient permissions');
+				const hold = await this.postHold(month, principal, now);
+				if (hold) throw new BadRequestException(accountsRefusal(hold.code, hold.params));
+			}
 			// ST1: someone works in a State the rules don't cover yet; add its set, then prepare the run again.
 			if (run.statesMissing?.length) throw refuse('payroll_state_rules_missing');
 			// F-20: nobody is paid for days they were not employed; the month's attendance is put right first.
@@ -1748,6 +1829,9 @@ export class PayrollService {
 							status: 'approved',
 							approvedBy: by,
 							approvedAt: now.toISOString(),
+							// The answer's people, not their figures: `keepAnswered` reads those from this run, whose figures
+							// stay as approved, and empties the answer; undoing the posting empties what was left of it.
+							...(keepFigures.length ? { keepFigures } : {}),
 							updatedAt: now.toISOString(),
 						},
 						run.version,
@@ -1760,9 +1844,8 @@ export class PayrollService {
 		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
-			// Its entry carries the month's last day, and no entry carries a day to come: it waits for that day in India.
-			if (istDay(now) < monthEnd(month))
-				throw new BadRequestException(accountsRefusal('payroll_month_not_over', { month }));
+			const entryDay = this.entryDay(month, istDay(now));
+			if (!entryDay) throw new BadRequestException(accountsRefusal('payroll_month_not_over', { month }));
 			const ids = {
 				salaries: await this.ledgerFor('salaries', by),
 				employerPf: await this.ledgerFor('employerPf', by),
@@ -1878,12 +1961,12 @@ export class PayrollService {
 						});
 				}
 			}
-			return this.keyed(() =>
+			const posted = await this.keyed(() =>
 				this.transactions.withTransaction(async (context) => {
 					const voucher = await this.ledger.post(
 						{
 							kind: 'journal',
-							date: monthEnd(month),
+							date: entryDay,
 							narration: `Payroll for ${month}`,
 							source: { type: 'payroll', id: run.id, number: null },
 							// A month's payroll is dated by rule (its last day): when that month is shut it moves to the first open day by itself.
@@ -1919,6 +2002,7 @@ export class PayrollService {
 					);
 				}),
 			);
+			return this.keepAnswered(posted, principal, now);
 		}
 		if (run.status !== 'posted') throw refuse('payroll_wrong_step');
 		if (!write.bankLedgerId || !write.paidOn) throw refuse('payroll_bank_needed');
@@ -1942,7 +2026,7 @@ export class PayrollService {
 				{ ledger: { id: payable }, locationId, debitPaise: paise },
 				{ ledger: { id: bank }, locationId, creditPaise: paise },
 			]);
-		return this.transactions.withTransaction(async (context) => {
+		const paid = await this.transactions.withTransaction(async (context) => {
 			const answers = await this.cashAnswers(
 				inCash,
 				run.rows
@@ -2004,5 +2088,6 @@ export class PayrollService {
 				context,
 			);
 		});
+		return this.keepAnswered(paid, principal, now);
 	}
 }

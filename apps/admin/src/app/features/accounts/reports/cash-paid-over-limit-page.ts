@@ -136,13 +136,13 @@ export class CashPaidOverLimitPage {
 		return {
 			// Columns sized to what they hold; below desktop width each payment is a small card.
 			columns: [
-				{ title: 'cash_paid_to', dataField: 'payee', holds: 'name' },
+				{ title: 'cash_paid_to', dataField: 'payee', holds: 'name', html: true },
 				{ title: 'date', dataField: 'date', holds: 'date' },
-				{ title: 'cash_paid_that_day', dataField: 'dayTotal', holds: 'money', align: 'end' },
-				{ title: 'cash_paid_payment', dataField: 'payment', holds: 'text' },
+				{ title: 'cash_paid_that_day', dataField: 'dayTotal', holds: 'money', align: 'end', html: true },
+				{ title: 'cash_paid_payment', dataField: 'payment', holds: 'text', html: true },
 				{ title: 'amount', dataField: 'amount', holds: 'money', align: 'end' },
-				{ title: 'cash_paid_answer', dataField: 'answer', holds: 'text' },
-				{ title: 'cash_paid_answered_by', dataField: 'by', holds: 'person' },
+				{ title: 'cash_paid_answer', dataField: 'answer', holds: 'text', html: true },
+				{ title: 'cash_paid_answered_by', dataField: 'by', holds: 'person', html: true },
 			],
 			data: rows,
 			total: rows.length,

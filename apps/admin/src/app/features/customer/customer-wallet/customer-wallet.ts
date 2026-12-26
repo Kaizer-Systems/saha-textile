@@ -99,6 +99,9 @@ export class CustomerWallet {
 				entry.balanceAfterINR,
 			]),
 			filters: [{ label: t('cwal_opening_label'), value: rupees(openingINR) }],
+			days: entries.map((entry) => istDay(entry.at)),
+			asked: period,
+			balance: { column: 5, words: 1, newestFirst: true },
 			kinds: { 4: 'money', 5: 'money' },
 			area: 'accounts',
 		};

@@ -235,13 +235,13 @@ export class StockList {
 				// Columns sized to what they hold; below desktop width each row is a small card, so nothing scrolls sideways.
 				compact: true,
 				columns: [
-					{ title: 'item', dataField: 'item', holds: 'name' },
+					{ title: 'item', dataField: 'item', holds: 'name', html: true },
 					{ title: 'on_hand', dataField: 'onHand', holds: 'count', align: 'end' },
-					{ title: 'held', dataField: 'held', holds: 'count', align: 'end' },
-					{ title: 'in_orders', dataField: 'inOrders', holds: 'count', align: 'end' },
-					{ title: 'free_to_sell', dataField: 'free', holds: 'count', align: 'end' },
-					{ title: 'sold_to_ship', dataField: 'sold', holds: 'count', align: 'end' },
-					{ title: 'status', dataField: 'status', holds: 'pill' },
+					{ title: 'held', dataField: 'held', holds: 'count', align: 'end', html: true },
+					{ title: 'in_orders', dataField: 'inOrders', holds: 'count', align: 'end', html: true },
+					{ title: 'free_to_sell', dataField: 'free', holds: 'count', align: 'end', html: true },
+					{ title: 'sold_to_ship', dataField: 'sold', holds: 'count', align: 'end', html: true },
+					{ title: 'status', dataField: 'status', holds: 'pill', html: true },
 					...(cost
 						? [
 								{
@@ -252,7 +252,7 @@ export class StockList {
 								},
 							]
 						: []),
-					{ title: 'last_received', dataField: 'lastReceived', holds: 'date' },
+					{ title: 'last_received', dataField: 'lastReceived', holds: 'date', html: true },
 				],
 				rowActions: [
 					{

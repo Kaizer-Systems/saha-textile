@@ -131,6 +131,9 @@ export class LedgerStatementPage {
 				r.creditPaise / 100,
 				r.balancePaise / 100,
 			]),
+			days: this.rows().map((r) => r.date),
+			// Among the rows a search found, the balance of one is not where the next one begins.
+			...(this.search().trim() ? {} : { balance: { column: 6, words: 2 } }),
 			kinds: { 4: 'money', 5: 'money', 6: 'money' },
 		};
 	};

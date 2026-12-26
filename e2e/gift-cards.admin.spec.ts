@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from 'node:crypto';
 
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 
 import { addDays, todayInIndia } from '../packages/core-domain/src/days/days';
 
@@ -245,10 +245,12 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		browser,
 	}) => {
 		const { context, page } = await shopperBrowser(browser);
+		// The shop names its language behind the address: ".../cart/current/lines?locale=en".
+		const adds = (request: Request) =>
+			request.method() === 'POST' && new URL(request.url()).pathname === '/cart/current/lines';
 		const sent: Json[] = [];
 		page.on('request', (request) => {
-			if (request.method() === 'POST' && request.url().endsWith('/cart/current/lines'))
-				sent.push(request.postDataJSON() as Json);
+			if (adds(request)) sent.push(request.postDataJSON() as Json);
 		});
 		await fillCard(page);
 		// Its own heading: "Send it to someone" says "now or on a date" too.
@@ -287,10 +289,7 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await pickShopDay(page, day, last);
 		await pickShopTime(page, time, '8:00 am');
 		await tamper(page, '#gc_day', '2062-12-26');
-		const [taken] = await Promise.all([
-			page.waitForResponse((response) => response.url().endsWith('/cart/current/lines')),
-			add.click(),
-		]);
+		const [taken] = await Promise.all([page.waitForResponse((response) => adds(response.request())), add.click()]);
 		expect(taken.status()).toBe(201);
 		const choice = (sent[0] as { giftCard: Json }).giftCard;
 		expect(choice['sendAt']).toBe(`${last}T02:30:00.000Z`);

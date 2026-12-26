@@ -168,7 +168,9 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			columns: null,
 		});
 		expect((await setup({ suppliers: {} }).service.view('eb_1')).bill.deliversParcels).toBe(false);
-		await expect(setup().service.view('eb_x')).rejects.toThrow('expense_bill_not_found');
+		await expect(setup().service.view('eb_x')).rejects.toMatchObject({
+			response: { issues: [{ code: 'expense_bill_not_found' }] },
+		});
 	});
 
 	it('links only a posted bill of a partner that delivers our parcels', async () => {

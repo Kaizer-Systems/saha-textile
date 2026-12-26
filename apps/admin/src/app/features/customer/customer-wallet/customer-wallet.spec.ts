@@ -161,6 +161,9 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 				['2026-11-26', 'cwal_kind_spent(ST-2611-881068)', 'ST-2611-881068', null, -100, 4_680],
 			],
 			filters: [{ label: 'cwal_opening_label', value: '₹0' }],
+			days: ['2026-11-26', '2026-11-26'],
+			asked: { from: yearStart(today), to: today },
+			balance: { column: 5, words: 1, newestFirst: true },
 			kinds: { 4: 'money', 5: 'money' },
 			area: 'accounts',
 		});

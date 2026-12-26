@@ -124,14 +124,14 @@ export class BusinessList {
 
 	readonly tableConfig = signal<ITableConfig<BusinessTableRow>>({
 		columns: [
-			{ title: 'biz_business', dataField: 'business', holds: 'name' },
-			{ title: 'gstin', dataField: 'gstin', holds: 'number' },
-			{ title: 'biz_roles', dataField: 'roles', holds: 'text' },
-			{ title: 'biz_zone', dataField: 'zone', holds: 'label' },
-			{ title: 'biz_credit_used', dataField: 'credit', holds: 'text' },
-			{ title: 'biz_they_owe_us', dataField: 'owesUs', holds: 'money', align: 'end' },
-			{ title: 'biz_we_owe_them', dataField: 'weOwe', holds: 'money', align: 'end' },
-			{ title: 'biz_standing', dataField: 'standing', holds: 'pill' },
+			{ title: 'biz_business', dataField: 'business', holds: 'name', html: true },
+			{ title: 'gstin', dataField: 'gstin', holds: 'number', html: true },
+			{ title: 'biz_roles', dataField: 'roles', holds: 'text', html: true },
+			{ title: 'biz_zone', dataField: 'zone', holds: 'label', html: true },
+			{ title: 'biz_credit_used', dataField: 'credit', holds: 'text', html: true },
+			{ title: 'biz_they_owe_us', dataField: 'owesUs', holds: 'money', align: 'end', html: true },
+			{ title: 'biz_we_owe_them', dataField: 'weOwe', holds: 'money', align: 'end', html: true },
+			{ title: 'biz_standing', dataField: 'standing', holds: 'pill', html: true },
 		],
 		rowActions: [
 			{ label: 'biz_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'business.index' },

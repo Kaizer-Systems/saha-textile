@@ -441,6 +441,7 @@ describe('Settings › Audit trail (AU1)', () => {
 				['2026-11-25 11:30:00', 'wl_system', 'Login', 'Login', '', ''],
 				['2026-11-25 11:30:00', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
 			],
+			days: ['2026-11-25', '2026-11-25', '2026-11-25'],
 		});
 		expect(gateway.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 200, audience: 'admin' });
 		page.set('module', 'payroll');

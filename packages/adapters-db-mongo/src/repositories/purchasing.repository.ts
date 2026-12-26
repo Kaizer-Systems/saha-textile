@@ -2077,7 +2077,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			const products = await ProductModel.find({ 'title.en': pattern }, { _id: 1 })
-				.limit(500)
 				.lean<Array<{ _id: string }>>()
 				.exec();
 			match.$or = [

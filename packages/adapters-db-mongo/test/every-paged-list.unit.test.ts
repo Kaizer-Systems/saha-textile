@@ -102,7 +102,21 @@ const LISTS: readonly [file: string, repository: string, method: string, asked: 
 	['wallet.repository', 'MongoWalletRepository', 'list', ['c1', PAGE], true],
 ];
 
+/** Reads that money, stock or a choice is worked out from: all of it, never the first so many rows without a word. */
+const WHOLE: readonly [repository: string, method: string, asked: unknown[], model: string][] = [
+	['MongoOrderPaymentRepository', 'listGatewayReceived', ['2026-04-01', '2027-03-31'], 'Payment'],
+	['MongoOrderPaymentRepository', 'listCardReceived', ['2026-12-01', '2026-12-31'], 'Payment'],
+	['MongoOrderPaymentRepository', 'listMarkedReceived', ['2026-04-01', '2027-03-31'], 'Payment'],
+	['MongoCouponRepository', 'listUsable', ['admin', new Date(0)], 'Coupon'],
+	['MongoGeneralLedgerRepository', 'listDrafts', [], 'VoucherDraft'],
+	['MongoSettlementRepository', 'feeInvoices', [], 'FeeInvoice'],
+	// The products a search finds, whose stock the list then holds.
+	['MongoStockReadRepository', 'list', [{ ...PAGE, filter: 'all', q: 'saree' }], 'Product'],
+];
+
 const sent: Sent[] = [];
+/** Every read, its model and the most rows it asks for. */
+const reads: { model: string; limit: number | undefined }[] = [];
 
 /** The order that stands before a `$skip`, wherever in the pipeline it is. */
 const ordersIn = (stages: unknown): Order[] => {
@@ -146,7 +160,8 @@ describe('every list that is read page by page', () => {
 		vi.spyOn(mongoose.Query.prototype, 'exec').mockImplementation(async function (
 			this: mongoose.Query<unknown, unknown>,
 		) {
-			const { skip, sort } = this.getOptions();
+			const { skip, sort, limit } = this.getOptions();
+			reads.push({ model: this.model.modelName, limit });
 			if (skip !== undefined)
 				sent.push({ model: this.model.modelName, filter: this.getFilter(), sort: (sort ?? {}) as Order });
 			return (this as unknown as { op: string }).op === 'find' ? [] : 0;
@@ -179,6 +194,13 @@ describe('every list that is read page by page', () => {
 	it.each(LISTS.filter(([, , , , grows]) => grows))('%s: %s.%s is read from an index', async (...list) => {
 		const [asked] = (await send(list)) as [Sent];
 		expect(heldByAnIndex(asked), `${asked.model} by ${JSON.stringify(asked.sort)}`).toBe(true);
+	});
+
+	it.each(WHOLE)('%s.%s reads every row it is asked for', async (repository, method, asked, model) => {
+		reads.length = 0;
+		const made = new (repositories as unknown as Record<string, new () => Repository>)[repository]!();
+		await made[method]!(...asked).catch(() => undefined);
+		expect(reads.filter((read) => read.model === model)).toEqual([{ model, limit: undefined }]);
 	});
 
 	it('is in the table above', () => {

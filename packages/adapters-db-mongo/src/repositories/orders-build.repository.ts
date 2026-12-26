@@ -839,7 +839,6 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			// `receivedOn` isn't in the payment schema; without this, Mongoose would drop it from the filter.
 			.setOptions({ strictQuery: false })
 			.sort({ receivedOn: 1, _id: 1 })
-			.limit(5000)
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
@@ -1652,7 +1651,6 @@ export class MongoCouponRepository implements CouponRepository {
 			],
 		})
 			.sort({ code: 1 })
-			.limit(200)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map(couponFromDoc);

@@ -486,12 +486,16 @@ export class CashService implements OnModuleInit {
 			};
 			await this.repo.insertSheet(next, context);
 			await this.repo.adoptLines(box.id, next.id, context);
+			await this.log.append(
+				access.userId,
+				'cash.sheet.open',
+				'cashSheet',
+				next.id,
+				[],
+				{ box: box.name, date: next.date, carried: carried.length },
+				context,
+			);
 			return next;
-		});
-		await this.log.append(access.userId, 'cash.sheet.open', 'cashSheet', sheet.id, [], {
-			box: box.name,
-			date: sheet.date,
-			carried: sheet.carried.length,
 		});
 		return this.viewOf(sheet, box, access);
 	}
@@ -526,7 +530,7 @@ export class CashService implements OnModuleInit {
 		const access = await this.access(principal);
 		const settings = await this.settings();
 		const count = this.counted(write, settings, now, access.userId);
-		const result = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			const { sheet, box } = await this.sheetFor(id, access, context);
 			if (sheet.status !== 'open') throw conflict('cash_sheet_not_open');
 			if (sheet.openedBy !== access.userId && !access.manager)
@@ -543,10 +547,10 @@ export class CashService implements OnModuleInit {
 			if (outcome === 'closed')
 				next = await this.close(next, box, count.totalPaise, expected, access, now, context);
 			await this.repo.saveSheet(next, sheet.version, context);
-			return { result: outcome, attempt: counts.length };
+			const result: CloseCountResult = { result: outcome, attempt: counts.length };
+			await this.log.append(access.userId, 'cash.sheet.count', 'cashSheet', id, [], result, context);
+			return result;
 		});
-		await this.log.append(access.userId, 'cash.sheet.count', 'cashSheet', id, [], result);
-		return result;
 	}
 
 	/** Closed as counted: matched, or within the auto-accept limit (that difference written off by the system). */
@@ -630,11 +634,17 @@ export class CashService implements OnModuleInit {
 				differencePaise: counted - expected,
 				updatedAt: now.toISOString(),
 			};
-			return { sheet: await this.repo.saveSheet(next, sheet.version, context), box: found.box };
-		});
-		await this.log.append(access.userId, 'cash.sheet.difference', 'cashSheet', id, [], {
-			box: box.name,
-			date: sheet.date,
+			const closed = await this.repo.saveSheet(next, sheet.version, context);
+			await this.log.append(
+				access.userId,
+				'cash.sheet.difference',
+				'cashSheet',
+				id,
+				[],
+				{ box: found.box.name, date: sheet.date },
+				context,
+			);
+			return { sheet: closed, box: found.box };
 		});
 		return this.viewOf(sheet, box, access);
 	}
@@ -731,11 +741,19 @@ export class CashService implements OnModuleInit {
 		await this.tx.withTransaction(async (context) => {
 			await this.takeFromBox(box, request.amountPaise, access, context, { waiting: true });
 			await store.insert(request, context);
+			await this.log.append(
+				access.userId,
+				'cash.move.request',
+				'cashMove',
+				request.id,
+				[
+					{ field: 'amount', before: null, after: request.amountPaise / 100 },
+					{ field: 'to', before: null, after: request.toName },
+				],
+				{},
+				context,
+			);
 		});
-		await this.log.append(access.userId, 'cash.move.request', 'cashMove', request.id, [
-			{ field: 'amount', before: null, after: request.amountPaise / 100 },
-			{ field: 'to', before: null, after: request.toName },
-		]);
 	}
 
 	/** B5: the requests from this box not yet done, and the cash approved to come into it. */
@@ -1204,16 +1222,20 @@ export class CashService implements OnModuleInit {
 				...(sheet.settlement && { earlierSettlements: settlementsOf(sheet) }),
 				updatedAt: now.toISOString(),
 			};
-			return this.repo.saveSheet(next, write.version, context).catch((error: unknown) => {
+			const saved = await this.repo.saveSheet(next, write.version, context).catch((error: unknown) => {
 				if ((error as Error).message === 'cash_sheet_changed') throw conflict('cash_sheet_changed');
 				throw error;
 			});
-		});
-		await this.log.append(access.userId, 'cash.sheet.settle', 'cashSheet', id, [], {
-			how: write.how,
-			differencePaise: leftPaise,
-			box: box.name,
-			date: sheet.date,
+			await this.log.append(
+				access.userId,
+				'cash.sheet.settle',
+				'cashSheet',
+				id,
+				[],
+				{ how: write.how, differencePaise: leftPaise, box: box.name, date: sheet.date },
+				context,
+			);
+			return saved;
 		});
 		return this.viewOf(settled, box, access);
 	}

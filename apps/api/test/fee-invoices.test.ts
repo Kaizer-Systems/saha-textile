@@ -377,10 +377,18 @@ describe('Match', () => {
 			['saved', 'eb_fee'],
 			['matched', 'eb_fee'],
 		]);
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.match', 'feeInvoice', 'fee_1', [], {
-			chargesDiffPaise: 360,
-			gstDiffPaise: 65,
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'feeInvoice.match',
+			'feeInvoice',
+			'fee_1',
+			[],
+			{
+				chargesDiffPaise: 360,
+				gstDiffPaise: 65,
+			},
+			{ tx: 1 },
+		);
 	});
 
 	it('stops before posting anything when the bill for charges to be paid is refused, and reuses a bill made before', async () => {

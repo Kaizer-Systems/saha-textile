@@ -56,5 +56,5 @@ export interface TdsRepository {
 	/** A-31: marks the TDS rows of a receipt found entered wrongly as reversed (the receipt never happened). */
 	reverseReceivables(receiptId: string, context?: TransactionContext): Promise<void>;
 	/** Ticks (or unticks) that a deduction shows in our 26AS; refused with `tds_receivable_unknown`. */
-	markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable>;
+	markIn26as(id: string, in26as: boolean, on: string | null, context?: TransactionContext): Promise<TdsReceivable>;
 }

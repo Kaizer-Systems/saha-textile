@@ -775,11 +775,19 @@ export class TdsService {
 				const now = await this.tieMonth(write.month, write.code, context);
 				const left = tdsOwedPaise([...now.deductions, ...salary], now.challans, row);
 				if (left < 0) throw overDue(left + Math.round(write.amountINR * 100));
+				await this.log.append(
+					by,
+					'tds.challan.record',
+					'tdsChallan',
+					id,
+					[{ field: 'amount', before: null, after: write.amountINR }],
+					{},
+					context,
+				);
 				return made;
 			});
-		let challan: TdsChallan;
 		try {
-			challan = await record();
+			return await record();
 		} catch (error) {
 			if (!(error instanceof Error) || error.message !== 'tds_challan_already_recorded') throw error;
 			// Another click or copy recorded it at the same moment: theirs stands, and this call recorded nothing.
@@ -787,10 +795,6 @@ export class TdsService {
 			if (!theirs) throw new ConflictException(accountsRefusal('tds_challan_already_recorded'));
 			return this.sameChallan(theirs, write);
 		}
-		await this.log.append(by, 'tds.challan.record', 'tdsChallan', id, [
-			{ field: 'amount', before: null, after: write.amountINR },
-		]);
-		return challan;
 	}
 
 	/**
@@ -843,13 +847,22 @@ export class TdsService {
 				context,
 			);
 			// C-12: the deductions it paid are free; another challan of the month with money left pays them.
-			if (freed) await this.tieMonth(freed.month, freed.code, context);
+			if (freed) {
+				await this.tieMonth(freed.month, freed.code, context);
+				await this.log.append(
+					by,
+					'tds.challan.undo',
+					'tdsChallan',
+					id,
+					[],
+					{ reason: write.reason, on },
+					context,
+				);
+			}
 			return freed;
 		});
 		// Someone undid it at the same moment: theirs stands, and this call changed nothing.
-		if (!undone) return (await this.store.challans()).find((c) => c.id === id) as TdsChallan;
-		await this.log.append(by, 'tds.challan.undo', 'tdsChallan', id, [], { reason: write.reason, on });
-		return undone;
+		return undone ?? ((await this.store.challans()).find((c) => c.id === id) as TdsChallan);
 	}
 
 	/**
@@ -1014,15 +1027,18 @@ export class TdsService {
 						now,
 					})
 				: null;
-		const marked = await this.store.markIn26as(id, in26as, on);
-		await this.log.append(
-			principal?.userId ?? null,
-			'tds.receivable.in26as',
-			'tdsReceivable',
-			id,
-			[],
-			stamped({ in26as }, stamp),
-		);
-		return marked;
+		return this.tx.withTransaction(async (context) => {
+			const marked = await this.store.markIn26as(id, in26as, on, context);
+			await this.log.append(
+				principal?.userId ?? null,
+				'tds.receivable.in26as',
+				'tdsReceivable',
+				id,
+				[],
+				stamped({ in26as }, stamp),
+				context,
+			);
+			return marked;
+		});
 	}
 }

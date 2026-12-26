@@ -3,7 +3,7 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
@@ -89,8 +89,8 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 1. Refuses balances that already stand ([The same balances are brought in once](#the-same-balances-are-brought-in-once)).
 2. Makes each ledger marked **New ledger** that has a balance, under its group.
 3. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
-4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`). The journal and the import's record stand together or not at all.
-5. Writes `accounts.import` to the audit log.
+4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
+5. Writes `accounts.import` to the audit log, in the same transaction: the journal, the import's record and this line stand together or not at all.
 
 ### The same balances are brought in once
 
@@ -115,7 +115,7 @@ The journal sits on the eve of the books, the one day before the books start tha
 - Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
 - An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
-- The undo is written to the audit log as `accounts.import.undo`.
+- The undo is written to the audit log as `accounts.import.undo`. The reversal, the mark on the import and this line are one transaction.
 
 ## Exporting the books
 

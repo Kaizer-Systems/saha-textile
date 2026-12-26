@@ -4,7 +4,7 @@ wide: true
 description: The product form tab by tab, options and variants, prices in whole rupees, HSN and GST, fabric sold by the metre, free items, videos, the product's own FAQ, Show on shop, the Go Live checks and the permissions behind price and status.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 search_keywords: product form add product edit product variants options variation add-on no stitching blouse design colour MRP selling price HSN GST sold by metre quick lengths free with this product videos FAQ show on shop go live discontinue SKU made to order badges
 source_of_truth:
     - apps/admin/src/app/features/product/product.routes.ts
@@ -352,7 +352,7 @@ The bulk routes are listed on [Product list bulk actions and drafts](./product-b
 
 ### What a save writes
 
-One save writes, in one transaction: the product with its tags, every variant row, the rows the options add or switch off, a `301` when the address changed, and the product's entry in the search change queue. After the commit the API syncs the product's own FAQ, sends the product to search, replaces its related, upsell and cross-sell lists, refreshes the stock of every set that contains it, and writes the audit line `catalog.product.save` with each price that changed. Creating writes `catalog.product.create`, Go Live `catalog.product.go-live`, and discontinuing `catalog.product.discontinue`.
+One save writes, in one transaction: the product with its tags, every variant row, the rows the options add or switch off, a `301` when the address changed, the product's entry in the search change queue, and the audit line `catalog.product.save` with each price that changed. After the commit the API syncs the product's own FAQ, sends the product to search, replaces its related, upsell and cross-sell lists, and refreshes the stock of every set that contains it. Go Live (`catalog.product.go-live`), taking off the shop (`catalog.product.take-off`), duplicating (`catalog.product.duplicate`), discontinuing (`catalog.product.discontinue`) and deleting (`catalog.product.delete`) each write their audit line in the step's own transaction too. Creating writes `catalog.product.create` after the product and its first row are saved.
 
 The stock quantity is never part of a save: on-hand and held stock stay exactly as the stock documents left them. See [Purchases and stock](./purchases-and-stock.md).
 

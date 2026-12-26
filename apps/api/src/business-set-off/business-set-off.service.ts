@@ -309,12 +309,12 @@ export class BusinessSetOffService {
 		const documentId = `jv_setoff_${input.requestKey}`;
 		const at = now.toISOString();
 		const who = { by: actor.id, at };
-		const { rows, already } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// R1-27: everything it is judged by is read in the account's turn, so two set-offs of one business at once
 			// never both use one balance, whichever copy of the API each press reached.
 			await this.turns.takeTurns([accountTurn(id)], null, context);
 			const made = (await this.accounts.forDocument(documentId, context)).filter((row) => row.kind === 'setOff');
-			if (made.length) return { rows: this.sameAgain(made, id, input), already: true };
+			if (made.length) return this.sameAgain(made, id, input);
 			const business = await this.businesses.get(id);
 			const sides = await this.sidesOf(id, on);
 			this.check(business, input, on, sides, tdsINR);
@@ -437,17 +437,17 @@ export class BusinessSetOffService {
 				}),
 				context,
 			);
-			return { rows: [row], already: false };
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.setoff',
+				'business',
+				id,
+				{ amountINR: input.amountINR, tdsINR, tdsDeductedINR: theirTdsOf(input), number, date: on },
+				context,
+			);
+			return [row];
 		});
-		if (!already)
-			await auditOrdersChange(this.audit, actor.id, 'business.setoff', 'business', id, {
-				amountINR: input.amountINR,
-				tdsINR,
-				tdsDeductedINR: theirTdsOf(input),
-				number: (rows as [LedgerEntry])[0].documentNumber,
-				date: on,
-			});
-		return rows;
 	}
 
 	/**

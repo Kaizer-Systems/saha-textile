@@ -771,9 +771,15 @@ describe('TDS payable and its challans (B3)', () => {
 		// Audit 2, C-12: the month's deduction it pays carries its challan, for the 26Q.
 		expect(store.tieChallan).toHaveBeenCalledWith(['tds_1'], challan.id, { session: 'tx' });
 		expect(store.deductions).toHaveBeenCalledWith('2026-11-01', '2026-11-31');
-		expect(log.append).toHaveBeenCalledWith('adm_owner', 'tds.challan.record', 'tdsChallan', challan.id, [
-			{ field: 'amount', before: null, after: 2_000 },
-		]);
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_owner',
+			'tds.challan.record',
+			'tdsChallan',
+			challan.id,
+			[{ field: 'amount', before: null, after: 2_000 }],
+			{},
+			{ session: 'tx' },
+		);
 	});
 
 	it('books a challan paid in a shut month on the first open day accepted; the challan keeps the day it was paid', async () => {
@@ -1057,7 +1063,7 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			id: 'tdsr_1',
 			in26as: true,
 		});
-		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2026-12-02');
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2026-12-02', { session: 'tx' });
 		expect(log.append).toHaveBeenCalledWith(
 			(owner as { userId: string }).userId,
 			'tds.receivable.in26as',
@@ -1065,13 +1071,22 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			'tdsr_1',
 			[],
 			expect.objectContaining({ in26as: true }),
+			{ session: 'tx' },
 		);
 		// Unticked, and ticked with no day: nothing to judge.
 		await service.markIn26as('tdsr_1', { in26as: false, on: null }, undefined, now);
 		await service.markIn26as('tdsr_1', { in26as: true, on: null }, undefined, now);
-		expect(log.append).toHaveBeenLastCalledWith(null, 'tds.receivable.in26as', 'tdsReceivable', 'tdsr_1', [], {
-			in26as: true,
-		});
+		expect(log.append).toHaveBeenLastCalledWith(
+			null,
+			'tds.receivable.in26as',
+			'tdsReceivable',
+			'tdsr_1',
+			[],
+			{
+				in26as: true,
+			},
+			{ session: 'tx' },
+		);
 		await expect(service.markIn26as('gone', { in26as: true, on: null }, owner, now)).rejects.toThrow(
 			'tds_receivable_unknown',
 		);
@@ -1089,7 +1104,7 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		// Kept before the rule: the same day again is no new day.
 		store.receivable.mockResolvedValueOnce({ id: 'tdsr_1', date: '2026-11-12', in26asOn: '2026-11-01' } as never);
 		await tick('2026-11-01');
-		expect(store.markIn26as).toHaveBeenLastCalledWith('tdsr_1', true, '2026-11-01');
+		expect(store.markIn26as).toHaveBeenLastCalledWith('tdsr_1', true, '2026-11-01', { session: 'tx' });
 	});
 
 	const receivable = (id: string, over: Record<string, unknown> = {}) => ({

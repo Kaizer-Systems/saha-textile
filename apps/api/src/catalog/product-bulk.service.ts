@@ -240,10 +240,18 @@ export class ProductBulkService {
 				stock: { ...variant.stock, quantity: 0, held: 0 },
 			});
 		});
-		await this.catalog.inTransaction(async () => {
+		await this.catalog.inTransaction(async (context) => {
 			await this.products.save(copy);
 			await this.catalog.changeTags(id, { putOn: product.tags, takeOff: [] });
 			for (const variant of variants) await this.variants.save(variant);
+			await this.catalog.record(
+				actor,
+				'catalog.product.duplicate',
+				id,
+				{ from: product.id, sku: copy.sku },
+				undefined,
+				context,
+			);
 		});
 		await this.catalog.copyExtras(product.id, id);
 		if (product.type === 'bundle' && this.bundles) {
@@ -262,7 +270,6 @@ export class ProductBulkService {
 				});
 			}
 		}
-		await this.catalog.record(actor, 'catalog.product.duplicate', id, { from: product.id, sku: copy.sku });
 		return copy;
 	}
 }

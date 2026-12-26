@@ -3,7 +3,7 @@ title: TDS
 description: Tax deducted at source on payments to suppliers from dated rule data, TDS payable by month, line of the section and payees, challans, the 26Q working and the quarter's return marked filed, TDS that customers deduct from what they pay, and the 26AS and AIS files that confirm it.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 search_keywords: TDS tax deducted at source section 194C 194J 194H 194-I 194A 194Q 194M 194-IB 194-IA 194T 393 206AA no PAN deductor turnover TAN challan CIN challan recorded once TDS payable 26Q 24Q quarter return period income-tax year salary TDS section TDS receivable deducted from us 26AS AIS TRACES import interest on late statutory payments section code 1009 1024 company deductees other than company deductees line of the section RS-TDS RS-TDS-CHALLANS RS-TDS-DUE RS-LIMITS RS-YEARS mark return filed receipt number correction statement filed quarter
 source_of_truth:
     - packages/contracts/src/tds.ts
@@ -256,7 +256,7 @@ The API then:
 5. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
 6. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location. When that day's month is shut, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day) and the challan keeps the day it was paid;
 7. saves the challan (`tdsChallans`) with its line and payees in the same transaction and works out again which challan pays each of the month's deductions of the section ([the challan of a deduction](#the-challan-of-a-deduction)); what is owed is checked once more on the figures the transaction itself reads;
-8. writes `tds.challan.record` to the edit log.
+8. writes `tds.challan.record` to the edit log in that transaction as well, so a challan never stands without the line that says who recorded it.
 
 Interest paid on the same challan for paying late is sent as `interestINR`. It is debited to **Interest on late statutory payments** (role `late_payment_interest`, under Indirect expenses, made at first use) and the bank pays both sums. The amount is the one the challan shows; the app does not work it out. The rates the law sets are kept as dated entries of `RS-TDS` (`interest_late_payment`, `interest_late_deduction`) for the accountant to read.
 
@@ -296,7 +296,7 @@ A challan recorded wrongly is undone on Accounts › **TDS payable**: **Undo** b
 2. The challan takes its `undone` mark (who, when, why and the reversing entry), only while nobody has undone it. An undone challan pays nothing and stays on record.
 3. The deductions it paid are free again: another challan of the month with money left takes them, and otherwise the month shows as due and the right challan can be recorded.
 
-It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`. The posting's key follows the challan's own id, so the undo turns round exactly the entry that challan posted.
+It is refused when an accepted bank line is matched to the payment (`undo_bank_matched`), when dated after today (`undo_in_future`) and before the challan's own day. The edit log keeps `tds.challan.undo`, written in the undo's own transaction. The posting's key follows the challan's own id, so the undo turns round exactly the entry that challan posted.
 
 ### Deducting before the company has a TAN
 

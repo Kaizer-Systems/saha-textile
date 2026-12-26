@@ -89,7 +89,8 @@ describe('renaming a business (copy check 9)', () => {
 			true,
 		);
 		expect(h.orders.addBuyerSearchName).not.toHaveBeenCalled();
-		expect(h.steps).toEqual(['business alone']);
+		// Its own save and its line in the edit log are one transaction all the same.
+		expect(h.steps).toEqual(['business in transaction']);
 	});
 
 	it('still says someone saved first, and renames without the orders where none are wired', async () => {

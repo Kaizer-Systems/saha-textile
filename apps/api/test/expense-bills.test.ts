@@ -613,10 +613,18 @@ describe('paying a bill (EB2)', () => {
 			updatedAt: at,
 		});
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
-			number: 'SP/26-27/000011',
-			against: 'EB/26-27/000003',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'paymentVoucher.issue',
+			'paymentVoucher',
+			voucher.id,
+			[],
+			{
+				number: 'SP/26-27/000011',
+				against: 'EB/26-27/000003',
+			},
+			{ session: 'tx' },
+		);
 	});
 
 	it('pays in cash from the cash role without reading the banks, as no one when no one is signed in', async () => {

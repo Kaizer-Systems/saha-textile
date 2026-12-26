@@ -168,6 +168,7 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 			'pv_11',
 			[{ field: 'status', before: 'paid', after: 'cancelled' }],
 			{ reason: 'Paid twice' },
+			{ session: 'tx' },
 		);
 	});
 

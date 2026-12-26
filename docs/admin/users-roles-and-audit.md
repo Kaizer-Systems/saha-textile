@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -257,7 +257,7 @@ Filters: **Module**, **Action**, **Who**, and a date range (read in India time).
 
 The modules offered are Orders, Purchases, Stock, Products, Accounts, Payroll, Attendance and leave, Cash, Banks, Customers, Users, Roles, Settings and Sign-in. A module is the part of an action name before its first dot, and choosing one sends `module=<name>`, which matches actions starting with `<name>.`. The screen sends `audience=admin`.
 
-`GET /admin/audit-logs` (`audit.index`) is the only read route: newest first, `pageSize` at most 200, filters `actorUserId`, `targetUserId`, `action`, `module`, `entityType`, `entityId`, `severity`, `audience`, `from` and `to`. `GET /admin/audit-logs/people` lists everyone who can appear in the trail for the **Who** picker. There is no route to change or delete an entry. Rows are written in the same transaction as the change they describe and removed only by the retention job, by tier:
+`GET /admin/audit-logs` (`audit.index`) is the only read route: newest first, `pageSize` at most 200, filters `actorUserId`, `targetUserId`, `action`, `module`, `entityType`, `entityId`, `severity`, `audience`, `from` and `to`. `GET /admin/audit-logs/people` lists everyone who can appear in the trail for the **Who** picker. There is no route to change or delete an entry. A change made in one database transaction writes its row in that transaction, so both are saved or neither. A change that is a single save without a transaction, and a step made of several (a launch or a sale going live, a company changing its kind), writes its row after it. Rows are removed only by the retention job, by tier:
 
 | Retention tier       | Kept for |
 | -------------------- | -------- |

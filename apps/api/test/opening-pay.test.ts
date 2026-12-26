@@ -253,14 +253,18 @@ describe('saving pay from before the books start', () => {
 				],
 				metadata: { year: '2026-27', reason: 'The old payroll, April to August' },
 			}),
+			undefined,
 		);
-		await service.log(before, { ...before, openingPay: [] }, undefined, now);
+		// Written in the save's own transaction when there is one.
+		const context = { session: 'save' };
+		await service.log(before, { ...before, openingPay: [] }, undefined, now, context);
 		expect(audit.append).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				actorUserId: null,
 				diffs: [expect.objectContaining({ after: null })],
 				metadata: { year: '2026-27', reason: '' },
 			}),
+			context,
 		);
 	});
 

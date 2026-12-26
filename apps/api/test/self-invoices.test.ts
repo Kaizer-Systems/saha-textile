@@ -153,17 +153,26 @@ function setup(
 				return entry;
 			},
 		),
-		// As the purchases page reverses a payment: its voucher is cancelled with it.
-		reversePayment: vi.fn(async (_entry: string, paymentId: string, reason: string, by: string | null) => {
-			const paper = [...vouchers.values()].find((v) => v.supplierPaymentId === paymentId) as PaymentVoucher;
-			vouchers.set(paper.id, {
-				...paper,
-				status: 'cancelled',
-				cancelledBy: by,
-				cancelReason: reason,
-				reversalVoucherId: 'jv_back',
-			});
-		}),
+		// As the purchases page reverses a payment: its voucher is cancelled with it, and what the caller saves with it.
+		reversePayment: vi.fn(
+			async (
+				_entry: string,
+				paymentId: string,
+				reason: string,
+				by: string | null,
+				alongside: (context: object) => Promise<void>,
+			) => {
+				const paper = [...vouchers.values()].find((v) => v.supplierPaymentId === paymentId) as PaymentVoucher;
+				vouchers.set(paper.id, {
+					...paper,
+					status: 'cancelled',
+					cancelledBy: by,
+					cancelReason: reason,
+					reversalVoucherId: 'jv_back',
+				});
+				await alongside({ session: 'reversal' });
+			},
+		),
 	};
 	const service = payingCash(
 		new SelfInvoicesService(
@@ -544,12 +553,20 @@ describe('paying it: a payment voucher (D3)', () => {
 		});
 		const second = await s.service.issue(draft.id, 0, owner, NOW, 'Another van on the 18th');
 		expect(second.status).toBe('issued');
-		expect(s.log).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.issue', 'selfInvoice', draft.id, [], {
-			number: second.number,
-			late: false,
-			besides: first.number,
-			reason: 'Another van on the 18th',
-		});
+		expect(s.log).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			draft.id,
+			[],
+			{
+				number: second.number,
+				late: false,
+				besides: first.number,
+				reason: 'Another van on the 18th',
+			},
+			{},
+		);
 		// Received on 1 November, issued on the 21st: the books' own line of the log says so.
 		expect((s.post.mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({
 			stamp: { date: second.receivedOn, keyedLate: 20, kind: 'supplierBills' },
@@ -1002,7 +1019,23 @@ describe('cancelling a payment voucher', () => {
 			},
 		);
 		const done = await s.service.cancelPaymentVoucher(voucher.id, { reason: 'Wrong bill' }, owner, NOW);
-		expect(s.purchases.reversePayment).toHaveBeenCalledWith('pe_31', 'pay_1', 'Wrong bill', 'adm_owner');
+		expect(s.purchases.reversePayment).toHaveBeenCalledWith(
+			'pe_31',
+			'pay_1',
+			'Wrong bill',
+			'adm_owner',
+			expect.any(Function),
+		);
+		// The line is written in the reversal's own transaction, whose context it is given.
+		expect(s.log).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'paymentVoucher.cancel',
+			'paymentVoucher',
+			voucher.id,
+			[{ field: 'status', before: 'paid', after: 'cancelled' }],
+			{ reason: 'Wrong bill' },
+			{ session: 'reversal' },
+		);
 		expect(done).toMatchObject({
 			status: 'cancelled',
 			cancelledBy: 'adm_owner',

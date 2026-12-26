@@ -417,19 +417,23 @@ export class BusinessesService {
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
 		const orders = next.legalName !== current.legalName ? this.orders : null;
-		const write = async (context?: TransactionContext) => {
+		const write = async (context: TransactionContext) => {
 			const done = await this.businesses.save(next, revision, context);
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			await auditOrdersChange(
+				this.audit,
+				actor,
+				'business.update',
+				'business',
+				id,
+				{ roles: done.roles },
+				context,
+			);
 			return done;
 		};
-		const saved = await this.gstinClash(side.gstin, () =>
-			refuseStale(
-				() => (orders ? this.transactions.withTransaction(write) : write()),
-				'Someone else saved this business first',
-			),
+		return this.gstinClash(side.gstin, () =>
+			refuseStale(() => this.transactions.withTransaction(write), 'Someone else saved this business first'),
 		);
-		await auditOrdersChange(this.audit, actor, 'business.update', 'business', id, { roles: saved.roles });
-		return saved;
 	}
 
 	/** Active · Credit on hold · Blocked, with a reason, who and when (bz05). */
@@ -584,14 +588,18 @@ export class BusinessesService {
 			// F-15: the TDS the customer deducted settles their orders too (the voucher credits Debtors with it), so
 			// it leaves their account on its own row, and the account agrees with the books.
 			if (input.tdsDeducted) await this.ledger.append(tdsDeductedEntry(entry, input.tdsDeducted), context);
+			await auditOrdersChange(
+				this.audit,
+				actor,
+				'business.receipt',
+				'business',
+				id,
+				{ amountINR: input.amountINR, number },
+				context,
+			);
 			return entry;
 		};
-		const entry = outer ? await write(outer) : await this.transactions.withTransaction(write);
-		await auditOrdersChange(this.audit, actor, 'business.receipt', 'business', id, {
-			amountINR: input.amountINR,
-			number: entry.documentNumber,
-		});
-		return entry;
+		return outer ? write(outer) : this.transactions.withTransaction(write);
 	}
 
 	/**

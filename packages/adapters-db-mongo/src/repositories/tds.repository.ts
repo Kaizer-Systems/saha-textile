@@ -181,11 +181,16 @@ export class MongoTdsRepository implements TdsRepository {
 		return doc ? receivableOf(doc) : null;
 	}
 
-	async markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable> {
+	async markIn26as(
+		id: string,
+		in26as: boolean,
+		on: string | null,
+		context?: TransactionContext,
+	): Promise<TdsReceivable> {
 		const doc = await TdsReceivableModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: { in26as, in26asOn: in26as ? on : null } },
-			{ new: true },
+			{ new: true, session: sessionFrom(context) },
 		)
 			.lean<AggregateDoc>()
 			.exec();

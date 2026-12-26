@@ -303,6 +303,8 @@ export const SupplierPrepayments = z.object({
 		z.object({ voucherId: Id, number: z.string(), date: IsoDate, amountINR: z.number(), status: z.string() }),
 	),
 	setOffs: z.array(z.object({ billId: Id, billNumber: z.string(), date: IsoDate, amountINR: z.number() })),
+	/** The first day an advance was paid: none is used before it. Null: none, or some of it stood when the books started. */
+	advancesFrom: IsoDate.nullable().default(null),
 	/** Of what was paid ahead, the part that stood when the books started. */
 	openingINR: z.number().default(0),
 	/** What was set against purchase entries and opening bills, each with its own undo. */
@@ -321,6 +323,8 @@ export const SupplierPrepayments = z.object({
 	prepaidLedgerId: Id.nullable(),
 	/** Put into Prepaid expenses by this supplier's bills, less what was used. */
 	prepaidINR: z.number(),
+	/** The day of the first bill that put money there: none is used before it. */
+	prepaidFrom: IsoDate.nullable().default(null),
 	used: z.array(z.object({ id: Id, date: IsoDate, amountINR: z.number(), note: z.string(), journalVoucherId: Id })),
 });
 export type SupplierPrepayments = z.infer<typeof SupplierPrepayments>;

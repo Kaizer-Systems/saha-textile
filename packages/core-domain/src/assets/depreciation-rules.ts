@@ -127,15 +127,13 @@ export function firstMonthBasisOn(
 }
 
 /**
- * The policy with a new choice, oldest first; a choice of the same day is replaced. Refused for a day already past:
- * assets put to use then were charged by the policy of their day.
+ * The policy with a new choice, oldest first; a choice of the same day is replaced. The date rules refuse a day already
+ * past (`assetFirstMonth.from`): assets put to use then were charged by the policy of their day.
  */
 export function withFirstMonthChoice(
 	choices: readonly AssetFirstMonthChoice[] | undefined,
 	choice: AssetFirstMonthChoice,
-	today: string,
 ): AssetFirstMonthChoice[] {
-	if (choice.from < today) throw new Error('asset_first_month_past');
 	return [...(choices ?? []).filter((kept) => kept.from !== choice.from), choice].sort((a, b) =>
 		a.from.localeCompare(b.from),
 	);

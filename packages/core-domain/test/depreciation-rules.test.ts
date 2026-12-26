@@ -229,16 +229,14 @@ describe('the first month of use, by the company’s policy', () => {
 		).toEqual(['full_month', 'by_days', 'by_days', 'full_month']);
 	});
 
-	it('takes a choice for today on, replaces one of the same day, and refuses a day already past', () => {
-		const one = withFirstMonthChoice(undefined, choice('2026-12-01', 'by_days'), '2026-11-21');
-		const two = withFirstMonthChoice(one, choice('2026-11-21', 'by_days'), '2026-11-21');
+	it('keeps the choices in the order of their days, and replaces one of the same day', () => {
+		const one = withFirstMonthChoice(undefined, choice('2026-12-01', 'by_days'));
+		const two = withFirstMonthChoice(one, choice('2026-11-21', 'by_days'));
 		expect(two.map((kept) => kept.from)).toEqual(['2026-11-21', '2026-12-01']);
-		expect(withFirstMonthChoice(two, choice('2026-12-01', 'full_month'), '2026-11-21')[1]?.basis).toBe(
+		expect(withFirstMonthChoice(two, choice('2026-12-01', 'full_month')).map((kept) => kept.basis)).toEqual([
+			'by_days',
 			'full_month',
-		);
-		expect(() => withFirstMonthChoice(two, choice('2026-11-20', 'by_days'), '2026-11-21')).toThrow(
-			'asset_first_month_past',
-		);
+		]);
 	});
 
 	it('charges the first month its days, the day put to use included, and the life’s last days in the month after it', () => {

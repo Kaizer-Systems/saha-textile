@@ -228,19 +228,12 @@ export function reopenAnswerRefusal(input: {
 }
 
 /**
- * C-10: why a year can't be marked finalised, or null when it can: only a closed year, once, and on a day that has
- * come and lies after the year's last day (accounts are approved, audited or filed after the year ends).
+ * C-10: why a year can't be marked finalised, or null when it can: only a closed year, and once. The day itself is
+ * judged by the date rules (`yearClose.finalisedOn`: accounts are approved, audited or filed after the year ends).
  */
-export function finaliseRefusal(input: {
-	standing: YearStanding;
-	on: string;
-	yearEnd: string;
-	today: string;
-}): 'year_not_closed' | 'year_finalised' | 'finalised_day_in_future' | 'finalised_day_inside_year' | null {
+export function finaliseRefusal(input: { standing: YearStanding }): 'year_not_closed' | 'year_finalised' | null {
 	if (input.standing === 'open') return 'year_not_closed';
-	if (input.standing === 'finalised') return 'year_finalised';
-	if (input.on > input.today) return 'finalised_day_in_future';
-	return input.on <= input.yearEnd ? 'finalised_day_inside_year' : null;
+	return input.standing === 'finalised' ? 'year_finalised' : null;
 }
 
 /**

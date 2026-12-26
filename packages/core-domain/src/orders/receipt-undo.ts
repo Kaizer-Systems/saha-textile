@@ -2,8 +2,9 @@ import type { LedgerEntry, ManualPaymentMethod, OrderPayment, ReceiptUndoWay } f
 
 /**
  * "Cheque bounced" and "Receipt entered wrongly" (audit A-31, C-03; owner, 23 Dec 2026). Pure rules: which payments
- * can be taken back, which day a bounce may carry, and what a bounced receipt still settles (the TDS its customer
- * deducted). The API applies them inside one transaction; the screens offer only what they allow.
+ * can be taken back, and what a bounced receipt still settles (the TDS its customer deducted). Which day a bounce may
+ * carry is a date rule (`businessReceipt.returnedOn`). The API applies them inside one transaction; the screens offer
+ * only what they allow.
  */
 
 const paise = (inr: number): number => Math.round(inr * 100);
@@ -44,16 +45,6 @@ export function paymentUndoRefusal(
 		setOff: payment.method === 'setOff',
 	};
 	return own[from] ? null : 'payment_not_by_hand';
-}
-
-/** Why a bounce can't carry a day, or null: the bank's return day is never after today and never before the receipt. */
-export function bounceDayRefusal(
-	returnedOn: string,
-	receivedOn: string,
-	today: string,
-): 'bounce_in_future' | 'bounce_before_receipt' | null {
-	if (returnedOn > today) return 'bounce_in_future';
-	return returnedOn < receivedOn ? 'bounce_before_receipt' : null;
 }
 
 /** The ways of paying a receipt's note begins with, on rows saved before the row kept its own. */

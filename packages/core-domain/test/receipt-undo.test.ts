@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { orderMoney, type OrderMoneyInput } from '../src/orders/order-money';
 import {
-	bounceDayRefusal,
 	bouncedNote,
 	paymentUndoRefusal,
 	receiptTakenBack,
@@ -137,18 +136,6 @@ describe('which payments the two actions take', () => {
 		['one ₹0.01 has gone back from', payment({ refundedINR: 0.01 }), 'receipt', 'payment_refunded'],
 	] as const)('%s', (_name, of, from, refusal) => {
 		expect(paymentUndoRefusal(of, from)).toBe(refusal);
-	});
-});
-
-describe('the day a bounce may carry: the bank’s return day', () => {
-	it.each([
-		['the day it was received', '2026-12-10', null],
-		['a week later', '2026-12-17', null],
-		['today', '2026-12-24', null],
-		['tomorrow', '2026-12-25', 'bounce_in_future'],
-		['the day before the receipt', '2026-12-09', 'bounce_before_receipt'],
-	] as const)('%s', (_name, returnedOn, refusal) => {
-		expect(bounceDayRefusal(returnedOn, '2026-12-10', '2026-12-24')).toBe(refusal);
 	});
 });
 

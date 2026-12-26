@@ -5,6 +5,7 @@ import {
 	type YearCloseFacts,
 	closingLines,
 	closingStale,
+	finaliseRefusal,
 	yearCloseChecks,
 	yearCloseDone,
 	yearCloseReady,
@@ -288,5 +289,13 @@ describe('the financial year', () => {
 				'2027-03',
 			],
 		});
+	});
+});
+
+describe('marking a year finalised (C-10)', () => {
+	it('only a closed year, and only once', () => {
+		expect(finaliseRefusal({ standing: 'closed' })).toBeNull();
+		expect(finaliseRefusal({ standing: 'open' })).toBe('year_not_closed');
+		expect(finaliseRefusal({ standing: 'finalised' })).toBe('year_finalised');
 	});
 });

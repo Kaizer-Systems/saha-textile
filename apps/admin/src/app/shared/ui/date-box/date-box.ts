@@ -290,6 +290,9 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 
 	/** The box is narrower than its text with the weekday. */
 	private readonly narrow = signal(false);
+	/** And than its day alone, beside the cross: the calendar's button is left out, a click on the box opens it too. */
+	protected readonly crowded = signal(false);
+	protected readonly clearable = computed(() => !this.required() && !this.off() && !!this.value());
 	/** The day in words, its month never a number: "Fri, 8 May 2026 · 11:00 am". */
 	protected readonly whole = computed(() => this.inWords(weekdayText));
 	protected readonly text = computed(() => (this.narrow() ? this.inWords(dateText) : this.whole()));
@@ -301,12 +304,21 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 		if (kind === 'moment') return `${dayWords(value.slice(0, 10))} · ${timeText(this.sent(value) as string)}`;
 		return kind === 'day' ? dayWords(value) : monthText(value);
 	}
-	/** Measures the whole text in the box itself, before the browser paints: nobody sees it cut, or jump. */
+	/** Measures the texts in the box itself, before the browser paints: nobody sees one cut, or jump. */
 	private fit(): void {
-		const box = this.shown().nativeElement;
-		if (this.narrow()) box.value = this.whole();
-		this.narrow.set(box.scrollWidth > box.clientWidth);
-		if (this.narrow()) box.value = this.text();
+		const [box, opener] = [this.shown().nativeElement, this.opener().nativeElement];
+		const isCut = (words: string) => {
+			box.value = words;
+			return box.scrollWidth > box.clientWidth;
+		};
+		const wasHeld = document.activeElement === opener;
+		// Always from the same start, so that what is left out never makes the room that brings it back.
+		opener.hidden = false;
+		this.narrow.set(isCut(this.whole()));
+		this.crowded.set(this.clearable() && isCut(this.text()));
+		box.value = this.text();
+		opener.hidden = this.crowded();
+		if (wasHeld && this.crowded()) box.focus();
 	}
 	/** The same day above the calendar, without its weekday or time. */
 	protected readonly dayChosen = computed(() => {
@@ -498,6 +510,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 		// Another day, another language: the box is measured again, and so it is when its width changes.
 		afterRenderEffect(() => {
 			this.whole();
+			this.clearable();
 			untracked(() => this.fit());
 		});
 		afterNextRender(() => {
@@ -620,7 +633,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 		// A day and time stays open for its time.
 		if (chosen !== value) return;
 		menu.close();
-		this.opener().nativeElement.focus();
+		this.comeBack();
 	}
 
 	/** A time of our own list that isn't shut: what the page's list says is not asked. */
@@ -651,9 +664,13 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 		return `${day}T${wanted[0] ?? (this.exact() ? EVERY_MINUTE : QUARTERS).find(works) ?? LAST_MINUTE}`;
 	}
 
+	/** The keyboard's place once a day is picked or cleared: the calendar's button, or the box where that is left out. */
+	private comeBack(): void {
+		(this.crowded() ? this.shown() : this.opener()).nativeElement.focus();
+	}
 	protected clear(): void {
 		this.put('');
-		this.opener().nativeElement.focus();
+		this.comeBack();
 	}
 
 	private put(value: string): void {

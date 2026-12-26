@@ -815,15 +815,23 @@ class ResizeWatch {
 }
 
 describe('a box narrower than its text', () => {
+	/** What the box has for its letters while the calendar's button stands beside it, and what that button takes. */
 	let room = 0;
+	const BUTTON = 7 * 8;
+	const wide = (box: HTMLInputElement) =>
+		room + (box.parentElement?.querySelector<HTMLElement>('[title="Open the calendar"]')?.hidden ? BUTTON : 0);
 	beforeEach(() => {
 		ResizeWatch.last = null;
 		vi.stubGlobal('ResizeObserver', ResizeWatch);
-		vi.spyOn(HTMLInputElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
+		vi.spyOn(HTMLInputElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+			this: HTMLInputElement,
+		) {
+			return wide(this);
+		});
 		vi.spyOn(HTMLInputElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
 			this: HTMLInputElement,
 		) {
-			return Math.max(room, this.value.length * 8);
+			return Math.max(wide(this), this.value.length * 8);
 		});
 	});
 	afterEach(() => {
@@ -886,6 +894,41 @@ describe('a box narrower than its text', () => {
 		} finally {
 			delete (document as { fonts?: unknown }).fonts;
 		}
+	});
+
+	it('leaves the calendar’s button out beside the cross once the day alone doesn’t fit, and opens on the box itself', () => {
+		const made = open(10, { value: '2026-05-08', saved: '2026-05-08' });
+		const { shows, opener, root, box, click, draw, day, answer, value, fixture } = made;
+		const cross = () => root.querySelector('[title="Clear"]');
+		expect([shows(), opener().hidden]).toEqual([['8 May 2026', 'Fri, 8 May 2026'], false]);
+		room = 9 * 8;
+		ResizeWatch.last?.fire();
+		draw();
+		expect(opener().hidden).toBe(true);
+		// The cross is the last thing in the box now, with its round corners.
+		expect(cross()?.classList).toContain('rounded-end');
+		// The weekday would fit where the button stood; it stays out, or the two would take turns for ever.
+		ResizeWatch.last?.fire();
+		draw();
+		expect([shows(), opener().hidden]).toEqual([['8 May 2026', 'Fri, 8 May 2026'], true]);
+
+		// Cleared: the button is back, and the keyboard's place is in the box, not on a cross that has gone.
+		click(cross());
+		expect([value(), cross(), opener().hidden]).toEqual(['', null, false]);
+		expect(document.activeElement).toBe(box);
+		// Picked from the button, which goes as the day comes: its place passes to the box.
+		click(opener());
+		answer(shippedOn());
+		click(day('Tue, 5 May 2026').querySelector('.custom-day'));
+		expect([value(), opener().hidden]).toEqual(['2026-05-05', true]);
+		expect(document.activeElement).toBe(box);
+		click(box);
+		expect(made.menu().querySelector('ngb-datepicker')).not.toBeNull();
+
+		// With no cross beside it the button stays: it says that this is a date.
+		fixture.componentRef.setInput('required', true);
+		draw();
+		expect([cross(), opener().hidden]).toEqual([null, false]);
 	});
 
 	it('has nothing to leave out of a month or of an empty box, and fits by its text alone without a ResizeObserver', () => {

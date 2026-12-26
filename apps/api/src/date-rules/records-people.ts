@@ -18,9 +18,10 @@ import {
 	istDay,
 	monthEnd,
 	type PayrollAdvanceRepository,
+	type PayrollRunRepository,
 } from '@saha-textile/core-domain';
 
-import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import type { DateReader } from './date-records';
 import { DateRulesSettingsService } from './date-rules-settings.service';
 
@@ -38,11 +39,14 @@ export interface PersonDay {
 	record: DateRecordFacts;
 }
 
-/** Income tax is declared for the financial year that runs, or ahead for the next one. */
-export function taxYearFacts(today: string): DateRecordFacts {
+/**
+ * Income tax is declared for the financial year that runs, ahead for the next one, and for the last one while its March
+ * is open: a payroll not approved yet is worked out afresh, so a joiner's papers or a late proof still change its tax.
+ */
+export function taxYearFacts(today: string, lastMarchOpen: boolean): DateRecordFacts {
 	const running = financialYearOf(today);
 	return {
-		first: [{ on: running, why: 'before_now' }],
+		first: [{ on: lastMarchOpen ? beside(running, 'year', -1) : running, why: 'before_now' }],
 		last: [{ on: beside(running, 'year', 1), why: 'beyond_next_year' }],
 	};
 }
@@ -81,6 +85,7 @@ export class PeopleDateRecords {
 		@Inject(EMPLOYEE_REPOSITORY) private readonly people: Pick<EmployeeRepository, 'get'>,
 		@Inject(PAYROLL_ADVANCE_REPOSITORY) private readonly advances: Pick<PayrollAdvanceRepository, 'list'>,
 		@Inject(DateRulesSettingsService) private readonly rules: Pick<DateRulesSettingsService, 'workingAges'>,
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get'>,
 	) {
 		const form = { ask: ['payroll.edit'], enter: 'payroll.edit', place: null } as const;
 		const inTheForm: DateReader = { ...form, read: async () => ({}) };
@@ -95,7 +100,7 @@ export class PeopleDateRecords {
 			},
 			'employee.leftOn': inTheForm,
 			'employee.dateOfBirth': inTheForm,
-			'employee.taxYear': { ...form, read: async () => taxYearFacts(istDay(new Date())) },
+			'employee.taxYear': { ...form, read: async () => this.taxYears(istDay(new Date())) },
 			'employee.regimeChosenOn': {
 				...form,
 				read: async ({ record }) => regimeFacts(record),
@@ -122,6 +127,7 @@ export class PeopleDateRecords {
 	/** The days a save changes, each with what limits it; one sent as it was saved passes whatever the limits say now. */
 	async daysOf(before: Employee | null, sent: PersonDays, now: Date): Promise<PersonDay[]> {
 		const near = employeeDays(sent, await this.rules.workingAges(), istDay(now));
+		const taxYears = await this.taxYears(istDay(now));
 		const paid = before && (await this.paidFrom({ ...before, joinedOnApproximate: sent.joinedOnApproximate }));
 		const days: (Omit<PersonDay, 'value'> & { value: string | null; saved: string | null | undefined })[] = [
 			{
@@ -156,7 +162,7 @@ export class PeopleDateRecords {
 						value: year,
 						saved: saved?.year,
 						path: `taxDeclarations.${at}.year`,
-						record: taxYearFacts(istDay(now)),
+						record: taxYears,
 					},
 					{
 						field: 'employee.regimeChosenOn' as const,
@@ -179,6 +185,12 @@ export class PeopleDateRecords {
 		return days.flatMap(({ value, saved, ...day }) =>
 			value === null || value === saved ? [] : [{ ...day, value }],
 		);
+	}
+
+	/** An approved run is final, posted or not: no route takes it back to a draft. */
+	private async taxYears(today: string): Promise<DateRecordFacts> {
+		const run = await this.runs.get(`${financialYearOf(today).slice(0, 4)}-03`);
+		return taxYearFacts(today, !run || run.status === 'draft');
 	}
 
 	/** The first pay change and the first advance that stands; a joining day only guessed holds back no advance. */

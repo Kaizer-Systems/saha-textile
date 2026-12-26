@@ -229,6 +229,7 @@ function setup(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
 			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+			{ get: async () => null },
 		),
 		new AttendanceDateRecords(),
 		new ShopPlanDateRecords(),

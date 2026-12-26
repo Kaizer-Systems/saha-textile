@@ -79,7 +79,7 @@ Each day of the form is picked in the calendar, which offers only the days that 
 | Joined on            | Not before the birth, not after the leaving day, the first pay change or the first advance, and not below the youngest working age. It may lie ahead as far as plans go |
 | Left on              | From the joining day. It may lie ahead as far as plans go, for a notice                                                                                                 |
 | Date of birth        | Not after today or the joining day, and early enough for the youngest working age on that day                                                                           |
-| A declaration's year | This financial year or the next (April to March, `employee.taxYear`). One saved before stays                                                                            |
+| A declaration's year | This financial year or the next (`employee.taxYear`); last year's too, until its March payroll is approved. One saved before stays                                      |
 | Regime chosen on     | Up to today, and not after the declaration's financial year                                                                                                             |
 | Opening leave as of  | Up to today                                                                                                                                                             |
 

@@ -1,3 +1,4 @@
+import { indiaDay } from '@saha-textile/release-console-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -502,7 +503,7 @@ describe('the Ship screens', () => {
 
 	it('counts a day’s releases on the calendar without naming a place when none of them has an environment', async () => {
 		world = [[/\/deployments/, 200, [{ id: 501, environment: '', sha: 'abc', ref: 'main', created_at: iso(NOW) }]]];
-		const today = Number(iso(NOW).slice(8, 10));
+		const today = Number(indiaDay(NOW).slice(8));
 		const month = JSON.stringify(await calendarScreen.tabs['month']?.(ctx(null)));
 		// A freeze over today, if the clock falls in one, comes before the releases.
 		expect(month).toMatch(new RegExp(`"${today}( ⛔ freeze · [^"]*)? ✓ 1 release"`));

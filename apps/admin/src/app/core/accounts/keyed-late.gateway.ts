@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
-import { QUIET } from '@core/purchasing/purchasing.gateway';
+import { QUIET, queryParams } from '@core/purchasing/purchasing.gateway';
 
 import type { KeyedLateList, KeyedLateQuery, KeyedLateSeen, KeyedLateWaiting } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
@@ -27,7 +27,7 @@ export class KeyedLateGateway {
 	private readonly api = (path = '') => `${runtimeConfig.apiUrl}/admin/accounts/keyed-late${path}`;
 
 	list(query: KeyedLateAsk): Observable<KeyedLateList> {
-		return this.http.get<KeyedLateList>(this.api(), { params: { ...query } });
+		return this.http.get<KeyedLateList>(this.api(), { params: queryParams(query) });
 	}
 
 	/** Read every minute for the menu: never covers the page with "Loading". */

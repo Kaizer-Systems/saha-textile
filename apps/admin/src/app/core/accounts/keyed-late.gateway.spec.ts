@@ -30,9 +30,17 @@ describe('the gateway of Keyed late', () => {
 	it('asks for the list by what is chosen, and keeps a refusal of Seen for the page to explain', async () => {
 		const { gateway, http } = setup();
 		const list = firstValueFrom(
-			gateway.list({ from: '2026-11-27', to: '2026-12-26', chip: 'money', page: 2, pageSize: 30 }),
+			gateway.list({
+				from: '2026-11-27',
+				to: '2026-12-26',
+				chip: 'money',
+				page: 2,
+				pageSize: 30,
+				location: null,
+			}),
 		);
 		const read = http.expectOne((r) => r.url.endsWith('/admin/accounts/keyed-late'));
+		// No place chosen is left out, never sent as a word.
 		expect(read.request.params.toString()).toBe('from=2026-11-27&to=2026-12-26&chip=money&page=2&pageSize=30');
 		read.flush({ items: [], total: 0, counts: {} });
 		await list;

@@ -214,7 +214,7 @@ it('keeps the holidays the version in force has, and dates a new one in the time
 	await page.save();
 	expect(addRules).not.toHaveBeenCalled();
 	await pick('pr_holiday_day_1', '2026-12-28');
-	expect(saidBy(at('pr_holiday_day_1')).why).toContain('is before the day these rules start (1 Jan 2027)');
+	expect(saidBy(at('pr_holiday_day_1')).why).toContain('is before these rules start (1 Jan 2027)');
 	writeInto(at('pr_holiday_day_1'), '15 Aug 2027');
 	await shown();
 	expect(page.picked()?.holidays[1]?.day).toBe('2026-12-28');

@@ -113,7 +113,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 		providers: [
 			provideTanStackQuery(queries),
 			provideRouter([]),
-			dayLimits('2026-11-26').provider,
+			dayLimits('2026-11-26', { last: { on: '2027-11-26', why: 'beyond_horizon' } }).provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },

@@ -19682,6 +19682,7 @@
 	"date_happened_booksStartSet": "এখন বসানো আছে (আগে সরাতে পারেন শুধু অ্যাডমিনিস্ট্রেটর)",
 	"date_happened_afterDeed": "চালু চুক্তিপত্র শুরুর পরের দিন পড়ছে",
 	"date_happened_afterApprovedMonth": "অনুমোদিত শেষ মাসের পরের দিন পড়ছে",
+	"date_happened_rulesStart": "এই নিয়ম চালু হচ্ছে",
 	"date_why_not_a_day": "ক্যালেন্ডারে এমন দিন নেই",
 	"date_why_after_today": "আজকের পরে",
 	"date_why_before_books": "হিসাবের খাতা শুরুর ({{day}}) আগে",

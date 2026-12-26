@@ -33,7 +33,8 @@ afterEach(() => setDateLanguage('en'));
 /**
  * Never offered as a quick row: a day that only ever comes after the one picked, a birth, on which nobody joins, and the
  * first day a pay change could start, which says nothing of when it should, and the day an agreement was signed, since none
- * ends on it, and an e-way bill's own times.
+ * ends on it, and an e-way bill's own times. Nor the first day the books, a deed or the payroll rules could start, nor the
+ * day such rules start for their holidays: a limit, not a day anybody would mean.
  */
 const NO_ROW = new Set<DateEvent>([
 	'agreementSigned',
@@ -46,6 +47,12 @@ const NO_ROW = new Set<DateEvent>([
 	'afterJoining',
 	'payMonthEnd',
 	'taxYearEnd',
+	'firstEntry',
+	'afterOpening',
+	'booksStartSet',
+	'afterDeed',
+	'afterApprovedMonth',
+	'rulesStart',
 ]);
 
 describe('every date has its words', () => {

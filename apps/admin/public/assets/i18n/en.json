@@ -19682,6 +19682,7 @@
 	"date_happened_booksStartSet": "the day set now, which only an administrator can move earlier",
 	"date_happened_afterDeed": "the day after the deed in force began",
 	"date_happened_afterApprovedMonth": "the day after the last month with an approved payroll",
+	"date_happened_rulesStart": "these rules start",
 	"date_why_not_a_day": "Not a day in the calendar",
 	"date_why_after_today": "After today",
 	"date_why_before_books": "Before the books start ({{day}})",

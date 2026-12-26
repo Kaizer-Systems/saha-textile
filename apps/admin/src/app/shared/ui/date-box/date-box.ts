@@ -1,5 +1,6 @@
 import {
 	afterNextRender,
+	ChangeDetectorRef,
 	Component,
 	computed,
 	DestroyRef,
@@ -150,6 +151,7 @@ export class DateBox implements ControlValueAccessor, Validator {
 	private readonly gateway = inject(DateRulesGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly injector = inject(Injector);
+	private readonly drawing = inject(ChangeDetectorRef);
 
 	/** Which date it is, and of which record: what the limits are asked for. */
 	readonly field = input.required<DateFieldId>();
@@ -498,6 +500,8 @@ export class DateBox implements ControlValueAccessor, Validator {
 		else {
 			this.touched();
 			this.waitForTurn();
+			// Out of the page at once, not at the next drawing: a quick second Tab would land on a row about to go, and be lost.
+			this.drawing.detectChanges();
 		}
 	}
 

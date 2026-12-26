@@ -1,12 +1,12 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
-import { Component, signal } from '@angular/core';
+import { ApplicationRef, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbDatepicker } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDatepicker, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2 } from 'ng-select2-component';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -341,6 +341,18 @@ describe('a day in a form', () => {
 		expect(asked).toHaveLength(2);
 		answer(plan('2026-05-09'));
 		expect(note()).toContain('Shipped on 8 May 2026 has already passed.');
+	});
+
+	it('is gone at once when Tab goes past its last day, so a quick second Tab lands behind the box', () => {
+		const { key, menu, answer, box } = setup();
+		key('ArrowDown');
+		answer(shippedOn());
+		const last = document.activeElement as HTMLElement;
+		expect(last.classList).toContain('ngb-dp-day');
+		// No drawing in between: the second key can be that quick.
+		last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+		expect(menu().childElementCount).toBe(0);
+		expect(document.activeElement).toBe(box);
 	});
 
 	it('works from the keyboard: Down, Enter or Space goes into the calendar, Tab leaves', () => {
@@ -719,6 +731,78 @@ describe('a month or a year in a form', () => {
 			}),
 		);
 		expect(menu().querySelector('ngb-datepicker, [ngbdropdownitem]')).toBeNull();
+	});
+});
+
+/** A pop-up with one date in it, as Update status is. */
+@Component({ selector: 'app-dated-popup', imports: [DateBox], template: '<app-date-box field="order.shippedOn" />' })
+class DatedPopup {}
+
+/** A page that shows its date only while it is wanted. */
+@Component({ imports: [DateBox], template: '@if (shown()) { <app-date-box field="order.shippedOn" /> }' })
+class DatedPage {
+	readonly shown = signal(true);
+}
+
+describe('a pop-up that goes away while its calendar is open', () => {
+	const drawn = () => TestBed.inject(ApplicationRef).tick();
+	const count = (what: string) => document.querySelectorAll(what).length;
+	/** Drawn, with its calendar open and its limits answered. */
+	const popupWithCalendar = async () => {
+		testing();
+		const popup = TestBed.inject(NgbModal).open(DatedPopup, { animation: false });
+		popup.result.catch(() => undefined);
+		drawn();
+		document.querySelector<HTMLElement>('[title="Open the calendar"]')?.click();
+		drawn();
+		answers[0]?.next(shippedOn());
+		drawn();
+		// The menu listens for Esc and for clicks elsewhere a moment after it opened.
+		await vi.advanceTimersByTimeAsync(100);
+		expect(count('ngb-datepicker')).toBe(1);
+		return popup;
+	};
+	/** Two days on: nothing of it is in the page, and nothing asked again after it was gone. */
+	const gone = async () => {
+		drawn();
+		await vi.advanceTimersByTimeAsync(48 * 3600_000);
+		expect(count('ngb-modal-window, app-date-box, ngb-datepicker, [ngbdropdownmenu]')).toBe(0);
+		expect(asked).toHaveLength(1);
+	};
+
+	it.each(['close', 'dismiss'] as const)('%s: nothing is thrown and nothing stays in the page', async (way) => {
+		const popup = await popupWithCalendar();
+		popup[way]();
+		await gone();
+	});
+
+	it('Esc shuts the calendar alone, and only the next one the pop-up', async () => {
+		await popupWithCalendar();
+		const escape = async () => {
+			const box = document.querySelector('ngb-modal-window input') as HTMLElement;
+			box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+			await vi.advanceTimersByTimeAsync(100);
+			drawn();
+		};
+		await escape();
+		expect([count('ngb-datepicker'), count('ngb-modal-window')]).toEqual([0, 1]);
+		await escape();
+		await gone();
+	});
+
+	it('goes with the part of the page it stands on', async () => {
+		testing([DatedPage]);
+		const fixture = TestBed.createComponent(DatedPage);
+		document.body.append(fixture.nativeElement);
+		fixture.detectChanges();
+		(fixture.nativeElement.querySelector('[title="Open the calendar"]') as HTMLElement).click();
+		fixture.detectChanges();
+		answers[0]?.next(shippedOn());
+		fixture.detectChanges();
+		expect(count('ngb-datepicker')).toBe(1);
+		fixture.componentInstance.shown.set(false);
+		fixture.detectChanges();
+		await gone();
 	});
 });
 

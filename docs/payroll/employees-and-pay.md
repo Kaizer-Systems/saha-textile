@@ -165,6 +165,8 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 | A pay change that no approved month has reached                   | Can be typed. The change itself takes the new heads (`salaryHistory`), from the day it already has      |
 | A pay change that an approved, posted or paid month was worked on | Locked, with a link to **Revise pay**, which asks for the day and the reason                            |
 
+A pay change that starts inside a month can't be typed down to less than the pay before it (`employee_cut_inside_month`): it would be a cut that starts inside a month.
+
 A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
 
 A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the old heads. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
@@ -204,10 +206,21 @@ A day in a month already paid is taken; its difference is [arrears](#arrears).
 | Check (`code`)             | Blocks Accept | Meaning                                                                                                |
 | -------------------------- | ------------- | ------------------------------------------------------------------------------------------------------ |
 | `not_after_last`           | Yes           | The day is on or before the person's last revision, or their joining day when there is none            |
+| `cut_inside_month`         | Yes           | The new gross is lower and the day lies inside a month: a cut starts only on the 1st                   |
+| `rise_inside_month`        | No            | The new gross is higher and the day lies inside a month: by this much more is paid than the days give  |
 | `rest_below_zero`          | Yes           | The other heads and the employer's share take more than the CTC                                        |
 | `decrease_needs_agreement` | Yes           | The CTC goes down and the tick that the employee agreed in writing, or was given notice, is not set    |
 | `below_minimum_wage`       | No            | Basic and DA are under the State's minimum wage for the person's skill level on that day, by this much |
 | `wages_under_half`         | No            | Basic and DA are under half the pay: this much of the allowances counts as wages                       |
+
+A day inside a month is judged by the gross (`payInsideMonth` in `salary-revision.ts`), since the month is paid whole on the new pay ([which salary a month is paid on](#which-salary-a-month-is-paid-on)). The answer's `insideMonth` holds what the month is paid, what its days would give (the old pay up to the day before, the new one from the day on, over the days the person is on the payroll), and the first days of a month the change may start on instead. The pop-up says them. From 16 October, on ₹20,000 before:
+
+| New pay | October is paid | By days it would be | Result                 |
+| ------- | --------------- | ------------------- | ---------------------- |
+| ₹22,000 | ₹22,000         | ₹21,032.26          | Accepted: ₹967.74 more |
+| ₹18,000 | ₹18,000         | ₹18,967.74          | Refused: ₹967.74 short |
+
+A change from the 1st, or from the person's first day, has no such check. Nor has one that splits the same gross another way.
 
 The minimum wage is the newest of the State's notifications dated on or before the revision's day, at the person's skill level. A person with no skill level, or a State or level with no figure, is not checked.
 
@@ -224,7 +237,7 @@ The minimum wage is the newest of the State's notifications dated on or before t
 
 ### Which salary a month is paid on
 
-A run pays a month on the salary in force on the month's **last day**: the latest version dated on or before it. A revision dated inside a month therefore applies to the whole of that month.
+A run pays a month on the salary in force on the month's **last day**: the latest version dated on or before it. A rise dated inside a month therefore applies to the whole of that month; a cut starts only on the 1st ([the checks](#the-breakup-and-its-checks)).
 
 ## Arrears
 
@@ -377,6 +390,7 @@ The overpayment routes are in the table above.
 | `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                                                    |
 | `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                                               |
 | `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                                                |
+| `revision_cut_inside_month`, `employee_cut_inside_month`                                      | A cut would start inside a month: by a revision, or by typing over a change that starts there                     |
 | `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                                                  |
 | `revision_after_leaving`, `date_beyond_horizon`                                               | The new pay starts after the person's leaving day, or further ahead than the planning horizon                     |
 | `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                                            |

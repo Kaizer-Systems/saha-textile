@@ -2059,9 +2059,14 @@ export const SalaryRevisionPreview = z.object({
 		.nullable(),
 	checks: z.array(
 		z.object({
-			/** `not_after_last`: dated on or before the person's last revision (or joining), so it can't be saved. */
+			/**
+			 * `not_after_last`: dated on or before the person's last revision (or joining), so it can't be saved.
+			 * `cut_inside_month`, `rise_inside_month`: the day lies inside a month, which is paid whole on the new pay.
+			 */
 			code: z.enum([
 				'not_after_last',
+				'cut_inside_month',
+				'rise_inside_month',
 				'rest_below_zero',
 				'below_minimum_wage',
 				'decrease_needs_agreement',
@@ -2071,6 +2076,17 @@ export const SalaryRevisionPreview = z.object({
 			inr: z.number().default(0),
 		}),
 	),
+	/** A day inside a month: what the month is paid whole on the new pay, what its days would give, where else to start. */
+	insideMonth: z
+		.object({
+			from: IsoDate,
+			daysBefore: z.number().int().positive(),
+			fullINR: z.number(),
+			byDaysINR: z.number(),
+			starts: z.array(IsoDate),
+		})
+		.nullable()
+		.default(null),
 });
 export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 

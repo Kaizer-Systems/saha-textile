@@ -360,6 +360,54 @@ test.describe('Money screens', () => {
 				refused: [`400 PUT /admin/payroll/employees/${person}`],
 			});
 		});
+
+		await test.step('a rise inside a month says the whole month is paid on it; a cut starts on the 1st', async () => {
+			const nextMonth = (day: number) =>
+				new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), day))
+					.toISOString()
+					.slice(0, 10);
+			const [first, middle] = [nextMonth(1), nextMonth(16)];
+			const from = page.locator('#rev_from');
+			const accept = page.locator('#rev_accept');
+			await page.locator('#rev_why').fill('Fewer hours, agreed in writing');
+			await page.locator('#rev_kind_amount').check();
+			await page.locator('#rev_amount').fill('1000');
+			await pickDay(page, from, middle);
+			await expect(page.locator('#rev_check_rise_inside_month')).toContainText(
+				/is paid whole on the new pay: ₹[\d,.]+\. By days it would be ₹[\d,.]+/,
+			);
+			await expect(accept).toBeEnabled();
+
+			await page.locator('#rev_amount').fill('-1000');
+			await page.locator('#rev_agreed').check();
+			const refused = page.locator('#rev_check_cut_inside_month');
+			await expect(refused).toContainText('A cut starts on the first day of a month: pick');
+			await expect(refused).toContainText('the 15 days before it');
+			await expect(accept).toBeDisabled();
+			await readsRight(page);
+			// The 1st written into the page is no day picked, and a script is refused by the same rule.
+			await tamper(page, '#rev_from', first);
+			await expect(accept).toBeDisabled();
+			const sent = await api.try('POST', `/admin/payroll/employees/${person}/revision`, {
+				way: { kind: 'amount', monthINR: -1_000 },
+				from: middle,
+				reason: 'Fewer hours, agreed in writing',
+				agreed: true,
+			});
+			expect([sent.status, JSON.stringify(sent.body)]).toEqual([
+				400,
+				expect.stringContaining('revision_cut_inside_month'),
+			]);
+
+			await pickDay(page, from, first);
+			await expect(refused).toHaveCount(0);
+			await accept.click();
+			await expect(page.locator('#rev_title')).toHaveCount(0);
+			const saved = listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find(
+				(row) => row['id'] === person,
+			) as Json;
+			expect((saved['salaryHistory'] as Json[]).at(-1)).toMatchObject({ from: first, decrease: true });
+		});
 	});
 
 	test('a person’s days: a birth long ago in a few clicks, no leaving before joining, no day from outside the calendar', async ({

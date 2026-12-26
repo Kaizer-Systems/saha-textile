@@ -7,6 +7,7 @@ import {
 	breakup,
 	extraDayTopUps,
 	payChangeUsedIn,
+	payInsideMonth,
 	toppedUpBy,
 	minimumWageShortfall,
 	revisedCtc,
@@ -336,6 +337,79 @@ describe('what earlier runs topped up for a day (3 Dec 2026)', () => {
 			},
 		]);
 		expect([toppedUp('2026-11', '2026-11-15'), toppedUp('2026-11', '2026-11-29')]).toEqual([7_666, 0]);
+	});
+});
+
+describe('a pay change from inside a month (developer, 26 Dec 2026)', () => {
+	const pay = (basic: number, special = 0): SalaryStructure => ({
+		basic: r(basic),
+		da: 0,
+		hra: 0,
+		special: r(special),
+		conveyance: 0,
+		other: 0,
+	});
+	/** On ₹20,000 since 1 April 2025. October 2026 has 31 days: 15 before the 16th, 16 from it on. */
+	const change = (over: Partial<Parameters<typeof payInsideMonth>[0]> = {}) =>
+		payInsideMonth({
+			from: '2026-10-16',
+			now: pay(12_000, 8_000),
+			next: pay(14_000, 8_000),
+			joinedOn: '2025-04-01',
+			leftOn: null,
+			after: '2025-04-01',
+			...over,
+		});
+
+	it('pays a rise for the whole month: ₹22,000 where the days give ₹21,032.26', () => {
+		// (20,000 × 15 + 22,000 × 16) / 31 = 21,032.258…
+		expect(change()).toEqual({
+			cut: false,
+			daysBefore: 15,
+			fullPaise: 2_200_000,
+			byDaysPaise: 2_103_226,
+			starts: ['2026-10-01', '2026-11-01'],
+		});
+	});
+
+	it('would lower the days before a cut too: ₹18,000 where the days give ₹18,967.74', () => {
+		// (20,000 × 15 + 18,000 × 16) / 31 = 18,967.741…
+		expect(change({ next: pay(10_000, 8_000) })).toEqual({
+			cut: true,
+			daysBefore: 15,
+			fullPaise: 1_800_000,
+			byDaysPaise: 1_896_774,
+			starts: ['2026-10-01', '2026-11-01'],
+		});
+	});
+
+	it.each([
+		['from the 1st', { from: '2026-10-01', next: pay(10_000) }],
+		['that only splits the same pay another way', { next: pay(8_000, 12_000) }],
+		['from the person’s first day', { joinedOn: '2026-10-16', after: '2026-10-16' }],
+		['after the person left', { leftOn: '2026-10-10' }],
+	])('says nothing of a change %s', (_, over) => {
+		expect(change(over)).toBeNull();
+	});
+
+	it('counts only the days on the payroll, and offers no 1st the change can’t start on', () => {
+		// Joined on the 10th: 10 days before the 20th, 12 from it. 22,000 × 22 / 31, and (200,000 + 264,000) / 31.
+		expect(change({ from: '2026-10-20', joinedOn: '2026-10-10', after: '2026-10-10' })).toMatchObject({
+			daysBefore: 10,
+			fullPaise: 1_561_290,
+			byDaysPaise: 1_496_774,
+			starts: ['2026-11-01'],
+		});
+		// Leaves on the 25th: 10 days from the 16th on. 22,000 × 25 / 31, and (300,000 + 220,000) / 31.
+		expect(change({ leftOn: '2026-10-25' })).toMatchObject({
+			daysBefore: 15,
+			fullPaise: 1_774_194,
+			byDaysPaise: 1_677_419,
+			starts: ['2026-10-01'],
+		});
+		expect(change({ leftOn: '2026-11-30' })?.starts).toEqual(['2026-10-01', '2026-11-01']);
+		// The last pay change was on the 5th of the same month.
+		expect(change({ after: '2026-10-05' })?.starts).toEqual(['2026-11-01']);
 	});
 });
 

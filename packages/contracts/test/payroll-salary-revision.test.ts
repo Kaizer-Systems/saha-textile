@@ -259,6 +259,8 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 	it('checks for a day not after the last revision, a rest below nothing, pay under the minimum wage, a decrease without agreement and wages under half', () => {
 		for (const code of [
 			'not_after_last',
+			'cut_inside_month',
+			'rise_inside_month',
 			'rest_below_zero',
 			'below_minimum_wage',
 			'decrease_needs_agreement',
@@ -273,6 +275,20 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 		);
 		refused(SalaryRevisionPreview.safeParse({ ...preview, arrears: undefined }).success);
 		refused(SalaryRevisionPreview.safeParse({ ...preview, next: { ...side, takeHomeINR: undefined } }).success);
+	});
+
+	it('names the month a change starts inside, with the days to start on instead; nothing for one from the 1st', () => {
+		const insideMonth = {
+			from: '2026-04-16',
+			daysBefore: 15,
+			fullINR: 25_488,
+			byDaysINR: 24_544,
+			starts: ['2026-04-01', '2026-05-01'],
+		};
+		expect(SalaryRevisionPreview.parse(preview).insideMonth).toBeNull();
+		expect(SalaryRevisionPreview.parse({ ...preview, insideMonth }).insideMonth).toEqual(insideMonth);
+		for (const over of [{ from: '2026-04' }, { daysBefore: 0 }, { starts: ['1 May 2026'] }])
+			refused(SalaryRevisionPreview.safeParse({ ...preview, insideMonth: { ...insideMonth, ...over } }).success);
 	});
 });
 

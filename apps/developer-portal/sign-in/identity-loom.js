@@ -1094,12 +1094,17 @@
 
 	/** A login that waits after five wrong PINs opens again by itself at `until`. */
 	function waitUntil(until) {
-		const time = new Date(until).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
+		const time = new Date(until).toLocaleTimeString('en-GB', {
+			hour: 'numeric',
+			minute: '2-digit',
+			hour12: true,
+			timeZone: 'Asia/Kolkata',
+		});
 		document.body.dataset.state = 'shut';
 		pinInput.disabled = true;
 		pinControl.dataset.off = '';
 		updateFieldCount('pin', 0);
-		showLine(`Too many wrong tries. This login opens again at ${time}.`);
+		showLine(`Too many wrong tries. This login opens again at ${time}, India time.`);
 		window.clearTimeout(reopenTimer);
 		reopenTimer = window.setTimeout(readyForPin, Math.max(0, until - Date.now()) + 1_000);
 	}

@@ -187,7 +187,7 @@ const config: Config = {
 					],
 				},
 			],
-			copyright: `Copyright © ${new Date().getFullYear()} Saha Textile. Private engineering system.`,
+			copyright: `Copyright © ${new Date().toLocaleDateString('en-GB', { year: 'numeric', timeZone: 'Asia/Kolkata' })} Saha Textile. Private engineering system.`,
 		},
 		prism: {
 			theme: require('prism-react-renderer').themes.github,

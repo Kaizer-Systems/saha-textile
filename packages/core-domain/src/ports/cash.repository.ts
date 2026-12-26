@@ -38,6 +38,11 @@ export interface CashRepository {
 	 */
 	takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void>;
 	/**
+	 * How many times a turn that is kept was taken, 0 for one never taken. Work too long for a transaction reads it
+	 * before it starts and again with its own turn taken: one more says nobody else was in between.
+	 */
+	turnsTaken(turn: string, context?: TransactionContext): Promise<number>;
+	/**
 	 * A ledger's balance before a day, and its cash in less cash out on each later day, this transaction's included:
 	 * `booked` by the day the books took each entry, `own` by the day its document has, which is earlier for a document
 	 * whose month was shut (`JournalVoucher.ownDate`).

@@ -287,7 +287,7 @@ One rule per return and scheme: `gstr1_monthly`, `gstr1_qrmp`, `gstr3b_monthly`,
 
 | Keys                                                                                                                         | Hold                                                                |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `itc_claim_deadline`, `credit_note_deadline`                                                                                 | Time limits counted from the end of the document's GST year (`due`) |
+| `itc_claim_deadline`, `credit_note_deadline`, and from version 3 `sales_correction_deadline`, `return_correction_deadline`   | Time limits counted from the end of the document's GST year (`due`) |
 | `itc_unpaid_days`, `self_invoice_days`, `einvoice_report_days`, and from version 2 `ewaybill_generate_days`                  | Day counts                                                          |
 | `non_gst_goods`                                                                                                              | The headings outside GST, one entry per heading (`code`)            |
 | `gst_rate`                                                                                                                   | The GST rates a bill may carry, one entry per rate                  |

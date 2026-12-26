@@ -1,18 +1,8 @@
-import type { GstReturnDraft, TaxInvoice } from '@saha-textile/contracts';
-import {
-	DUE_DATES_V2,
-	GST_LAW,
-	GST_RETURN_RULES,
-	HSN_RATES,
-	LAW_YEARS,
-	setOffPostings,
-} from '@saha-textile/core-domain';
+import type { GstReturnDraft } from '@saha-textile/contracts';
+import { setOffPostings } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { GstAnnualService } from '../src/gst/gst-annual.service';
-import { GstReturnsService } from '../src/gst/gst-returns.service';
-import { GstSchemesService } from '../src/gst/gst-schemes.service';
-import type { Gstr3bBooks } from '../src/gst/gstr3b-inputs';
+import { accountant, BUYER, GSTIN, gstReturnBooks, paper } from './api-books-gst-returns';
 
 /**
  * A quarterly filer's documents reach the portal by two roads: an IFF for each of the quarter's first two months, and
@@ -31,60 +21,6 @@ import type { Gstr3bBooks } from '../src/gst/gstr3b-inputs';
  *   the quarter                      6,900.00   tax 345.00, 172.50 on each head
  */
 
-const GSTIN = '19AAACQ1234A1Z5';
-const BUYER = '19AABCG1234A1Z5';
-const accountant = { userId: 'adm_acc', permissions: ['accounts.post'] } as never;
-const NONE = { igst: 0, cgst: 0, sgst: 0 };
-
-const paper = (number: string, date: string, taxableINR: number, over: Record<string, unknown> = {}) => {
-	const half = taxableINR * 0.025;
-	return {
-		id: number,
-		number,
-		date,
-		gstRegistrationId: 'reg',
-		gstin: GSTIN,
-		locationId: 'loc',
-		orderId: `ord_${number}`,
-		orderNumber: `ST-${number}`,
-		shipmentId: null,
-		seller: { name: 'K.R. Marketing', gstin: GSTIN, address: '', stateCode: '19' },
-		buyer: { name: 'Ghosh Stores', gstin: BUYER, address: '', stateCode: '19' },
-		placeOfSupply: '19',
-		interState: false,
-		lines: [
-			{
-				lineId: 'a',
-				sku: 'S',
-				title: 'Saree',
-				hsn: '50071090',
-				quantity: 1,
-				unit: 'PCS',
-				unitPriceINR: taxableINR * 1.05,
-				ratePercent: 5,
-				taxableINR,
-				cgstINR: half,
-				sgstINR: half,
-				igstINR: 0,
-				totalINR: taxableINR * 1.05,
-			},
-		],
-		shippingINR: 0,
-		taxableINR,
-		cgstINR: half,
-		sgstINR: half,
-		igstINR: 0,
-		roundOffINR: 0,
-		totalINR: taxableINR * 1.05,
-		ratesPendingCa: true,
-		status: 'issued',
-		cancellation: null,
-		voucherId: null,
-		createdBy: null,
-		createdAt: `${date}T06:00:00.000Z`,
-		...over,
-	} as unknown as TaxInvoice;
-};
 const person = { name: 'Ananya Das', gstin: null, address: '', stateCode: '19' };
 const INVOICES = [
 	paper('TI/1', '2026-10-10', 1000),
@@ -96,143 +32,7 @@ const note = (number: string, date: string, taxableINR: number, invoiceId: strin
 	paper(number, date, taxableINR, { invoiceId, invoiceNumber: invoiceId, kind: 'goods_returned' });
 const NOTES = [note('CN/1', '2026-11-20', 200, 'TI/1'), note('CN/2', '2026-12-15', 300, 'TI/3')];
 
-/** GSTR-3B's figures of a month with no purchase, no reverse charge and no GSTR-2B. */
-const NO_PURCHASES: Gstr3bBooks = {
-	selfInvoices: [],
-	twoBImported: false,
-	itc2b: NONE,
-	acceptedNotInBooks: 0,
-	reversedInBooks: NONE,
-	rule37: NONE,
-	reclaimed: NONE,
-	credit: [],
-	waiting: [],
-};
-
-const terms = (scheme: 'monthly' | 'qrmp') => ({
-	from: '2026-04-01',
-	kind: 'regular',
-	scheme,
-	compositionRatePercent: null,
-	lastYearTurnoverINR: 0,
-	eInvoice: false,
-	eInvoiceThirtyDays: false,
-	annualReturn: true,
-	reconciliationStatement: false,
-	hsnDigits: 6,
-});
-
-/** One GSTIN's books with its returns, all worked out by the real services. */
-function company(scheme: 'monthly' | 'qrmp') {
-	const registration = {
-		id: 'reg',
-		gstin: GSTIN,
-		stateCode: '19',
-		legalName: 'K.R. Marketing',
-		terms: [terms(scheme)],
-	};
-	const kept = new Map<string, GstReturnDraft>();
-	const filings: { gstRegistrationId: string; returnType: string; month: string; arn: string }[] = [];
-	const drafts = {
-		get: async (id: string) => kept.get(id) ?? null,
-		find: async (_registration: string, returnType: string, month: string) =>
-			[...kept.values()].find((d) => d.returnType === returnType && d.month === month) ?? null,
-		listForRegistration: async () => [...kept.values()],
-		save: async (next: GstReturnDraft, expected: number | null) => {
-			const saved = { ...next, version: expected === null ? 0 : expected + 1 };
-			kept.set(next.id, saved);
-			return saved;
-		},
-	};
-	const within = <P extends { date: string }>(papers: readonly P[]) => ({
-		listForGstin: async (_gstin: string, from: string, to: string) =>
-			papers.filter(({ date }) => date >= from && date <= to),
-		get: async (id: string) => INVOICES.find((invoice) => invoice.id === id) ?? null,
-	});
-	const books = { getRegistration: async () => registration, getProfile: async () => null };
-	const templates = {
-		ruleSetEntries: async (code: string) =>
-			code === 'RS-YEARS'
-				? [...LAW_YEARS.entries]
-				: code === 'RS-GST'
-					? [...GST_LAW.entries]
-					: code === 'RS-HSN-RATES'
-						? [...HSN_RATES.entries]
-						: code === 'RS-GST-RETURNS'
-							? [...GST_RETURN_RULES.entries]
-							: [...DUE_DATES_V2.entries],
-	};
-	const inputs = {
-		collect: async () => NO_PURCHASES,
-		reversedFor: async () => NONE,
-		creditTaken: async () => new Map<string, number>(),
-	};
-	const none = { list: async () => [], issuedForGstin: async () => [], postedBetween: async () => [] };
-	const schemes = new GstSchemesService(
-		{ listRegistrations: async () => [registration] } as never,
-		within(INVOICES) as never,
-		drafts as never,
-		{ list: async () => filings } as never,
-		none as never,
-		none as never,
-		inputs as never,
-		none as never,
-		{} as never,
-		templates as never,
-	);
-	const returns = new GstReturnsService(
-		drafts as never,
-		{ list: async () => filings } as never,
-		books as never,
-		within(INVOICES) as never,
-		within(NOTES) as never,
-		within([]) as never,
-		templates as never,
-		{ findById: async () => null } as never,
-		inputs as never,
-		schemes,
-		{ branchInvoicesFrom: async () => [] } as never,
-		{ forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null }) } as never,
-	);
-	const annual = new GstAnnualService(
-		returns,
-		inputs as never,
-		books as never,
-		drafts as never,
-		{ list: async () => filings } as never,
-		{ get: async () => null } as never,
-		none as never,
-		templates as never,
-	);
-	const prepare = (returnType: string, month: string, pmt06Method = 'self_assessment') =>
-		returns.prepare(
-			{ gstRegistrationId: 'reg', returnType, month, adjustments: [], pmt06Method } as never,
-			accountant,
-			new Date('2027-01-20T06:00:00.000Z'),
-		);
-	const file = (returnType: string, month: string) => {
-		filings.push({ gstRegistrationId: 'reg', returnType, month, arn: 'AA1912261234567' });
-	};
-	return {
-		returns,
-		prepare,
-		file,
-		/** Prepared here and filed on the portal. */
-		filed: async (returnType: string, month: string) => {
-			const draft = await prepare(returnType, month);
-			file(returnType, month);
-			return draft;
-		},
-		/** The deposit of a PMT-06, paid with its challan. */
-		paid: async (month: string) => {
-			const draft = await prepare('PMT-06', month);
-			kept.set(draft.id, { ...draft, challanVoucherId: `jv_${month}` });
-			return draft;
-		},
-		keep: (draft: GstReturnDraft) => kept.set(draft.id, draft),
-		year: async () => annual.view({ gstRegistrationId: 'reg', year: '2026-27' } as never),
-	};
-}
+const company = (scheme: 'monthly' | 'qrmp') => gstReturnBooks(scheme, { invoices: [...INVOICES], notes: NOTES });
 
 const row = (draft: GstReturnDraft, table: string) => draft.summary.find((one) => one.table === table);
 /** Table 3.1(a) of the quarter as worked by hand: four invoices and two notes. */

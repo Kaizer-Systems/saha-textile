@@ -983,6 +983,53 @@ export const GST_LAW_V2: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-GST v3: until when a sale left out of a filed return can still be put into a later one, for GSTR-1 (s.37(3)) and
+ * for the return the tax is paid with (s.39(9)). The entries come last, so an entry a document kept by its place in an
+ * earlier version stays the same one.
+ */
+export const GST_LAW_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...GST_LAW_V2.entries,
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.37(3) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-1', 30, 8),
+			source: `CGST Act 2017 s.37(3) proviso as amended by the Finance Act 2022 s.103 (in force 1 October 2022, Notification 18/2022-Central Tax), for sales from 2021-22; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.39(9) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-3B', 30, 8),
+			source: `CGST Act 2017 s.39(9) proviso as amended by the Finance Act 2022 s.105 (in force 1 October 2022, Notification 18/2022-Central Tax), for returns from 2021-22; ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-HSN-RATES v1: the GST rate by HSN and price band (today's `gstRateFor`, exactly)              */
 /* ---------------------------------------------------------------------------------------------- */

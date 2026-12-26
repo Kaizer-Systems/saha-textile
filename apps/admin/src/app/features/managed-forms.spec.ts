@@ -51,6 +51,7 @@ const q = {
 };
 const productSearches: unknown[] = [];
 const customerSearches: unknown[] = [];
+const userSearches: unknown[] = [];
 const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((getter) => getter?.());
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
@@ -79,7 +80,7 @@ vi.mock('@data-access/queries/role.queries', () => ({
 }));
 vi.mock('@data-access/queries/admin-users.queries', () => ({
 	injectAdminUserAuthorityQuery: (id: () => unknown) => (call(id), { data: q.authority }),
-	injectAdminUsersQuery: (params: () => unknown) => (call(params), { data: q.users }),
+	injectAdminUsersQuery: (params: () => unknown) => (userSearches.push(params), call(params), { data: q.users }),
 	injectRolesForInviteQuery: () => ({ data: q.invite }),
 }));
 vi.mock('@data-access/queries/tag.queries', () => ({
@@ -406,6 +407,8 @@ describe('FormAdminUser', () => {
 		q.authority.set({ roles: [] });
 		TestBed.tick();
 		expect(page.form.value.email).toBe('');
+		// The person edited is looked for among every person, not on the newest page.
+		expect((userSearches.at(-1) as () => unknown)()).toEqual({ every: true });
 		q.users.set({ items: [{ id: 'u1', email: 'a@b.co', role: 'admin', status: 'active' }] });
 		TestBed.tick();
 		expect(page.form.get('email')?.disabled).toBe(true);

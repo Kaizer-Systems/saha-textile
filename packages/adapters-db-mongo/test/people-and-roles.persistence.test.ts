@@ -364,6 +364,16 @@ describe.skipIf(!hasMongoEnv())('people, roles and permissions (integration, rs0
 			expect((await people.namesOf(['u1', 'u2', 'u4', 'gone'])).get('u4')).toBe('A.S (Accounts)');
 		});
 
+		it('gives people added in one moment one place each, the same on every page', async () => {
+			const at = new Date(AT);
+			await put(
+				AdminUserModel,
+				...['b2', 'b1', 'b3'].map((_id) => ({ _id, role: 'staff', status: 'active', createdAt: at })),
+			);
+			const pages = await Promise.all([1, 2, 3].map((page) => people.list({ page, pageSize: 1 })));
+			expect(pages.flatMap(({ items }) => items.map((one) => one.id))).toEqual(['b3', 'b2', 'b1']);
+		});
+
 		it('names a person by their name, else their email, else their id', async () => {
 			await put(
 				AdminUserModel,

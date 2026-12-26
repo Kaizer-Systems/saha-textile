@@ -345,6 +345,19 @@ describe('media and moderation queries', () => {
 		expect(answer).toHaveBeenLastCalledWith({ search: 'x', page: 2, pageSize: 10 });
 	});
 
+	it('reads a page of the users, or every one of them for a screen that looks one up', async () => {
+		await options(() => injectAdminUsersQuery(() => ({ page: 2 }))).queryFn();
+		expect(answer).toHaveBeenLastCalledWith({ page: 2 });
+		answer
+			.mockReturnValueOnce(of({ items: [{ id: 'u2' }], meta: { total: 2 } }))
+			.mockReturnValueOnce(of({ items: [{ id: 'u1' }], meta: { total: 2 } }));
+		await expect(options(() => injectAdminUsersQuery(() => ({ every: true }))).queryFn()).resolves.toEqual({
+			items: [{ id: 'u2' }, { id: 'u1' }],
+			meta: { page: 1, pageSize: 2, total: 2 },
+		});
+		expect(answer).toHaveBeenLastCalledWith({ page: 2, pageSize: 100 });
+	});
+
 	it('reads reviews for moderation, defaulting the paging', async () => {
 		await options(() => injectModerationReviewsQuery(() => ({}))).queryFn();
 		expect(answer).toHaveBeenLastCalledWith({ page: 1, pageSize: 20, status: undefined });

@@ -193,6 +193,7 @@ describe('the expense bills list (EB1)', () => {
 			kinds: { 4: 'money', 5: 'money', 6: 'money', 7: 'money' },
 		});
 		expect(all.header).toHaveLength(9);
+		expect(all.days).toEqual(['2026-11-20', '2026-11-20']);
 		expect(all.rows).toEqual([
 			['EB/26-27/000001', 'Bose Properties', 'BP-1', '2026-11-20', 50_000, 9_000, 0, 59_000, 'eb_status_posted'],
 			['', 'Bose Properties', 'BP-2', '2026-11-20', 50_000, 9_000, 0, 59_000, 'eb_status_draft'],

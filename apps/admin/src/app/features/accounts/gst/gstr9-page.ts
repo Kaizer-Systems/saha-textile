@@ -178,6 +178,7 @@ export class Gstr9Page {
 					m.booksCredit / 100,
 				]),
 			],
+			{ whole: true },
 		);
 	}
 }

@@ -511,7 +511,7 @@ server {
 		proxy_pass http://api;
 	}
 	# The Export menu sends every row of a list, up to 20,000, and gets them back as a file. That route alone takes
-	# 12 MB, the same as the API's own limit for it (EXPORT_BODY_MAX_BYTES in packages/contracts/src/exports.ts).
+	# 12 MB, the same as the API's own limit for it (EXPORT_BODY_MAX_BYTES in packages/contracts/src/export-parts.ts).
 	# Otherwise this is `location /` above, line for line.
 	location = /admin/exports {
 		client_max_body_size 12m;

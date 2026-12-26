@@ -7,15 +7,23 @@
  */
 export { PERMISSION_CODES, PERMISSIONS_NOT_IN_USE } from './permission-codes';
 export { normalisePhone } from './phone-text';
+export {
+	EXPORT_BODY_MAX_BYTES,
+	EXPORT_PDF_CELLS_MAX,
+	EXPORT_PDF_ROWS_MAX_BYTES,
+	EXPORT_ROWS_MAX,
+	exportParts,
+	exportRoom,
+	type ExportOrder,
+	type ExportPart,
+	type ExportRoom,
+} from './export-parts';
 
 /** The most records one list read is asked for by their ids. */
 export const LIST_IDS_MAX = 50;
 
 /** The largest file a books import takes; `books-import.ts` says what follows from it. */
 export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
-
-/** The most rows one exported file takes; `exports.ts` says what follows from it. */
-export const EXPORT_ROWS_MAX = 20_000;
 
 /** How long one season of the insights settings can be: a year, with the day a leap year has more. */
 export const INSIGHT_SEASON_MAX_DAYS = 366;

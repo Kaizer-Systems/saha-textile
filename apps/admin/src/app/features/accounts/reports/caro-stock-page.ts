@@ -97,6 +97,8 @@ export class CaroStockPage {
 				]),
 			),
 			kinds: { 7: 'money' },
+			// The auditor's paper.
+			whole: true,
 		};
 	};
 }

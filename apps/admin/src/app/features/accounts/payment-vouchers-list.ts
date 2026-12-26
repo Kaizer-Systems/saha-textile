@@ -108,8 +108,9 @@ export class PaymentVouchersListPage {
 	/** EX1: every voucher of the chip, period and search, for the Export menu (the CSV code below writes it). */
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
-		await this.exportCsv((fileName, header, rows) => {
-			out = { fileName, title: this.transloco.translate('pv_list_title'), header, rows, area: 'accounts' };
+		await this.exportCsv((fileName, header, rows, cut) => {
+			const title = this.transloco.translate('pv_list_title');
+			out = { fileName, title, header, rows, area: 'accounts', ...cut };
 		});
 		return out;
 	};
@@ -142,6 +143,7 @@ export class PaymentVouchersListPage {
 					v.amountINR,
 					v.reverseChargeTaxINR,
 				]),
+				{ days: rows.map((v) => v.date), asked: query },
 			);
 		});
 	}

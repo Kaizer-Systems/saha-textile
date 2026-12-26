@@ -17,7 +17,7 @@ export type ExportFilter = { label: string } & (
 );
 
 /** "1 April 2026", in the admin's language. */
-const dayWords = (day: string, year = true): string =>
+export const dayWords = (day: string, year = true): string =>
 	wordsOfDay(day, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) });
 
 /** "1 April 2026 to 31 March 2027", the first day's year only when it is another; a period without an end says so. */
@@ -28,6 +28,16 @@ export function periodWords(from: string | null | undefined, to: string | null |
 	if (from === to) return dayWords(to);
 	return t('export_span', { from: dayWords(from, from.slice(0, 4) !== to.slice(0, 4)), to: dayWords(to) });
 }
+
+/** The days a file holds, in the list's own order: "1 April to 14 September 2026", or newest first "31 March 2027 back to 9 February 2027". */
+export function rangeWords(first: string, last: string, t: Translate): string {
+	return first > last
+		? t('export_span_back', { from: dayWords(first), to: dayWords(last) })
+		: periodWords(first, last, t);
+}
+
+/** A count as the admin writes it: 48,600. */
+export const countWords = (count: number): string => count.toLocaleString('en-IN');
 
 /** A filter as the file's format writes it. */
 export function filterText(filter: ExportFilter, format: ExportFormat, t: Translate): string {

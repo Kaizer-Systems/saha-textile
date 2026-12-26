@@ -17,10 +17,11 @@ import { VariantGrid } from './variant-grid';
 
 import type { PurchaseItemOption, SupplierSummary } from '@saha-textile/contracts';
 
-const csv = vi.hoisted(() => ({ files: [] as Array<{ name: string; rows: unknown[][] }> }));
+const csv = vi.hoisted(() => ({ files: [] as Array<{ name: string; rows: unknown[][]; cut?: unknown }> }));
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
-	downloadCsv: (name: string, _header: string[], rows: unknown[][]) => void csv.files.push({ name, rows }),
+	downloadCsv: (name: string, _header: string[], rows: unknown[][], cut?: unknown) =>
+		void csv.files.push({ name, rows, cut }),
 }));
 
 const transloco = { translate: (key: string) => key, getActiveLang: () => 'en', getTranslation: () => ({}) };
@@ -310,6 +311,10 @@ describe('supplier actions', () => {
 			['1 Nov 2026', 'PE/1', 'Bill', 1000, null, 1000],
 			['5 Nov 2026', 'PAY/1', 'Paid', null, 400, 600],
 		]);
+		expect(csv.files.at(-1)?.cut).toEqual({
+			days: ['2026-11-01', '2026-11-05'],
+			balance: { column: 5, words: 2 },
+		});
 	});
 
 	it('records a payment against the oldest unpaid bills, or says there is nothing to pay', async () => {

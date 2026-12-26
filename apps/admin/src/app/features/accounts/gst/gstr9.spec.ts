@@ -362,7 +362,10 @@ describe('the year as a spreadsheet', () => {
 		// EX1: the Export menu takes what the CSV would have saved.
 		expect(el(fixture, '#gstr9_export')).not.toBeNull();
 		const page = fixture.componentInstance;
-		expect(page.exportSource(ANNUAL as never)()?.fileName).toBe('GSTR9_19ABCDE1234F1Z5_2024-25.csv');
+		expect(page.exportSource(ANNUAL as never)()).toMatchObject({
+			fileName: 'GSTR9_19ABCDE1234F1Z5_2024-25.csv',
+			whole: true,
+		});
 		page.download(ANNUAL as never);
 		const [name, header, rows] = vi.mocked(downloadCsv).mock.lastCall as [string, string[], unknown[][]];
 		expect(name).toBe('GSTR9_19ABCDE1234F1Z5_2024-25.csv');

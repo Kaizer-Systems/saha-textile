@@ -348,7 +348,7 @@ export const SCREENS = [
 	{
 		file: 'exports/',
 		prefix: 'export_problem_',
-		named: [`${ADMIN}/shared/ui/export-menu/export-menu.ts`, 'EXPORT_NAMED'],
+		named: [`${ADMIN}/shared/ui/export-menu/export-source.ts`, 'EXPORT_NAMED'],
 		contracts: { files: ['exports.ts'], start: /^export_/ },
 	},
 	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal

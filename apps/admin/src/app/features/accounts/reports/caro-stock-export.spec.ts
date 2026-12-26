@@ -120,6 +120,7 @@ describe('the CARO stock report for the Export menu (EX1)', () => {
 			title: 'report_caro_stock',
 			area: 'accounts',
 			kinds: { 7: 'money' },
+			whole: true,
 			filters: [
 				{ label: 'export_from', value: shortDate('2026-04-01') },
 				{ label: 'export_to', value: shortDate('2026-11-24') },

@@ -1,45 +1,46 @@
-import { normalisePhone } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { cashBuyerOf } from '../src/cash/cash-limits';
 import { buyerPhoneFrom, phoneNumberFrom } from '../src/countries/index';
 
 const india = (number: string) => ({ countryCallingCode: '91', number });
 
+/** The caller's normaliser: here only spaces go. How the forms' own one reads what is typed is tested in the API. */
+const noSpaces = (typed: string) => typed.replaceAll(' ', '');
+
 describe('a phone typed as text', () => {
+	it('is brought to its international form by the caller’s normaliser', () => {
+		const normalise = vi.fn(() => '+919830012345');
+		expect(phoneNumberFrom('98300 12345', normalise)).toEqual(india('9830012345'));
+		expect(normalise).toHaveBeenCalledExactlyOnceWith('98300 12345');
+	});
+
 	it.each([
-		['98300 12345', india('9830012345')],
-		['098300-12345', india('9830012345')],
-		['91 98300 12345', india('9830012345')],
-		['+91 (98300) 12345', india('9830012345')],
-		['৯৮৩০০ ১২৩৪৫', india('9830012345')],
-		['033 2552 1595', india('3325521595')],
+		['+91 98300 12345', india('9830012345')],
 		['+44 7700 900123', { countryCallingCode: '44', number: '7700900123' }],
 		['+880 1712 345678', { countryCallingCode: '880', number: '1712345678' }],
 		['+290 5123', { countryCallingCode: '290', number: '5123' }],
 	])('%s is a number with its country’s code', (typed, number) => {
-		expect(phoneNumberFrom(typed, normalisePhone)).toEqual(number);
-		expect(buyerPhoneFrom(typed, normalisePhone)).toEqual({ mobile: number });
+		expect(phoneNumberFrom(typed, noSpaces)).toEqual(number);
+		expect(buyerPhoneFrom(typed, noSpaces)).toEqual({ mobile: number });
 	});
 
 	it.each([
-		'98300 1234',
-		'98300 123456',
+		'98300 12345',
 		'+91 98300 1234',
 		'+91 98300 123456',
-		'44 7700 900123',
 		'+290 512',
 		'+44 7700 900123 4567',
 		'+44 77oo 900123',
 		'none',
-	])('%s can’t be read, and an order’s buyer keeps it as typed', (typed) => {
-		expect(phoneNumberFrom(typed, normalisePhone)).toBeNull();
-		expect(buyerPhoneFrom(typed, normalisePhone)).toEqual({ mobile: null, mobileAsTyped: typed });
+	])('%s, as it reaches the reader, can’t be read, and an order’s buyer keeps it as typed', (typed) => {
+		expect(phoneNumberFrom(typed, noSpaces)).toBeNull();
+		expect(buyerPhoneFrom(typed, noSpaces)).toEqual({ mobile: null, mobileAsTyped: typed });
 	});
 
 	it('no text is no phone', () => {
-		expect(phoneNumberFrom('', normalisePhone)).toBeNull();
-		expect(buyerPhoneFrom('', normalisePhone)).toEqual({ mobile: null });
+		expect(phoneNumberFrom('', noSpaces)).toBeNull();
+		expect(buyerPhoneFrom('', noSpaces)).toEqual({ mobile: null });
 	});
 });
 

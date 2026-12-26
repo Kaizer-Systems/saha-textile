@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CategoryModel,
@@ -133,6 +135,8 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 	};
 
 	beforeAll(async () => {
+		// The browser tests' small country files, which hold the State used here: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
 		for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
 		const shop = await oneStore(app, '2026-04-01');

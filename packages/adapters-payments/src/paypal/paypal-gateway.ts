@@ -488,7 +488,9 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 				transactions?: Array<{
 					payment_id?: string;
 					amount?: { value?: string; currency_code?: string };
-					/** The day alone, `yyyy-mm-dd`. */
+					/** The moment, with its zone. */
+					payment_date_time?: string;
+					/** The day alone, `yyyy-mm-dd`, on PayPal's clock. */
 					payment_date?: string;
 					method?: string;
 				}>;
@@ -517,7 +519,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 					gatewayReference: String(row.payment_id),
 					amountMinor: minorOf(row.amount?.value),
 					currency: row.amount?.currency_code ?? '',
-					at: paymentTime(row.payment_date, readAt),
+					at: paymentTime(row.payment_date_time ?? row.payment_date, readAt),
 					method: row.method ?? null,
 				})),
 			auditRecord: { invoice_id: gatewayRequestId, status: invoice.status ?? '' },

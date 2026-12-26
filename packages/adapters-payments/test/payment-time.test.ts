@@ -9,7 +9,9 @@ const READ = new Date('2026-12-23T19:00:00.000Z');
 describe('when a gateway says a payment was made', () => {
 	it.each([
 		['PayPal, a day alone that is today in India', '2026-12-24', READ.toISOString()],
-		['PayPal, an earlier day: noon of that day in India', '2026-12-23', '2026-12-23T06:30:00.000Z'],
+		['PayPal, a day alone that is still today in California', '2026-12-23', READ.toISOString()],
+		['PayPal, an earlier day: noon of that day in India', '2026-12-22', '2026-12-22T06:30:00.000Z'],
+		['PayPal, its full time in UTC', '2026-12-23T18:45:10Z', '2026-12-23T18:45:10.000Z'],
 		['CCAvenue, its time in India', '2015-09-16 15:05:55.573', '2015-09-16T09:35:55.573Z'],
 		['CCAvenue, two figures after the second', '2015-03-31 11:20:44.47', '2015-03-31T05:50:44.470Z'],
 		['CCAvenue, just after midnight', '2026-12-24 00:10:00', '2026-12-23T18:40:00.000Z'],

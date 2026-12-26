@@ -566,6 +566,11 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 								method: 'PAYPAL',
 							},
 							{ payment_id: 'PAY2' },
+							{
+								payment_id: 'PAY3',
+								payment_date: '2026-03-31',
+								payment_date_time: '2026-03-31T20:30:00Z',
+							},
 							{ amount: { value: '99.99' } },
 						],
 					},
@@ -588,6 +593,8 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 					method: 'PAYPAL',
 				},
 				{ gatewayReference: 'PAY2', amountMinor: 0, currency: '', at: expect.any(String), method: null },
+				// Two in the morning of 1 April in India, though PayPal's day beside it is still March's.
+				{ gatewayReference: 'PAY3', at: '2026-03-31T20:30:00.000Z' },
 			],
 		});
 		await expect(invoices.cancelPaymentRequest('INV/1')).resolves.toBeUndefined();

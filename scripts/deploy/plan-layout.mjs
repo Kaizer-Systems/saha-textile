@@ -47,6 +47,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { indiaDay } from '../india-time.mjs';
 import { exportFolder } from '../secrets/infisical.mjs';
 import { SecretsError, loadInventory } from '../secrets/inventory.mjs';
 import { renderCompose } from './layout/compose.mjs';
@@ -225,9 +226,6 @@ function gather(layout, privateDir, previous, io) {
 	writeFileSync(join(privateDir, 'facts.json'), `${JSON.stringify({ servers: facts }, null, '\t')}\n`);
 }
 
-/** Today in India, whatever the clock of the computer the plan runs on: the day an acceptance is written with. */
-const todayInIndia = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * @param {import('./layout/layout.mjs').Layout} layout
  * @param {string} layoutText
@@ -240,7 +238,7 @@ function prepare(layout, layoutText, { release, out, privateDir, previous, image
 	// A move's own plans: the data part is where the move puts it, whatever runs now.
 	if (moving) delete facts.running;
 	const plan = buildPlan(layout, { facts, previous: moving ? null : previous, moving });
-	for (const line of describePlan(plan, { today: io.today ?? todayInIndia() })) io.stdout(line);
+	for (const line of describePlan(plan, { today: io.today ?? indiaDay() })) io.stdout(line);
 	if (plan.verdict === 'stop') return 1;
 	emptyFolder(out);
 	const several = plan.servers.length > 1;
@@ -457,7 +455,7 @@ export function main(argv, io) {
 		if (rest.includes('--json')) {
 			io.stdout(JSON.stringify(plan, null, '\t'));
 		} else {
-			for (const line of describePlan(plan, { today: io.today ?? todayInIndia() })) {
+			for (const line of describePlan(plan, { today: io.today ?? indiaDay() })) {
 				io.stdout(line);
 			}
 		}

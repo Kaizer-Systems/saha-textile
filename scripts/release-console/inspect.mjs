@@ -301,7 +301,7 @@ out.switches = d.communicationSwitches.find({}, { _id: 0 }).limit(200).toArray()
 out.settings = d.siteSettings.find({}, { _id: 1, updatedAt: 1 }).limit(100).toArray().map((x) => ({ key: String(x._id), updatedAt: x.updatedAt }));
 const since = new Date(Date.now() - 30 * 86400000);
 
-out.orders = d.orders.aggregate([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, n: { $sum: 1 }, inr: { $sum: { $ifNull: ['$totals.grandTotal', { $ifNull: ['$total', 0] }] } } } }, { $sort: { _id: 1 } }]).toArray();
+out.orders = d.orders.aggregate([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } }, n: { $sum: 1 }, inr: { $sum: { $ifNull: ['$totals.grandTotal', { $ifNull: ['$total', 0] }] } } } }, { $sort: { _id: 1 } }]).toArray();
 out.payments = d.payments.aggregate([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray();
 out.stuckAttempts = d.paymentAttempts.countDocuments({ status: { $in: ['pending', 'created', 'initiated'] }, createdAt: { $lt: new Date(Date.now() - 30 * 60000) } });
 out.admins = d.adminUsers.find({}, { _id: 0, email: 1, status: 1, lastLoginAt: 1, createdAt: 1 }).limit(100).toArray();

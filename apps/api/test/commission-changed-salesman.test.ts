@@ -13,6 +13,7 @@ import {
 	type PayrollRun,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
+import { monthEnd } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { CommissionEntriesService } from '../src/commission/commission-entries.service';
@@ -308,8 +309,8 @@ function shop(options: Options = {}) {
 		null,
 		payrollEntries,
 	);
-	const step = (to: 'approved' | 'posted', month: string, at: number) =>
-		payroll.step(month, { to, version: at, bankLedgerId: null, paidOn: null } as never, ca);
+	const step = (to: 'approved' | 'posted', month: string, at: number, now: Date) =>
+		payroll.step(month, { to, version: at, bankLedgerId: null, paidOn: null } as never, ca, now);
 
 	const undo = async (id: string, day: string, how: 'cancel' | 'debitNote') => {
 		const note = notes.get(id) as CreditNote;
@@ -378,11 +379,12 @@ function shop(options: Options = {}) {
 			service.changeSalesman('ord_1', { employeeId, reason: 'Wrong name' }, cashier, on(day)),
 		cancelled: (id: string, day: string) => undo(id, day, 'cancel'),
 		debitNote: (id: string, day: string) => undo(id, day, 'debitNote'),
-		/** A month's payroll prepared, approved and posted. */
+		/** A month's payroll prepared, approved and posted at its own time: on the month's last day. */
 		pay: async (month: string) => {
-			const run = await payroll.prepare(month);
-			const approved = await step('approved', month, run.version);
-			await step('posted', month, approved.version);
+			const now = on(monthEnd(month));
+			const run = await payroll.prepare(month, now);
+			const approved = await step('approved', month, run.version, now);
+			await step('posted', month, approved.version, now);
 			return run;
 		},
 		/** What a month's payroll pays one person in commission and takes back from them, in rupees. */

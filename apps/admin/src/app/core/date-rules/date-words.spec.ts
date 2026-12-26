@@ -6,7 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setDateLanguage } from '@core/i18n/date-language';
 
 import { DATE_NAMED, dateRefusal, dateSaid, problemText } from './date-refusal';
-import { dateText, dayMonthText, monthText, spanText, timeText, weekdayText, yearText } from './date-text';
+import {
+	dateText,
+	dayMonthText,
+	monthNameText,
+	monthText,
+	spanText,
+	timeText,
+	weekdayText,
+	yearText,
+} from './date-text';
 import { limitReason, limitsLine, postingText, reasonText, rowNote, type Say } from './date-words';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
@@ -92,9 +101,11 @@ describe('how dates are written', () => {
 		expect(dayMonthText('2027-03-31')).toBe('31 March');
 		expect(monthText('2026-05-31T20:00:00.000Z')).toBe('June 2026');
 		expect(monthText('2025-26')).toBe('2025-26');
-		expect(inBengali(() => [weekdayText('2026-05-04'), monthText('2026-05')])).toEqual([
+		expect([monthNameText('2026-11-28'), monthNameText('2026-12')]).toEqual(['November', 'December']);
+		expect(inBengali(() => [weekdayText('2026-05-04'), monthText('2026-05'), monthNameText('2026-11')])).toEqual([
 			'সোম, 4 মে 2026',
 			'মে 2026',
+			'নভেম্বর',
 		]);
 	});
 

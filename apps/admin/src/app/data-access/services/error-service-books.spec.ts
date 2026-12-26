@@ -49,6 +49,7 @@ describe('the error notice for a books refusal', () => {
 							counter_problem_line_out_of_stock: '{{sku}} is out of stock here.',
 							counter_problem_cash_handed_short: 'Less cash than the bill.',
 							bill_seen_meanwhile: 'Someone saved this bill just now.',
+							pbk_problem_leaf_used: '{{number}} is on order {{order}}.',
 						},
 					},
 					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -65,12 +66,14 @@ describe('the error notice for a books refusal', () => {
 			said('counter_line_problem:out_of_stock:TNT'),
 			said('cash_handed_short'),
 			said('bill_seen_meanwhile'),
+			said('leaf_used', { number: 'HB/0041', order: 'ST-9' }),
 		]).toEqual([
 			'There is no cash box here.',
 			'The box holds ₹1,200, and ₹1,500 was asked.',
 			'TNT is out of stock here.',
 			'Less cash than the bill.',
 			'Someone saved this bill just now.',
+			'HB/0041 is on order ST-9.',
 		]);
 	});
 

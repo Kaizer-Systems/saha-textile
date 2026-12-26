@@ -14,6 +14,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { counterProblemKey } from '@core/counter/counter-refusal';
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -179,6 +180,7 @@ function setup(
 				},
 			},
 			{ provide: OrdersGateway, useValue: orders },
+			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['cash.count']) } },
@@ -299,6 +301,7 @@ describe('the counter’s bill (P1, picture 12)', () => {
 			'INR',
 			null,
 			'loc_gar',
+			false,
 		);
 		expect(desk.lines().map((l) => [l.productId, l.variationId, l.quantity, !!l.bundle])).toEqual([
 			['p_tnt', null, 10, false],
@@ -323,7 +326,13 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		expect(desk.store()).toBeNull();
 		expect(desk.write()).toBeNull();
 		await desk.add(card({ hasVariants: true }));
-		expect(instance.start).toHaveBeenCalledWith(expect.objectContaining({ hasVariants: true }), 'INR', null, null);
+		expect(instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({ hasVariants: true }),
+			'INR',
+			null,
+			null,
+			false,
+		);
 	});
 
 	it('prices the bill with its tax, and lets payment start only for lines the invoice can take', async () => {

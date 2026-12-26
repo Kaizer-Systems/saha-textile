@@ -260,7 +260,7 @@ export class OrdersGateway {
 	wallet(owner: WalletOwnerRef, page = 1, period: WalletPeriod | null = null): Observable<WalletView> {
 		const base = owner.kind === 'business' ? 'businesses' : 'customers';
 		// W21: a statement for a period reads up to the API's largest page, so its Export holds the period.
-		const params = period
+		const params: Record<string, string | number> = period
 			? { page, pageSize: WALLET_STATEMENT_PAGE_SIZE, from: period.from, to: period.to }
 			: { page, pageSize: WALLET_PAGE_SIZE };
 		return this.http.get<WalletView>(

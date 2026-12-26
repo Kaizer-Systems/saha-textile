@@ -144,7 +144,7 @@ The pop-up for one parcel lists that parcel's own steps the same way. Left empty
 1. The pop-up opens with the amount due (`GET /admin/orders/:id/payments/prefill`). Change it to what came in.
 2. Pick the method from the rows of Settings › Payment methods, then the machine, QR code or bank account, and the place the payment was taken at. The payment keeps those names. A card always needs a method from that list.
 3. When the month of **Received on** is shut for receipts, the pop-up says why and asks `Book it on <day>?` with the first open day. The payment keeps its own day; only its entry in the books takes the day named ([Who accepts the first open day](../accounts/periods-and-locks.md#who-accepts-the-first-open-day)).
-4. Less than the amount due leaves the rest due. More is taken only with **Take the extra as an advance, kept on this order for later**; it shows as "paid ahead".
+4. Less than the amount due leaves the rest due. More is taken only with **Take the extra as an advance, kept on this order for later**; it shows as "paid ahead". A bank transfer recorded as not yet in the bank counts as taken: an amount that goes above what is then left is refused with that figure, and the pop-up offers the same box.
 5. Cash on delivery our own staff collected counts toward the income-tax limit on cash from one person, on the day and on the order. A payment that would reach it is refused in words, with what was paid in cash already ([Cash from one buyer](../accounts/cash.md#cash-from-one-buyer)).
 6. A bank transfer that has not arrived is saved as pending. **Mark received** records the UTR from the bank statement when it arrives (`POST …/payments/:paymentId/received`), and asks `Book it on <day>?` in the same way when this month is shut.
 

@@ -193,6 +193,17 @@ describe('Record payment › From abroad', () => {
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1' });
 	});
 
+	it('goes on settling the same amount after a transfer on its way was in its place', async () => {
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		const { popup } = setup({ save: { error: { error: { issues: [over] } } } });
+		await popup.start(order as never, true);
+		popup.tab.set('abroad');
+		typeUsd(popup);
+		await popup.save();
+		// Never lowered by itself: pressing Save again would settle less than the bank’s advice says.
+		expect([popup.dueINR(), popup.error()]).toEqual([101_076, 'x']);
+	});
+
 	it('needs every required box, something still due and more than the charges', async () => {
 		const { popup } = setup();
 		await popup.start(order as never, true);

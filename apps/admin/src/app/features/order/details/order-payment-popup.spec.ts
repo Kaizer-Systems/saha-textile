@@ -184,6 +184,27 @@ describe('Record payment on an order', () => {
 			expect(next.popup.error()).toBe(words);
 		}
 	});
+
+	it('offers the advance’s box once a transfer on its way leaves less to take than the pop-up opened with', async () => {
+		const over = { code: 'payment_over_balance', message: 'x', params: { dueINR: 1_550 } };
+		const { popup } = setup({ save: { error: { error: { issues: [over] } } } });
+		await popup.start(order);
+		popup.reference.set('UTR 1');
+		expect([popup.dueINR(), popup.overBalance(), popup.canSave()]).toEqual([2_000, false, true]);
+		await popup.save();
+		// What was typed stays, and nothing more goes until it is lowered or ticked as an advance.
+		expect([popup.amount(), popup.dueINR(), popup.overBalance(), popup.canSave()]).toEqual([
+			'2000',
+			1_550,
+			true,
+			false,
+		]);
+		popup.advance.set(true);
+		expect(popup.canSave()).toBe(true);
+		popup.advance.set(false);
+		popup.amount.set('1550');
+		expect([popup.overBalance(), popup.canSave()]).toEqual([false, true]);
+	});
 });
 
 describe('Record payment from Settings › Payment methods (brief 26 revision 9, F4; revision 11, K3)', () => {

@@ -7,7 +7,7 @@ import { rupeesCredited } from '@saha-textile/core-domain/shipping';
 import { firstValueFrom } from 'rxjs';
 
 import { currencyDisplayName } from '@core/fx/fx.gateway';
-import { orderProblem } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, rupees } from '@core/purchasing/purchasing-format';
 import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
@@ -289,6 +289,9 @@ export class OrderPaymentPopup {
 					? this.transloco.translate(error.message)
 					: orderProblem(error, this.transloco),
 			);
+			// Transfers still on their way count too: what is really left stands under the amount, with the advance's box.
+			const { code, params } = orderRefusal(error);
+			if (code === 'payment_over_balance' && !body.abroad) this.dueINR.set(Number(params['dueINR']));
 		} finally {
 			this.busy.set(false);
 		}

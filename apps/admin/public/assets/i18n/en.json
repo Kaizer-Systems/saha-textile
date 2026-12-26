@@ -6416,7 +6416,7 @@
 	"ord_problem_no_addresses": "This order has no delivery address, so an invoice address can’t be added to it.",
 	"ord_problem_invoice_address_india": "The invoice address must be in this country: {{country}}.",
 	"ord_problem_method_off": "This way of paying can’t be used here. {{why}}.",
-	"ord_problem_payment_over_balance": "Only {{due}} is left to take on this order; transfers still on their way are counted. Type that or less, or tick the box that takes the extra as an advance.",
+	"ord_problem_payment_over_balance": "Only {{due}} is left to take on this order; transfers still on their way are counted. Take that or less, or take the extra as an advance.",
 	"ord_problem_payment_over_rest": "Only {{rest}} is left to pay after the wallet and the money held on an earlier order. Type that or less.",
 	"ord_problem_payment_not_pending": "This payment isn’t waiting to come in any more. Reload the page.",
 	"ord_problem_abroad_export_off": "Money from abroad can be recorded only while export is on (Shipping › Orders sent abroad).",

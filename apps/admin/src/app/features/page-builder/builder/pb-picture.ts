@@ -5,7 +5,6 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { lastValueFrom } from 'rxjs';
 
 import { PageBuilderGateway, type WordsMapBand } from '@core/page-builder/page-builder.gateway';
-
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { WORD_SPOTS, linkAllowed } from './builder-state';

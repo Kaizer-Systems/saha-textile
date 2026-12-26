@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -42,7 +42,7 @@ The cover and share picture are media library assets picked with the Media picke
 - a cover whose blog sizes have finished processing, with alt text in every language;
 - at least one live category, and every chosen category and tag live.
 
-The form's Go Live button calls `POST /admin/blog/posts/:id/go-live`; the list's switch calls `POST /admin/blog/posts/:id/status`, which runs the same check for Go Live and takes the post down otherwise. Both show the same gap list. Going live sets the publish date when it is empty; the publish date can be set earlier, or later to schedule the post (a live post shows only once its date has come). An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
+The form's Go Live button calls `POST /admin/blog/posts/:id/go-live`; the list's switch calls `POST /admin/blog/posts/:id/status`, which runs the same check for Go Live and takes the post down otherwise. Both show the same gap list. Going live sets the publish date when it is empty; the publish date can be set earlier, or later to schedule the post (a live post shows only once its date has come), but no further ahead than plans go in Settings › Date rules. An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
 
 ## API
 

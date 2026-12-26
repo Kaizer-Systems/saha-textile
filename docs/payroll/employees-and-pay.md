@@ -83,7 +83,7 @@ Each day of the form is picked in the calendar, which offers only the days that 
 | Opening leave as of | Up to today                                                                                                                                                             |
 
 - **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
-- **An adolescent** (the youngest age reached, `adolescent_age_upto` not yet) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
+- **An adolescent** (at or above the youngest age and below `adolescent_age_upto`) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
 - **Without a date of birth** the age can't be checked, and the form says so for a new joining day.
 - **An approximate joining day** isn't held back by an advance given before it.
 
@@ -166,7 +166,7 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 
 A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
 
-A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it no longer describes them. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
+A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the earlier heads only. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
 
 ## Revising pay
 

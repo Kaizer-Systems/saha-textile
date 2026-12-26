@@ -1,4 +1,4 @@
-import { type DateBounds, type DateFieldId, MONEY_DATE_FIELDS, type PeriodLock } from '@saha-textile/contracts';
+import type { DateBounds, DateFieldId, MONEY_DATE_FIELDS, PeriodLock } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -52,6 +52,18 @@ const lock = (month: string, state: PeriodLock['state'] = 'locked', over: Partia
 	reopenedOn: null,
 	...over,
 });
+/** The days of an order's and a customer's money: one left out here does not compile. */
+const MONEY_FIELDS = Object.keys({
+	'payment.receivedOn': true,
+	'payment.firaDate': true,
+	'businessReceipt.receivedOn': true,
+	'paypalRefund.date': true,
+	'dispute.openedOn': true,
+	'dispute.closedOn': true,
+	'dispute.paidBackOn': true,
+	'dispute.writtenOffOn': true,
+	'courierClaim.receivedOn': true,
+} satisfies Record<(typeof MONEY_DATE_FIELDS)[number], true>) as (typeof MONEY_DATE_FIELDS)[number][];
 const field = (over: Partial<DateField> & Pick<DateField, 'meaning'>): DateField => ({ grain: 'day', ...over });
 const day = (meaning: DateField['meaning'], over: Partial<DateFacts> = {}, record = {}) =>
 	dateBounds(field({ meaning }), facts(over), record);
@@ -259,7 +271,7 @@ describe('the latest start and the earliest end win', () => {
 	it('money is never dated after today or before what it follows, and a shut month takes it all the same', () => {
 		const record = { follows: [{ event: 'order' as const, on: '2026-04-20T05:00:00.000Z' }] };
 		const shut = facts({ locks: [lock('2026-04', 'locked', { part: 'money' })] });
-		for (const id of MONEY_DATE_FIELDS) {
+		for (const id of MONEY_FIELDS) {
 			const bounds = dateBounds(DATE_FIELDS[id], shut, record);
 			expect([id, bounds.first, bounds.last, bounds.shut]).toEqual([
 				id,
@@ -272,7 +284,7 @@ describe('the latest start and the earliest end win', () => {
 	});
 
 	it('only money that staff take from a buyer has the role’s limit: the rest is entered by who posts by hand', () => {
-		const limited = MONEY_DATE_FIELDS.filter(
+		const limited = MONEY_FIELDS.filter(
 			(id) => dateBounds(DATE_FIELDS[id], facts({ accountant: false })).first?.why === 'past_role_limit',
 		);
 		expect(limited).toEqual(['payment.receivedOn', 'businessReceipt.receivedOn']);

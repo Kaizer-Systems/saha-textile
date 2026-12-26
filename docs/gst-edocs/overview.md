@@ -8,6 +8,8 @@ search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters
 source_of_truth:
     - packages/contracts/src/edocs.ts
     - packages/core-domain/src/edocs/edoc-rules.ts
+    - packages/core-domain/src/invoicing/invoice-edoc.ts
+    - packages/core-domain/src/invoicing/invoice-addresses.ts
     - packages/core-domain/src/edocs/ewb-actions.ts
     - packages/core-domain/src/ports/edocs.port.ts
     - packages/adapters-gst-edocs/src
@@ -46,6 +48,19 @@ This section is for developers who work on the e-document adapters and for the p
 An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill only through the e-invoice system (with the IRN or later by IRN); the e-way bill API refuses it.
 
 **When e-invoicing applies** comes from the law, never a fixed date or a free setting: on a document's day it applies when the company's confirmed PAN turnover (Settings › Company › Turnover, `GET`/`PUT /admin/company/turnover`) of any GST financial year before that day's is above RS-LIMITS' `einvoice_turnover` in force on the day (₹500 crore from October 2020 down to ₹5 crore from August 2023, each by its dates). When the date the portal enabled the GSTIN is recorded (`eInvoiceEnabledFrom`), e-invoices start on the later of the two; empty, the law alone decides. A document must reach the IRP within RS-GST's `einvoice_report_days` (30) when the turnover meets `einvoice_30_days_turnover` on its day (₹100 crore to March 2025, ₹10 crore from April 2025); an older one is refused `doc_date_too_old`. Core `eInvoiceDuty` works it out; `EDocsService.eInvoiceDuty` and `eInvoiceEnabled` (an IRN is needed before Shipped) read it.
+
+## The two addresses
+
+`eDocBuyerOf` (core invoicing) gives both documents their addresses from the tax invoice, each one whole and never mixed from two:
+
+| Block                          | Address                                                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| The buyer (`BuyerDtls`)        | The one the invoice is made out to (`billedTo`). For a parcel sent abroad that is the buyer's Indian address.     |
+| Ship to (`ShipDtls`, `shipTo`) | The parcel's own address when it is another place in India (`shippedTo`). Left out for the same place, or abroad. |
+
+With a Ship to, an e-way bill is a bill-to and ship-to movement (`transactionType` 2): it names the State billed to, and moves to the parcel's. Whoever receives the parcel is sent as `URP`, because an order asks for no GST number of theirs. The tax and the place of supply come from the invoice and are the same with and without a Ship to.
+
+An invoice from before it kept its addresses takes them from its order, by the invoice's own rule, and only when the address found is in the State the invoice was made for. Otherwise nothing is sent and the refusal is `billed_address_unknown`. An address without a six-digit PIN or a State is refused before sending, by its own name: `billed_address_pin`, `billed_address_state`, `delivery_address_pin`, `delivery_address_state`.
 
 ## Five paths, one set of buttons
 

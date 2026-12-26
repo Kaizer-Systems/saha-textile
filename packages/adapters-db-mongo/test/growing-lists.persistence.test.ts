@@ -41,8 +41,8 @@ const put = (row: Row, path: string, value: unknown): void => {
 /** A value a condition lets through; undefined where any will do. */
 const passing = (condition: unknown): unknown => {
 	if (!condition || typeof condition !== 'object' || condition instanceof Date) return condition;
-	const asked = condition as { $in?: unknown[]; $gte?: unknown; $lte?: unknown; $lt?: unknown };
-	return asked.$in?.[0] ?? asked.$gte ?? asked.$lte ?? asked.$lt;
+	const asked = condition as { $in?: unknown[]; $gte?: unknown; $lte?: unknown; $lt?: unknown; $ne?: unknown };
+	return asked.$in?.[0] ?? asked.$gte ?? asked.$lte ?? asked.$lt ?? (asked.$ne === null ? 'given' : undefined);
 };
 
 /** Two rows in three are the list's own; days and moments rise, five rows to each, so the id decides between them. */

@@ -1,5 +1,6 @@
 import type { EmailPicture, MediaAsset } from '@saha-textile/contracts';
 
+import { addMonths, daysBetween, istDay } from '../days/days';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import { resolveImage } from './resolve-image';
 import { EMAIL_PICTURE_ROLE, isEmailPictureKey } from './storage-keys';
@@ -31,11 +32,11 @@ export function emailPicturesLeaving(
 		}));
 }
 
-/** The cut-off for “last sent more than N years ago”. */
+/** The cut-off for “last sent more than N years ago”: the same time on the same day in India, that many years back. */
 export function emailPictureCutoff(sent: 'over_1y' | 'over_2y', now: Date): string {
-	const at = new Date(now);
-	at.setUTCFullYear(at.getUTCFullYear() - (sent === 'over_1y' ? 1 : 2));
-	return at.toISOString();
+	const today = istDay(now);
+	const then = addMonths(today, sent === 'over_1y' ? -12 : -24);
+	return new Date(now.getTime() - daysBetween(then, today) * 86_400_000).toISOString();
 }
 
 /**

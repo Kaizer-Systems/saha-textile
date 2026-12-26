@@ -112,6 +112,10 @@ describe('email pictures (media step 3f)', () => {
 		const now = new Date('2026-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_2y', now)).toBe('2024-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_1y', now)).toBe('2025-11-16T10:00:00.000Z');
+		// 29 February has no day a year back: its month's last one, not 1 March.
+		expect(emailPictureCutoff('over_1y', new Date('2028-02-29T10:00:00.000Z'))).toBe('2027-02-28T10:00:00.000Z');
+		// 01:30 on 1 March in India, still 29 February in UTC.
+		expect(emailPictureCutoff('over_2y', new Date('2028-02-29T20:00:00.000Z'))).toBe('2026-02-28T20:00:00.000Z');
 	});
 
 	it('give an email its photo: the largest email picture, else a card picture, else nothing', () => {

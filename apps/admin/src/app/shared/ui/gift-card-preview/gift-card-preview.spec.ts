@@ -107,6 +107,9 @@ describe('the gift card preview', () => {
 		// 01:30 on 1 April in India, still 31 March in UTC.
 		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
 		expect(render().preview.until()).toBe('2028-04-01');
+		// A card made on 29 February ends on 28 February, as the sold card says (it once showed 1 March).
+		vi.setSystemTime(new Date('2028-02-29T06:00:00.000Z'));
+		expect(render().preview.until()).toBe('2029-02-28');
 	});
 
 	it('sets the words on the art’s calm side', () => {

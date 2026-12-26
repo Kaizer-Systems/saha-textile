@@ -1,7 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { addMonths, todayInIndia } from '@saha-textile/core-domain/days';
 
 import { injectBrandQuery } from '@core/brand/brand.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -55,11 +55,7 @@ export class GiftCardPreview {
 	readonly to = computed(() => this.recipient() || (this.sample() ? GIFT_CARD_SAMPLE_TO : ''));
 	readonly sender = computed(() => this.from() || (this.sample() ? GIFT_CARD_SAMPLE_FROM : ''));
 	readonly shownCode = computed(() => this.code() || GIFT_CARD_CODE_PLACEHOLDER);
-	readonly until = computed(() => {
-		if (this.validUntil()) return this.validUntil();
-		const [year, month, day] = istDay(new Date()).split('-').map(Number) as [number, number, number];
-		return istDay(new Date(Date.UTC(year + 1, month - 1, day)));
-	});
+	readonly until = computed(() => this.validUntil() || addMonths(todayInIndia(), 12));
 	/** The shop's full logo (the label is white, so the light logo always). */
 	readonly logo = computed(() => this.brand.data()?.logo ?? null);
 	readonly shopName = computed(() => this.brand.data()?.shopName || 'Saha Textile');

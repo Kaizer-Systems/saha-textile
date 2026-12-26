@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AdvancesPage, paidOverGuess } from './advances-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 /** The Paid over tab of Advances: money paid for days after someone's last day, recorded, then received back or written off. */
 
@@ -65,7 +66,7 @@ async function page(gateway: Record<string, unknown> = {}, employeeId = '') {
 		return ref;
 	});
 	const words = TranslocoTestingModule.forRoot({
-		langs: { en: { payroll_problem_employee_advance_in_run: 'The payroll of {{month}} takes {{askedINR}}' } },
+		langs: { en: PAYROLL_REFUSALS },
 		translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 		preloadLangs: true,
 	});
@@ -183,7 +184,7 @@ describe('recording money paid over', () => {
 		await component.saveRecord();
 		// A person the list doesn't hold goes with version 0, which the API refuses if they have changed.
 		expect(recordOverpayment).toHaveBeenCalledWith('2026-10', 'e1', expect.objectContaining({ version: 0 }));
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_payroll_overpayment_over_net');
+		expect(notifier.showError).toHaveBeenCalledWith("That is more than the month's net pay.");
 		expect(popups[0]?.close).not.toHaveBeenCalled();
 		expect(component.busy()).toBe(false);
 	});
@@ -265,7 +266,9 @@ describe('money paid over and recorded', () => {
 		await press('#adv_settle_2026-10_e1');
 		await component.saveSettle();
 		expect(settleOverpayment).toHaveBeenCalledWith('e1', expect.objectContaining({ version: 0 }));
-		expect(notifier.showError).toHaveBeenCalledWith('The payroll of November 2026 takes ₹1,000');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			expect.stringContaining('The approved payroll for November 2026 will take ₹1,000 of this advance'),
+		);
 		expect(component.busy()).toBe(false);
 	});
 });

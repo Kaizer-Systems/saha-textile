@@ -129,7 +129,7 @@ describe.runIf(hasMongoEnv())('a request with a stored link, sent again by two c
 			ourUrl: `https://shop.example.test/pay/${oldToken}`,
 			gatewayKey: null,
 		} as never);
-	});
+	}, 180_000);
 
 	afterAll(async () => {
 		await PaymentRequestModel.deleteMany({ _id: new RegExp(`^${P}`) }).exec();

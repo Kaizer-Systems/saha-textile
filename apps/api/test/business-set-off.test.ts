@@ -585,6 +585,15 @@ describe('recording and undoing a set-off', () => {
 		expect(books.undoByKeys).not.toHaveBeenCalled();
 	});
 
+	it('refuses an undo while the books hold its entry, and writes nothing', async () => {
+		const { made, books, accounts, transactions } = service({ rows: [ROW] });
+		books.undoHold.mockResolvedValue('undo_bank_matched' as never);
+		const act = made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: null }, ACTOR, NOW);
+		expect(await code(act)).toBe('undo_bank_matched');
+		expect(transactions.withTransaction).not.toHaveBeenCalled();
+		expect(accounts.append).not.toHaveBeenCalled();
+	});
+
 	it('undoes one on a day from its own to today, and keeps in the edit log how late the undo was keyed', async () => {
 		const setOff = { voucherId: 'jv_1', on: '2026-11-10', tdsINR: 0, bills: [], orders: [], openings: [] };
 		const { made, books, audit } = service({

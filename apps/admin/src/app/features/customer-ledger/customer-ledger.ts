@@ -5,7 +5,7 @@ import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } 
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain/days';
-import { Select2Data, Select2 } from 'ng-select2-component';
+import { Select2Data, Select2, Select2SearchEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
 import { isoDay } from '@core/orders/orders.gateway';
@@ -13,10 +13,8 @@ import { SettingStore } from '@core/state/setting.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { IValues } from '@data-access/interfaces/setting.interface';
 import { ITableConfig } from '@data-access/interfaces/table.interface';
-import {
-	injectAdminCustomersQuery,
-	injectAdminCustomerOrdersQuery,
-} from '@data-access/queries/admin-customers.queries';
+import { injectAdminCustomerOrdersQuery } from '@data-access/queries/admin-customers.queries';
+import { injectCustomerChoices } from '@data-access/queries/customer-choices';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -49,8 +47,8 @@ export class CustomerLedger {
 	private renderer = inject(Renderer2);
 	private formBuilder = inject(FormBuilder);
 
-	private readonly customersQuery = injectAdminCustomersQuery(() => ({ page: 1, pageSize: 100 }));
 	private readonly customerId = signal<string | null>(null);
+	private readonly customers = injectCustomerChoices(this.customerId);
 	private readonly orderParams = signal<{
 		page: number;
 		pageSize: number;
@@ -66,15 +64,7 @@ export class CustomerLedger {
 		() => this.orderParams(),
 	);
 
-	customers$: Observable<Select2Data> = toObservable(
-		computed(
-			() =>
-				this.customersQuery.data()?.items.map((customer) => ({
-					label: customer.displayName ?? customer.email ?? customer.id,
-					value: customer.id,
-				})) ?? [],
-		),
-	);
+	customers$: Observable<Select2Data> = toObservable(this.customers.choices);
 	setting$: Observable<IValues | null> = toObservable(inject(SettingStore).setting);
 
 	readonly ConfirmationModal = viewChild<ConfirmationModal>('confirmationModal');
@@ -132,6 +122,17 @@ export class CustomerLedger {
 				}
 			}),
 		).subscribe();
+	}
+
+	searchCustomers(event: Select2SearchEvent) {
+		// The list being searched stays in sight: the page's loader would cover it at every key.
+		this.renderer.addClass(this.document.body, 'loader-none');
+		this.customers.search(event.search);
+	}
+
+	/** Closed with something typed: the next opening starts from the whole list. */
+	customersClosed(event: Select2) {
+		if (event['innerSearchText']) this.customers.search('');
 	}
 
 	onTableChange(data?: Params) {

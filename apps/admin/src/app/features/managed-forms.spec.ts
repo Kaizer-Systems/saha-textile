@@ -50,6 +50,7 @@ const q = {
 	products: signal<unknown>(undefined),
 };
 const productSearches: unknown[] = [];
+const customerSearches: unknown[] = [];
 const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((getter) => getter?.());
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
@@ -90,7 +91,11 @@ vi.mock('@data-access/queries/currency.queries', () => ({
 	injectCurrenciesQuery: (params: () => unknown) => (call(params), { data: q.currencies }),
 }));
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
-	injectAdminCustomersQuery: (params: () => unknown) => (call(params), { data: q.customers }),
+	injectAdminCustomersQuery: (params: () => unknown) => (
+		customerSearches.push(params),
+		call(params),
+		{ data: q.customers }
+	),
 	injectAdminCustomerOrdersQuery: (id: () => unknown, params: () => unknown) => (
 		call(id, params),
 		{ data: q.orders }
@@ -1002,6 +1007,26 @@ describe('NotificationSettings', () => {
 	});
 });
 
+/** Both pages offer the customers through a search on the server: a page of the directory is never all of it. */
+const looksForCustomers = (page: Pick<CustomerLedger, 'searchCustomers' | 'customersClosed'>) => {
+	vi.useFakeTimers();
+	try {
+		const asked = () => (customerSearches.at(-1) as () => unknown)();
+		page.searchCustomers({ search: 'asha' } as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toEqual({ page: 1, pageSize: 100, q: 'asha' });
+		expect(document.body.classList.contains('loader-none')).toBe(true);
+		page.customersClosed({} as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toMatchObject({ q: 'asha' });
+		page.customersClosed({ innerSearchText: 'asha' } as never);
+		vi.advanceTimersByTime(300);
+		expect(asked()).toEqual({ page: 1, pageSize: 100 });
+	} finally {
+		vi.useRealTimers();
+	}
+};
+
 describe('CustomerLedger', () => {
 	const setup = () => render(CustomerLedger, [{ provide: SettingStore, useValue: { setting: signal(null) } }]);
 
@@ -1015,6 +1040,10 @@ describe('CustomerLedger', () => {
 			'b',
 			'c3',
 		]);
+	});
+
+	it('looks for a customer on the server, and starts again from the whole list once closed', () => {
+		looksForCustomers(setup().page);
 	});
 
 	it('loads orders for the chosen customer, and clears without one', () => {
@@ -1088,6 +1117,10 @@ describe('Point', () => {
 		q.customers.set({ items: [{ id: 'c1', displayName: 'A' }, { id: 'c2', email: 'b' }, { id: 'c3' }] });
 		TestBed.tick();
 		expect(await firstValueFrom(page.users$)).toHaveLength(3);
+	});
+
+	it('looks for a customer on the server, and starts again from the whole list once closed', () => {
+		looksForCustomers(setup().page);
 	});
 
 	it('loads the transactions for the chosen customer', () => {

@@ -39,3 +39,9 @@ export const indiaDayStart = (day: string): string => new Date(Date.parse(`${day
 /** The last second of a day in India, for a key good through that day and for GitHub, which counts whole seconds. */
 export const indiaDayEnd = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - AHEAD_MS + DAY_MS - 1000).toISOString();
+
+/** Whether a text is a day the calendar has: `2028-02-29` is, `2027-02-29` and `2027-2-9` are not. */
+export const isRealDay = (day: string): boolean => {
+	const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN;
+	return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day);
+};

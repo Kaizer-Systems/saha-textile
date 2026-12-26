@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 
+import { isRealDay } from './india-time.js';
 import { branchNameSchema, vendorAnswer } from './projects.js';
 import { pullFilesSchema } from './pulls.js';
 
@@ -177,24 +178,25 @@ export const codeHistorySchema = z.object({
 });
 export type CodeHistory = z.infer<typeof codeHistorySchema>;
 export const codeHistoryAnswerSchema = vendorAnswer(codeHistorySchema);
-export const codeHistoryQuerySchema = z.object({
-	ref: codeRefSchema,
-	path: codePathSchema,
-	author: z
-		.string()
-		.max(100)
-		.regex(/^[A-Za-z0-9-]*$/)
-		.default(''),
-	since: z
-		.string()
-		.regex(/^(\d{4}-\d\d-\d\d)?$/)
-		.default(''),
-	until: z
-		.string()
-		.regex(/^(\d{4}-\d\d-\d\d)?$/)
-		.default(''),
-	after: z.string().max(200).default(''),
-});
+/** A day in India, or nothing. */
+const dayOrNone = z
+	.string()
+	.refine((day) => day === '' || isRealDay(day), 'not a day')
+	.default('');
+export const codeHistoryQuerySchema = z
+	.object({
+		ref: codeRefSchema,
+		path: codePathSchema,
+		author: z
+			.string()
+			.max(100)
+			.regex(/^[A-Za-z0-9-]*$/)
+			.default(''),
+		since: dayOrNone,
+		until: dayOrNone,
+		after: z.string().max(200).default(''),
+	})
+	.refine((q) => !q.since || !q.until || q.since <= q.until, 'the end is before the start');
 export type CodeHistoryQuery = z.infer<typeof codeHistoryQuerySchema>;
 
 /* ===== C8: branches ===== */

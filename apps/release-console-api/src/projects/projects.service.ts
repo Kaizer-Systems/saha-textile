@@ -125,6 +125,8 @@ export class ProjectsService {
 			throw new ConflictException('Name the Infisical variable that holds this key.');
 		if (input.kind === 'spaces-key' && envNames.length !== 2)
 			throw new ConflictException('A Spaces key needs two names: its access key, then its secret.');
+		if (input.expiresAt && Date.parse(input.expiresAt) <= Date.now())
+			throw new ConflictException('The key ends before now: give the last day it still works.');
 		const ref: KeyRef = {
 			id: input.id,
 			kind: input.kind,

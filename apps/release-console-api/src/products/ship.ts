@@ -9,6 +9,7 @@ import {
 	deployFailureOf,
 	releaseTagTime,
 	indiaClock,
+	isRealDay,
 	type ServerTarget,
 } from '@saha-textile/release-console-contracts';
 
@@ -1326,7 +1327,7 @@ export const calendarScreen: ProductScreen = {
 			async send(ctx, w) {
 				const from = text(w, 'from');
 				const to = text(w, 'to');
-				if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from)
+				if (!isRealDay(from) || !isRealDay(to) || to < from)
 					throw new VendorError('Dates as YYYY-MM-DD, the end not before the start.', 400);
 				const picked = typeof w.values['env'] === 'string' ? w.values['env'] : '';
 				const env = ctx.repo.environments.find((e) => e.name === picked);

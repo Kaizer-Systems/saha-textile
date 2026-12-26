@@ -389,6 +389,9 @@ describe('the Ship screens', () => {
 		} as unknown as ProductCtx;
 		expect(JSON.stringify(await freeze?.read(lone))).toContain('"value":""');
 		await expect(
+			freeze?.send(ctx(null), write({ from: '2027-02-01', to: '2027-02-31', why: 'x' })),
+		).rejects.toThrow('Dates as YYYY-MM-DD');
+		await expect(
 			freeze?.send(ctx(null), write({ from: '2026-12-02', to: '2026-12-01', why: 'x' })),
 		).rejects.toThrow('Dates as');
 		await expect(

@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { INDIA_TIME_ZONE, indiaClock, indiaDay, indiaDayEnd, indiaDayStart, indiaWords } from './india-time.js';
+import { codeHistoryQuerySchema } from './code.js';
+import {
+	INDIA_TIME_ZONE,
+	indiaClock,
+	indiaDay,
+	indiaDayEnd,
+	indiaDayStart,
+	indiaWords,
+	isRealDay,
+} from './india-time.js';
 import * as shop from '../../core-domain/src/days/days';
 
 /** Both sides of India's midnight, the year's and the leap day's, and the hours London and New York change their clocks. */
@@ -37,6 +46,33 @@ describe('the console’s clock', () => {
 			).toBe('09:05 am');
 		},
 	);
+
+	it('knows a day of the calendar, a leap year’s last of February too', () => {
+		for (const day of ['2028-02-29', '2027-02-28', '2026-12-26', '2027-12-31', '2000-02-29'])
+			expect(isRealDay(day)).toBe(true);
+		for (const day of [
+			'2027-02-29',
+			'2100-02-29',
+			'2027-02-31',
+			'2027-13-01',
+			'2027-04-00',
+			'2027-2-9',
+			'today',
+			'',
+		])
+			expect(isRealDay(day)).toBe(false);
+	});
+
+	it('takes only real days for a list of commits, the end not before the start', () => {
+		const asked = (since: string, until: string) =>
+			codeHistoryQuerySchema.safeParse({ ref: 'main', path: '', since, until }).success;
+		expect(asked('2028-02-29', '2028-02-29')).toBe(true);
+		expect(asked('', '2026-12-26')).toBe(true);
+		expect(asked('2026-12-26', '')).toBe(true);
+		expect(asked('2027-02-29', '')).toBe(false);
+		expect(asked('', '2027-02-30')).toBe(false);
+		expect(asked('2026-12-26', '2026-12-25')).toBe(false);
+	});
 
 	it('writes a dash for what is no time', () => {
 		expect([indiaDay('soon'), indiaClock('soon'), indiaClock('soon', true)]).toEqual(['—', '—', '—']);

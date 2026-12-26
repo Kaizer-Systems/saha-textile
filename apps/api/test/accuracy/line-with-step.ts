@@ -2,6 +2,9 @@ import { AuditLogModel, getMongoose, MongoAuditLogRepository } from '@saha-texti
 import type { AuditLog } from '@saha-textile/contracts';
 import { expect, vi } from 'vitest';
 
+/** The real save, taken before any test stands in for it: a stand-in a stopped test left behind is never called as the real one. */
+const append = MongoAuditLogRepository.prototype.append;
+
 /** Every document of the database but the edit log's, by collection and id, each as text. */
 async function everything(): Promise<Map<string, string>> {
 	const kept = new Map<string, string>();
@@ -34,7 +37,6 @@ function writeConflict(): Error {
  * The line is always given the step's own transaction. Returns the step's answer and its line.
  */
 export async function oneWithItsLine<T>(action: string, step: () => Promise<T>): Promise<{ done: T; line: AuditLog }> {
-	const append = MongoAuditLogRepository.prototype.append;
 	const lines = () => AuditLogModel.countDocuments({ action });
 	const had = await lines();
 	let runs = 0;

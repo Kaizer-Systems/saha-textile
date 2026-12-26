@@ -164,6 +164,7 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 
 		const [docs, total] = await Promise.all([
 			ProductVariantModel.find(query)
+				.sort({ _id: 1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ProductVariantDoc[]>()

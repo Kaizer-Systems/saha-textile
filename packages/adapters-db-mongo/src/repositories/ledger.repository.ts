@@ -228,7 +228,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}
 		const [docs, total] = await Promise.all([
 			JournalVoucherModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
@@ -622,7 +622,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		}
 		const [docs, total] = await Promise.all([
 			TaxInvoiceModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()

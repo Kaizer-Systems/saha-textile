@@ -130,7 +130,7 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 		}
 		const [docs, total] = await Promise.all([
 			CreditNoteModel.find(filter)
-				.sort({ date: -1, createdAt: -1 })
+				.sort({ date: -1, createdAt: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
@@ -247,7 +247,7 @@ export class MongoRefundVoucherRepository implements RefundVoucherRepository {
 		}
 		const [docs, total] = await Promise.all([
 			RefundVoucherModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()

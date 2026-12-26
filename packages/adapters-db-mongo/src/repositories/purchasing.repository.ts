@@ -951,7 +951,7 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		const query = { ...base, ...(filter.reason ? { reason: filter.reason } : {}) };
 		const { skip, limit } = page(filter);
 		const [docs, total, grouped] = await Promise.all([
-			StockHoldModel.find(query).sort({ since: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			StockHoldModel.find(query).sort({ since: 1, _id: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
 			StockHoldModel.countDocuments(query).exec(),
 			StockHoldModel.aggregate<{ _id: string; units: number }>([
 				{ $match: base },
@@ -1018,7 +1018,7 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
 			StockAdjustmentModel.find(query)
-				.sort({ requestedAt: -1 })
+				.sort({ requestedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -1121,7 +1121,7 @@ export class MongoStockCountRepository implements StockCountRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, ...counts] = await Promise.all([
 			StockCountModel.find(query, { lines: 0 })
-				.sort({ startedAt: -1 })
+				.sort({ startedAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()

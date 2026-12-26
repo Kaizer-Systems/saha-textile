@@ -444,7 +444,12 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		);
 		const skip = (query.page - 1) * query.pageSize;
 		const [docs, total] = await Promise.all([
-			OrderModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.pageSize).lean<OrderDoc[]>().exec(),
+			OrderModel.find(filter)
+				.sort({ createdAt: -1, _id: -1 })
+				.skip(skip)
+				.limit(query.pageSize)
+				.lean<OrderDoc[]>()
+				.exec(),
 			OrderModel.countDocuments(filter).exec(),
 		]);
 		return { orders: docs.map(toOrder), total };
@@ -1247,7 +1252,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 		delete anyStanding['roles.customer.standing'];
 		const [docs, total, all, customer, supplier, both, creditOnHold, blocked] = await Promise.all([
 			SupplierModel.find(filter)
-				.sort({ legalName: 1 })
+				.sort({ legalName: 1, _id: 1 })
 				.skip(skip)
 				.limit(query.pageSize)
 				.lean<OrdersBuildDoc[]>()

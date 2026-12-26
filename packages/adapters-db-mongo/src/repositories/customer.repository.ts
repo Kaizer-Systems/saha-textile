@@ -134,7 +134,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 			filter.$and = tokenConditions;
 		}
 
-		const sortField: Record<string, 1 | -1> = query.sort === 'displayName' ? { displayName: 1 } : { createdAt: -1 };
+		const sortField: Record<string, 1 | -1> =
+			query.sort === 'displayName' ? { displayName: 1, _id: 1 } : { createdAt: -1, _id: -1 };
 
 		const [total, docs] = await Promise.all([
 			CustomerModel.countDocuments(filter).exec(),

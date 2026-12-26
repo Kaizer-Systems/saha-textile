@@ -40,7 +40,9 @@ export function reasonText({ why, on, event, about = on }: DateReason, say: Say)
 		year: yearText(about, on),
 		event: event ? say(`date_event_${event}`) : '',
 	};
-	return wordsOr(say, `date_why_${why}`, params, () => dateText(on));
+	// A start that is something that happened is named as any other thing a day follows.
+	const words = why === 'before_start' && event ? 'before_event' : why;
+	return wordsOr(say, `date_why_${words}`, params, () => dateText(on));
 }
 
 /** "No day can be chosen now: April 2026 is locked." */

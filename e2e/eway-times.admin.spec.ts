@@ -143,7 +143,7 @@ test.describe('The times of an e-way bill', () => {
 		await pickDay(page, page.locator('#tr_eway_valid'), indianDay(-1), '10:07 am');
 		await expect(page.locator('#tr_save')).toBeEnabled();
 		await pickDay(page, page.locator('#tr_eway_made'), indianDay(-1), '10:08 am');
-		await expect(page.locator('#tr_eway_valid_note')).toContainText('is not after the start');
+		await expect(page.locator('#tr_eway_valid_note')).toContainText('is not after the e-way bill was made');
 		await expect(page.locator('#tr_save')).toBeDisabled();
 	});
 

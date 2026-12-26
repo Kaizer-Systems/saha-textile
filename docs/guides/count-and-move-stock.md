@@ -144,7 +144,7 @@ A person who may send and receive transfers presses **Send stock** on **Stock â€
 1. Open the request from **Stock â€º Transfers**.
 2. Press **Approve**. The pieces are kept for the transfer, so nobody else can sell them. Or press **Reject** and give a reason.
 3. Under **Before it leaves**, tick or scan every piece as it is packed, and fill in the **Seal number**, the number of **Boxes**, a **Photo of the sealed boxes** and the **Vehicle or courier**. Press **Save** as you go.
-4. When the consignment's value needs an e-way bill, make it on the government's e-way bill portal and type the **E-way bill** number, **E-way bill made on** and **Valid until** as the portal prints them. Add the portal's PDF for the driver if you have it.
+4. When the consignment's value needs an e-way bill, make it on the government's e-way bill portal and type the **E-way bill** number. Pick **E-way bill made on** and **Valid until** as the portal prints them. Add the portal's PDF for the driver if you have it.
 5. Press **Dispatch**. While it is off, **Why Dispatch is off** lists what is missing.
 
 On dispatch the pieces leave the sender's stock and the transfer is **In transit**. Between two locations under one GSTIN the move goes on a delivery challan, at cost and with no tax. Between two GSTINs it goes on a branch invoice with its GST. The papers print from the transfer's **Documents** card.

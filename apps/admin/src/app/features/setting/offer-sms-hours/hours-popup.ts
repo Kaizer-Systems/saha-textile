@@ -2,6 +2,7 @@ import { Component, computed, inject, signal, viewChildren } from '@angular/core
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { smsHoursStart } from '@saha-textile/core-domain/date-rules';
 import { addDays } from '@saha-textile/core-domain/days';
 import { injectMutation, injectQuery, injectQueryClient, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
@@ -150,19 +151,14 @@ export class HoursPopup {
 			: this.t('sms_hours_add');
 	});
 
-	/**
-	 * A country with hours of its own changes them from today on: what was in force stays as it was. The first hours of a
-	 * country may be older than the shop. The API's own rule (`planSmsHours`), so the calendar offers what it takes.
-	 */
-	readonly fromLimits = computed(() => {
-		const country = this.forDefault() ? null : this.country();
-		const replaced = this.row()?.rule;
-		const today = this.today();
-		const own = this.rows().some(
-			({ rule }) => rule.country === country && !(rule.key === replaced?.key && rule.from > today),
-		);
-		return own ? { first: [{ on: today, why: 'before_now' as const }] } : {};
-	});
+	/** The first day these hours may start on, by the API's own rule for the country's other rows. */
+	readonly fromLimits = computed(() =>
+		smsHoursStart(
+			{ country: this.forDefault() ? null : this.country(), changes: this.row()?.rule.key ?? null },
+			this.rows().map(({ rule }) => rule),
+			this.today(),
+		),
+	);
 	private readonly dayBoxes = viewChildren(DateBox);
 
 	/** The hours as entered, once they are whole and their days can be used. */

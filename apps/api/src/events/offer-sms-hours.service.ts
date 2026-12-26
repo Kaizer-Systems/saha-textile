@@ -36,6 +36,7 @@ import {
 	type StoredSmsHours,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type TypedSmsHours,
 	ZoneClocks,
 	istDay,
 	planSmsHours,
@@ -45,6 +46,7 @@ import {
 	smsDaylightSaving,
 	smsHolidayList,
 	smsHoursLocked,
+	smsHoursStart,
 	smsNextStretch,
 	smsZoneGroups,
 } from '@saha-textile/core-domain';
@@ -52,6 +54,7 @@ import {
 import { AccessService } from '../access/access.service';
 import { adminNames } from '../common/admin-names';
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -102,6 +105,7 @@ export class OfferSmsHoursService {
 		@Inject(COUNTRY_HOLIDAYS_REPOSITORY) private readonly holidays: CountryHolidaysRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'limits'>,
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
@@ -199,7 +203,7 @@ export class OfferSmsHoursService {
 	async preview(draft: OfferSmsHoursDraft, actor: string, now: Date = new Date()): Promise<OfferSmsHoursPreview> {
 		const today = istDay(now);
 		const [rules, administrator] = await Promise.all([this.hours.list(), this.isAdministrator(actor)]);
-		const plan = planSmsHours(draft, rules, today, administrator);
+		const plan = await this.plan(draft, rules, administrator, now);
 		const { country } = draft;
 		const ends = plan.ends.find((one) => one.to !== null);
 		const shown: OfferSmsHoursPreview = {
@@ -220,13 +224,28 @@ export class OfferSmsHoursService {
 		};
 	}
 
+	/** What the hours do to the rows, their days judged by the date rules: whose request it is limits neither day. */
+	private async plan(
+		typed: TypedSmsHours,
+		rules: PromotionalSmsHoursRule[],
+		administrator: boolean,
+		now: Date,
+	): Promise<SmsHoursPlan> {
+		const today = istDay(now);
+		const from = { person: null, now, record: smsHoursStart(typed, rules, today) };
+		return planSmsHours(typed, rules, today, administrator, {
+			from: await this.dates.limits('smsHours.from', from),
+			to: await this.dates.limits('smsHours.to', { person: null, now }),
+		});
+	}
+
 	/** Saves new hours as a new dated row; the row before it ends the day before. */
 	async add(write: OfferSmsHoursWrite, actor: string, now: Date = new Date()): Promise<OfferSmsHoursPage> {
 		const administrator = await this.isAdministrator(actor);
 		try {
 			await this.transactions.withTransaction(async (context) => {
 				const rules = await this.hours.list();
-				const plan = planSmsHours(write, rules, istDay(now), administrator);
+				const plan = await this.plan(write, rules, administrator, now);
 				const [problem] = plan.problems;
 				if (problem) throw this.refusal(problem);
 				await this.hours.save(plan, actor, now.toISOString(), context);

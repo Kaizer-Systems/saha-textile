@@ -1,5 +1,12 @@
 import { PromotionalSmsHoursRule } from '@saha-textile/contracts';
-import { COUNTRY_HOLIDAYS, PROMOTIONAL_SMS_HOURS, StaleRevisionError, planSmsHours } from '@saha-textile/core-domain';
+import {
+	COUNTRY_HOLIDAYS,
+	DATE_FIELDS,
+	PROMOTIONAL_SMS_HOURS,
+	StaleRevisionError,
+	dateBounds,
+	planSmsHours,
+} from '@saha-textile/core-domain';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,6 +32,29 @@ import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 const MINE = ['QM', 'QN', 'QO', 'QP'];
 const NOW = '2026-12-24T00:00:00.000Z';
 const P = runPrefix('sms-hours');
+/** The limits of the two typed days on 24 December 2026, as the API reads them from the date rules. */
+const FACTS = {
+	now: NOW,
+	booksStartOn: null,
+	yearStartMonth: 4,
+	years: [],
+	locks: [],
+	filedGst: [],
+	settings: {
+		horizonMonths: 12,
+		claimBackDays: 90,
+		staffBackDays: 7,
+		attendanceStaffBackDays: 7,
+		attendanceManagerBackDays: 30,
+	},
+	accountant: false,
+	mayPostWhenClosed: false,
+	recordsKeptFrom: null,
+};
+const DAYS = {
+	from: dateBounds(DATE_FIELDS['smsHours.from'], FACTS),
+	to: dateBounds(DATE_FIELDS['smsHours.to'], FACTS),
+};
 
 /**
  * The offer SMS sending window's data on the replica set: the zone table loads only what is missing or older and never
@@ -195,7 +225,7 @@ describe.runIf(hasMongoEnv())('country time zones and sending hours (rs0)', () =
 		};
 		const save = async (plan: ReturnType<typeof planSmsHours>) =>
 			tx.withTransaction((context) => hours.save(plan, 'admin-1', NOW, context));
-		const plan = planSmsHours(typed, await hours.list(), '2026-12-24', false);
+		const plan = planSmsHours(typed, await hours.list(), '2026-12-24', false, DAYS);
 		await save(plan);
 		const dates = async () =>
 			(await hours.list()).filter((one) => one.country === 'QM').map((one) => [one.key, one.from, one.to]);
@@ -215,6 +245,7 @@ describe.runIf(hasMongoEnv())('country time zones and sending hours (rs0)', () =
 			rules,
 			'2026-12-24',
 			false,
+			DAYS,
 		);
 		await save(moved);
 		expect(await dates()).toEqual([

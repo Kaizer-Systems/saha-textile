@@ -81,7 +81,7 @@ A row may carry a daily limit: at most that many offer SMS to one number in any 
 | `POST /admin/offer-sms-hours`         | `setting.edit`  | Adds a dated row; answers with the page                                           |
 | `PUT /admin/offer-sms-hours/zone`     | `setting.edit`  | Sets the zone of a country the standard table has none for                        |
 
-A refused change answers with a code the page says in its own words, such as `same_start`, `starts_in_past`, `season_overlap` or `administrator_only`.
+A refused change answers with a code the page says in its own words, such as `same_start`, `starts_in_past`, `season_overlap` or `administrator_only`. The two days are judged by the [date rules](./date-rules.md) (`smsHours.from`, `smsHours.to`), in the preview and again at the save, with the limits the calendar shows.
 
 ## Limitations
 

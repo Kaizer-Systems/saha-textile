@@ -481,6 +481,20 @@
 	}
 }
 
+// The picked button of a group, and a button whose menu is open. The theme fills both with its colour, but the words of
+// an outline button stay green: 1.7 : 1, and in dark mode the very same green. They wear the pale tint Insights gave its
+// groups, with words in the shade made for that tint (4.9 : 1 or more). Under the cursor they look like every other
+// outline button. The dark file's fill has three classes and an element, so four classes are needed here.
+.btn.btn-outline.active:not(:hover),
+.btn.btn-outline.show:not(:hover) {
+	--theme-ink: var(--theme-ink-on-tint);
+	background-color: color-mix(in srgb, var(--theme-color) 12%, transparent);
+}
+
+.btn.btn-outline.active {
+	font-weight: 600;
+}
+
 .btn-solid {
 	border: 1px solid tc-fill($primary-color) !important;
 	background-color: tc-fill($primary-color) !important;

@@ -68,8 +68,8 @@ describe('accounts templates library (T2)', () => {
 			updateAvailable: false,
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 14,
-			validFrom: '2026-12-24',
+			latestVersion: 15,
+			validFrom: '2026-12-26',
 			caReview: 'pending',
 		});
 		expect(rows.every((r) => !('versions' in r))).toBe(true);
@@ -92,7 +92,7 @@ describe('accounts templates library (T2)', () => {
 		] as never[]);
 		const rows = await service.library();
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 14,
+			latestVersion: 15,
 			installedVersion: 1,
 			updateAvailable: true,
 		});

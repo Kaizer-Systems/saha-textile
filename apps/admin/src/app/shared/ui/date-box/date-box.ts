@@ -1,5 +1,6 @@
 import {
 	afterNextRender,
+	afterRenderEffect,
 	ChangeDetectorRef,
 	Component,
 	computed,
@@ -134,6 +135,9 @@ const EVERY_MINUTE = HOURS.flatMap(minutesOf);
  * sent. A read that fails takes nothing away: the API judges every day again when it is saved. A box nobody opened is a
  * text and a button and nothing more, so a table of two hundred saved lines asks nothing.
  *
+ * Its text is always whole: in a box too narrow for all of it the weekday goes and stands in the hover text, never the
+ * day, the year or the time.
+ *
  * No CSS class of its own: the period picker's calendar, the dropdown's rows and the form's own texts.
  */
 @Component({
@@ -194,6 +198,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	protected readonly placements = PLACEMENTS;
 	protected readonly dayOf = dayValue;
 	private readonly calendar = viewChild(NgbDatepicker);
+	private readonly shown = viewChild.required<ElementRef<HTMLInputElement>>('shown');
 	private readonly opener = viewChild.required<ElementRef<HTMLButtonElement>>('opener');
 	private readonly menuBody = viewChild<ElementRef<HTMLElement>>('menuBody');
 
@@ -218,6 +223,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	/** Its inputs are set. */
 	private readonly placed = signal(false);
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	private resized: ResizeObserver | undefined;
 
 	private readonly words = toSignal(this.transloco.selectTranslation());
 	protected readonly say: Say = (key, params) => {
@@ -282,15 +288,26 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 
 	/* ------------------------------------------------------------ what the box shows */
 
+	/** The box is narrower than its text with the weekday. */
+	private readonly narrow = signal(false);
 	/** The day in words, its month never a number: "Fri, 8 May 2026 · 11:00 am". */
-	protected readonly text = computed(() => {
+	protected readonly whole = computed(() => this.inWords(weekdayText));
+	protected readonly text = computed(() => (this.narrow() ? this.inWords(dateText) : this.whole()));
+	private inWords(dayWords: (day: string) => string): string {
 		this.words();
 		const value = this.value();
 		if (!value) return '';
 		const kind = this.kind();
-		if (kind === 'moment') return `${weekdayText(value.slice(0, 10))} · ${timeText(this.sent(value) as string)}`;
-		return kind === 'day' ? weekdayText(value) : monthText(value);
-	});
+		if (kind === 'moment') return `${dayWords(value.slice(0, 10))} · ${timeText(this.sent(value) as string)}`;
+		return kind === 'day' ? dayWords(value) : monthText(value);
+	}
+	/** Measures the whole text in the box itself, before the browser paints: nobody sees it cut, or jump. */
+	private fit(): void {
+		const box = this.shown().nativeElement;
+		if (this.narrow()) box.value = this.whole();
+		this.narrow.set(box.scrollWidth > box.clientWidth);
+		if (this.narrow()) box.value = this.text();
+	}
 	/** The same day above the calendar, without its weekday or time. */
 	protected readonly dayChosen = computed(() => {
 		this.words();
@@ -474,7 +491,21 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 		effect(() => {
 			if (this.invalid() !== this.judged) untracked(() => this.checkAgain());
 		});
-		inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+		inject(DestroyRef).onDestroy(() => {
+			clearTimeout(this.timer);
+			this.resized?.disconnect();
+		});
+		// Another day, another language: the box is measured again, and so it is when its width changes.
+		afterRenderEffect(() => {
+			this.whole();
+			untracked(() => this.fit());
+		});
+		afterNextRender(() => {
+			if (typeof ResizeObserver !== 'undefined') this.resized = new ResizeObserver(() => this.fit());
+			this.resized?.observe(this.shown().nativeElement);
+			// The admin's own font can arrive after the first fit; its words are wider or narrower.
+			void document.fonts?.ready.then(() => this.fit());
+		});
 	}
 
 	ngOnInit(): void {

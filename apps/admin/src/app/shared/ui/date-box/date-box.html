@@ -22,10 +22,12 @@
 			[disabled]="off()"
 			[required]="required()"
 			[value]="text()"
+			[attr.title]="text() === whole() ? null : whole()"
 			readonly
 			(blur)="touched()"
 			(click)="open(menu)"
 			(keydown)="keyed($event, menu)"
+			#shown
 		/>
 		@if (!required() && !off() && value()) {
 		<button

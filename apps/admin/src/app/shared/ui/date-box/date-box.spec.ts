@@ -798,6 +798,106 @@ describe('a time kept to the real minute', () => {
 	});
 });
 
+/** A box's width fired by hand (jsdom lays nothing out and has no ResizeObserver): 8 px a letter, `room` for them. */
+class ResizeWatch {
+	static last: ResizeWatch | null = null;
+	readonly watched: Element[] = [];
+	stopped = false;
+	constructor(readonly fire: () => void) {
+		ResizeWatch.last = this;
+	}
+	observe(box: Element) {
+		this.watched.push(box);
+	}
+	disconnect() {
+		this.stopped = true;
+	}
+}
+
+describe('a box narrower than its text', () => {
+	let room = 0;
+	beforeEach(() => {
+		ResizeWatch.last = null;
+		vi.stubGlobal('ResizeObserver', ResizeWatch);
+		vi.spyOn(HTMLInputElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
+		vi.spyOn(HTMLInputElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+			this: HTMLInputElement,
+		) {
+			return Math.max(room, this.value.length * 8);
+		});
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+	const open = (letters: number, inputs: Record<string, unknown>, language: 'en' | 'bn' = 'en') => {
+		room = letters * 8;
+		const made = setup(inputs, language);
+		return { ...made, shows: () => [made.box.value, made.box.getAttribute('title')] };
+	};
+	/** As in the picture of a transfer's packing: "Sat, 26 Dec 2026 · 11:07 am", 27 letters. */
+	const MADE = {
+		field: 'transfer.ewayBillMadeAt',
+		value: '2026-12-26T11:07',
+		saved: '2026-12-26T11:07',
+	};
+
+	it('keeps the weekday where there is room, to the last letter', () => {
+		expect(open(27, MADE).shows()).toEqual(['Sat, 26 Dec 2026 · 11:07 am', null]);
+	});
+
+	it('leaves the weekday out where there isn’t and says it on hover, in both languages', () => {
+		expect(open(26, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+		expect(open(26, MADE, 'bn').shows()).toEqual(['26 ডিসেঃ 2026 · 11:07 am', 'শনি, 26 ডিসেঃ 2026 · 11:07 am']);
+		// A day without a time in a quarter of a form goes the same way; the day, the year and the time never do.
+		expect(open(12, { value: '2026-05-08', saved: '2026-05-08' }).shows()).toEqual([
+			'8 May 2026',
+			'Fri, 8 May 2026',
+		]);
+		expect(open(3, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+	});
+
+	it('is measured again when its width, its day or its letters change', async () => {
+		let arrived: () => void = () => undefined;
+		const ready = new Promise<void>((done) => (arrived = done));
+		Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+		try {
+			const { shows, fixture, draw, box } = open(15, { value: '2026-05-08', saved: '2026-05-08' });
+			expect(ResizeWatch.last?.watched).toEqual([box]);
+			expect(shows()).toEqual(['Fri, 8 May 2026', null]);
+			fixture.componentRef.setInput('value', '2026-05-18');
+			draw();
+			expect(shows()).toEqual(['18 May 2026', 'Mon, 18 May 2026']);
+			room = 16 * 8;
+			ResizeWatch.last?.fire();
+			// At once, before anything else is drawn: the browser paints right after.
+			expect(box.value).toBe('Mon, 18 May 2026');
+			draw();
+			expect(shows()).toEqual(['Mon, 18 May 2026', null]);
+			// The admin's own font is wider than the one shown until it came.
+			room = 14 * 8;
+			arrived();
+			await ready;
+			draw();
+			expect(shows()).toEqual(['18 May 2026', 'Mon, 18 May 2026']);
+			expect(fixture.componentInstance.value()).toBe('2026-05-18');
+			fixture.destroy();
+			expect(ResizeWatch.last?.stopped).toBe(true);
+		} finally {
+			delete (document as { fonts?: unknown }).fonts;
+		}
+	});
+
+	it('has nothing to leave out of a month or of an empty box, and fits by its text alone without a ResizeObserver', () => {
+		vi.stubGlobal('ResizeObserver', undefined);
+		expect(open(2, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+		expect(open(2, {}).shows()).toEqual(['', null]);
+		lent.grain = 'month';
+		expect(open(2, { value: '2026-05', saved: '2026-05' }).shows()).toEqual(['May 2026', null]);
+		expect(ResizeWatch.last).toBeNull();
+	});
+});
+
 describe('a month or a year in a form', () => {
 	const own = (value: string): DateRowNote | null =>
 		value === '2026-04' ? { text: 'ready to post', good: true } : null;

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
+import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, shownDay, tamper } from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
 
@@ -205,7 +205,7 @@ test.describe('Date rules', () => {
 
 			await page.goto(`${ADMIN}/event/edit/${id}`);
 			const [starts, ends] = [page.locator('#starts_at'), page.locator('#ends_at')];
-			await expect(starts).toHaveValue(`${dayInWords(indianDay(-3))} · 11:00 am`);
+			await expect(starts).toHaveValue(shownDay(indianDay(-3), '11:00 am'));
 			await openCalendar(page, ends);
 			await expect(await dayCell(page, indianDay(-1))).toHaveClass(/disabled/);
 			await page.keyboard.press('Escape');

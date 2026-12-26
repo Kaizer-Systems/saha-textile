@@ -20,6 +20,18 @@ export function dayInWords(day: string): string {
 	return `${WEEKDAYS[at.getUTCDay()]}, ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
+/** What a box shows of a day, and of its time: a narrow one leaves the weekday out, never anything else. */
+export const shownDay = (day: string, time?: string): RegExp => {
+	const [weekday, rest] = dayInWords(day).split(', ');
+	return new RegExp(`^(${weekday}, )?${rest}${time ? ` · ${time}` : ''}$`);
+};
+
+/** The box shows its whole text: nothing of it is cut at either end. */
+export const expectWhole = async (box: Locator): Promise<void> => {
+	const cut = () => box.evaluate((input: HTMLInputElement) => input.scrollWidth - input.clientWidth);
+	await expect.poll(cut).toBeLessThanOrEqual(0);
+};
+
 /** Known by the line that says its limits, or why a pressed day can't be: one of the two always stands there. */
 export const calendar = (page: Page): Locator =>
 	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
@@ -79,7 +91,7 @@ export async function pickMonth(page: Page, box: Locator, month: string): Promis
 
 /** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
 export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
-	const picked = time ? `${dayInWords(day)} · ${time}` : dayInWords(day);
+	const picked = shownDay(day, time);
 	await openCalendar(page, box);
 	await (await dayCell(page, day)).locator('.custom-day').click();
 	if (time) {

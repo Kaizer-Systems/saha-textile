@@ -187,7 +187,7 @@ describe('Customers › Gift cards', () => {
 			[{ filter: 'all', page: 2, pageSize: 100 }],
 		]);
 		expect(source.rows).toHaveLength(140);
-		expect(source.fileName).toBe('gift-cards_all');
+		expect([source.fileName, source.narrowedBy]).toEqual(['gift-cards_all', 'filters']);
 		expect(source.header).toHaveLength(8);
 		expect(source.rows[0]).toEqual([
 			'•••• 7Q4R',

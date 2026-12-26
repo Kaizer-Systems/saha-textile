@@ -113,6 +113,7 @@ describe('stock reports for the Export menu (EX1)', () => {
 			title: 'report_stock_ageing',
 			rows: [],
 			area: 'other',
+			narrowedBy: 'filters',
 		});
 		const register = page.exportRegisterSource()();
 		expect(register?.title).toBe('report_stock_register');
@@ -154,7 +155,12 @@ describe('the reorder list for the Export menu (EX1)', () => {
 		const { page } = mount(Reorder);
 		await settle();
 		const source = page.exportListSource()();
-		expect(source).toMatchObject({ fileName: 'reorder-list.csv', title: 'reorder_list', area: 'other' });
+		expect(source).toMatchObject({
+			fileName: 'reorder-list.csv',
+			title: 'reorder_list',
+			area: 'other',
+			narrowedBy: 'filters',
+		});
 		expect(source?.rows.map((row) => row[0])).toEqual(['ST-1']);
 	});
 });
@@ -164,7 +170,12 @@ describe('all stock for the Export menu (EX1)', () => {
 		const { page, gateway } = mount(StockList);
 		const source = await page.exportListSource();
 		expect(gateway.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 100 }));
-		expect(source).toMatchObject({ fileName: 'stock.csv', title: 'all_stock', area: 'other' });
+		expect(source).toMatchObject({
+			fileName: 'stock.csv',
+			title: 'all_stock',
+			area: 'other',
+			narrowedBy: 'filters',
+		});
 		expect(source?.rows.map((row) => row[0])).toEqual(['ST-1']);
 	});
 

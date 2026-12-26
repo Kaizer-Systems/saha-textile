@@ -203,8 +203,7 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			hours: [{ day: 1, open: true, from: '20:30', to: '10:30' }],
 			expectedUpdatedAt: (await saved())['updatedAt'],
 		});
-		expect(script.status).toBe(400);
-		expect(JSON.stringify(script.body)).toContain('location_problem:closes_too_early');
+		expect([script.status, issueOf(script)]).toMatchObject([400, { code: 'closes_too_early' }]);
 		expect(await saved()).toMatchObject({ active: false, hours: picked });
 	});
 

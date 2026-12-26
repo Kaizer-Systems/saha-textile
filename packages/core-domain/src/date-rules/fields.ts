@@ -313,6 +313,9 @@ const BOOKS_FIELDS = {
 	},
 	// The old kind's books end with a month that is over; the new kind's open the next day (`convertProblems`).
 	'companyConversion.month': { meaning: 'period', grain: 'month' },
+	// The true day a GSTIN was registered, however long ago, or a change still to come; its filed months stay as they were.
+	'gstRegistration.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'gstRegistration.lutValidTill': { meaning: 'validity', grain: 'day' },
 	// A demand can be about a time before these books: they record it, and the old year stays as it was.
 	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
 	'govCorrection.orderDate': {

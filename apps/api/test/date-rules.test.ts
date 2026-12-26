@@ -263,6 +263,8 @@ function setup(
 			kept('findById', { pe_1: BOOKS_PAPERS['pe_1'] as object }),
 			kept('get', BOOKS_PAPERS),
 			kept('receivable', BOOKS_PAPERS),
+			{ list: async () => (over.filings ?? []) as never },
+			{ ruleSetEntries: async (code: string) => (over.law?.[code] ?? []) as never },
 		),
 		new BusinessDateRecords(),
 		new PayrollDateRecords(
@@ -723,6 +725,8 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'bankAccount.maturesOn',
 			'partyOpening.dueOn',
 			'assetFirstMonth.from',
+			// No law in this test: with it, see below.
+			'gstRegistration.lutValidTill',
 			'booksImport.startOn',
 			'ruleData.validFrom',
 			'ruleData.from',
@@ -730,7 +734,13 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'ruleData.duePeriod',
 		];
 		// Plans, up to the twelve months the shop looks ahead.
-		const plans = ['voucher.reverseOn', 'purchaseOrder.expectedBy', 'recurring.startOn', 'recurring.endOn'];
+		const plans = [
+			'voucher.reverseOn',
+			'purchaseOrder.expectedBy',
+			'recurring.startOn',
+			'recurring.endOn',
+			'gstRegistration.from',
+		];
 		// A month that has to be over first: on 8 May that is April.
 		const over = [
 			'feeInvoice.month',
@@ -780,6 +790,46 @@ describe('the days of the books, as their calendars ask for them', () => {
 		expect(await first([])).toBe('2025-03-31');
 		expect(await first(['2026-04-02', '2025-12-01'])).toBe('2025-03-31');
 		expect(await first(['2026-04-02', '2024-11-30'])).toBe('2024-11-30');
+	});
+
+	it('a GSTIN’s terms start on any day but one in a month it has filed a return for', async () => {
+		const quarter = { returnType: 'GSTR-3B', month: '2026-03', months: ['2026-01', '2026-02', '2026-03'] };
+		const filings = [
+			filed('2025-11'),
+			{ ...filed('2026-03'), ...quarter } as Partial<GstReturnFiling>,
+			{ ...filed('2026-04'), gstRegistrationId: 'gst_2' },
+		];
+		const from = (record?: string) =>
+			ask({ field: 'gstRegistration.from', ...(record ? { record } : {}) }, person('company.edit'), { filings });
+		expect(await from('gst_1')).toMatchObject({
+			first: null,
+			last: { on: '2027-05-08', why: 'beyond_horizon' },
+			shut: [
+				{ from: '2025-11-01', to: '2025-11-30', why: 'gst_filed' },
+				{ from: '2026-01-01', to: '2026-03-31', why: 'gst_filed' },
+			],
+			opensOn: '2026-05-08',
+		});
+		// One being added has filed nothing here.
+		expect((await from()).shut).toEqual([]);
+	});
+
+	it('a LUT runs to the end of this GST year or of the next, by the year the law sets', async () => {
+		const till = (law = RECORDS_LAW as Record<string, object[]>) =>
+			ask({ field: 'gstRegistration.lutValidTill' }, person('company.edit'), { law });
+		expect(await till()).toMatchObject({
+			first: { on: '2027-03-31', why: 'not_year_end' },
+			last: { on: '2028-03-31', why: 'not_year_end' },
+			shut: [{ from: '2027-04-01', to: '2028-03-30', why: 'not_year_end' }],
+			opensOn: '2027-03-31',
+		});
+		// A law that ends with this year says nothing of the next one.
+		const ends = { 'RS-YEARS': [entry('gst_financial_year_start', { month: 4, to: '2027-03-31' })] };
+		expect(await till(ends)).toMatchObject({
+			first: { on: '2027-03-31' },
+			last: { on: '2027-03-31' },
+			shut: [],
+		});
 	});
 
 	it('the two days of a written agreement limit each other in its own form', async () => {

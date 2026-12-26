@@ -645,6 +645,30 @@ describe('a day against its limits', () => {
 		expect(dateProblem('2026-05-02', shut, '2026-05-01')).toBeNull();
 	});
 
+	it('a saved day that was never a year’s last day can be put right', () => {
+		const year = { on: '2027-03-31', why: 'not_year_end' as const };
+		const next = { on: '2028-03-31', why: 'not_year_end' as const };
+		const lut = dateBounds(field({ meaning: 'validity' }), facts(), {
+			first: [year],
+			last: [next],
+			shut: [{ from: '2027-04-01', to: '2028-03-30', why: 'not_year_end' }],
+		});
+		expect(openDays(lut)).toEqual([
+			{ first: '2027-03-31', last: '2027-03-31' },
+			{ first: '2028-03-31', last: '2028-03-31' },
+		]);
+		for (const saved of ['2027-12-31', '2026-03-31']) {
+			expect(dateProblem(saved, lut, saved)).toBeNull();
+			expect(dateProblem('2027-03-31', lut, saved)).toBeNull();
+		}
+		expect(dateProblem('2027-06-30', lut, '2027-12-31')).toEqual({
+			why: 'not_year_end',
+			sent: '2027-06-30',
+			boundary: '2028-03-30',
+			works: { first: '2028-03-31', last: '2028-03-31' },
+		});
+	});
+
 	it('a day in a shut stretch is sent to the open days after it', () => {
 		const shut = dateBounds(
 			field({ meaning: 'ourdoc', part: 'bank' }),
@@ -1010,6 +1034,7 @@ describe('fields, names and settings', () => {
 			'edocs.eInvoiceEnabledFrom',
 			'employee.taxYear',
 			'giftCard.expiresOn',
+			'gstRegistration.lutValidTill',
 			'partyOpening.dueOn',
 			'payrollRules.from',
 			'payrollRules.triedJoiningOn',

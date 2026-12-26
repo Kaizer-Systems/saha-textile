@@ -73,6 +73,8 @@ export const DateWhy = z.enum([
 	'not_ended',
 	/** A range longer than may be read at once. */
 	'too_long',
+	/** What covers a whole GST year ends on that year's last day alone. */
+	'not_year_end',
 ]);
 export type DateWhy = z.infer<typeof DateWhy>;
 
@@ -244,6 +246,8 @@ export const BOOKS_DATE_FIELDS = [
 	'bookPeriod.month',
 	'yearClose.finalisedOn',
 	'companyConversion.month',
+	'gstRegistration.from',
+	'gstRegistration.lutValidTill',
 	'govCorrection.month',
 	'govCorrection.orderDate',
 	'govCorrection.appealOn',

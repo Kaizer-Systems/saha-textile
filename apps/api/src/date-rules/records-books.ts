@@ -1,24 +1,31 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	BOOKS_DATE_FIELDS,
-	CashSheet,
-	ExpenseBill,
-	FixedAsset,
-	GovCorrection,
-	JournalVoucher,
-	PermissionCode,
-	PurchaseEntry,
-	PurchaseReturn,
-	SelfInvoice,
-	TdsReceivable,
+import {
+	type BOOKS_DATE_FIELDS,
+	type CashSheet,
+	type ExpenseBill,
+	filingMonths,
+	type FixedAsset,
+	type GovCorrection,
+	type GstReturnFiling,
+	type JournalVoucher,
+	type PermissionCode,
+	type PurchaseEntry,
+	type PurchaseReturn,
+	type SelfInvoice,
+	type TaxRuleEntry,
+	type TdsReceivable,
 } from '@saha-textile/contracts';
 import {
+	addDays,
 	booksEve,
 	type CashRepository,
 	type DateRecordFacts,
 	dayAfter,
 	type ExpenseBillRepository,
 	type GeneralLedgerRepository,
+	GST_YEAR_SET,
+	type GstReturnRepository,
+	gstYearOf,
 	istDay,
 	monthEnd,
 	monthPlus,
@@ -29,10 +36,12 @@ import {
 	type TdsRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	CASH_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	GST_RETURN_REPOSITORY,
 	PARTY_OPENING_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -194,6 +203,32 @@ export const supplyPaidFacts = (invoice: Pick<SelfInvoice, 'receivedOn'>): DateR
 	follows: [{ event: 'supplied', on: invoice.receivedOn }],
 });
 
+/** New terms never start in a month whose return the GSTIN has filed: it was worked out by the terms of then. */
+export const termsFacts = (
+	filings: readonly Pick<GstReturnFiling, 'gstRegistrationId' | 'month' | 'months'>[],
+	registrationId: string | undefined,
+): DateRecordFacts => ({
+	shut: [...new Set(filings.filter((f) => f.gstRegistrationId === registrationId).flatMap(filingMonths))]
+		.sort()
+		.map((month) => ({ from: `${month}-01`, to: monthEnd(month), why: 'gst_filed' })),
+});
+
+/**
+ * A letter for exports (LUT) covers a GST year: it runs to the last day of this one, or of the next when it is furnished
+ * early. `years`: RS-YEARS as the company has it; with no year in force there is nothing to go by.
+ */
+export function lutFacts(years: readonly TaxRuleEntry[], today: string): DateRecordFacts {
+	const year = gstYearOf(years, today);
+	if (!year) return {};
+	const next = gstYearOf(years, dayAfter(year.to))?.to ?? year.to;
+	const between = { from: dayAfter(year.to), to: addDays(next, -1), why: 'not_year_end' as const };
+	return {
+		first: [{ on: year.to, why: 'not_year_end' }],
+		last: [{ on: next, why: 'not_year_end' }],
+		shut: between.from <= between.to ? [between] : [],
+	};
+}
+
 /** The days of the books: vouchers, suppliers' bills, and money paid, moved or owed. */
 @Injectable()
 export class BooksDateRecords {
@@ -208,6 +243,8 @@ export class BooksDateRecords {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) entries: Pick<PurchaseEntryRepository, 'findById'>,
 		@Inject(PARTY_OPENING_REPOSITORY) openings: Pick<PartyOpeningRepository, 'get'>,
 		@Inject(TDS_REPOSITORY) tds: Pick<TdsRepository, 'receivable'>,
+		@Inject(GST_RETURN_REPOSITORY) filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(AccountsTemplatesService) templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {
 		/** A field its record says nothing about: what limits it beside the rules stands in the same form. */
 		const plain = (enter: PermissionCode, place: PlaceKind | null = null, ask = [enter]): DateReader => ({
@@ -329,6 +366,14 @@ export class BooksDateRecords {
 			'bookPeriod.month': plain('accounts.lock'),
 			'yearClose.finalisedOn': plain('accounts.lock'),
 			'companyConversion.month': plain('accounts_template.edit'),
+			'gstRegistration.from': {
+				...plain('company.edit'),
+				read: async ({ record }) => termsFacts(record ? await filings.list() : [], record),
+			},
+			'gstRegistration.lutValidTill': {
+				...plain('company.edit'),
+				read: async (_asked, now) => lutFacts(await templates.ruleSetEntries(GST_YEAR_SET), istDay(now)),
+			},
 			// The period, the order and the appeal stand in the same form, or on the page it opens from.
 			'govCorrection.month': plain('accounts.post'),
 			'govCorrection.orderDate': plain('accounts.post'),

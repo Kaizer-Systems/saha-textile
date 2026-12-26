@@ -5,7 +5,6 @@
 		"apps/admin/src/app/features/accounts/gst/gst-by-month-page.html",
 		"apps/admin/src/app/features/accounts/reports/caro-stock-page.html",
 		"apps/admin/src/app/features/purchasing/purchase-entry/differences-page.html",
-		"apps/admin/src/app/features/setting/company/gst-registrations.html",
 		"apps/admin/src/app/features/setting/payment-methods/payment-methods-page.html",
 		"apps/admin/src/app/features/setting/payment-routing/payment-routing.html",
 		"apps/admin/src/app/features/stock/reports.html",

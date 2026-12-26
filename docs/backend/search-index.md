@@ -3,7 +3,7 @@ title: Search index
 description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/search/search-index-version.ts
     - apps/api/src/search/meilisearch-search.ts
@@ -54,7 +54,7 @@ Product saves reach the index through a queue in MongoDB, `searchOutbox`, so a s
 - The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes. With several copies, each copy takes the rows it has not taken yet on its own.
 - Finished rows are kept for 14 days, then removed by a TTL index.
 - **Stock that moved.** Every stock move writes the same row in its own transaction (`requestStockMoved`), with a mark (`stockMovedMark`) that asks for the sets holding the piece as well. `FollowedStockMovement`, the outermost wrapper of the stock movement port, does it for all of them, so no mover has to. A product save, Go Live, Take off shop, Discontinue and a set's save ask the same way. Each pass of the worker first works out those sets' stock (`drainStockMoved`) and queues them, so they reach the index in the same round. A mark ends only after its sets are saved, and only while no newer move replaced it; it is apart from the search request, so a product save that sends the row to search at once never ends it.
-- After an index build, the queue is replayed, so changes made during the build are not lost. The worker also catches up once when it starts.
+- After an index build, the queue is replayed, so changes made during the build are not lost. One worker copy also replays them once in each release, after its queues are served.
 - `GET /health/ready` reports search as `degraded`, with the queue size and oldest waiting change, when the index is unreachable. The shop keeps selling; `GET /catalog/search` answers 503.
 
 ## Search at release time

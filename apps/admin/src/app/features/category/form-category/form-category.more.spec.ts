@@ -9,6 +9,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { BlogService } from '@data-access/services/blog.service';
 import { CategoryService } from '@data-access/services/category.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -43,6 +44,7 @@ interface Options {
 	exceptions?: unknown[] | 'fails';
 	impact?: unknown;
 	saveBlog?: () => unknown;
+	permissions?: string[];
 }
 
 function render(options: Options = {}) {
@@ -58,10 +60,11 @@ function render(options: Options = {}) {
 		saveTerm: vi.fn(options.saveBlog ?? (() => of({ id: 'bcat_1' }))),
 	};
 	const shipping = {
-		categoryUsage: () =>
+		categoryUsage: vi.fn(() =>
 			options.usage === 'fails'
 				? throwError(() => new Error('no permission'))
 				: of({ products: 3, ownCharges: 0 }),
+		),
 		exceptions: () =>
 			options.exceptions === 'fails'
 				? throwError(() => new Error('no permission'))
@@ -73,6 +76,13 @@ function render(options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () =>
+						options.permissions ?? ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{ provide: CategoryService, useValue: service },
 			{ provide: BlogService, useValue: blogs },
 			{ provide: ShippingGateway, useValue: shipping },
@@ -96,7 +106,7 @@ function render(options: Options = {}) {
 	fixture.componentRef.setInput('categoryType', options.type ?? 'product');
 	fixture.detectChanges();
 	TestBed.tick();
-	return { page: fixture.componentInstance, service, blogs, toasts, modals };
+	return { page: fixture.componentInstance, service, blogs, toasts, modals, shipping };
 }
 
 describe('the category form: loading', () => {
@@ -121,6 +131,12 @@ describe('the category form: loading', () => {
 			{ zone: 'domestic', label: 'Heavy parcels', cantShip: false },
 			{ zone: 'international', label: 'rs_gone', cantShip: false },
 		]);
+	});
+
+	it('asks nothing about shipping for someone who may not see it', () => {
+		const { page, shipping } = render({ id: 'cat_1', permissions: ['product.price'] });
+		expect(shipping.categoryUsage).not.toHaveBeenCalled();
+		expect([page.id, page.shippingUsage(), page.zoneExceptions()]).toEqual(['cat_1', null, []]);
 	});
 
 	it('shows no usage or exceptions when the shipping screens are not allowed', () => {
@@ -151,7 +167,7 @@ describe('the category form: a changed HSN', () => {
 		return () => ask;
 	};
 
-	it('saves without asking when nothing follows the code, or the products cannot be counted', async () => {
+	it('saves without asking when nothing follows the code', async () => {
 		const none = changed({ categoryHsn: '5007', using: 0, own: [] });
 		await vi.waitFor(() =>
 			expect(none.service.saveCategory).toHaveBeenCalledWith(
@@ -159,8 +175,6 @@ describe('the category form: a changed HSN', () => {
 				expect.objectContaining({ updateProductsHsn: false }),
 			),
 		);
-		const failed = changed('fails');
-		await vi.waitFor(() => expect(failed.service.saveCategory).toHaveBeenCalled());
 	});
 
 	it('words the question for products that all follow, and names at most six that have their own code', async () => {
@@ -235,5 +249,29 @@ describe('shipping values', () => {
 		page.form.patchValue({ slug: 'sarees', hsn_code: null });
 		page.submit();
 		expect(service.saveCategory).toHaveBeenCalledWith(null, expect.objectContaining({ hsnCode: null }));
+	});
+});
+
+describe('the category form: a changed HSN whose products could not be read', () => {
+	it('saves nothing, so the products are never left out without being asked about', async () => {
+		const { page, service, modals } = render({
+			id: 'cat_1',
+			rows: [row({ hsnCode: '5007' })],
+			impact: { using: 4, own: [] },
+		});
+		service.hsnImpact.mockReturnValueOnce(throwError(() => new Error('offline')));
+		page.form.patchValue({ hsn_code: '5208' });
+		page.submit();
+		await new Promise((done) => setTimeout(done));
+		expect([service.saveCategory.mock.calls, modals.open.mock.calls]).toEqual([[], []]);
+		// Pressed again once it can be read: it asks, and saves with the answer.
+		modals.open.mockReturnValueOnce({ componentInstance: { start: vi.fn() }, result: Promise.resolve(true) });
+		page.submit();
+		await vi.waitFor(() =>
+			expect(service.saveCategory).toHaveBeenCalledWith(
+				'cat_1',
+				expect.objectContaining({ hsnCode: '5208', updateProductsHsn: true }),
+			),
+		);
 	});
 });

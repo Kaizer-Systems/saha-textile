@@ -57,6 +57,7 @@
 									type="text"
 									id="person_first_name"
 									maxlength="60"
+									appTitleCase
 									[value]="firstName()"
 									[disabled]="mode() === 'edit' && !canName()"
 									(input)="firstName.set($any($event.target).value)"
@@ -79,6 +80,7 @@
 									type="text"
 									id="person_surname"
 									maxlength="60"
+									appTitleCase
 									[value]="surname()"
 									[disabled]="mode() === 'edit' && !canName()"
 									(input)="surname.set($any($event.target).value)"
@@ -124,7 +126,35 @@
 								}
 							</div>
 						</div>
-						@if (mode() === 'edit') {
+						@if (employeeOf(); as linked) {
+						<div class="align-items-center g-2 row mb-4">
+							<label
+								class="col-sm-3 col-xxl-2 form-label-title mb-0"
+								for="person_employee"
+							>
+								{{ 'ur_employee' | transloco }}
+							</label>
+							<div class="col-sm-9 col-xxl-10">
+								@if (linked.employeeName) {
+								<input
+									class="form-control"
+									type="text"
+									id="person_employee"
+									[value]="linked.employeeName"
+									disabled
+								/>
+								<small class="help-text d-block mt-1">{{ 'ur_employee_how' | transloco }}</small>
+								} @else {
+								<span
+									class="text-muted"
+									id="person_employee"
+								>
+									{{ 'ur_employee_none' | transloco }}
+								</span>
+								}
+							</div>
+						</div>
+						} @if (mode() === 'edit') {
 						<div class="align-items-center g-2 row mb-4">
 							<label
 								class="col-sm-3 col-xxl-2 form-label-title mb-0"
@@ -500,8 +530,8 @@
 							class="form-check-input mt-1 flex-shrink-0"
 							type="checkbox"
 							[id]="'extra_' + t.code"
-							[checked]="t.inRole || t.held || picked().includes(t.code)"
-							[disabled]="!tickable(t)"
+							[checked]="t.inRole || t.held || picked().includes(t.code) || seeComing().has(t.code)"
+							[disabled]="!tickable(t) || seeComing().has(t.code)"
 							(change)="tick(t, $any($event.target).checked)"
 						/>
 						<span>
@@ -512,6 +542,11 @@
 							} @if (t.held) {
 							<span class="badge bg-light text-dark ms-1 border text-nowrap">
 								{{ 'ur_extra_already' | transloco }}
+							</span>
+							} @if (seeComing().has(t.code)) {
+							<!-- An extra comes with its module's See: it is given with the tick that needs it. -->
+							<span class="badge badge-theme ms-1 text-nowrap">
+								{{ 'ur_extra_see_comes' | transloco }}
 							</span>
 							} @if (t.care && !t.inRole) {
 							<span class="badge bg-light text-dark ms-1 border text-nowrap">
@@ -552,7 +587,7 @@
 			class="text-muted me-auto ps-3"
 			id="extras_count"
 		>
-			{{ 'ur_extras_chosen' | transloco: { count: picked().length } }}
+			{{ 'ur_extras_chosen' | transloco: { count: pickedWithSee().length } }}
 		</span>
 		<button
 			type="button"
@@ -568,7 +603,7 @@
 			[disabled]="!picked().length || busy()"
 			(click)="addPicked()"
 		>
-			{{ 'ur_extras_add_n' | transloco: { count: picked().length } }}
+			{{ 'ur_extras_add_n' | transloco: { count: pickedWithSee().length } }}
 		</button>
 	</div>
 </ng-template>

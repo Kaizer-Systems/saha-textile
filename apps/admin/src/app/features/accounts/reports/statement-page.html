@@ -148,16 +148,22 @@
 	<div class="alert alert-warning py-2">{{ problemText(p) }}</div>
 	}
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'statement_particulars' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'statement_particulars' | transloco }}</th>
 					@if (showNotes()) {
-					<th class="text-center">{{ 'stmt_note' | transloco }}</th>
+					<th class="holds-text text-center">{{ 'stmt_note' | transloco }}</th>
 					}
-					<th class="text-end">{{ columnHead(s.from, s.to) }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(s.from, s.to) | wholeNumbers"
+					></th>
 					@if (s.compare; as c) {
-					<th class="text-end">{{ columnHead(c.from, c.to) }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(c.from, c.to) | wholeNumbers"
+					></th>
 					}
 				</tr>
 			</thead>
@@ -184,14 +190,19 @@
 						@if (showNotes() && line.note) {
 						<a
 							role="button"
-							class="text-reset"
+							class="text-reset d-inline-flex align-items-start gap-1"
 							[attr.aria-expanded]="opened().has(line.key)"
 							(click)="toggle(line.key)"
 						>
 							<i
 								[class]="opened().has(line.key) ? 'ri-arrow-down-s-line me-1' : 'ri-arrow-right-s-line me-1'"
 							></i>
-							{{ lineLabel(line) }}
+							<span
+								class="name-lines"
+								[title]="lineLabel(line)"
+							>
+								{{ lineLabel(line) }}
+							</span>
 						</a>
 						} @else { {{ lineLabel(line) }} }
 					</td>
@@ -228,8 +239,9 @@
 					<td class="ps-5 text-start">
 						@if (row.ledgerId) {
 						<a
-							class="txt-primary small"
+							class="name-lines txt-primary small"
 							[routerLink]="['/accounts/ledgers', row.ledgerId]"
+							[title]="noteLabel(note, row)"
 						>
 							{{ noteLabel(note, row) }}
 						</a>
@@ -250,11 +262,14 @@
 	<!-- E10: a note under no line (contingent liabilities), below the statement with the other notes. -->
 	@if (showNotes()) { @for (note of notesUnderNoLine(s); track note.number) {
 	<div class="table-responsive datatable-wrapper border-table mt-3">
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ note.number }}. {{ note.title }}</th>
-					<th class="text-end">{{ columnHead(s.from, s.to) }}</th>
+					<th class="holds-text text-start">{{ note.number }}. {{ note.title }}</th>
+					<th
+						class="holds-money text-end"
+						[innerHTML]="columnHead(s.from, s.to) | wholeNumbers"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -271,6 +286,28 @@
 			</tbody>
 		</table>
 	</div>
+	}
+	<!-- A-27, C-19: what the year's close settled by a person's word, in the same table with no amounts. -->
+	@for (note of notesInWords(s); track note.number) {
+	<div
+		class="table-responsive datatable-wrapper border-table mt-3"
+		[id]="'statement_note_' + note.kind"
+	>
+		<table class="all-package theme-table stays-table no-footer statement-table table">
+			<thead>
+				<tr>
+					<th class="holds-text text-start">{{ note.number }}. {{ 'stmt_note_' + note.kind | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (text of note.texts; track $index) {
+				<tr>
+					<td class="small text-start">{{ noteSentence(text) }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
 	} }
 	<!-- Revision 6, C3: a firm's or an LLP's partners' capital and current accounts, a column each. -->
 	@if (s.capitalAccount; as ca) { @if (ca.style === 'columns') {
@@ -278,12 +315,12 @@
 		class="table-responsive datatable-wrapper border-table mt-3"
 		id="statement_capital_accounts"
 	>
-		<table class="all-package theme-table no-footer statement-table table">
+		<table class="all-package theme-table stays-table no-footer statement-table table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'cap_partners_title' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'cap_partners_title' | transloco }}</th>
 					@for (c of ca.columns; track c.name) {
-					<th class="text-end">{{ c.name }}</th>
+					<th class="holds-money text-end">{{ c.name }}</th>
 					}
 				</tr>
 			</thead>

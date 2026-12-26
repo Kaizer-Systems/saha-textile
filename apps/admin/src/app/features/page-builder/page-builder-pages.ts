@@ -11,6 +11,7 @@ import {
 } from '@core/page-builder/page-builder.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 /** A page listed as "Later": what you would arrange there and what it needs first (brief P1). */
 interface LaterPage {
@@ -113,7 +114,7 @@ export const LATER_PAGES: readonly LaterPage[] = [
 @Component({
 	selector: 'app-page-builder-pages',
 	templateUrl: './page-builder-pages.html',
-	imports: [AdminDatePipe, PageWrapper, PluralPipe, RouterLink, TranslocoModule],
+	imports: [WholeNumbersPipe, AdminDatePipe, PageWrapper, PluralPipe, RouterLink, TranslocoModule],
 })
 export class PageBuilderPages {
 	private readonly gateway = inject(PageBuilderGateway);

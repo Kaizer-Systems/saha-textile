@@ -23,8 +23,13 @@ export interface BankStatementRepository {
 	saveLine(line: BankLine, context?: TransactionContext): Promise<void>;
 	/** V-15: a statement line taken out (imported by mistake); the books never held it. */
 	removeLine(id: string): Promise<void>;
-	/** Every line of the account in the period, oldest first (BA7 works them all). */
-	inPeriod(bankAccountId: string, from: string, to: string): Promise<BankLine[]>;
+	/**
+	 * Every line of the account in the period, however many there are, oldest first (BA7 works them all): a list cut
+	 * short would leave the newest lines out of what is reconciled. `open`: only the lines not accepted yet.
+	 */
+	inPeriod(bankAccountId: string, from: string, to: string, open?: boolean): Promise<BankLine[]>;
+	/** BA9: the account's statement lines to a day, added up: money in less money out, and the entries accepted ones hold. */
+	statementTo(bankAccountId: string, day: string): Promise<{ netPaise: number; clearedIds: Set<string> }>;
 	/** The account's first statement line, where reconciling starts (BA9). */
 	earliestLine(bankAccountId: string): Promise<BankLine | null>;
 	importById(id: string): Promise<BankImport | null>;

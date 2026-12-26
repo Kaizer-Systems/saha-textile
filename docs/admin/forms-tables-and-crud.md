@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -52,7 +52,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 | `confirm`         | boolean            | Open the shared confirmation modal before emitting                                             |
 | `rowStatuses`     | string[]           | Show only on rows whose `status` is one of these values                                        |
 
-Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
+Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
 Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
 
@@ -60,15 +60,46 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 
 `ITableConfig` carries these fields beside `columns`, `rowActions`, `data` and `total`:
 
-| Field          | Meaning                                                                                                                                                                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bulkActions`  | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More** |
-| `pickView`     | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                       |
-| `maxPicks`     | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                        |
-| `bulkDelete`   | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
-| `actionsWidth` | The Actions column's width in pixels                                                                                                                                                                                                                |
+| Field         | Meaning                                                                                                                                                                                                                                             |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bulkActions` | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More** |
+| `pickView`    | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                       |
+| `maxPicks`    | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                        |
+| `bulkDelete`  | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
+| `compact`     | Narrower gaps between the columns (Bootstrap's `table-sm`), for a list that shares its row with something else. A list of nine columns or more is narrower by itself                                                                                |
 
-Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+
+## Column widths
+
+Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`. A rule there finds a heading from the `thead` (`> thead:has(> tr > th…) ~ tbody`), never from the table (`.theme-table:has(> thead …)`): the browser would look through every row again for each cell, and a list of 400 rows would take seconds to draw.
+
+| Kind      | What it holds                                | Width in pixels | Lines                         |
+| --------- | -------------------------------------------- | --------------- | ----------------------------- |
+| `pick`    | A tick box                                   | from 44         | One                           |
+| `picture` | A photo or a logo by itself                  | from 64         | One                           |
+| `actions` | A row's icons or buttons                     | from 60         | One                           |
+| `count`   | Pieces, days, a percentage                   | from 44         | One                           |
+| `entry`   | A box for a figure, a time or a day          | 112 to 180      | As the box needs              |
+| `date`    | A day or a month                             | from 72         | One                           |
+| `moment`  | A day with its time                          | 112 to 200      | The time may go under its day |
+| `money`   | Rupees                                       | from 64         | One                           |
+| `number`  | A document number, SKU, GSTIN, PAN or phone  | from 72         | One                           |
+| `pill`    | A status or a switch, with words under it    | 72 to 260       | Each pill on one              |
+| `label`   | A few fixed words: a method, a kind, a State | 64 to 200       | Breaks between words          |
+| `name`    | A product, a business, an account, a thing   | 150 to 360      | Two at most                   |
+| `person`  | A customer, an employee, who did something   | 110 to 260      | Two at most                   |
+| `text`    | A sentence: a reason, a note, a list         | 100 to 320      | Breaks between words          |
+| `choice`  | A dropdown or a box for words                | 160 to 340      | As the box needs              |
+
+- **Names take two lines at most.** The shared list holds a plain name to two lines by itself and shows the whole of it on hover. A cell with markup of its own builds its name with `nameLines()` (`core/purchasing/purchasing-format.ts`); a template puts the class `name-lines` and the whole name as `title` on the element that holds the name.
+- **A thumbnail stands beside its name**, in a flex row, never over or under it.
+- **A document number, a reference, an SKU, a day or a time stays in one piece** inside a sentence too: a browser would break "TI/26-27/000006" at its hyphen, "26 Dec 2026" before its year and "9:57 pm" before its pm. The shared list does it for every cell. A template binds a sentence that may hold one with `[innerHTML]="words | wholeNumbers"` (`shared/pipes/whole-numbers.pipe.ts`, which escapes the words), and gives an element that holds only the number `text-nowrap`.
+- **A figure's box** shows the whole of its figure: room for four digits at least, and for eight in an `entry` column, beside its ₹ too.
+- **Nine columns or more** stand closer together, ten or more closer still, and eleven or more use a size of words one pixel smaller.
+- **Below desktop width (1200 pixels)** the shared list draws each row as a card (`NarrowScreen`, `shared/util/narrow-screen.ts`): the picture and the name on top, the row actions in the corner, every other column a label with its value, and the page's tick box and the sorting links above the cards. A table written in a page's own template and wider than its frame does the same by itself (`RowCards`, `shared/util/row-cards.ts`, started once by the app): its markup stays a table, and each cell shows its column's heading above it. A table that fits stays a table. Three kinds never turn into cards and scroll inside their frame: one that keeps its first column in place (`table-sticky-first`: a month of attendance, a payroll run), a calendar, and one with the class `stays-table` (a financial statement, whose figures are read down a column).
+
+`e2e/table-columns.admin.spec.ts` opens every page of the menu with the shop's records, then with the longest names and crores in English and in Bengali, at 1440, 820 and 390 pixels. It fails when anything runs past its cell or breaks inside a word or a figure, when a tablet's page scrolls sideways, when a name takes a third line, when a thumbnail stands between words, or when a table is wider than its place on a desktop screen. `shared/ui/table/table-columns.spec.ts` fails when a heading names no kind.
 
 ## Table request lifecycle
 
@@ -118,6 +149,10 @@ browser's own `<select>`. The same component shows a search box once its list is
   and language menus, and the rich-text editor's Paragraph and Table lists follow the same two looks, in light and
   dark mode (`layout/_select2.scss`, `themes/_update.scss`, `components/_dropdown.scss`, `layout/_sidebar.scss`,
   dark twins in `themes/_dark-contrast.scss`).
+- **Categories and product tags.** `<app-advanced-dropdown>` picks from a list with rows under rows, such as categories.
+  It shows the saved choice in its own order and tells the page only what someone presses. `<app-tag-box>`
+  (`features/tag/tag-box`) picks product tags wherever staff choose them; with `adds`, someone who holds `tag.create`
+  types a new name and presses Enter to add it.
 - The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
   lists of values are theme dropdowns.
 
@@ -146,7 +181,7 @@ A screen that writes through the API makes each of these states explicit:
 
 ## Bulk actions
 
-The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's six actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish and status actions need more than an array of selected ids:
+The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's seven actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish and status actions need more than an array of selected ids:
 
 - explicit scope and item count;
 - confirmation for destructive operations;
@@ -247,6 +282,7 @@ The product form, described field by field on [Products](./products.md), writes 
 
 - Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads skip targets that are not live.
 - A product that has ever been live keeps its SKUs.
+- Tags are saved as a change (`tagChange`: the tags put on and the tags taken off), so a form left open never undoes a tag somebody else put on or took off.
 - Changing the address writes a redirect from the old one.
 - A made-to-order product must be live and needs a lead time.
 - A badge cannot be both pinned and hidden.
@@ -268,10 +304,10 @@ Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit
 
 Put `appTitleCase` on the `input` or `textarea` of a person's or a business's name and the field starts each word with a capital when it loses focus. On an address line (building and street, area, landmark, city) write `appTitleCase="address"`: the linking words (near, opposite, opp, next to, the, of…) stay small, so `near city centre mall` becomes `near City Centre Mall`. Both ask a phone's keyboard to start each word with a capital. Leave it off PIN code, email, GSTIN and phone fields. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
 
-The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
+The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account and the invitation page). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
 
-In an address form, the calling-code select beside a phone number keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the code.
+In the shared address form (`shared/ui/postal-address-form`), the calling code beside a phone number is a theme dropdown with one line per country (flag, code and name) that always shows its search box. A browser `select` inside an input group keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the value.
 
 ## Phone dial selects
 
-Phone dial selects use HTML labels from `shared/data/country-code.ts` and the local sprite `/assets/images/flags/flags.png`, with `flags@2x.png`. Use the shared `.country` and `.iti-flag` markup.
+Phone dial selects take their lines from the server's one country list (`GeoGateway.countries()`), without the countries on [Settings › Countries we don't offer](./countries-not-offered.md). `phoneCodeOptions` (`shared/util/phone-code-options.ts`) turns `phoneCodesFor(lists, [saved code])` into select2 lines with the HTML labels and the local sprite `/assets/images/flags/flags.png`, with `flags@2x.png`. Use the shared `.country` and `.iti-flag` markup.

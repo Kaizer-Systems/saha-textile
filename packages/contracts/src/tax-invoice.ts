@@ -38,6 +38,24 @@ export const TaxInvoiceParty = z.object({
 });
 export type TaxInvoiceParty = z.infer<typeof TaxInvoiceParty>;
 
+/**
+ * One address of an invoice, whole, as its order held it when the invoice was made: who is named there, the street, the
+ * place, the PIN and the State all come from the same address. The e-invoice and the printed invoice read it.
+ */
+export const InvoiceAddress = z.object({
+	name: z.string(),
+	line1: z.string(),
+	line2: z.string().nullable().default(null),
+	city: z.string(),
+	postalCode: z.string(),
+	/** The GST code of the address's own State; null when the address names no State the list holds. */
+	stateCode: z
+		.string()
+		.regex(/^\d{2}$/)
+		.nullable(),
+});
+export type InvoiceAddress = z.infer<typeof InvoiceAddress>;
+
 export const TaxInvoiceStatus = z.enum(['issued', 'cancelled']);
 export type TaxInvoiceStatus = z.infer<typeof TaxInvoiceStatus>;
 
@@ -60,6 +78,36 @@ export const InvoiceExport = z.object({
 });
 export type InvoiceExport = z.infer<typeof InvoiceExport>;
 
+/** What a message about a tax invoice was: the invoice itself (`first`, `again`), a reminder by its day, or one asked for by hand. */
+export const InvoiceReminderStage = z.enum(['first', 'again', 'weekly', 'before', 'due', 'overdue', 'asked']);
+export type InvoiceReminderStage = z.infer<typeof InvoiceReminderStage>;
+
+/**
+ * A message about a tax invoice that went to its buyer by email: the invoice itself ("Send tax invoice": `first` the
+ * first time, `again:<day>` on a later day) and, for an invoice on credit, its payment reminders (`weekly:1`,
+ * `weekly:2`…, `before:7`, `before:3`, `due`, `overdue:1`, `overdue:2`…, or `asked:<day>` for "Send a reminder now").
+ * `key` names the one message; it is claimed on the invoice by one guarded write before the email is sent, so two API
+ * copies, a second run or a double press send it once. One invoice gets at most one message a day: the same write
+ * refuses a second message with the same `sentOn`.
+ */
+export const InvoiceReminder = z.object({
+	key: z.string().min(1).max(64),
+	stage: InvoiceReminderStage,
+	/** The day the reminder was due to go (India); for one sent by hand, the day it was sent. */
+	on: IsoDate,
+	at: IsoDateTime,
+	/** Who pressed "Send tax invoice" or "Send a reminder now"; null for the timed job. */
+	by: Id.nullable().default(null),
+	/** The India day it went: what keeps an invoice to one message a day. Absent on reminders sent before 24 Dec 2026. */
+	sentOn: IsoDate.optional(),
+	/**
+	 * The address it went to, as the card says it ("sent on … to …"). Copied value: kept as sent on purpose (the
+	 * address of that day; a later change to the buyer's email never rewrites what was sent).
+	 */
+	to: z.string().optional(),
+});
+export type InvoiceReminder = z.infer<typeof InvoiceReminder>;
+
 export const TaxInvoice = z.object({
 	id: Id,
 	number: z.string().min(1),
@@ -73,6 +121,14 @@ export const TaxInvoice = z.object({
 	shipmentId: Id.nullable().default(null),
 	seller: TaxInvoiceParty,
 	buyer: TaxInvoiceParty,
+	/**
+	 * The address the invoice is made out to, and the parcel's address when it goes to another one in India. Copied values,
+	 * kept as issued on purpose: written with the invoice in its own transaction, and a later change to the order's
+	 * addresses never reaches an invoice already made. `billedTo` is absent on an invoice made before both were kept and on
+	 * one without an order address; `shippedTo` also when the parcel goes to the billed address or abroad.
+	 */
+	billedTo: InvoiceAddress.optional(),
+	shippedTo: InvoiceAddress.optional(),
 	/** Place of supply: the State the goods go to; another State than the seller's means IGST. */
 	placeOfSupply: z.string().regex(/^\d{2}$/),
 	interState: z.boolean(),
@@ -99,6 +155,27 @@ export const TaxInvoice = z.object({
 	cancellation: z.object({ at: IsoDateTime, by: Id.nullable(), reason: z.string() }).nullable().default(null),
 	/** The voucher that posted it to the books. */
 	voucherId: Id.nullable().default(null),
+	/**
+	 * A buyer on credit (Order to Invoice brief, picture 18; "Credit days count from the invoice date"): the days the
+	 * business was allowed on the day the invoice was made, and the day the money is due, which is the invoice's date
+	 * plus those days. Copied values, kept as issued on purpose: a later change to the business's credit days never
+	 * moves the due day of an invoice already made. Absent on every invoice that is not for an order on account.
+	 */
+	credit: z
+		.object({
+			days: z.number().int().nonnegative(),
+			dueOn: IsoDate,
+			/**
+			 * The day the reminder round found nothing left due on the invoice; from then the round reads it no more.
+			 * Copied value: it follows the order's money by a queued refresh (the round itself); nothing reads it to
+			 * decide money, and the order page works the dues out live.
+			 */
+			settledOn: IsoDate.optional(),
+		})
+		.nullable()
+		.optional(),
+	/** The messages about it that went to its buyer (the invoice itself, then its reminders), oldest first; absent until one is sent. */
+	reminders: z.array(InvoiceReminder).optional(),
 	createdBy: Id.nullable().default(null),
 	createdAt: IsoDateTime,
 });

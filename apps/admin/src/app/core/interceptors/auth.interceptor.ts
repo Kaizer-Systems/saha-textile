@@ -29,7 +29,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { CSRF_REPLAY } from './global-error-handler.interceptor';
+import { CSRF_REPLAY } from './request-flags';
 
 /**
  * Session transport for admin API calls.

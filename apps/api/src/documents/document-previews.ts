@@ -2,6 +2,7 @@ import { renderSVG } from 'uqr';
 import type { DocumentKind } from '@saha-textile/contracts';
 
 import { payslipData } from './payslip-print';
+import { commissionStatementData, type CommissionStatementLine } from './commission-statement-print';
 import { form16Data } from './form16-print';
 import { revisionLetterData } from './revision-letter';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -738,6 +739,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 				employee: { name: 'Asha Basu', code: 'EMP-0001', designation: 'Store manager', pan: 'ABCPB1234K' },
 				employer: { pan: 'DBYPS6736R', tan: 'CALK12345E' },
 				year: '2026-27',
+				employed: { from: '2026-04-01', to: '2027-03-31' },
 				working: {
 					regime: 'old',
 					salaryPaise: 180_000_000,
@@ -765,6 +767,171 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					{ from: '2027-01', to: '2027-03', paise: 2_574_300 },
 				],
 			});
+		case 'commissionStatement': {
+			// The Salesman and commission brief's example (picture d2): Sourav Ghosh, May 2026.
+			const sale = (
+				over: Pick<CommissionStatementLine, 'saleDate' | 'invoiceNumber' | 'itemTitle' | 'taxableINR'> &
+					Partial<CommissionStatementLine>,
+			): CommissionStatementLine => ({
+				kind: 'earned',
+				orderNumber: 'ST-2605-000000',
+				amountINR: 0,
+				earnedINR: 0,
+				ruleSetName: 'Madhyamgram: sales staff',
+				ruleSetVersion: 1,
+				trace: null,
+				payDate: over.saleDate,
+				cuts: [],
+				takesBack: null,
+				standing: 'paid',
+				payrollMonth: null,
+				...over,
+			});
+			const band = (n: number, percent: number, delayDays: number) => ({
+				stepId: 'step-1',
+				path: [],
+				band: n,
+				otherwise: false,
+				result: 'percent' as const,
+				percent,
+				unitAmountINR: null,
+				delayDays,
+			});
+			const otherwise = { ...band(1, 1, 0), band: null, otherwise: true, delayDays: null };
+			return commissionStatementData({
+				seller: SELLER,
+				printedOn: '2026-05-24',
+				statement: {
+					month: '2026-05',
+					employee: {
+						id: 'emp_example',
+						name: 'Sourav Ghosh',
+						code: 'E002',
+						designation: 'Salesman',
+						locationId: 'loc_example',
+						locationName: 'Madhyamgram shop',
+						ruleSetName: 'Madhyamgram: sales staff',
+					},
+					figures: {
+						earnedThisYearINR: 293.34,
+						onHoldINR: 1914.29,
+						dueINR: 2027.62,
+						paidINR: 15.24,
+						takenBackINR: 50.48,
+					},
+					rows: [
+						sale({
+							saleDate: '2026-02-02',
+							invoiceNumber: 'TI/25-26/000381',
+							itemTitle: 'Pure silk Jamdani saree',
+							taxableINR: 59_047.62,
+							amountINR: 1476.19,
+							earnedINR: 1476.19,
+							trace: band(3, 2.5, 90),
+							payDate: '2026-05-03',
+							standing: 'due',
+							payrollMonth: '2026-05',
+						}),
+						sale({
+							saleDate: '2026-03-03',
+							invoiceNumber: 'TI/25-26/000455',
+							itemTitle: 'Cotton saree',
+							taxableINR: 2000,
+							amountINR: 20,
+							earnedINR: 20,
+							trace: otherwise,
+							payrollMonth: '2026-03',
+						}),
+						sale({
+							saleDate: '2026-03-14',
+							invoiceNumber: 'TI/25-26/000502',
+							itemTitle: 'Jamdani saree',
+							taxableINR: 28_571.43,
+							amountINR: 571.43,
+							earnedINR: 571.43,
+							trace: band(2, 2, 60),
+							payDate: '2026-05-13',
+							standing: 'due',
+							payrollMonth: '2026-05',
+						}),
+						sale({
+							saleDate: '2026-03-20',
+							invoiceNumber: 'TI/25-26/000517',
+							itemTitle: 'Banarasi silk saree',
+							taxableINR: 66_666.67,
+							amountINR: 1666.67,
+							earnedINR: 1666.67,
+							trace: band(3, 2.5, 90),
+							payDate: '2026-06-18',
+							standing: 'onHold',
+							payrollMonth: '2026-06',
+						}),
+						sale({
+							saleDate: '2026-04-02',
+							invoiceNumber: 'TI/26-27/000004',
+							itemTitle: 'Cotton Kalamkari saree',
+							taxableINR: 1523.81,
+							amountINR: 15.24,
+							earnedINR: 15.24,
+							ruleSetVersion: 2,
+							trace: otherwise,
+							payrollMonth: '2026-04',
+						}),
+						sale({
+							saleDate: '2026-04-05',
+							invoiceNumber: 'TI/26-27/000009',
+							itemTitle: 'Tant saree',
+							taxableINR: 3047.62,
+							earnedINR: 30.48,
+							ruleSetVersion: 2,
+							trace: otherwise,
+							cuts: [
+								{
+									at: '2026-04-09T06:30:00.000Z',
+									by: null,
+									amountINR: 30.48,
+									creditNoteId: null,
+									creditNoteNumber: null,
+									reason: 'return',
+								},
+							],
+							standing: 'takenBack',
+						}),
+						sale({
+							saleDate: '2026-04-10',
+							invoiceNumber: 'TI/26-27/000015',
+							itemTitle: 'Silk saree',
+							taxableINR: 12_380.95,
+							amountINR: 247.62,
+							earnedINR: 247.62,
+							ruleSetVersion: 2,
+							trace: band(2, 2, 60),
+							payDate: '2026-06-09',
+							standing: 'onHold',
+							payrollMonth: '2026-06',
+						}),
+						sale({
+							kind: 'takeBack',
+							saleDate: '2026-03-03',
+							invoiceNumber: 'TI/25-26/000455',
+							itemTitle: 'Cotton saree',
+							taxableINR: -2000,
+							amountINR: -20,
+							payDate: '2026-05-02',
+							takesBack: {
+								entryId: 'cme_example',
+								creditNoteId: null,
+								creditNoteNumber: 'CN/26-27/000012',
+								reason: 'return',
+								paidMonth: '2026-03',
+							},
+							standing: 'takenBack',
+							payrollMonth: '2026-05',
+						}),
+					],
+				},
+			});
+		}
 		case 'payslip':
 			// Brief 25 PS2's example: Priya Sen, November 2026.
 			return payslipData({

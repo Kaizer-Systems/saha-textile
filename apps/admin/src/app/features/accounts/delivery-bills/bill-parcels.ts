@@ -18,7 +18,7 @@ import { BillParcelsUploadPopup } from './bill-parcels-upload';
 import { monthName } from '../accounts-overview';
 import { counted, dayMonth, deliveryProblemKey } from './delivery-words';
 
-import type { BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
+import type { BillParcelRepeat, BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
 
 export const PARCEL_ROW_REASONS: readonly ParcelRowReason[] = [
 	'return_to_us',
@@ -31,7 +31,8 @@ export const PARCEL_ROW_REASONS: readonly ParcelRowReason[] = [
 /**
  * Split-charge brief DB1–DB2 (approved 30 Nov): "Parcels on this bill" under a delivery partner's posted bill. The
  * partner's list matched to our parcels by tracking number, parcels picked by hand, or the bill kept as one sum; rows
- * that match no parcel get a reason (Q4 A). It only links: the bill's books stay as posted.
+ * that match no parcel get a reason (Q4 A). A parcel charged for twice, on this list or on another bill, is named and
+ * asks what the second charge is for. It only links: the bill's books stay as posted.
  */
 @Component({
 	selector: 'app-bill-parcels',
@@ -103,6 +104,7 @@ export class BillParcels {
 			rows: this.t(counted('bp_rows_on_bill', totals.rows), { count: totals.rows }),
 			counts:
 				this.t('bp_rows_matched', { matched: totals.matched, reason: totals.withReason }) +
+				(totals.repeated ? this.t('bp_rows_repeated', { count: totals.repeated }) : '') +
 				(totals.open ? this.t('bp_rows_open', { open: totals.open }) : ''),
 			sum:
 				totals.differenceINR === 0
@@ -134,17 +136,38 @@ export class BillParcels {
 			: '';
 	});
 
-	/** The card's status of a row: matched to a parcel, given a reason, or still open. */
-	status(row: BillParcelRow): 'matched' | 'reason' | 'open' {
-		return row.shipmentId ? 'matched' : row.reason ? 'reason' : 'open';
+	/** The rows whose parcel is charged for again with no reason yet, by their place in the list. */
+	private readonly repeats = computed<ReadonlyMap<number, BillParcelRepeat>>(
+		() => new Map((this.view()?.repeats ?? []).map((repeat) => [repeat.row, repeat])),
+	);
+
+	repeatOf(at: number): BillParcelRepeat | null {
+		return this.repeats().get(at) ?? null;
 	}
 
-	noteOf(row: BillParcelRow): string {
-		return this.notes()[row.trackingNumber] ?? row.note ?? '';
+	/** The card's status of a row: given a reason, its parcel already charged for, matched to a parcel, or still open. */
+	status(row: BillParcelRow, at: number): 'matched' | 'reason' | 'repeated' | 'open' {
+		if (row.reason) return 'reason';
+		if (this.repeatOf(at)) return 'repeated';
+		return row.shipmentId ? 'matched' : 'open';
 	}
 
-	setNote(row: BillParcelRow, note: string): void {
-		this.notes.update((all) => ({ ...all, [row.trackingNumber]: note }));
+	/** Whether the row takes a reason: it matches no parcel, or its parcel is charged for again. */
+	takesReason(row: BillParcelRow, at: number): boolean {
+		return !row.shipmentId || !!row.reason || !!this.repeatOf(at);
+	}
+
+	/** What a row's typed note is kept by: a repeated parcel's rows share one tracking number, so also by its place. */
+	private keyOf(row: BillParcelRow, at: number): string {
+		return row.shipmentId ? `${at}:${row.trackingNumber}` : row.trackingNumber;
+	}
+
+	noteOf(row: BillParcelRow, at: number): string {
+		return this.notes()[this.keyOf(row, at)] ?? row.note ?? '';
+	}
+
+	setNote(row: BillParcelRow, at: number, note: string): void {
+		this.notes.update((all) => ({ ...all, [this.keyOf(row, at)]: note }));
 	}
 
 	private async run(work: (view: BillParcelsView) => Observable<BillParcelsView>): Promise<void> {
@@ -163,39 +186,41 @@ export class BillParcels {
 		}
 	}
 
-	/** Q4 A: a reason for a row that matches no parcel; "Other" waits for its note. */
-	giveReason(row: BillParcelRow, reason: ParcelRowReason | ''): Promise<void> {
-		if (reason === 'other' && !this.noteOf(row).trim()) {
-			this.setNote(row, '');
-			this.pendingOther.update((all) => ({ ...all, [row.trackingNumber]: true }));
+	/** Q4 A: a reason for a row that matches no parcel, or for a second charge; "Other" waits for its note. */
+	giveReason(row: BillParcelRow, at: number, reason: ParcelRowReason | ''): Promise<void> {
+		if (reason === 'other' && !this.noteOf(row, at).trim()) {
+			this.setNote(row, at, '');
+			this.pendingOther.update((all) => ({ ...all, [this.keyOf(row, at)]: true }));
 			return Promise.resolve();
 		}
-		return this.saveReason(row, reason || null);
+		return this.saveReason(row, at, reason || null);
 	}
 
 	/** Rows where "Other" was picked and its note is still being typed. */
 	readonly pendingOther = signal<Readonly<Record<string, boolean>>>({});
 
-	reasonOf(row: BillParcelRow): ParcelRowReason | '' {
-		return this.pendingOther()[row.trackingNumber] ? 'other' : (row.reason ?? '');
+	reasonOf(row: BillParcelRow, at: number): ParcelRowReason | '' {
+		return this.pendingOther()[this.keyOf(row, at)] ? 'other' : (row.reason ?? '');
 	}
 
-	saveNote(row: BillParcelRow): Promise<void> {
-		return this.noteOf(row).trim() ? this.saveReason(row, 'other') : Promise.resolve();
+	saveNote(row: BillParcelRow, at: number): Promise<void> {
+		return this.noteOf(row, at).trim() ? this.saveReason(row, at, 'other') : Promise.resolve();
 	}
 
-	private saveReason(row: BillParcelRow, reason: ParcelRowReason | null): Promise<void> {
+	private saveReason(row: BillParcelRow, at: number, reason: ParcelRowReason | null): Promise<void> {
 		return this.run((view) =>
 			this.gateway.reason(view.bill.id, {
 				trackingNumber: row.trackingNumber,
+				// A parcel's row is named by its place: the other charge for it has the same tracking number.
+				...(row.shipmentId ? { row: at } : {}),
 				reason,
-				note: reason === 'other' ? this.noteOf(row).trim() : null,
+				note: reason === 'other' ? this.noteOf(row, at).trim() : null,
 				version: view.match?.version ?? 0,
 			}),
 		).then(() =>
 			this.pendingOther.update((all) => {
 				const next = { ...all };
-				delete next[row.trackingNumber];
+				delete next[this.keyOf(row, at)];
 				return next;
 			}),
 		);

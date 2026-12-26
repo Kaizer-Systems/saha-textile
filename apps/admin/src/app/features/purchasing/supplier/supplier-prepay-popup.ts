@@ -1,20 +1,23 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
-import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { requestKey } from '@core/purchasing/purchasing-format';
+import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
+import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 /** Which of the supplier page's two steps the pop-up is for. */
 export type PrepayStep = 'advance' | 'use';
@@ -26,7 +29,7 @@ export type PrepayStep = 'advance' | 'use';
  */
 @Component({
 	selector: 'app-supplier-prepay-popup',
-	imports: [NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h5 class="mb-0">{{ 'supplier_prepay_title_' + step() | transloco: { name: name() } }}</h5>
@@ -70,13 +73,13 @@ export type PrepayStep = 'advance' | 'use';
 					>
 						{{ 'date' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="prepay_date"
-						type="date"
-						[max]="today"
-						[ngModel]="date()"
-						(ngModelChange)="date.set($event)"
+					<app-date-box
+						boxId="prepay_date"
+						[field]="step() === 'advance' ? 'supplierAdvance.paidOn' : 'supplierPrepaidUse.date'"
+						[follows]="follows()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="date"
 					/>
 				</div>
 				@if (step() === 'advance') {
@@ -98,7 +101,7 @@ export type PrepayStep = 'advance' | 'use';
 							}
 						</select>
 					</div>
-					@if (mode() !== 'cash' && banks().length > 1) {
+					@if (choosesFrom()) {
 						<div class="col-md-6">
 							<label
 								class="form-label-title"
@@ -113,7 +116,7 @@ export type PrepayStep = 'advance' | 'use';
 								(ngModelChange)="paidFrom.set($event)"
 							>
 								<option value="">—</option>
-								@for (b of banks(); track b.id) {
+								@for (b of payFrom(); track b.id) {
 									<option [value]="b.id">{{ b.name }}</option>
 								}
 							</select>
@@ -184,44 +187,67 @@ export type PrepayStep = 'advance' | 'use';
 })
 export class SupplierPrepayPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(ExpenseBillsGateway);
 	private readonly ledgers = inject(LedgerGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly modes = PAYMENT_MODES;
-	readonly today = indiaToday();
 	readonly step = signal<PrepayStep>('advance');
 	readonly supplierId = signal('');
 	readonly name = signal('');
 	/** "Used this month": what is still prepaid, the most that can be moved. */
 	readonly left = signal(0);
 	readonly amount = signal('');
-	readonly date = signal(indiaToday());
+	readonly date = signal('');
+	private readonly dayBox = viewChild(DateBox);
+	/** "Used this month": nothing is used before the first recharge's bill. */
+	readonly follows = signal<readonly DateThing[]>([]);
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly paidFrom = signal('');
 	readonly reference = signal('');
 	readonly note = signal('');
 	readonly banks = signal<Ledger[]>([]);
+	readonly cash = signal<Ledger[]>([]);
+	/** Where it can be paid from: the cash ledgers for cash, else the banks. */
+	readonly payFrom = computed(() => (this.mode() === 'cash' ? this.cash() : this.banks()));
+	/** "Paid from" shows only when it could come from more than one of them. */
+	readonly choosesFrom = computed(() => this.payFrom().length > 1);
+	/** The ledger picked, when it is one this way of paying can come from. */
+	private readonly from = computed(() => this.payFrom().find((ledger) => ledger.id === this.paidFrom())?.id ?? null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** This form's own key, sent with every press: the money moves once. */
+	private readonly key = requestKey('supplier-prepay');
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 
-	async start(step: PrepayStep, supplier: { id: string; name: string }, left = 0): Promise<void> {
+	async start(
+		step: PrepayStep,
+		supplier: { id: string; name: string },
+		left = 0,
+		prepaidFrom: string | null = null,
+	): Promise<void> {
 		this.step.set(step);
 		this.supplierId.set(supplier.id);
 		this.name.set(supplier.name);
 		this.left.set(left);
+		this.follows.set(step === 'use' ? [{ event: 'bill', on: prepaidFrom }] : []);
 		if (step === 'use') this.amount.set(left > 0 ? String(left) : '');
-		if (step === 'advance')
-			this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart()).catch(() => undefined)));
+		if (step === 'advance') {
+			const chart = await firstValueFrom(this.ledgers.chart()).catch(() => undefined);
+			// With several banks the API asks which one paid, and there would be none here to choose.
+			if (!chart) this.error.set(this.transloco.translate('rf_ledgers_failed'));
+			this.banks.set(bankLedgers(chart));
+			this.cash.set(cashLedgers(chart));
+		}
 	}
 
 	canSave(): boolean {
 		const value = this.amountValue();
-		if (this.busy() || value === null || value <= 0 || !this.date()) return false;
+		if (this.busy() || value === null || value <= 0 || !this.date() || this.dayBox()?.invalid()) return false;
 		if (this.step() === 'use') return value <= this.left() + 0.005;
-		return this.mode() === 'cash' || this.banks().length < 2 || !!this.paidFrom();
+		return !this.choosesFrom() || !!this.from();
 	}
 
 	async save(): Promise<void> {
@@ -232,27 +258,31 @@ export class SupplierPrepayPopup {
 		try {
 			const done =
 				this.step() === 'advance'
-					? await firstValueFrom(
-							this.gateway.payAdvance(this.supplierId(), {
-								amountINR: value,
-								paidOn: this.date(),
-								mode: this.mode(),
-								reference: this.reference().trim() || null,
-								paidFromLedgerId: this.mode() !== 'cash' && this.paidFrom() ? this.paidFrom() : null,
-							}),
-						)
+					? // Cash above the day's limit for one person is asked about, then sent again (audit A-70).
+						await askingOverLimit(this.modals, (cashOverLimit) =>
+							firstValueFrom(
+								this.gateway.payAdvance(this.supplierId(), {
+									amountINR: value,
+									paidOn: this.date(),
+									mode: this.mode(),
+									reference: this.reference().trim() || null,
+									paidFromLedgerId: this.choosesFrom() ? this.from() : null,
+									cashOverLimit,
+									requestKey: this.key,
+								}),
+							),
+						)()
 					: await firstValueFrom(
 							this.gateway.useUp(this.supplierId(), {
 								amountINR: value,
 								date: this.date(),
 								note: this.note().trim(),
+								requestKey: this.key,
 							}),
 						);
 			this.modal.close(done);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			const known = expenseBillProblemKey(message);
-			this.error.set(known ? this.transloco.translate(known.key, known.params) : message);
+			this.error.set(purchaseRefusal(error, this.transloco, EXPENSE_BILL));
 		} finally {
 			this.busy.set(false);
 		}

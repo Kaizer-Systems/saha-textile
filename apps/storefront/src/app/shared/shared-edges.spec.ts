@@ -85,6 +85,10 @@ describe('the video poster', () => {
 	});
 });
 
+vi.mock('@core/geo/geo.gateway', () => ({
+	injectCountryList: () => () => ({ version: '', countries: [], notOffered: [] }),
+}));
+
 describe('the address pop-up', () => {
 	it('leaves a PIN code in English digits as it is, and turns Bengali digits into English ones', () => {
 		const fixture = bare(AddressModal, [

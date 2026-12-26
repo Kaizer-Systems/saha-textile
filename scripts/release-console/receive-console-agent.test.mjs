@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -13,8 +14,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { UNSYNCED, installClock, tracking } from '../deploy/stand-in-clock.mjs';
 
 /**
  * receive-console.sh and the tools server's own agent (owner, 7 Dec 2026, msg 53 decision 8): started or updated from
@@ -42,8 +45,19 @@ const AGENT = {
 	'agent/env/agent.env': AGENT_ENV,
 };
 
+/** This machine's own commands without its chrony: a GitHub runner has a real one, and each test says what its server has. */
+const COMMANDS = mkdtempSync(join(tmpdir(), 'receive-commands-'));
+after(() => rmSync(COMMANDS, { recursive: true, force: true }));
+const linked = new Set();
+for (const folder of ['/usr/bin', '/bin', '/usr/sbin', '/sbin'])
+	for (const name of readdirSync(folder)) {
+		if (linked.has(name) || /^chrony/.test(name)) continue;
+		linked.add(name);
+		symlinkSync(join(folder, name), join(COMMANDS, name));
+	}
+
 /** Runs receive-console.sh as root would, with stand-in docker, id, mountpoint, chown, chgrp and stat, in `dir`. */
-function receive(dir, header, { files = {}, failOn = '', socket = true, link = false } = {}) {
+function receive(dir, header, { files = {}, failOn = '', socket = true, link = false, clock = {} } = {}) {
 	const bin = join(dir, 'bin');
 	const root = join(dir, 'opt');
 	const data = join(dir, 'mnt');
@@ -65,7 +79,7 @@ function receive(dir, header, { files = {}, failOn = '', socket = true, link = f
 	stub('stat', socket ? 'echo 998' : 'exit 1');
 	stub(
 		'docker',
-		`echo "gid=\${DOCKER_GID:-} $*" >> '${log}'; case "$*" in *'${failOn || 'never-fails'}'*) exit 1 ;; esac; [ "$1" = login ] && cat >/dev/null; exit 0`,
+		`echo "gid=\${DOCKER_GID:-} $*" >> '${log}'; [ -z "\${AGENT_STATUS_DIR:-}" ] || echo "$AGENT_STATUS_DIR" >'${dir}/agent-status'; case "$*" in *'${failOn || 'never-fails'}'*) exit 1 ;; esac; [ "$1" = login ] && cat >/dev/null; exit 0`,
 	);
 	const wanted = {
 		'server.compose.yaml': 'services: {}\n',
@@ -86,7 +100,10 @@ function receive(dir, header, { files = {}, failOn = '', socket = true, link = f
 		input: Buffer.concat([Buffer.from(header), tar]),
 		encoding: 'utf8',
 		env: {
-			PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+			// No systemd unless a test brings its own clock: this machine's own is never looked at.
+			SYSTEMD_RUN: join(dir, 'no-systemd'),
+			...clock,
+			PATH: `${bin}:${COMMANDS}`,
 			CONSOLE_SERVER_ROOT: root,
 			CONSOLE_DATA_MOUNT: data,
 			CONSOLE_TUNNEL_UID: String(process.getuid?.() ?? 0),
@@ -205,4 +222,56 @@ test('Infisical not read this time (agent/keep alone) leaves the running agent a
 		// The marker beside other files is not the marker: those are checked as an agent's files.
 		const mixed = receive(dir, START, { files: { ...AGENT, 'agent/keep': '' } });
 		assert.match(mixed.stderr, /holds a file that is not the agent’s/);
+	}));
+
+test('the console’s own server gets what keeps its clock, and its agent reads the report from this server’s own folder', () =>
+	inFolder((dir) => {
+		const clock = installClock({ dir, chrony: 'missing', says: [UNSYNCED, tracking(20)] });
+		const r = receive(dir, START, { files: AGENT, clock: clock.env });
+		assert.equal(r.status, 0, r.stderr);
+		assert.equal(r.stderr, '');
+		// Once the console runs, and before the agent that sends the report.
+		assert.match(
+			r.stdout,
+			/The console runs on its server;[^]*Checking this server's clock\nInstalling chrony[^]*The clock's report [^]*The clock is right\n[^]*Server agent started/,
+		);
+		// A console already runs here, so its clock is never set in one jump.
+		assert.equal(clock.noStep(), 'DAEMON_OPTS="-F 1 -R"\n');
+		assert.equal(clock.read('chrony/conf.d/saha-textile.conf'), 'makestep 1 3\n');
+		assert.match(
+			clock.read('units/saha-textile-clock-status.service'),
+			new RegExp(`\\nEnvironment=SAHA_TEXTILE_ROOT=${r.root}\\nExecStart=`),
+		);
+		// This script's umask is 077: what systemd and chrony read is readable all the same.
+		for (const [path, mode] of [
+			['chrony/conf.d', 0o755],
+			['chrony/conf.d/saha-textile.conf', 0o644],
+			['sbin/clock-status', 0o755],
+			['units/saha-textile-clock-status.timer', 0o644],
+		])
+			assert.equal(statSync(clock.path(path)).mode & 0o777, mode, path);
+		assert.equal(readFileSync(join(dir, 'agent-status'), 'utf8'), `${join(r.root, 'status')}\n`);
+		// The agent's Compose part mounts that folder, and a server of the shop its own.
+		assert.match(
+			readFileSync(join(ROOT, 'docker/release-console-agent/compose.yaml'), 'utf8'),
+			/\n {6}- \$\{AGENT_STATUS_DIR:-\/opt\/saha-textile\/status\}:\/host\/status:ro\n/,
+		);
+	}));
+
+test('a clock that is off or unknown is said, and the console and its agent run all the same', () =>
+	inFolder((dir) => {
+		const clock = installClock({ dir, says: [tracking(-90_000)] });
+		const off = receive(dir, START, { files: AGENT, clock: clock.env });
+		assert.equal(off.status, 0, off.stderr);
+		assert.match(
+			off.stderr,
+			/^WARNING: The console runs, but this server's clock is 90000 ms fast; chrony corrects it/,
+		);
+		assert.match(off.stdout, /Server agent started or updated/);
+		assert.equal(clock.noStep(), null, 'a chrony that runs is left alone');
+		clock.says([UNSYNCED]);
+		assert.match(
+			receive(dir, START, { clock: clock.env }).stderr,
+			/^WARNING: The console runs, but chrony has no answer from its time servers/,
+		);
 	}));

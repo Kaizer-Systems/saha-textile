@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
 import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
 
@@ -55,7 +57,14 @@ export class MongoTdsRepository implements TdsRepository {
 
 	async insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = challan;
-		await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		try {
+			await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		} catch (error) {
+			// The once-only key: a challan already stands for this month, section, line, payees and CIN (`TDS_CHALLAN_KEY`).
+			if ((error as { code?: number }).code === 11000)
+				throw new Error('tds_challan_already_recorded', { cause: error });
+			throw error;
+		}
 	}
 
 	async tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void> {
@@ -64,6 +73,58 @@ export class MongoTdsRepository implements TdsRepository {
 			{ $set: { challanId } },
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async claimMonth(
+		month: string,
+		code: string,
+		context: TransactionContext,
+	): Promise<{ deductions: TdsDeduction[]; challans: TdsChallan[] }> {
+		const session = sessionFrom(context);
+		const ofMonth = { code, date: { $gte: `${month}-01`, $lte: `${month}-31` } };
+		// The claim: two transactions over one month and section meet on these writes (a new value each time, so it is
+		// always a write).
+		await TdsDeductionModel.updateMany(ofMonth, { $set: { tieRun: randomUUID() } }, { session }).exec();
+		const deductions = await TdsDeductionModel.find(ofMonth)
+			.session(session ?? null)
+			.sort({ date: 1, createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		const challans = await TdsChallanModel.find({ month, code })
+			.session(session ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return { deductions: deductions.map(deductionOf), challans: challans.map(challanOf) };
+	}
+
+	async undoChallan(
+		id: string,
+		undone: NonNullable<TdsChallan['undone']>,
+		context?: TransactionContext,
+	): Promise<TdsChallan | null> {
+		const session = sessionFrom(context);
+		// The claim: only a challan nobody has undone takes the mark, so two undos at once leave one.
+		const doc = await TdsChallanModel.findOneAndUpdate(
+			{ _id: id, $or: [{ undone: null }, { undone: { $exists: false } }] },
+			{ $set: { undone } },
+			{ returnDocument: 'after', session },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) return null;
+		await TdsDeductionModel.updateMany({ challanId: id }, { $set: { challanId: null } }, { session }).exec();
+		return challanOf(doc);
+	}
+
+	async reverseReceivables(receiptId: string, context?: TransactionContext): Promise<void> {
+		await TdsReceivableModel.updateMany(
+			{ receiptId },
+			{ $set: { reversed: true } },
+			{ session: sessionFrom(context) },
+		)
+			// Never without its filter: a path the schema does not declare must not be dropped from it.
+			.setOptions({ strictQuery: false })
+			.exec();
 	}
 
 	async challans(): Promise<TdsChallan[]> {

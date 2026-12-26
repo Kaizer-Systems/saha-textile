@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway, followHandoff } from '@core/checkout/checkout.gateway';
@@ -24,13 +24,21 @@ const quoteData = signal<unknown>(undefined);
 const cartData = signal<unknown>(undefined);
 const currencyData = signal<unknown>(undefined);
 const refetch = vi.fn();
+const cartItems$ = new BehaviorSubject<unknown[]>([]);
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => Options) => {
 		const name = String(options().queryKey[1]);
 		held.options.set(name, options);
-		if (name === 'quote') return { data: quoteData };
+		if (name === 'quote')
+			return {
+				data: quoteData,
+				isError: () => false,
+				error: () => null,
+				isPlaceholderData: () => false,
+				refetch,
+			};
 		return name === 'currencies' ? { data: currencyData } : { data: cartData, refetch };
 	},
 }));
@@ -84,7 +92,7 @@ const render = ({
 			},
 			{ provide: AccountStore, useValue: { user: () => user } },
 			{ provide: SettingStore, useValue: { selectedCurrency: () => currency, setCurrency } },
-			{ provide: CartFacade, useValue: { deleteCart } },
+			{ provide: CartFacade, useValue: { cartItems$, deleteCart } },
 		],
 	});
 	TestBed.overrideComponent(Checkout, { set: { imports: [], template: '' } });
@@ -99,6 +107,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
 	coupons: [] as unknown[],
 	totals: { total: 1_000, totalINR: 1_000 },
 	payBlocked: null,
+	seen: 'seen_1',
 	...over,
 });
 const reason = (entry: Record<string, unknown>) => JSON.stringify({ amountINR: 0, lineIds: ['l1'], ...entry });
@@ -106,6 +115,7 @@ const reason = (entry: Record<string, unknown>) => JSON.stringify({ amountINR: 0
 afterEach(() => {
 	quoteData.set(undefined);
 	cartData.set(undefined);
+	cartItems$.next([]);
 	currencyData.set(undefined);
 	refetch.mockClear();
 	vi.mocked(followHandoff).mockClear();
@@ -200,6 +210,17 @@ describe('Shop checkout: choices, queries and actions', () => {
 		expect(page.couponMoney(5)).toBe('£5.00');
 	});
 
+	it('writes the paise taken off or added to reach whole rupees, for an order in rupees only', () => {
+		const { page } = render();
+		expect(page.roundOff()).toBeNull();
+		const rounded = (roundOffINR: number | undefined, currency = 'INR') => {
+			quoteData.set(quote({ currency, totals: { total: 1_000, totalINR: 1_000, roundOffINR } }));
+			return page.roundOff();
+		};
+		expect([rounded(-3), rounded(2)]).toEqual(['−₹3', '+₹2']);
+		expect([rounded(0), rounded(undefined), rounded(-3, 'GBP')]).toEqual([null, null, null]);
+	});
+
 	it('pictures a line by its thumbnail, else its card picture, else the stand-in', () => {
 		const { page } = render();
 		expect(page.imageOf('l1')).toBe('assets/images/product.png');
@@ -217,8 +238,8 @@ describe('Shop checkout: choices, queries and actions', () => {
 
 	it('marks a below-the-shortest-cut piece without a length when the cart gives none', () => {
 		const { page } = render();
-		cartData.set({ lines: [{ id: 'l1', problem: 'below_shortest_cut' }] });
-		expect(page.problemWords('l1')).toBe('cart_line_below_shortest_cut()');
+		const line = { lineId: 'l1', problem: 'below_shortest_cut', available: null };
+		expect(page.problemWords(line as never)).toBe('cart_line_below_shortest_cut(0,)');
 	});
 
 	it('words a line: its coupon share, a sale piece left out of a coupon, full price', () => {
@@ -308,11 +329,23 @@ describe('Shop checkout: choices, queries and actions', () => {
 		expect(() => page.afterGatewayReturn()).not.toThrow();
 	});
 
-	it('removes a line and reads the cart again', () => {
+	it('removes a line, and prices and reads the bag again whenever the bag has changed', () => {
 		const { page, deleteCart } = render();
+		const keys = () => ['quote', 'cart'].map((name) => JSON.stringify(held.options.get(name)?.().queryKey));
+		const line = { id: 'l1', variation_id: null, quantity: 2, sub_total: 900 };
+		cartItems$.next([line, { ...line, id: 'l2' }]);
+		const both = keys();
+
 		page.removeLine('l1');
 		expect(deleteCart).toHaveBeenCalledWith('l1');
-		expect(refetch).toHaveBeenCalled();
+		// The server's answer is what changes the bag, so nothing is read before the line is out.
+		expect(keys()).toEqual(both);
+		cartItems$.next([{ ...line, id: 'l2' }]);
+		const one = keys();
+		expect(one.every((key, index) => key !== both[index])).toBe(true);
+		// The header's cart can change it too: fewer of a piece.
+		cartItems$.next([{ ...line, id: 'l2', quantity: 1 }]);
+		expect(keys().every((key, index) => key !== one[index])).toBe(true);
 	});
 
 	describe('Pay', () => {
@@ -343,11 +376,11 @@ describe('Shop checkout: choices, queries and actions', () => {
 			expect(page.error()).toBeNull();
 		});
 
-		it('says the payment could not start when placing fails', async () => {
+		it('says no answer came when placing fails on the way', async () => {
 			const { page } = render({ gateway: { place: () => throwError(() => new Error('down')) } });
 			quoteData.set(quote());
 			await page.pay();
-			expect(page.error()).toBe('chk_pay_failed');
+			expect(page.payProblem()).toBe('chk_no_answer');
 			expect(page.busy()).toBe(false);
 			expect(followHandoff).not.toHaveBeenCalled();
 		});

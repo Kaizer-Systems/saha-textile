@@ -118,7 +118,7 @@ describe('a GSTIN’s input and output tax by month (B11)', () => {
 	it('reads only the GSTIN’s locations, from each GST ledger found by its role, over the months asked', async () => {
 		const { service, books, drafts } = build();
 		await service.months(query());
-		const stores = ['loc_bar', 'loc_gariahat'];
+		const stores = { every: false, ids: ['loc_bar', 'loc_gariahat'] };
 		expect(books.statementLines.mock.calls.map(([id]) => id).sort()).toEqual([
 			'led_in_c',
 			'led_in_s',
@@ -141,7 +141,7 @@ describe('a GSTIN’s input and output tax by month (B11)', () => {
 		expect(books.balanceBefore.mock.calls[0]).toEqual([
 			'led_in_c',
 			'2026-10-01',
-			['loc_bar', 'loc_gariahat', 'loc_new'],
+			{ every: false, ids: ['loc_bar', 'loc_gariahat', 'loc_new'] },
 		]);
 	});
 

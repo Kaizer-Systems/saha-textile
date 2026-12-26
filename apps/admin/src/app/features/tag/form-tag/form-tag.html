@@ -3,7 +3,6 @@
 	[formGroup]="form"
 	(ngSubmit)="submit()"
 >
-	@if (isBlog()) {
 	<app-language-switch
 		[locales]="locales"
 		[active]="fields.locale()"
@@ -11,7 +10,6 @@
 		(changed)="switchLanguage($event)"
 		(gapChosen)="openLanguageGap($event)"
 	/>
-	}
 	<app-form-fields
 		[label]="'tag_name' | transloco "
 		[for]="'name'"
@@ -31,7 +29,6 @@
 		<div class="invalid-feedback">{{ 'tag_name_is_required' | transloco }}</div>
 		}
 	</app-form-fields>
-	@if (isBlog()) {
 	<app-form-fields
 		[label]="'url_slug' | transloco"
 		[for]="'slug'"
@@ -48,7 +45,6 @@
 		<div class="invalid-feedback d-block">{{ 'url_slug_invalid' | transloco }}</div>
 		}
 	</app-form-fields>
-	}
 	<app-form-fields
 		[label]="'description' | transloco"
 		[for]="'description'"
@@ -80,9 +76,7 @@
 				<span class="switch-state"></span>
 			</label>
 		</div>
-		@if (isBlog()) {
 		<p class="help-text">{{ 'blog_term_status_help' | transloco }}</p>
-		}
 	</app-form-fields>
 	<app-button [id]="'tag_btn'">{{ (type() === 'create' ? 'save_tag' : 'update_tag') | transloco }}</app-button>
 </form>

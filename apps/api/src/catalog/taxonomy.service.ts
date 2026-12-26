@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, Optional, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	Optional,
+	NotFoundException,
+} from '@nestjs/common';
 import {
 	AdminCategoryRow,
 	AttributeDefinition,
 	Category,
 	CategoryPlacement,
 	type AdminAttributeWrite,
+	type AdminCategorySaved,
 	type AdminCategoryWrite,
 	type CategoryHsnImpact,
 	type Product,
@@ -22,6 +30,7 @@ import type {
 import { SearchVocabularyService } from './search-vocabulary.service';
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import {
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
@@ -82,6 +91,8 @@ export class TaxonomyService {
 		@Optional()
 		@Inject(SEARCH_OUTBOX)
 		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		/** Whether the category's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'categoryNote'> | null = null,
 	) {}
 
 	async listCategories(): Promise<AdminCategoryRow[]> {
@@ -153,7 +164,11 @@ export class TaxonomyService {
 		};
 	}
 
-	async saveCategory(id: string | null, body: AdminCategoryWrite, actorUserId: string | null) {
+	async saveCategory(
+		id: string | null,
+		body: AdminCategoryWrite,
+		actorUserId: string | null,
+	): Promise<AdminCategorySaved> {
 		// A search word or "show first" category reaches the categories under it through the tree.
 		this.vocabulary?.invalidate();
 		if (!body.name['en']?.trim()) throw new BadRequestException('A category needs an English name');
@@ -219,7 +234,8 @@ export class TaxonomyService {
 				? { returnableFrom: existing.returnable, returnableTo: category.returnable }
 				: {}),
 		});
-		return { id: categoryId };
+		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
+		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}
 
 	/** Every product filed under the category (any status), read a page at a time. */
@@ -324,9 +340,16 @@ export class TaxonomyService {
 		return this.attributes.listAll();
 	}
 
-	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null) {
+	/**
+	 * Adds an attribute or changes one. `held` is the signed-in person's permissions when a person is saving (the
+	 * route passes them): a code that is not stored yet needs Add attributes, a stored one needs Edit attributes. A
+	 * caller that is not a person passes none and is not asked.
+	 */
+	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null, held?: readonly string[]) {
 		if (!body.label['en']?.trim()) throw new BadRequestException('An attribute needs an English name');
 		const existing = await this.attributes.findByCode(body.code);
+		if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
+			throw new ForbiddenException('Insufficient permissions');
 		const used = await this.usedTerms(body.code);
 		const kept = new Set(body.terms.map((term) => term.code));
 		const removed = [...used].filter((code) => !kept.has(code));

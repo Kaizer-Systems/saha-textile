@@ -177,7 +177,6 @@ const build = (options: Options = {}) => {
 				undefined,
 				options.stockRead as never,
 				options.orders as never,
-				undefined,
 				options.bundleReader as never,
 				options.bundleRepo as never,
 			);

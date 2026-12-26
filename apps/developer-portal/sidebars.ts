@@ -248,7 +248,12 @@ const sidebars: SidebarsConfig = {
 				{
 					type: 'category',
 					label: 'Messages',
-					items: ['admin/inbox-and-mailboxes', 'admin/communications', 'admin/notifications-settings'],
+					items: [
+						'admin/inbox-and-mailboxes',
+						'admin/communications',
+						'admin/notifications-settings',
+						'admin/offer-sms-hours',
+					],
 				},
 				'admin/insights',
 				{
@@ -256,10 +261,12 @@ const sidebars: SidebarsConfig = {
 					label: 'People and settings',
 					items: [
 						'admin/users-roles-and-audit',
+						'admin/date-rules',
 						'admin/stores',
 						'admin/shipping',
 						'admin/currencies-and-payments',
 						'admin/languages',
+						'admin/countries-not-offered',
 						'admin/document-formats',
 						'admin/document-numbering',
 						'admin/image-profiles',

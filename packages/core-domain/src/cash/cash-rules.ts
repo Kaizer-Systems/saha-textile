@@ -13,6 +13,8 @@ import type {
 	PettyExpense,
 } from '@saha-textile/contracts';
 
+import { addDays } from '../days/days';
+
 /**
  * Cash (accounts brief O1–O14, the posting rules "Petty expense", "Cash deposited", "Cash short written off / excess",
  * and the ten ways to settle a difference). Pure rules: what a count adds up to, what a close count answers, what each
@@ -211,9 +213,7 @@ export function suspenseRelease(amountPaise: number): CashPostingLine[] {
 
 /** The day an excess leaves suspense: the settlement day plus the days set in Settings › Cash boxes. */
 export function suspenseUntil(today: string, days: number): string {
-	const at = new Date(`${today}T00:00:00Z`);
-	at.setUTCDate(at.getUTCDate() + days);
-	return at.toISOString().slice(0, 10);
+	return addDays(today, days);
 }
 
 /* ------------------------------------------------------------------ moving cash (O3 "typed here") */
@@ -250,12 +250,15 @@ export function gstInside(
 	return { taxablePaise, cgstPaise, sgstPaise: tax - cgstPaise, igstPaise: 0 };
 }
 
-/** "Petty expense": the head (and input GST on a GST bill with our GSTIN) against the box. */
+/**
+ * "Petty expense": the head against the box, with input GST beside it on a GST bill whose tax is claimed. A blocked
+ * bill's tax (its head, or no GSTIN of ours on it) stays in the expense.
+ */
 export function pettyPosting(
 	expense: Pick<PettyExpense, 'headLedgerId' | 'amountPaise' | 'gst'>,
 	boxLedgerId: string,
 ): CashPostingLine[] {
-	const gst = expense.gst;
+	const gst = expense.gst?.credit === 'blocked' ? null : expense.gst;
 	const lines = [dr({ id: expense.headLedgerId }, gst ? gst.taxablePaise : expense.amountPaise)];
 	if (gst) {
 		if (gst.cgstPaise) lines.push(dr({ role: 'input_cgst' }, gst.cgstPaise));

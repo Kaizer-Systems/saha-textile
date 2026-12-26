@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollService } from '../src/payroll/payroll.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Payroll (accounts brief S): employees, attendance, and the monthly run approved, posted and paid. */
 
@@ -11,7 +12,8 @@ const at = '2026-12-01T06:00:00.000Z';
 const now = new Date(at);
 const refusal = (code: string) => ({ response: { message: code } });
 const clerk = { userId: 'adm_clerk', permissions: ['accounts.edit'] } as never;
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+/** Someone who approves, posts and pays payroll, and may lock the books. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.lock'] } as never;
 
 const employee = (id: string, name: string, each: number, over: Partial<Employee> = {}): Employee => ({
 	name,
@@ -79,6 +81,8 @@ interface Options {
 	/** F-20: the leave record's rows (the daily attendance service); none: the days employed alone. */
 	leaveRecord?: Attendance['rows'];
 	locations?: { id: string; stateCode: string }[];
+	/** The API's own check of days; none: the service as built by hand, which judges no day. */
+	dateRules?: boolean;
 }
 
 function build(options: Options = {}) {
@@ -125,8 +129,11 @@ function build(options: Options = {}) {
 			{ id: 'g_cl', systemKey: 'current_liabilities' },
 			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
+			{ id: 'g_bank', systemKey: 'bank_accounts' },
 		],
 		ledgers: [
+			// The bank the net pay leaves from: money is paid only from a bank or cash ledger.
+			{ id: 'led_hdfc', groupId: 'g_bank', name: 'HDFC current account', roles: [], active: true },
 			{ id: 'led_salaries', groupId: 'g_ind', name: 'Salaries and wages', roles: [] },
 			{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
 			{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
@@ -162,6 +169,13 @@ function build(options: Options = {}) {
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		null,
 		options.leaveRecord ? ({ fromLeaveRecord: vi.fn(async () => options.leaveRecord) } as never) : null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		options.dateRules ? dateRulesOver() : null,
 	);
 	return { service, employees, attendance, runs, ledger, audit, people, runStore, chart };
 }
@@ -367,7 +381,94 @@ describe('attendance (S8)', () => {
 		});
 	});
 
-	it('says on locking which rows differ from the leave record, and nothing when saving without a lock (F-20)', async () => {
+	describe('takes the days of its own month only, up to today (date rules)', () => {
+		/** Thu 10 Dec 2026, 11:00 in India. */
+		const DEC_10 = new Date('2026-12-10T05:30:00.000Z');
+		const DOUBLE = { reason: 'Puja sale', pay: { kind: 'multiple' as const, times: 2 }, share: 1 };
+		const row = (employeeId: string, days: string[] = [], paidDays = 20) => ({
+			employeeId,
+			paidDays,
+			leaveTaken: 0,
+			note: '',
+			extraDays: days.map((day) => ({ day, ...DOUBLE })),
+		});
+		const sheet = (month: string, rows: Attendance['rows']): Attendance => ({
+			month,
+			daysInMonth: 30,
+			rows,
+			lockedAt: null,
+			lockedBy: null,
+			version: 0,
+		});
+		const saving = (kept: Attendance[] = []) => {
+			const { service, attendance } = build({ dateRules: true, attendance: kept });
+			const save = (month: string, rows: Attendance['rows'], now = DEC_10) =>
+				refusedDay(service.saveAttendance(month, { rows, lock: false, version: 0 }, clerk, now));
+			return { save, attendance };
+		};
+
+		it('an extra day of another month, or one still to come, is refused and nothing is saved', async () => {
+			const { save, attendance } = saving();
+			expect(await save('2026-11', [row('emp_priya'), row('emp_meera', ['2026-11-08', '2026-09-20'])])).toEqual({
+				code: 'date_before_event',
+				path: 'rows.1.extraDays.1.day',
+				field: 'attendance.extraDay',
+				sent: '2026-09-20',
+				first: '2026-11-01',
+				last: '2026-11-30',
+			});
+			expect(await save('2026-11', [row('emp_meera', ['2026-12-06'])])).toMatchObject({
+				code: 'date_after_event',
+				last: '2026-11-30',
+			});
+			expect(await save('2026-12', [row('emp_meera', ['2026-12-13'], 10)])).toMatchObject({
+				code: 'date_after_today',
+				first: '2026-12-01',
+				last: '2026-12-10',
+			});
+			expect(attendance.save).not.toHaveBeenCalled();
+			// A day with two rules of pay stands twice, and two people worked the same day.
+			const worked = [row('emp_meera', ['2026-12-06', '2026-12-06'], 10), row('emp_priya', ['2026-12-06'], 10)];
+			expect(await save('2026-12', worked)).toBe('taken');
+			expect(attendance.save.mock.calls[0]?.[0].rows).toEqual(worked);
+		});
+
+		it('a month still to come has no sheet, by India’s day', async () => {
+			const { save } = saving();
+			expect(await save('2027-01', [row('emp_meera', [], 0)])).toEqual({
+				code: 'date_after_today',
+				path: 'month',
+				field: 'attendance.month',
+				sent: '2027-01',
+				first: undefined,
+				last: '2026-12',
+			});
+			// 00:10 on 1 January in India, still December in UTC.
+			expect(await save('2027-01', [row('emp_meera', [], 0)], new Date('2026-12-31T18:40:00.000Z'))).toBe(
+				'taken',
+			);
+		});
+
+		it('what a saved sheet already holds stays: it is put right without being judged again', async () => {
+			const kept = [
+				sheet('2026-11', [row('emp_meera', ['2026-09-20'])]),
+				sheet('2027-05', [{ ...row('emp_meera', [], 0), extraDays: undefined }]),
+			];
+			expect(await saving(kept).save('2026-11', [row('emp_meera', ['2026-09-20'], 19)])).toBe('taken');
+			expect(await saving(kept).save('2027-05', [row('emp_meera', [], 0)])).toBe('taken');
+			// Another day of that kind, or the same one for somebody else, is new.
+			expect(await saving(kept).save('2026-11', [row('emp_meera', ['2026-09-20', '2026-09-27'])])).toMatchObject({
+				path: 'rows.0.extraDays.1.day',
+				sent: '2026-09-27',
+			});
+			expect(await saving(kept).save('2026-11', [row('emp_priya', ['2026-09-20'])])).toMatchObject({
+				path: 'rows.0.extraDays.0.day',
+				sent: '2026-09-20',
+			});
+		});
+	});
+
+	it('refuses the first lock, and says which rows differ from the leave record when a locked month is put right (F-20)', async () => {
 		const leaveRecord = [
 			{ employeeId: 'emp_meera', paidDays: 28, leaveTaken: 2, note: 'LOP 2' },
 			{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
@@ -384,37 +485,49 @@ describe('attendance (S8)', () => {
 			clerk,
 		);
 		expect(open).not.toHaveProperty('leaveDifferences');
-		const { service, attendance } = build({ leaveRecord });
-		const locked = await service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now);
+		// The sheet never takes the first lock (the daily attendance's, with its checks): nothing is saved.
+		const unlocked = build({ leaveRecord });
+		await expect(
+			unlocked.service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk),
+		).rejects.toMatchObject(refusal('attendance_lock_on_days'));
+		expect(unlocked.attendance.save).not.toHaveBeenCalled();
+		// A month the daily attendance locked, put right by someone who may change days: the answer says what differs.
+		const editor = { userId: 'adm_hr', permissions: ['payroll.edit', 'attendance.edit'] } as never;
+		const { service, attendance } = build({ leaveRecord, attendance: [lockedAttendance(rows)] });
+		const locked = await service.saveAttendance('2026-11', { rows, lock: false, version: 1 }, editor);
 		expect(locked.leaveDifferences).toEqual([
 			{ employeeId: 'emp_meera', paidDays: 30, expectedPaidDays: 28, leaveTaken: 0, expectedLeaveTaken: 2 },
 			{ employeeId: 'emp_rahul', paidDays: 0, expectedPaidDays: 0, leaveTaken: 1, expectedLeaveTaken: 0 },
 		]);
-		// The differences are the lock's answer only, never kept with the month.
+		// The differences are the answer only, never kept with the month.
 		expect(attendance.save.mock.calls.at(-1)?.[0]).not.toHaveProperty('leaveDifferences');
 	});
 
-	it('saves it first, then over its version, and locks it with who and when', async () => {
+	it('saves it first, then over its version, and never takes the first lock', async () => {
 		const { service, attendance } = build();
 		const rows = [{ employeeId: 'emp_meera', paidDays: 30, leaveTaken: 0, note: '' }];
-		const first = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk, now);
+		const first = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk);
 		expect(attendance.save).toHaveBeenLastCalledWith(
 			expect.objectContaining({ lockedAt: null, lockedBy: null, version: 0 }),
 			null,
 		);
 		expect(first.version).toBe(0);
-		const locked = await service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now);
+		const again = await service.saveAttendance('2026-11', { rows, lock: false, version: 0 }, clerk);
 		expect(attendance.save).toHaveBeenLastCalledWith(expect.anything(), 0);
-		expect(locked).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', daysInMonth: 30, version: 1 });
-		const nobody = await build().service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, undefined);
-		expect(nobody.lockedBy).toBeNull();
+		expect(again).toMatchObject({ lockedAt: null, lockedBy: null, daysInMonth: 30, version: 1 });
+		// Locking is the daily attendance's: asked for here it is refused, whoever asks, and nothing more is saved.
+		for (const who of [clerk, undefined])
+			await expect(
+				service.saveAttendance('2026-11', { rows, lock: true, version: 1 }, who),
+			).rejects.toMatchObject(refusal('attendance_lock_on_days'));
+		expect(attendance.save).toHaveBeenCalledTimes(2);
 	});
 
 	it('puts a locked month right only with “Edit attendance” while its run is a draft, and keeps it locked (AT-D2, F-20)', async () => {
 		const editor = { userId: 'adm_hr', permissions: ['accounts.edit', 'attendance.edit'] } as never;
 		const rows = [{ employeeId: 'emp_meera', paidDays: 29, leaveTaken: 1, note: 'LOP 1' }];
 		const write = { rows, lock: false, version: 1 };
-		const put = await build({ attendance: [S5_ATTENDANCE] }).service.saveAttendance('2026-11', write, editor, now);
+		const put = await build({ attendance: [S5_ATTENDANCE] }).service.saveAttendance('2026-11', write, editor);
 		expect(put).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', rows });
 		expect(put.leaveDifferences).toEqual([
 			{ employeeId: 'emp_meera', paidDays: 29, expectedPaidDays: 30, leaveTaken: 1, expectedLeaveTaken: 0 },
@@ -623,6 +736,13 @@ describe('the monthly run (S5)', () => {
 	});
 });
 
+type Built = ReturnType<typeof build>;
+/** A person's record saved again with something changed, as its form saves it. */
+const change = (built: Built, id: string, over: Partial<Employee>) => {
+	const e = built.people.get(id) as Employee;
+	return built.employees.save({ ...e, ...over }, e.version);
+};
+
 describe('approving, posting and paying the run (S5)', () => {
 	const prepared = async (options: Options = {}) => {
 		const built = build({ attendance: [S5_ATTENDANCE], ...options });
@@ -653,6 +773,112 @@ describe('approving, posting and paying the run (S5)', () => {
 		const missing = service.step('2026-10', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		await expect(missing).rejects.toBeInstanceOf(NotFoundException);
 		await expect(missing).rejects.toMatchObject(refusal('payroll_run_not_found'));
+	});
+
+	it.each([
+		[
+			'paid days lowered on the sheet',
+			({ service }: Built) =>
+				service.saveAttendance(
+					'2026-11',
+					{
+						rows: S5_ATTENDANCE.rows.map((r) =>
+							r.employeeId === 'emp_meera' ? { ...r, paidDays: 10 } : r,
+						),
+						lock: false,
+						version: S5_ATTENDANCE.version,
+					},
+					{ userId: 'adm_clerk', permissions: ['attendance.edit'] } as never,
+				),
+			['Meera'],
+		],
+		['a leaving date', (b: Built) => change(b, 'emp_sudip', { leftOn: '2026-11-05' }), ['Sudip']],
+		[
+			'a salary lowered',
+			(b: Built) =>
+				change(b, 'emp_rahul', {
+					structure: { basic: 7_000, da: 0, hra: 0, special: 7_000, conveyance: 0, other: 0 },
+				}),
+			['Rahul'],
+		],
+		[
+			'an advance given',
+			(b: Built) => change(b, 'emp_meera', { advanceDueINR: 2_000, advancePerMonthINR: 500 }),
+			['Meera'],
+		],
+		['a tax declaration', (b: Built) => change(b, 'emp_sudip', { taxRegime: 'old' }), ['Sudip']],
+		['a scheme ticked off for one person', (b: Built) => change(b, 'emp_priya', { pfOn: false }), ['Priya']],
+	] as [string, (built: Built) => unknown, string[]][])(
+		'refuses a draft prepared before %s, names who it changes, and approves it once prepared again',
+		async (_, changed, names) => {
+			const built = await prepared();
+			const { service } = built;
+			expect((await service.getRun('2026-11'))?.outOfDate).toBeNull();
+			await changed(built);
+			expect((await service.getRun('2026-11'))?.outOfDate?.map((c) => c.name)).toEqual(names);
+			const refused = service.step(
+				'2026-11',
+				{ to: 'approved', version: 0, bankLedgerId: null, paidOn: null },
+				ca,
+			);
+			await expect(refused).rejects.toBeInstanceOf(ConflictException);
+			await expect(refused).rejects.toMatchObject(refusal('payroll_prepare_again'));
+			const again = await service.prepare('2026-11', now);
+			expect((await service.getRun('2026-11'))?.outOfDate).toBeNull();
+			const approve = service.step(
+				'2026-11',
+				{ to: 'approved', version: again.version, bankLedgerId: null, paidOn: null },
+				ca,
+				now,
+			);
+			// A leaving date leaves the locked sheet paying days not worked: that is put right on the sheet first.
+			if (names[0] === 'Sudip' && again.paidBeyondEmployment?.length)
+				await expect(approve).rejects.toMatchObject(refusal('payroll_paid_beyond_employment'));
+			else await expect(approve).resolves.toMatchObject({ status: 'approved' });
+		},
+	);
+
+	it('a change that moves no figure leaves the draft right, and an approved run is never called out of date', async () => {
+		const built = await prepared();
+		await change(built, 'emp_meera', { uan: '100200300400', department: 'Sarees' });
+		expect((await built.service.getRun('2026-11'))?.outOfDate).toBeNull();
+		await built.service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		await change(built, 'emp_sudip', { leftOn: '2026-11-05' });
+		expect((await built.service.getRun('2026-11'))?.outOfDate).toBeNull();
+		expect(await built.service.getRun('2026-10')).toBeNull();
+	});
+
+	it('attendance put right at the same moment as the approval: one of the two is refused, never both kept', async () => {
+		const { service, attendance, runStore } = await prepared();
+		// The sheet is saved by someone else between the comparison and the approval's own save of it.
+		attendance.save.mockRejectedValueOnce(new Error('attendance_changed'));
+		await expect(
+			service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now),
+		).rejects.toMatchObject(refusal('payroll_prepare_again'));
+		expect(runStore.get('2026-11')?.status).toBe('draft');
+		// The approval saves the sheet over the version it compared, so a later save finds it moved on.
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		expect(attendance.save).toHaveBeenLastCalledWith(S5_ATTENDANCE, S5_ATTENDANCE.version, { session: 'tx' });
+	});
+
+	it('posts a month from its last day in India on, never dated a day to come', async () => {
+		const { service, ledger, runStore } = await prepared();
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		const post = (at: string) =>
+			service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca, new Date(at));
+		// Half past eleven at night on the 29th in India.
+		await expect(post('2026-11-29T18:00:00.000Z')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'payroll_month_not_over', params: { month: '2026-11' } }] },
+		});
+		expect([ledger.post.mock.calls.length, runStore.get('2026-11')?.status]).toEqual([0, 'approved']);
+		// One minute past midnight on the 30th, though it is still the 29th in London.
+		expect(await post('2026-11-29T18:31:00.000Z')).toMatchObject({ status: 'posted' });
+		expect(ledger.post).toHaveBeenCalledWith(
+			expect.objectContaining({ date: '2026-11-30' }),
+			expect.anything(),
+			'adm_ca',
+		);
 	});
 
 	it('posts one journal per location, making the payroll ledgers it lacks, and takes recovered advances off what is due', async () => {
@@ -727,21 +953,39 @@ describe('approving, posting and paying the run (S5)', () => {
 		expect(posted).toMatchObject({ status: 'posted', voucherId: 'jv_1', version: 2 });
 	});
 
-	it('never leaves an advance below nothing, posting by nobody when no one is signed in', async () => {
-		const { service, people, employees, ledger } = await prepared();
-		// Her advance was cut to ₹400 after the run recovered ₹1,000 of it.
-		people.set('emp_priya', { ...(people.get('emp_priya') as Employee), advanceDueINR: 400 });
+	it('never takes more of an advance than is due, and is posted only by someone who may pay payroll', async () => {
+		const { service, people, ledger } = await prepared();
 		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
-		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, undefined);
-		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
+		// Posting is the "Pay payroll" permission's: nobody, and someone who may only approve, post nothing.
+		const approver = { userId: 'adm_owner', permissions: ['payroll.approve'] } as never;
+		for (const who of [undefined, approver])
+			await expect(
+				service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, who),
+			).rejects.toMatchObject(refusal('payroll_payer_only'));
+		expect(ledger.post).not.toHaveBeenCalled();
+		// Only ₹400 is due of the ₹1,000 the run takes: refused, naming her, and nothing is taken off it.
+		const priya = people.get('emp_priya') as Employee;
+		people.set('emp_priya', { ...priya, advanceDueINR: 400 });
+		await expect(
+			service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca),
+		).rejects.toMatchObject({
+			response: {
+				message: 'payroll_advance_over',
+				issues: [{ params: { name: 'Priya', askedINR: 1_000, dueINR: 400 } }],
+			},
+		});
+		expect(people.get('emp_priya')?.advanceDueINR).toBe(400);
+		people.set('emp_priya', { ...priya, advanceDueINR: 1_000 });
+		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca);
+		expect(ledger.post.mock.lastCall?.[2]).toBe('adm_ca');
 		expect(people.get('emp_priya')?.advanceDueINR).toBe(0);
-		expect(employees.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('skips an employee recovering an advance who was removed since the run was made', async () => {
 		const { service, people, employees } = await prepared();
 		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca);
 		people.delete('emp_priya');
+		employees.save.mockClear();
 		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca);
 		expect(employees.save).not.toHaveBeenCalled();
 	});
@@ -819,7 +1063,10 @@ describe('approving, posting and paying the run (S5)', () => {
 			ca,
 			now,
 		);
-		const total = 3_005_000 + 1_509_500 + 1_479_000 + 5_300_000;
+		// Location by location, as Post credited Salary payable: Meera, Priya and Sudip at the Barasat shop, Rahul at
+		// the other.
+		const atBar = 3_005_000 + 1_509_500 + 5_300_000;
+		const atShop = 1_479_000;
 		expect(ledger.post).toHaveBeenLastCalledWith(
 			{
 				kind: 'payment',
@@ -827,9 +1074,12 @@ describe('approving, posting and paying the run (S5)', () => {
 				narration: 'Salaries paid for 2026-11',
 				source: { type: 'payrollPay', id: run.id, number: null },
 				idempotencyKey: 'payrollPay:2026-11',
+				mayPostWhenClosed: true,
 				lines: [
-					{ ledger: { id: 'led_salary_payable' }, locationId: run.rows[0]?.locationId, debitPaise: total },
-					{ ledger: { id: 'led_hdfc' }, locationId: run.rows[0]?.locationId, creditPaise: total },
+					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_bar', debitPaise: atBar },
+					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: atBar },
+					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_shop', debitPaise: atShop },
+					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_shop', creditPaise: atShop },
 				],
 			},
 			{ session: 'tx' },

@@ -3,6 +3,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Opening stock (o01): the check, the one-time post with its cost layers, ledger rows and number,
@@ -53,7 +56,6 @@ function setup(o: Options = {}) {
 	const moves: Row[] = [];
 	const saved: Row[] = [];
 	const audit: { action: string; text: string }[] = [];
-	const refreshed: unknown[] = [];
 	const productSaves: Row[] = [];
 	let lookups = 0;
 	const service = new OpeningStockService(
@@ -84,7 +86,6 @@ function setup(o: Options = {}) {
 		// The number allocator's answers: the load's own number, and the one the next load would get.
 		{ issue: async () => 'OS/26-27/000003', preview: async () => 'OS/26-27/000004' } as never,
 		{
-			refreshShop: async (ids: unknown) => void refreshed.push(ids),
 			// Audit F-05: the default stock location the load is placed at.
 			placeOf: async (id: string | null) => id ?? 'loc_main',
 		} as never,
@@ -105,7 +106,7 @@ function setup(o: Options = {}) {
 			save: async (product: Row) => void productSaves.push(product),
 		} as never,
 	);
-	return { service, layers, moves, saved, audit, refreshed, productSaves };
+	return { service, layers, moves, saved, audit, productSaves };
 }
 
 async function codeOf(work: Promise<unknown>): Promise<{ code: string; message: string }> {
@@ -196,7 +197,7 @@ describe('opening stock (o01)', () => {
 	});
 
 	it('posts layers, ledger rows, the record and the audit line, and counts the units as received', async () => {
-		const { service, layers, moves, saved, audit, refreshed, productSaves } = setup({
+		const { service, layers, moves, saved, audit, productSaves } = setup({
 			products: { p3: null },
 		});
 		const load = await service.post(
@@ -250,7 +251,6 @@ describe('opening stock (o01)', () => {
 			['p2', 1 + 125],
 		]);
 		expect(productSaves.every((product) => product['backInStockAt'] === null)).toBe(true);
-		expect(refreshed).toEqual([['p1', 'p1', 'p2', 'p3']]);
 	});
 
 	it('refuses a SKU that left the catalogue between the check and the post', async () => {

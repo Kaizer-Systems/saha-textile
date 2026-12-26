@@ -19,6 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
 import * as data from '@shared/data/menu';
 import { ClickOutsideDirective } from '@shared/directives/out-side-directive';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 /** Recently opened places, kept in this browser only. */
 const RECENT_KEY = 'st_admin_recent_pages';
@@ -46,6 +47,7 @@ export class Search {
 	private readonly router = inject(Router);
 	private readonly transloco = inject(TranslocoService);
 	private readonly authStore = inject(AuthStore);
+	private readonly reach = injectLocationReach();
 	private readonly page = inject(DOCUMENT);
 	private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -67,7 +69,8 @@ export class Search {
 
 	private readonly allowed = computed(() => {
 		const held = this.authStore.permissions();
-		return this.entries.filter((entry) => canOpen(entry, held));
+		const seesEvery = this.reach.seesEvery();
+		return this.entries.filter((entry) => canOpen(entry, held, seesEvery));
 	});
 
 	private readonly index = computed(() => {

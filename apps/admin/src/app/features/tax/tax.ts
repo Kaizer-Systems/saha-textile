@@ -25,16 +25,17 @@ export class Tax {
 
 	public tableConfig: ITableConfig<ITax> = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'tax.edit' },

@@ -1,16 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import {
-	type AttentionCount,
-	type AttentionItem,
 	TOKEN_WARN_DAYS,
 	graceDaysLeft,
 	rotateRowsOf,
+	indiaClock,
+	type AttentionCount,
+	type AttentionItem,
+	type OpsSwitchesView,
 } from '@saha-textile/release-console-contracts';
 
 import { keyAttention, runAttention } from './attention.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { ProjectsService } from './projects.service.js';
 import { VendorReadsService } from './vendor-reads.service.js';
+import { india } from '../products/kit.js';
 import { DropletJobs } from '../servers/droplet-jobs.js';
 
 const CACHE_MS = 60_000;
@@ -51,7 +54,7 @@ export class AttentionService {
 					repositoryId: null,
 					kind: 'local-alert' as const,
 					title: a.title,
-					detail: `${a.detail} This Mac · since ${a.firedAt.slice(11, 16)}.`,
+					detail: `${a.detail} This Mac · since ${indiaClock(a.firedAt)}.`,
 				}))
 		);
 	}
@@ -65,6 +68,7 @@ export class AttentionService {
 			const runs = await this.reads.runs(project.id, r.id);
 			if (runs.state === 'ok') items.push(...runAttention(project.id, r.id, runs.data));
 			items.push(...this.rotationItems(project.id, r.id, r.environments));
+			items.push(...(await this.settingItems(project.id, r.id, r.environments)));
 		}
 		items.push(...(await this.tokenItems(project.id)));
 		this.cache.set(projectId, { at: Date.now(), items });
@@ -100,25 +104,52 @@ export class AttentionService {
 					kind: 'old-keys',
 					title: `${e.label}: remove the old keys`,
 					// A countdown exists only from a grace date.
-					detail: `${state.graceNames.join(', ')} kept since ${(state.graceAt as string).slice(0, 10)}. Run › Secrets › Rotate › Remove the old keys, then a deploy.`,
+					detail: `${state.graceNames.join(', ')} kept since ${india(state.graceAt as string).slice(0, 10)}. Run › Secrets › Rotate › Remove the old keys, then a deploy.`,
 				});
 		}
 		return out;
+	}
+
+	/**
+	 * Saved settings an environment's shop cannot read, by name only. Every environment is asked at once; one that is not
+	 * connected or does not answer adds nothing here, since Health already says so.
+	 */
+	private async settingItems(
+		projectId: string,
+		repositoryId: string,
+		envs: readonly { name: string; label: string }[],
+	): Promise<AttentionItem[]> {
+		const answers = await Promise.all(
+			envs.map(async (e) => ({ e, read: await this.reads.ops(projectId, repositoryId, e.name, 'switches') })),
+		);
+		return answers.flatMap(({ e, read }) =>
+			(read.state === 'ok' ? (read.data as OpsSwitchesView).unreadableSettings : []).map((one) => ({
+				projectId,
+				repositoryId,
+				kind: 'setting-unreadable' as const,
+				title: `${e.label}: ${one.setting} can’t be read`,
+				detail: `Saved in the shop but not readable by its release${one.names.length ? ` (${one.names.join(', ')})` : ''}, so whatever needs it waits until it is saved again.`,
+			})),
+		);
 	}
 
 	/** Deploy tokens that end within 30 days (Release Path brief C6). */
 	private async tokenItems(projectId: string): Promise<AttentionItem[]> {
 		const tokens = await this.jobs.deployTokens(projectId).catch(() => []);
 		const soon = Date.now() + TOKEN_WARN_DAYS * 86_400_000;
-		return tokens
-			.filter((t) => t.expiresAt && Date.parse(t.expiresAt) < soon)
-			.map((t) => ({
-				projectId,
-				repositoryId: t.repositoryId,
-				kind: 'deploy-token-expiring' as const,
-				title: `${t.environment}: the deploy token ends ${t.expiresAt?.slice(0, 10)}`,
-				detail: `${t.name} deploy signs deploy.yml in through the tunnel; after its end every deploy is refused. DigitalOcean › Droplets › Creating › Renew token.`,
-			}));
+		return tokens.flatMap((t) =>
+			t.expiresAt && Date.parse(t.expiresAt) < soon
+				? [
+						{
+							projectId,
+							repositoryId: t.repositoryId,
+							kind: 'deploy-token-expiring' as const,
+							title: `${t.environment}: the deploy token ends ${india(t.expiresAt).slice(0, 10)}`,
+							detail: `${t.name} deploy signs deploy.yml in through the tunnel; after its end every deploy is refused. DigitalOcean › Droplets › Creating › Renew token.`,
+						},
+					]
+				: [],
+		);
 	}
 
 	async counts(): Promise<AttentionCount[]> {

@@ -1,8 +1,10 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
+import { readOrderSettings } from '@saha-textile/contracts';
+import { DocumentRenderError, orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { codedRefusal, staleSaveRefusal } from '../src/common/coded-refusal';
+import { codedRefusal, namesInWords, staleSaveRefusal } from '../src/common/coded-refusal';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 
 /** What the filter actually puts on the wire. */
@@ -30,6 +32,44 @@ function render(exception: unknown): { status: number; error: Record<string, unk
 	new HttpExceptionFilter().catch(exception, host);
 	return { status: sent.status, error: sent.body.error as Record<string, unknown> };
 }
+
+describe('a fault the answer names: an order setting that cannot be read (owner, 25 Dec 2026), a PDF not drawn', () => {
+	it('answers 503 with the setting’s name, and never what was saved in it', () => {
+		const settings = orderSettingsInUse(readOrderSettings({ paymentLinkDays: 'ten days' }));
+		let thrown: unknown;
+		try {
+			void settings.paymentLinkDays;
+		} catch (error) {
+			thrown = error;
+		}
+		const answer = render(thrown);
+		expect(answer.status).toBe(503);
+		expect(answer.error.issues).toEqual([
+			{
+				path: ['settings'],
+				message: 'An order setting cannot be read',
+				code: 'order_settings_unreadable',
+				params: { setting: 'paymentLinkDays' },
+			},
+		]);
+		expect(JSON.stringify(answer.error)).not.toContain('ten days');
+	});
+
+	it('names a PDF the server could not draw, which is no fault of the request', () => {
+		for (const fault of ['document_too_large', 'document_too_slow'] as const) {
+			const answer = render(new DocumentRenderError(fault));
+			expect(answer.status).toBe(503);
+			expect(answer.error.issues).toEqual([
+				{ path: ['document'], message: 'The PDF could not be drawn', code: fault },
+			]);
+		}
+	});
+
+	it('leaves any other failure a plain 500', () => {
+		expect(render(new Error('disk full'))).toMatchObject({ status: 500, error: { code: 'internal', issues: [] } });
+		expect(render('a thrown word')).toMatchObject({ status: 500, error: { code: 'internal', issues: [] } });
+	});
+});
 
 describe('coded refusals reach the admin (shipping rules brief: stale saves, super admin only)', () => {
 	it('keeps the status and carries the stable code in issues', () => {
@@ -103,5 +143,16 @@ describe('coded refusals reach the admin (shipping rules brief: stale saves, sup
 		const lost = render(new ForbiddenException({ code: 'super_admin_only', message: 'Only a super admin' }));
 		expect(lost.error.code).toBe('forbidden');
 		expect(JSON.stringify(lost.error)).not.toContain('super_admin_only');
+	});
+});
+
+describe('names in a refusal’s sentence', () => {
+	it('stand one after another, and a list too long for the filter ends at a whole name', () => {
+		expect(namesInWords(['ST-KAT-01', 'ST-KAT-02'])).toBe('ST-KAT-01, ST-KAT-02');
+		const skus = Array.from({ length: 30 }, (_, row) => `ST-KAT-${row + 10}`);
+		const said = namesInWords(skus);
+		expect(said).toBe(`${skus.slice(0, 10).join(', ')}, …`);
+		const sent = render(new ConflictException(codedRefusal('cart_problems', 'x', 'lines', { skus: said })));
+		expect(sent.error.issues).toMatchObject([{ params: { skus: said } }]);
 	});
 });

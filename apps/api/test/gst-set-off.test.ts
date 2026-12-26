@@ -7,14 +7,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { AppModule } from '../src/app.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { GstLapsedCreditController } from '../src/gst/gst-lapsed-credit.controller';
 import { GstLapsedCreditService } from '../src/gst/gst-lapsed-credit.service';
+import { GstLocations } from '../src/gst/gst-locations';
+import { GstOpeningController } from '../src/gst/gst-opening.controller';
+import { GstOpeningService } from '../src/gst/gst-opening.service';
 import { GstSetOffController } from '../src/gst/gst-set-off.controller';
 import { GstSetOffModule } from '../src/gst/gst-set-off.module';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
 import { GstModule } from '../src/gst/gst.module';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Q7 Post the set-off: a GSTR-3B's set-off journal and challan payment, once, in one transaction. */
 
@@ -112,9 +117,15 @@ function build(options: { draft?: GstReturnDraft; locations?: unknown[]; saveFai
 		{ get: async () => options.draft ?? draft() } as never,
 		drafts as never,
 		{ get: async (id: string) => (id === 'bank_1' ? { id: 'bank_1', ledgerId: 'led_hdfc' } : null) } as never,
-		{ list: async () => options.locations ?? LOCATIONS } as never,
+		// Every location with its own registration: no home registration is needed.
+		new GstLocations(
+			{ list: async () => options.locations ?? LOCATIONS } as never,
+			{ get: async () => null } as never,
+			{ findRegistrationByGstin: async () => null },
+		),
 		transactions as never,
 		ledger as never,
+		dayChecks({ now: at }),
 	);
 	return { service, ledger, drafts, transactions };
 }
@@ -131,6 +142,7 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 				narration: `GST set-off, GSTR-3B 2026-11 · ${GSTIN} (s.49, rule 88A)`,
 				source: { type: 'gstSetOff', id: 'gsr_3b', number: null },
 				idempotencyKey: 'gstSetOff:gsr_3b',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { role: 'output_cgst' }, locationId: 'loc_bar', debitPaise: 900 },
 					{ ledger: { role: 'output_sgst' }, locationId: 'loc_bar', debitPaise: 900 },
@@ -149,6 +161,7 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 				narration: `GST challan CPIN26120001 (PMT-06), GSTR-3B 2026-11 · ${GSTIN}`,
 				source: { type: 'gstChallan', id: 'gsr_3b', number: 'CPIN26120001' },
 				idempotencyKey: 'gstChallan:gsr_3b',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { role: 'output_cgst' }, locationId: 'loc_bar', debitPaise: 1_600 },
 					{ ledger: { role: 'output_sgst' }, locationId: 'loc_bar', debitPaise: 1_600 },
@@ -287,6 +300,20 @@ describe('what stops a set-off (Q7)', () => {
 		});
 	});
 
+	it('is never dated after today, nor before the month it pays for', async () => {
+		for (const [paidOn, code] of [
+			['2026-12-19', 'date_after_today'],
+			['2026-10-31', 'date_before_event'],
+		] as const) {
+			const { service, ledger } = build();
+			await expect(service.post('gsr_3b', write({ paidOn }), caPerson)).rejects.toMatchObject(dayRefusal(code));
+			expect(ledger.post).not.toHaveBeenCalled();
+		}
+		// The month's first day and today both work.
+		for (const paidOn of ['2026-11-01', '2026-12-18'])
+			expect((await build().service.post('gsr_3b', write({ paidOn }), caPerson)).version).toBe(4);
+	});
+
 	it('says someone saved first when the save lost a race, and passes on any other failure', async () => {
 		const raced = build({ saveFails: new Error('gst_draft_changed') }).service.post('gsr_3b', write(), caPerson);
 		await expect(raced).rejects.toBeInstanceOf(ConflictException);
@@ -310,13 +337,20 @@ describe('the set-off route and module', () => {
 			GstModule,
 			LedgerModule,
 			AccountsTemplatesModule,
+			DateRulesModule,
 		]);
-		// Audit 2 C-07: the write-off of credit lost under s.16(4) posts through the ledger here too.
+		// Audit 2 C-07: the write-off of credit lost under s.16(4) posts through the ledger here too; V-01: so does the
+		// credit a GSTIN's first return here starts from.
 		expect(Reflect.getMetadata('controllers', GstSetOffModule)).toEqual([
 			GstSetOffController,
 			GstLapsedCreditController,
+			GstOpeningController,
 		]);
-		expect(Reflect.getMetadata('providers', GstSetOffModule)).toEqual([GstSetOffService, GstLapsedCreditService]);
+		expect(Reflect.getMetadata('providers', GstSetOffModule)).toEqual([
+			GstSetOffService,
+			GstLapsedCreditService,
+			GstOpeningService,
+		]);
 		// The set-off reads drafts through the returns service the GST module shares.
 		expect(Reflect.getMetadata('exports', GstModule)).toContain(GstReturnsService);
 		expect(AppModule.forRoot({} as never).imports).toContain(GstSetOffModule);

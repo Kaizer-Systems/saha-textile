@@ -8,6 +8,7 @@ function make(
 		latest?: Record<string, unknown>;
 		call?: (method: string, path: string) => Promise<unknown>;
 		projects?: unknown;
+		agents?: unknown;
 	} = {},
 ) {
 	const runner = {
@@ -15,7 +16,7 @@ function make(
 	};
 	const stats = { latest: over.latest ?? { mac: null, docker: null, at: 0 }, history: vi.fn(() => []) };
 	const store = { audit: vi.fn() };
-	const alerts = { view: vi.fn(() => ({ rules: [] })) };
+	const alerts = { view: vi.fn(() => ({ rules: [{ rule: 'server-clock', state: 'ok', note: null }] })) };
 	const requests = { view: vi.fn(() => ({})), clientBuilds: vi.fn(() => ({})), notFound: vi.fn(() => ({})) };
 	const lock = { confirm: vi.fn() };
 	const c = new LocalController(
@@ -26,6 +27,8 @@ function make(
 		alerts as never,
 		requests as never,
 		(over.projects ?? {}) as never,
+		undefined,
+		over.agents as never,
 	);
 	return { c, runner, stats, store, requests };
 }
@@ -43,6 +46,18 @@ describe('this Mac’s routes', () => {
 		expect(requests.clientBuilds).toHaveBeenCalledWith(6);
 		expect(requests.notFound).toHaveBeenCalledWith(24);
 		expect(stats.history).toHaveBeenCalledWith('mac', ['cpu', 'memory'], 60);
+	});
+
+	it('names in the alert list the servers whose agents are too old to report their clock', () => {
+		const agents = { frames: () => [{ environment: 'staging', server: 'app-1' }] };
+		expect(make({ agents }).c.alertsView().rules).toEqual([
+			{
+				rule: 'server-clock',
+				state: 'waiting',
+				note: 'not reported yet by staging/app-1: an older agent, which the next release updates',
+			},
+		]);
+		expect(make().c.alertsView().rules).toEqual([{ rule: 'server-clock', state: 'ok', note: null }]);
 	});
 
 	it('asks the helper for its places, GitHub, health, logs and jobs', async () => {

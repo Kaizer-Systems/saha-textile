@@ -12,7 +12,7 @@ import {
 import type { FastifyReply } from 'fastify';
 
 import { OpsLocksService } from './ops-locks.service';
-import { OpsTokenGuard } from './ops-token.guard';
+import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { Public } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -20,13 +20,14 @@ import { API_TAGS } from '../openapi-tags';
 
 /**
  * Environment-wide locks for the server scripts (F-GLOBAL-LOCK, F-BACKUP-ONCE): `environment` (one deploy, restart,
- * scale, traffic change or move at a time across every server) and `backup` (one backup per database). Same key and
- * limits as the rest of the operations address; off unless `OPS_TOKEN` is set. A refusal answers 409 with who holds the
- * lock, what for and until when.
+ * scale, traffic change or move at a time across every server) and `backup` (one backup per database). The servers'
+ * own key (`OPS_TOKEN`) only, on the private network only (the edge answers 404 for it); off unless that key is set.
+ * A refusal answers 409 with who holds the lock, what for and until when.
  */
 @ApiTags(API_TAGS.operations)
 @Public()
 @UseGuards(OpsTokenGuard)
+@OpsCaller('servers')
 @Controller('ops/locks')
 export class OpsLocksController {
 	constructor(private readonly locks: OpsLocksService) {}

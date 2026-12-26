@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -113,9 +113,10 @@ Variant rows exist only for `variation_axis` groups. Named add-ons belong to the
 - A variant may set its SKU, MRP, selling price, stock, images, shipping dimensions, barcode and HSN. An empty field inherits the product.
 - Title, description and SEO stay on the product.
 - A selling price cannot exceed the MRP, and a sale window cannot end before it starts.
-- A product cannot go live without an HSN code: a variant's own, the product's, or its main category's.
+- Every variant that is available needs a selling price above zero before the product goes live. A variant set to Not available is not sold and needs none.
+- A product cannot go live without an HSN code: a variant's own, the product's, or its main category's. A code with no rate in the GST rate list is refused too, except in a company whose every active GSTIN is under composition. Saving a live product checks its prices and codes again ([HSN and GST](/admin/products#hsn-and-gst)).
 
-A named add-on group must offer a base term, such as `No Design`, and default to it.
+A named add-on group must offer a base term, such as `No Design`, and default to it. **Base value** on the product form chooses it among the values the product offers; a save without one is refused with a sentence that names the option.
 
 ## Bundles (sets)
 
@@ -138,7 +139,7 @@ A set is a product of type `bundle`, built in the admin's bundle builder (`apps/
 
 **Routes.** `GET /admin/catalog/products/:idOrSlug/bundle/builder`, `POST …/bundle/draft`, `PUT …/bundle/build` and `PUT …/bundle/details`; the price methods have `GET`, `POST`, `PUT` and `DELETE` under `/admin/catalog/bundle-price-methods`. Go Live runs the builder's checks. Warnings include a garment piece whose share of the set price falls under another GST rate than its own price (`garment_band`); the rates and their price bands are read from the dated HSN rate rule set, never from a figure in code.
 
-In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch.
+In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch. A priced set names the sale that lowered it, on the set and on each piece it pays for; when no sale is on the set itself but a piece's own sale brings its price down, only that piece names it.
 
 ## Related products
 
@@ -177,7 +178,7 @@ Catalogue option, add-on, attribute and taxonomy labels are data, and the storef
 
 - The storefront shows returned display values and performs immediate interaction checks.
 - Canonical price, sale price, promotion eligibility, add-on prices, bundle totals, tax basis and stock belong to the server.
-- The shop, its cart and its checkout count only website stock: on hand less held pieces and pieces kept for orders, at the active locations that ship online orders (`websiteFreeToSell`). An admin order or a counter sale counts every location's stock. A set's pieces follow the same rule.
+- The shop, its cart and its checkout count only website stock: on hand less held pieces and pieces kept for orders, at the active locations that ship online orders (`websiteFreeToSell`). The pieces a signed-in shopper's own unpaid shop order keeps count as free for that shopper alone, in the bag and at checkout ([The pieces the shopper already holds](/business-flows/checkout#the-pieces-the-shopper-already-holds)). An admin order or a counter sale counts every location's stock. A set's pieces follow the same rule.
 - A category card's **Add** opens the options popup for a product with variants or add-ons. A card shows one price only when every counted variant shares the same selling price and MRP. Otherwise it shows a range.
 - Draft, disabled and discontinued products do not appear in public catalogue reads. The API enforces this for lists and direct reads.
 

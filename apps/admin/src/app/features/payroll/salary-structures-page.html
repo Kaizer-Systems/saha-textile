@@ -140,15 +140,17 @@
 					</div>
 					} }
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
-									<th>{{ 'payroll_col_component' | transloco }}</th>
-									<th>{{ 'payroll_col_kind' | transloco }}</th>
-									<th>{{ 'payroll_col_how' | transloco }}</th>
-									<th>{{ 'payroll_on_pay' | transloco: { amount: money(example()) } }}</th>
-									<th>{{ 'payroll_col_counts_as_wages' | transloco }}</th>
-									<th></th>
+									<th class="holds-choice">{{ 'payroll_col_component' | transloco }}</th>
+									<th class="holds-label">{{ 'payroll_col_kind' | transloco }}</th>
+									<th class="holds-choice">{{ 'payroll_col_how' | transloco }}</th>
+									<th class="holds-money">
+										{{ 'payroll_on_pay' | transloco: { amount: money(example()) } }}
+									</th>
+									<th class="holds-label">{{ 'payroll_col_counts_as_wages' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>
@@ -192,9 +194,10 @@
 											</select>
 											@if (c.how !== 'rest') {
 											<input
-												class="form-control w-auto"
+												class="form-control"
 												type="number"
 												min="0"
+												style="width: 90px"
 												[attr.aria-label]="'payroll_col_how' | transloco"
 												[ngModel]="c.value"
 												(ngModelChange)="setLine(i, { value: +$event })"

@@ -40,6 +40,7 @@ class MemoryLocations implements Pick<
 		{ userId: 'usr_anon', worksAt: ['loc_grh'] } as AdminUserLocations,
 		{ userId: 'usr_mail', worksAt: ['loc_grh'] } as AdminUserLocations,
 		{ userId: 'usr_staff', worksAt: ['loc_bar'] } as AdminUserLocations,
+		{ userId: 'usr_look', worksAt: ['loc_bar'], looksAt: ['loc_grh'] } as AdminUserLocations,
 	];
 	async list() {
 		return this.rows;
@@ -140,8 +141,13 @@ const items = {
 		]),
 } as never;
 
-const owner = { userId: 'usr_owner', permissions: ['setting.index', 'location.edit'] } as never;
-const staff = { userId: 'usr_staff', permissions: ['setting.index'] } as never;
+// The Administrator, as the session guard marks them; staff hold only what their role gives them.
+const owner = {
+	userId: 'usr_owner',
+	administrator: true,
+	permissions: ['setting.index', 'location.edit', 'stock.cost'],
+} as never;
+const staff = { userId: 'usr_staff', administrator: false, permissions: ['setting.index'] } as never;
 const service = (withUse = true, withItems = true) =>
 	new LocationsService(
 		new MemoryLocations() as unknown as LocationRepository,
@@ -187,7 +193,6 @@ describe('a location’s page (K3)', () => {
 		const page = await service(false).page('loc_old', undefined);
 		expect(page).toMatchObject({
 			gstin: null,
-			stockValuePaise: 0,
 			pieces: 0,
 			openOrders: 0,
 			cashToday: { state: 'none', openedAt: null },
@@ -195,6 +200,9 @@ describe('a location’s page (K3)', () => {
 			transfers: [],
 			mayEdit: false,
 		});
+		// A reader without See stock cost is sent no value at all.
+		expect(page).not.toHaveProperty('stockValuePaise');
+		expect((await service(false).page('loc_old', owner)).stockValuePaise).toBe(0);
 	});
 
 	it('counts the stock placed before locations at the default stock location only (F4)', async () => {
@@ -208,6 +216,17 @@ describe('a location’s page (K3)', () => {
 		expect((await service().page('loc_old', staff)).location.active).toBe(false);
 		await expect(service().page('loc_grh', staff)).rejects.toBeInstanceOf(NotFoundException);
 		await expect(service().page('loc_none', owner)).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('opens for someone who may only look there, without what its stock cost', async () => {
+		const looking = {
+			userId: 'usr_look',
+			administrator: false,
+			permissions: ['setting.index', 'stock.cost'],
+		} as never;
+		const seen = await service().page('loc_grh', looking);
+		expect([seen.location.id, seen.pieces, seen.stockValuePaise]).toEqual(['loc_grh', 412, null]);
+		expect((await service().page('loc_bar', looking)).stockValuePaise).toBe(70_000_000);
 	});
 });
 

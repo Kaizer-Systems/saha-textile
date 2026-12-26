@@ -45,6 +45,8 @@ function setup(
 		landingFor?: (methodId: unknown, instrumentId: unknown) => { id: string } | null;
 		/** Revision 9 (F7): books set up before Money on its way to the bank arrived. */
 		groupMissing?: boolean;
+		/** The day the books start. */
+		booksStartOn?: string;
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -54,11 +56,17 @@ function setup(
 			return { id: `jv_${request.idempotencyKey}`, number: 'JV/26-27/000013', lines: request.lines };
 		}),
 		voucherByKey: vi.fn(async (key: string) => vouchers.get(key) ?? null),
+		/** The ledger's linked reversal (`ledger.persistence` proves it): nothing for a document that never posted. */
+		reverseByKey: vi.fn(async (key: string, write: { idempotencyKey: string }) =>
+			vouchers.has(key) ? { id: `jv_${write.idempotencyKey}`, number: 'JV/26-27/000013' } : null,
+		),
 		ensureRoleLedger: vi.fn(async (role: string, _name?: string, group?: string) => {
 			if (options.groupMissing && group === 'money_on_its_way') throw new Error('books_not_set_up');
 			return `led_role_${role}`;
 		}),
+		beforeBooks: vi.fn(async (day: string) => day < (options.booksStartOn ?? '')),
 		chart: vi.fn(async () => ({
+			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
 			ledgers: options.advancesLedgers ?? [{ id: 'led_adv', systemKey: 'customer_advances', active: true }],
 		})),
 	};
@@ -157,22 +165,28 @@ describe('purchases in the books', () => {
 	});
 
 	it('reverses what an entry posted when it is voided, and nothing when it never posted', async () => {
-		const original = {
-			lines: [
-				{ ledgerId: 'led_stock', locationId: 'loc_wh', debitPaise: 100_000, creditPaise: 0 },
-				{ ledgerId: 'led_cred', locationId: 'loc_wh', debitPaise: 0, creditPaise: 100_000 },
-			],
+		const undone = async (vouchers: Record<string, { lines: Line[] }>) => {
+			const { service, ledger } = setup({ vouchers });
+			const voucher = await service.purchaseEntryVoided(entry, ctx, 'adm_1');
+			return { voucher, ledger };
 		};
-		const { service, posted } = setup({ vouchers: { 'purchaseEntry:pe_1': original } });
-		await service.purchaseEntryVoided(entry, ctx, 'adm_1');
-		expect(posted()[0]).toMatchObject({
-			date: '2026-11-25',
-			idempotencyKey: 'purchaseEntry:pe_1:void',
-			lines: [
-				{ ledger: { id: 'led_stock' }, locationId: 'loc_wh', debitPaise: 0, creditPaise: 100_000 },
-				{ ledger: { id: 'led_cred' }, locationId: 'loc_wh', debitPaise: 100_000, creditPaise: 0 },
-			],
+		const { voucher, ledger } = await undone({ 'purchaseEntry:pe_1': { lines: [] } });
+		expect(voucher).toMatchObject({ id: 'jv_purchaseEntry:pe_1:void' });
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'purchaseEntry:pe_1',
+			expect.objectContaining({ date: '2026-11-25', idempotencyKey: 'purchaseEntry:pe_1:void' }),
+			ctx,
+			'adm_1',
+		);
+		// Its credit written off as time-barred before: that journal goes back with it, under a key of its own.
+		const lapsed = await undone({
+			'purchaseEntry:pe_1': { lines: [] },
+			'gstLapsedCredit:purchase:pe_1': { lines: [] },
 		});
+		expect(lapsed.ledger.reverseByKey.mock.calls.map(([key, write]) => [key, write.idempotencyKey])).toEqual([
+			['gstLapsedCredit:purchase:pe_1', 'gstLapsedCredit:purchase:pe_1:void'],
+			['purchaseEntry:pe_1', 'purchaseEntry:pe_1:void'],
+		]);
 		const never = setup();
 		expect(
 			await never.service.purchaseEntryVoided({ ...(entry as object), voidedAt: null } as never, ctx, null),
@@ -212,10 +226,12 @@ describe('purchases in the books', () => {
 			},
 		});
 		await reversing.service.supplierPaymentReversed(payment, ctx, null);
-		expect(reversing.posted()[0]).toMatchObject({
-			date: '2026-11-26',
-			idempotencyKey: 'supplierPayment:pay_9:reversed',
-		});
+		expect(reversing.ledger.reverseByKey).toHaveBeenCalledWith(
+			'supplierPayment:pay_9',
+			expect.objectContaining({ date: '2026-11-26', idempotencyKey: 'supplierPayment:pay_9:reversed' }),
+			ctx,
+			null,
+		);
 		expect(
 			await setup().service.supplierPaymentReversed(
 				{ ...(payment as object), reversedAt: null } as never,
@@ -223,6 +239,39 @@ describe('purchases in the books', () => {
 				null,
 			),
 		).toBeNull();
+	});
+
+	it('takes the bank a payment or a refund names, else the only one, and never guesses between two', async () => {
+		const bank = (id: string, active = true) => ({ id, groupId: 'g_bank', active });
+		const two = setup({ advancesLedgers: [bank('led_hdfc'), bank('led_sbi'), bank('led_old', false)] });
+		expect(await two.service.supplierBank('led_sbi')).toBe('led_sbi');
+		const why = (problem: string) => ({ response: { message: problem } });
+		await expect(two.service.supplierBank(null)).rejects.toMatchObject(why('payment_choose_bank_ledger'));
+		await expect(two.service.supplierBank('led_old')).rejects.toMatchObject(why('payment_needs_a_bank_ledger'));
+		expect(await setup({ advancesLedgers: [bank('led_hdfc')] }).service.supplierBank(undefined)).toBe('led_hdfc');
+		// No bank in the books: none is kept, and the posting says what is missing. A bank named all the same is refused.
+		expect(await setup().service.supplierBank(null)).toBeNull();
+		await expect(setup().service.supplierBank('led_x')).rejects.toMatchObject(why('payment_needs_a_bank_ledger'));
+		expect(await setup({ notSetUp: true }).service.supplierBank('led_sbi')).toBeNull();
+		// ₹4,000 of a bill from SBI, and ₹210 back into it: SBI moves, HDFC (the bank set) doesn't.
+		const paid = {
+			id: 'pay_s',
+			amountINR: 4_000,
+			mode: 'cheque',
+			paidOn: '2026-11-24',
+			paidFromLedgerId: 'led_sbi',
+		};
+		await two.service.supplierPaid(paid as never, entry, ctx, null);
+		await two.service.purchaseReturnSettled(
+			{ id: 'prt_1', number: 'PR/1', supplierName: 'Bose Textiles' },
+			{ id: 'prs_1', how: 'refund', amountINR: 210, date: '2026-11-28', receivedInLedgerId: 'led_sbi' } as never,
+			ctx,
+			null,
+		);
+		expect(two.posted().map(({ lines }) => lines)).toMatchObject([
+			[{ debitPaise: 400_000 }, { ledger: { id: 'led_sbi' }, creditPaise: 400_000 }],
+			[{ ledger: { id: 'led_sbi' }, debitPaise: 21_000 }, { creditPaise: 21_000 }],
+		]);
 	});
 
 	it('posts a debit note on sending, and only a refund among its settlements', async () => {
@@ -434,7 +483,7 @@ describe('receipts in the books', () => {
 	});
 
 	it('reverses a received payment that is undone, and nothing for one never posted', async () => {
-		const { service, posted } = setup({
+		const { service, ledger } = setup({
 			vouchers: {
 				'receipt:pay_1': {
 					lines: [{ ledgerId: 'led_hdfc', locationId: 'loc_shop', debitPaise: 468_000, creditPaise: 0 }],
@@ -442,7 +491,12 @@ describe('receipts in the books', () => {
 			},
 		});
 		await service.paymentUndone(payment as never, '2026-11-25', ctx, null);
-		expect(posted()[0]).toMatchObject({ date: '2026-11-25', idempotencyKey: 'receipt:pay_1:void' });
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'receipt:pay_1',
+			expect.objectContaining({ date: '2026-11-25', idempotencyKey: 'receipt:pay_1:void' }),
+			ctx,
+			null,
+		);
 		expect(
 			await setup().service.paymentUndone({ ...payment, receivedOn: null } as never, '2026-11-25', ctx, null),
 		).toBeNull();
@@ -532,6 +586,99 @@ describe('receipts in the books', () => {
 			[{ id: 'led_role_tds_receivable' }, 5_000, 0],
 			[{ role: 'debtors_control' }, 0, 5_000],
 		]);
+	});
+
+	it('books what a bounced cheque leaves on the customer: the TDS that stands, and the bank’s charge passed on', async () => {
+		const { service, posted } = setup();
+		const receipt = { id: 'rcpt_4', number: 'RC/26-27/000014' };
+		// Beside the receipt's own entry, at its place, on the day settled for the return.
+		const onReturn = {
+			date: '2026-12-02',
+			late: 'never' as const,
+			mayPostWhenClosed: true,
+			locationId: 'loc_shop',
+		};
+		await service.bouncedTds(receipt, 100, onReturn, ctx, 'adm_1');
+		// Without one, where the receipt would have been posted.
+		const charge = { amountINR: 354.5, ledgerId: 'led_charges', returnedOn: '2026-11-30' };
+		await service.bounceCharge(receipt, charge, { date: '2026-12-01' }, ctx, null);
+		const source = { type: 'businessReceipt', ...receipt };
+		expect(posted()).toEqual([
+			{
+				kind: 'journal',
+				date: '2026-12-02',
+				late: 'never',
+				mayPostWhenClosed: true,
+				narration: 'TDS deducted on receipt RC/26-27/000014, kept after the cheque bounced',
+				source,
+				idempotencyKey: 'businessReceipt:rcpt_4:bounced:tds',
+				lines: [
+					{ ledger: { id: 'led_role_tds_receivable' }, debitPaise: 10_000, locationId: 'loc_shop' },
+					{ ledger: { role: 'debtors_control' }, creditPaise: 10_000, locationId: 'loc_shop' },
+				],
+			},
+			{
+				kind: 'journal',
+				date: '2026-12-01',
+				narration: "Bank's charge for the cheque returned on 2026-11-30, receipt RC/26-27/000014, to recover",
+				source,
+				idempotencyKey: 'businessReceipt:rcpt_4:bounced:charge',
+				lines: [
+					{ ledger: { role: 'debtors_control' }, debitPaise: 35_450, locationId: 'loc_wh' },
+					{ ledger: { id: 'led_charges' }, creditPaise: 35_450, locationId: 'loc_wh' },
+				],
+			},
+		]);
+	});
+
+	it('takes a returned cheque of the opening balances out of the bank it had landed in, and owes it again', async () => {
+		const receipt = { id: 'rcpt_5', number: 'RC/26-27/000015' };
+		const money = { amountINR: 10_000, returnedOn: '2026-04-05' };
+		const at = { date: '2026-04-05', late: 'never' as const };
+		const { service, posted } = setup({
+			landingFor: (m, i) => (m === 'pm_bank' && i === 'b2' ? { id: 'led_sbi' } : null),
+		});
+		const back = (way: unknown) =>
+			service.bouncedOpening(receipt, { ...money, way: way as never }, at, ctx, 'adm_1');
+		await back({ method: 'cheque', methodId: 'pm_bank', instrumentId: 'b2' });
+		await back({ method: 'cheque' });
+		expect(posted()[0]).toEqual({
+			kind: 'journal',
+			date: '2026-04-05',
+			late: 'never',
+			narration: 'Cheque returned on 2026-04-05, receipt RC/26-27/000015: it was in the opening balances',
+			source: { type: 'businessReceipt', ...receipt },
+			idempotencyKey: 'businessReceipt:rcpt_5:bounced',
+			lines: [
+				{ ledger: { role: 'debtors_control' }, debitPaise: 1_000_000, locationId: 'loc_wh' },
+				{ ledger: { id: 'led_sbi' }, creditPaise: 1_000_000, locationId: 'loc_wh' },
+			],
+		});
+		// Marked against no Payment methods row: Where money lands' bank.
+		expect(posted()[1]?.lines[1]).toMatchObject({ ledger: { id: 'led_hdfc' } });
+	});
+
+	it('refuses it when its bank is not known: none set, or a receipt that doesn’t say how it came', async () => {
+		const receipt = { id: 'rcpt_6', number: 'RC/26-27/000016' };
+		const { service, posted } = setup({ landing: landingNone });
+		const back = (way: unknown) =>
+			service.bouncedOpening(
+				receipt,
+				{ amountINR: 100, returnedOn: '2026-04-05', way: way as never },
+				{ date: '2026-04-05' },
+				ctx,
+				null,
+			);
+		await expect(back({ method: 'cheque' })).rejects.toThrow('money_lands_not_set:received_by_bank');
+		await expect(back(null)).rejects.toThrow('receipt_method_unknown');
+		expect(posted()).toEqual([]);
+	});
+
+	it('takes an entry of a day once the books are set up, unless the day is from before they start', async () => {
+		const { service } = setup({ booksStartOn: '2026-04-01' });
+		expect(await service.takesDay('2026-04-01')).toBe(true);
+		expect(await service.takesDay('2026-03-31')).toBe(false);
+		expect(await setup({ notSetUp: true }).service.takesDay('2026-04-01')).toBe(false);
 	});
 
 	it('works out the advance an order still holds from its receipts, invoices and refunds', async () => {
@@ -668,7 +815,7 @@ describe('stock adjustments in the books (D5)', () => {
 		const original = {
 			lines: [{ ledgerId: 'led_loss', locationId: 'loc_wh', debitPaise: 62_000, creditPaise: 0 }],
 		};
-		const { service, posted } = setup({ vouchers: { 'stockAdjustment:sa_1': original as never } });
+		const { service, ledger } = setup({ vouchers: { 'stockAdjustment:sa_1': original as never } });
 		const reversal = {
 			id: 'sa_1',
 			number: 'SA/26-27/0004',
@@ -677,12 +824,15 @@ describe('stock adjustments in the books (D5)', () => {
 			at: adjustment.at,
 		};
 		expect(await service.stockAdjustmentReversed(reversal, ctx, 'adm_owner')).toBe('JV/26-27/000013');
-		expect(posted()[0]).toMatchObject({
-			idempotencyKey: 'stockAdjustment:sa_1:reversed',
-			narration: 'Reversal of stock adjustment SA/26-27/0004 by SA/26-27/0005',
-			source: { type: 'stockAdjustment', id: 'sa_2', number: 'SA/26-27/0005' },
-			lines: [{ ledger: { id: 'led_loss' }, debitPaise: 0, creditPaise: 62_000 }],
-		});
+		expect(ledger.reverseByKey).toHaveBeenCalledWith(
+			'stockAdjustment:sa_1',
+			expect.objectContaining({
+				idempotencyKey: 'stockAdjustment:sa_1:reversed',
+				reason: 'Stock adjustment SA/26-27/0004 reversed by SA/26-27/0005',
+			}),
+			ctx,
+			'adm_owner',
+		);
 		expect(await setup().service.stockAdjustmentReversed(reversal, ctx, null)).toBeNull();
 	});
 });
@@ -739,5 +889,87 @@ describe('a gateway payment waits in its gateway’s own clearing (brief 26 revi
 			expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
 			expect(posted()[0]?.lines[0]).toMatchObject({ ledger: { role: 'gateway_clearing' } });
 		}
+	});
+});
+
+describe('goods kept out at the goods check that the supplier will not take back', () => {
+	/** Two damaged sarees of ₹2,400 the pair, ₹120 of GST on them. */
+	const kept = (over: Record<string, unknown> = {}) =>
+		({
+			id: 'pr_1',
+			supplierName: 'Bose Textiles',
+			purchaseEntryNumber: 'PE/26-27/000004',
+			locationId: 'loc_shop',
+			reason: 'damaged_on_arrival',
+			taxableINR: 2_400,
+			cgstINR: 60,
+			sgstINR: 60,
+			igstINR: 0,
+			totalINR: 2_520,
+			writeOff: { id: 'wo_1', on: '2026-12-10' },
+			...over,
+		}) as never;
+
+	it('are written off with their input tax, each in an entry of its own, at the return’s place', async () => {
+		const { service, posted } = setup();
+		const numbers = await service.keptOutWrittenOff(kept(), true, ctx, 'adm_1', true);
+		expect(numbers).toEqual(['JV/26-27/000013', 'JV/26-27/000013']);
+		expect(
+			posted().map((p: Record<string, unknown>) => [
+				p['date'],
+				p['source'],
+				p['mayPostWhenClosed'],
+				p['narration'],
+			]),
+		).toEqual([
+			[
+				'2026-12-10',
+				{ type: 'purchaseReturn', id: 'pr_1', number: null },
+				true,
+				'Not taken back by the supplier, written off: PE/26-27/000004 · Bose Textiles',
+			],
+			[
+				'2026-12-10',
+				{ type: 'purchaseItcReversal', id: 'pr_1', number: null },
+				true,
+				'Input tax reversed on goods the supplier did not take back: PE/26-27/000004 · Bose Textiles, s.17(5)(h)',
+			],
+		]);
+		expect(posted()[1]?.lines).toEqual([
+			{ ledger: { role: 'stock_loss' }, debitPaise: 120_00, locationId: 'loc_shop' },
+			{ ledger: { role: 'input_cgst' }, creditPaise: 60_00, locationId: 'loc_shop' },
+			{ ledger: { role: 'input_sgst' }, creditPaise: 60_00, locationId: 'loc_shop' },
+		]);
+	});
+
+	it('leave the tax alone when none was claimed, and say "the bill" for an entry with no number', async () => {
+		const { service, posted } = setup();
+		const numbers = await service.keptOutWrittenOff(kept({ purchaseEntryNumber: null }), false, ctx, null);
+		expect(numbers).toHaveLength(1);
+		expect(posted().map((p: Record<string, unknown>) => p['narration'])).toEqual([
+			'Not taken back by the supplier, written off: the bill · Bose Textiles',
+		]);
+		const before = setup({ notSetUp: true });
+		expect(await before.service.keptOutWrittenOff(kept(), true, ctx, null)).toEqual([]);
+		expect(before.ledger.post).not.toHaveBeenCalled();
+	});
+});
+
+describe('a payment whose month is shut', () => {
+	it('is posted on the open day the person accepted, and never on one nobody chose', async () => {
+		const { service, posted } = setup();
+		const payment = {
+			id: 'pay_9',
+			mode: 'bank_transfer',
+			amountINR: 1_050,
+			tdsINR: 0,
+			paidOn: '2026-10-14',
+		} as never;
+		await service.supplierPaid(payment, entry, ctx, 'adm_1', { bookOn: '2026-12-01', mayPostWhenClosed: true });
+		await service.supplierPaid(payment, entry, ctx, 'adm_1');
+		expect(posted().map((p: Record<string, unknown>) => [p['date'], p['late'], p['mayPostWhenClosed']])).toEqual([
+			['2026-10-14', { bookOn: '2026-12-01' }, true],
+			['2026-10-14', undefined, undefined],
+		]);
 	});
 });

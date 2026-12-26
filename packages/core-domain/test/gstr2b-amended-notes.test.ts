@@ -27,6 +27,7 @@ const bill = (entryId: string, billNumber: string, igst = 1_800): BooksBill => (
 	supplierName: 'Rang Textiles',
 	billNumber,
 	billDate: '2026-11-05',
+	creditFrom: '2026-11-05',
 	taxable: 10_000,
 	igst,
 	cgst: 0,
@@ -66,8 +67,8 @@ describe('an amended invoice against our bills', () => {
 			[`${RANG}|amended|B2`, 'matched', 'pe_b', 'accept'],
 			[`${RANG}|amended|C1`, 'matched', 'pe_c', 'accept'],
 			[`${RANG}|invoice|D1`, 'matched', 'pe_d', 'accept'],
-			// D1 is already matched by its original line in the same 2B: the amendment finds no open bill.
-			[`${RANG}|amended|D1X`, 'only_2b', null, 'pending'],
+			// D1 is already matched by its original line in the same 2B: the amendment counts for the difference, nil here.
+			[`${RANG}|amended|D1X`, 'matched', 'pe_d', 'accept'],
 			[`${RANG}|amended|Z9`, 'only_2b', null, 'pending'],
 		]);
 	});

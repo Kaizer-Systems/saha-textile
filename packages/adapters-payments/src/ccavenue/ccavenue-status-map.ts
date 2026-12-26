@@ -45,4 +45,11 @@ export function merchantApiState(status: string, fraudStatus: string | null | un
 	return MERCHANT_API_STATES.get(status) ?? 'review';
 }
 
+/**
+ * `Initiated`: the customer reached the billing page and nothing was sent to a bank (HDFC treats it as not paid).
+ * `Awaited`, the other pending status, waits for a bank's answer, so money may be on its way.
+ */
+export const onlyOpened = (status: string, state: PaymentState): boolean =>
+	state === 'pending' && status === 'Initiated';
+
 export const refundState = (status: string): RefundState => REFUND_STATES.get(status) ?? 'review';

@@ -2,6 +2,8 @@ import type {
 	AuditLog,
 	AuditLogListQuery,
 	ConsentEvent,
+	DeliveryReport,
+	DeliveryReportChannel,
 	MessageOutboxEntry,
 	NotificationCategory,
 	NotificationChannel,
@@ -42,6 +44,18 @@ export interface ConsentRepository {
 	listForUser(userId: string, page: PageQuery): Promise<Paginated<ConsentEvent>>;
 }
 
+/** What a person chooses for one channel and category of messages, with the marks those choices set. */
+export type NotificationPlanChoices = Pick<
+	NotificationChannelSettings,
+	| 'enabled'
+	| 'planLimit'
+	| 'warnThresholdPct'
+	| 'autoDisableAtLimit'
+	| 'planPeriod'
+	| 'periodResetAt'
+	| 'stoppedAtLimitAt'
+>;
+
 /**
  * Notification configuration and delivery record.
  *
@@ -57,6 +71,31 @@ export interface NotificationSettingsRepository {
 	): Promise<NotificationChannelSettings | null>;
 	listSettings(): Promise<NotificationChannelSettings[]>;
 	upsertSettings(settings: NotificationChannelSettings): Promise<NotificationChannelSettings>;
+	/** Adds a row where its channel and category has none; a stored row, its count included, is left as it is. */
+	addMissingSettings(settings: NotificationChannelSettings): Promise<void>;
+	/** Writes only what a person chose, never the count a send may be adding to; null when there is no such row. */
+	saveChoices(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		choices: Partial<NotificationPlanChoices>,
+	): Promise<NotificationChannelSettings | null>;
+	/**
+	 * Starts a plan's next period, only while the row still carries the start it was read with: the count goes back to
+	 * nothing (`clear`) and the next start is set. False when another copy already did it.
+	 */
+	startPeriod(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category' | 'periodResetAt'>,
+		nextResetAt: string,
+		clear: boolean,
+	): Promise<boolean>;
+	/**
+	 * Turns a plan off at its limit, only while it is on, set to turn off, and used up as the database holds it now.
+	 * False when it is not, or already off.
+	 */
+	stopAtLimit(
+		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
+		at: string,
+		context?: TransactionContext,
+	): Promise<boolean>;
 	/** Atomically adds to the period counter and returns the new usage. */
 	incrementUsage(input: {
 		channel: NotificationChannel;
@@ -119,4 +158,20 @@ export interface MessageOutboxRepository {
 		sentAt?: string | null;
 	}): Promise<void>;
 	list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>>;
+}
+
+/** What one delivery report did: changed the message's row, found it already there, or named no message sent. */
+export type DeliveryRecordOutcome = 'recorded' | 'unchanged' | 'unknown';
+
+/**
+ * Writes a provider's delivery report on the outbox row of the message it names (by channel and the provider's id),
+ * in one conditional write, so the same report twice, or two copies with it at once, change the row once. Only a
+ * message the provider accepted moves: `sent` becomes `delivered` or `undelivered`, and `undelivered` becomes
+ * `delivered` (a later delivery outranks an earlier failure; never the other way), whatever order the reports come
+ * in. A `failed`, `queued` or suppressed row never moves, and the send's attempts are not counted again.
+ *
+ * Its own port, apart from `MessageOutboxRepository`, so that what sends messages does not have to know of reports.
+ */
+export interface MessageDeliveryRecorder {
+	recordDelivery(report: DeliveryReport & { channel: DeliveryReportChannel }): Promise<DeliveryRecordOutcome>;
 }

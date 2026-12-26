@@ -1,0 +1,13 @@
+@if (isBrowser && options(); as rows) {
+<select2
+	class="custom-select"
+	[id]="boxId()"
+	[data]="rows"
+	[value]="value()"
+	[multiple]="true"
+	displaySearchStatus="always"
+	[placeholder]="placeholder() | transloco"
+	[noResultMessage]="(canAdd() ? 'tag_none_press_enter' : 'no_data_found') | transloco"
+	(update)="pick($event)"
+/>
+}

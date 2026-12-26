@@ -29,10 +29,10 @@ export interface ShopEnvironment {
 
 /**
  * Puts up (`seconds`) or takes down (`null`) the shop admin's banner "Background jobs paused for about a minute",
- * through the environment's operations address with the console's copy of its `OPS_TOKEN`, the same key that reads
- * Job queues and Messages. Called by a Redis move around its switch: up for a bounded time before the queues are
- * held, down when they resume. The notice ends by itself at its until time, so a lost clear never leaves the banner
- * up. Servers only: a move never runs on this computer's stack.
+ * through the environment's operations address with the console's key (the environment's `OPS_CONSOLE_TOKEN`), the
+ * one that reads Job queues and Messages. Called by a Redis move around its switch: up for a bounded time before the
+ * queues are held, down when they resume. The notice ends by itself at its until time, so a lost clear never leaves
+ * the banner up. Servers only: a move never runs on this computer's stack.
  */
 export async function shopJobsPaused(
 	env: ShopEnvironment,
@@ -56,7 +56,7 @@ export async function shopJobsPaused(
 	if (!token)
 		return {
 			state: 'not-connected',
-			message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_TOKEN, then run pnpm console:env.`,
+			message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_CONSOLE_TOKEN (its /api folder), then run pnpm console:env.`,
 		};
 	const host = env.domains.find((d) => /^api[.-]/.test(d));
 	if (!host) return { state: 'not-connected', message: `${env.label} names no api… domain.` };
@@ -74,7 +74,7 @@ export async function shopJobsPaused(
 		if (res.status === 404)
 			return {
 				state: 'not-connected',
-				message: `${host} answered 404 to /ops/jobs-paused: OPS_TOKEN is not set there, or its API is older than the notice.`,
+				message: `${host} answered 404 to /ops/jobs-paused: neither OPS_CONSOLE_TOKEN nor OPS_TOKEN is set there, or its API is older than the notice.`,
 			};
 		if (!res.ok) return { state: 'error', message: `${host} answered ${res.status} to /ops/jobs-paused.` };
 		const parsed = jobsPausedNoticeSchema.safeParse(await res.json().catch(() => null));

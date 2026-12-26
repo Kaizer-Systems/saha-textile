@@ -8,7 +8,9 @@ import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BusinessPage } from './business-page';
@@ -26,8 +28,10 @@ const BUSINESS = {
 };
 const LEDGER = {
 	closingINR: 1_500,
+	total: 2,
 	rows: [
 		{
+			id: 'led_1',
 			at: '2026-11-02T06:00:00.000Z',
 			kind: 'invoice',
 			documentNumber: 'INV/26-27/000101',
@@ -35,7 +39,14 @@ const LEDGER = {
 			balanceINR: 2_000,
 			dueOn: '2026-12-02',
 		},
-		{ at: '2026-11-10T06:00:00.000Z', kind: 'receipt', documentNumber: null, amountINR: -500, balanceINR: 1_500 },
+		{
+			id: 'led_2',
+			at: '2026-11-10T06:00:00.000Z',
+			kind: 'receipt',
+			documentNumber: null,
+			amountINR: -500,
+			balanceINR: 1_500,
+		},
 	],
 };
 const SUMMARY = {
@@ -76,21 +87,26 @@ function mount(options: { business?: unknown; ledger?: unknown; summary?: unknow
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'biz_1' })) } },
 			{ provide: BusinessesGateway, useValue: businesses },
 			{ provide: PurchasingGateway, useValue: purchasing },
+			{
+				provide: PartyOpeningsGateway,
+				useValue: { accountMoney: () => of({ unspentINR: 0, papers: [] }) },
+			},
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: () => ['business.settle'] } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 		],
 	});
 	TestBed.overrideComponent(BusinessPage, { set: { template: '' } });
 	const fixture = TestBed.createComponent(BusinessPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance };
+	return { fixture, page: fixture.componentInstance, businesses };
 }
 
 describe('a business’s statement as a customer, for the Export menu (EX1)', () => {
 	it('gives each line its day, document (or kind), debit or credit, balance and due day, named for the business', async () => {
 		const { page } = mount();
 		await settle();
-		expect(page.statementSource()).toEqual({
+		expect(await page.statementSource()).toEqual({
 			fileName: 'Nadia-Weavers-Co-op-statement',
 			title: 'Nadia Weavers Co-op',
 			header: [
@@ -110,15 +126,65 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 		});
 	});
 
-	it('uses the trade name when there is one, and has nothing to export before the business or its ledger is read', async () => {
+	it('names a set-off in words, and gives a line recorded after midnight its day in India', async () => {
+		const row = {
+			kind: 'setOff',
+			side: 'receivable',
+			documentNumber: 'JV/26-27/000070',
+			dueOn: null,
+			agreement: null,
+		};
+		const rows = [{ ...row, id: 'led_3', at: '2026-11-10T20:00:00.000Z', amountINR: -500, balanceINR: 1_500 }];
+		const { page } = mount({ ledger: { closingINR: 1_500, total: 1, rows } });
+		await settle();
+		expect((await page.statementSource())?.rows).toEqual([
+			['2026-11-11', 'biz_setoff_row_customer', null, 500, 1_500, null],
+		]);
+		const written: Blob[] = [];
+		vi.stubGlobal('URL', {
+			createObjectURL: (blob: Blob) => (written.push(blob), 'blob:1'),
+			revokeObjectURL: vi.fn(),
+		});
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+		page.exportStatement();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		expect((await (written[0] as Blob).text()).split('\n')[1]).toBe(
+			'"2026-11-11","biz_setoff_row_customer","","500","1500",""',
+		);
+	});
+
+	it('uses the trade name when there is one, and has nothing to export before the business is read or when it only supplies us', async () => {
 		const named = mount({ business: { ...BUSINESS, tradeName: 'Nadia Weaves' } });
 		await settle();
-		expect(named.page.statementSource()?.title).toBe('Nadia Weaves');
+		expect((await named.page.statementSource())?.title).toBe('Nadia Weaves');
 		const unread = mount({ business: null });
-		expect(unread.page.statementSource()).toBeNull();
+		expect(await unread.page.statementSource()).toBeNull();
 		const supplierOnly = mount({ business: { ...BUSINESS, roles: { supplier: {} } } });
 		await settle();
-		expect(supplierOnly.page.statementSource()).toBeNull();
+		expect(await supplierOnly.page.statementSource()).toBeNull();
+	});
+
+	it('holds every entry of the account, each with the balance after it, however many pages they take', async () => {
+		const { page, businesses } = mount();
+		await settle();
+		const entries = Array.from({ length: 430 }, (_, i) => ({
+			id: `led_${i}`,
+			at: '2026-11-02T06:00:00.000Z',
+			kind: 'invoice',
+			documentNumber: `INV/26-27/${i}`,
+			amountINR: 10,
+			balanceINR: (i + 1) * 10,
+		}));
+		businesses.ledger.mockImplementation(((_id: string, q: { page: number; pageSize: number }) =>
+			of({
+				total: entries.length,
+				rows: entries.slice((q.page - 1) * q.pageSize, q.page * q.pageSize),
+			})) as never);
+		const rows = (await page.statementSource())?.rows ?? [];
+		expect(rows).toHaveLength(430);
+		expect([rows[0]?.[4], rows.at(-1)?.[4]]).toEqual([10, 4_300]);
+		expect(businesses.ledger).toHaveBeenLastCalledWith('biz_1', { side: 'receivable', page: 3, pageSize: 200 });
 	});
 });
 

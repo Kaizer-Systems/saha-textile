@@ -1,3 +1,4 @@
+import { BOOK_PARTS } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
@@ -101,12 +102,18 @@ const firm = {
 	],
 };
 
+/** The places balances are read for: every one, or the ones named. */
+interface Places {
+	every: boolean;
+	ids: string[];
+}
+
 interface Options {
 	superAdmin?: boolean;
 	profile?: Row | null;
 	setUp?: boolean;
 	chart?: unknown;
-	balances?: (day: string, locations: string[]) => Record<string, number>;
+	balances?: (day: string, places: Places) => Record<string, number>;
 	locks?: Row[];
 }
 
@@ -133,12 +140,12 @@ function setup(o: Options = {}) {
 		} as never,
 		templates as never,
 		{
-			balancesAt: async (day: string, locations: string[]) =>
+			balancesAt: async (day: string, places: Places) =>
 				o.balances
-					? o.balances(day, locations)
-					: locations.length
-						? { led_capital: -1_000, led_drawings: 300, led_sales: -500 }
-						: { led_capital: -1_000, led_drawings: 300, led_sales: -500, led_bank: 1_200 },
+					? o.balances(day, places)
+					: places.every
+						? { led_capital: -1_000, led_drawings: 300, led_sales: -500, led_bank: 1_200 }
+						: { led_capital: -1_000, led_drawings: 300, led_sales: -500 },
 			saveGroup: async (g: Row) => void saves.groups.push(g),
 			saveLedger: async (l: Row) => void saves.ledgers.push(l),
 		} as never,
@@ -165,7 +172,7 @@ function setup(o: Options = {}) {
 	return { service, saves, posted, templates };
 }
 
-const owner = { userId: 'adm_owner' } as never;
+const owner = { userId: 'adm_owner', permissions: ['accounts.lock'] } as never;
 const query = { kind: 'partnership', lastDay: '2026-10-31' } as const;
 
 describe('who may convert', () => {
@@ -208,8 +215,8 @@ describe('the preview', () => {
 			profile: { kind: 'proprietorship', legalName: 'K.R. Marketing', booksStartOn: '2026-04-01' },
 		});
 		expect((await begun.service.preview(query, owner)).months).toHaveLength(7);
-		expect(lockFrom('2026-10-31', null)).toBe('2025-04-01');
-		expect(lockFrom('2026-10-31', '2024-04-01')).toBe('2025-04-01');
+		expect(lockFrom('2026-10-31', null, 4)).toBe('2025-04-01');
+		expect(lockFrom('2026-10-31', '2024-04-01', 4)).toBe('2025-04-01');
 		const same = await setup().service.preview({ kind: 'proprietorship', lastDay: '2026-10-30' }, owner);
 		expect(same.problems).toEqual(['convert_same_kind', 'convert_last_day_not_month_end']);
 	});
@@ -254,6 +261,7 @@ describe('converting', () => {
 			kind: 'opening',
 			date: '2026-11-01',
 			idempotencyKey: 'convert:2026-10-31',
+			mayPostWhenClosed: true,
 			lines: [
 				{ ledger: { id: 'led_capital' }, locationId: 'loc_wh', debitPaise: 1_000, creditPaise: 0 },
 				{ ledger: { id: 'led_partner_current' }, locationId: 'loc_wh', debitPaise: 0, creditPaise: 1_000 },
@@ -263,7 +271,8 @@ describe('converting', () => {
 				{ ledger: { id: made }, creditPaise: 500 },
 			],
 		});
-		expect(saves.locks).toHaveLength(19 * 7 - 1);
+		// Every part of the books in each of the 19 months, but the one that was locked already.
+		expect(saves.locks).toHaveLength(19 * BOOK_PARTS.length - 1);
 		expect(saves.locks[0]).toMatchObject({ month: '2025-04', state: 'locked', reason: 'Converted to partnership' });
 		expect(saves.profiles[0]).toMatchObject({ kind: 'partnership', expected: at });
 		expect(templates.installUnlocked).toHaveBeenCalledWith('adm_owner');
@@ -276,7 +285,7 @@ describe('converting', () => {
 
 	it('posts no voucher when nothing has a balance at any location, and names no one without a session', async () => {
 		const { service, posted, saves } = setup({
-			balances: (_day, locations): Record<string, number> => (locations.length ? {} : { led_capital: -1_000 }),
+			balances: (_day, places): Record<string, number> => (places.every ? { led_capital: -1_000 } : {}),
 			locks: [],
 		});
 		expect(
@@ -287,6 +296,13 @@ describe('converting', () => {
 		).toEqual({ voucherId: null, months: 19 });
 		expect(posted).toEqual([]);
 		expect(saves.audit[0]).toMatchObject({ actorUserId: null, metadata: { voucherId: null } });
+	});
+
+	it('posts the opening voucher by nobody without a session, who may not post in closed books', async () => {
+		const { service, posted, saves } = setup();
+		await service.convert({ ...query, mapping } as never, undefined);
+		expect(posted[0]).toMatchObject({ kind: 'opening', mayPostWhenClosed: false });
+		expect(saves.audit[0]).toMatchObject({ actorUserId: null, metadata: { voucherId: 'jv_open' } });
 	});
 
 	it('can’t make a new owners’ ledger in books with no owners’ group', async () => {

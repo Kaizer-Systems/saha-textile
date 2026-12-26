@@ -13,6 +13,7 @@ import type {
 	ExpenseBillStatus,
 } from '@saha-textile/contracts';
 
+import type { PostedDays } from '../company/books-start';
 import type { StatementLine } from '../ledger/ledger-rules';
 import type { TransactionContext } from './transaction-manager.port';
 import type { PlaceSet } from '../locations/location-rules';
@@ -48,7 +49,18 @@ export interface GeneralLedgerRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		/**
+		 * V-14: only entries still standing (not reversed, and no reversal), and not the opening balances on this day,
+		 * the books' eve: what a list of the entries older than the books holds.
+		 */
+		standingBefore?: string;
 	}): Promise<{ items: JournalVoucher[]; total: number }>;
+	/**
+	 * The first and the last day posted vouchers stand on, by kind and source, for the day the books start (core
+	 * `booksFactsOf`). A voucher undone on its own day leaves nothing in the books, so neither it nor its reversal
+	 * counts; one undone on another day counts on the earlier of the two. Replaced versions never count.
+	 */
+	postedDays(): Promise<PostedDays[]>;
 	/**
 	 * Debit minus credit of a ledger before a day, at a set of locations. The set is two-way, never one list with a
 	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an
@@ -84,6 +96,8 @@ export interface GeneralLedgerRepository {
 	): Promise<VoucherDraft | null>;
 	/** The vouchers a source posted (its own and their reversals), oldest first. */
 	vouchersOfSource(type: string, id: string, context?: TransactionContext): Promise<JournalVoucher[]>;
+	/** The vouchers these kinds of source posted between two days and that still stand: not reversed, and no reversal. */
+	standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]>;
 }
 
 export interface PeriodLockRepository {
@@ -120,7 +134,12 @@ export interface DocumentLockRepository {
 export interface GstReturnRepository {
 	list(): Promise<GstReturnFiling[]>;
 	/** Refused with `duplicate_gst_filing` when that return is already marked filed. */
-	insert(filing: GstReturnFiling): Promise<void>;
+	insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void>;
+	/** Takes a filing marked by mistake off, as it was read (`at`); false when it no longer stands as read. */
+	remove(
+		filing: Pick<GstReturnFiling, 'gstRegistrationId' | 'returnType' | 'month' | 'at'>,
+		context?: TransactionContext,
+	): Promise<boolean>;
 }
 
 /** Where money lands (approved 24 Nov, AP-D1): one setting; a save refused with `money_landing_changed` when stale. */
@@ -153,6 +172,25 @@ export interface YearCloseRecord {
 	payrollOutside?: Record<string, import('@saha-textile/contracts').YearCloseMark>;
 	closedBy: string | null;
 	closedAt: string | null;
+	/**
+	 * C-10 (owner, 23 Dec 2026): every close, request to reopen, answer, reopening and the finalised mark, oldest
+	 * first. Nothing is overwritten: `closedAt` says how the year stands now, this list says how it got there.
+	 */
+	history?: import('@saha-textile/contracts').YearCloseEvent[];
+	/** C-10: the request to reopen waiting for a second person; null or absent when none waits. */
+	reopenRequest?: import('@saha-textile/contracts').YearReopenRequest | null;
+	/**
+	 * C-10: when the year was last reopened while its closing entries stood. They are out of date from then, whatever
+	 * the figures say, until "Post closing entries" runs again (which clears this).
+	 */
+	closingStaleSince?: string | null;
+	/**
+	 * C-10: the year before was reopened after this year read its opening figures (partners' capital, closing
+	 * entries posted): this year's closing entries are posted again once that year is closed, which clears this.
+	 */
+	openingChanged?: { year: string; at: string } | null;
+	/** C-10: the finalised mark; once set nothing in the year changes. */
+	finalised?: import('@saha-textile/contracts').YearFinalised | null;
 	updatedAt: string;
 	/**
 	 * NB-30: how many times the record was saved. A save is taken only while the stored revision is the one read
@@ -170,11 +208,18 @@ export interface YearCloseRecord {
 export interface BooksImportRepository {
 	list(): Promise<(BooksImport & { vouchersAtImport: number })[]>;
 	get(id: string): Promise<(BooksImport & { vouchersAtImport: number }) | null>;
-	save(entry: BooksImport & { vouchersAtImport: number }): Promise<void>;
+	/**
+	 * Saves an import (a new one, or one being marked undone), in the caller's transaction when given. The same
+	 * opening balances stand once (`balancesKey`): a second standing import of them is refused with
+	 * `import_already_brought_in`, whatever the caller read before.
+	 */
+	save(entry: BooksImport & { vouchersAtImport: number }, context?: TransactionContext): Promise<void>;
 }
 
 export interface YearCloseRepository {
-	get(year: string): Promise<YearCloseRecord | null>;
+	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
+	/** Every year that has a record (C-10: which years are closed or finalised). */
+	list(): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.

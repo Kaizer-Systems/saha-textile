@@ -1,0 +1,319 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'sms_hours_title'"
+>
+	<div
+		button
+		*hasPermission="'setting.edit'"
+	>
+		<a
+			href="javascript:void(0)"
+			class="align-items-center btn btn-theme d-flex"
+			id="add_hours_btn"
+			(click)="openHours(null)"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'sms_hours_add' | transloco }}
+		</a>
+	</div>
+	<p class="help-text">{{ 'sms_hours_intro' | transloco: { hours: defaultHours() } }}</p>
+	<p
+		class="help-text mb-3"
+		id="sms_hours_count"
+	>
+		<i class="ri-information-line"></i>
+		{{ 'sms_hours_count' | plural: own() }} @if (uncertain()) { · {{ 'sms_hours_uncertain_count' | plural:
+		uncertain() }} }
+	</p>
+	@for (gap of noHolidayList(); track gap.year) {
+	<div
+		class="alert alert-warning"
+		role="alert"
+	>
+		{{ 'sms_hours_no_holiday_list' | transloco: gap }}
+	</div>
+	}
+	<div class="table-responsive datatable-wrapper border-table">
+		@if (pageQuery.isPending()) {
+		<div class="table-loader">
+			<span>{{ 'please_wait' | transloco }}...</span>
+		</div>
+		}
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-name">{{ 'country' | transloco }}</th>
+					<th class="d-none d-lg-table-cell holds-text">{{ 'sms_hours_col_allows' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_send' | transloco }}</th>
+					<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_days' | transloco }}</th>
+					<th class="d-none d-lg-table-cell holds-text">{{ 'sms_hours_col_in_force' | transloco }}</th>
+					<th class="d-none d-md-table-cell holds-text">{{ 'sms_hours_col_source' | transloco }}</th>
+					<th class="holds-actions">{{ 'actions' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (shown of rows(); track shown.row.rule.key) {
+				<tr [attr.data-row]="shown.row.rule.key">
+					<td class="text-start">
+						<div class="fw-semibold">
+							<span
+								class="name-lines"
+								[title]="shown.name"
+							>
+								{{ shown.name }}
+							</span>
+							@if (shown.row.rule.uncertain) {
+							<span class="badge bg-warning text-dark">{{ 'sms_hours_uncertain' | transloco }}</span>
+							}
+						</div>
+						<div class="help-text mb-0">{{ shown.basis }}{{ shown.sub ? ' · ' + shown.sub : '' }}</div>
+						<div class="help-text d-sm-none mb-0">
+							<b>{{ shown.send.join(', ') }}</b>
+							· {{ shown.days }}
+						</div>
+					</td>
+					<td class="d-none d-lg-table-cell text-nowrap">{{ shown.allows }}</td>
+					<td class="fw-semibold d-none d-sm-table-cell">
+						@for (line of shown.send; track line; let last = $last) { {{ line }}@if (!last) {
+						<br />
+						} }
+					</td>
+					<td class="d-none d-sm-table-cell">{{ shown.days }}</td>
+					<td class="d-none d-lg-table-cell text-nowrap">
+						{{ shown.from }} –@if (shown.to) {
+						<br />
+						{{ shown.to }}}
+					</td>
+					<td class="small d-none d-md-table-cell text-start">
+						@if (shown.row.rule.sourceLink; as link) {
+						<a
+							target="_blank"
+							rel="noopener noreferrer"
+							[href]="link"
+						>
+							{{ shown.source }}
+						</a>
+						} @else { {{ shown.source }} } @if (shown.sourceDate) {
+						<div class="help-text mb-0">{{ shown.sourceDate }}</div>
+						}
+					</td>
+					<td>
+						<ul id="actions">
+							@if (!shown.row.canChange) {
+							<li>
+								<i
+									class="ri-lock-line"
+									role="img"
+									[title]="'sms_hours_locked' | transloco: { country: shown.name }"
+									[attr.aria-label]="'sms_hours_locked' | transloco: { country: shown.name }"
+								></i>
+							</li>
+							} @else if (canEdit() && shown.row.state !== 'ended') {
+							<li>
+								<a
+									href="javascript:void(0)"
+									[title]="'sms_hours_change' | transloco"
+									[attr.aria-label]="('sms_hours_change' | transloco) + ' · ' + shown.name"
+									[id]="'sms_hours_change_' + shown.row.rule.key"
+									(click)="openHours(shown.row)"
+								>
+									<i class="ri-pencil-line"></i>
+								</a>
+							</li>
+							}
+							<li>
+								<a
+									href="javascript:void(0)"
+									[title]="'sms_hours_history' | transloco"
+									[attr.aria-label]="('sms_hours_history' | transloco) + ' · ' + shown.name"
+									[id]="'sms_hours_history_' + shown.row.rule.key"
+									(click)="openHistory(shown)"
+								>
+									<i class="ri-history-line"></i>
+								</a>
+							</li>
+						</ul>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td colspan="7">
+						<div class="no-data-added">
+							<h4>{{ 'no_records_found' | transloco }}</h4>
+						</div>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<a
+		href="javascript:void(0)"
+		class="d-inline-block small mt-2"
+		id="sms_hours_ended"
+		(click)="showEnded.set(!showEnded())"
+	>
+		{{ (showEnded() ? 'sms_hours_hide_ended' : 'sms_hours_show_ended') | transloco: { count: ended() } }}
+	</a>
+
+	<div
+		class="box mt-4 rounded border p-3"
+		id="sms_hours_check"
+	>
+		<h6 class="mb-3">{{ 'sms_hours_when_title' | transloco }}</h6>
+		<div class="row g-3 align-items-end mb-3">
+			<div class="col-md-5">
+				<label
+					class="form-label-title mb-1"
+					for="sms_hours_country"
+				>
+					{{ 'country' | transloco }}
+				</label>
+				@if (countryOptions().length) {
+				<select2
+					class="custom-select keep-case"
+					id="sms_hours_country"
+					[data]="countryOptions()"
+					[value]="checked()"
+					[minCountForSearch]="0"
+					(update)="checked.set($any($event.value))"
+				/>
+				}
+			</div>
+			<div class="col-md-3">
+				<label
+					class="form-label-title mb-1"
+					for="sms_hours_day"
+				>
+					{{ 'location_day' | transloco }}
+				</label>
+				<app-date-box
+					boxId="sms_hours_day"
+					field="smsHours.tryDay"
+					[value]="day()"
+					[saved]="pageQuery.data()?.today"
+					[required]="true"
+					(valueChange)="pickedDay.set($event)"
+				/>
+			</div>
+			@if (zoneByHand() !== null) {
+			<div class="col-md-4">
+				<label
+					class="form-label-title mb-1"
+					for="sms_hours_zone"
+				>
+					{{ 'sms_hours_zone' | transloco }}
+				</label>
+				<select2
+					class="custom-select keep-case"
+					id="sms_hours_zone"
+					[data]="zoneOptions"
+					[value]="$any(zoneByHand())"
+					[disabled]="!canEdit()"
+					[minCountForSearch]="0"
+					(update)="setZone($any($event.value))"
+				/>
+			</div>
+			}
+		</div>
+		@if (answer(); as a) {
+		<p class="mb-2">{{ a.lead }}</p>
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="holds-label">{{ 'sms_hours_zones' | transloco }}</th>
+						<th class="d-none d-sm-table-cell holds-label">{{ 'sms_hours_offset' | transloco }}</th>
+						<th class="holds-label">{{ 'sms_hours_their_time' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (zone of a.zones; track zone.offset) {
+					<tr>
+						<td class="text-start">{{ zone.name }}</td>
+						<td class="d-none d-sm-table-cell text-nowrap">{{ zone.offset }}</td>
+						<td class="fw-semibold">{{ zone.hours }}</td>
+					</tr>
+					}
+					<tr class="table-active">
+						<td class="text-start">
+							<b>{{ 'sms_hours_india_time' | transloco }}</b>
+						</td>
+						<td class="d-none d-sm-table-cell">{{ a.india.offset }}</td>
+						<td class="fw-semibold">{{ a.india.hours }}</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+		@if (zoneByHand() !== null) {
+		<p class="help-text mt-2 mb-0">{{ 'sms_hours_zone_by_hand_help' | transloco }}</p>
+		} @if (a.note) {
+		<p class="help-text mt-2 mb-0">{{ a.note }}</p>
+		} }
+	</div>
+</app-page-wrapper>
+
+<ng-template
+	#historyDialog
+	let-modal
+>
+	<div class="modal-header">
+		<h2 id="sms_hours_history_title">{{ 'sms_hours_history_of' | transloco: { country: history()?.name } }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body">
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="holds-text">{{ 'sms_hours_col_in_force' | transloco }}</th>
+						<th class="holds-text">{{ 'sms_hours_col_send' | transloco }}</th>
+						<th class="d-none d-sm-table-cell holds-text">{{ 'sms_hours_col_source' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (shown of historyRows(); track shown.row.rule.key) {
+					<tr>
+						<td class="text-nowrap">
+							{{ shown.from }} –@if (shown.to) {
+							<br />
+							{{ shown.to }}}
+							<div class="help-text mb-0">{{ 'sms_hours_state_' + shown.row.state | transloco }}</div>
+						</td>
+						<td>
+							<div class="fw-semibold">{{ shown.send.join(', ') }}</div>
+							<div class="help-text mb-0">{{ shown.days }}</div>
+						</td>
+						<td class="small d-none d-sm-table-cell text-start">
+							{{ shown.source }} @if (shown.row.rule.note) {
+							<div class="help-text mb-0">{{ shown.row.rule.note }}</div>
+							}
+							<div class="help-text mb-0">
+								@if (shown.row.addedByName; as name) { {{ 'sms_hours_added_by' | transloco: { name,
+								date: (shown.row.addedAt | date: 'd MMM y') } }} } @else { {{ 'sms_hours_added' |
+								transloco: { date: (shown.row.addedAt | date: 'd MMM y') } }} }
+							</div>
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-theme"
+			(click)="modal.dismiss()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+	</div>
+</ng-template>

@@ -22,9 +22,27 @@ describe('reading the report’s cells', () => {
 			readDay('11-07-26', 'mdy'),
 			readDay('07/13/2026', 'dmy'),
 			readDay('00/11/2026', 'dmy'),
+			// A day no calendar has is no day: 31 February was once kept as one of February's.
+			readDay('31/02/2026', 'dmy'),
+			readDay('29/02/2027', 'dmy'),
+			readDay('29/02/2028', 'dmy'),
+			readDay('31/04/2026', 'dmy'),
 			readDay('7 Nov', 'dmy'),
 			readDay(null, 'dmy'),
-		]).toEqual(['2026-11-07', '2026-11-07', '2026-11-07', '2026-11-07', null, null, null, null]);
+		]).toEqual([
+			'2026-11-07',
+			'2026-11-07',
+			'2026-11-07',
+			'2026-11-07',
+			null,
+			null,
+			null,
+			null,
+			'2028-02-29',
+			null,
+			null,
+			null,
+		]);
 	});
 
 	it('reads a time from Excel’s own time or text, in 24 hours or with AM and PM', () => {

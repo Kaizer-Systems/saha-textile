@@ -11,7 +11,12 @@ const BACK_IN_STOCK: NotificationKind = { channel: 'email', category: 'transacti
  * check only reads. The consent records are never read by the check, so they are left out.
  */
 const build = (options: {
-	settings?: { enabled?: boolean; planLimit: number | null; usedThisPeriod: number } | null;
+	settings?: {
+		enabled?: boolean;
+		planLimit: number | null;
+		usedThisPeriod: number;
+		stoppedAtLimitAt?: string | null;
+	} | null;
 	/** Settings › Communications; undefined builds the adapter without a gate. */
 	allows?: boolean;
 	template?: Partial<NotificationTemplate> | null;
@@ -84,10 +89,58 @@ describe('whether a kind of message may go now (stoppedNow)', () => {
 		await expect(build({ settings: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
 	});
 
+	it('never holds a security message at a used-up limit or a channel its limit turned off, only at a person’s switch', async () => {
+		const code: NotificationKind = { ...BACK_IN_STOCK, templateKey: 'otp_login' };
+		const stopped = '2026-12-24T06:00:00.000Z';
+		const usedUp = { planLimit: 10, usedThisPeriod: 10 };
+		const template = { key: 'otp_login', status: 'approved' as const };
+		await expect(build({ settings: usedUp, template }).adapter.stoppedNow(code)).resolves.toBeNull();
+		const offByLimit = build({ settings: { ...usedUp, enabled: false, stoppedAtLimitAt: stopped }, template });
+		await expect(offByLimit.adapter.stoppedNow(code)).resolves.toBeNull();
+		await expect(offByLimit.adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBe('suppressed_channel_disabled');
+		const offByPerson = build({ settings: { ...usedUp, enabled: false, stoppedAtLimitAt: null }, template });
+		await expect(offByPerson.adapter.stoppedNow(code)).resolves.toBe('suppressed_channel_disabled');
+		await expect(build({ settings: usedUp, allows: false }).adapter.stoppedNow(code)).resolves.toBe(
+			'suppressed_use_disabled',
+		);
+	});
+
 	it('says the template is disabled, and leaves a missing template for the send to fail', async () => {
 		await expect(
 			build({ template: { key: 'back_in_stock', status: 'disabled' } }).adapter.stoppedNow(BACK_IN_STOCK),
 		).resolves.toBe('template_disabled');
 		await expect(build({ template: null }).adapter.stoppedNow(BACK_IN_STOCK)).resolves.toBeNull();
+	});
+});
+
+describe('whether a message of a kind would reach MSG91 now', () => {
+	const template = {
+		key: 'back_in_stock',
+		channel: 'email',
+		status: 'approved',
+		emailTemplateId: 'back-in-stock-email',
+	} as const;
+
+	it('is yes with its switches on and a template that has an MSG91 id on the channel', async () => {
+		const run = build({ template });
+		await expect(run.adapter.canGo(BACK_IN_STOCK)).resolves.toBe(true);
+		expect(run.templates.findByKey).toHaveBeenLastCalledWith('back_in_stock', 'email');
+		expect(run.writes()).toEqual([]);
+	});
+
+	it('is no while the message is stopped, whatever its template says', async () => {
+		await expect(build({ template, allows: false }).adapter.canGo(BACK_IN_STOCK)).resolves.toBe(false);
+		await expect(
+			build({ template: { ...template, status: 'disabled' } }).adapter.canGo(BACK_IN_STOCK),
+		).resolves.toBe(false);
+	});
+
+	it('is no without a template, with another channel’s template, or without an id at MSG91', async () => {
+		for (const other of [
+			null,
+			{ ...template, channel: 'sms' as const, msg91SmsTemplateId: 'sms-1' },
+			{ ...template, emailTemplateId: null },
+		])
+			await expect(build({ template: other }).adapter.canGo(BACK_IN_STOCK)).resolves.toBe(false);
 	});
 });

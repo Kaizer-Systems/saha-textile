@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ReportPreview } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
 import { BusinessKind } from './company';
+import { YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -170,6 +171,22 @@ export const StatementNoteRow = z.object({
 export type StatementNoteRow = z.infer<typeof StatementNoteRow>;
 
 /**
+ * One line of a note in words, with no figure (audit A-27, C-19): a warehouse not physically counted at the year's
+ * end, a stock count further from it than the company's distance and accepted for the year, or months whose payroll
+ * was paid outside the app; each with the reason the person gave when they closed the year.
+ */
+export const StatementNoteText = z.object({
+	words: z.enum(['stockNotCounted', 'stockCountedAfter', 'stockCountedBefore', 'payrollOutside']),
+	/** The warehouse, by name; null for a line about the whole business. */
+	place: z.string().nullable(),
+	/** The count accepted: its number, its day, and how many days that is from the year's last day. */
+	count: z.object({ number: z.string(), on: IsoDate, days: z.number().int().positive() }).nullable(),
+	months: z.array(YearMonth),
+	reason: z.string(),
+});
+export type StatementNoteText = z.infer<typeof StatementNoteText>;
+
+/**
  * A note: a line's ledgers with their figures for the statement's own column (the profit and loss account for the
  * period, the balance sheet as at its day), or a proprietor's capital account from `openingOn` to the statement's day.
  * Numbered in the order the lines read; a balance sheet's follow the profit and loss account's.
@@ -178,9 +195,14 @@ export const StatementNote = z.object({
 	number: z.number().int().positive(),
 	key: z.string(),
 	title: z.string(),
-	/** `contingent` (E10): demands under appeal, not paid, as at the statement's day; it sits under no line. */
-	kind: z.enum(['ledgers', 'capital', 'contingent']),
+	/**
+	 * `contingent` (E10): demands under appeal, not paid, as at the statement's day; it sits under no line. So do
+	 * `stockCount` (a balance sheet at a year's end) and `payrollOutside` (a profit and loss account), which are in
+	 * words only: `texts` instead of rows, no title and nothing in `paise`.
+	 */
+	kind: z.enum(['ledgers', 'capital', 'contingent', 'stockCount', 'payrollOutside']),
 	rows: z.array(StatementNoteRow),
+	texts: z.array(StatementNoteText).optional(),
 	paise: z.number().int(),
 	openingOn: IsoDate.nullable(),
 });
@@ -558,6 +580,11 @@ export const AuditReport = z.object({
 	rows: z.array(AuditReportRow),
 	total: z.number().int().nonnegative(),
 	counts: z.record(AuditChip, z.number().int().nonnegative()),
+	/**
+	 * False when the period holds more audit entries than one read takes, so the rows, the total and the counts are
+	 * of its newest entries only: the screen says so and asks for a shorter period. Absent or true: the whole period.
+	 */
+	complete: z.boolean().optional(),
 });
 export type AuditReport = z.infer<typeof AuditReport>;
 
@@ -682,3 +709,59 @@ export const Clause35Report = z.object({
 	),
 });
 export type Clause35Report = z.infer<typeof Clause35Report>;
+
+/**
+ * Cash paid above the day's limit in a financial year (audit A-70), for the tax computation and Form 3CD clause 21(d):
+ * each person paid more cash in a day than the limit of that day, with every payment of theirs that day.
+ */
+export const CashPaidOverLimitQuery = Clause35Query;
+export type CashPaidOverLimitQuery = z.infer<typeof CashPaidOverLimitQuery>;
+
+/**
+ * How a payment stands: one of the exceptions, paid anyway and not deductible, or not answered: a payment within the
+ * limit by itself that a later one carried over it, or one recorded before the question was asked.
+ */
+export const CashPaidAnswer = z.enum(['exception', 'not_deductible', 'not_answered']);
+export type CashPaidAnswer = z.infer<typeof CashPaidAnswer>;
+
+export const CashPaidOverLimitReport = z.object({
+	year: z.string(),
+	from: IsoDate,
+	to: IsoDate,
+	rows: z.array(
+		z.object({
+			day: IsoDate,
+			payee: z.string(),
+			pan: z.string().nullable(),
+			limitINR: z.number(),
+			paidINR: z.number(),
+			payments: z.array(
+				z.object({
+					kind: z.enum([
+						'supplierBill',
+						'paymentVoucher',
+						'pettyExpense',
+						'expenseClaim',
+						'payroll',
+						'bonus',
+						'staffAdvance',
+					]),
+					id: Id,
+					/** The payment's paper; empty for pay, a bonus and an advance, which are known by their month, year and day. */
+					number: z.string(),
+					/** What it paid for: the bill, the expense's own words, the salary's month, the bonus's year, the advance's note. */
+					what: z.string(),
+					amountINR: z.number(),
+					/** It paid for a fixed asset: the CA leaves the amount out of the asset's cost for depreciation. */
+					asset: z.boolean(),
+					answer: CashPaidAnswer,
+					exception: z.string().nullable(),
+					answeredBy: z.string().nullable(),
+					answeredAt: z.string().nullable(),
+				}),
+			),
+		}),
+	),
+	totals: z.object({ exceptionINR: z.number(), notDeductibleINR: z.number(), notAnsweredINR: z.number() }),
+});
+export type CashPaidOverLimitReport = z.infer<typeof CashPaidOverLimitReport>;

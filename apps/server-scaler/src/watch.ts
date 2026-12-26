@@ -1,17 +1,16 @@
 import {
-	scalerSelfSchema,
 	watchPartSchema,
 	watchServerSchema,
 	type ScalerActivity,
 	type ScalerAlert,
 	type ScalerRequest,
 	type ScalerResult,
-	type ScalerSelf,
 	type WatchMatrix,
 } from '@saha-textile/release-console-contracts/scaler';
 import { z } from 'zod';
 
-import { type Io, readJson } from './io.js';
+import type { Io } from './io.js';
+import { opsHeaders, ownServer } from './own-server.js';
 import type { RequestDesk } from './requests.js';
 
 /** Every server that holds a public address is checked this often (droplet brief R3-E d). */
@@ -33,8 +32,6 @@ const CALL_TIMEOUT_MS = 5_000;
 
 type Direction = 'in' | 'out';
 type RotationRequest = Extract<ScalerRequest, { word: 'rotation' }>;
-/** This server, as the host helper describes it, on a layout of several servers. */
-type Self = ScalerSelf & { server: string };
 
 const watchReportSelf = z.object({
 	privateAddress: z.ipv4().nullable(),
@@ -42,7 +39,10 @@ const watchReportSelf = z.object({
 	parts: z.array(watchPartSchema).max(3),
 });
 const watchView = z.object({ server: watchServerSchema, ok: z.boolean(), since: z.iso.datetime(), detail: z.string() });
-/** The operations address's `GET /ops/watch` (contracts OpsWatchState), as the watcher reads it. */
+/**
+ * The operations address's `GET /ops/watch` (contracts OpsWatchState), as the watcher reads it: every server that
+ * reported within a day, so one that froze and says nothing is still checked.
+ */
 export const watchStateSchema = z.object({
 	at: z.iso.datetime(),
 	watchers: z.array(
@@ -68,13 +68,15 @@ export class WatchClient {
 		private readonly url: string,
 		private readonly token: string,
 		private readonly fetchFn: typeof fetch,
+		/** This server's name in the layout, which its calls are counted under. */
+		private readonly server: () => Promise<string | null>,
 	) {}
 
 	private async call(method: string, path: string, body?: unknown): Promise<Response | null> {
 		try {
 			return await this.fetchFn(new URL(path, this.url), {
 				method,
-				headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+				headers: { ...(await opsHeaders(this.token, this.server)), 'content-type': 'application/json' },
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 				signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 			});
@@ -150,17 +152,18 @@ export class Watcher {
 	 * can neither vote early (behind) nor never (ahead).
 	 */
 	private clockOffset = 0;
+	/**
+	 * Every server's own description, from the last read of the operations address. A server that takes the database's
+	 * main copy with it silences that address until another one leads: the others are checked all the same, so the first
+	 * reports after that already say since when.
+	 */
+	private known: ReadonlyArray<Pick<Report, 'watcher' | 'self'>> = [];
 
 	constructor(private readonly deps: WatcherDeps) {}
 
 	/** The watchers' matrix for state.json: null on a one-server layout, without the ops key, or before a first read. */
 	matrix(): WatchMatrix | null {
 		return this.matrixNow;
-	}
-
-	private async self(): Promise<Self | null> {
-		const read = scalerSelfSchema.safeParse(await readJson(this.deps.io, this.deps.selfPath));
-		return read.success && read.data.server ? { ...read.data, server: read.data.server } : null;
 	}
 
 	/** One server: every public part it serves answers ready through its edge. */
@@ -190,7 +193,7 @@ export class Watcher {
 
 	/** One round: record earlier changes, check every server, report, read every report back and decide. */
 	async tick(): Promise<void> {
-		const self = await this.self();
+		const self = await ownServer(this.deps.io, this.deps.selfPath);
 		const client = this.deps.client;
 		if (!self || !client) {
 			this.matrixNow = null;
@@ -198,9 +201,12 @@ export class Watcher {
 		}
 		for (const [server, change] of this.unrecorded) await this.record(client, self.server, server, change);
 		const before = await client.state();
-		if (before) this.clockOffset = Date.parse(before.at) - this.deps.now();
+		if (before) {
+			this.clockOffset = Date.parse(before.at) - this.deps.now();
+			this.known = before.watchers;
+		}
 		const targets = new Map<string, z.infer<typeof watchReportSelf>>();
-		for (const report of before?.watchers ?? []) targets.set(report.watcher, report.self);
+		for (const report of this.known) targets.set(report.watcher, report.self);
 		targets.set(self.server, self);
 		const at = new Date(this.deps.now() + this.clockOffset).toISOString();
 		const checked = [...targets].flatMap(([server, target]) =>

@@ -1,5 +1,5 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, TemplateRef, computed, inject, viewChild } from '@angular/core';
+import { Component, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
@@ -8,9 +8,11 @@ import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2Data, Select2 } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { IShipping } from '@data-access/interfaces/shipping.interface';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { Button } from '@shared/ui/button/button';
+import { numberedCountries } from '@shared/util/numbered-countries';
 
 @Component({
 	selector: 'app-shipping-country-modal',
@@ -23,9 +25,14 @@ export class ShippingCountryModal {
 	private formBuilder = inject(FormBuilder);
 
 	private readonly countriesQuery = injectCountriesQuery();
+	private readonly countries = injectCountryList();
+	/** The saved rule's own country: stays in the list when it is no longer one we offer. */
+	private readonly savedCountry = signal<string | undefined>(undefined);
 	countries$: Observable<Select2Data> = toObservable(
-		computed(
-			() => this.countriesQuery.data()?.map((country) => ({ label: country.name, value: country.id })) ?? [],
+		computed(() =>
+			numberedCountries(this.countries(), this.countriesQuery.data() ?? [], this.savedCountry()).map(
+				(country) => ({ label: country.name, value: country.id }),
+			),
 		),
 	);
 
@@ -46,6 +53,7 @@ export class ShippingCountryModal {
 	async openModal(data?: IShipping) {
 		this.modalOpen = true;
 		this.data = null;
+		this.savedCountry.set(data?.country?.iso_3166_2);
 		if (data) {
 			this.data = data;
 			this.form.patchValue({ country_id: data?.country_id, status: data?.status });

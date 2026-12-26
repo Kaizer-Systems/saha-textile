@@ -18,6 +18,8 @@ import type { KeyRef, Project } from '@saha-textile/release-console-contracts';
 interface Page {
 	kind: WritableSignal<string>;
 	picked: WritableSignal<Set<string>>;
+	expires: WritableSignal<string[]>;
+	today: () => string | null;
 	busy: () => boolean;
 	message: () => string;
 	formMessage: () => string;
@@ -122,6 +124,7 @@ const FILE = {
 function make(source: unknown = FILE, phone = false) {
 	const api = {
 		keySource: vi.fn(async () => source),
+		consoleMode: vi.fn(async () => ({ mode: 'mac', today: '2026-12-26' })),
 		linkKey: vi.fn(async (_projectId: string, _body: unknown) =>
 			key('new', 'verified', { label: 'New key', note: 'all good' }),
 		),
@@ -174,6 +177,9 @@ describe('a key’s pill', () => {
 		expect(keyPill(undefined).text).toBe('not connected');
 		expect(keyPill(key('k', 'verified')).text).toBe('connected');
 		expect(keyPill(key('k', 'expiring')).text).toBe('expires 2026-12-01');
+		// The day it ends is India's: 20:00 UTC is half past one the next night there.
+		const night = { ...key('k', 'expiring'), expiresAt: '2027-03-31T20:00:00Z' };
+		expect(keyPill(night).text).toBe('expires 2027-04-01');
 		expect(keyPill(key('k', 'expired'))).toEqual({ cls: 'red', text: 'expired' });
 		expect(keyPill(key('k', 'failed')).text).toBe('check failed');
 		expect(keyPill(key('k', 'unchecked')).text).toBe('unchecked');
@@ -258,10 +264,18 @@ describe('Project settings › Connections', () => {
 		const { c, api, invalidate } = make();
 		c.choose('github-token');
 		await settle();
-		await c.save(form({ env0: 'GITHUB_TOKEN', expires: '2026-12-31' }));
+		await vi.waitFor(() => expect(c.today()).toBe('2026-12-26'));
+		c.expires.set(['2026-12-31']);
+		// A field of that name written into the page by hand is not read.
+		await c.save(form({ env0: 'GITHUB_TOKEN', expires: '2020-01-01' }));
 		expect(api.linkKey).toHaveBeenCalledWith(
 			'proj_1',
-			expect.objectContaining({ id: 'github-token', envNames: ['GITHUB_TOKEN'], expiresAt: expect.any(String) }),
+			expect.objectContaining({
+				id: 'github-token',
+				envNames: ['GITHUB_TOKEN'],
+				// Good through that day in India, wherever this computer is.
+				expiresAt: '2026-12-31T18:29:59.000Z',
+			}),
 			{},
 		);
 		expect(api.setSlotKeys).toHaveBeenCalledWith(
@@ -285,6 +299,8 @@ describe('Project settings › Connections', () => {
 		await settle();
 		api.linkKey.mockRejectedValueOnce(new Error('Not in Infisical'));
 		await c.save(form({}));
+		// The GitHub CLI's sign-in is not a kept key: no last day goes with it.
+		expect(api.linkKey).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ expiresAt: null }), {});
 		expect(c.formMessage()).toBe('Not in Infisical');
 		expect(c.busy()).toBe(false);
 	});

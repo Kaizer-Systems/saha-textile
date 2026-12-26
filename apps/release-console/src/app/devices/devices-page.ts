@@ -9,6 +9,14 @@ import {
 	viewChild,
 } from '@angular/core';
 
+import {
+	indiaClock,
+	indiaDay,
+	type CreationTicket,
+	type Device,
+	type DevicesView,
+	type PushMode,
+} from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AddAnotherDialog } from './add-another';
@@ -22,8 +30,6 @@ import { KitDialog } from '../kit/dialog';
 import { Viewport } from '../kit/viewport';
 import { PageHead } from '../pages/page-head';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
-
-import type { CreationTicket, Device, DevicesView, PushMode } from '@saha-textile/release-console-contracts';
 
 /** D2.8's Push column: ON · ALL, CRITICAL ONLY, or OFF, in green, amber or grey. */
 export function pushWords(d: Pick<Device, 'push'>): { t: string; tone: Tone } {
@@ -49,19 +55,8 @@ export function pushModeText(mode: PushMode, name: string, another: boolean): st
 /** D2.8's Last used: "10:00 · acknowledged A-1042", "yesterday", "2 days ago", or — when never. */
 export function lastUsed(d: Pick<Device, 'lastUsedAt' | 'lastWhat'>, now = Date.now()): string {
 	if (!d.lastUsedAt) return '—';
-	const at = new Date(d.lastUsedAt);
-	const today = new Date(now);
-	const days = Math.round(
-		(new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
-			new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) /
-			86_400_000,
-	);
-	const when =
-		days <= 0
-			? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-			: days === 1
-				? 'yesterday'
-				: `${days} days ago`;
+	const days = (Date.parse(indiaDay(now)) - Date.parse(indiaDay(d.lastUsedAt))) / 86_400_000;
+	const when = days <= 0 ? indiaClock(d.lastUsedAt) : days === 1 ? 'yesterday' : `${days} days ago`;
 	return d.lastWhat ? `${when} · ${d.lastWhat}` : when;
 }
 
@@ -97,7 +92,7 @@ const GENERIC = 'Generic: "Production · warning: a container is near its memory
 const ONE =
 	'Repeats update the same notification instead of stacking new ones. Resolving it removes it from every device.';
 
-/** Cloudflare's Zero Trust dashboard: its own docs give no deep link to the devices list, so the dashboard opens. */
+/** Cloudflare's Zero Trust dashboard: its own docs give no deep link to a person's passkeys, so the dashboard opens. */
 export const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/';
 
 /**
@@ -444,14 +439,14 @@ export const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/';
 						class="t m"
 						style="font-size: 13px"
 					>
-						Its passkey, its sessions and its push end at once. Then remove it from Cloudflare Zero Trust
-						too, so Access signs it out: Team & Resources › Devices, the device, View details, Revoke
-						access.
+						Its passkey, its sessions and its push end at once. If the device is lost, delete its Cloudflare
+						passkey too, so it no longer gets past Cloudflare’s sign-in page: Team & Resources › Users, your
+						name, User identity, Passkeys.
 						<a
 							class="tc"
 							target="_blank"
 							rel="noopener"
-							[href]="zeroTrustDevices"
+							[href]="zeroTrust"
 						>
 							Open Zero Trust ↗
 						</a>
@@ -599,7 +594,7 @@ export class DevicesPage {
 	protected readonly vp = inject(Viewport);
 	protected readonly pinLength = PIN_LENGTH;
 	/** Cloudflare One, where a removed device is revoked too (Team & Resources › Devices; brief D4 "Losing a device"). */
-	protected readonly zeroTrustDevices = ZERO_TRUST_URL;
+	protected readonly zeroTrust = ZERO_TRUST_URL;
 	protected readonly pushed = computed(() => pushedLines(this.view.data()?.push.pushed ?? []));
 	protected readonly generic = GENERIC;
 	protected readonly one = ONE;

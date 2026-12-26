@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const open = [
 	{
@@ -19,13 +22,23 @@ const open = [
 	},
 ];
 
-function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknown; noNumber?: boolean } = {}) {
+function harness(
+	options: {
+		noNotices?: boolean;
+		methods?: unknown;
+		tds?: unknown;
+		noNumber?: boolean;
+		open?: unknown[];
+		cash?: unknown;
+	} = {},
+) {
 	const posted: unknown[][] = [];
+	const openings: unknown[][] = [];
 	const settled: Array<{ orderId: string; amountINR: number; receiptNumber: string | null }> = [];
 	const receipts: Array<{ numbers: string[]; balance: number }> = [];
 	const svc = new BusinessReceiptsService(
 		{
-			get: async () => ({ id: 'biz_1', legalName: 'Ganguly Stores' }),
+			get: async () => ({ id: 'biz_1', legalName: 'Ganguly Stores', gstin: null, pan: 'AAAPG1234C' }),
 			recordReceipt: async () => ({
 				id: 'led_1',
 				documentId: 'rcpt_1',
@@ -37,9 +50,10 @@ function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknow
 			settleFromReceipt: async (orderId: string, share: { amountINR: number; receiptNumber: string | null }) =>
 				void settled.push({ orderId, amountINR: share.amountINR, receiptNumber: share.receiptNumber }),
 		} as never,
-		{ listOpenOnAccount: async () => open } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{ businessReceipt: async (...args: unknown[]) => void posted.push(args) } as never,
+		{ papers: async () => options.open ?? open, takeTurn: async () => undefined } as never,
+		{ settle: async (...args: unknown[]) => void openings.push(args) } as never,
 		options.noNotices
 			? null
 			: ({
@@ -53,8 +67,9 @@ function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknow
 				} as never),
 		(options.methods ?? null) as never,
 		(options.tds ?? null) as never,
+		(options.cash ?? null) as never,
 	);
-	return { svc, settled, receipts, posted };
+	return { svc, settled, receipts, posted, openings };
 }
 
 const receipt = (over: Record<string, unknown> = {}) => ({
@@ -100,6 +115,18 @@ describe('receipts on a business account (bz06)', () => {
 				},
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'receipt_moreThanReceipt' }] } });
+		// An order that owes less by now, and one that is not on the account.
+		for (const [orderId, code] of [
+			['ord_a', 'receipt_moreThanDue'],
+			['ord_gone', 'receipt_unknownOrder'],
+		])
+			await expect(
+				svc.record(
+					'biz_1',
+					receipt({ amountINR: 90_000, allocations: [{ orderId, amountINR: 20_001 }] }) as never,
+					{ id: 'adm_1', name: null },
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code }] } });
 	});
 
 	it('lists the open orders for the Settles table, oldest first as the account holds them', async () => {
@@ -119,6 +146,7 @@ describe('receipts on a business account (bz06)', () => {
 				expect.objectContaining({ method: 'bankTransfer', amountINR: 35_000 }),
 				{},
 				'adm_1',
+				{ mayPostWhenClosed: undefined, bookOn: undefined },
 			],
 		]);
 	});
@@ -224,5 +252,85 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 			name: null,
 		});
 		expect(plain.settled[0]?.amountINR).toBe(20_000);
+	});
+});
+
+describe('a receipt in cash (A-65), and one that settles opening bills', () => {
+	const openingBill = {
+		orderId: 'open_1',
+		orderNumber: 'GS/114',
+		dueINR: 6_000,
+		placedAt: '2026-02-10T00:00:00.000Z',
+		dueOn: '2026-02-25',
+		opening: true,
+	};
+	const papers = [openingBill, ...open];
+
+	it('asks the limit on cash from one person first, with each paper’s part that was cash', async () => {
+		const cash = { refuseOver: vi.fn(async () => undefined) };
+		const { svc, settled, openings } = harness({ noNotices: true, open: papers, cash });
+		const deducted = { amountINR: 1_000, section: '194Q' };
+		await svc.record('biz_1', receipt({ method: 'cash', amountINR: 9_000, tdsDeducted: deducted }) as never, {
+			id: 'adm_1',
+			name: null,
+		});
+		// 10,000 settles the bill's 6,000 and 4,000 of the oldest order; nine tenths of each was cash.
+		expect(cash.refuseOver).toHaveBeenCalledWith(
+			{
+				day: '2026-11-20',
+				buyer: { customerId: null, businessId: 'biz_1', gstin: null, pan: 'AAAPG1234C', mobile: null },
+				cashINR: 9_000,
+				orders: [
+					{ orderId: 'open_1', cashINR: 5_400 },
+					{ orderId: 'ord_a', cashINR: 3_600 },
+				],
+			},
+			{},
+		);
+		expect(openings).toEqual([
+			[
+				'open_1',
+				{
+					setOffId: 'rcpt_1',
+					number: 'RC/26-27/000457',
+					date: '2026-11-20',
+					amountINR: 6_000,
+					cashINR: 5_400,
+				},
+				expect.any(String),
+				{},
+			],
+		]);
+		expect(settled).toEqual([{ orderId: 'ord_a', amountINR: 4_000, receiptNumber: 'RC/26-27/000457' }]);
+	});
+
+	it('over the limit writes nothing of the receipt', async () => {
+		const cash = {
+			refuseOver: async () => {
+				throw new Error('cash_over_limit');
+			},
+		};
+		const { svc, settled, posted, openings } = harness({ noNotices: true, open: papers, cash });
+		await expect(
+			svc.record('biz_1', receipt({ method: 'cash', amountINR: 6_000 }) as never, { id: 'adm_1', name: null }),
+		).rejects.toThrow('cash_over_limit');
+		expect([settled, posted, openings]).toEqual([[], [], []]);
+	});
+
+	it('all of it in cash is all cash; by transfer an opening bill keeps no cash', async () => {
+		const inCash = harness({ noNotices: true, open: papers });
+		await inCash.svc.record('biz_1', receipt({ method: 'cash', amountINR: 6_000 }) as never, {
+			id: 'adm_1',
+			name: null,
+		});
+		expect(inCash.openings[0]?.[1]).toMatchObject({ amountINR: 6_000, cashINR: 6_000 });
+		const { svc, openings } = harness({ noNotices: true, open: papers });
+		await svc.record('biz_1', receipt({ amountINR: 6_000 }) as never, { id: 'adm_1', name: null });
+		expect(openings[0]?.[1]).toEqual({
+			setOffId: 'rcpt_1',
+			number: 'RC/26-27/000457',
+			date: '2026-11-20',
+			amountINR: 6_000,
+		});
 	});
 });

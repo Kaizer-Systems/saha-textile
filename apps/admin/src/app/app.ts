@@ -19,6 +19,7 @@ import { SettingStore } from '@core/state/setting.store';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { IValues } from '@data-access/interfaces/setting.interface';
 import { IdleLockModal } from '@shared/ui/idle-lock-modal/idle-lock-modal';
+import { RowCards } from '@shared/util/row-cards';
 
 @Component({
 	selector: 'app-root',
@@ -47,6 +48,8 @@ export class App {
 		const page = inject<Document>(DOCUMENT);
 		// Reload or close with unsaved form work, locked or not: the browser asks first.
 		inject(UnsavedChanges).start(page);
+		// On a tablet or a phone, a table wider than its place shows its rows as cards.
+		inject(RowCards).start(page);
 		// The admin's theme colour from the Brand Kit (every theme style reads `--theme-color`).
 		effect(() => applyThemeColor(page, this.brand.data()?.adminThemeColor));
 		// The admin's tab icon from the Brand Kit (its own set, else the shop's), plus the icon a

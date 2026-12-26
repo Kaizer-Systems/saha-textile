@@ -21,13 +21,20 @@ import {
 	type ReportTable,
 } from '@saha-textile/contracts';
 import {
+	AUDIT_REPORT_SHOPPER_ACTIONS,
 	AUDIT_REPORT_TEMPLATES,
+	firstMomentAfter,
+	firstMomentOf,
+	indiaClockOf,
 	INSIGHT_REPORT_DATASETS,
-	type InsightReportDataset,
+	istDay,
+	monthEnd,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
 	specProblems,
+	todayInIndia,
+	type InsightReportDataset,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
@@ -56,6 +63,7 @@ import {
 import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -99,9 +107,8 @@ export function saleTimeline(entries: readonly AuditLogEntry[]): (e: AuditLogEnt
 
 /** AU2: the starting audit reports as saved reports, for this month (a moving period), never edited or deleted. */
 export function auditTemplates(now: Date): ReportDefinition[] {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	const month = ist.toISOString().slice(0, 7);
-	const last = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 0)).getUTCDate();
+	const today = istDay(now);
+	const month = today.slice(0, 7);
 	return AUDIT_REPORT_TEMPLATES.map((t) => ({
 		id: `${BUILT_IN_PREFIX}${t.code.slice(3).toLowerCase()}`,
 		name: `${t.code} · ${t.name}`,
@@ -127,7 +134,7 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 		},
 		periodPreset: 'this_month',
 		from: `${month}-01`,
-		to: `${month}-${String(last).padStart(2, '0')}`,
+		to: monthEnd(month),
 		openTo: 'all',
 		roleIds: [],
 		createdBy: null,
@@ -357,36 +364,38 @@ export class ReportBuilderService {
 
 	/**
 	 * Brief 26 AU2: the admin's audit records in the period (up to 5,000, newest first), one row per field changed,
-	 * India's date and time, the module (the action's first part), and a numeric change's size in %.
+	 * India's date and time, the module (the action's first part), and a numeric change's size in %. Of what shoppers
+	 * do it holds only the refused tries to prove an account is theirs (`AUDIT_REPORT_SHOPPER_ACTIONS`).
 	 */
 	private async auditLines(from: string, to: string): Promise<ReportRow[]> {
-		if (!this.audit) return [];
+		const { audit } = this;
+		if (!audit) return [];
 		const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 		const names = new Map<string, string>();
 		const entries: AuditLogEntry[] = [];
-		for (let page = 1; page <= 25; page++) {
-			const found = await this.audit.list({
-				audience: 'admin',
-				from: new Date(`${from}T00:00:00+05:30`).toISOString(),
-				to: new Date(`${to}T23:59:59+05:30`).toISOString(),
-				page,
-				pageSize: 200,
-			});
-			entries.push(...found.items);
-			if (page * 200 >= found.total) break;
-		}
+		const wanted = [
+			{ audience: 'admin' as const },
+			...AUDIT_REPORT_SHOPPER_ACTIONS.map((action) => ({ audience: 'storefront' as const, action })),
+		];
+		for (const which of wanted)
+			entries.push(
+				...(await everyPage((page) =>
+					audit.list({ ...which, from: firstMomentOf(from), to: firstMomentAfter(to), ...page }),
+				)),
+			);
 		const saleLive = saleTimeline(entries);
 		const rows: ReportRow[] = [];
 		for (const e of entries) {
-			const ist = new Date(Date.parse(e.createdAt) + 5.5 * 3_600_000).toISOString();
+			const day = istDay(e.createdAt);
+			const time = indiaClockOf(e.createdAt);
 			const text = (key: string) => (typeof e.metadata[key] === 'string' ? (e.metadata[key] as string) : '');
 			const askedBy = text('askedBy');
-			const weekday = days[new Date(ist).getUTCDay()] as string;
-			const hour = Number(ist.slice(11, 13));
+			const weekday = days[new Date(day).getUTCDay()] as string;
+			const hour = Number(time.slice(0, 2));
 			const base = {
-				date: ist.slice(0, 10),
-				month: ist.slice(0, 7),
-				time: ist.slice(11, 16),
+				date: day,
+				month: day.slice(0, 7),
+				time,
 				weekday,
 				who: await this.nameOf(e.actorUserId, names),
 				module: e.action.split('.')[0] as string,
@@ -456,7 +465,7 @@ export class ReportBuilderService {
 			? await this.insightRows(dataset as InsightReportDataset, run.from, run.to, principal)
 			: await this.rows(dataset, run.from, run.to, await this.visible(principal));
 		// Brief 26 N9: "in the last N days", this month and last month count from India's today.
-		const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		const today = todayInIndia();
 		// Owner lock (12 Dec 2026): quarter and financial-year groups follow the company's books year (Settings › Company).
 		const yearStartMonth = yearStartMonthOf(await this.company.getProfile());
 		return runReport(

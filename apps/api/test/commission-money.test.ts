@@ -500,7 +500,7 @@ const lockedMonth = (month: string, days: number): Attendance => ({
 });
 /** A payroll step as the screen sends it. */
 const stepTo = (to: 'approved' | 'posted', version: number) => ({ to, version, bankLedgerId: null, paidOn: null });
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
 
 /** Payroll over the same commission store and books as the counter, for the months asked. */
 function payroll(made: ReturnType<typeof setup>, months: Attendance[], withCommission = true) {
@@ -513,7 +513,14 @@ function payroll(made: ReturnType<typeof setup>, months: Attendance[], withCommi
 			get: async (id: string) => made.staff.get(id) ?? null,
 			save: async (e: Employee) => e,
 		} as never,
-		{ get: async (month: string) => sheets.get(month) ?? null } as never,
+		{
+			get: async (month: string) => sheets.get(month) ?? null,
+			save: async (sheet: Attendance, expectedVersion: number) => {
+				const saved = { ...sheet, version: expectedVersion + 1 };
+				sheets.set(sheet.month, saved);
+				return saved;
+			},
+		} as never,
 		{
 			list: async () => [...runStore.values()],
 			get: async (month: string) => runStore.get(month) ?? null,
@@ -602,7 +609,7 @@ describe('payroll pays commission in the month its pay date falls in (d3, S6), o
 		expect(pay.row(december).commission?.duePaise).toBe(4_571);
 		await pay.service.step('2026-11', stepTo('approved', november.version), ca);
 		await expect(pay.service.step('2026-12', stepTo('approved', december.version), ca)).rejects.toMatchObject({
-			response: { message: 'payroll_commission_changed' },
+			response: { message: 'payroll_prepare_again', issues: [{ params: { names: 'Sohini Pal' } }] },
 		});
 		expect(pay.runStore.get('2026-12')?.status).toBe('draft');
 		expect(made.line('cotton')).toMatchObject([{ paidMonth: '2026-11' }]);
@@ -621,7 +628,7 @@ describe('payroll pays commission in the month its pay date falls in (d3, S6), o
 		const run = await pay.service.prepare('2026-11');
 		await made.giveBack(creditNote('cn_1', '2026-11-28', [['cotton', 1]]), '2026-11-28T08:00:00.000Z');
 		await expect(pay.service.step('2026-11', stepTo('approved', run.version), ca)).rejects.toMatchObject({
-			response: { message: 'payroll_commission_changed' },
+			response: { message: 'payroll_prepare_again', issues: [{ params: { names: 'Sohini Pal' } }] },
 		});
 		expect(made.line('cotton')).toMatchObject([{ amountINR: 22.86, paidMonth: null }]);
 		// Prepared again it pays what the smaller bill earns.

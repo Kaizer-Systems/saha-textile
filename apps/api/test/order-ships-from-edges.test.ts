@@ -50,7 +50,7 @@ const location = (id: string, over: Record<string, unknown> = {}) => ({
 
 function setup(
 	current: Order | null,
-	options: { scope?: { all: boolean; ids: string[] }; update?: () => Promise<never> } = {},
+	options: { scope?: { all: boolean; ids: string[] }; update?: () => Promise<never>; invoices?: unknown[] } = {},
 ) {
 	return new OrderShipsFromService(
 		{
@@ -105,10 +105,60 @@ function setup(
 		} as never,
 		{ get: async () => ({ mode: 'auto' }) } as never,
 		{ scope: async () => options.scope ?? { all: true, ids: [] } } as never,
+		null,
+		options.invoices ? ({ listForOrder: async () => options.invoices } as never) : null,
 	);
 }
 
 describe('ships from: the remaining cases', () => {
+	it('keeps a line already on a tax invoice, or left out, where it is; the others may move', async () => {
+		const current = order({
+			shipsFromLocationId: 'loc_bar',
+			lines: [
+				line({ lineId: 'a', held: true }),
+				line({ lineId: 'b', held: true, sku: 'KAN-2' }),
+				line({
+					lineId: 'c',
+					sku: 'KAN-3',
+					leftOut: [
+						{
+							quantity: 1,
+							reason: 'damaged',
+							comment: '',
+							noteNumber: 'SON/26-27/000001',
+							at: '2026-12-22T06:00:00.000Z',
+							by: null,
+						},
+					],
+				}),
+			],
+		});
+		const invoices = [
+			{ status: 'issued', lines: [{ lineId: 'a', quantity: 1 }] },
+			{ status: 'cancelled', lines: [{ lineId: 'b', quantity: 1 }] },
+		];
+		const move = (lines: Record<string, string>) =>
+			setup(current, { invoices }).assign(
+				'ord_1',
+				{ locationId: null, lines, afterTransfer: false, revision: 0, reason: '' },
+				undefined,
+			);
+		for (const [lines, sku] of [
+			[{ a: 'loc_salt', b: 'loc_bar', c: 'loc_bar' }, 'KAN-PB'],
+			[{ a: 'loc_bar', b: 'loc_bar', c: 'loc_salt' }, 'KAN-3'],
+		] as const)
+			await expect(move(lines)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'ships_from_line_invoiced', params: { sku } }] },
+			});
+		const moved = await move({ a: 'loc_bar', b: 'loc_salt', c: 'loc_bar' });
+		expect(moved.lines.map((row) => row.fromLocationId ?? moved.shipsFromLocationId)).toEqual([
+			'loc_bar',
+			'loc_salt',
+			'loc_bar',
+		]);
+	});
+
 	it('refuses an order that is not there', async () => {
 		await expect(setup(null).view('ord_x', undefined)).rejects.toBeInstanceOf(NotFoundException);
 	});

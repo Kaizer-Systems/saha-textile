@@ -1,15 +1,21 @@
 import type { Address, Customer, CustomerListQuery, Paginated, CustomerStatus } from '@saha-textile/contracts';
-import type { CustomerCredential, CustomerRepository, CustomerUpdateInput } from '@saha-textile/core-domain';
+import type {
+	CustomerCredential,
+	CustomerRepository,
+	CustomerUpdateInput,
+	SignInAddressChange,
+} from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';
 import { sessionFrom } from '../transaction-manager';
-import { toCustomer } from '../mappers';
+import { savedAddressOf, toCustomer } from '../mappers';
 import {
 	AuthIdentityModel,
 	type CustomerDoc,
 	CustomerModel,
 	loadPasswordHash,
 	loadPublicIdentities,
+	UNIQUENESS_HOLDING_STATUSES,
 	upsertPasswordCredential,
 } from '../models/index';
 
@@ -20,6 +26,9 @@ function escapeRegex(value: string): string {
 
 /** Live (non-deleted) rows only — soft-deleted emails/phones may be reclaimed. */
 const NOT_DELETED = { status: { $ne: 'deleted' } } as const;
+
+/** The same rows, said as the unique email and mobile indexes say them, so a lookup by either reads one row. */
+const HOLDS_ADDRESS = { status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
 /**
  * What a row deleted before `statusBeforeDelete` existed comes back as: an operator reviews it
@@ -78,21 +87,21 @@ export class MongoCustomerRepository implements CustomerRepository {
 	async findByPhone(phone: string): Promise<Customer | null> {
 		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
 		// the partial unique index that released it.
-		const doc = await CustomerModel.findOne({ phone, status: { $ne: 'deleted' } })
+		const doc = await CustomerModel.findOne({ phone, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
 	async findByEmail(email: string): Promise<Customer | null> {
-		const doc = await CustomerModel.findOne({ email, ...NOT_DELETED })
+		const doc = await CustomerModel.findOne({ email, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;
 	}
 
 	async findCredentialByEmail(email: string): Promise<CustomerCredential | null> {
-		const doc = await CustomerModel.findOne({ email, ...NOT_DELETED })
+		const doc = await CustomerModel.findOne({ email, ...HOLDS_ADDRESS })
 			.lean<CustomerDoc>()
 			.exec();
 		if (!doc) return null;
@@ -125,7 +134,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 			filter.$and = tokenConditions;
 		}
 
-		const sortField: Record<string, 1 | -1> = query.sort === 'displayName' ? { displayName: 1 } : { createdAt: -1 };
+		const sortField: Record<string, 1 | -1> =
+			query.sort === 'displayName' ? { displayName: 1, _id: 1 } : { createdAt: -1, _id: -1 };
 
 		const [total, docs] = await Promise.all([
 			CustomerModel.countDocuments(filter).exec(),
@@ -171,6 +181,39 @@ export class MongoCustomerRepository implements CustomerRepository {
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<Customer | null> {
 		return this.update(customerId, { status });
+	}
+
+	/**
+	 * One guarded write: the row is matched only while it still holds the values the caller read, and the same write
+	 * moves the address, clears its "proved" flag and raises the token version. A second save of the same change
+	 * finds no row and changes nothing.
+	 */
+	async changeSignInAddress(customerId: string, change: SignInAddressChange): Promise<Customer | null> {
+		const held: Record<string, unknown> = {};
+		const $set: Record<string, unknown> = {};
+		if (change.email) {
+			held.email = change.email.from;
+			$set.email = change.email.to;
+			$set.emailVerified = false;
+		}
+		if (change.phone) {
+			held.phone = change.phone.from;
+			$set.phone = change.phone.to;
+			$set.phoneVerified = false;
+		}
+		if (Object.keys($set).length === 0) return null;
+		try {
+			const doc = await CustomerModel.findOneAndUpdate(
+				{ _id: customerId, ...NOT_DELETED, ...held },
+				{ $set, $inc: { tokenVersion: 1 } },
+				{ returnDocument: 'after', session: sessionFrom() },
+			)
+				.lean<CustomerDoc>()
+				.exec();
+			return doc ? mapCustomer(doc) : null;
+		} catch (error) {
+			throw asDuplicateIdentifier(error) ?? error;
+		}
 	}
 
 	/**
@@ -251,7 +294,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 	 * with `$` is a FIELD PATH, and these values come from a customer's own form — an address line
 	 * of `"$email"` would otherwise interpolate the document into itself.
 	 */
-	async addAddress(customerId: string, address: Address): Promise<Customer | null> {
+	async addAddress(customerId: string, added: Address): Promise<Customer | null> {
+		const address = savedAddressOf(added);
 		const update = address.isDefault
 			? [
 					{
@@ -307,8 +351,9 @@ export class MongoCustomerRepository implements CustomerRepository {
 		patch: Partial<Omit<Address, 'id'>>,
 	): Promise<Customer | null> {
 		const set: Record<string, unknown> = {};
+		const given = savedAddressOf(patch);
 		for (const field of PATCHABLE_ADDRESS_FIELDS) {
-			if (patch[field] !== undefined) set[`addresses.$[target].${field}`] = patch[field];
+			if (given[field] !== undefined) set[`addresses.$[target].${field}`] = given[field];
 		}
 
 		const options: Record<string, unknown> = {
@@ -355,7 +400,8 @@ export class MongoCustomerRepository implements CustomerRepository {
 		return doc ? mapCustomer(doc) : null;
 	}
 
-	async replaceAddress(customerId: string, address: Address): Promise<Customer | null> {
+	async replaceAddress(customerId: string, replacement: Address): Promise<Customer | null> {
+		const address = savedAddressOf(replacement);
 		const set: Record<string, unknown> = { 'addresses.$[target]': address };
 		const arrayFilters: unknown[] = [{ 'target.id': address.id }];
 		if (address.isDefault) {
@@ -392,7 +438,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		try {
 			const doc = await CustomerModel.findByIdAndUpdate(
 				id,
-				{ $set: rest },
+				{ $set: { ...rest, addresses: rest.addresses.map(savedAddressOf) } },
 				{
 					upsert: true,
 					returnDocument: 'after',

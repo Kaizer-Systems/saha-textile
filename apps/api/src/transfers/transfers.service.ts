@@ -33,11 +33,14 @@ import type {
 	TransferView,
 } from '@saha-textile/contracts';
 import {
-	addDays,
+	arrivedCostINR,
+	boughtOnLine,
 	branchInvoice,
+	carrierClaimOf,
 	defaultStockLocation,
 	dispatchBlockers,
 	drawnValueINR,
+	StockMovementRefusedError,
 	eWayBillCancelOpenUntil,
 	fifoDraw,
 	gstinsInOneState,
@@ -48,6 +51,7 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftOn,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -69,6 +73,8 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { hsnRates } from '../gst/gst-law-entries';
@@ -90,13 +96,12 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { seeListOr, seesPlace } from '../locations/location-reach.guard';
 import { LedgerService } from '../ledger/ledger.service';
+import { mayPostWhenClosed } from '../ledger/may-post';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { transferDocument } from './transfer-print';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-/** Part 7 (locations brief §8b, 8.4, approved 11 Dec 2026): Needed by is from today up to this many days ahead. */
-export const NEEDED_BY_DAYS = 30;
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
 type Scope = { all: boolean; ids: readonly string[]; userId: string | null };
 
@@ -121,7 +126,10 @@ export class TransfersService implements OnModuleInit {
 		@Inject(STOCK_MOVEMENT)
 		private readonly stock: Pick<StockMovementPort, 'move' | 'locationStock' | 'consumeLayer'>,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY)
-		private readonly layers: Pick<InventoryCostLayerRepository, 'listOpenLayers' | 'createLayer' | 'releaseFifo'>,
+		private readonly layers: Pick<
+			InventoryCostLayerRepository,
+			'listOpenLayers' | 'layersByIds' | 'createLayer' | 'releaseFifo'
+		>,
 		@Inject(STOCK_READ_REPOSITORY) private readonly items: Pick<StockReadRepository, 'items' | 'list'>,
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -137,6 +145,7 @@ export class TransfersService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		/** Owner lock 12 Dec 2026: a branch invoice's and a transit loss's GST rates are RS-HSN-RATES'. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'>,
 		/** One DC series (owner, 23 Dec 2026): the home registration, whose GSTIN is on Shop details. */
 		@Inject(SHOP_DETAILS_REPOSITORY) shop: Pick<ShopDetailsRepository, 'get'>,
 		@Optional()
@@ -248,11 +257,18 @@ export class TransfersService implements OnModuleInit {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.toLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		// §8b: the picker offers today to 30 days ahead; any other day is refused here too.
-		const today = istDay(now);
-		if (write.neededBy && (write.neededBy < today || write.neededBy > addDays(today, NEEDED_BY_DAYS)))
-			throw refuse('transfer_needed_by_range');
+		await this.refuseNeededBy(write, principal, now);
 		return this.start(write, scope, now, 'receiver');
+	}
+
+	/** Needed by, when a day was picked: from today to the planning horizon (Settings › Date rules), as its calendar shows. */
+	private async refuseNeededBy(
+		write: Pick<TransferRequestWrite, 'neededBy'>,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (write.neededBy)
+			await this.dates.check('transfer.neededBy', write.neededBy, { person: datePersonOf(principal), now });
 	}
 
 	/**
@@ -267,6 +283,7 @@ export class TransfersService implements OnModuleInit {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.fromLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseNeededBy(write, principal, now);
 		return this.start(write, scope, now, 'sender');
 	}
 
@@ -294,6 +311,7 @@ export class TransfersService implements OnModuleInit {
 				title: [fact.title['en'] ?? Object.values(fact.title)[0] ?? fact.sku, fact.optionsLabel]
 					.filter(Boolean)
 					.join(' · '),
+				// Follows the product until Dispatch reads it again (`hsnNow`).
 				hsn: fact.hsnCode,
 				soldBy: fact.soldBy,
 				quantity: line.quantity,
@@ -337,6 +355,7 @@ export class TransfersService implements OnModuleInit {
 				valueINR: 0,
 				short: null,
 				shortValueINR: 0,
+				claimEntries: [],
 				lostInputTax: null,
 				startedBy,
 				rejectReason: null,
@@ -377,32 +396,72 @@ export class TransfersService implements OnModuleInit {
 		});
 	}
 
-	/** Keeps the pieces for the transfer at the sender, refusing a line with too little free there. */
+	/**
+	 * Keeps the pieces for the transfer at the sender, refusing a line with too little free there and saying how many
+	 * are. Read in this transaction, and the sender's own row covers each line as it is kept: two transfers asking for
+	 * the last piece at one moment can't both keep it.
+	 */
 	private async keep(transfer: StockTransfer, by: string | null, at: string, context: TransactionContext) {
-		const here = await this.stock.locationStock(transfer.lines.map((l) => l.variantId));
+		const here = await this.stock.locationStock(
+			transfer.lines.map((l) => l.variantId),
+			context,
+		);
 		for (const line of transfer.lines) {
 			const row = here.find((r) => r.variantId === line.variantId && r.locationId === transfer.fromLocationId);
-			if (freeOf(row) < line.quantity) throw conflict(`transfer_not_enough_stock:${line.sku}`);
-			await this.stock.move(
-				{
-					variantId: line.variantId,
-					productId: line.productId,
-					quantityDelta: 0,
-					heldDelta: 0,
-					reservedDelta: line.quantity,
-					source: 'transfer',
-					reasonCode: 'transfer_kept',
-					note: null,
-					referenceType: 'stockTransfer',
-					referenceId: transfer.id,
-					referenceNumber: transfer.number,
-					actorUserId: by,
-					approverUserId: by,
-					at,
-					locationId: transfer.fromLocationId,
-				},
-				context,
+			if (freeOf(row) < line.quantity) throw await this.shortAt(transfer, line, row);
+			await this.takeAt(transfer, line, () =>
+				this.stock.move(
+					{
+						variantId: line.variantId,
+						productId: line.productId,
+						quantityDelta: 0,
+						heldDelta: 0,
+						reservedDelta: line.quantity,
+						source: 'transfer',
+						reasonCode: 'transfer_kept',
+						note: null,
+						referenceType: 'stockTransfer',
+						referenceId: transfer.id,
+						referenceNumber: transfer.number,
+						actorUserId: by,
+						approverUserId: by,
+						at,
+						locationId: transfer.fromLocationId,
+						guardLocation: true,
+					},
+					context,
+				),
 			);
+		}
+	}
+
+	/** The refusal for a line the sender can't cover: how many of it are free there now. */
+	private async shortAt(
+		transfer: Pick<StockTransfer, 'fromLocationId'>,
+		line: Pick<TransferLine, 'sku' | 'soldBy'>,
+		here: { onHand: number; held: number; reserved: number } | undefined,
+	): Promise<ConflictException> {
+		const place = (await this.locations.list()).find((l) => l.id === transfer.fromLocationId)?.name ?? '';
+		return new ConflictException(
+			accountsRefusal(`transfer_not_enough_stock:${line.sku}`, {
+				place,
+				soldBy: line.soldBy,
+				freeQty: Math.max(0, freeOf(here)),
+				onHandQty: here?.onHand ?? 0,
+				heldQty: here?.held ?? 0,
+				reservedQty: here?.reserved ?? 0,
+			}),
+		);
+	}
+
+	/** One line's move out of the sender's stock, its place's own refusal said as the check before it says it. */
+	private async takeAt<T>(transfer: StockTransfer, line: TransferLine, move: () => Promise<T>): Promise<T> {
+		try {
+			return await move();
+		} catch (error) {
+			if (error instanceof StockMovementRefusedError && error.here)
+				throw await this.shortAt(transfer, line, error.here);
+			throw error;
 		}
 	}
 
@@ -486,18 +545,18 @@ export class TransfersService implements OnModuleInit {
 		});
 	}
 
-	/** The India day a transfer left: its In transit step. */
-	private leftOn(transfer: StockTransfer): string {
-		const step = transfer.timeline.find((s) => s.status === 'in_transit');
-		return istDay(new Date(step?.at ?? transfer.updatedAt));
-	}
-
 	/**
 	 * B7-ED5: what the cancel pop-up checks on a transfer in transit, for the day the books would date the undo: nothing
 	 * received there, one GSTIN (a branch invoice's undo needs a credit note against it, which no document makes yet),
 	 * no live e-way bill (cancel it first; past its cancel window it can't be undone), and the books open that day.
 	 */
-	private async checksFor(transfer: StockTransfer, on: string, now: Date): Promise<TransferUndoChecks> {
+	private async checksFor(
+		transfer: StockTransfer,
+		on: string,
+		now: Date,
+		/** A-22: the person asking may post into a month closed for staff. */
+		mayPost = false,
+	): Promise<TransferUndoChecks> {
 		const received =
 			transfer.status === 'received' ||
 			transfer.status === 'received_short' ||
@@ -510,12 +569,12 @@ export class TransfersService implements OnModuleInit {
 				? 'live'
 				: 'too_old';
 		const [booksOpen, dispatch] = await Promise.all([
-			this.ledger.dayOpenFor(on, 'stockTransfer'),
+			this.ledger.dayOpenFor(on, 'stockTransfer', null, mayPost),
 			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`),
 		]);
 		return {
 			on,
-			leftOn: this.leftOn(transfer),
+			leftOn: transferLeftOn(transfer),
 			received,
 			crossGstin: transfer.crossGstin,
 			eway,
@@ -538,7 +597,7 @@ export class TransfersService implements OnModuleInit {
 		const transfer = await this.get(id);
 		if (!this.inReach(scope, transfer.fromLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		return this.checksFor(transfer, on ?? istDay(now), now);
+		return this.checksFor(transfer, on ?? istDay(now), now, mayPostWhenClosed(principal));
 	}
 
 	/**
@@ -566,7 +625,7 @@ export class TransfersService implements OnModuleInit {
 			if (transfer.status === 'received' || transfer.status === 'received_short')
 				throw conflict('transfer_undo_received');
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
-			const checks = await this.checksFor(transfer, on, now);
+			const checks = await this.checksFor(transfer, on, now, mayPostWhenClosed(principal));
 			if (checks.received) throw conflict('transfer_undo_received');
 			if (checks.crossGstin) throw refuse('transfer_undo_branch_invoice');
 			if (checks.eway === 'live') throw refuse('transfer_undo_eway_live');
@@ -612,6 +671,7 @@ export class TransfersService implements OnModuleInit {
 						{ date: on, reason: write.reason, idempotencyKey: `stockTransfer:${transfer.id}:undo` },
 						context,
 						scope.userId,
+						mayPostWhenClosed(principal),
 					)
 				: null;
 			const next: StockTransfer = {
@@ -759,6 +819,8 @@ export class TransfersService implements OnModuleInit {
 			if (!this.inReach(scope, transfer.fromLocationId))
 				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 			if (transfer.status !== 'packing') throw conflict('transfer_not_packing');
+			// Leaving judges the e-way bill's times afresh; a save half way leaves unchanged ones be.
+			await this.refuseEWayBillTimes(write, principal, now, write.dispatch ? undefined : transfer);
 			const packed = new Map(write.lines.map((l) => [l.lineId, l.packed]));
 			const next: StockTransfer = {
 				...transfer,
@@ -771,7 +833,7 @@ export class TransfersService implements OnModuleInit {
 				photoAssetIds: write.photoAssetIds,
 				vehicle: write.vehicle,
 				ewayBillNumber: write.ewayBillNumber || null,
-				// EW6B: kept as typed, so packing can stop half way; Dispatch checks them.
+				// EW6B: either may still be missing, so packing can stop half way; Dispatch asks for both.
 				ewayBillMadeAt: write.ewayBillMadeAt ?? null,
 				ewayBillValidUntil: write.ewayBillValidUntil ?? null,
 				ewayBillPdfId: write.ewayBillPdfId ?? null,
@@ -811,6 +873,7 @@ export class TransfersService implements OnModuleInit {
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
 			// One with a bill changes it through Update vehicle, Extend or Cancel.
 			if (transfer.ewayBillNumber) throw conflict('transfer_eway_bill_active');
+			await this.refuseEWayBillTimes(write, principal, now);
 			const problem = transferEWayBillProblem({
 				ewayBillNumber: write.ewayBillNumber,
 				madeAt: write.ewayBillMadeAt,
@@ -833,6 +896,24 @@ export class TransfersService implements OnModuleInit {
 		});
 		await this.recordEWayBill(saved, scope.userId, now);
 		return saved;
+	}
+
+	/** The portal's two times of an e-way bill: made no later than now, and valid until a time after that. */
+	private async refuseEWayBillTimes(
+		write: Pick<TransferPackWrite, 'ewayBillMadeAt' | 'ewayBillValidUntil'>,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		saved?: Pick<StockTransfer, 'ewayBillMadeAt' | 'ewayBillValidUntil'>,
+	): Promise<void> {
+		await this.dates.checkRange(
+			{ from: 'transfer.ewayBillMadeAt', to: 'transfer.ewayBillValidUntil' },
+			{ from: write.ewayBillMadeAt ?? null, to: write.ewayBillValidUntil ?? null },
+			{
+				person: datePersonOf(principal),
+				now,
+				saved: { from: saved?.ewayBillMadeAt, to: saved?.ewayBillValidUntil },
+			},
+		);
 	}
 
 	/** EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. */
@@ -866,11 +947,12 @@ export class TransfersService implements OnModuleInit {
 		if (!sender || !receiver || sender.gstin === receiver.gstin)
 			return { crossGstin: false, ewayValueINR: estimated };
 		const fallback = await this.defaultLocation();
+		const hsnNow = await this.hsnNow(transfer);
 		const lines = [];
 		for (const line of transfer.lines) {
 			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
 			const valueINR = fifoDraw(open, line.quantity, line.soldBy).valueINR;
-			lines.push({ sku: line.sku, hsn: line.hsn, quantity: line.quantity, valueINR });
+			lines.push({ sku: line.sku, hsn: hsnNow(line), quantity: line.quantity, valueINR });
 		}
 		// Judged as if it left today: the day it leaves is not known yet.
 		const built = branchInvoice(
@@ -880,6 +962,20 @@ export class TransfersService implements OnModuleInit {
 			await hsnRates(this.templates),
 		);
 		return { crossGstin: true, ewayValueINR: built.problems.length ? estimated : built.totalINR };
+	}
+
+	/**
+	 * The HSN each line's piece is sold under now. A line copies it when the transfer is asked for, and Dispatch reads it
+	 * again, so a code put right in between is the one its papers print; the line then keeps it as issued. Receive reads it
+	 * once more for the tax on pieces lost, so stock already on its way with no code, or one with no rate, isn't stuck. A
+	 * piece no longer found keeps the line's own.
+	 */
+	private async hsnNow(transfer: StockTransfer): Promise<(line: TransferLine) => string | null> {
+		const facts = await this.items.items(transfer.lines.map((line) => line.variantId));
+		return (line) => {
+			const fact = facts.get(line.variantId);
+			return fact ? fact.hsnCode : line.hsn;
+		};
 	}
 
 	private async registrationOf(location: Location | undefined) {
@@ -926,6 +1022,7 @@ export class TransfersService implements OnModuleInit {
 		if (blockers.length) throw refuse(`transfer_cannot_dispatch:${blockers.join(',')}`);
 		const all = await this.locations.list();
 		const fallback = await this.defaultLocation();
+		const hsnNow = await this.hsnNow(transfer);
 		const lines: TransferLine[] = [];
 		for (const line of transfer.lines) {
 			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
@@ -936,27 +1033,30 @@ export class TransfersService implements OnModuleInit {
 				...part,
 				receivedAt: (open.find((l) => l.id === part.layerId) as InventoryCostLayer).receivedAt,
 			}));
-			await this.stock.move(
-				{
-					variantId: line.variantId,
-					productId: line.productId,
-					quantityDelta: -line.quantity,
-					heldDelta: 0,
-					reservedDelta: -line.quantity,
-					source: 'transfer',
-					reasonCode: 'transfer_out',
-					note: null,
-					referenceType: 'stockTransfer',
-					referenceId: transfer.id,
-					referenceNumber: transfer.number,
-					actorUserId: by,
-					approverUserId: null,
-					at,
-					locationId: transfer.fromLocationId,
-				},
-				context,
+			await this.takeAt(transfer, line, () =>
+				this.stock.move(
+					{
+						variantId: line.variantId,
+						productId: line.productId,
+						quantityDelta: -line.quantity,
+						heldDelta: 0,
+						reservedDelta: -line.quantity,
+						source: 'transfer',
+						reasonCode: 'transfer_out',
+						note: null,
+						referenceType: 'stockTransfer',
+						referenceId: transfer.id,
+						referenceNumber: transfer.number,
+						actorUserId: by,
+						approverUserId: null,
+						at,
+						locationId: transfer.fromLocationId,
+						guardLocation: true,
+					},
+					context,
+				),
 			);
-			lines.push({ ...line, drawn, valueINR: drawnValueINR(drawn) });
+			lines.push({ ...line, hsn: hsnNow(line), drawn, valueINR: drawnValueINR(drawn) });
 		}
 		const valueINR = Math.round(lines.reduce((sum, l) => sum + (l.valueINR as number) * 100, 0)) / 100;
 		const { sender, receiver } = await this.registrations(all, transfer.fromLocationId, transfer.toLocationId);
@@ -1071,8 +1171,15 @@ export class TransfersService implements OnModuleInit {
 			const counted = new Map(write.lines.map((l) => [l.lineId, l]));
 			const lines: TransferLine[] = [];
 			const lost: Parameters<typeof transitLossInputTax>[0][number][] = [];
-			let arrivedPaise = 0;
 			let short = false;
+			const hsnNow = await this.hsnNow(transfer);
+			// The layers the pieces left, for the purchase entry and line each was bought on. Copied to the layers made here
+			// and kept as they are on purpose: a posted entry's lines never change, so the copy can't fall behind.
+			const left = await this.layers.layersByIds(
+				transfer.lines.flatMap((line) => line.drawn.map((part) => part.layerId)),
+				context,
+			);
+			const bought = new Map(left.map((layer) => [layer.id, boughtOnLine(layer)]));
 			for (const line of transfer.lines) {
 				const count = counted.get(line.lineId);
 				if (!count) throw refuse(`transfer_count_missing:${line.sku}`);
@@ -1082,7 +1189,8 @@ export class TransfersService implements OnModuleInit {
 				const split = splitArrived(line.drawn, count.arrived);
 				lost.push({
 					sku: line.sku,
-					hsn: line.hsn,
+					// The code now, else the one it left with; the line itself stays as its challan printed it.
+					hsn: hsnNow(line) ?? line.hsn,
 					shortQuantity: line.quantity - count.arrived,
 					shortValueINR: split.shortValueINR,
 					short: split.short,
@@ -1092,7 +1200,8 @@ export class TransfersService implements OnModuleInit {
 						{
 							id: `layer_${randomUUID()}`,
 							variantId: line.variantId,
-							purchaseInvoiceId: null,
+							purchaseInvoiceId: bought.get(part.layerId)?.purchaseInvoiceId ?? null,
+							entryLineId: bought.get(part.layerId)?.entryLineId ?? null,
 							sourceType: 'transfer',
 							sourceLineId: line.lineId,
 							sourceNumber: transfer.number,
@@ -1106,7 +1215,6 @@ export class TransfersService implements OnModuleInit {
 						},
 						context,
 					);
-				arrivedPaise += split.arrived.reduce((sum, p) => sum + Math.round(p.unitCostINR * p.quantity * 100), 0);
 				let holdId: string | null = null;
 				if (count.arrived > 0) {
 					await this.stock.move(
@@ -1166,7 +1274,7 @@ export class TransfersService implements OnModuleInit {
 					...transferReceivePosting({
 						crossGstin: transfer.crossGstin,
 						costINR: transfer.valueINR,
-						arrivedCostINR: arrivedPaise / 100,
+						arrivedCostINR: arrivedCostINR(lines),
 						igstINR: transfer.branchInvoice?.igstINR ?? 0,
 						cgstINR: transfer.branchInvoice?.cgstINR ?? 0,
 						sgstINR: transfer.branchInvoice?.sgstINR ?? 0,
@@ -1209,6 +1317,7 @@ export class TransfersService implements OnModuleInit {
 			fromName: name(transfer.fromLocationId),
 			toName: name(transfer.toLocationId),
 			pieces: transfer.lines.reduce((sum, l) => sum + (l.soldBy === 'metre' ? 1 : l.quantity), 0),
+			carrierClaim: carrierClaimOf(transfer),
 		};
 	}
 
@@ -1236,8 +1345,9 @@ export class TransfersService implements OnModuleInit {
 		const open = transfer.status === 'requested' || transfer.status === 'packing';
 		const back = manage && receiver && (transfer.status === 'received' || transfer.status === 'received_short');
 		const all = await this.locations.list();
+		const row = this.rowOf(transfer, all);
 		return {
-			...this.rowOf(transfer, all),
+			...row,
 			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does, and the value its
 			// e-way bill is judged on (browser check, 1 Dec).
 			...(open ? await this.dispatchOutlook(transfer, all) : {}),
@@ -1251,8 +1361,10 @@ export class TransfersService implements OnModuleInit {
 				ewayBill: manage && sender && transfer.status === 'in_transit' && !transfer.ewayBillNumber,
 				undo: manage && sender && transfer.status === 'in_transit',
 				back,
+				claim: !!row.carrierClaim?.amountINR && receiver && !!principal?.permissions.includes('accounts.post'),
 			},
 			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
+			asOf: new Date().toISOString(),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,
 		};
 	}

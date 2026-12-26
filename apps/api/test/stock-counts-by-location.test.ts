@@ -29,7 +29,6 @@ function counts() {
 	const writer = {
 		onHandAt: vi.fn(async () => new Map([['v1', 2]])),
 		apply: vi.fn(),
-		refreshShop: vi.fn(),
 	};
 	const service = new StockCountsService(
 		{ save: vi.fn(async () => 1), lastDifferences: vi.fn() } as never,

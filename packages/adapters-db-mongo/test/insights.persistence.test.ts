@@ -35,6 +35,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../src/models/index';
+import { orderChanged } from '../src/repositories/insight-order-changes';
 import { conditionMatch, MongoInsightsRepository } from '../src/repositories/insights.repository';
 
 import { hasMongoEnv, insertRaw } from './mongo-test-env';
@@ -108,6 +109,20 @@ const line = (over: Record<string, unknown>) => ({
 	mainCategoryId: `${P}katan`,
 	role: 'product',
 	...over,
+});
+
+/** One line of a credit note, as far as the Insights rows read it. */
+const noteLine = (lineId: string, totalINR: number) => ({
+	lineId,
+	sku: lineId,
+	title: lineId,
+	hsn: '5007',
+	quantity: 1,
+	unitPriceINR: totalINR,
+	ratePercent: 5,
+	taxableINR: totalINR,
+	totalINR,
+	outcome: 'write_off',
 });
 
 const order = (id: string, over: Record<string, unknown>) => ({
@@ -437,13 +452,34 @@ async function seed(): Promise<void> {
 		insertRaw(PurchaseReturnModel, {
 			_id: `${P}pr1`,
 			supplierId: `${P}s1`,
-			createdAt: '2031-02-25T05:00:00.000Z',
+			status: 'settled',
+			createdAt: '2031-01-31T05:00:00.000Z',
+			sentAt: '2031-02-25T05:00:00.000Z',
 			lines: [{ quantity: 2 }, {}],
 		}),
-		insertRaw(PurchaseReturnModel, { _id: `${P}pr3`, supplierId: `${P}s3`, createdAt: '2031-02-26T06:00:00.000Z' }),
+		// Not gone back: still a draft, and one that was cancelled.
+		...(['draft', 'cancelled'] as const).map((status) =>
+			insertRaw(PurchaseReturnModel, {
+				_id: `${P}pr_${status}`,
+				supplierId: `${P}s1`,
+				status,
+				createdAt: '2031-02-25T05:00:00.000Z',
+				sentAt: status === 'cancelled' ? '2031-02-25T05:30:00.000Z' : null,
+				lines: [{ quantity: 7 }],
+			}),
+		),
+		insertRaw(PurchaseReturnModel, {
+			_id: `${P}pr3`,
+			supplierId: `${P}s3`,
+			status: 'sent',
+			createdAt: '2031-02-26T06:00:00.000Z',
+			sentAt: '2031-02-26T06:00:00.000Z',
+		}),
 		insertRaw(PurchaseReturnModel, {
 			_id: `${P}pr2`,
+			status: 'sent',
 			createdAt: '2031-02-25T06:00:00.000Z',
+			sentAt: '2031-02-25T06:00:00.000Z',
 			lines: [{ quantity: 1 }],
 		}),
 		insertRaw(InventoryLedgerModel, {
@@ -745,6 +781,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-20',
+			lines: [noteLine('a1', 4000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn2`,
@@ -752,6 +789,7 @@ async function seed(): Promise<void> {
 			kind: 'lost_in_transit',
 			status: 'issued',
 			date: '2031-03-21',
+			lines: [noteLine('b1', 8000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn3`,
@@ -766,6 +804,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-22',
+			lines: [noteLine('g1', 5000)],
 		}),
 		insertRaw(CreditNoteModel, {
 			_id: `${P}cn5`,
@@ -773,6 +812,7 @@ async function seed(): Promise<void> {
 			kind: 'undelivered',
 			status: 'issued',
 			date: '2031-03-23',
+			lines: [noteLine('a1', 0)],
 		}),
 		// B3: one customer with a name, one without.
 		insertRaw(CustomerModel, { _id: `${P}c1`, email: null, displayName: 'Rina Das' }),
@@ -990,37 +1030,32 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(await rowsOf('o5')).toEqual([]);
 			const returns = await rowsOf('o1', 'returns');
 			expect(returns.map((row) => [row.date, row.metrics.returns])).toEqual([['2031-03-08', 5000]]);
-			expect((await repo.refreshState()).watermark).toBe('2031-03-17T10:00:00.000Z');
+			expect((await repo.refreshState()).refreshedAt).not.toBeNull();
 		});
 
-		it('keeps the watermark at the newest change and rewrites only changed orders', async () => {
-			const before = await repo.refreshState();
-			expect(before.watermark).not.toBeNull();
+		it('rewrites only the orders on the list of changed orders, and takes them off it', async () => {
 			expect((await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() })).orders).toBe(0);
-			await OrderModel.collection.updateOne(
-				{ _id: `${P}o5` as never },
-				{ $set: { status: 'placed', updatedAt: new Date('2032-01-01T00:00:00Z') } },
-			);
+			await OrderModel.collection.updateOne({ _id: `${P}o5` as never }, { $set: { status: 'placed' } });
+			await orderChanged(`${P}o5`, null);
 			const changed = await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() });
-			expect(changed.orders).toBeGreaterThanOrEqual(1);
+			expect(changed.orders).toBe(1);
 			expect((await rowsOf('o5')).length).toBe(1);
-			expect((await repo.refreshState()).watermark).toBe('2032-01-01T00:00:00.000Z');
+			expect((await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() })).orders).toBe(0);
 			await OrderModel.collection.updateOne({ _id: `${P}o5` as never }, { $set: { status: 'awaiting_payment' } });
 		});
 
-		it('re-derives recent orders without moving the watermark, and starts over without one', async () => {
+		it('works recent orders out again at night, and a rebuild takes changed settings into every row', async () => {
 			const recent = await repo.refresh({
 				mode: 'recent',
 				settings: settings(),
 				now: at('2031-03-20T00:00:00Z'),
 			});
 			expect(recent.orders).toBeGreaterThan(0);
-			expect((await repo.refreshState()).watermark).toBe('2032-01-01T00:00:00.000Z');
 			expect(await rowsOf('o5')).toEqual([]);
 			await InsightSettingModel.collection.deleteOne({ _id: 'refresh' as never });
 			expect(await repo.refreshState()).toEqual({ watermark: null, refreshedAt: null });
 			const fresh = await repo.refresh({
-				mode: 'changed',
+				mode: 'all',
 				settings: settings({ kindLevel: 1 }),
 				now: new Date(),
 			});
@@ -1029,7 +1064,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			await repo.refresh({ mode: 'all', settings: settings(), now: new Date() });
 		});
 
-		it('catches, nightly, a paid order older than the watermark and drops the rows of a deleted one (ins-d30)', async () => {
+		it('catches, nightly, a paid order nothing listed and drops the rows of a deleted one (ins-d30)', async () => {
 			const late = order('o40', {
 				status: 'delivered',
 				buyer: { kind: 'person', customerId: `${P}c1` },
@@ -1038,7 +1073,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 					delivery: { state: 'West Bengal', city: 'Kolkata', postalCode: '700001', countryCode: 'IN' },
 				},
 				lines: [line({ lineId: 'l1' })],
-				// Saved with times before the watermark (an import, a back-dated order): the change refresh never sees it.
+				// Written by something that lists nothing (an import, a back-dated order): the change refresh never sees it.
 				createdAt: at('2031-03-04T05:00:00Z'),
 				updatedAt: at('2031-01-01T00:00:00Z'),
 			});
@@ -1077,7 +1112,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 
 		it('lets two refreshes run at once: both finish and every order keeps one set of rows (N-14)', async () => {
 			const ours = {
-				grain: { $in: ['sales' as const, 'returns' as const] },
+				grain: { $in: ['sales' as const, 'returns' as const, 'credits' as const] },
 				'dims.orderId': { $regex: `^${P}` },
 			};
 			const before = await AnalyticsDailyAggregateModel.countDocuments(ours).exec();
@@ -1086,8 +1121,8 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 				repo.refresh({ mode: 'recent', settings: settings(), now }),
 				repo.refresh({ mode: 'recent', settings: settings(), now }),
 			]);
-			expect(first.rows).toBeGreaterThan(0);
-			expect(second.rows).toBe(first.rows);
+			// Each order leaves the list once, taken by one run or the other.
+			expect(first.rows + second.rows).toBeGreaterThanOrEqual(before);
 			expect(await AnalyticsDailyAggregateModel.countDocuments(ours).exec()).toBe(before);
 		});
 	});
@@ -1138,7 +1173,9 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 				{ day: '2031-03-10', sales: 8000 },
 			]);
 			const daily = await repo.variantDaily(MARCH);
-			expect(daily.find((row) => row.variantId === `${P}v1` && row.day === '2031-03-01')?.pieces).toBe(2);
+			expect(daily.find((row) => row.variantId === `${P}v1` && row.day === '2031-03-01')?.measured).toBe(2);
+			// 15 tenths of p2, sold by the metre.
+			expect(daily.find((row) => row.variantId === `${P}v2`)?.measured).toBe(1.5);
 		});
 	});
 
@@ -1277,8 +1314,9 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			const gone = await repo.purchaseFacts({ from: '2031-02-24', to: '2031-02-24' }, roles);
 			expect(gone.find((fact) => fact.dims['supplier'] === `${P}sgone`)?.attrs['supplier']).toBe(`${P}sgone`);
 			const costs = (await repo.costFacts(MARCH)).filter((fact) => String(fact.dims['ledger']).startsWith(P));
+			// On the day it was booked, so part of a month holds what was spent in it.
 			expect(costs.find((fact) => fact.dims['ledger'] === `${P}L1`)).toMatchObject({
-				day: '2031-03-01',
+				day: '2031-03-02',
 				dims: { ledgerGroup: `${P}g1` },
 				attrs: { ledger: 'Rent', ledgerGroup: 'Indirect expenses', systemKey: `${P}rent` },
 				values: { runningCost: 400 },
@@ -1371,15 +1409,18 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 	});
 
 	describe('stock and buying', () => {
-		it('lists live tracked variants with stock, orders, lead time, supplier and value', async () => {
+		it('lists tracked variants, on sale or not, with stock, orders, lead time, supplier and value', async () => {
 			const items = (await repo.stock()).filter((item) => item.variantId.startsWith(P));
 			expect(items.map((item) => item.variantId).sort()).toEqual([
 				`${P}v1`,
 				`${P}v2`,
+				`${P}v3`,
 				`${P}v4`,
 				`${P}v5`,
 				`${P}v6`,
 			]);
+			// Its product is off sale: the stock is still listed, marked so.
+			expect(items.filter((item) => !item.onSale).map((item) => item.variantId)).toEqual([`${P}v3`]);
 			const v1 = items.find((item) => item.variantId === `${P}v1`);
 			expect(v1).toMatchObject({
 				inStock: 5,
@@ -1417,7 +1458,10 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			});
 			expect(balances.get(`${P}v1`)).toEqual([6, 0, 0]);
 			expect(balances.get(`${P}v4`)).toEqual([2, 2, 2]);
-			expect(balances.get(`${P}none`)).toEqual([0, 0, 0]);
+			// Never in stock at all, and not in stock yet on the first of two days.
+			expect(balances.get(`${P}none`)).toEqual([null, null, null]);
+			const first = await repo.balances([`${P}v4`], { from: '2031-02-04', to: '2031-02-05' });
+			expect(first.get(`${P}v4`)).toEqual([null, 2]);
 			const opening = await repo.openingStock('2031-03-01');
 			expect(opening.get(`${P}v1`)).toBe(6);
 			const received = await repo.received({ from: '2031-02-01', to: '2031-02-28' });
@@ -1494,13 +1538,35 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(rows.filter((row) => row.orderId.startsWith(P))).toHaveLength(3);
 		});
 
+		it('shows a parcel kept as delivered before it left with its days below nothing', async () => {
+			// 2 April to 30 March: a day written wrong. Shown as found, so it is seen and put right.
+			await insertRaw(ShipmentModel, {
+				_id: `${P}wrong`,
+				orderId: `${P}o1`,
+				shippedOn: '2031-04-02',
+				deliveredOn: '2031-03-30',
+			});
+			const wrong = (await repo.deliveries(MARCH)).filter((row) => row.shippedOn === '2031-04-02');
+			await ShipmentModel.deleteOne({ _id: `${P}wrong` });
+			expect(wrong.map((row) => row.days)).toEqual([-3]);
+		});
+
 		it('counts return reasons and parcels that came back by State', async () => {
-			expect((await repo.returnReasons(MARCH)).sort((a, b) => a.reason.localeCompare(b.reason))).toEqual([
+			expect(
+				(await repo.returnReasons({ range: MARCH, filters: {} })).sort((a, b) =>
+					a.reason.localeCompare(b.reason),
+				),
+			).toEqual([
 				{ reason: 'damaged_on_arrival', count: 1 },
 				{ reason: 'other', count: 1 },
 			]);
-			const lost = await repo.undeliveredByState(MARCH);
+			const lost = await repo.undeliveredByState({ range: MARCH, filters: {} });
 			expect(Object.fromEntries(lost)).toEqual({ TRIPURA: 1, CA: 1 });
+			// Both follow the page's filters.
+			expect(await repo.undeliveredByState({ range: MARCH, filters: { country: 'US' } })).toEqual(
+				new Map([['CA', 1]]),
+			);
+			expect(await repo.returnReasons({ range: MARCH, filters: { country: 'US' } })).toEqual([]);
 		});
 	});
 

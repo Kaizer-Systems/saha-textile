@@ -9,6 +9,7 @@ import { NEVER, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -121,12 +122,14 @@ async function editing(options: { version?: PayrollRulesVersion; locations?: unk
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-26').provider,
 			{
 				provide: PayrollGateway,
 				useValue: {
 					rules: vi.fn(() =>
 						of([options.version ?? version([state('19', { leaveTypes: LEAVE }), state('27')])]),
 					),
+					ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
 					addRules: vi.fn(),
 				},
 			},

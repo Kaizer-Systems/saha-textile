@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { RuleEntryRef } from './accounts-templates';
 import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
-import { YearMonth } from './ledger';
+import { DocumentUndone, YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -41,6 +42,8 @@ export const TdsQuoteQuery = z.object({
 	day: IsoDate,
 	/** MC-01, 194-IB: this payment is the tenancy's last month, when its TDS is deducted. */
 	tenancyEnds: z.stringbool().optional(),
+	/** The bill, purchase entry or self-invoice being paid: what TDS was worked on with its earlier payments is said. */
+	paperId: Id.optional(),
 });
 export type TdsQuoteQuery = z.infer<typeof TdsQuoteQuery>;
 
@@ -53,6 +56,7 @@ export const TdsQuote = z.object({
 	taxedINR: PriceINR,
 	amountINR: PriceINR,
 	noPan: z.boolean(),
+	/** Paid to the payee before this payment, before GST, on every supplier record under their PAN. */
 	paidThisYearINR: PriceINR,
 	paidThisMonthINR: PriceINR,
 	/**
@@ -64,6 +68,7 @@ export const TdsQuote = z.object({
 	 * MC-01 (audit, 12 Dec 2026): whether deducting is required this year, and why: not required for a proprietor whose
 	 * preceding year's turnover was under the section's limits (the year, the turnover confirmed for it and the limits are
 	 * given for the words "not required this year: last year's turnover ₹X is under ₹1 crore"); deducting stays allowed.
+	 * A person who pays without seeing the books is given the reason and the year alone: turnover null, no limits.
 	 */
 	duty: z
 		.object({
@@ -76,6 +81,14 @@ export const TdsQuote = z.object({
 		.optional(),
 	/** MC-01, 194-IB: nothing now; the year's TDS is deducted in its last month or when the tenancy ends. */
 	deferred: z.boolean().optional(),
+	/**
+	 * Audit A-69: this payment crosses the year's limit and earlier payments of the year carried no TDS under the section:
+	 * how much they came to before GST, and what the TDS would be on them and this payment together. Said, never taken:
+	 * the TDS worked out stays on this payment, and the person types a larger amount when their CA wants the whole.
+	 */
+	earlierUntaxed: z.object({ amountINR: PriceINR, wholeINR: PriceINR, wholeTdsINR: PriceINR }).optional(),
+	/** What TDS was worked on already with this paper's earlier payments, so it is never offered again; absent when none. */
+	workedOnPaperINR: PriceINR.optional(),
 });
 export type TdsQuote = z.infer<typeof TdsQuote>;
 
@@ -91,34 +104,71 @@ export const TdsDeduction = z.object({
 	code: z.string(),
 	name: z.string(),
 	baseINR: PriceINR,
+	/**
+	 * What the rate was applied to when that is not `baseINR`: the part above the year's limit (194Q), or the whole year's
+	 * rent deducted on once (194-IB). Absent when it is.
+	 */
+	taxedINR: PriceINR.optional(),
 	ratePercent: z.number(),
 	amountINR: PriceINR,
 	noPan: z.boolean(),
 	source: z.object({
-		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment']),
+		/** `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us). */
+		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff']),
 		id: Id,
 		number: z.string(),
 	}),
 	challanId: Id.nullable().default(null),
 	reversed: z.boolean().default(false),
+	/**
+	 * The TDS sections entry (RS-TDS) the deduction was worked out under: the rule set's version and the entry in it.
+	 * Kept as issued on purpose: a later version of the rule set never changes what a deduction recorded, and what a
+	 * newer version would change is listed from here before anyone installs it. Absent on a deduction kept before the
+	 * reference was (its entry is then read from the installed version by its key, code and day).
+	 */
+	rule: RuleEntryRef.nullable().optional(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 });
 export type TdsDeduction = z.infer<typeof TdsDeduction>;
 
-/** B3: a challan paying a month's TDS of one section to the government. */
+/**
+ * A deduction as the quarter's 26Q lists it: with the challan that paid it (audit C-12), read from the challan each
+ * time; null while no challan covers it.
+ */
+export const TdsQuarterRow = TdsDeduction.extend({
+	challan: z.object({ cin: z.string(), paidOn: IsoDate }).nullable(),
+	/** The section code the return quotes for it (RS-TDS-CHALLANS); null where the section itself is quoted. */
+	line: z.string().nullable(),
+});
+export type TdsQuarterRow = z.infer<typeof TdsQuarterRow>;
+
+/**
+ * Whose TDS a challan pays: company payees, or everyone else. The tax portal takes them on separate challans from the
+ * tax year the rule data names (RS-TDS-CHALLANS); null where one challan pays both.
+ */
+export const TdsPayee = z.enum(['company', 'others']);
+export type TdsPayee = z.infer<typeof TdsPayee>;
+
+/** B3: a challan paying a month's TDS of one section to the government, for one line of it and one class of payee. */
 export const TdsChallanWrite = z.object({
 	/** A real month (audit 2 DT-05: `2027-99` was taken). */
 	month: YearMonth,
 	code: z.string().trim().min(1).max(20),
+	/**
+	 * The line of the section it pays, by its section code (RS-TDS-CHALLANS), and the payees it is for, as the row of TDS
+	 * payable names them. Left out, the month and section must have one row only.
+	 */
+	line: z.string().trim().min(1).max(20).nullable().optional(),
+	payee: TdsPayee.nullable().optional(),
 	amountINR: EnteredINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	/** The challan identification number (BSR code, date and serial). */
 	cin: z.string().trim().min(5).max(40),
 	paidFromLedgerId: Id,
 	/**
-	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (s.201(1A) of the 1961 Act,
-	 * 1.5% a month or part of a month from the day deducted); it goes to its own expense ledger, not TDS payable.
+	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (the rate is the TDS sections
+	 * rule set's `interest` entry in force); it goes to its own expense ledger, not TDS payable.
 	 */
 	interestINR: EnteredINR.optional(),
 });
@@ -126,26 +176,86 @@ export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 
 export const TdsChallan = TdsChallanWrite.extend({
 	id: Id,
+	/**
+	 * The CIN as it is compared (core `challanCinKey`: letters and digits only, capitals), written with the challan and
+	 * never changed after: a challan stands once for its month, section, line, payees and this key (`once-per.ts`), so a
+	 * second click, a retry or a second copy of the API records nothing more. One bank challan paying several lines is
+	 * recorded once for each. Absent on a challan recorded before the key was
+	 * kept, until release step 0056 fills it.
+	 */
+	cinKey: z.string().max(40).optional(),
 	voucherId: Id,
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
+	/**
+	 * NB-01: a challan recorded wrongly and undone: its entry was turned round and the deductions it paid are free
+	 * again. An undone challan pays nothing and stays on record.
+	 */
+	undone: DocumentUndone.nullable().default(null),
 });
 export type TdsChallan = z.infer<typeof TdsChallan>;
 
-/** B3: a month's TDS of one section: deducted, due, and the challans that paid it. */
+/**
+ * B3: a month's TDS of one section, one line of it and one class of payee: deducted, due, and the challans that paid it.
+ */
 export const TdsPayableRow = z.object({
 	month: z.string(),
 	code: z.string(),
+	/** The section code of the line and its words (RS-TDS-CHALLANS); null where the section has none. */
+	line: z.object({ code: z.string(), name: z.string() }).nullable(),
+	payee: TdsPayee.nullable(),
+	/**
+	 * True on the row that holds what challans recorded for the whole section have left, when it can't be said which
+	 * line it pays: nothing is deducted on it, and the challan is undone and recorded again for its line.
+	 */
+	unplaced: z.boolean(),
 	deductedINR: PriceINR,
 	dueOn: IsoDate,
 	paidINR: PriceINR,
-	challans: z.array(z.object({ cin: z.string(), paidOn: IsoDate, amountINR: PriceINR })),
+	challans: z.array(
+		z.object({
+			/** The challan's id, for its own undo (NB-01); absent on a row worked out without one. */
+			id: Id.nullable().optional(),
+			cin: z.string(),
+			paidOn: IsoDate,
+			amountINR: PriceINR,
+		}),
+	),
 });
 export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
 
-/** B3: the 26Q working of a quarter (`2026-Q3` is October to December): each deduction, for the CA's return. */
-export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q[1-4]$/) });
+/**
+ * B3: the 26Q working of a return period: each deduction, for the CA's return. `2026-Q3` is the third return period of
+ * the income-tax year that starts in 2026; which months that is comes from the TDS return rules (RS-TDS-DUE), so the
+ * number runs as far as a year has periods.
+ */
+export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q([1-9]|1[0-2])$/) });
 export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
+
+/**
+ * A TDS return period as the TDS page offers it: its name for the 26Q working, its first and last day, and whether
+ * today falls in it. The API reads the year from the law years rule set (RS-YEARS) and the periods from the TDS return
+ * rules (RS-TDS-DUE); the screen keeps neither.
+ */
+export const TdsQuarter = z.object({
+	quarter: z.string(),
+	from: IsoDate,
+	to: IsoDate,
+	current: z.boolean(),
+});
+export type TdsQuarter = z.infer<typeof TdsQuarter>;
+
+/**
+ * The interest the law sets on TDS deducted or paid late, a month or part of a month, as the TDS sections rule set
+ * (RS-TDS `interest_late_payment`, `interest_late_deduction`) has it in force on a day; null where it has none. The
+ * challan pop-up shows it beside the interest a person types from the challan; the app works no interest out.
+ */
+export const TdsInterestRates = z.object({
+	day: IsoDate,
+	latePaymentPercent: z.number().min(0).max(100).nullable(),
+	lateDeductionPercent: z.number().min(0).max(100).nullable(),
+});
+export type TdsInterestRates = z.infer<typeof TdsInterestRates>;
 
 /** B2: the day a payment is made, for the sections in force then. */
 export const TdsDayQuery = z.object({ day: IsoDate });
@@ -165,6 +275,7 @@ export const TdsReceivable = z.object({
 	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
 	section: z.string(),
 	amountINR: PriceINR,
+	/** What it was deducted from: the receipt, or the set-off between the business's two accounts, and its number. */
 	receiptId: Id,
 	receiptNumber: z.string(),
 	in26as: z.boolean().default(false),

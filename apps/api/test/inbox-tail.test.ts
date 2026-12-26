@@ -4,7 +4,7 @@ import type { MailboxPort, OutboxItem } from '@saha-textile/core-domain';
 import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import { InboxService, attribution } from '../src/mailboxes/inbox.service';
-import { MailboxBookkeeping } from '../src/mailboxes/mailbox-support';
+import { MailboxBookkeeping, needsReconnect } from '../src/mailboxes/mailbox-support';
 
 const care: Mailbox = {
 	id: 'care',
@@ -127,7 +127,7 @@ describe('the inbox: the last cases', () => {
 				version: 'v1',
 				keepAttachments: false,
 			} as never),
-		).rejects.toMatchObject({ response: { code: 'draft_gone' } });
+		).rejects.toMatchObject({ response: { message: 'draft_gone' } });
 	});
 
 	it('lists, adds and deletes labels, and counts the Bin', async () => {
@@ -144,15 +144,15 @@ describe('the inbox: the last cases', () => {
 
 	it('stops a whole bulk change or Empty Bin when the mailbox loses its access, and asks to reconnect for a missing feature', async () => {
 		const { inbox, gmail } = setup();
-		gmail.modifyThread!.mockRejectedValue(new ConflictException({ code: 'mailbox_needs_reconnect' }));
+		gmail.modifyThread!.mockRejectedValue(needsReconnect(care.address));
 		await expect(
 			inbox.bulk('boss', 'care', { action: 'archive', threadIds: ['t1'] } as never),
 		).rejects.toBeInstanceOf(ConflictException);
-		gmail.listBinMessageIds!.mockRejectedValue(new ConflictException({ code: 'mailbox_needs_reconnect' }));
+		gmail.listBinMessageIds!.mockRejectedValue(needsReconnect(care.address));
 		await expect(inbox.emptyBin('boss', 'care')).rejects.toBeInstanceOf(ConflictException);
 		gmail.featuresMissing!.mockReturnValue(['delete_forever']);
 		await expect(inbox.emptyBin('boss', 'care')).rejects.toMatchObject({
-			response: { code: 'mailbox_reconnect_for_feature', feature: 'delete_forever' },
+			response: { message: 'mailbox_reconnect_for_feature' },
 		});
 	});
 });

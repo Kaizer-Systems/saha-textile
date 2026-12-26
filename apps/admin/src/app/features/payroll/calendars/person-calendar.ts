@@ -16,17 +16,18 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import { rangeWords, weekdayDate } from '../attendance-words';
 import { dayList, shortRange, together } from '../leave/leave-model';
-import { monthLabel, monthShortLabel } from '../payroll-format';
+import { monthLabel, monthShortLabel, payrollRefusal } from '../payroll-format';
 import { CalLegend, dimmed } from './cal-legend';
 import {
 	changeWords,
@@ -34,7 +35,6 @@ import {
 	frameOf,
 	fyMonths,
 	istMinutes,
-	lastOf,
 	leaveLook,
 	leaveRank,
 	legendChip,
@@ -45,7 +45,6 @@ import {
 	payslipBadge,
 	personCell,
 	phoneCell,
-	shiftMonth,
 	shortDay,
 	shortMonth,
 	sixWeeks,
@@ -116,8 +115,6 @@ export function phoneKinds(c: {
 	const asked = c.ks === 'asked' && c.leaveKey ? [`leave:${c.leaveKey}`] : [];
 	return [c.ks, ...asked, ...(c.badge ? ['change'] : []), ...when, ...extra];
 }
-
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const phoneQuery = '(max-width: 575.98px)';
 
 /** The day-change form (a copy of the attendance day pop-up's fields, `cal_day_` names). */
@@ -139,7 +136,7 @@ export interface AskForm {
  */
 @Component({
 	selector: 'app-person-calendar',
-	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend],
+	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend, TimeBox],
 	templateUrl: './person-calendar.html',
 })
 export class PersonCalendar {
@@ -155,7 +152,7 @@ export class PersonCalendar {
 	readonly employeeId = input('');
 	/** My calendar draws its own dates row; the employee's tab has the shared header above it. */
 	readonly ownNav = input(false);
-	readonly anchor = model(istToday());
+	readonly anchor = model(todayInIndia());
 	readonly view = model<'month' | 'year'>('month');
 	/** The days picked on a manager's calendar, for Apply leave and Ask for a change. */
 	readonly picked = model<readonly string[]>([]);
@@ -191,7 +188,7 @@ export class PersonCalendar {
 	readonly range = computed(() => {
 		if (this.view() === 'year') {
 			const months = fyMonths(this.anchor());
-			return { from: firstOf(months[0] as string), to: lastOf(months[11] as string) };
+			return { from: firstOf(months[0] as string), to: monthEnd(months[11] as string) };
 		}
 		const weeks = monthWeeks(this.month());
 		return { from: (weeks[0] as string[])[0] as string, to: (weeks.at(-1) as string[])[6] as string };
@@ -291,7 +288,7 @@ export class PersonCalendar {
 		const cal = this.cal.data();
 		if (!cal) return null;
 		const current = monthOf(cal.today);
-		const month = this.month() < current ? this.month() : shiftMonth(current, -1);
+		const month = this.month() < current ? this.month() : monthPlus(current, -1);
 		const info = cal.months.find((m) => m.month === month);
 		return info ? { ...info, name: monthLabel(month, this.lang()).split(' ')[0] as string } : null;
 	});
@@ -345,8 +342,8 @@ export class PersonCalendar {
 
 	readonly label = computed(() => monthLabel(this.month(), this.lang()));
 	move(step: -1 | 0 | 1): void {
-		if (!step) this.anchor.set(this.cal.data()?.today ?? istToday());
-		else this.anchor.set(firstOf(shiftMonth(this.month(), this.view() === 'year' ? 12 * step : step)));
+		if (!step) this.anchor.set(this.cal.data()?.today ?? todayInIndia());
+		else this.anchor.set(firstOf(monthPlus(this.month(), this.view() === 'year' ? 12 * step : step)));
 	}
 	openMonth(month: string): void {
 		this.anchor.set(firstOf(month));
@@ -386,6 +383,8 @@ export class PersonCalendar {
 		const pending = record?.pending ?? null;
 		const shift = cal.employee.shift;
 		const pendingLeave = !!pending?.leaveKey && (pending.status === 'leave' || pending.status === 'half');
+		const from = [cal.employee.joinedOn, cal.askFrom ?? ''].sort()[1] as string;
+		const open = day >= from && !this.locked().has(monthOf(day));
 		return {
 			day,
 			title: weekdayDate(day),
@@ -403,8 +402,10 @@ export class PersonCalendar {
 			pending,
 			pendingLeave,
 			what: pending ? changeWords(pending, this.t) : '',
-			mayAsk: day < cal.today && day >= cal.employee.joinedOn && !this.locked().has(monthOf(day)) && !pending,
-			mayLeave: day >= cal.employee.joinedOn && !this.locked().has(monthOf(day)) && !pendingLeave,
+			mayAsk: day < cal.today && open && !pending,
+			mayLeave: open && !pendingLeave,
+			// Older than they may ask about: the sheet says from which day on they may.
+			tooOld: day >= cal.employee.joinedOn && day < from && !this.locked().has(monthOf(day)) ? from : '',
 		};
 	});
 
@@ -428,7 +429,7 @@ export class PersonCalendar {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.offcanvas.dismiss();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -482,7 +483,7 @@ export class PersonCalendar {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -490,6 +491,6 @@ export class PersonCalendar {
 
 	readonly dayWords = (day: string) => weekdayDate(day);
 	/** A joiner this financial year gets a line under their leave saying since when it counts. */
-	readonly yearStart = computed(() => firstOf(fyMonths(this.cal.data()?.today ?? istToday())[0] as string));
+	readonly yearStart = computed(() => firstOf(fyMonths(this.cal.data()?.today ?? todayInIndia())[0] as string));
 	readonly joinedWords = computed(() => rangeWords(this.cal.data()?.employee.joinedOn ?? '', ''));
 }

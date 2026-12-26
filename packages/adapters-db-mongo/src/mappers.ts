@@ -1,5 +1,16 @@
-import { LEGACY_ORDER_STATUS } from '@saha-textile/contracts';
-import type { AdminUser, Cart, Category, Currency, Customer, Order, Product, Promotion } from '@saha-textile/contracts';
+import { Address, LEGACY_ORDER_STATUS, normalisePhone } from '@saha-textile/contracts';
+import type {
+	AdminUser,
+	Cart,
+	Category,
+	Currency,
+	Customer,
+	Order,
+	OrderBuyer,
+	Product,
+	Promotion,
+} from '@saha-textile/contracts';
+import { buyerPhoneFrom } from '@saha-textile/core-domain';
 
 import type {
 	AdminUserDoc,
@@ -163,6 +174,19 @@ const orderStatusOf = (status: unknown): Order['status'] =>
 		: status) as Order['status'];
 
 /**
+ * An order's buyer as stored, and the one place that knows two shapes of the phone. The till once saved it as the text
+ * that was typed, through a cast, where every other writer saves the country's code and the number: such a text is read
+ * into that shape here, so no reader meets it. One that can't be read as a number is given as `mobileAsTyped`, and is
+ * saved so with the order's next save. Migration 0140 puts the stored ones right.
+ */
+export function toOrderBuyer(stored: unknown): Order['buyer'] {
+	const buyer = stored as (Omit<OrderBuyer, 'mobile'> & { mobile?: OrderBuyer['mobile'] | string }) | undefined;
+	return typeof buyer?.mobile === 'string'
+		? { ...buyer, ...buyerPhoneFrom(buyer.mobile, normalisePhone) }
+		: (buyer as Order['buyer']);
+}
+
+/**
  * Fills what an older row lacks and maps its first-list status, without rewriting the row. Not a
  * full parse: a row that predates a field must still read, so a malformed old row is not refused here.
  */
@@ -209,7 +233,7 @@ export function toOrder(doc: OrderDoc): Order {
 		statusTimeline: timeline as Order['statusTimeline'],
 		channel: (row.channel ?? 'shop') as Order['channel'],
 		createdBy: (row.createdBy ?? null) as Order['createdBy'],
-		buyer: row.buyer as Order['buyer'],
+		buyer: toOrderBuyer(row.buyer),
 		addresses: row.addresses as Order['addresses'],
 		currencyRecord: row.currencyRecord as Order['currencyRecord'],
 		zone: (row.zone ?? null) as Order['zone'],
@@ -235,9 +259,15 @@ export function toOrder(doc: OrderDoc): Order {
 		// Order to Invoice brief: money left from pieces a stock-out note left out, and the parcel a new order made with
 		// it travels in; older orders have neither.
 		...(row.moneyLeft ? { moneyLeft: row.moneyLeft as Order['moneyLeft'] } : {}),
+		// A-46: the payment disputes that hold the order; an order that never had one has none.
+		...(row.disputeHolds ? { disputeHolds: row.disputeHolds as Order['disputeHolds'] } : {}),
 		// The whole-rupee rule (owner, 19 Dec 2026): set when the order was placed under it; older orders have none.
 		...(row.wholeRupees === true ? { wholeRupees: true } : {}),
 		...(row.sameParcelAs ? { sameParcelAs: row.sameParcelAs as Order['sameParcelAs'] } : {}),
+		// Date rules (Part 9): the day of an order keyed later; every other order has none.
+		...(row.orderedOn ? { orderedOn: row.orderedOn as string } : {}),
+		// The day the customer asked to have it shipped on or after; none is any day.
+		...(row.shipOnOrAfter ? { shipOnOrAfter: row.shipOnOrAfter as string } : {}),
 		// B10-PROMO: the promotional gift card money checkout took off the order, and what of it went back on a cancel or a
 		// return; read back so a cancel can give it back. Older orders, and orders paid without it, have neither.
 		...(row.giftCardDiscounts ? { giftCardDiscounts: row.giftCardDiscounts as Order['giftCardDiscounts'] } : {}),
@@ -246,10 +276,36 @@ export function toOrder(doc: OrderDoc): Order {
 		// prints the name, a return finds whose commission to take back, and reports know who sold what. Orders not made
 		// at a counter, and counter bills from before salesmen were kept, have none.
 		...(row.salesman ? { salesman: row.salesman as Order['salesman'] } : {}),
+		// The exchanges made on a counter bill, each under the key its page sent.
+		...(row.counterExchanges ? { counterExchanges: row.counterExchanges as Order['counterExchanges'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),
 	};
+}
+
+/**
+ * The parts of a saved address that may be left out and are never null: read from the contract itself, so a part added
+ * there is one here. `altMobile` is not among them: there, null is a value ("no second number").
+ */
+const LEFT_OUT_NEVER_NULL: ReadonlySet<string> = new Set(
+	Object.entries(Address.shape)
+		.filter(([, part]) => part.safeParse(undefined).success && !part.safeParse(null).success)
+		.map(([name]) => name),
+);
+
+/**
+ * A saved address with the parts it doesn't have left out, on the way in and on the way out. Addresses sit in one array
+ * of free-form rows, where the driver writes an `undefined` part as null; a reader then meets a null the contract says
+ * cannot be there, and the checkout refused such an address. Every write goes through this, and so does every read, for
+ * the rows already stored with one.
+ */
+export function savedAddressOf<T extends Partial<Address>>(address: T): T {
+	return Object.fromEntries(
+		Object.entries(address).filter(
+			([part, value]) => value !== undefined && !(value === null && LEFT_OUT_NEVER_NULL.has(part)),
+		),
+	) as T;
 }
 
 export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] = []): Customer {
@@ -262,7 +318,7 @@ export function toCustomer(doc: CustomerDoc, identities: Customer['identities'] 
 		status: (doc.status as Customer['status']) ?? 'active',
 		displayName: doc.displayName,
 		identities,
-		addresses: (doc.addresses ?? []) as Customer['addresses'],
+		addresses: ((doc.addresses ?? []) as Customer['addresses']).map(savedAddressOf),
 		contacts: (doc.contacts ?? []) as Customer['contacts'],
 		savedSizes: (doc.savedSizes ?? []) as Customer['savedSizes'],
 		measurementProfiles: (doc.measurementProfiles ?? []) as Customer['measurementProfiles'],

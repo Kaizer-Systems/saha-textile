@@ -1,6 +1,6 @@
 import type { TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
 
-import { closingTotalPaise } from '../orders/whole-rupees';
+import { closingTotalPaise, type PapersBefore, runningTotalPaise } from '../orders/whole-rupees';
 import { hsnRateOn } from '../templates/law-values';
 
 /**
@@ -168,12 +168,40 @@ function invoiceTotals(lines: readonly TaxInvoiceLine[], shipping: ReturnType<ty
 	};
 }
 
+/** What an order's issued tax invoices add up to: their exact amounts, and the whole rupees they state. */
+export function invoicesBefore(issued: readonly { totalINR: number; roundOffINR: number }[]): PapersBefore {
+	return issued.reduce(
+		(sum, invoice) => ({
+			exactPaise: sum.exactPaise + paise(invoice.totalINR) - paise(invoice.roundOffINR),
+			totalPaise: sum.totalPaise + paise(invoice.totalINR),
+		}),
+		{ exactPaise: 0, totalPaise: 0 },
+	);
+}
+
+/**
+ * The totals of a tax invoice of a whole-rupee order, with the order's invoices issued before it (Order to Invoice
+ * brief: "the second invoice’s Round off takes the difference, always under ₹1"). The running total is rounded, so
+ * the order's invoices always come to what the order asks, from any number of places, and each Round off row is under
+ * ₹1. `issued`: the order's issued tax invoices, a cancelled one left out.
+ */
+export function runningInvoiceTotals(
+	totals: InvoiceTotals,
+	issued: readonly { totalINR: number; roundOffINR: number }[],
+): InvoiceTotals {
+	const exact = paise(totals.taxableINR) + paise(totals.cgstINR) + paise(totals.sgstINR) + paise(totals.igstINR);
+	const total = runningTotalPaise(exact, invoicesBefore(issued));
+	return { ...totals, roundOffINR: rupees(total - exact), totalINR: rupees(total) };
+}
+
 /**
  * The last tax invoice of a whole-rupee order closes the order to the rupee (Order to Invoice brief, approved
  * 22 Dec 2026: "When the pieces have paise, the second invoice’s Round off takes the difference, always under ₹1"):
  * its total is what the order's invoices must come to together (the order money rule's `invoicesINR`) less the
  * invoices issued before it, and its Round off row takes the difference. `closeToINR` null: any other invoice, which
  * rounds its own total. A figure more than a rupee from the invoice's own rounding is never taken.
+ *
+ * No invoice is made by this rule: `runningInvoiceTotals` is the one the API issues by.
  */
 export function closingInvoiceTotals(totals: InvoiceTotals, closeToINR: number | null): InvoiceTotals {
 	const exact = paise(totals.taxableINR) + paise(totals.cgstINR) + paise(totals.sgstINR) + paise(totals.igstINR);

@@ -1,16 +1,20 @@
 import { Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { translatedOptions } from '@shared/ui/select/translated-options';
@@ -29,8 +33,8 @@ const WIDE_SLOTS = new Set([
 const localizedGroup = (locales: readonly string[]) =>
 	new FormGroup(Object.fromEntries(locales.map((locale) => [locale, new FormControl('', { nonNullable: true })])));
 
-const toLocal = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
-const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
+/** The schedule boxes hold India time, whatever zone the computer is set to. */
+const toLocal = (iso: string | null) => (iso ? utcToIstInput(iso) : '');
 const clean = (map: Record<string, string>) =>
 	Object.fromEntries(Object.entries(map).filter(([, value]) => value.trim()));
 
@@ -42,12 +46,22 @@ const clean = (map: Record<string, string>) =>
 @Component({
 	selector: 'app-banner-slot-form',
 	templateUrl: './banner-slot-form.html',
-	imports: [ReactiveFormsModule, TranslocoModule, FormFields, ImageUpload, Button, Select2],
+	imports: [
+		ReactiveFormsModule,
+		TranslocoModule,
+		FormFields,
+		ImageUpload,
+		Button,
+		Select2,
+		HasPermissionDirective,
+		DateBox,
+	],
 })
 export class BannerSlotForm implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);
 	private readonly media = inject(MediaGateway);
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly ownerType = input<'home' | 'global'>('home');
 	readonly position = input<'hero' | 'promo_wide' | 'newsletter_popup'>('hero');
@@ -103,8 +117,8 @@ export class BannerSlotForm implements OnInit {
 			linkHref: block.link?.href ?? '',
 			linkExternal: block.link?.external ?? false,
 			status: block.status,
-			startsAt: toLocal(block.startsAt),
-			endsAt: toLocal(block.endsAt),
+			startsAt: this.shownAt('startsAt'),
+			endsAt: this.shownAt('endsAt'),
 		});
 		this.imageVersions.set({ ...(block.imageVersions ?? {}) });
 		const previews = { ...this.previews() };
@@ -127,11 +141,24 @@ export class BannerSlotForm implements OnInit {
 			this.imageVersions.update((versions) => ({ ...versions, [String(image.id)]: versionId }));
 	}
 
+	/** The start or the end as it was saved, as its box holds it. */
+	shownAt(end: 'startsAt' | 'endsAt'): string {
+		return toLocal(this.existing()?.[end] ?? null);
+	}
+
+	/** What a box says, to the second it was saved with while nobody picks another. */
+	private momentOf(end: 'startsAt' | 'endsAt'): string | null {
+		const local = this.form.controls[end].value;
+		return local === this.shownAt(end) ? (this.existing()?.[end] ?? null) : istInputToUtc(local);
+	}
+
 	async save(): Promise<void> {
+		// A day that can't be used says so under its own box.
+		if (this.form.invalid) return;
 		const value = this.form.getRawValue();
-		if (!value.desktop) return this.notifications.showError('Choose a desktop image first.');
+		if (!value.desktop) return this.notifications.showError(this.transloco.translate('banner_need_desktop'));
 		if (this.phoneRequired && !value.phone)
-			return this.notifications.showError('This slot needs a phone image when the art contains text.');
+			return this.notifications.showError(this.transloco.translate('banner_need_phone'));
 		const block: ContentBlockInput = {
 			ownerType: this.ownerType(),
 			ownerId: null,
@@ -147,17 +174,20 @@ export class BannerSlotForm implements OnInit {
 			link: value.linkHref.trim() ? { href: value.linkHref.trim(), external: value.linkExternal } : null,
 			alt: clean(value.alt),
 			status: value.status,
-			startsAt: toIso(value.startsAt),
-			endsAt: toIso(value.endsAt),
+			startsAt: this.momentOf('startsAt'),
+			endsAt: this.momentOf('endsAt'),
 		};
 		this.saving.set(true);
 		try {
 			await firstValueFrom(this.gateway.save(block));
-			this.notifications.showSuccess('Banner saved.');
+			this.notifications.showSuccess(this.transloco.translate('banner_saved'));
 			this.saved.emit();
 		} catch (error) {
 			const body = (error as { error?: { message?: string | string[] } }).error;
-			this.notifications.showError([body?.message ?? 'The banner could not be saved.'].flat().join(' '));
+			this.notifications.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					[body?.message ?? this.transloco.translate('banner_not_saved')].flat().join(' '),
+			);
 		} finally {
 			this.saving.set(false);
 		}
@@ -167,7 +197,7 @@ export class BannerSlotForm implements OnInit {
 		const block = this.existing();
 		if (!block) return;
 		await firstValueFrom(this.gateway.remove(block.key));
-		this.notifications.showSuccess('Banner removed.');
+		this.notifications.showSuccess(this.transloco.translate('banner_removed'));
 		this.saved.emit();
 	}
 }

@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { BrandGateway, NO_BRAND } from '@core/brand/brand.gateway';
 
@@ -53,6 +53,8 @@ const size = (format: GiftCardArtSize['format'], width: number): GiftCardArtSize
 	}) as unknown as GiftCardArtSize;
 
 describe('the gift card preview', () => {
+	afterEach(() => vi.useRealTimers());
+
 	it('is the plain brand card without art, with its amount in whole rupees and the card’s own code', () => {
 		const { preview, el } = render({ amountINR: 5000, recipient: 'Priya', from: 'Ananya', code: '•••• 7Q4R' });
 		expect(preview.plain()).toBe(true);
@@ -102,9 +104,12 @@ describe('the gift card preview', () => {
 
 	it('shows the card’s last day, else a year from today', () => {
 		expect(render({ validUntil: '2027-12-31' }).preview.until()).toBe('2027-12-31');
-		const year = new Date();
-		year.setFullYear(year.getFullYear() + 1);
-		expect(render().preview.until()).toBe(year.toISOString().slice(0, 10));
+		// 01:30 on 1 April in India, still 31 March in UTC.
+		vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+		expect(render().preview.until()).toBe('2028-04-01');
+		// A card made on 29 February ends on 28 February, as the sold card says (it once showed 1 March).
+		vi.setSystemTime(new Date('2028-02-29T06:00:00.000Z'));
+		expect(render().preview.until()).toBe('2029-02-28');
 	});
 
 	it('sets the words on the art’s calm side', () => {

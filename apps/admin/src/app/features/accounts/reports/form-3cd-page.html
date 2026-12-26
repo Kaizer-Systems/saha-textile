@@ -1,0 +1,52 @@
+<!-- Accounts › Reports › Form 3CD quantities: goods traded in a books year, and whether a tax audit applies. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'reports_title'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'report_form_3cd' | transloco }}</h5>
+			<small class="text-muted">{{ 'c35_sub' | transloco }}</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<select2
+				class="custom-select"
+				id="c35_year"
+				[data]="yearOptions"
+				[value]="year()"
+				[attr.aria-label]="'c35_year' | transloco"
+				(update)="pickYear($event)"
+			/>
+			<a
+				class="btn btn-outline"
+				routerLink="/accounts/reports"
+			>
+				{{ 'accounts_reports' | transloco }}
+			</a>
+		</div>
+	</div>
+	@if (report.error()) {
+	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
+	} @if (report.data(); as r) {
+	<div
+		class="alert py-2"
+		id="c35_tax_audit"
+		[class.alert-warning]="r.taxAudit.applies !== 'no'"
+		[class.alert-success]="r.taxAudit.applies === 'no'"
+	>
+		{{ 'c35_audit_' + r.taxAudit.applies | transloco: { turnover: inr(r.taxAudit.turnoverINR), limit:
+		r.taxAudit.limitINR === null ? '' : inr(r.taxAudit.limitINR), low: r.taxAudit.lowCashLimitINR === null ? '' :
+		inr(r.taxAudit.lowCashLimitINR) } }}
+		<small class="d-block">
+			{{ 'c35_turnover_' + r.taxAudit.turnoverFrom | transloco: { from: day(r.from), to: day(r.to) } }}
+		</small>
+	</div>
+	<app-table
+		[tableConfig]="table()"
+		[topbar]="false"
+		[pagination]="false"
+		[loading]="false"
+	/>
+	<small class="help-text d-block mt-2">{{ 'c35_help' | transloco }}</small>
+	}
+</app-page-wrapper>

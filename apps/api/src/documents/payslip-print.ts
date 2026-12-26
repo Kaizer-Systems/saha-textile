@@ -1,5 +1,5 @@
 import type { Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
-import { SALARY_HEADS, rupeesInWords } from '@saha-textile/core-domain';
+import { SALARY_HEADS, rupeesInWords, lastMomentOf } from '@saha-textile/core-domain';
 
 import type { DocumentData } from './document-data';
 
@@ -247,7 +247,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 		date: input.paidOn ? `Paid ${day(input.paidOn)}` : '',
 		seller: input.seller,
 		// PD6: a reprint keeps the signature the payslip was paid with.
-		...(input.paidOn ? { issuedAt: `${input.paidOn.slice(0, 10)}T23:59:59.999+05:30` } : {}),
+		...(input.paidOn ? { issuedAt: lastMomentOf(input.paidOn.slice(0, 10)) } : {}),
 		values: {
 			month: monthName(input.month),
 			employeeName: row.name,
@@ -288,6 +288,12 @@ export function payslipData(input: PayslipInput): DocumentData {
 					},
 					// Reimbursements are paid beside the wages, after the gross.
 					...addedRows(['reimbursement'], (name) => `${name} (reimbursement, paid beside the wages)`),
+					...(row.claims ?? []).map((c) => ({
+						cells: {
+							head: `${c.headName} · ${c.number} (expense claim, paid beside the wages)`,
+							thisMonth: money(c.paise),
+						},
+					})),
 				],
 			},
 			deductions: {

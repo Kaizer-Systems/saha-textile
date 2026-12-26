@@ -6,8 +6,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import type { Order, PhoneNumber } from '@saha-textile/contracts';
@@ -127,11 +127,7 @@ export class OrderInvoiceAddressPopup {
 			this.modal.close(saved);
 		} catch (error) {
 			// Copy check 10: an issued tax invoice keeps its address; the refusal says how to correct it, in words.
-			this.error.set(
-				apiIssues(error)[0]?.code === 'invoice_address_after_invoice'
-					? this.transloco.translate('ord_invoice_address_locked')
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -45,6 +45,7 @@ function restockRow(daysLeft: number | null, supplier: RestockRow['supplier'], t
 		variantId: 'v1',
 		title: { en: title, bn: `${title} (bn)` },
 		sku: 'SKU-1',
+		soldBy: 'piece',
 		inStock: 3,
 		perWeek: 4,
 		daysLeft,
@@ -129,6 +130,21 @@ describe('sayLines', () => {
 			{ tone: 'good', text: 'ins_say_sales_up {"share":50,"than":"ins_say_than_last_year"}' },
 			{ tone: 'do', text: 'ins_say_reorder_any {"name":"Red Banarasi","qty":20}' },
 		]);
+	});
+
+	it('counts a fabric sold by the metre in metres', () => {
+		const said = (supplier: RestockRow['supplier']) => {
+			const fabric = { ...restockRow(25, supplier, 'Tussar fabric'), soldBy: 'metre' as const };
+			return sayLines(w, 'en', 'last_year', overview(150, 100), restock([fabric]), undefined)[1];
+		};
+		expect(said({ id: 's1', name: 'Kolkata Looms' })).toEqual({
+			tone: 'do',
+			text: 'ins_say_reorder_metres {"name":"Tussar fabric","qty":20,"supplier":"Kolkata Looms"}',
+		});
+		expect(said(null)).toEqual({
+			tone: 'do',
+			text: 'ins_say_reorder_any_metres {"name":"Tussar fabric","qty":20}',
+		});
 	});
 
 	it('points at a saree rising fast when nothing needs reordering', () => {

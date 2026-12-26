@@ -10,12 +10,14 @@ import type {
 	VoucherSourceType,
 } from '@saha-textile/contracts';
 import { StaleRevisionError } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReconcileService } from '../src/banks/reconcile.service';
+import type { DayChecks } from '../src/date-rules/check-day';
 import { LedgerService } from '../src/ledger/ledger.service';
 
 import { templatesFor } from './accounts-templates-memory';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * Editing posted entries and their history (brief "Refunds, fees and draft entries" §4 and round 2: E1, E1b, E2,
@@ -75,6 +77,10 @@ type Options = {
 	log?: Record<string, EditLogEntry[]> | null;
 	/** GST returns marked filed (B7-ED5's day check reads them). */
 	filings?: unknown[];
+	/** The staff advance resting on an entry, by the entry's id. */
+	advances?: Record<string, { employeeId: string; amountPaise: number }>;
+	/** The date rules, as the API wires them; without them no day is judged. */
+	dates?: DayChecks;
 };
 const setup = (options: Options = {}) => {
 	const books = new MemoryBooks();
@@ -110,7 +116,10 @@ const setup = (options: Options = {}) => {
 		{ list: async () => ({ items: [], total: 0, counts: {} }) } as never,
 		{ pendingCount: async () => 0 } as never,
 		{ list: async () => options.filings ?? [] } as never,
-		{ issue: async () => `JV/26-27/${String(++counter).padStart(6, '0')}` } as never,
+		{
+			issue: async () => `JV/26-27/${String(++counter).padStart(6, '0')}`,
+			keepIssued: async () => undefined,
+		} as never,
 		{
 			scope: async (principal?: { userId: string }) =>
 				principal?.userId === 'adm_owner'
@@ -153,6 +162,13 @@ const setup = (options: Options = {}) => {
 		(options.log === null
 			? null
 			: { entries: async (_type: string, id: string) => options.log?.[id] ?? [] }) as never,
+		null as never,
+		null as never,
+		null as never,
+		null as never,
+		{ onVoucher: async (id: string) => options.advances?.[id] ?? null } as never,
+		{ get: async (id: string) => (id === 'emp_rahul' ? { id, name: 'Rahul Das' } : null) } as never,
+		options.dates ?? null,
 	);
 	return { service, books, audit, saved };
 };
@@ -186,6 +202,7 @@ const withReconcile = (made: ReturnType<typeof setup>, lines: BankLine[]) => {
 
 const owner = {
 	userId: 'adm_owner',
+	administrator: true,
 	sessionId: 's',
 	audience: 'admin',
 	role: 'admin',
@@ -283,6 +300,56 @@ describe('an entry a document posted changes only through its document (E3)', ()
 		expect((await service.reverse(fromRefund.id, undo('undo-doc-0001'), owner)).reversalOfId).toBe(fromRefund.id);
 	});
 
+	it('refuses to reverse or edit a cash shortage a staff member owes as an advance, and names them', async () => {
+		const advances: NonNullable<Options['advances']> = {};
+		const { service, books } = setup({ advances });
+		const short = async (idempotencyKey: string) => {
+			const voucher = await service.postByHand(rentPaid({ idempotencyKey }), owner);
+			Object.assign(books.vouchers.at(-1) as JournalVoucher, {
+				source: { type: 'cashSettlement', id: 'cs_1', number: null },
+			});
+			return voucher;
+		};
+		const taken = await short('cash-short-0001');
+		advances[taken.id] = { employeeId: 'emp_rahul', amountPaise: 1_500_000 };
+		const refusal = {
+			response: {
+				message: 'voucher_is_staff_advance',
+				issues: [{ params: { name: 'Rahul Das', owedINR: 15_000 } }],
+			},
+		};
+		await expect(service.reverseEntry(taken.id, undo('undo-short-01'), owner)).rejects.toMatchObject(refusal);
+		await expect(
+			service.edit(taken.id, toRepairs({ idempotencyKey: 'short-v2-0001' }), owner),
+		).rejects.toMatchObject(refusal);
+		expect(books.vouchers).toHaveLength(1);
+		expect(books.vouchers[0]).toMatchObject({ reversedById: null, supersededById: null });
+		// A shortage written off made no advance: its entry is still turned round here.
+		const writtenOff = await short('cash-short-0002');
+		expect((await service.reverseEntry(writtenOff.id, undo('undo-short-02'), owner)).reversalOfId).toBe(
+			writtenOff.id,
+		);
+	});
+
+	it('undoes a document’s entry at the version in force when someone edited it, and asks what holds that version', async () => {
+		// The advance's entry was edited on this page while its kind could be: the document's key is on version 1.
+		const bankLines: BankLine[] = [];
+		const { service, books } = setup({ bankLines });
+		const paid = await service.postByHand(rentPaid({ idempotencyKey: 'payrollAdvance:adv_1' }), owner);
+		const edited = await service.edit(paid.id, toRepairs(), owner);
+		bankLines.push({ id: 'bl_1', status: 'accepted', match: { voucherIds: [edited.id] } } as unknown as BankLine);
+		expect(await service.undoHold(['payrollAdvance:adv_1'], '2026-11-06', '2026-11-06')).toBe('undo_bank_matched');
+		bankLines.length = 0;
+		expect(await service.undoHold(['payrollAdvance:adv_1'], '2026-11-06', '2026-11-06')).toBeNull();
+		const write = { on: '2026-11-06', reason: 'Never given' };
+		const reversal = await service.undoByKeys(['payrollAdvance:adv_1'], write, {}, 'adm_owner');
+		expect(reversal).toMatchObject({ reversalOfId: edited.id, date: '2026-11-06' });
+		// Run again, it answers with the same reversal. Nothing was posted under another key.
+		expect((await service.undoByKeys(['payrollAdvance:adv_1'], write, {}, 'adm_owner'))?.id).toBe(reversal?.id);
+		expect(await service.undoByKeys(['payrollAdvance:adv_9'], write, {}, 'adm_owner')).toBeNull();
+		expect(books.vouchers.filter((voucher) => voucher.reversalOfId === edited.id)).toHaveLength(1);
+	});
+
 	it('keeps Reverse for documents with no undo of their own, and refuses it for a tax invoice, credit note and refund voucher', async () => {
 		const { service, books } = setup();
 		const posted = async (type: string, n: number) => {
@@ -297,7 +364,7 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			return voucher;
 		};
 		let n = 0;
-		for (const kind of ['bankTransfer', 'cashMove', 'depreciation', 'pettyRefill']) {
+		for (const kind of ['bankTransfer', 'cashMove', 'pettyRefill']) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(false);
 			const reversal = await service.reverseEntry(
@@ -314,6 +381,8 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			'stockTransfer',
 			'purchaseReturn',
 			'creditNoteRefund',
+			'depreciation',
+			'fixedAsset',
 		]) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);
@@ -335,6 +404,79 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			version: 2,
 			source: { type: 'bankTransfer' },
 		});
+	});
+});
+
+describe('the day of a voucher typed by hand', () => {
+	// Friday 6 November 2026, 11:30 in India.
+	const at = (day: string) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day}T06:00:00.000Z`) });
+	afterEach(() => vi.useRealTimers());
+	const [TOMORROW, YEAR_ON] = ['2026-11-07', '2027-11-05'];
+
+	it('is never after today, whether it is entered, edited or reversed', async () => {
+		at('2026-11-06');
+		const { service, books, audit } = setup({ dates: dayChecks() });
+		for (const date of [TOMORROW, YEAR_ON])
+			await expect(service.postByHand(rentPaid({ date }), owner)).rejects.toMatchObject(
+				dayRefusal('date_after_today'),
+			);
+		expect(books.vouchers).toEqual([]);
+		// Yesterday's is taken, and its line in the log says it was entered a day late.
+		const paid = await service.postByHand(rentPaid({ idempotencyKey: 'day-by-hand-1' }), owner);
+		expect(audit.at(-1)?.metadata).toMatchObject({ date: '2026-11-05', keyedLate: 1, lateKind: 'journals' });
+		await expect(service.edit(paid.id, toRepairs({ date: TOMORROW }), owner)).rejects.toMatchObject(
+			dayRefusal('date_after_today'),
+		);
+		const reverse = (date: string) =>
+			service.reverseEntry(paid.id, { date, reason: 'Paid twice', idempotencyKey: `undo-${date}` }, owner);
+		await expect(reverse(TOMORROW)).rejects.toMatchObject(dayRefusal('date_after_today'));
+		await expect(reverse('2026-11-04')).rejects.toMatchObject(dayRefusal('voucher_problem:reverse_on_before_date'));
+		expect(books.vouchers).toHaveLength(1);
+		expect(await reverse('2026-11-06')).toMatchObject({ reversalOfId: paid.id, date: '2026-11-06' });
+		await expect(
+			service.reverseEntry('jv_none', { date: '2026-11-06', reason: 'x', idempotencyKey: 'undo-none' }, owner),
+		).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('already ahead of today, goes back on its own day and on no other', async () => {
+		at(YEAR_ON);
+		const made = setup({ dates: dayChecks() });
+		const ahead = await made.service.postByHand(rentPaid({ date: YEAR_ON, idempotencyKey: 'day-ahead-1' }), owner);
+		at('2026-11-06');
+		const reverse = (date: string) =>
+			made.service.reverseEntry(ahead.id, { date, reason: 'Wrong year', idempotencyKey: `undo-${date}` }, owner);
+		await expect(reverse('2026-11-06')).rejects.toMatchObject(dayRefusal('voucher_problem:reverse_on_before_date'));
+		await expect(reverse('2027-11-06')).rejects.toMatchObject(dayRefusal('date_after_today'));
+		expect(await reverse(YEAR_ON)).toMatchObject({ reversalOfId: ahead.id, date: YEAR_ON });
+	});
+
+	it('of a document’s entry ahead of today: its undo goes onto that day, and the other entries go back today', async () => {
+		at(YEAR_ON);
+		const { service, books } = setup();
+		for (const [key, date] of [
+			['doc:rent', '2026-11-05'],
+			['doc:ahead', YEAR_ON],
+		] as const)
+			await service.postByHand(rentPaid({ date, idempotencyKey: key }), owner);
+		at('2026-11-06');
+		const keys = ['doc:rent', 'doc:ahead'];
+		expect(await service.undoHold(keys, TOMORROW)).toBe('undo_in_future');
+		expect(await service.undoHold(['doc:rent'], YEAR_ON)).toBe('undo_in_future');
+		expect(await service.undoHold(keys, YEAR_ON)).toBeNull();
+		await service.undoByKeys(keys, { on: YEAR_ON, reason: 'Wrong year' }, {}, 'adm_owner');
+		const undone = (key: string) => books.vouchers.find((voucher) => voucher.idempotencyKey === `${key}:undo`);
+		expect([undone('doc:rent')?.date, undone('doc:ahead')?.date]).toEqual(['2026-11-06', YEAR_ON]);
+	});
+
+	it('of a document’s entry ahead of today, asked to go back today: it still goes back on its own day', async () => {
+		at(YEAR_ON);
+		const { service } = setup();
+		await service.postByHand(rentPaid({ date: YEAR_ON, idempotencyKey: 'doc:ahead' }), owner);
+		at('2026-11-06');
+		expect(await service.undoHold(['doc:ahead'], '2026-11-06')).toBeNull();
+		expect(
+			await service.undoByKeys(['doc:ahead'], { on: '2026-11-06', reason: 'Wrong year' }, {}, null),
+		).toMatchObject({ date: YEAR_ON });
 	});
 });
 
@@ -510,7 +652,7 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 		expect(await service.voucher(v1.id)).toMatchObject({ versionCount: 2, latestId: v2.id });
 		expect(await service.voucher(v2.id)).toMatchObject({ versionCount: 2, latestId: null });
 		// A reversal date follows the latest version: only version 2 is undone on the day.
-		expect(await service.runDueReversals('2026-12-01')).toBe(1);
+		expect(await service.runDueReversals('2026-12-01')).toEqual({ done: 1, refused: [] });
 		expect(books.vouchers.find((v) => v.reversalOfId === v2.id)?.narration).toBe(
 			`Automatic reversal of ${v1.number}`,
 		);
@@ -829,14 +971,18 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 
 	it('refuses an entry whose tax came as a figure, and tax lines it can’t tie to one charge line', async () => {
 		const { service } = setup();
-		const payout = await posted(service, 'settlement', 'settlement:stl_1');
-		expect(await service.taxRate(payout.id, '2026-05-14')).toEqual({
-			date: '2026-05-14',
-			rated: false,
-			ratePercent: null,
-		});
-		await expect(service.edit(payout.id, edit(fee([424, 38, 38, 500])), owner)).rejects.toThrow(
+		// A petty expense takes the GST inside its bill's total, at the rate the person picked.
+		const petty = await posted(service, 'pettyExpense', 'pettyExpense:pex_1');
+		const notRated = { date: '2026-05-14', rated: false, ratePercent: null };
+		expect(await service.taxRate(petty.id, '2026-05-14')).toEqual(notRated);
+		await expect(service.edit(petty.id, edit(fee([424, 38, 38, 500])), owner)).rejects.toThrow(
 			'voucher_problem:tax_not_worked_out',
+		);
+		// NB-01: a payout's entry is no longer edited here at all, only through the payout.
+		const payout = await posted(service, 'settlement', 'settlement:stl_1');
+		expect(await service.taxRate(payout.id, '2026-05-14')).toEqual(notRated);
+		await expect(service.edit(payout.id, edit(fee([424, 38, 38, 500]), { n: 7 }), owner)).rejects.toThrow(
+			'voucher_posted_by_document',
 		);
 		const v1 = await posted(service);
 		const twoCharges = [

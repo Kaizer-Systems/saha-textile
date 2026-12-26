@@ -59,12 +59,10 @@ async function spacesAcceptsThisRun(page: Page) {
 }
 
 /**
- * Holds a photo in the open folder as having a version still being made, as it stays in the one-copy stack, which runs
- * no image worker (Reprocess asked for one). The two-copies stack runs workers, which make it within moments: a
- * version still being made is waited for first, so its worker cannot mark it made after the hold.
+ * Holds a photo in the open folder as having a version still being made. The stack's worker makes one within moments
+ * of being asked: a version still being made is waited for first, so the worker cannot mark it made after the hold.
  */
 async function holdVersionBeingMade(page: Page, name: string): Promise<void> {
-	if (!process.env['E2E_API_COPIES']) return;
 	const filter = { folderId: new URL(page.url()).searchParams.get('folder'), displayName: name };
 	await withDatabase(async (db) => {
 		const assets = db.collection('mediaAssets');
@@ -318,8 +316,8 @@ test.describe('Media page (step 1)', () => {
 		await shot(page, 'c05-replace');
 		await holdVersionBeingMade(page, 'product-sample.png');
 		await page.locator('#fm_rpl_go').click();
-		// A version of the photo is still being made (no image worker runs in the one-copy stack; the two-copies stack's
-		// is held off above): Replace waits, and the progress popup and the tray say why; the old photo stays.
+		// A version of the photo is still being made (held so above): Replace waits, and the progress popup and the tray
+		// say why; the old photo stays.
 		await expect(page.locator('#fm_replace_progress')).toContainText('versions are made');
 		await expect(page.locator('.fm-tray')).toContainText('versions are made');
 		await shot(page, 'c08-refused');
@@ -676,10 +674,12 @@ test.describe('Media page (step 1)', () => {
 		const { ids } = (await answer.json()) as { ids: string[] };
 		await page.goto(`${ADMIN}/media/files?missing=bn`, { waitUntil: 'networkidle' });
 		await expect(page.locator('app-missing-language-notice .alert')).toContainText('বাংলা');
-		const listed = await page
-			.locator('tr[data-file]')
-			.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-file')));
-		expect(listed.sort()).toEqual([...ids].sort().slice(0, 200));
+		// The note stands above the list from the start; the rows come with the list's own answer.
+		const listed = () =>
+			page
+				.locator('tr[data-file]')
+				.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-file')).sort());
+		await expect.poll(listed, { message: 'the photos in the list' }).toEqual([...ids].sort().slice(0, 200));
 		await page.locator('#missing_language_show_all').click();
 		await expect(page).not.toHaveURL(/missing=/);
 		await expect(page.locator('app-missing-language-notice .alert')).toHaveCount(0);

@@ -98,6 +98,10 @@ const config: StorybookConfig = {
 		webpackConfig.plugins.push(
 			new NormalModuleReplacementPlugin(/^@(core|data-access|features|layout|shared)\//, resolveApplicationAlias),
 		);
+		// The calendars mark their words for it, so each app's main.ts loads it before anything is drawn. Here it is the
+		// first of the entries: this package has no copy of its own, and an import for its effect alone is dropped.
+		const calendarWords = path.join(repositoryRoot, 'apps/admin/node_modules/@angular/localize/fesm2022/init.mjs');
+		webpackConfig.entry = [calendarWords, ...(webpackConfig.entry as string[])];
 		webpackConfig.performance = {
 			hints: 'warning',
 			maxAssetSize: 5 * 1024 * 1024,

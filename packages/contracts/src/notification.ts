@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { NOTIFICATION_PLAN_PERIODS } from './values';
 
 /** Outbound customer-messaging channels (provider = MSG91 primary, adapter-swappable). */
 export const NotificationChannel = z.enum(['email', 'sms', 'whatsapp']);
@@ -14,6 +15,10 @@ export type NotificationChannel = z.infer<typeof NotificationChannel>;
  */
 export const NotificationCategory = z.enum(['transactional', 'marketing']);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
+
+/** `NOTIFICATION_PLAN_PERIODS`, as the API takes one. */
+export const NotificationPlanPeriod = z.enum(NOTIFICATION_PLAN_PERIODS);
+export type NotificationPlanPeriod = z.infer<typeof NotificationPlanPeriod>;
 
 /**
  * Per-(channel × category) settings entity (`notificationChannelSettings`).
@@ -30,9 +35,16 @@ export const NotificationChannelSettings = z.object({
 	usedThisPeriod: z.number().int().nonnegative().default(0),
 	/** Warn threshold as a percentage of `planLimit` (spend control). */
 	warnThresholdPct: z.number().int().min(1).max(100).default(80),
-	/** Auto-disable the (channel × category) when the limit is reached. */
+	/**
+	 * What reaching the limit does. Off: messages wait and go again by themselves when the count starts again. On: the
+	 * channel and category is turned off, and stays off until a person turns it on.
+	 */
 	autoDisableAtLimit: z.boolean().default(false),
+	planPeriod: NotificationPlanPeriod.default('month'),
+	/** When the count starts again next; null until the first round has set it. */
 	periodResetAt: IsoDateTime.nullable().default(null),
+	/** When the limit turned it off; null once a person turned it on. */
+	stoppedAtLimitAt: IsoDateTime.nullable().default(null),
 	updatedAt: IsoDateTime.optional(),
 });
 export type NotificationChannelSettings = z.infer<typeof NotificationChannelSettings>;
@@ -45,6 +57,7 @@ export const NotificationChannelToggleRequest = z.object({
 	planLimit: z.number().int().nonnegative().nullable().optional(),
 	warnThresholdPct: z.number().int().min(1).max(100).optional(),
 	autoDisableAtLimit: z.boolean().optional(),
+	planPeriod: NotificationPlanPeriod.optional(),
 });
 export type NotificationChannelToggleRequest = z.infer<typeof NotificationChannelToggleRequest>;
 
@@ -90,17 +103,25 @@ export const NotificationTemplate = z.object({
 });
 export type NotificationTemplate = z.infer<typeof NotificationTemplate>;
 
-/** Delivery lifecycle of one outbound message. */
+/**
+ * Delivery lifecycle of one outbound message. `sent`: the provider accepted it. `delivered` and `undelivered` come
+ * later, from the provider's delivery report: it reached the phone or mailbox, or the carrier or mail server did not
+ * take it. `failed`: the provider never accepted it, so a send under the same key tries again; an `undelivered`
+ * message was accepted and is never sent again under its key.
+ */
 export const MessageOutboxStatus = z.enum([
 	'queued',
 	'sent',
 	'delivered',
+	'undelivered',
 	'failed',
 	'suppressed_channel_disabled',
 	'suppressed_no_consent',
 	'suppressed_plan_limit',
 	/** Settings › Communications has this message switched off on this channel. */
 	'suppressed_use_disabled',
+	/** An SMS to a number of a country on Settings › Countries we don't offer: MSG91 has no route there. */
+	'suppressed_country_not_offered',
 ]);
 export type MessageOutboxStatus = z.infer<typeof MessageOutboxStatus>;
 
@@ -121,8 +142,57 @@ export const MessageOutboxEntry = z.object({
 	attempts: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime,
 	sentAt: IsoDateTime.nullable().default(null),
+	/** When the provider's delivery report that set `delivered` or `undelivered` arrived (database clock). */
+	deliveryReportedAt: IsoDateTime.nullable().optional(),
 });
 export type MessageOutboxEntry = z.infer<typeof MessageOutboxEntry>;
+
+/** The channels whose delivery reports the API takes: WhatsApp has no delivery report route. */
+export const DeliveryReportChannel = NotificationChannel.extract(['email', 'sms']);
+export type DeliveryReportChannel = z.infer<typeof DeliveryReportChannel>;
+
+/** How a message the provider accepted ended: it reached the person, or the carrier or mail server did not take it. */
+export const DeliveryOutcome = z.enum(['delivered', 'undelivered']);
+export type DeliveryOutcome = z.infer<typeof DeliveryOutcome>;
+
+/**
+ * One delivery report in the shop's own words: the message, by the id the provider's send answer gave it, and how it
+ * ended. `reason` is the provider's words for an undelivered message, cut to 200 characters. A provider whose report
+ * has another shape is read into this one by its adapter.
+ */
+export const DeliveryReport = z.object({
+	providerMessageId: z.string().trim().min(1).max(200),
+	outcome: DeliveryOutcome,
+	reason: z
+		.string()
+		.trim()
+		.transform((text) => text.slice(0, 200) || null)
+		.nullable()
+		.default(null),
+});
+export type DeliveryReport = z.infer<typeof DeliveryReport>;
+
+/** A call in the shop's own shape: one report, or a list of 1 to 100. */
+export const DeliveryReportCall = z.union([DeliveryReport, z.array(DeliveryReport).min(1).max(100)]);
+export type DeliveryReportCall = z.infer<typeof DeliveryReportCall>;
+
+/**
+ * The body `POST /notifications/delivery-reports/:channel` accepts before any provider's format is read: a JSON
+ * object, or a list of 1 to 100 objects (a report per message). Which fields they hold is the reader's business.
+ */
+export const DeliveryReportBody = z.union([
+	z.record(z.string(), z.unknown()),
+	z.array(z.record(z.string(), z.unknown())).min(1).max(100),
+]);
+export type DeliveryReportBody = z.infer<typeof DeliveryReportBody>;
+
+/** The route's path: the channel the reports are about. */
+export const DeliveryReportPath = z.object({ channel: DeliveryReportChannel });
+export type DeliveryReportPath = z.infer<typeof DeliveryReportPath>;
+
+/** The route's answer: how many reports the call held. Whether each named a known message is never said. */
+export const DeliveryReportsReceived = z.object({ received: z.number().int().nonnegative() });
+export type DeliveryReportsReceived = z.infer<typeof DeliveryReportsReceived>;
 
 /** `GET /admin/notifications/usage` response row — usage vs plan per (channel × category). */
 export const NotificationUsageRow = z.object({

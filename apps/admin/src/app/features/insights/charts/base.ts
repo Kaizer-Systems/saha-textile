@@ -32,6 +32,11 @@ export function count(value: number): string {
 	return indian.format(Math.round(value));
 }
 
+/** A quantity as Insights answers give it: "7", or "42.5 m" for fabric, whose figures come in metres. */
+export function measured(w: Words, value: number, soldBy: 'piece' | 'metre'): string {
+	return soldBy === 'metre' ? w('unit_metres', { value: value.toFixed(1) }) : String(value);
+}
+
 export function percent(value: number, digits = 0): string {
 	return `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(digits)}%`;
 }

@@ -114,6 +114,14 @@ until_yes() {
 		rest "$POLL"
 	done
 }
+# Whether both servers give the same answer to one question. A request that fails, or an answer with nothing in it, is
+# no answer: two servers that say nothing are never taken for two that agree.
+same_on_both() {
+	local old new
+	old="$(ask "$FROM" "$1")" || return 1
+	new="$(ask "$TO" "$1")" || return 1
+	[[ -n "$old" && "$old" == "$new" ]]
+}
 # A new release id for each phase (a release folder is written once).
 new_id() {
 	sleep 1
@@ -180,14 +188,18 @@ copy() {
 verify_mongo() {
 	local database attempt
 	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$RELEASE/secrets/api.env" | tail -n 1)"
+	[[ -n "$database" ]] || {
+		say "Verify: the release names no database (MONGODB_DB_NAME)."
+		return 1
+	}
 	for attempt in 1 2 3 4 5; do
-		if [[ "$(ask "$FROM" "move mongo counts=$database")" == "$(ask "$TO" "move mongo counts=$database")" ]]; then
+		if same_on_both "move mongo counts=$database"; then
 			say 'Verify: every collection has the same documents and indexes on both'
 			return 0
 		fi
 		sleep "$POLL"
 	done
-	say 'Verify: the counts still differ after five tries.'
+	say 'Verify: after five tries the counts still differ, or one of the two servers did not give them.'
 	return 1
 }
 
@@ -228,14 +240,18 @@ switch() {
 		say 'Switch: background jobs pause'
 		workers stop
 		ask "$FROM" 'move redis pause' >/dev/null || return 1
-		local attempt
-		for attempt in $(seq 1 60); do
-			[[ "$(ask "$FROM" 'move redis offset')" == "$(ask "$TO" 'move redis offset')" ]] && break
-			sleep 1
+		# Within the two minutes for which the old server's writes wait (move-step.sh, redis:pause).
+		local deadline=$((SECONDS + ${MOVE_STEP_SECONDS:-60}))
+		until same_on_both 'move redis offset'; do
+			((SECONDS < deadline)) || {
+				say "Switch: $TO has not shown that it holds the last write of $FROM, so it does not take over."
+				return 1
+			}
+			rest 1
 		done
 		ask "$TO" 'move redis promote' >/dev/null || return 1
-		[[ "$(ask "$FROM" 'move redis keys')" == "$(ask "$TO" 'move redis keys')" ]] || {
-			say 'Switch: the key counts differ.'
+		same_on_both 'move redis keys' || {
+			say 'Switch: the key counts differ, or one of the two servers did not give them.'
 			return 1
 		}
 		say 'Switch: the same keys on both; the apps reconnect'
@@ -274,12 +290,15 @@ back() {
 	save_state
 }
 redis_master() { [[ "$(ask "$FROM" 'move redis master')" == 'master yes' ]]; }
+# Has the new Redis copy taken over? yes, no, or nothing when it does not say.
+redis_taken_over() { ask "$TO" 'move redis master' | sed -n 's/^master //p'; }
 mongo_primary() { [[ "$(ask "$FROM" 'move mongo primary')" == 'primary yes' ]]; }
 
 # Puts the part back on FROM while its old copy still follows, resuming a put back that was stopped. Nothing changes
 # before FROM answers, and the new copy on TO is stopped only once FROM has taken over and serves (mongo: FROM is the
 # primary; Redis: FROM is the master; search: FROM answers) with the part's name pointed back at it (review R6 A2).
-# Otherwise TO is left running, and the put back fails, naming what to check.
+# Otherwise TO is left running, and the put back fails, naming what to check. A Redis copy that never took over is not
+# followed: FROM is still the master and holds every write, and two servers that follow each other take none.
 put_back() {
 	[[ "$STAGE" == putting-back ]] || {
 		BACK=''
@@ -297,7 +316,12 @@ put_back() {
 			mongo_primary; } || ok=0
 		;;
 	redis)
-		if back reached ask "$FROM" 'move redis offset' >/dev/null; then
+		local taken=yes
+		[[ " $BACK " == *' followed '* ]] || taken="$(redis_taken_over)"
+		if [[ "$taken" == no ]]; then
+			ask "$FROM" 'move redis unpause' >/dev/null && redis_master || ok=0
+			workers start
+		elif [[ "$taken" == yes ]] && back reached ask "$FROM" 'move redis offset' >/dev/null; then
 			{ back paused workers stop &&
 				back followed ask "$FROM" "move redis follow=$(member "$TO")" >/dev/null &&
 				back synced until_yes 600 "$FROM" synced &&
@@ -368,9 +392,17 @@ drop_new_copy() {
 	ask "$TO" "move $PART drop" >/dev/null 2>&1 || true
 }
 
+# Bash handles a stop between two commands, wherever the script is then, and that is often inside a request whose
+# output is thrown away (`ask … >/dev/null 2>&1`): whatever the handler printed there was thrown away with it, and a
+# stopped run said nothing. So the script's own output is kept aside here (3 and 4), and a stop's handler goes back to
+# it before it says or does anything.
+exec 3>&1 4>&2
+own_output() { exec 1>&3 2>&4; }
+
 # A stop (the run cancelled) or an interrupt of a move run by hand: leave nothing half-moved behind.
 stopped() {
 	trap - INT TERM
+	own_output
 	case "$STAGE" in
 	joined)
 		drop_new_copy
@@ -496,7 +528,7 @@ step() {
 			return 0
 		fi
 	else
-		trap 'die "Stopped during the $stage stage; the put-back step leaves nothing half-moved."' INT TERM
+		trap 'own_output; die "Stopped during the $stage stage; the put-back step leaves nothing half-moved."' INT TERM
 	fi
 	release_args "$@"
 	[[ "$stage" == check ]] || load_state

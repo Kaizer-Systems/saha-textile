@@ -3,7 +3,7 @@ title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: tests vitest unit coverage 100 floor COVERAGE_FLOOR pnpm coverage denominator database tests RUN_DB_IT test database saha_textile_it test login race tests two copies playwright e2e stack speed gate lighthouse pagespeed CI jobs pipeline local
 source_of_truth:
     - package.json
@@ -21,6 +21,7 @@ source_of_truth:
     - apps/api/test/accuracy/boot.ts
     - playwright.config.ts
     - e2e/stack/run.mjs
+    - e2e/stack/dev-servers.mjs
     - .github/workflows/ci.yml
     - .github/workflows/speed-nightly.yml
     - .github/workflows/speed-release.yml
@@ -57,6 +58,7 @@ pnpm --filter @saha-textile/api exec vitest run test/cash.test.ts   # one file
 
 - **Where a test goes.** A package and the API keep tests in `test/`, named `<subject>.test.ts`. The storefront, the admin and the Release Console keep `<file>.spec.ts` beside the file it tests. Nothing that is a test or a helper goes under the storefront's `src/server/middleware` or `src/server/routes`: Nitro registers every file there as a request handler.
 - **Built packages.** A workspace's tests read the other workspaces from their built output. `pnpm test` builds them first (`test` depends on `^build` in `turbo.json`); before running Vitest directly in a fresh checkout, run `pnpm turbo run build --filter="./packages/*"`.
+- **The build cache.** Every working copy on a computer shares one Turborepo cache. A cached build keeps `dist/` and the compiler's own record of it (`*.tsbuildinfo`) together, both listed under `outputs` in `turbo.json`. Without the record, a copy that went back to older code and then forward again kept old files in `dist/`, and the cache handed them to the other copies.
 - **What a unit test covers.** Core rules are tested with plain values and in-memory ports. An API service is tested with its ports replaced by in-memory implementations, so a refusal, a permission and a posting are each asserted without a database. An adapter is tested against its provider's client replaced at the boundary.
 - **Names.** `mock`, `fake`, `dummy` and `stub` are fine inside tests and test helpers and nowhere else ([Engineering standards](../governance/engineering-standards.md#names)).
 
@@ -67,9 +69,10 @@ Every workspace must reach 100% of statements, branches, functions and lines, an
 ```bash
 pnpm coverage                      # every workspace
 pnpm coverage -- api contracts     # only those
+pnpm coverage -- --area=shop       # one of CI's test areas
 ```
 
-The names are the keys of `WORKSPACES` in the script: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-answers`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run.
+The names are the keys of `WORKSPACES` in `scripts/test-report/areas.mjs`: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-service`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run. `--tests` makes the command fail for failing tests only; CI uses it and judges the floor in a step of its own.
 
 ### What a run does
 
@@ -80,7 +83,7 @@ For each workspace, `scripts/coverage.mjs`:
 3. **For the admin**, makes the generated dark stylesheet (`pnpm run styles`) when it is missing, because one spec reads it.
 4. **For `api` and `adapters-db-mongo`**, sets `RUN_DB_IT=1` and points the run at the test database `saha_textile_it` with the test login, so their database tests run and count.
 5. Prints one line per workspace, `PASS` or `FAIL` with the four percentages, then every file below 100% with the numbers of its missed lines.
-6. Writes `coverage/<workspace>/coverage-summary.json`, `coverage-final.json` and `tests.json` (each test's outcome), and `coverage/meta.json` describing the run. The Release Console's Coverage screen reads these; CI keeps them as the `coverage` artifact for 90 days.
+6. Writes `coverage/<workspace>/coverage-summary.json`, `coverage-final.json` and `tests.json` (each test's outcome), and `coverage/meta.json` describing the run. The Release Console's Coverage screen reads these; CI puts its areas' reports together and keeps them as the `coverage` artifact for 90 days.
 
 A workspace fails when its tests fail, when a source file was dropped from the count, when nothing was measured, or when any metric is below the floor. The command exits 1 when any workspace fails.
 
@@ -91,6 +94,29 @@ Whatever a change adds or edits is covered fully in the same change.
 1. Run `pnpm coverage -- <workspace>` for every workspace the change touched.
 2. Check that none of the changed files appears in the list of files with missed lines.
 3. Cover a missed line with a test. Never exclude a file and never add an `istanbul`, `v8` or `c8` ignore comment: a branch that can never run is restructured so that it is gone.
+
+### The test areas in CI
+
+CI runs the unit tests as one job for each area of the code, side by side. The first job, **What changed**, compares the change with its base (`scripts/test-report/changed-areas.mjs`); the job of an area whose code did not change is skipped.
+
+| Job                                   | Workspaces                                                                                                    | Services                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Shop tests                            | `storefront`                                                                                                  | None                        |
+| Admin tests                           | `admin`                                                                                                       | None                        |
+| API, worker, Redis and search tests   | `api` (which holds the worker), every `adapters-*` but the database's, `email-templates`, `gateway-simulator` | MongoDB, Redis, Meilisearch |
+| Database tests                        | `adapters-db-mongo`                                                                                           | MongoDB                     |
+| Release Console tests                 | `release-console`, `release-console-api`, `release-console-agent`, `release-console-contracts`                | None                        |
+| Shared rules and small services tests | `core-domain`, `contracts`, `http-transport`, `server-scaler`, `portal-service`                               | None                        |
+
+An area's code is more than its own folders, so that a skipped test is one the change cannot break:
+
+- **The shared packages it is built from**, read from the `package.json` files. A change to `core-domain` or `contracts` tests every area but the Release Console, which reads only the day rules of `core-domain`. A change to `adapters-db-mongo` tests the API too.
+- **Files elsewhere that its code or tests read**, listed as `reads` in `scripts/test-report/areas.mjs`. A script test fails when a file is read and not listed.
+- **The shared set-up**: the lock file, the root `package.json`, the TypeScript, Turborepo and Node settings, the coverage scripts and `ci.yml`. A change to one of these runs every area.
+
+A run whose base cannot be read (started by hand, or a branch's first push) runs every area. A pull request is compared with the branch it goes into, so a long one runs every area it has touched since it was opened, on each push.
+
+Each area's job has two steps that can fail, so the red one says which it is: **Tests** for a failing test, **Every line is tested (100%)** for a missed line. The last job, **Tests at 100% coverage**, answers for all of them: it passes when every area passed or was skipped.
 
 ## Database tests
 
@@ -151,22 +177,32 @@ pnpm e2e:stack                                         # build, seed, start ever
 pnpm e2e:stack -- e2e/cart.spec.ts --project=desktop   # one file, one project
 pnpm e2e:stack -- --keep                               # leave the stack running afterwards
 pnpm e2e:stack -- --serve                              # start the stack and wait; no tests
+pnpm e2e:stack -- --slow-pages=3                       # every page's CPU slowed three times, as on a busy CI runner
 pnpm e2e                                               # the suite alone, against servers already running
 ```
 
-`pnpm e2e:stack` (`e2e/stack/run.mjs`) builds the three apps for production, empties and seeds the database `saha_textile_e2e`, makes a throwaway administrator, fills the search index `products_e2e`, runs the release steps a deployment runs, starts the API, the shop behind a TLS front and the admin, runs the suite and stops everything. A worker runs only with `--two-copies`. It never touches the working database: `E2E_DATABASE` and `E2E_SEARCH_INDEX` may name another database and index, which must end in `_e2e`. Messages go to the console provider and one-time codes use the stack's fixed code.
+`pnpm e2e:stack` (`e2e/stack/run.mjs`) builds the three apps for production, empties and seeds the database `saha_textile_e2e`, makes a throwaway administrator, fills the search index `products_e2e`, runs the release steps a deployment runs, starts the API, one worker, the shop behind a TLS front and the admin, runs the suite and stops everything. It never touches the working database: `E2E_DATABASE` and `E2E_SEARCH_INDEX` may name another database and index, which must end in `_e2e`. Messages go to the console provider and one-time codes use the stack's fixed code.
 
-| Project              | Runs                                                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `desktop`, `phone`   | Every shop spec at laptop and phone size. A test tagged `@desktop-only` or `@phone-only` runs in one |
-| `admin-setup`        | Signs the test administrator in once and saves the session                                           |
-| `admin`              | Files named `*admin.spec.ts`, with that session                                                      |
-| `admin-shop-details` | The shop-details spec, after the other admin specs, because it empties the shop's details            |
-| `admin-tax-invoices` | The order specs that switch Tax invoices on, one file at a time, after `admin-shop-details`          |
-| `admin-visual`       | The light and dark comparison, after everything else, when no test is changing data                  |
-| `races`              | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                |
+| Project               | Runs                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop`, `phone`    | Every shop spec at laptop and phone size. A test tagged `@desktop-only` or `@phone-only` runs in one                                                                                                                                                                                                                                |
+| `admin-setup`         | Signs the test administrator in once and saves the session                                                                                                                                                                                                                                                                          |
+| `admin`               | Files named `*admin.spec.ts`, with that session                                                                                                                                                                                                                                                                                     |
+| `admin-shop-details`  | The shop-details spec, after the other admin specs, because it empties the shop's details                                                                                                                                                                                                                                           |
+| `admin-tax-invoices`  | The order specs that pack on the screens and the one that switches Tax invoices off, one file at a time, after `admin` and `admin-shop-details`                                                                                                                                                                                     |
+| `admin-money-screens` | The payroll, cash, transfer, purchase return, credit note, GST return and payout screens, the payments to suppliers with TDS, and what suppliers are owed and customers owe (opening balances, advances, set-offs, small suppliers), after `admin-tax-invoices`, because it dates the books from last month and switches payroll on |
+| `admin-visual`        | The light and dark comparison, after everything else, when no test is changing data                                                                                                                                                                                                                                                 |
+| `races`               | `e2e/two-copies/*.race.spec.ts`, only with two copies                                                                                                                                                                                                                                                                               |
 
-The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`. After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
+The run has no retries and four workers; a failing test keeps its trace and a screenshot under `node_modules/.cache/playwright`.
+
+The projects in `playwright.config.ts` run in an order, because some specs change what the whole shop does: the shop on desktop and phone with the administrator's sign-in, then the admin, then Shop details, the tax invoices, the money screens and last the admin's pictures. `dependencies` gives that order, and Playwright by itself leaves out every project behind one with a failure. A whole run therefore starts Playwright once for each step: every step runs whatever the one before it said, one red step makes the run red, and the last lines name the red ones. Only when the administrator could not sign in do the admin's steps not run. Each later step keeps its traces in a folder of its own beside the first one's. With a spec, a project or a flag named, Playwright runs once with what was named.
+
+The admin's cases share one sign-in: `e2e/admin.setup.ts` saves the session, and each case starts its browser from it. An admin access token lasts 15 minutes (`JWT_ACCESS_TTL`) and a refresh token works once, so a shared session cannot be refreshed: the second case to try hands in a used token, and the API ends the session. `e2e/admin-session.ts` (`globalSetup` in `playwright.config.ts`) therefore signs in again when half of the token's life is over and puts the new session in the saved one's place.
+
+After a whole run, the specs that pay at a gateway run once more in a **gateway round**: the API restarts on the gateways' test settings and the gateway simulator (`packages/gateway-simulator`) plays CCAvenue and PayPal. A spec whose every case pays, such as `e2e/pay-at-gateway.admin.spec.ts` (the last piece kept for the shopper who pressed Pay, and what a refused Pay says), is listed in that round alone. The steps such specs share, from a shopper's own browser to the payment page's button, are in `e2e/test-gateway.ts`. [Readiness, observability, and verification](./readiness-testing-and-observability.md#test-layers) lists the settings for the stack's addresses and how to run a second stack on its own ports beside local servers.
+
+**A case that fails only on CI.** CI's runners share a few slow cores, so a page there takes several times as long to run its scripts, and a race the suite never loses on a fast computer is lost there now and then. `--slow-pages=<rate>` slows the CPU of every page Chrome opens by that rate through the DevTools protocol (`e2e/stack/slow-pages.mjs`, loaded into Playwright's processes only; the stack's servers keep their own speed). It goes with any other flag and with spec paths, so one case can be repeated under it: `pnpm e2e:stack -- --slow-pages=3 e2e/consent.spec.ts --project=desktop --repeat-each=20`. With `E2E_STACK_LOGS` naming a folder, each part of the stack (the API or each copy, the workers, the storefront, the fronts, the admin) also writes what it prints to its own file there; without it that output is thrown away.
 
 ### Two of every part
 
@@ -213,16 +249,18 @@ Three workflows use it:
 
 `.github/workflows/ci.yml` runs on every pull request to `main`, `dev` or `staging` and on every push to `main` or `dev`; the image build for `staging` calls it first. A newer push to the same branch cancels the run in progress.
 
-| Job                                   | Command                                                                    | Fails when                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`               | A guard, ESLint, a script test or a type fails                                   |
-| Tests at 100% coverage                | `pnpm coverage`, after building the packages and starting MongoDB          | A test fails or a workspace is below the floor                                   |
-| Production builds                     | `pnpm build:product-apps`                                                  | The storefront, the admin or the API does not build                              |
-| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in | A browser test fails                                                             |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test          | A test, a race or a duplicate check fails                                        |
-| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                              | A score is below the floor while enforcement is on                               |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed       | Its lint, types, tests or build fail                                             |
-| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                   | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t` |
+| Job                                   | Command                                                                                                                | Fails when                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                           | A guard, ESLint, a script test or a type fails                                            |
+| The test areas (six jobs)             | `pnpm coverage -- --area=<area> --tests`, then `node scripts/test-report/floor.mjs`; only the areas whose code changed | A test fails, or a workspace is below the floor                                           |
+| Tests at 100% coverage                | `node scripts/test-report/join-areas.mjs`, after the six                                                               | An area's job did not pass and was not skipped                                            |
+| Production builds                     | `pnpm build:product-apps`                                                                                              | The storefront, the admin or the API does not build                                       |
+| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                         | A page is stale or breaks a rule of the validator, or a part of the portal does not build |
+| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs`      | A browser test fails, or a page stays blank on a development server                       |
+| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                      | A test, a race or a duplicate check fails                                                 |
+| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                          | A score is below the floor while enforcement is on                                        |
+| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                                   | Its lint, types, tests or build fail                                                      |
+| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                               | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`          |
 
 CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job, and [GitHub workflows](../reference/workflows.md) lists every workflow with what starts it.
 
@@ -236,10 +274,18 @@ CI does not deploy. [Engineering standards](../governance/engineering-standards.
 2. `pnpm typecheck`
 3. `pnpm coverage -- <each workspace you touched>`; none of your files has a missed line.
 4. `pnpm e2e:stack -- <the specs your change touches>`, and `pnpm e2e:stack -- --two-copies` for anything that sends, posts, charges, imports or runs on a timer.
-5. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
+5. `node e2e/stack/dev-servers.mjs` after a change to an app's modules or their imports, once the packages both apps read are built.
+6. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
+
+The browser suite walks production builds, and a unit test loads one file at a time, so neither sees two modules that import each other: the build orders them, while the development server sends each one as the browser asks for it, and the page can stay blank. The same goes for a value taken from the roots of `contracts` or `core-domain`, which the build bundles and the development server sends as it is. `e2e/stack/dev-servers.mjs` starts each app's development server on a port of its own (4301 for the admin, 4201 for the shop; `E2E_DEV_ADMIN_PORT` and `E2E_DEV_SHOP_PORT` name others) and opens, in Chrome:
+
+- the admin's sign-in page and, signed in, each page that takes such a value: orders, users, roles, notification templates, settlements, statement import, the currency exchange and payroll;
+- the shop's home page, a Page Builder preview link that is live, the same link once it has ended, and the home page again.
+
+It fails on an error the page did not catch, an empty page, a shop page the browser never took over, or an ended preview link that is not a plain `404` or that stops the shop's server. It needs no database and no API: the script itself answers who is signed in and what the preview link holds (`E2E_DEV_API_PORT`, 4109).
 
 ## Limitations
 
-- The opt-in Redis, search and PDF suites do not run in the coverage job, which reaches its floor without them. Run them by hand after a change to the shared limits, the media queue, the search listing or the PDF renderer.
+- The PDF suite does not run in CI. Run it by hand after a change to the PDF renderer. The Redis and search suites run in the API area's job, which starts both services; a plain `pnpm coverage` on a developer's machine leaves them out.
 - The speed gate reports without failing a pull request until the repository variable `SPEED_GATE_ENFORCE` is set to `true`.
 - Sign-in through a social provider and a payment at a real gateway are not in the automated suite: a provider's own pages need a real account. The gateway simulator stands in for the gateways.

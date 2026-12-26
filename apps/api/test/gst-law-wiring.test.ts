@@ -119,13 +119,13 @@ describe('the GST rates by HSN and price band (RS-HSN-RATES)', () => {
 		]);
 	});
 
-	it('are read by anyone who enters purchases or reads the accounts', async () => {
+	it('are read by anyone who enters purchases or orders them, or reads the accounts', async () => {
 		const hsnRates = vi.fn(async () => ({ entries: [] }));
 		const controller = new GstHsnRatesController({ hsnRates } as never);
 		expect(await controller.hsnRates({ on: '2026-05-01' })).toEqual({ entries: [] });
 		expect(hsnRates).toHaveBeenCalledWith({ on: '2026-05-01' });
 		expect(new Reflector().get(PERMISSIONS_KEY, GstHsnRatesController.prototype.hsnRates)).toEqual([
-			['purchase.index', 'accounts.index'],
+			['purchase.index', 'purchase_order.index', 'accounts.index'],
 		]);
 	});
 });

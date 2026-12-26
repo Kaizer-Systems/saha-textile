@@ -3,7 +3,7 @@ title: Documentation page template
 description: Copyable template for new hand-written portal pages.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - docs/governance/contribution-standard.md
     - scripts/validate-developer-portal.mjs

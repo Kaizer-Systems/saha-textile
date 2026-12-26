@@ -147,7 +147,7 @@ describe('a hand journal that moves nothing (V-18 side point)', () => {
 });
 
 describe('payroll months that need a run (C-19)', () => {
-	const months = yearSpan('2026-27').months;
+	const months = yearSpan('2026-27', 4).months;
 
 	it('wants every month someone was on the rolls, a single day being enough', () => {
 		expect(payrollMonths(months, [{ joinedOn: '2025-06-01', leftOn: null }])).toEqual(months);
@@ -244,5 +244,15 @@ describe('balances with a voucher taken back out (V-18)', () => {
 			drawings: 700,
 		});
 		expect(balances.capital).toBe(-94_300);
+	});
+});
+
+describe('the reversal of an entry older than the books', () => {
+	it('is taken on the books’ eve alone, and only for an entry that is older', () => {
+		const reversal = (date: string, undoes: string) =>
+			beforeBooksStart({ kind: 'journal', date, undoes }, '2025-04-01');
+		expect(reversal('2025-03-31', '2025-02-10')).toBe(false);
+		expect(reversal('2025-03-30', '2025-02-10')).toBe(true);
+		expect(reversal('2025-03-31', '2025-04-10')).toBe(true);
 	});
 });

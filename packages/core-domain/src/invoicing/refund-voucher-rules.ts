@@ -29,7 +29,10 @@ export function refundablePayments(payments: readonly OrderPayment[]): OrderPaym
  * payment, UPI back for UPI money. A bank transfer, cash or the buyer's shop wallet (at the buyer's request, checked on
  * its own) suit any rupee payment. Null when it fits, else the refusal.
  */
-export function refundWayRefusal(payment: Pick<OrderPayment, 'method' | 'gateway'>, how: RefundWayHow): string | null {
+export function refundWayRefusal(
+	payment: Pick<OrderPayment, 'method' | 'gateway'>,
+	how: RefundWayHow,
+): 'refund_payment_not_by_gateway' | 'refund_card_machine_not_card' | 'refund_upi_not_upi' | null {
 	if (how === 'gateway')
 		return payment.method === 'gateway' && payment.gateway?.reference ? null : 'refund_payment_not_by_gateway';
 	if (how === 'card_machine') return payment.method === 'card' ? null : 'refund_card_machine_not_card';
@@ -44,7 +47,7 @@ export function refundWayRefusal(payment: Pick<OrderPayment, 'method' | 'gateway
 export function refundLedgerRefusal(
 	how: 'upi' | 'bank_transfer' | 'cash',
 	kind: 'cash' | 'bank' | 'other',
-): string | null {
+): 'refund_needs_cash_or_bank' | 'refund_upi_needs_bank' | 'refund_cash_needs_cash_ledger' | null {
 	if (kind === 'other') return 'refund_needs_cash_or_bank';
 	if (how === 'upi' && kind !== 'bank') return 'refund_upi_needs_bank';
 	if (how === 'cash' && kind !== 'cash') return 'refund_cash_needs_cash_ledger';

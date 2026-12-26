@@ -2,9 +2,11 @@ import { Body, Controller, Get, Header, Param, Post, Put, Query, Res } from '@ne
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdvanceGive,
+	DocumentUndo,
 	OverpaymentRecord,
 	OverpaymentSettle,
 	PayrollRulesWrite,
+	PtYearCapQuery,
 	SalaryTemplateEdit,
 	SalaryTemplateWrite,
 	StatutoryFiling,
@@ -49,6 +51,14 @@ export class PayrollSetupController {
 		return this.rules.list();
 	}
 
+	@Get('rules/pt-year-cap')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('payroll.index')
+	@ApiOperation({ operationId: 'payrollPtYearCap', summary: 'The yearly most of professional tax on a day' })
+	ptYearCap(@Query(new ZodValidationPipe(PtYearCapQuery)) query: PtYearCapQuery) {
+		return this.rules.ptYearCap(query.on);
+	}
+
 	@Post('rules')
 	@RequirePermissions('accounts.lock')
 	@ApiOperation({ operationId: 'payrollRulesAdd', summary: 'Add a dated payroll rule version' })
@@ -77,10 +87,16 @@ export class PayrollSetupController {
 
 	@Post('structures/preview')
 	@RequirePermissions('payroll.index')
-	@ApiOperation({ operationId: 'payrollStructurePreview', summary: 'What a structure gives on a monthly pay' })
+	@ApiOperation({
+		operationId: 'payrollStructurePreview',
+		summary: 'What a structure gives on a monthly pay, or on a yearly CTC',
+	})
 	preview(@Body(new ZodValidationPipe(StructurePreviewInput)) body: StructurePreviewInput) {
 		return body.ctc
-			? this.templates.previewCtc(body.components, body.payINR)
+			? this.templates.previewCtc(body.components, body.payINR, new Date(), {
+					pfOn: body.pfOn ?? true,
+					esiOn: body.esiOn ?? true,
+				})
 			: this.templates.preview(body.components, body.payINR);
 	}
 
@@ -222,5 +238,20 @@ export class PayrollSetupController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.advances.give(employeeId, body, principal);
+	}
+
+	@Post('advances/:employeeId/:advanceId/undo')
+	@RequirePermissions('payroll.post')
+	@ApiOperation({
+		operationId: 'payrollAdvanceUndo',
+		summary: 'Undo an advance given by mistake, with a reason, while no payroll has taken any of it back',
+	})
+	undoAdvance(
+		@Param('employeeId') employeeId: string,
+		@Param('advanceId') advanceId: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.advances.undo(employeeId, advanceId, body, principal);
 	}
 }

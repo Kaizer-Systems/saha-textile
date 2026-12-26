@@ -64,6 +64,11 @@ export default [
 		data: { tab: 'drafts', ...asks('accounts.post') },
 		loadComponent: () => import('./vouchers-list').then((m) => m.VouchersListPage),
 	},
+	// V-14: the entries dated before the books start (before `vouchers/:id`).
+	{
+		path: 'vouchers/before-books',
+		loadComponent: () => import('./vouchers-before-books').then((m) => m.VouchersBeforeBooksPage),
+	},
 	{
 		path: 'vouchers/drafts/:draftId',
 		data: asks('accounts.post'),
@@ -138,6 +143,11 @@ export default [
 		path: 'assets/depreciation',
 		loadComponent: () => import('./assets/depreciation-page').then((m) => m.DepreciationPage),
 	},
+	// The month a depreciation voucher was posted for.
+	{
+		path: 'assets/depreciation/:month',
+		loadComponent: () => import('./assets/depreciation-page').then((m) => m.DepreciationPage),
+	},
 	{ path: 'recurring', loadComponent: () => import('./assets/recurring-page').then((m) => m.RecurringPage) },
 	{
 		path: 'assets/new',
@@ -175,6 +185,22 @@ export default [
 	{
 		path: 'reports/caro-stock',
 		loadComponent: () => import('./reports/caro-stock-page').then((m) => m.CaroStockPage),
+	},
+	{
+		path: 'reports/statutory-dues',
+		loadComponent: () => import('./reports/statutory-dues-page').then((m) => m.StatutoryDuesPage),
+	},
+	{
+		path: 'reports/form-3cd-quantities',
+		loadComponent: () => import('./reports/form-3cd-page').then((m) => m.Form3cdPage),
+	},
+	{
+		path: 'reports/cash-paid-over-limit',
+		loadComponent: () => import('./reports/cash-paid-over-limit-page').then((m) => m.CashPaidOverLimitPage),
+	},
+	{
+		path: 'reports/small-supplier-dues',
+		loadComponent: () => import('./reports/small-supplier-dues-page').then((m) => m.SmallSupplierDuesPage),
 	},
 	{
 		path: 'reports/new',

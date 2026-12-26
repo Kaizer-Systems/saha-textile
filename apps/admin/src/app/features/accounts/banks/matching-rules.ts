@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -6,7 +6,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -57,6 +57,10 @@ export class MatchingRulesPage {
 		queryKey: BANK_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
+	/** The GST rate the law gives a bank's charges today, as the API reads it; the app's own bank-charge rule carries it. */
+	readonly lawRate = computed(
+		() => this.rules.data()?.find((rule) => rule.then === 'bank_charge')?.lawGstPercent ?? null,
+	);
 	/** The rule in the form above the table, when one is being added or changed. */
 	readonly editing = signal<MatchRuleWrite | null>(null);
 	readonly wordsText = signal('');
@@ -70,7 +74,8 @@ export class MatchingRulesPage {
 
 	thenText(rule: Pick<MatchRule, 'then' | 'gstPercent' | 'gateway'>): string {
 		const gateway = GATEWAY_NAMES[rule.gateway ?? ''] ?? '';
-		return this.transloco.translate(`bank_rule_then_${rule.then}`, { rate: rule.gstPercent ?? 0, gateway });
+		const rate = rule.gstPercent ?? this.lawRate() ?? 0;
+		return this.transloco.translate(`bank_rule_then_${rule.then}`, { rate, gateway });
 	}
 
 	/** Revision 8 (E5): a rule's "Then" as the chooser writes it, and a choice in words. */
@@ -118,7 +123,7 @@ export class MatchingRulesPage {
 			words: [],
 			onlyIn: false,
 			then: 'bank_charge',
-			gstPercent: 18,
+			gstPercent: null,
 			gateway: null,
 			on: true,
 		});
@@ -161,7 +166,7 @@ export class MatchingRulesPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.rules });
 			return true;
 		} catch (error) {
-			const problem = statementProblem(apiProblem(error, 'failed'));
+			const problem = statementProblem(refusalCode(error));
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return false;
 		} finally {

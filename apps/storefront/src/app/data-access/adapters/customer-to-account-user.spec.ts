@@ -24,6 +24,9 @@ describe('splitPhone', () => {
 		['+14155550123', '1', '4155550123'],
 		['+919000000000', '91', '9000000000'],
 		['+91', '91', ''],
+		// A country listed as not offered later keeps its own code: the codes are E.164's, not the shop's list.
+		['+37866661212', '378', '66661212'],
+		['+12684641234', '1', '2684641234'],
 		['0', '91', '0'],
 	])('reads %s', (value, countryCode, national) => {
 		expect(splitPhone(value)).toEqual({ countryCode, national });

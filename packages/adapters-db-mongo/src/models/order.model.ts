@@ -1,6 +1,8 @@
 import { PaymentGateway } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
+import { IS_TEXT } from './is-text';
+
 export interface OrderDoc {
 	_id: string;
 	orderNumber: string;
@@ -23,6 +25,8 @@ export interface OrderDoc {
 	orderNumberKey?: string;
 	searchKeys?: string[];
 	idempotencyKey?: string;
+	/** Shop checkout: the key of what the order was made from (never part of the record). */
+	checkoutKey?: string;
 	attention?: string[];
 	holdUntil?: string | null;
 	lastPayAt?: string | null;
@@ -39,6 +43,9 @@ export interface OrderDoc {
 	giftCardIssueClaimUntil?: string | null;
 	/** Order to Invoice brief: money left from pieces a stock-out note left out. */
 	moneyLeft?: Record<string, unknown> | null;
+	disputeHolds?: Record<string, unknown>[];
+	/** How the order was placed (the contract's `Order.placedWith`). */
+	placedWith?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -72,6 +79,12 @@ const OrderSchema = new Schema<OrderDoc>(
 		searchKeys: { type: [String], default: [] },
 		/** The create-order screen's key, so a double click can't create two orders. */
 		idempotencyKey: { type: String },
+		/**
+		 * Shop checkout: the key of what the order was made from (bag, addresses, currency, figures, buyer). Kept beside
+		 * the record and written once, when the order is created; declared so the lookup's filter stays under
+		 * strictQuery. One order per key until that order is cancelled (`CHECKOUT_ORDER_KEY`, a guarded key).
+		 */
+		checkoutKey: { type: String },
 		/** Staff attention reasons (invoice address needed, a request expired unpaid…), kept in step with the order. */
 		attention: { type: [String], default: [] },
 		/** Who the order is for (kind, customer or business id…); declared so filters on its parts stay. */
@@ -105,34 +118,44 @@ const OrderSchema = new Schema<OrderDoc>(
 		 * declared so "Customer money we hold" (picture 20) can filter on it.
 		 */
 		moneyLeft: { type: Schema.Types.Mixed, default: undefined },
+		// A-46: the payment disputes that hold the order, written in each dispute step's own transaction.
+		disputeHolds: { type: Schema.Types.Mixed, default: undefined },
+		/**
+		 * How the order was placed (`onAccount`, `manual`, `keepOpen`, a payment link, cash on delivery; null for a shop
+		 * order): declared so a filter on it stays under strictQuery. Undeclared, "orders on account" read every order.
+		 */
+		placedWith: { type: String },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );
 
 OrderSchema.index({ orderNumber: 1 }, { unique: true });
-OrderSchema.index({ userId: 1, createdAt: -1 });
+/**
+ * The lists of orders, newest first. Each holds the list's own order to its end, the order's id for orders of one moment
+ * included, so no page of one is sorted in memory.
+ */
+OrderSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 OrderSchema.index({ status: 1 });
 OrderSchema.index({ shipsFromLocationId: 1, status: 1 });
-OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 /** The admin home page's newest orders, in any status. */
-OrderSchema.index({ createdAt: -1 });
-OrderSchema.index(
-	{ orderNumberKey: 1 },
-	{ unique: true, partialFilterExpression: { orderNumberKey: { $type: 'string' } } },
-);
-OrderSchema.index(
-	{ idempotencyKey: 1 },
-	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
-);
-OrderSchema.index({ searchKeys: 1, createdAt: -1 });
-OrderSchema.index({ channel: 1, createdAt: -1 });
-OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
-OrderSchema.index({ attention: 1, createdAt: -1 });
+OrderSchema.index({ createdAt: -1, _id: -1 });
+OrderSchema.index({ orderNumberKey: 1 }, { unique: true, partialFilterExpression: { orderNumberKey: IS_TEXT } });
+OrderSchema.index({ idempotencyKey: 1 }, { unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } });
+OrderSchema.index({ searchKeys: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ channel: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ paymentStatus: 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ attention: 1, createdAt: -1, _id: -1 });
 OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { holdUntil: { $type: 'string' } } });
+/** What a sale event sold, read at its end (and at each retry). Partial: only orders with a line sold in a sale. */
+OrderSchema.index(
+	{ 'lines.pricing.saleEventId': 1 },
+	{ partialFilterExpression: { 'lines.pricing.saleEventId': { $type: 'string' } } },
+);
 /** The unpaid-order sweep: shop orders still awaiting payment, by when Pay was last pressed. */
 OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
-OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });
-OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1 });
+OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1, _id: -1 });
+OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1, _id: -1 });
 /**
  * Where held money waits (Order to Invoice round 4): orders holding money for their buyer, for the customer and business
  * pages and the Worklist (the bell counts them at each read). Partial: only orders with money left over.

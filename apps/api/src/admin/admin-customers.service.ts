@@ -27,7 +27,6 @@ import {
 	type CustomerRepository,
 	DuplicateIdentifierError,
 	greetingName,
-	isIndianMobile,
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
@@ -39,6 +38,7 @@ import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
+import { CountryOffer } from '../countries/country-offer';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -66,6 +66,8 @@ export class AdminCustomersService {
 		private readonly orderSearch: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
 		/** A new email or mobile, or a closed or blocked account, turns offers off (consent brief, 23 Dec 2026). */
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
+		/** Settings › Countries we don't offer: a new customer's mobile is never a number of a listed country. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
@@ -81,52 +83,32 @@ export class AdminCustomersService {
 	async listOrders(customerId: string, query: CustomerOrdersQuery): Promise<CustomerOrdersResponse> {
 		await this.get(customerId);
 
-		const orderList = await this.orders.listByUser(customerId, {
+		const found = await this.orders.listByUser(customerId, {
 			page: query.page,
 			pageSize: query.pageSize,
+			...(query.q ? { search: query.q } : {}),
+			...(query.startDate ? { from: query.startDate.toISOString() } : {}),
+			...(query.endDate ? { to: query.endDate.toISOString() } : {}),
 		});
 
-		let items = orderList.items;
-
-		// Apply search filter if provided
-		if (query.q) {
-			const search = query.q.toLowerCase();
-			items = items.filter(
-				(order) =>
-					order.orderNumber.toLowerCase().includes(search) ||
-					order.status.toLowerCase().includes(search) ||
-					String(order.id).toLowerCase().includes(search),
-			);
-		}
-
-		// Apply date range filter if provided
-		if (query.startDate || query.endDate) {
-			items = items.filter((order) => {
-				if (!order.createdAt) return false;
-				const orderDate = new Date(order.createdAt);
-				if (query.startDate && orderDate < query.startDate) return false;
-				if (query.endDate && orderDate > query.endDate) return false;
-				return true;
-			});
-		}
-
 		// Map to the response shape
-		const mappedItems = items.map((order) => ({
+		const items = found.items.map((order) => ({
 			id: order.id,
 			orderNumber: order.orderNumber,
 			status: order.status,
 			totalAmount: order.totalINR,
 			createdAt: order.createdAt ?? new Date().toISOString(),
+			...(order.orderedOn ? { orderedOn: order.orderedOn } : {}),
 		}));
 
 		return {
-			items: mappedItems,
+			items,
 			meta: {
 				page: query.page,
 				pageSize: query.pageSize,
-				total: mappedItems.length,
-				totalPages: Math.ceil(mappedItems.length / query.pageSize),
-				hasNext: query.page * query.pageSize < mappedItems.length,
+				total: found.total,
+				totalPages: Math.ceil(found.total / query.pageSize),
+				hasNext: query.page * query.pageSize < found.total,
 				hasPrev: query.page > 1,
 			},
 		};
@@ -140,6 +122,7 @@ export class AdminCustomersService {
 		const email = this.normalizeEmail(body.email);
 		const phone = body.phone.trim();
 		this.assertActivationDestinations(body.activationChannels, email, phone);
+		await this.countries?.refuseMobile(phone, 'phone');
 
 		const existing = await this.customers.findByEmail(email);
 		if (existing) throw new ConflictException('A customer with that email already exists');
@@ -185,25 +168,16 @@ export class AdminCustomersService {
 		}
 	}
 
-	async update(customerId: string, body: UpdateCustomerRequest): Promise<Customer> {
+	/**
+	 * The directory's own fields: the name and the status. The sign-in email and mobile are NOT written here: changing
+	 * one hands the account to whoever holds the new address, so it is its own audited step that ends sessions and
+	 * warns the old details (`CustomerLifecycleService.changeSignInAddress`), and this method's type refuses them.
+	 */
+	async update(customerId: string, body: Omit<UpdateCustomerRequest, 'email' | 'phone'>): Promise<Customer> {
 		const current = await this.get(customerId);
 
-		const patch: {
-			displayName?: string;
-			email?: string;
-			phone?: string | null;
-			status?: UpdateCustomerRequest['status'];
-		} = {};
+		const patch: { displayName?: string; status?: UpdateCustomerRequest['status'] } = {};
 		if (body.displayName !== undefined) patch.displayName = body.displayName.trim();
-		if (body.email !== undefined) {
-			const email = this.normalizeEmail(body.email);
-			const clash = await this.customers.findByEmail(email);
-			if (clash && clash.id !== customerId) {
-				throw new ConflictException('A customer with that email already exists');
-			}
-			patch.email = email;
-		}
-		if (body.phone !== undefined) patch.phone = body.phone.trim();
 		if (body.status !== undefined) {
 			// Only the customer's own activation link turns a waiting account on, so nobody skips the terms box.
 			if (body.status === 'active' && current.status === 'pending') {
@@ -215,17 +189,11 @@ export class AdminCustomersService {
 			patch.status = body.status;
 		}
 
-		const updated = await this.withIdentifierGuard(() => this.customers.update(customerId, patch));
+		const updated = await this.customers.update(customerId, patch);
 		if (!updated) throw new NotFoundException('Customer not found');
-		// Offers follow the account: a changed address ends that channel's yes (it named the old one), and a closed or
-		// blocked account stops both. Each writes its own history row.
-		if (this.consents) {
-			if (patch.email && patch.email !== current.email)
-				await this.consents.contactChanged(customerId, 'email', patch.email);
-			if (patch.phone && patch.phone !== current.phone)
-				await this.consents.contactChanged(customerId, 'sms', patch.phone);
-			if (patch.status === 'disabled' || patch.status === 'locked') await this.consents.accountClosed(customerId);
-		}
+		// Offers follow the account: a closed or blocked account stops both, with its own history row.
+		if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
+			await this.consents.accountClosed(customerId);
 		// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a name sent here joins those words right after the save. Adding is idempotent, so saving the same
 		// name again repairs a step that failed.
@@ -298,19 +266,17 @@ export class AdminCustomersService {
 	/**
 	 * One activation link per channel (consent brief, 23 Dec 2026), in the `passwordResetTokens` store as `activation`
 	 * rows (hash only, single use), so the link used proves only its own address. A new send ends the older links (they
-	 * read "expired"). The SMS goes to Indian mobiles only for now; another country's mobile gets the email link only.
+	 * read "expired"). The SMS goes to the customer's mobile in any country (owner, 24 Dec 2026: "Activation SMS again to
+	 * both to Indian as well as international numbers", ending the 23 Dec "for now indian only").
 	 */
 	private async mintAndSendActivation(customer: Customer, channels: NotificationChannel[]): Promise<void> {
 		const nowMs = Date.now();
 		const usableUntil = nowMs + ACTIVATION_TTL_MS;
-		const sendable = channels.filter((channel) => channel !== 'sms' || isIndianMobile(customer.phone));
-		if (!sendable.length) {
-			throw new BadRequestException('An activation SMS goes to Indian mobile numbers only for now');
-		}
 		await this.resets.endActivations(customer.id, new Date(nowMs).toISOString(), 'expired');
 
-		for (const channel of sendable) {
+		for (const channel of channels) {
 			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
+			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.resets.create({
 				id: `prt_${randomUUID()}`,
 				userId: customer.id,
@@ -323,13 +289,13 @@ export class AdminCustomersService {
 				consumedAt: null,
 				purpose: 'activation',
 				channel: channel === 'email' ? 'email' : 'sms',
+				sentTo: destination,
 				usableUntil: new Date(usableUntil).toISOString(),
 			});
 			// The shop's activation page on this deployment, with this channel's own token. `token` alone is for the MSG91
 			// version that built the link itself, until the one with `activate_url` is approved. `name` is what the email's
 			// "Welcome, {{name}}" reads: the first name. Copied value, kept as issued on purpose: a sent message keeps the
 			// name of its day.
-			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.notifications.send({
 				channel,
 				category: 'transactional',
@@ -344,6 +310,6 @@ export class AdminCustomersService {
 			});
 		}
 
-		this.logger.log(`Activation links minted for ${customer.id} on ${sendable.join(',')}`);
+		this.logger.log(`Activation links minted for ${customer.id} on ${channels.join(',')}`);
 	}
 }

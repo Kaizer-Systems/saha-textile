@@ -110,6 +110,11 @@ describe('the server agent’s shapes (brief D1)', () => {
 		expect(agentFrameSchema.parse(frame).clock).toBeUndefined();
 		expect(agentFrameSchema.safeParse({ ...frame, clock: { ...clock, stratum: 17 } }).success).toBe(false);
 		expect(CLOCK_ALERT_MS).toBe(500);
+		// Why there is none, from an agent that looks for it; an older one sends neither.
+		expect(agentFrameSchema.parse({ ...frame, clockGap: 'missing' }).clockGap).toBe('missing');
+		expect(agentFrameSchema.parse({ ...frame, clockGap: 'unreadable' }).clockGap).toBe('unreadable');
+		expect(agentFrameSchema.parse(frame).clockGap).toBeUndefined();
+		expect(agentFrameSchema.safeParse({ ...frame, clockGap: 'late' }).success).toBe(false);
 	});
 
 	it('reads a backlog frame, marked inside the frame, and nothing but true as the mark', () => {

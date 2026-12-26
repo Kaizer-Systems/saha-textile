@@ -1,25 +1,40 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 
-import { GST_CHIPS, GST_STATUS_PILL, GstReturnsPage, gstProblem, returnLink } from './gst-returns-page';
+import {
+	GST_CHIPS,
+	GST_STATUS_PILL,
+	GstReturnsPage,
+	gstProblem,
+	gstProblemWords,
+	returnLink,
+} from './gst-returns-page';
 import { GST_STEPS, Gstr1Page, signedRupees, stepIcon } from './gstr1-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -37,7 +52,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { message: code } });
-const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock'];
+const ALL = ['accounts.index', 'accounts.edit', 'accounts.post', 'accounts.lock', 'gst_return.approve'];
 
 interface Opened {
 	content: unknown;
@@ -71,13 +86,17 @@ function mount<T>(
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: GstReturnsGateway, useValue: gateways.gst ?? {} },
 			{ provide: CompanyGateway, useValue: gateways.company ?? { registrations: vi.fn(() => of([])) } },
 			{ provide: LedgerGateway, useValue: gateways.ledger ?? {} },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ALL), administrator: signal(false) },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'd1' })) },
@@ -131,6 +150,9 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 const modal = (selector: string) => document.querySelector(`.gst-test-modal ${selector}`) as HTMLElement | null;
 
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
+
 describe('the GST returns gateway', () => {
 	it('names its query keys and calls each route', () => {
 		const query = { gstRegistrationId: 'r1', chip: 'filed' } as const;
@@ -138,7 +160,9 @@ describe('the GST returns gateway', () => {
 		expect(GST_KEYS.calendar(query)).toEqual(['gst-returns', 'calendar', query]);
 		expect(GST_KEYS.one('d1')).toEqual(['gst-returns', 'one', 'd1']);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(GstReturnsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/gst/returns`;
@@ -160,7 +184,9 @@ describe('the GST returns gateway', () => {
 		const query = { gstRegistrationId: 'r1', month: '2026-10', chip: 'note' } as const;
 		expect(GST_KEYS.twoB(query)).toEqual(['gst-returns', '2b', query]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(GstReturnsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/gst/2b`;
@@ -182,7 +208,9 @@ describe('the GSTR-9 gateway', () => {
 		const query = { gstRegistrationId: 'r1', year: '2025-26' };
 		expect(GST_KEYS.annual(query)).toEqual(['gst-returns', 'annual', query]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(GstReturnsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/gst/annual`;
@@ -197,6 +225,15 @@ describe('the GSTR-9 gateway', () => {
 });
 
 describe('a GST refusal in words', () => {
+	it.each(['en', 'bn'] as const)('says why a payment’s day is refused, and which days work, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		expect(
+			gstProblemWords(dayRefused('gstSetOff.paidOn', 'paid_in_future'), TestBed.inject(TranslocoService)),
+		).toBe(`${words['date_field_gstSetOff_paidOn']} ${DAY_REFUSED_SAID[lang]}`);
+	});
+
 	it('gives each known refusal its own words, without the gst_ start, and any other the general words', () => {
 		expect(gstProblem(refusal('gst_return_approver_only'))).toBe('gst_problem_return_approver_only');
 		expect(gstProblem(refusal('gst_due_dates_not_installed'))).toBe('gst_problem_due_dates_not_installed');
@@ -218,6 +255,7 @@ describe('a GST refusal in words', () => {
 			'gstr2b_not_imported',
 			'gstr2b_line_unknown',
 			'gstr2b_changed',
+			'gstr2b_goods_later',
 		];
 		expect(twoB.map((code) => gstProblem(refusal(code)))).toEqual(twoB.map((code) => `gst_problem_${code}`));
 	});
@@ -415,6 +453,8 @@ const draft = (over: Record<string, unknown> = {}) => ({
 	approvedByName: '',
 	arn: null,
 	filedOn: null,
+	// Nothing stops it being marked filed, and no filing to take back.
+	filing: { waits: null, canTakeBack: false, canRecordOutside: false },
 	version: 2,
 	...over,
 });
@@ -560,9 +600,9 @@ describe('entering the ARN of an approved GSTR-1 (G8)', () => {
 		const popup = opened[0] as Opened;
 		expect(popup.content).toBeInstanceOf(TemplateRef);
 		expect([page.arn(), page.acknowledgement()]).toEqual(['', null]);
-		expect(page.filedOn()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		const redraw = () => popup.view?.detectChanges();
 		redraw();
+		expect(page.filedOn()).toBe(istDay(new Date()));
 		const confirm = modal('#gst_file_confirm') as HTMLButtonElement;
 		expect(confirm.disabled).toBe(true);
 
@@ -588,9 +628,11 @@ describe('entering the ARN of an approved GSTR-1 (G8)', () => {
 		const arn = modal('#gst_arn') as HTMLInputElement;
 		arn.value = 'AA191126012345X';
 		arn.dispatchEvent(new Event('input'));
-		const filedOn = modal('#gst_filed_on') as HTMLInputElement;
-		filedOn.value = '2026-12-10';
-		filedOn.dispatchEvent(new Event('input'));
+		// A return for November is filed from 1 December on.
+		pickDay(modal('#gst_filed_on'), '2026-11-30');
+		redraw();
+		expect(confirm.disabled).toBe(true);
+		pickDay(modal('#gst_filed_on'), '2026-12-10');
 		redraw();
 		expect(confirm.disabled).toBe(false);
 		confirm.click();
@@ -647,6 +689,7 @@ describe('entering the ARN of an approved GSTR-1 (G8)', () => {
 			await settle(fixture);
 			expect(page.id()).toBe('');
 			expect(page.monthName()).toBe('');
+			expect(page.periodOver()).toEqual([{ event: 'period_over', on: null }]);
 		}
 		expect(one).not.toHaveBeenCalled();
 	});

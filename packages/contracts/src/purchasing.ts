@@ -1,7 +1,17 @@
 import { z } from 'zod';
 
-import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime, isCalendarDate, PriceINR } from './common';
-import { Gstin, GstStateCode, HsnCode, Pan } from './gst';
+import {
+	BOOKS_INR_MAX,
+	EnteredINR,
+	hasAtMostTwoDecimals,
+	Id,
+	IsoDateTime,
+	isCalendarDate,
+	LINE_UNITS_MAX,
+	PriceINR,
+	UNIT_PRICE_INR_MAX,
+} from './common';
+import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan, UdyamNumber } from './gst';
 import { ShopOnDocument } from './shop-details';
 
 /**
@@ -24,6 +34,12 @@ export type IsoDate = z.infer<typeof IsoDate>;
 export const StockUnits = z.number().int();
 export const PositiveUnits = z.number().int().positive();
 export const NonNegativeUnits = z.number().int().nonnegative();
+/** B-06: a quantity typed on a purchase line, within the line ceiling (`LINE_UNITS_MAX`). */
+export const EnteredUnits = PositiveUnits.max(LINE_UNITS_MAX);
+/** B-06: a price a unit typed from a supplier's bill or agreed on an order, within the unit ceiling. */
+export const EnteredUnitPriceINR = EnteredINR.max(UNIT_PRICE_INR_MAX);
+/** B-06: an amount typed for a whole bill (freight, its printed total), within the books' ceiling. */
+export const EnteredBillINR = EnteredINR.max(BOOKS_INR_MAX);
 
 const OptionalText = (max: number) =>
 	z
@@ -54,9 +70,6 @@ export const SupplierAddress = z.object({
 		.regex(/^[A-Za-z0-9 -]{0,12}$/, { message: 'pin_shape' }),
 });
 export type SupplierAddress = z.infer<typeof SupplierAddress>;
-
-/** GST's code for a place outside India ("Other Countries"); never offered among the States. */
-export const OUTSIDE_INDIA_STATE = '96';
 
 /**
  * Brief 26 revision 10, H1: a supplier outside India. It has no GSTIN or State; its bills are an import of services, so
@@ -96,6 +109,19 @@ export function supplierPlaceIssues(value: {
 	return /^\d{6}$/.test(value.address.pin) ? [] : [{ path: ['address', 'pin'], message: 'pin_shape' }];
 }
 
+/**
+ * A supplier's Udyam (MSME) registration, as its certificate says it. The law gives a buyer a limited time to pay some
+ * of these enterprises: which ones, and how many days, is dated rule data (RS-MSME), never decided here.
+ */
+export const SupplierMsme = z.object({
+	udyam: UdyamNumber,
+	size: z.enum(['micro', 'small', 'medium']),
+	activity: z.enum(['manufacturer', 'service', 'trader']),
+	/** The days to pay in that were agreed with them in writing; null: nothing is agreed in writing. */
+	agreedDays: z.number().int().min(1).max(365).nullable().default(null),
+});
+export type SupplierMsme = z.infer<typeof SupplierMsme>;
+
 export const Supplier = z.object({
 	id: Id,
 	legalName: z.string(),
@@ -132,6 +158,8 @@ export const Supplier = z.object({
 	usesItemCodes: z.boolean(),
 	/** Split-charge brief DB3: a delivery partner: its bills can be matched to parcels and it shows on month-end shipping. */
 	deliversParcels: z.boolean().default(false),
+	/** Its Udyam registration; null: it has none; absent: nobody has asked it yet. */
+	msme: SupplierMsme.nullable().optional(),
 	notes: z.string().nullable(),
 	active: z.boolean(),
 	taxType: PurchaseTaxType,
@@ -168,6 +196,8 @@ export const SupplierWrite = z
 		usesItemCodes: z.boolean().default(false),
 		/** Split-charge brief DB3. Left out, the stored value stays (a writer that doesn't know it never resets it). */
 		deliversParcels: z.boolean().optional(),
+		/** Its Udyam registration, or null when it has none. Left out, the stored answer stays. */
+		msme: SupplierMsme.nullable().optional(),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
 	})
@@ -253,6 +283,16 @@ export const SupplierStatementRow = z.object({
 		'expense_bill_cancelled',
 		'expense_bill_payment',
 		'expense_bill_payment_cancelled',
+		/** A bill still unpaid when the books started, and the payment vouchers that paid it. */
+		'opening_bill',
+		'opening_bill_payment',
+		'opening_bill_payment_cancelled',
+		/** A bill set against money its supplier was paid ahead; and its undo on a purchase entry or an opening bill. */
+		'advance_set_off',
+		'advance_set_off_undone',
+		/** A set-off against what the same business owes us, on one paper; and its undo. */
+		'business_set_off',
+		'business_set_off_undone',
 	]),
 	documentId: Id,
 	documentNumber: z.string(),
@@ -374,9 +414,16 @@ export const PurchaseOrderLine = z.object({
 	soldBy: z.enum(['piece', 'metre']),
 	supplierItemCode: z.string().nullable(),
 	quantity: PositiveUnits,
-	agreedPriceINR: PriceINR,
-	/** For the order's GST estimate only; the supplier's bill sets the real tax. */
-	gstRatePct: z.number().min(0).max(40),
+	/** Null until somebody types it: a draft made from the re-order list for an item whose last price isn't known. */
+	agreedPriceINR: PriceINR.nullable(),
+	/**
+	 * For the order's GST estimate only; the supplier's bill sets the real tax. The rate of the item's own HSN at the
+	 * agreed price on the day the order is saved; null while the price or the HSN is missing.
+	 */
+	gstRatePct: z.number().min(0).max(40).nullable(),
+	/** The HSN that rate is read by: copied from the item at each save of the draft, and kept as sent from then on. */
+	productHsn: z.string().nullish(),
+	/** What the item cost last time, before GST; null when that isn't known. */
 	lastCostINR: PriceINR.nullable(),
 	receivedQuantity: NonNegativeUnits,
 	/** The entries that brought this line's goods (po04 "Received on"). */
@@ -391,6 +438,25 @@ export const PurchaseOrderLine = z.object({
 	backorderLineIds: z.array(Id).default([]),
 });
 export type PurchaseOrderLine = z.infer<typeof PurchaseOrderLine>;
+
+/**
+ * C-04: the supplier as a purchase paper was issued to them (legal name, GSTIN and State, address, phone, email).
+ * Copied value: kept as issued on purpose. It is written in the transaction that posts or sends the paper (a purchase
+ * order on its first send) and never refreshed from the supplier record, so a re-print shows the party the paper went
+ * to. `copied` is `atIssue` for one written then, `atMigration` for one release step 0079 wrote later from the supplier
+ * record as it stood on that day (a paper issued before the block existed).
+ */
+export const SupplierOnPaper = z.object({
+	legalName: z.string(),
+	gstin: z.string().nullable(),
+	stateCode: z.string(),
+	stateName: z.string(),
+	address: z.object({ line: z.string(), city: z.string(), pin: z.string() }),
+	phone: z.string().nullable(),
+	email: z.string().nullable(),
+	copied: z.enum(['atIssue', 'atMigration']),
+});
+export type SupplierOnPaper = z.infer<typeof SupplierOnPaper>;
 
 export const PurchaseOrder = z.object({
 	id: Id,
@@ -417,6 +483,8 @@ export const PurchaseOrder = z.object({
 	sentBy: Id.nullable(),
 	/** The shop details printed when it was sent (R3-1): its PDF always shows these. */
 	shopSnapshot: ShopOnDocument.nullable().default(null),
+	/** C-04: the supplier as the order was first sent to them; a re-send and every later print show it. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	closedAt: IsoDateTime.nullable(),
 	closedReason: z.string().nullable(),
 	linkedEntryIds: z.array(Id),
@@ -433,10 +501,11 @@ export type PurchaseOrder = z.infer<typeof PurchaseOrder>;
 export const PurchaseOrderLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
-	quantity: PositiveUnits,
-	agreedPriceINR: EnteredINR,
-	/** For the estimate only (example rate until the CA's table, round 2 B2.4). */
-	gstRatePct: z.number().min(0).max(40).default(5),
+	quantity: EnteredUnits,
+	/** Null: not agreed yet. The draft is kept, and can't be sent before it is typed. */
+	agreedPriceINR: EnteredUnitPriceINR.nullable(),
+	/** For the estimate only. Null or left out: the server reads the rate of the item's own HSN. */
+	gstRatePct: z.number().min(0).max(40).nullable().default(null),
 	supplierItemCode: OptionalText(60),
 	/** Backorder lines this line covers (OD2); the Backorders screen fills it. */
 	backorderLineIds: z.array(Id).max(500).default([]),
@@ -567,10 +636,17 @@ export const PurchaseEntryLine = z.object({
 	taxINR: PriceINR,
 	lineTotalINR: PriceINR,
 	freightShareINR: PriceINR,
+	/**
+	 * The price before GST for one piece or metre, whether the bill printed it with GST or without: what the next
+	 * purchase of the item reads as its last price. Worked out from the line itself at each save, and kept as posted.
+	 * Absent on a line nobody has worked it out for; readers then know no last price.
+	 */
+	unitPriceExGstINR: PriceINR.nullish(),
 	/** Cost into stock per piece or metre; null for anyone without `stock.cost` (P8). */
 	unitCostINR: z.number().nullable(),
 	sellingPriceINR: PriceINR,
 	marginPct: z.number().nullable(),
+	/** What the item cost last time, before GST; null when that isn't known. */
 	lastCostINR: PriceINR.nullable(),
 	costLayerId: Id.nullable(),
 });
@@ -595,6 +671,29 @@ export const PurchaseEntryTotals = z.object({
 });
 export type PurchaseEntryTotals = z.infer<typeof PurchaseEntryTotals>;
 
+/**
+ * What a set-off between a business's customer account and its supplier account settled of one paper of ours to pay (a
+ * purchase entry, an expense bill, a self-invoice): one more payment of that paper, with no money moved. Copied values,
+ * written in the set-off's own transaction and never edited: the set-off's id, its number, its day and this paper's
+ * part (TDS deducted with it included, as it is in `paidINR`). An undo marks the row in its own transaction, so what the
+ * paper was settled by on a past day can still be read.
+ */
+export const BusinessSetOffShare = z.object({
+	setOffId: Id,
+	number: z.string(),
+	date: IsoDate,
+	amountINR: z.number().positive(),
+	/** Settled from money paid to the supplier ahead, not against what they owe us. */
+	from: z.literal('advance').optional(),
+	/** On a customer's opening bill settled by a receipt: how much of it was cash (the limit on cash from one person). */
+	cashINR: z.number().positive().optional(),
+	/** The set-off was undone: the day, why, who, and the number of the entry that turned it round. */
+	undone: z
+		.object({ on: IsoDate, reason: z.string(), at: IsoDateTime, by: Id.nullable(), number: z.string().nullable() })
+		.optional(),
+});
+export type BusinessSetOffShare = z.infer<typeof BusinessSetOffShare>;
+
 export const PurchaseEntry = z.object({
 	id: Id,
 	number: z.string().nullable(),
@@ -605,6 +704,8 @@ export const PurchaseEntry = z.object({
 	supplierGstin: z.string().nullable(),
 	supplierStateCode: z.string(),
 	supplierKind: SupplierKind,
+	/** C-04: the supplier as the entry was posted; its goods receipt prints it. Absent before posting. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	taxType: PurchaseTaxType,
 	purchaseOrderId: Id.nullable(),
 	purchaseOrderNumber: z.string().nullable(),
@@ -636,6 +737,8 @@ export const PurchaseEntry = z.object({
 	 * back and claims written off. Left to pay = total − paid − credited.
 	 */
 	creditedINR: z.number().default(0),
+	/** Set-offs against what the same business owes us (counted in `paidINR`). */
+	businessSetOffs: z.array(BusinessSetOffShare).optional(),
 	createdBy: Id.nullable(),
 	checkedBy: Id.nullable(),
 	checkedAt: IsoDateTime.nullable(),
@@ -652,11 +755,23 @@ export const PurchaseEntry = z.object({
 });
 export type PurchaseEntry = z.infer<typeof PurchaseEntry>;
 
+/**
+ * A-21: where a posted entry booked late sits in the books, worked out when the entry is read and never stored: the day
+ * its entry in the books is dated when that is not the day the goods were received, and the day its input tax was
+ * claimed when the tax waited on "GST input awaiting claim". Null on an entry booked on its own day with its tax.
+ */
+export const PurchaseEntryBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
+export type PurchaseEntryBooked = z.infer<typeof PurchaseEntryBooked>;
+
+/** One entry as its page reads it: the entry, and where a late one was booked. */
+export const PurchaseEntryRead = PurchaseEntry.extend({ booked: PurchaseEntryBooked.nullable().default(null) });
+export type PurchaseEntryRead = z.infer<typeof PurchaseEntryRead>;
+
 export const PurchaseEntryLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
-	quantity: PositiveUnits,
-	unitPriceINR: EnteredINR,
+	quantity: EnteredUnits,
+	unitPriceINR: EnteredUnitPriceINR,
 	freeOnBill: z.boolean().default(false),
 	hsnOnBill: z
 		.string()
@@ -704,16 +819,30 @@ export const PurchaseEntryWrite = z.object({
 	/** §1 Received at: required to save; left out, the purchase order's Deliver to is taken. */
 	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean().default(false),
-	freightINR: EnteredINR.default(0),
+	freightINR: EnteredBillINR.default(0),
 	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
 	freightGstRatePct: z.number().min(0).max(100).default(0),
 	roundOffINR: z.number().min(-10).max(10).refine(hasAtMostTwoDecimals, { message: 'two_decimals' }).default(0),
-	printedTotalINR: EnteredINR.nullable().default(null),
+	printedTotalINR: EnteredBillINR.nullable().default(null),
 	billAttachmentAssetId: Id.nullable().default(null),
 	lines: z.array(PurchaseEntryLineWrite).max(500),
 	version: z.number().int().optional(),
 });
 export type PurchaseEntryWrite = z.infer<typeof PurchaseEntryWrite>;
+
+/**
+ * An entry's form filled from a purchase order: what is still to come, at the order's own prices and rates. A price or a
+ * rate the order doesn't have is null, never 0, and the form asks the person for it.
+ */
+export const PurchaseReceiveDraft = PurchaseEntryWrite.extend({
+	lines: z.array(
+		PurchaseEntryLineWrite.extend({
+			unitPriceINR: EnteredUnitPriceINR.nullable(),
+			gstRatePct: z.number().min(0).max(40).nullable(),
+		}),
+	),
+});
+export type PurchaseReceiveDraft = z.infer<typeof PurchaseReceiveDraft>;
 
 /** The goods check (p08, g01): per line, good / damaged / missing, with a reason when not good. */
 export const PurchaseGoodsCheck = z.object({
@@ -783,6 +912,8 @@ export const PurchaseEntryListRow = PurchaseEntry.pick({
 	createdAt: true,
 }).extend({
 	pieces: z.number().int(),
+	/** The bill before GST: what TDS is worked on when it is paid from the supplier's page. */
+	taxableINR: PriceINR,
 	totalINR: PriceINR,
 	/** Still to pay after payments and settled debit notes (0 for drafts and void entries). */
 	leftINR: z.number(),
@@ -876,6 +1007,48 @@ export type TdsOnPayment = z.infer<typeof TdsOnPayment>;
 export const PaymentMode = z.enum(['bank_transfer', 'upi', 'cheque', 'cash']);
 export type PaymentMode = z.infer<typeof PaymentMode>;
 
+/**
+ * Audit A-70 (owner, 24 Dec 2026): cash paid to one person above the day's limit (rule data, by the payment's own day)
+ * is recorded only with an answer: the key of one of the exceptions the law allows (RS-CASH-EXCEPTIONS), or
+ * `not_deductible`: paid anyway, and not counted as an expense for income tax.
+ */
+export const CASH_NOT_DEDUCTIBLE = 'not_deductible';
+export const CashOverLimitPick = z.string().trim().min(1).max(60);
+export type CashOverLimitPick = z.infer<typeof CashOverLimitPick>;
+
+/** The answer as the payment keeps it: what was picked, the limit it passed, who answered and when. */
+export const CashOverLimit = z.object({
+	/** Copied value: the exception as its rule stood on the payment's day, kept as answered on purpose. Null: not deductible. */
+	exception: z
+		.object({
+			key: z.string(),
+			name: z.string(),
+			source: z.string(),
+			ruleSet: z.string(),
+			version: z.number().int().positive(),
+		})
+		.nullable(),
+	limitINR: PriceINR,
+	/** Cash the same person had been paid that day before this payment. */
+	paidBeforeINR: PriceINR,
+	at: IsoDateTime,
+	by: Id.nullable(),
+});
+export type CashOverLimit = z.infer<typeof CashOverLimit>;
+
+/** The limit on cash to one person on a day, and what a payment above it may be answered with. */
+export const CashOverLimitChoicesQuery = z.object({
+	day: IsoDate,
+	/** The person's cash of the day with this payment, in rupees: an exception with a limit of its own stops at it. */
+	totalINR: z.coerce.number().nonnegative().max(BOOKS_INR_MAX),
+});
+export type CashOverLimitChoicesQuery = z.infer<typeof CashOverLimitChoicesQuery>;
+export const CashOverLimitChoices = z.object({
+	limitINR: PriceINR.nullable(),
+	exceptions: z.array(z.object({ key: z.string(), name: z.string() })),
+});
+export type CashOverLimitChoices = z.infer<typeof CashOverLimitChoices>;
+
 export const SupplierPayment = z.object({
 	id: Id,
 	supplierId: Id,
@@ -892,6 +1065,13 @@ export const SupplierPayment = z.object({
 	reverseReason: z.string().nullable(),
 	/** Brief 26 B2: TDS deducted on top of what was paid; the bill is settled by both. */
 	tdsINR: PriceINR.default(0),
+	/** A-70: cash above the day's limit for one person: the exception picked, or paid anyway. */
+	cashOverLimit: CashOverLimit.nullable().optional(),
+	/**
+	 * The bank or the cash ledger it left from; null or absent (cash with no box named, or a payment recorded before the
+	 * books): where money lands says. Kept as paid on purpose.
+	 */
+	paidFromLedgerId: Id.nullable().optional(),
 });
 export type SupplierPayment = z.infer<typeof SupplierPayment>;
 
@@ -903,6 +1083,20 @@ export const SupplierPaymentWrite = z.object({
 	proofAssetId: Id.nullable().default(null),
 	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the supplier. */
 	tds: TdsOnPayment.nullable().default(null),
+	/**
+	 * Where it left from: the cash ledger (a store's cash box, or Cash) for a payment in cash, the bank or overdraft
+	 * ledger for the other ways. Left out, cash is the ledger playing cash, and a bank the only one the books have:
+	 * with several, the payment is refused until one is named.
+	 */
+	paidFromLedgerId: Id.nullable().optional(),
+	/** A-70: the answer for cash above the day's limit; left out, such a payment is refused with the figures to ask with. */
+	cashOverLimit: CashOverLimitPick.nullable().optional(),
+	/**
+	 * The late-document rule: the first open day the person accepted when the day the money left lies in a month shut
+	 * for its part of the books. The payment keeps its own day; only its entry in the books takes this one. Left out,
+	 * a payment in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type SupplierPaymentWrite = z.infer<typeof SupplierPaymentWrite>;
 
@@ -948,6 +1142,12 @@ export const PurchaseReturnLine = z.object({
 	taxableINR: PriceINR,
 	taxINR: PriceINR,
 	totalINR: PriceINR,
+	/**
+	 * The cost layers the pieces left when the return was sent, for its undo. Kept as sent on purpose. Absent before
+	 * sending, on a return that moved no stock, and on returns sent before it was kept, which took each line from the one
+	 * layer its entry had made.
+	 */
+	drawn: z.array(z.object({ layerId: Id, quantity: PositiveUnits })).optional(),
 });
 export type PurchaseReturnLine = z.infer<typeof PurchaseReturnLine>;
 
@@ -975,6 +1175,8 @@ export const PurchaseReturn = z.object({
 	purchaseEntryNumber: z.string().nullable(),
 	supplierId: Id,
 	supplierName: z.string(),
+	/** C-04: the supplier as the return was sent; its note and challan print it. Absent on a draft. */
+	supplierOnPaper: SupplierOnPaper.nullable().optional(),
 	/** Sent from (§1, approved 2026-12-07): the pieces leave this location. Null only on returns made before it. */
 	locationId: Id.nullable().default(null),
 	taxType: PurchaseTaxType,
@@ -1004,9 +1206,13 @@ export const PurchaseReturn = z.object({
 			id: Id,
 			how: SettlementHow,
 			reference: z.string().nullable(),
+			/** The supplier credit note's own date (it can settle several returns, each keeping its share in `amountINR`). */
+			noteDate: IsoDate.nullable().optional(),
 			date: IsoDate,
 			amountINR: PriceINR,
 			attachmentAssetId: Id.nullable(),
+			/** A refund: the bank ledger the money arrived in, kept as recorded on purpose; absent on older ones. */
+			receivedInLedgerId: Id.nullable().optional(),
 			by: Id.nullable(),
 			at: IsoDateTime,
 		}),
@@ -1035,6 +1241,27 @@ export const PurchaseReturn = z.object({
 		})
 		.nullable()
 		.optional(),
+	/**
+	 * What the goods check kept out, written off because the supplier will neither take it back nor give credit for it
+	 * (core `canWriteOffKeptOut`); `status` is then `cancelled`. `id` keys its entries, so a return written off again
+	 * after an undo posts new ones; undoing it clears this. The amounts, entry numbers and name are copies kept as on that
+	 * day on purpose, as a posted document keeps them.
+	 */
+	writeOff: z
+		.object({
+			id: Id,
+			on: IsoDate,
+			reason: z.string(),
+			at: IsoDateTime,
+			by: Id.nullable(),
+			byName: z.string().default(''),
+			/** Out of Stock in hand into Stock loss, and the input tax taken back with it. */
+			valueINR: PriceINR,
+			inputTaxINR: PriceINR,
+			voucherNumbers: z.array(z.string()),
+		})
+		.nullable()
+		.optional(),
 	holdId: Id.nullable(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
@@ -1043,6 +1270,25 @@ export const PurchaseReturn = z.object({
 	version: z.number().int(),
 });
 export type PurchaseReturn = z.infer<typeof PurchaseReturn>;
+
+/** "The supplier will not take them back", and its undo: each says why. */
+export const PurchaseReturnWriteOffWrite = z.object({
+	reason: z.string().trim().min(3).max(300),
+	version: z.number().int(),
+});
+export type PurchaseReturnWriteOffWrite = z.infer<typeof PurchaseReturnWriteOffWrite>;
+
+/** What writing off a goods check's return, or undoing that, changes today, and whether the books take it. */
+export const PurchaseReturnWriteOffChecks = z.object({
+	on: IsoDate,
+	booksOpen: z.boolean(),
+	valueINR: PriceINR,
+	inputTaxINR: PriceINR,
+	/** The entries an undo turns round; none before the write-off, or when the books weren't set up then. */
+	entries: z.array(z.string()),
+	allowed: z.boolean(),
+});
+export type PurchaseReturnWriteOffChecks = z.infer<typeof PurchaseReturnWriteOffChecks>;
 
 /**
  * B7-ED5: cancel a sent return with nothing settled. `never_left` is dated today; `came_back` the day the goods arrived
@@ -1087,10 +1333,15 @@ export const PurchaseReturnWrite = z.object({
 	noteToSupplier: OptionalText(1000),
 	photoAssetIds: z.array(Id).max(10).default([]),
 	lines: z
-		.array(z.object({ entryLineId: Id, quantity: PositiveUnits }))
+		.array(z.object({ entryLineId: Id, quantity: EnteredUnits }))
 		.min(1)
 		.max(500),
 	holdId: Id.nullable().default(null),
+	/**
+	 * The goods check's own return drafts the person has seen: a "damaged on arrival" return typed by hand for a line that
+	 * one of them covers is refused until it names them, since it takes good pieces out of stock on top of those.
+	 */
+	acceptedCheckReturnIds: z.array(Id).max(10).default([]),
 	version: z.number().int().optional(),
 });
 export type PurchaseReturnWrite = z.infer<typeof PurchaseReturnWrite>;
@@ -1106,10 +1357,35 @@ export const PurchaseReturnSettle = z.object({
 	how: SettlementHow,
 	reference: OptionalText(80),
 	date: IsoDate,
+	/** What this return settles; on a credit note, this return's own share of it. */
 	amountINR: EnteredINR,
 	attachmentAssetId: Id.nullable().default(null),
+	/** Credit note only: the date printed on it; left out, `date`. */
+	noteDate: IsoDate.nullable().optional(),
+	/**
+	 * Credit note only: the total printed on it. The shares of every return it settles never come to more. Left out, the
+	 * total kept from its first share, or (never used before) this share alone.
+	 */
+	noteTotalINR: EnteredBillINR.nullable().optional(),
+	/** Refund only: the bank ledger the money arrived in; left out, the only one the books have. */
+	receivedInLedgerId: Id.nullable().optional(),
 });
 export type PurchaseReturnSettle = z.infer<typeof PurchaseReturnSettle>;
+
+/** The supplier's credit note a return is about to be settled with, by its number and own date. */
+export const ReturnCreditNoteQuery = z.object({ number: z.string().trim().min(1).max(80), date: IsoDate });
+export type ReturnCreditNoteQuery = z.infer<typeof ReturnCreditNoteQuery>;
+
+/** What that credit note already settles: its total, what is left of it, and each return's share. */
+export const ReturnCreditNoteUse = z.object({
+	number: z.string(),
+	/** Null when no total was kept for it yet. */
+	totalINR: PriceINR.nullable(),
+	usedINR: PriceINR,
+	leftINR: PriceINR.nullable(),
+	returns: z.array(z.object({ id: Id, number: z.string(), amountINR: PriceINR })),
+});
+export type ReturnCreditNoteUse = z.infer<typeof ReturnCreditNoteUse>;
 
 export const ReturnableQuery = z.object({
 	entryId: Id,
@@ -1304,7 +1580,14 @@ export const InventorySettings = z.object({
 });
 export type InventorySettings = z.infer<typeof InventorySettings>;
 
-export const InventorySettingsWrite = InventorySettings.omit({ updatedAt: true, updatedBy: true, numberFormats: true });
+export const InventorySettingsWrite = InventorySettings.omit({
+	updatedAt: true,
+	updatedBy: true,
+	numberFormats: true,
+}).extend({
+	/** `updatedAt` of the copy the page read: saved only over that one, so nobody's change is lost. Null: never saved. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type InventorySettingsWrite = z.infer<typeof InventorySettingsWrite>;
 
 /** x02 as the admin reads it: the settings, the step roles' names, and whether this reader may change the steps. */

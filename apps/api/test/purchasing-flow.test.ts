@@ -4,9 +4,10 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import {
 	AdminUser,
 	DEFAULT_DOCUMENT_NUMBERING,
+	type InventorySettingsWrite,
 	PERMISSION_CODES,
 	type PurchaseEntry,
-	type PurchaseEntryWrite,
+	PurchaseEntryWrite,
 	type ShopDetailsWrite,
 	type StockAdjustmentWrite,
 	type SupplierWrite,
@@ -15,15 +16,20 @@ import {
 	AttributeDefinitionModel,
 	CategoryModel,
 	MongoAdjustmentRequestRepository,
+	MongoAdminUserAuthRepository,
+	MongoAdminUserExtraPermissionRepository,
 	MongoAdminUserRepository,
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
+	MongoLedgerRepository,
+	MongoLocationRepository,
 	MongoMediaAssetRepository,
 	MongoNumberAllocator,
 	MongoOpeningStockRepository,
+	MongoPaymentVoucherRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoPurchaseEntryRepository,
@@ -35,6 +41,7 @@ import {
 	MongoStockHoldRepository,
 	MongoStockMovement,
 	MongoStockReadRepository,
+	MongoSupplierBillRegister,
 	MongoSupplierItemCodeRepository,
 	MongoSupplierPaymentRepository,
 	MongoSupplierRepository,
@@ -50,8 +57,12 @@ import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { LAW_YEARS } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+
+import { AccessService } from '../src/access/access.service';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
+import { BillRegister } from '../src/purchasing/bill-register';
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
@@ -67,10 +78,16 @@ import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { StockService } from '../src/purchasing/stock.service';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { dayChecks } from './day-checks';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Purchases and stock end to end, on a database of its own (dropped afterwards): the services
@@ -168,6 +185,17 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		roleRepository,
 		assignmentRepository,
 		new MongoShopDetailsRepository(),
+		null,
+		null,
+		null,
+		// Whether a person holds the role a step is narrowed to.
+		new AccessService(
+			roleRepository,
+			assignmentRepository,
+			new MongoAdminUserExtraPermissionRepository(),
+			new MongoAdminUserAuthRepository(),
+			new MongoLocationRepository(),
+		),
 	);
 	const outbox = { request: async () => undefined } as never;
 	const categories = {
@@ -178,6 +206,13 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				: null;
 		},
 	} as never;
+	const dues = new SupplierDues(
+		repos.entries,
+		{ list: async () => [] },
+		{ openPayables: async () => [], forSupplier: async () => [] },
+		new MongoLedgerRepository(),
+		NO_OPENINGS,
+	);
 	const suppliers = new SuppliersService(
 		repos.suppliers,
 		repos.itemCodes,
@@ -188,6 +223,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		{ forSupplier: async () => [] },
 		{ forSupplier: async () => [] },
 		{ list: async () => [] },
+		dues,
+		new MongoLedgerRepository(),
+		NO_OPENINGS,
 	);
 	const items = new PurchaseItemsService(
 		repos.read,
@@ -207,6 +245,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		supplierPaymentReversed: async () => null,
 		purchaseReturnSent: async () => null,
 		purchaseReturnSettled: async () => null,
+		supplierBank: async () => null,
 	} as never;
 	// §1 (7 Dec 2026): purchases land at one warehouse, kept in memory; stock moves record it.
 	const places = purchasePlaces();
@@ -222,7 +261,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		bills,
 		hsnRateTemplates,
 	);
-	// The one allocator (numbering review, 23 Dec 2026): every purchase paper, a return's debit note and its challan
+	// The one allocator (numbering review, 23 Dec 2026): every purchase paper, a return's own note and its challan
 	// are numbered from Settings › Document numbering's series; GST's year by the shipped RS-YEARS, books from April.
 	const documentNumbers = new DocumentNumbersService(
 		{ get: async () => DEFAULT_DOCUMENT_NUMBERING, lock: async () => undefined } as never,
@@ -249,7 +288,30 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		noBooks,
 		bills,
 		outbox,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		dayChecks(),
 	);
+	// The papers of its payments, from the same store the payment vouchers' own page reads; what suppliers are owed;
+	// the supplier kept on a posted entry; and the one register of supplier papers, which refuses a bill seen before.
+	Object.assign(entries, {
+		paymentVouchers: new MongoPaymentVoucherRepository(),
+		supplierDues: dues,
+		supplierStore: repos.suppliers,
+		billRegister: new BillRegister(
+			new MongoSupplierBillRegister(),
+			documentNumbers,
+			new MongoMediaAssetRepository(),
+			repos.suppliers,
+		),
+	});
 	const orders = new PurchaseOrdersService(
 		repos.orders,
 		repos.entries,
@@ -275,8 +337,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		places,
 		documentNumbers,
 		outbox,
+		repos.suppliers,
 	);
-	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, outbox, null, {
+	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, {
 		list: async () => [MAIN],
 	});
 	const stock = new StockService(
@@ -301,6 +364,15 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.products,
 	);
 	const settingsService = new InventorySettingsService(repos.settings, support);
+	/** The settings page read, changed and saved by one person. */
+	const saveSettings = async (
+		over: Partial<InventorySettingsWrite>,
+		actor: string,
+		options: { superAdmin?: boolean } = { superAdmin: true },
+	) => {
+		const read = await settingsService.get();
+		return settingsService.update({ ...read, ...over, expectedUpdatedAt: read.updatedAt }, actor, options);
+	};
 	const shop = new ShopDetailsService(
 		new MongoShopDetailsRepository(),
 		repos.suppliers,
@@ -491,7 +563,10 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect((await suppliers.checkGstin(gstin('09', 'AAACB1234B'), null)).taxType).toBeNull();
 			// The business's GSTIN, as the purchases settings kept it before Shop details existed.
 			const current = await repos.settings.get();
-			await repos.settings.save({ ...current, business: { ...current.business, gstin: keptGstin } });
+			await repos.settings.save(
+				{ ...current, business: { ...current.business, gstin: keptGstin } },
+				current.updatedAt,
+			);
 			expect(await support.homeState()).toBe('19');
 		});
 
@@ -581,7 +656,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(first.totals.igstINR).toBe(Math.round((6 * 8_600 + 4 * 9_000 + 1_800) * 0.05 * 100) / 100);
 			expect(first.lines.reduce((sum, line) => sum + line.freightShareINR, 0)).toBe(1_800);
 			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'bsw 2026 27 0418' }), owner))).toBe(
-				'duplicate_bill',
+				'duplicate_bill_draft',
 			);
 		});
 
@@ -618,12 +693,12 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				await refusalCode(
 					entries.create(entryWrite({ billNumber: 'B-X1', lines: [lineOf(ids.bundleVar, 1, 100)] }), owner),
 				),
-			).toBe('blocked_product');
+			).toBe('item_is_bundle');
 			expect(
 				await refusalCode(
 					entries.create(entryWrite({ billNumber: 'B-X2', lines: [lineOf(ids.goneVar, 1, 100)] }), owner),
 				),
-			).toBe('blocked_product');
+			).toBe('item_discontinued');
 			const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 			expect(
 				await refusalCode(entries.create(entryWrite({ billNumber: 'B-X3', goodsReceivedOn: tomorrow }), owner)),
@@ -910,6 +985,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				lines: [{ entryLineId: red.lineId, quantity: 3 }],
 				holdId: null,
 				locationId: null,
+				acceptedCheckReturnIds: [],
 			};
 			expect(await refusalCode(returns.create(write, OWNER))).toBe('return_capped');
 			const draft = await returns.create({ ...write, lines: [{ entryLineId: red.lineId, quantity: 2 }] }, OWNER);
@@ -918,7 +994,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				{ courier: 'DTDC', docket: 'D1', requestKey: 'send-key-0001' },
 				OWNER,
 			);
-			expect(sent.number).toMatch(/^DN\//);
+			// A return is sent on its own Purchase return note, in its own series (numbering review, 23 Dec 2026).
+			expect(sent.number).toMatch(/^PR\//);
+			expect(sent.paper).toBe('purchaseReturnNote');
 			expect(sent.challanNumber).toMatch(/^DC\//);
 			expect(
 				(await returns.send(draft.id, { courier: null, docket: null, requestKey: 'send-key-0001' }, OWNER))
@@ -963,7 +1041,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(rest.status).toBe('settled');
 			const summary = await suppliers.summary(banaras);
 			expect(summary.statement.map((row) => row.kind)).toContain('refund_received');
-			// Bill − debit note + refund of all but the ₹100 credit note; the bounced payment nets to nothing.
+			// Bill − return note + refund of all but the ₹100 credit note; the bounced payment nets to nothing.
 			expect(summary.statement.at(-1)?.balanceINR).toBe(Math.round((first.totals.totalINR - 100) * 100) / 100);
 			expect(summary.owedINR).toBe(Math.round((first.totals.totalINR - 100) * 100) / 100);
 		});
@@ -1067,7 +1145,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect((await stock.adjust(writeOff('wo-key-0001'), staff)).request?.id).toBe(asked.request?.id);
 			const rina = principal(STAFF, [...staff.permissions, 'stock.approve']);
 			expect(await refusalCode(approvals.approve(asked.request?.id ?? '', rina))).toBe('own_request');
-			expect(await refusalCode(approvals.reject(asked.request?.id ?? '', ' ', owner))).toBe('reason_required');
+			expect(await refusalCode(approvals.reject(asked.request?.id ?? '', ' ', owner))).toBe(
+				'reject_reason_required',
+			);
 			const approved = await approvals.approve(asked.request?.id ?? '', owner);
 			expect(approved.status).toBe('applied');
 			expect((await repos.read.items([ids.gold])).get(ids.gold)?.onHand).toBe(2);
@@ -1088,7 +1168,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			if (!hold) throw new Error('hold');
 			expect(
 				await refusalCode(stock.adjust(writeOff('wo-key-0003', { variantId: ids.red, quantity: 1 }), owner)),
-			).toBe('adjustment_refused');
+			).toBe('adjust_held_first');
 			const done = await stock.adjust(
 				writeOff('wo-key-0004', { variantId: ids.red, quantity: 1, holdId: hold.id }),
 				owner,
@@ -1231,7 +1311,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			});
 			await ProductVariantModel.collection.insertOne(variantDoc(variant, product, 'ST-BCK-0001', 4_200) as never);
 			const movement = new BackInStockMovement(repos.movement, repos.products, repos.variants);
-			const backWriter = new StockWriter(repos.read, movement, repos.layers, repos.holds, outbox);
+			const backWriter = new StockWriter(repos.read, movement, repos.layers, repos.holds);
 			const add = {
 				variantId: variant,
 				action: 'add' as const,
@@ -1402,9 +1482,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			]);
 			expect(late.rows[0]?.result).toBe('date_invalid');
 			expect(late.counts.invalid).toBe(1);
-			const current = await settingsService.get();
 			const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-			await settingsService.update({ ...current, booksClosedUpTo: yesterday }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: yesterday }, OWNER);
 			try {
 				const load = await opening.post(
 					[
@@ -1421,7 +1500,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					OWNER,
 				);
 				expect(load.rows[0]?.receivedOn).toBe('2026-03-14');
-				await settingsService.update({ ...current, booksClosedUpTo: today }, OWNER, { superAdmin: true });
+				await saveSettings({ booksClosedUpTo: today }, OWNER);
 				await ProductVariantModel.collection.insertOne(
 					variantDoc('var_it_closed', ids.tant, 'ST-TNT-1108-CLO', 1_890) as never,
 				);
@@ -1444,7 +1523,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					),
 				).toBe('books_closed');
 			} finally {
-				await settingsService.update({ ...current, booksClosedUpTo: null }, OWNER, { superAdmin: true });
+				await saveSettings({ booksClosedUpTo: null }, OWNER);
 			}
 		});
 	});
@@ -1452,22 +1531,28 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	describe('settings and step rules (x02, P1, P9)', () => {
 		it('lets only the super admin change the steps or the books-closed date, and narrows a step to one role', async () => {
 			const current = await settingsService.get();
+			expect(await refusalCode(saveSettings({ booksClosedUpTo: today }, STAFF, {}))).toBe(
+				'books_closed_super_admin',
+			);
 			expect(
 				await refusalCode(
-					settingsService.update({ ...current, booksClosedUpTo: today }, STAFF, { superAdmin: false }),
+					saveSettings({ stepRules: { ...current.stepRules, postByDifferentPerson: true } }, STAFF, {}),
 				),
-			).toBe('super_admin_only');
-			expect(
-				await refusalCode(
-					settingsService.update(
-						{ ...current, stepRules: { ...current.stepRules, postByDifferentPerson: true } },
-						STAFF,
-					),
-				),
-			).toBe('super_admin_only');
+			).toBe('step_rules_super_admin');
 			// The other figures stay open to anyone with setting.edit.
-			const saved = await settingsService.update({ ...current, marginFloorPct: 25 }, STAFF);
+			const saved = await saveSettings({ marginFloorPct: 25 }, STAFF, {});
 			expect(saved.marginFloorPct).toBe(25);
+			// Two people save the same page at the same moment: one is kept, the other is told who was first.
+			const both = await raceAtOnce(2, (at) =>
+				settingsService.update(
+					{ ...saved, marginFloorPct: 30 + at, expectedUpdatedAt: saved.updatedAt },
+					STAFF,
+				),
+			);
+			const [kept] = both.filter((one) => one.ok);
+			expect((await settingsService.get()).marginFloorPct).toBe(30 + (kept?.index ?? 2));
+			const late = both.find((one) => !one.ok)?.error;
+			expect(await refusalCode(Promise.reject(late))).toBe('stale_version');
 
 			const now = new Date().toISOString();
 			await roleRepository.create({
@@ -1494,24 +1579,16 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			});
 			expect(
 				await refusalCode(
-					settingsService.update(
-						{ ...saved, stepRules: { ...saved.stepRules, postRoleId: 'rol_it_counter' } },
-						OWNER,
-						{ superAdmin: true },
-					),
+					saveSettings({ stepRules: { ...saved.stepRules, postRoleId: 'rol_it_counter' } }, OWNER),
 				),
-			).toBe('role_lacks_permission');
-			await settingsService.update(
-				{ ...saved, stepRules: { ...saved.stepRules, draftRoleId: 'rol_it_poster' } },
-				OWNER,
-				{ superAdmin: true },
-			);
+			).toBe('role_cannot_post');
+			await saveSettings({ stepRules: { ...saved.stepRules, draftRoleId: 'rol_it_poster' } }, OWNER);
 			const view = await settingsService.view(true);
 			expect(view.stepRoleLabels).toEqual({ rol_it_poster: 'Poster' });
 			try {
 				const staffMaker = principal(STAFF, ['purchase.index', 'purchase.create']);
 				expect(await refusalCode(entries.create(entryWrite({ billNumber: 'ROLE-1' }), staffMaker))).toBe(
-					'step_role',
+					'step_role_draft',
 				);
 				await assignmentRepository.assign({
 					id: 'ura_it_poster',
@@ -1527,21 +1604,16 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				expect(made.status).toBe('draft');
 				await entries.remove(made.id, STAFF);
 			} finally {
-				await settingsService.update(
-					{ ...current, stepRules: { ...current.stepRules, draftRoleId: null } },
-					OWNER,
-					{ superAdmin: true },
-				);
+				await saveSettings({ ...current, stepRules: { ...current.stepRules, draftRoleId: null } }, OWNER);
 			}
 		});
 	});
 
 	describe('books closed (P9)', () => {
 		it('refuses bills dated on or before the books-closed day', async () => {
-			const current = await settingsService.get();
-			await settingsService.update({ ...current, booksClosedUpTo: today }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: today }, OWNER);
 			expect(await refusalCode(entries.create(entryWrite({ billNumber: 'LATE-1' }), owner))).toBe('books_closed');
-			await settingsService.update({ ...current, booksClosedUpTo: null }, OWNER, { superAdmin: true });
+			await saveSettings({ booksClosedUpTo: null }, OWNER);
 		});
 	});
 
@@ -1573,7 +1645,11 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(sent.status).toBe('sent');
 			const draft = await orders.receiveDraft(order.id);
 			let entry = await entries.create(
-				{ ...draft, billNumber: 'STG/1201', lines: draft.lines.map((line) => ({ ...line, quantity: 6 })) },
+				PurchaseEntryWrite.parse({
+					...draft,
+					billNumber: 'STG/1201',
+					lines: draft.lines.map((line) => ({ ...line, quantity: 6 })),
+				}),
 				owner,
 			);
 			entry = await entries.update(

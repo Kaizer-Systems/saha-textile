@@ -10,6 +10,7 @@ import { MenuStore } from '@core/state/menu.store';
 import { IMenu } from '@data-access/interfaces/menu.interface';
 import { NavService } from '@data-access/services/nav.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 /**
  * The menu entry a page address belongs to, with the groups above it (top first): the entry whose path is the whole
@@ -47,6 +48,7 @@ export class Sidebar {
 	private router = inject(Router);
 	private menuStore = inject(MenuStore);
 	private authStore = inject(AuthStore);
+	private reach = injectLocationReach();
 
 	readonly class = input<string>('');
 
@@ -82,6 +84,15 @@ export class Sidebar {
 	private clearActive(menu: IMenu) {
 		menu.active = false;
 		menu.children?.forEach((child: IMenu) => this.clearActive(child));
+	}
+
+	/**
+	 * A page of whole-company figures (`every_location`) is listed only for someone who sees every location; a
+	 * group is listed while at least one of its pages is. The server refuses such a page to anyone else.
+	 */
+	withinReach(menu: IMenu): boolean {
+		if (menu.children?.length) return menu.children.some((child) => this.withinReach(child));
+		return !menu.every_location || this.reach.seesEvery();
 	}
 
 	/** Parent row: show if the operator holds ANY of the listed codes. */

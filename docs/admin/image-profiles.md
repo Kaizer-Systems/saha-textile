@@ -4,7 +4,7 @@ wide: true
 description: The profiles that tell the image worker what to make — shape, sizes per family, quality, smallest photo, fills, upload limit and types — how they are added, edited, switched off and deleted, and why an edit never changes a picture already made.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - packages/contracts/src/media.ts
     - packages/core-domain/src/media/profiles.ts

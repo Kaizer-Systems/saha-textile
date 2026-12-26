@@ -1,10 +1,10 @@
-import { PLATFORM_ID } from '@angular/core';
+import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
@@ -12,6 +12,30 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Register } from './register';
+
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const NO_LISTS: CountryListResponse = { version: '', countries: [], notOffered: [] };
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
 const fieldState = (value: string | null, overrides: Record<string, unknown> = {}) => ({
 	value,
@@ -32,6 +56,8 @@ const record = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 const refused = () => throwError(() => ({ error: { code: 'too_many_requests' } }));
+/** The API holds no sign-up for this browser any more. */
+const ended = () => throwError(() => ({ error: { issues: [{ code: 'signup_expired' }] } }));
 
 const render = async (pending: unknown = null, platform = 'browser') => {
 	const gateway = {
@@ -75,6 +101,38 @@ const render = async (pending: unknown = null, platform = 'browser') => {
 	return { screen: fixture.componentInstance, gateway, store, router };
 };
 const email = (screen: Register, value: string) => screen.form.patchValue({ email: value });
+
+afterEach(() => lists.set(LISTS));
+
+describe('Register phone codes (Countries we don’t offer)', () => {
+	const codes = (screen: Register) => screen.codes().map((option) => option.value);
+
+	it('lists the codes of the countries we offer', async () => {
+		expect(codes((await render()).screen)).toEqual(['91', '65', '1']);
+	});
+
+	it('keeps India’s code while the list has not come, and the code of a number the server already holds', async () => {
+		lists.set(NO_LISTS);
+		const { screen } = await render(record({ phone: fieldState('+59991234567') }));
+		expect(codes(screen)).toEqual(['599']);
+		expect(screen.form.getRawValue()).toMatchObject({ country_code: '599', phone: '91234567' });
+		lists.set(LISTS);
+		expect(codes(screen)).toEqual(['599', '91', '65', '1']);
+	});
+
+	it('says which country we don’t offer, in the page’s language, and clears it with the next refusal', async () => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ name: 'Asha', email: 'a@b.co', country_code: '378', phone: '66661212' });
+		const issue = { code: 'country_not_offered', params: { country: 'San Marino', countryCode: 'SM' } };
+		gateway.startSignup.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		await screen.verify('phone');
+		expect(screen.refusal()).toBe('country_not_offered');
+		expect(screen.refusalWords()).toEqual({ country: new Intl.DisplayNames(['de'], { type: 'region' }).of('SM') });
+		gateway.startSignup.mockReturnValueOnce(refused());
+		await screen.verify('phone');
+		expect(screen.refusalWords()).toEqual({});
+	});
+});
 
 describe('Register on the server', () => {
 	it('asks nothing, because only a browser holds the signup cookie', async () => {
@@ -137,6 +195,17 @@ describe('Register code box', () => {
 		screen.form.patchValue({ phone: '9111111111' });
 		expect(screen.codeSentFor('phone')).toBe(false);
 	});
+
+	it('closes when the box it belongs to is emptied', async () => {
+		const { screen } = await render(
+			record({
+				email: fieldState('a@b.co', { codeSent: true }),
+				phone: fieldState('+919000000000', { codeSent: true }),
+			}),
+		);
+		screen.form.patchValue({ email: null, phone: null });
+		expect([screen.codeSentFor('email'), screen.codeSentFor('phone')]).toEqual([false, false]);
+	});
 });
 
 describe('Register.verify', () => {
@@ -183,6 +252,35 @@ describe('Register.verify', () => {
 		expect(gateway.updateSignupField).toHaveBeenLastCalledWith('phone', '+919000000000');
 	});
 
+	it('begins a new sign-up when the open one has ended, with what was typed', async () => {
+		const { screen, gateway } = await render(record({ email: fieldState('a@b.co', { verified: true }) }));
+		screen.form.patchValue({ name: 'Asha', phone: '9000000000' });
+		gateway.updateSignupField.mockReturnValue(ended());
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenCalledExactlyOnceWith({
+			email: 'a@b.co',
+			phone: '+919000000000',
+			displayName: 'Asha',
+		});
+		expect(gateway.requestSignupOtp).toHaveBeenCalledExactlyOnceWith('phone');
+		expect(screen.refusal()).toBeNull();
+		// The new sign-up has no proof of the email yet, and the page shows what the server says.
+		expect(screen.emailState()?.verified).toBe(false);
+	});
+
+	it('says that a Google sign-up has ended, and is ready for another', async () => {
+		const google = record({ origin: 'google', email: fieldState('a@b.co', { verified: true, locked: true }) });
+		const { screen, gateway } = await render(google);
+		screen.form.patchValue({ phone: '9000000000' });
+		gateway.updateSignupField.mockReturnValue(ended());
+		await screen.verify('phone');
+		expect(gateway.startSignup).not.toHaveBeenCalled();
+		expect([screen.refusal(), screen.signup(), screen.showSocial()]).toEqual(['signup_expired', null, true]);
+		expect([screen.form.get('email')?.enabled, screen.form.get('password')?.enabled]).toEqual([true, true]);
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenCalledTimes(1);
+	});
+
 	it('shows a refusal and frees the button', async () => {
 		const { screen, gateway } = await render(record());
 		gateway.requestSignupOtp.mockReturnValue(refused());
@@ -213,6 +311,18 @@ describe('Register.submitCode', () => {
 		await screen.submitCode('email', '123456');
 		expect(screen.refusal()).toBe('account_not_accessible');
 		expect(screen.existingAccountField()).toBeNull();
+	});
+
+	it('lets go of a sign-up that ended while the code was typed', async () => {
+		const later = new Date(Date.now() + 25_000).toISOString();
+		const waiting = record({ email: fieldState('a@b.co', { codeSent: true, resendAvailableAt: later }) });
+		const { screen, gateway } = await render(waiting);
+		screen.changeField('email');
+		gateway.verifySignupOtp.mockReturnValue(ended());
+		await screen.submitCode('email', '123456');
+		expect([screen.refusal(), screen.signup()]).toEqual(['signup_expired', null]);
+		expect([screen.resend.email.waiting, screen.editing.email()]).toEqual([false, false]);
+		expect(screen.form.getRawValue().email).toBe('a@b.co');
 	});
 
 	it('shows a refused code', async () => {
@@ -259,19 +369,30 @@ describe('Register.useDifferentDetails', () => {
 });
 
 describe('Register empty controls', () => {
-	it('sends empty text for controls that hold nothing', async () => {
+	it('leaves out what is not filled in, whichever field is verified first', async () => {
 		const { screen, gateway } = await render();
 		screen.form.patchValue({ name: null, email: null, phone: '9000000000' });
 		await screen.verify('phone');
-		expect(gateway.startSignup.mock.lastCall).toBeDefined();
-		expect((gateway.startSignup.mock.lastCall as unknown[])[0]).toMatchObject({
-			email: '',
+		expect(gateway.startSignup).toHaveBeenLastCalledWith({
+			email: undefined,
+			phone: '+919000000000',
 			displayName: undefined,
 		});
 		const second = await render();
 		second.screen.form.patchValue({ email: 'a@b.co', phone: null });
 		await second.screen.verify('email');
-		expect((second.gateway.startSignup.mock.lastCall as unknown[])[0]).toMatchObject({ phone: '+91' });
+		expect(second.gateway.startSignup).toHaveBeenLastCalledWith({
+			email: 'a@b.co',
+			phone: undefined,
+			displayName: undefined,
+		});
+	});
+
+	it('leaves out an email that shows an error, so the phone can be verified', async () => {
+		const { screen, gateway } = await render();
+		screen.form.patchValue({ email: 'a@', phone: '9000000000' });
+		await screen.verify('phone');
+		expect(gateway.startSignup).toHaveBeenLastCalledWith(expect.objectContaining({ email: undefined }));
 	});
 
 	it('adopts a record with nothing in it over an empty form', async () => {
@@ -293,6 +414,7 @@ describe('Register.submit', () => {
 		);
 		parts.screen.tnc.setValue(true);
 		parts.screen.form.patchValue({
+			name: 'Asha',
 			password: 'long-enough-password',
 			password_confirmation: 'long-enough-password',
 		});
@@ -308,6 +430,35 @@ describe('Register.submit', () => {
 		busy.store.pending.mockReturnValue(true);
 		await busy.screen.submit();
 		expect(busy.store.finaliseSignup).not.toHaveBeenCalled();
+	});
+
+	it('sends the name as it stands when Sign Up is pressed', async () => {
+		const { screen, store, gateway } = await ready();
+		screen.form.patchValue({ name: 'Asha Sen ' });
+		// An answer of the server never puts back the name the sign-up began with.
+		gateway.verifySignupOtp.mockReturnValue(
+			of({ state: { ...screen.signup(), displayName: 'Ash' }, existingAccount: false, accountUsable: true }),
+		);
+		await screen.submitCode('phone', '123456');
+		await screen.submit();
+		expect(store.finaliseSignup).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Asha Sen' }));
+	});
+
+	it.each([['   '], [null], ['আশা']])('stops at a name it cannot use (%s), and its box says why', async (typed) => {
+		const { screen, store } = await ready();
+		screen.form.patchValue({ name: typed });
+		await screen.submit();
+		expect(store.finaliseSignup).not.toHaveBeenCalled();
+		const box = screen.form.get('name');
+		expect(box?.touched).toBe(true);
+		expect(box?.errors).toEqual(typed === 'আশা' ? { englishLetters: true } : { required: true });
+	});
+
+	it('says that the name is missing once it is all that is missing', async () => {
+		const waiting = await render(record());
+		expect(waiting.screen.form.get('name')?.touched).toBe(false);
+		const { screen } = await render(record({ complete: true }));
+		expect(screen.form.get('name')?.touched).toBe(true);
 	});
 
 	it('sends empty text for a password control that holds nothing', async () => {

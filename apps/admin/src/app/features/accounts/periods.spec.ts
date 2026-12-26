@@ -1,9 +1,12 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,10 +14,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { BooksCatchUpGateway } from '@core/accounts/books-catch-up.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PeriodsPage, columnState } from './periods';
+
+import type { GstRegistration } from '@saha-textile/contracts';
 
 /** Accounts › Periods and locks (accounts brief T1, T2, G8), with the "Post them" card under it (AP3). */
 
@@ -29,11 +35,18 @@ const grid = {
 		{ month: '2026-04', part: 'bank', state: 'locked' },
 	],
 	filings: [{ returnType: 'GSTR-3B', month: '2026-04', gstRegistrationId: 'reg_wb' }],
+	// Each GSTIN's next period in order; the one filed is its latest.
+	gstr3bToFile: [
+		{ gstRegistrationId: 'reg_tr', month: '2026-04' },
+		{ gstRegistrationId: 'reg_wb', month: '2026-05' },
+	],
+	gstr3bToTakeBack: [{ gstRegistrationId: 'reg_wb', month: '2026-04' }],
 };
 
 function setup(
 	options: {
 		permissions?: string[];
+		administrator?: boolean;
 		grid?: unknown;
 		registrations?: unknown[];
 		fail?: unknown;
@@ -78,6 +91,7 @@ function setup(
 	TestBed.configureTestingModule({
 		imports: [PeriodsPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: LedgerGateway, useValue: gateway },
@@ -97,7 +111,13 @@ function setup(
 			{ provide: BooksCatchUpGateway, useValue: { summary: () => NEVER, run: () => NEVER } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['accounts.lock']) } },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: signal(options.permissions ?? ['accounts.lock']),
+					administrator: signal(options.administrator ?? false),
+				},
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(PeriodsPage);
@@ -137,7 +157,7 @@ describe('Accounts › Periods and locks', () => {
 		bare.fixture.detectChanges();
 		await vi.waitFor(() => expect(bare.page.activeRegistrations()).toHaveLength(2));
 		await vi.waitFor(() => expect(bare.page.grid.data()).toBeTruthy());
-		expect(bare.page.unfiledRegistrations()).toHaveLength(2);
+		expect(bare.page.toFile('2026-04')).toEqual([]);
 	});
 
 	it('marks a month’s GSTR-3B filed, with its acknowledgement, and says why when it can’t', async () => {
@@ -145,7 +165,9 @@ describe('Accounts › Periods and locks', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.activeRegistrations()).toHaveLength(2));
 		await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+		expect(page.periodOver()).toEqual([{ event: 'period_over', on: null }]);
 		page.openFile(template, '2026-04');
+		expect(page.periodOver()).toEqual([{ event: 'period_over', on: '2026-05-01' }]);
 		expect(page.fileRegistration()).toBe('reg_tr');
 		expect(page.fileGstin()).toBe('16ABCDE1234F1Z5');
 		await page.attachAck();
@@ -160,7 +182,11 @@ describe('Accounts › Periods and locks', () => {
 		page.fileRegistration.set('reg_none');
 		expect(page.fileGstin()).toBe('');
 		page.openFile(template, '2026-05');
-		expect(page.unfiledRegistrations().map((r) => r.id)).toEqual(['reg_wb', 'reg_tr']);
+		expect(page.unfiledRegistrations().map((r) => r.id)).toEqual(['reg_wb']);
+		// A month the server would refuse (still running, or out of order) offers nothing to mark.
+		opened.length = 0;
+		page.openFile(template, '2026-06');
+		expect(opened).toEqual([]);
 
 		const none = setup({ picked: 'dismissed', registrations: [] });
 		none.page.openFile(template, '2026-04');
@@ -173,6 +199,10 @@ describe('Accounts › Periods and locks', () => {
 
 		for (const [fail, words] of [
 			[{ error: { error: { message: 'gst_already_filed' } } }, 'accounts_gst_already_filed'],
+			[
+				{ error: { error: { message: 'gst_earlier_period_unfiled:2026-04' } } },
+				'gst_problem_earlier_period_unfiled',
+			],
 			[new Error('down'), 'accounts_gst_file_failed'],
 		] as const) {
 			const failing = setup({ fail });
@@ -183,6 +213,47 @@ describe('Accounts › Periods and locks', () => {
 		const readOnly = setup({ permissions: [] });
 		readOnly.page.openFile(template, '2026-04');
 		expect(readOnly.modals.open).not.toHaveBeenCalled();
+	});
+
+	it('offers an Administrator the latest filing to take back, and nobody else', async () => {
+		const { fixture, page, notifier } = setup({ administrator: true, picked: {} });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.activeRegistrations()).toHaveLength(2));
+		await vi.waitFor(() => expect(page.toTakeBack('2026-04')).toHaveLength(1));
+		fixture.detectChanges();
+		const link = fixture.nativeElement.querySelector('#periods_take_back_reg_wb') as HTMLElement;
+		expect(link.textContent).toContain('19DBYPS6736R1ZZ');
+		expect(fixture.nativeElement.querySelectorAll('[id^="periods_take_back_"]')).toHaveLength(1);
+		link.click();
+		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalled());
+
+		const accountant = setup();
+		accountant.fixture.detectChanges();
+		await vi.waitFor(() => expect(accountant.page.toTakeBack('2026-04')).toHaveLength(1));
+		accountant.fixture.detectChanges();
+		expect(accountant.fixture.nativeElement.querySelector('[id^="periods_take_back_"]')).toBeNull();
+	});
+
+	it('leaves the filing as it is when taking it back is declined', async () => {
+		const { page, notifier, modals } = setup({ administrator: true, picked: 'dismissed' });
+		// A registration read before its GSTIN is asked about all the same, its number left empty.
+		const registration = { id: 'reg_wb', gstin: null } as unknown as Pick<GstRegistration, 'id' | 'gstin'>;
+		await page.takeBackFiling(registration, '2026-04');
+		expect(modals.open).toHaveBeenCalledTimes(1);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+	});
+
+	it('names who reopened a part today, on that part and month only', async () => {
+		const again = { month: '2026-04', part: 'bank', byName: 'Asha', reopenedOn: '2026-05-02' };
+		const { fixture, page } = setup({ grid: { ...grid, reopened: [again] } });
+		expect(page.reopened('2026-04', ['bank'])).toBeNull();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+		expect([
+			page.reopened('2026-04', ['cash', 'bank']),
+			page.reopened('2026-04', ['sales']),
+			page.reopened('2026-05', ['bank']),
+		]).toEqual([again, null, null]);
 	});
 
 	it('opens Lock a month on a chosen month, this month, the first, or none', async () => {
@@ -198,7 +269,7 @@ describe('Accounts › Periods and locks', () => {
 		await Promise.resolve();
 		expect(page.modalOpen()).toBe(false);
 		page.open(template);
-		const current = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const current = todayInIndia().slice(0, 7);
 		expect(page.lockMonth()).toBe(months.slice(12).includes(current) ? current : '2026-04');
 		page.year.set('last');
 		page.open(template);
@@ -248,5 +319,36 @@ describe('Accounts › Periods and locks', () => {
 			expect(failing.notifier.showError).toHaveBeenCalledWith(expect.stringContaining(words));
 			expect(failing.page.busy()).toBe(false);
 		}
+	});
+
+	it('names the month and the part a refused lock is about, and reads the locks again when another person changed one', async () => {
+		const refused = (code: string, params: object) => ({
+			error: { error: { message: code, issues: [{ code, message: code, params }] } },
+		});
+		const shown = async (code: string, params: object) => {
+			const { fixture, page, gateway, notifier } = setup({ fail: refused(code, params) });
+			const said: [string, Record<string, unknown> | undefined][] = [];
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.grid.data()).toBeTruthy());
+			vi.spyOn(TestBed.inject(TranslocoService), 'translate').mockImplementation(((
+				key: string,
+				params: never,
+			) => {
+				said.push([key, params]);
+				return key;
+			}) as never);
+			await page.lock();
+			expect(notifier.showError).toHaveBeenCalledTimes(1);
+			return { said, reads: gateway.periods.mock.calls.length };
+		};
+		const filed = await shown('reopen_gst_filed', { month: '2026-04', part: 'sales' });
+		expect(filed.said).toContainEqual([
+			'accounts_reopen_gst_filed',
+			{ month: 'April 2026', part: 'accounts_part_sales' },
+		]);
+		expect(filed.reads).toBe(1);
+		const changed = await shown('period_lock_changed', {});
+		expect(changed.said).toContainEqual(['accounts_period_lock_changed', { month: '', part: 'accounts_part_' }]);
+		expect(changed.reads).toBe(2);
 	});
 });

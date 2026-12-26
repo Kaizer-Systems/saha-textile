@@ -9,6 +9,7 @@ import {
 import type { GeoDataPort, StoragePort } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { CountryListService } from '../countries/country-list.service';
 import { GEO_DATA_PORT, STORAGE_PORT } from '../infra/tokens';
 import { GeoController } from './geo.controller';
 
@@ -29,7 +30,10 @@ export function buildGeoData(config: AppConfig, storage: StoragePort): ManifestG
 
 @Module({
 	controllers: [GeoController],
-	providers: [{ provide: GEO_DATA_PORT, useFactory: buildGeoData, inject: [APP_CONFIG, STORAGE_PORT] }],
+	providers: [
+		{ provide: GEO_DATA_PORT, useFactory: buildGeoData, inject: [APP_CONFIG, STORAGE_PORT] },
+		CountryListService,
+	],
 	exports: [GEO_DATA_PORT],
 })
 export class GeoModule implements OnApplicationBootstrap {

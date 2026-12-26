@@ -6,8 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
-import { apiProblem } from '@core/purchasing/purchasing-format';
-import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { quantityText } from './transfer-format';
@@ -133,7 +132,7 @@ export class TransferBackPopup {
 			);
 			this.modal.close(sent);
 		} catch (error) {
-			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+			this.problem.set(transferProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

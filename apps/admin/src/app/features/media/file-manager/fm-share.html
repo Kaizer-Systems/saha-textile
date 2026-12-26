@@ -201,13 +201,12 @@
 			</div>
 			@if (expiry() === 'date') {
 			<div class="col-md-5 offset-md-5">
-				<input
-					type="date"
-					class="form-control"
-					id="fm_share_date"
-					[attr.aria-label]="'fm_share_expiry_date' | transloco"
-					[value]="date()"
-					(change)="date.set($any($event.target).value)"
+				<app-date-box
+					#newEnd
+					boxId="fm_share_date"
+					field="shareLink.expiresAt"
+					[label]="'fm_share_expiry_date' | transloco"
+					[(value)]="date"
 				/>
 			</div>
 			}
@@ -277,12 +276,12 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'fm_share_link' | transloco }}</th>
-					<th>{{ 'fm_share_who_short' | transloco }}</th>
-					<th>{{ 'fm_share_stops' | transloco }}</th>
-					<th>{{ 'fm_share_opened' | transloco }}</th>
-					<th>{{ 'fm_share_made_by' | transloco }}</th>
-					<th></th>
+					<th class="holds-text">{{ 'fm_share_link' | transloco }}</th>
+					<th class="holds-text">{{ 'fm_share_who_short' | transloco }}</th>
+					<th class="holds-choice">{{ 'fm_share_stops' | transloco }}</th>
+					<th class="holds-date">{{ 'fm_share_opened' | transloco }}</th>
+					<th class="holds-person">{{ 'fm_share_made_by' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -309,11 +308,13 @@
 								(update)="changing.set({ id: link.id, expiry: $any($event.value), date: change.date })"
 							/>
 							@if (change.expiry === 'date') {
-							<input
-								type="date"
-								class="form-control form-control-sm"
-								[attr.aria-label]="'fm_share_expiry_date' | transloco"
-								(change)="changing.set({ id: link.id, expiry: change.expiry, date: $any($event.target).value })"
+							<app-date-box
+								#changedEnd
+								field="shareLink.expiresAt"
+								[label]="'fm_share_expiry_date' | transloco"
+								[value]="change.date"
+								[saved]="lastDay(link.expiresAt)"
+								(valueChange)="changing.set({ id: link.id, expiry: change.expiry, date: $event })"
 							/>
 							}
 							<button
@@ -337,7 +338,14 @@
 						<small class="d-block text-muted">{{ link.lastOpenedAt | date: 'd MMM, HH:mm' }}</small>
 						}
 					</td>
-					<td>{{ link.createdByName ?? '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="link.createdByName ?? '—'"
+						>
+							{{ link.createdByName ?? '—' }}
+						</span>
+					</td>
 					<td>
 						@if (link.state === 'active' && canShare()) {
 						<ul id="actions">

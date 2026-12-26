@@ -8,13 +8,12 @@
 			<small class="text-muted">{{ monthName() }} · {{ view.data()?.gstin ?? '—' }}</small>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
-				id="gstr2b_month"
-				type="month"
-				[attr.aria-label]="'gstr2b_month' | transloco"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+			<app-date-box
+				boxId="gstr2b_month"
+				field="gstr2b.month"
+				[label]="'gstr2b_month' | transloco"
+				[required]="true"
+				[(value)]="month"
 			/>
 			<select
 				class="form-select w-auto"
@@ -79,29 +78,69 @@
 		}
 	</div>
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-sm table">
 			<thead>
 				<tr>
-					<th>{{ 'gstr2b_col_supplier' | transloco }}</th>
-					<th>{{ 'gstr2b_col_bill' | transloco }}</th>
-					<th>{{ 'gstr2b_col_books' | transloco }}</th>
-					<th>{{ 'gstr2b_col_2b' | transloco }}</th>
-					<th>{{ 'gstr2b_col_result' | transloco }}</th>
-					<th>{{ 'gstr2b_col_ims' | transloco }}</th>
+					<th class="holds-name">{{ 'gstr2b_col_supplier' | transloco }}</th>
+					<th class="holds-choice">{{ 'gstr2b_col_bill' | transloco }}</th>
+					<th class="holds-text">{{ 'gstr2b_col_books' | transloco }}</th>
+					<th class="holds-text">{{ 'gstr2b_col_2b' | transloco }}</th>
+					<th class="holds-pill">{{ 'gstr2b_col_result' | transloco }}</th>
+					<th class="holds-pill">{{ 'gstr2b_col_ims' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of v.rows; track row.key) {
 				<tr>
 					<td>
-						{{ row.supplierName || row.supplierGstin }}
+						<span
+							class="name-lines"
+							[title]="row.supplierName || row.supplierGstin"
+						>
+							{{ row.supplierName || row.supplierGstin }}
+						</span>
 						<small class="text-muted d-block">{{ row.supplierGstin }}</small>
 					</td>
 					<td class="text-nowrap">
-						{{ row.number }}
-						<small class="text-muted d-block">
-							{{ day(row.date) }}{{ row.entryNumber ? ' · ' + row.entryNumber : '' }}
+						<span class="d-inline text-nowrap">{{ row.number }}</span>
+						&ngsp;
+						<small
+							class="text-muted d-block"
+							[innerHTML]="day(row.date) + (row.entryNumber ? ' · ' + row.entryNumber : '') | wholeNumbers"
+						></small>
+						@if (row.amends) {
+						<small class="d-block">{{ 'gstr2b_amends' | transloco: { number: row.amends } }}</small>
+						} @if (row.pair; as pair) {
+						<small class="d-block">
+							{{ 'gstr2b_pair' | transloco: { bill: pair.billNumber, entry: pair.entryNumber || '—' } }}
 						</small>
+						@if (pair.ourNote) {
+						<small class="d-block">{{ 'gstr2b_pair_ours' | transloco: { number: pair.ourNote } }}</small>
+						} } @if (row.tie; as tie) { @if (v.locked || !canEdit()) { @if (noteBillNumber(tie); as bill) {
+						<small class="d-block">{{ 'gstr2b_note_on' | transloco: { bill } }}</small>
+						} } @else {
+						<select
+							class="form-select form-select-sm w-auto"
+							[attr.aria-label]="'gstr2b_note_bill' | transloco"
+							[disabled]="busy()"
+							[ngModel]="noteBill(tie)"
+							(ngModelChange)="sayNoteBill(row, $event)"
+						>
+							<option
+								value=""
+								disabled
+							>
+								{{ 'gstr2b_note_bill' | transloco }}
+							</option>
+							@for (one of tie.choices; track one.billId) {
+							<option [value]="one.billId">
+								{{ one.number }} · {{ day(one.date) }}{{ one.gone ? ' · ' + ('gstr2b_note_voided' |
+								transloco) : '' }}
+							</option>
+							}
+							<option value="none">{{ 'gstr2b_note_none' | transloco }}</option>
+						</select>
+						} }
 					</td>
 					<td class="text-nowrap">{{ side(row.books) }}</td>
 					<td class="text-nowrap">{{ side(row.twoB) }}</td>
@@ -112,6 +151,13 @@
 								transloco }}
 							</span>
 						</div>
+						@if (row.before) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_before' | transloco: { amount: credit(row.before) } }}
+						</small>
+						} @if (row.effect && (row.before || row.giveBack) && row.action === 'accept') {
+						<small class="d-block">{{ 'gstr2b_effect' | transloco: { amount: credit(row.effect) } }}</small>
+						}
 					</td>
 					<td>
 						@if (row.result === 'only_books' || v.locked || !canEdit()) {
@@ -128,8 +174,37 @@
 							<option [value]="a">{{ 'gstr2b_action_' + a | transloco }}</option>
 							}
 						</select>
+						} @if (row.fromMonth) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_from_month' | transloco: { month: monthWords(row.fromMonth) } }}
+						</small>
 						} @if (row.result !== 'matched') {
 						<small class="text-muted d-block">{{ 'gstr2b_hint_' + row.result | transloco }}</small>
+						} @if (row.pair && row.kind === 'credit') { @if (row.pair.claimed; as claimed) {
+						<small class="text-muted d-block">
+							{{ 'gstr2b_pair_claimed' | transloco: { amount: credit(claimed) } }}
+						</small>
+						} @else {
+						<small class="text-danger d-block">{{ 'gstr2b_pair_unclaimed' | transloco }}</small>
+						} } @if (row.tie; as tie) { @if (tie.asks) {
+						<small class="text-danger d-block text-wrap">{{ 'gstr2b_note_ask' | transloco }}</small>
+						} @else if (tie.how === 'only') {
+						<small class="text-muted d-block text-wrap">{{ 'gstr2b_note_only' | transloco }}</small>
+						} } @if (row.mostBack && row.action === 'accept') {
+						<small class="d-block">
+							{{ 'gstr2b_gives_back' | transloco: { amount: credit(row.giveBack ?? row.mostBack) } }} @if
+							(canEdit() && !v.locked) {
+							<button
+								type="button"
+								class="btn btn-sm ms-1 p-0"
+								[disabled]="busy()"
+								[title]="'gstr2b_give_back' | transloco"
+								(click)="openBack(backTemplate, row)"
+							>
+								<i class="ri-pencil-line"></i>
+							</button>
+							}
+						</small>
 						}
 					</td>
 				</tr>
@@ -151,4 +226,62 @@
 		{{ claimText() }}
 	</p>
 	}
+	<ng-template
+		#backTemplate
+		let-modal
+	>
+		@if (backRow(); as row) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'gstr2b_give_back_title' | transloco: { number: row.number } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<p class="small text-muted">
+				{{ 'gstr2b_give_back_help' | transloco: { amount: row.mostBack ? credit(row.mostBack) : '—' } }}
+			</p>
+			<div class="row g-3">
+				@for (h of ['igst', 'cgst', 'sgst']; track h) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						[for]="'gstr2b_back_' + h"
+					>
+						{{ h.toUpperCase() }} (₹)
+					</label>
+					<input
+						class="form-control"
+						numbersOnly="2"
+						[id]="'gstr2b_back_' + h"
+						[ngModel]="h === 'igst' ? back().igst : h === 'cgst' ? back().cgst : back().sgst"
+						(ngModelChange)="setBack(h, $event)"
+					/>
+				</div>
+				}
+			</div>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="gstr2b_back_save"
+				[disabled]="busy()"
+				(click)="saveBack(row)"
+			>
+				{{ 'gstr2b_give_back_save' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
 </app-page-wrapper>

@@ -12,16 +12,23 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'ar_role' | transloco }}</th>
-					<th>{{ 'ar_used_by' | transloco }}</th>
-					<th>{{ 'ar_ledger' | transloco }}</th>
-					<th>{{ 'ar_from_template' | transloco }}</th>
+					<th class="holds-name">{{ 'ar_role' | transloco }}</th>
+					<th class="holds-text">{{ 'ar_used_by' | transloco }}</th>
+					<th class="holds-choice">{{ 'ar_ledger' | transloco }}</th>
+					<th class="holds-text">{{ 'ar_from_template' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of roles.data() ?? []; track row.key) {
 				<tr>
-					<td class="text-start">{{ roleName(row.key) }}</td>
+					<td class="text-start">
+						<span
+							class="name-lines"
+							[title]="roleName(row.key)"
+						>
+							{{ roleName(row.key) }}
+						</span>
+					</td>
 					<td class="text-start">{{ usedBy(row) }}</td>
 					<td class="text-start">
 						@if (canEdit() && row.target === 'ledger') {

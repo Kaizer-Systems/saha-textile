@@ -3,7 +3,7 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -78,8 +78,10 @@ year: `2025-26`, or `2026` for a year starting in January). No statement code ho
 it come: profit and loss's opening period when no `from` is given, a balance sheet's own column start and its compared
 day (the day before the year starts), the PDF and Excel footer's "FY 2025-26" when the period is exactly that year,
 and the builder preview's P&L by location period (this financial year to today, India's day). Whether a period is a
-whole year ("for the year ended") is any twelve months to its last day. The compared column is blank when it lies
-before the books start, whatever month the year starts in.
+whole year ("for the year ended") is any twelve months to its last day. The year before starts twelve months before the
+first day and ends on the last day a year earlier, a February always at its end: 1 March 2028 to 28 February 2029 stands
+beside 1 March 2027 to 29 February 2028. The compared column is blank when it lies before the books start, whatever month
+the year starts in.
 
 **Bank overdraft rule.** A ledger under the cash in hand or bank accounts groups with a credit balance on a column's
 day is a bank overdraft, never negative money. For that column it leaves the line that reads it and is counted on
@@ -117,6 +119,21 @@ adds a note after the lines' notes: each demand under appeal on the statement's 
 under protest, from the day the appeal was filed until its decision, largest first ("GC/26-27/0001 · Income tax, FY
 2023-24: assessment order of 12 Nov 2026, under appeal"), and their total. It sits under no line and changes no figure;
 it prints in the PDF and the Excel file like every note, and on screen below the statement when Show notes is on.
+
+**What the year's close settled by a person's word.** [Closing a year](./year-close.md) accepts three things on a
+reason instead of on the books, and the year's statements say each one in words, last of the notes, with the reason
+given:
+
+| Note                             | On                                                                           | Says                                                                                                                                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stock count at the year end**  | The balance sheet as at a financial year's last day                          | Each warehouse that was not physically counted; each settled by a full count further from the year's last day than the company's distance, with the count's number, its day and how many days away |
+| **Payroll paid outside the app** | The profit and loss account for any period that holds a month marked as such | The months, those with the same reason on one line                                                                                                                                                 |
+
+They have no amounts and sit under no line (`kind` `stockCount` or `payrollOutside`, the lines in `texts`). A closed
+year's stock note reads what its close kept (`stockBasis`); while the year is open it is worked out from the marks on
+the year's record. Both print in the PDF and the Excel file like every note, and show on screen below the statement
+when Show notes is on; the files, which are in English, say "the accounting software" where the screen says "the app".
+A location's own statement carries the stock note for its own warehouse.
 
 A proprietor's owner's funds note is the capital account: As on the first day of the year, Add: capital brought in,
 Add: profit or Less: loss for the year, Less: drawings, Other entries when something else touched the capital, and As
@@ -185,7 +202,8 @@ who have every location, and anyone else gets `403 location_out_of_scope`
 The statement carries the layout's `rows` and, for the screens and files, `kind`, `from`, `to`, `compare`
 (`{ from, to, blank }` or null), `booksStartOn`, `financialYear` (`{ from, to, label }`, the company's financial year
 its last day falls in), `location`, `company` (the header), `lines`, `notes` and `checks`. Profit and loss by location
-carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`.
+carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`, and a
+statement whose layout isn't installed (Settings › Accounts templates) with `statement_not_installed`.
 
 ### Outstanding with ageing as at a day
 
@@ -208,7 +226,8 @@ printed after April's entries exist; a day after today is refused with `ageing_a
     - a self-invoice from the day it was issued until the day it was cancelled, at its taxable value (the reverse-charge
       tax is ours to pay), less its payment vouchers with TDS; a self-invoice made by a bill from abroad is that bill's
       own posting and is counted with the bill;
-    - the business account's set-offs and their reversals, by their day.
+    - the set-offs on any of these (`businessSetOffs`, with their TDS), each from its day until the day it was undone;
+    - the business account's set-offs recorded before set-offs entered the books, and their reversals, by their day.
 
     A bill paid beyond what it owed, and a set-off, settle the supplier's oldest dues first; a supplier owed nothing
     overall is left out. Money paid before a bill sits in Advances to suppliers until it is set against a bill, so it is

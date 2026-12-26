@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	IMPORT_TEXT_MAX_CHARS,
 	BooksExportFile,
 	BooksExportFormat,
 	BooksExportQuery,
@@ -36,10 +37,10 @@ describe('bringing books in', () => {
 		});
 	});
 
-	it('refuses an empty file, one over five million letters, a long name, an unknown source or a bad day', () => {
+	it('refuses an empty file, one over the largest a file may be, a long name, an unknown source or a bad day', () => {
 		refused(ImportInput.safeParse({ ...input, text: '' }).success);
-		accepted(ImportInput.safeParse({ ...input, text: 'x'.repeat(5_000_000) }).success);
-		refused(ImportInput.safeParse({ ...input, text: 'x'.repeat(5_000_001) }).success);
+		accepted(ImportInput.safeParse({ ...input, text: 'x'.repeat(IMPORT_TEXT_MAX_CHARS) }).success);
+		refused(ImportInput.safeParse({ ...input, text: 'x'.repeat(IMPORT_TEXT_MAX_CHARS + 1) }).success);
 		refused(ImportInput.safeParse({ ...input, fileName: 'x'.repeat(201) }).success);
 		refused(ImportInput.safeParse({ ...input, source: 'quickbooks' }).success);
 		refused(ImportInput.safeParse({ ...input, start: 'today' }).success);

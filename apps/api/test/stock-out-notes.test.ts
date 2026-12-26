@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Order, type StockOutNote, type StockOutNoteView, StockOutRowWrite } from '@saha-textile/contracts';
+import { orderMoney } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockOutNotesController } from '../src/stock-out-notes/stock-out-notes.controller';
 import { stockOutNoteData } from '../src/stock-out-notes/stock-out-note-print';
 import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('sn_problem_', 'ord_problem_', 'inv_problem_');
 
 /** Order to Invoice brief (approved 22 Dec 2026): the stock-out note, pictures 1, 7 and 21. */
 
@@ -47,7 +51,14 @@ type Setup = {
 	notes?: StockOutNote[];
 	scope?: { all: boolean; ids: string[] };
 	metre?: string[];
-	earlier?: { status: string; totalINR: number }[];
+	earlier?: {
+		status: string;
+		totalINR: number;
+		roundOffINR?: number;
+		lines: { lineId: string; quantity: number }[];
+	}[];
+	/** Products with no stock record of their own. */
+	stockless?: string[];
 	users?: Record<string, unknown>;
 };
 function setup(options: Setup = {}) {
@@ -78,6 +89,7 @@ function setup(options: Setup = {}) {
 			get: async (id: string) => notes.find((n) => n.id === id) ?? null,
 			forOrder: async (orderId: string) => notes.filter((n) => n.orderId === orderId),
 			openPieces: async () => [],
+			invoicedAwaitingDispatch: async () => [],
 		},
 		{ findById: async () => order },
 		{
@@ -103,11 +115,29 @@ function setup(options: Setup = {}) {
 			findById: async (id: string) => ({ id, soldBy: (options.metre ?? []).includes(id) ? 'metre' : 'piece' }),
 		} as never,
 		{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
-		{ variantIdOf: async (line: { variationId: string }) => line.variationId } as never,
+		{
+			variantIdOf: async (line: { productId: string; variationId: string | null }) => {
+				if (options.stockless?.includes(line.productId)) throw new ConflictException('variant_missing');
+				return line.variationId;
+			},
+		} as never,
 		{ issue: async () => `SN/26-27/${String(++numbers).padStart(6, '0')}` } as never,
 		{ scope: async () => options.scope ?? { all: true, ids: [] } } as never,
 		{ sellerOf: async () => ({ name: 'Saha Textile', lines: ['Barasat warehouse'] }), renderActive } as never,
-		{ changeStatus } as never,
+		{
+			changeStatus,
+			// The order money rule over the order as it stands, with what its balance says was paid.
+			moneyOf: async (o: Order) => ({
+				money: orderMoney({
+					cancelled: false,
+					wholeRupees: o.wholeRupees === true,
+					lines: o.lines,
+					couponINR: o.balance?.couponINR ?? 0,
+					shippingINR: o.balance?.shippingINR ?? 0,
+					payments: [{ id: 'pay_1', amountINR: o.balance?.paidINR ?? 0, state: 'received' }],
+				}),
+			}),
+		} as never,
 		{
 			listForOrder: async () => options.earlier ?? [],
 			nextNumber: async (locationId: string) => (locationId === 'loc_gone' ? null : 'TI/26-27/000002'),
@@ -261,18 +291,35 @@ describe('the stock-out note', () => {
 			paidINR: 8379,
 			leftINR: null,
 			invoiceNumber: 'TI/26-27/000002',
+			heldAs: { damaged: 1, check: 0, missing: 0 },
 		});
 		expect(mad?.preview.leftINR).toBeNull();
-		// The last place, after Barasat's ₹4,229 invoice: no delivery, money left worked out.
+		// The last place, after Barasat's invoice (₹4,229.40 stated as ₹4,229): no delivery, and the money of the piece
+		// left out there (₹2,100 less half the coupon) is still with the shop.
+		const billed = {
+			...order,
+			wholeRupees: true,
+			lines: order.lines.map((line) =>
+				line.lineId === 'a' ? { ...line, leftOut: [{ quantity: 1, reason: 'damaged', comment: '' }] } : line,
+			),
+		} as Order;
 		const last = setup({
-			order,
+			order: billed,
 			notes: [
 				{ ...(first.notes[0] as StockOutNote), status: 'invoiced' },
 				{ ...(first.notes[1] as StockOutNote) },
 			],
 			earlier: [
-				{ status: 'issued', totalINR: 4229 },
-				{ status: 'cancelled', totalINR: 1 },
+				{
+					status: 'issued',
+					totalINR: 4229,
+					roundOffINR: -0.4,
+					lines: [
+						{ lineId: 'a', quantity: 1 },
+						{ lineId: 'b', quantity: 1 },
+					],
+				},
+				{ status: 'cancelled', totalINR: 1, lines: [{ lineId: 'c', quantity: 1 }] },
 			],
 		});
 		const only = (await last.service.list('ord_1', OWNER)).find((n) => n.status === 'open');
@@ -283,6 +330,7 @@ describe('the stock-out note', () => {
 			paidINR: 8379,
 			leftINR: 2050,
 			invoiceNumber: 'TI/26-27/000002',
+			heldAs: { damaged: 0, check: 0, missing: 0 },
 		});
 	});
 
@@ -290,8 +338,10 @@ describe('the stock-out note', () => {
 		const packed = setup({ order: makeOrder({ status: 'packed' }) });
 		expect(await packed.service.list('ord_1', OWNER)).toEqual([]);
 		expect(packed.insert).not.toHaveBeenCalled();
-		const empty = setup({ order: makeOrder({ lines: [saree('m', 'v_m', { madeToOrder: true })] }) });
-		expect(await empty.service.list('ord_1', OWNER)).toEqual([]);
+		// Every piece of its only line was left out already: nothing to check.
+		const decided = makeOrder({ lines: [saree('a', 'v_a')] });
+		Object.assign(decided.lines[0] as object, { leftOut: [{ quantity: 1, reason: 'damaged', comment: '' }] });
+		expect(await setup({ order: decided }).service.list('ord_1', OWNER)).toEqual([]);
 		const unassigned = setup({ order: makeOrder({ shipsFromLocationId: null }) });
 		expect(await unassigned.service.sync('ord_1', null)).toEqual([]);
 		const raced = setup();
@@ -534,6 +584,109 @@ describe('the stock-out note: what it shows when things have moved on', () => {
 	});
 });
 
+describe('the stock-out note as people see it', () => {
+	const cantGo = (over: Record<string, unknown> = {}) => mark({ check: 'cant_go', reason: 'damaged', ...over });
+
+	it('is made only by someone who works at a place of the order; anyone else reads it as it stands (OS-23)', async () => {
+		const looker = setup({ scope: { all: false, ids: ['loc_mad'] } });
+		expect(await looker.service.list('ord_1', OWNER)).toEqual([]);
+		expect(looker.insert).not.toHaveBeenCalled();
+		const works = setup({ scope: { all: false, ids: ['loc_bar'] } });
+		expect((await works.service.list('ord_1', OWNER)).map((note) => note.mine)).toEqual([true]);
+		const cancelled = { ...(works.notes[0] as StockOutNote), id: 'sn_old', status: 'cancelled' as const };
+		const reads = setup({ notes: [...works.notes, cancelled], scope: { all: false, ids: ['loc_mad'] } });
+		expect((await reads.service.list('ord_1', OWNER)).map((note) => [note.id, note.mine])).toEqual([
+			[works.notes[0]?.id, false],
+		]);
+		expect(reads.save).not.toHaveBeenCalled();
+	});
+
+	it('lists a made-to-order piece as being made, with no spare to send instead (OS-02)', async () => {
+		const order = makeOrder({
+			lines: [
+				saree('m', 'v_c', { madeToOrder: true }),
+				saree('n', 'v_n', { madeToOrder: true }),
+				saree('o', null as never, { madeToOrder: true }),
+			],
+		});
+		const { service, notes } = setup({ order, stockless: ['p_n', 'p_o'] });
+		const [view] = await service.list('ord_1', OWNER);
+		// Without a stock record of its own the row names the variant, or the product.
+		expect(view?.rows.map((row) => [row.variantId, row.madeToOrder, row.spare])).toEqual([
+			['v_c', true, 0],
+			['v_n', true, 0],
+			['p_o', true, 0],
+		]);
+		await expect(
+			service.check('ord_1', notes[0]?.id as string, 'm~1', cantGo({ outcome: 'swap' }), OWNER),
+		).rejects.toMatchObject({ message: 'stock_out_swap_made_to_order' });
+	});
+
+	it('counts cloth sold by the metre in metres', async () => {
+		const { service } = setup({
+			metre: ['p_b'],
+			order: makeOrder({ lines: [saree('a', 'v_a'), saree('b', 'v_b')] }),
+		});
+		expect((await service.list('ord_1', OWNER))[0]?.rows.map((row) => row.unit)).toEqual(['piece', 'metre']);
+	});
+
+	it('says what will be left for the buyer once this last note is decided', async () => {
+		const balance = {
+			goodsINR: 10_500,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 10_500,
+			paidINR: 10_500,
+			dueINR: 0,
+			paidAheadINR: 0,
+		};
+		const order = makeOrder({
+			balance,
+			lines: [
+				saree('a', 'v_a', { quantity: 3, lineTotalINR: 6300, lineTotalPaid: 6300 }),
+				saree('b', 'v_b'),
+				saree('c', 'v_c'),
+			],
+		});
+		// One of the three was left out on an earlier note of this place.
+		Object.assign(order.lines[0] as object, { leftOut: [{ quantity: 1, reason: 'stained', comment: '' }] });
+		const { service, notes } = setup({ order });
+		await service.sync('ord_1', null);
+		const id = notes[0]?.id as string;
+		await service.check('ord_1', id, 'a~1', cantGo(), OWNER);
+		await service.check('ord_1', id, 'b~1', cantGo({ reason: 'missing', revision: 1 }), OWNER);
+		const [view] = await service.list('ord_1', OWNER);
+		expect(view?.preview).toMatchObject({ paidINR: 10_500, leftINR: 6300, heldAs: { damaged: 1, missing: 1 } });
+	});
+
+	it('refuses another one of the same with no free piece left at this place (OS-12)', async () => {
+		const { service, notes } = setup({
+			order: makeOrder({ lines: [saree('a', 'v_a'), saree('c', 'v_c', { quantity: 2 })] }),
+		});
+		await service.sync('ord_1', null);
+		const id = notes[0]?.id as string;
+		const swap = (rowId: string, revision: number) =>
+			service.check('ord_1', id, rowId, cantGo({ outcome: 'swap', revision }), OWNER);
+		// Nothing of `a` on record here; one free piece of `c`, for one of its two.
+		await expect(swap('a~1', 0)).rejects.toMatchObject({ message: 'stock_out_swap_no_spare' });
+		await expect(swap('c~1', 0)).resolves.toMatchObject({ revision: 1 });
+		await expect(swap('c~2', 1)).rejects.toMatchObject({ message: 'stock_out_swap_no_spare' });
+	});
+
+	it('is not marked while a payment dispute holds the order (A-46)', async () => {
+		const open = setup();
+		await open.service.sync('ord_1', null);
+		const order = makeOrder({
+			disputeHolds: [{ disputeId: 'dsp_1', caseId: 'PP-D-1', state: 'open', since: '2026-12-22T00:00:00.000Z' }],
+		});
+		const held = setup({ notes: open.notes, order });
+		await expect(
+			held.service.check('ord_1', open.notes[0]?.id as string, 'a~1', mark({ check: 'good' }), OWNER),
+		).rejects.toMatchObject({ message: 'order_held_by_dispute' });
+		expect(held.save).not.toHaveBeenCalled();
+	});
+});
+
 describe('the printed stock-out note (picture 21)', () => {
 	const seller = { name: 'Saha Textile', lines: ['Barasat warehouse', '14 Jessore Road, Barasat, 700124'] } as never;
 	const note = (rows: StockOutNote['rows']): StockOutNote =>
@@ -649,12 +802,17 @@ describe('the stock-out note routes', () => {
 			check: vi.fn(async () => ({ id: 'sn_1' })),
 			print: vi.fn(async () => ({ number: 'SN/26-27/000001', pdf: new Uint8Array([1]) })),
 		};
-		const invoicing = { invoice: vi.fn(async () => ({ invoice: { id: 'ti_7' } })) };
+		const invoicing = {
+			invoice: vi.fn(async () => ({ invoice: { id: 'ti_7' } })),
+			close: vi.fn(async () => ({ nothingToSend: true })),
+		};
 		const controller = new StockOutNotesController(notes as never, invoicing as never);
 		expect(await controller.invoice('ord_1', 'sn_1', { revision: 3, moneyLeft: 'hold' }, OWNER)).toEqual({
 			invoice: { id: 'ti_7' },
 		});
 		expect(invoicing.invoice).toHaveBeenCalledWith('ord_1', 'sn_1', { revision: 3, moneyLeft: 'hold' }, OWNER);
+		expect(await controller.close('ord_1', 'sn_1', { revision: 3 }, OWNER)).toEqual({ nothingToSend: true });
+		expect(invoicing.close).toHaveBeenCalledWith('ord_1', 'sn_1', { revision: 3 }, OWNER);
 		expect(await controller.list('ord_1', OWNER)).toEqual([]);
 		expect(await controller.check('ord_1', 'sn_1', 'a~1', mark({ check: 'good' }), OWNER)).toEqual({ id: 'sn_1' });
 		const headers: Record<string, string> = {};

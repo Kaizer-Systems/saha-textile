@@ -17,6 +17,8 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	bankOfFeeInvoice,
+	DocumentUndo,
 	FeeInvoiceWrite,
 	type FeeInvoice,
 	type FeeInvoiceBooked,
@@ -27,12 +29,19 @@ import {
 	FeeInvoiceBookedQuery,
 } from '@saha-textile/contracts';
 import {
-	chainOf,
+	bankInvoicePosting,
+	billedGstRate,
 	defaultStockLocation,
 	feeAdjustmentPosting,
 	feeBankPosting,
+	gstRatesOn,
+	istDay,
+	lapsedCreditKey,
+	ledgerClass,
 	methodOf,
+	payoutOfProvider,
 	receiptLanding,
+	type BankChargesBooked,
 	type LedgerRef,
 	type LocationRepository,
 	type MoneyLandingRepository,
@@ -42,9 +51,14 @@ import {
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { billedMonthFacts } from '../date-rules/records-books';
 import {
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
@@ -52,18 +66,29 @@ import {
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { gstLaw } from '../gst/gst-law-entries';
+import { InputTaxDocuments } from '../gst/input-tax-documents';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { BillRegister } from '../purchasing/bill-register';
 
 import { ExpenseBillsService } from './expense-bills';
 import { EveryPlaceOnly } from '../locations/place.decorator';
+import { everyPage } from '../common/every-page';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
+
+/**
+ * NB-01: the key of one of an invoice's match postings. An invoice never unmatched keeps the keys it always had;
+ * after each undo the next match's keys carry the run, so it is a new entry that still posts once.
+ */
+const matchKey = (invoice: Pick<FeeInvoice, 'id' | 'matchRun'>, part: 'adjustment' | 'bank'): string =>
+	invoice.matchRun ? `feeInvoice:${invoice.id}:${part}:${invoice.matchRun}` : `feeInvoice:${invoice.id}:${part}`;
 
 /** The charges ledger a provider's kind books to when its row names none (as payouts do). */
 const KIND_CHARGES: Record<string, string> = {
@@ -78,6 +103,51 @@ const PAYOUT_KIND: Record<string, SettlementKind> = {
 	gateway: 'gateway',
 };
 
+/**
+ * Whether a matched invoice itself holds the provider's paper in the register: every charge on it is already paid. One
+ * with charges still to be paid makes an expense bill of the same number, which holds it. A saved invoice books nothing
+ * and holds nothing.
+ */
+const holdsItsPaper = (invoice: Pick<FeeInvoice, 'lines'>): boolean =>
+	invoice.lines.every((line) => line.how !== 'toBePaid');
+const holderOf = (invoice: Pick<FeeInvoice, 'id' | 'number'>) => ({
+	kind: 'feeInvoice' as const,
+	id: invoice.id,
+	parentId: null,
+	number: invoice.number,
+	paperNumber: invoice.number,
+});
+
+/** A bank's charges as an invoice keeps what the books hold for it: `payouts` counts its entries. */
+const bankBooked = ({ chargesPaise, tax, entries }: BankChargesBooked): FeeInvoiceBooked => ({
+	chargesPaise,
+	gstPaise: tax.igst + tax.cgst + tax.sgst,
+	payouts: entries,
+});
+
+/**
+ * How a bank's invoice splits what the account paid, beside how the books hold it. Refused while the two totals differ,
+ * naming both: a charge on the statement is not in the books yet, or the invoice is another month's.
+ */
+function bankSplit(invoice: Pick<FeeInvoice, 'lines' | 'interState'>, charged: BankChargesBooked) {
+	const typed = (pick: 'taxableINR' | 'gstINR') => invoice.lines.reduce((sum, line) => sum + paise(line[pick]), 0);
+	const chargesPaise = typed('taxableINR');
+	const gstPaise = typed('gstINR');
+	const { chargesPaise: charges, gstPaise: gst } = bankBooked(charged);
+	const rows = bankInvoicePosting(
+		charged,
+		{ chargesPaise, gstPaise, interState: invoice.interState },
+		{ role: 'bank_charges' },
+	);
+	if (rows) return { rows, chargesPaise, gstPaise };
+	throw new BadRequestException(
+		accountsRefusal('fee_invoice_bank_total_differs', {
+			invoiceINR: (chargesPaise + gstPaise) / 100,
+			booksINR: (charges + gst) / 100,
+		}),
+	);
+}
+
 /** A month's first and last days. */
 export function monthDays(month: string): [string, string] {
 	const [year, mon] = month.split('-').map(Number) as [number, number];
@@ -87,18 +157,14 @@ export function monthDays(month: string): [string, string] {
 
 /**
  * H8: the payouts a provider's month booked: a card machine provider's or courier's by its row (or a row inside it), a
- * gateway's by its name.
+ * gateway's by the gateway its row stands for, whatever name was typed on the payout (core `payoutOfProvider`).
  */
 export function bookedFrom(
 	payouts: readonly Settlement[],
 	rows: readonly PaymentMethodNode[],
 	row: PaymentMethodNode,
 ): FeeInvoiceBooked {
-	const mine = payouts.filter((payout) =>
-		row.kind === 'gateway'
-			? payout.provider.trim().toLowerCase() === row.name.en.trim().toLowerCase()
-			: !!payout.methodRowId && chainOf(rows, payout.methodRowId).some((level) => level.id === row.id),
-	);
+	const mine = payouts.filter((payout) => payoutOfProvider(payout, rows, row));
 	return {
 		chargesPaise: mine.reduce((sum, payout) => sum + payout.chargesPaise, 0),
 		gstPaise: mine.reduce((sum, payout) => sum + payout.gstPaise, 0),
@@ -111,7 +177,12 @@ export function bookedFrom(
  * card machine provider, a courier, a gateway) sends one invoice a month; its lines are typed from it, each saying how it
  * was paid. Match posts once: the difference between the invoice's kept charges and what the payouts booked, as an
  * adjustment against the provider's clearing (R10-D4); charges debited from our bank, against that bank; charges still
- * to be paid, as a posted expense bill of the supplier, paid like any bill. One invoice per provider and month.
+ * to be paid, as a posted expense bill of the supplier, paid like any bill. One invoice per provider and month. Once
+ * matched it is the bill the provider's GSTR-2B line finds, so its GST is claimed through it and nothing else: the same
+ * paper can't also be an expense bill, a purchase entry or a petty cash bill (the register of supplier papers).
+ *
+ * A bank's own monthly invoice for its charges is kept here too, under its account in place of a method's row. Its
+ * charges are in the books already, from the statement; its match books only how they split into charge and GST.
  */
 @Injectable()
 export class FeeInvoicesService {
@@ -120,7 +191,8 @@ export class FeeInvoicesService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'post' | 'undoHold' | 'undoByKeys' | 'reverseByKey' | 'chart'>,
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
 		@Inject(PaymentMethodsService)
 		private readonly methods: Pick<PaymentMethodsService, 'rows' | 'feesOf' | 'clearingFor'>,
@@ -130,9 +202,49 @@ export class FeeInvoicesService {
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** Where a courier's or a gateway's money lands without a clearing of its own, as its payouts cleared it. */
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
+		/** The supplier papers already in the books, whatever screen they were typed on. */
+		@Inject(BillRegister)
+		private readonly register: Pick<BillRegister, 'paperKeys' | 'refuseIfSeen' | 'hold' | 'release' | 'rethrow'>,
+		@Inject(InputTaxDocuments) private readonly inputTax: Pick<InputTaxDocuments, 'gatewayFees' | 'bankCharges'>,
+		/**
+		 * RS-GST: the rates in force on the invoice's day, among which a charge's rate is found. Not optional to the
+		 * API (a missing provider stops the start); a service built by hand without it refuses charges still to be paid.
+		 */
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		/** The date rules: a provider's invoice is not dated after today. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
-	list(month?: string): Promise<FeeInvoice[]> {
+	/**
+	 * The lines of charges still to be paid, each with the GST rate it was billed at: the rate RS-GST has in force on
+	 * the invoice's day at which the charge gives the GST typed (core `billedGstRate`). The rate is never worked out by
+	 * dividing the GST by the charge: on a small charge that gives 17.99% or 18.03%, which no bill can carry. A line
+	 * whose two amounts fit no rate in force is refused, naming it, so the amounts are checked against the provider's
+	 * invoice instead of a rate being guessed.
+	 */
+	private async ratedToBePaid(invoice: Pick<FeeInvoice, 'lines' | 'date' | 'interState'>) {
+		const lines = invoice.lines.filter((line) => line.how === 'toBePaid');
+		if (!lines.length) return [];
+		if (!this.templates) throw refuse('gst_rates_unavailable');
+		const inForce = gstRatesOn(invoice.date, await gstLaw(this.templates));
+		return lines.map((line) => {
+			const rate = billedGstRate(line.taxableINR, line.gstINR, inForce, invoice.interState);
+			if (rate === null)
+				throw new BadRequestException(
+					accountsRefusal('fee_invoice_gst_not_a_rate', {
+						what: line.what.slice(0, 80),
+						day: invoice.date,
+						rates: inForce.map((percent) => `${percent}%`).join(', '),
+					}),
+				);
+			return { ...line, gstRatePct: rate };
+		});
+	}
+
+	async list(month?: string): Promise<FeeInvoice[]> {
+		// Nobody's rights limit a month that is only looked at.
+		if (month) await this.dates?.check('feeInvoiceList.month', month, { person: null });
 		return this.store.feeInvoices(month);
 	}
 
@@ -146,45 +258,82 @@ export class FeeInvoicesService {
 		return { rows, row: { ...row, kind } };
 	}
 
-	/** What a provider's payouts booked in a month: its charges and their GST, and how many payouts. */
+	/**
+	 * What a provider's payouts booked in a month: its charges and their GST, and how many payouts. A gateway's fees on
+	 * disputes and refunds, booked with those, are in it: its invoice lists them as well.
+	 */
 	async booked(methodRowId: string, month: string): Promise<FeeInvoiceBooked> {
-		const { rows, row } = await this.row(methodRowId);
 		const [from, to] = monthDays(month);
-		const payouts: Settlement[] = [];
-		for (let page = 1; page <= 50; page++) {
-			const found = await this.store.list({
-				kind: PAYOUT_KIND[row.kind] as SettlementKind,
-				from,
-				to,
-				page,
-				pageSize: 100,
-				show: 'all',
-			});
-			payouts.push(...found.items);
-			if (page * 100 >= found.total) break;
+		const bank = bankOfFeeInvoice(methodRowId);
+		if (bank) return bankBooked(await this.inputTax.bankCharges(bank, from, to));
+		const { rows, row } = await this.row(methodRowId);
+		const payouts = await everyPage((page) =>
+			this.store.list({ kind: PAYOUT_KIND[row.kind] as SettlementKind, from, to, show: 'all', ...page }),
+		);
+		const kept = bookedFrom(payouts, rows, row);
+		if (!row.gateway) return kept;
+		const fees = await this.inputTax.gatewayFees(row.gateway, from, to);
+		return {
+			...kept,
+			chargesPaise: kept.chargesPaise + fees.chargesPaise,
+			gstPaise: kept.gstPaise + fees.gstPaise,
+		};
+	}
+
+	/**
+	 * Who sends the invoice: a method's row names its provider and supplier. A bank is its account, with the supplier
+	 * chosen on the invoice and the location its charges are booked at.
+	 */
+	private async sender(
+		write: Pick<FeeInvoiceWrite, 'methodRowId' | 'supplierId' | 'month'>,
+	): Promise<{ name: string; supplierId: string | null; at: { id: string; stateCode: string } | null }> {
+		const bank = bankOfFeeInvoice(write.methodRowId);
+		if (!bank) {
+			const { row } = await this.row(write.methodRowId);
+			return { name: row.name.en, supplierId: (await this.methods.feesOf(row.id)).supplierId, at: null };
 		}
-		return bookedFrom(payouts, rows, row);
+		const chart = await this.ledger.chart();
+		const ledger = chart.ledgers.find(({ id }) => id === bank);
+		if (!ledger || ledgerClass(ledger, chart.groups) !== 'bank') throw refuse('fee_invoice_not_a_provider');
+		const { locationId } = await this.inputTax.bankCharges(bank, ...monthDays(write.month));
+		const at = (await this.locations.list()).find(({ id }) => id === locationId) ?? (await this.bookedAt());
+		return {
+			name: ledger.name,
+			supplierId: write.supplierId ?? null,
+			at: { id: at.id, stateCode: at.stateCode },
+		};
 	}
 
 	/** Save a fee invoice as typed, with what the payouts booked; nothing posts until Match. */
 	async create(write: FeeInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
-		const { row } = await this.row(write.methodRowId);
-		const fees = await this.methods.feesOf(row.id);
-		const supplier = fees.supplierId ? await this.suppliers.findById(fees.supplierId) : null;
-		if (!supplier) throw refuse('fee_invoice_needs_supplier');
-		if (write.lines.some((line) => line.how === 'debitedFromBank' && !line.bankLedgerId))
+		await checkDay(this.dates, 'feeInvoice.month', write.month, principal, { now });
+		const stamp = await checkDay(this.dates, 'feeInvoice.date', write.date, principal, {
+			now,
+			record: billedMonthFacts(write.month),
+		});
+		const sender = await this.sender(write);
+		const supplier = sender.supplierId ? await this.suppliers.findById(sender.supplierId) : null;
+		if (!supplier) throw refuse(sender.at ? 'fee_invoice_bank_needs_supplier' : 'fee_invoice_needs_supplier');
+		const bank = bankOfFeeInvoice(write.methodRowId);
+		// Every line of a bank's invoice was taken from the account it is for.
+		const lines = bank
+			? write.lines.map((line) => ({ ...line, how: 'debitedFromBank' as const, bankLedgerId: bank }))
+			: write.lines;
+		if (lines.some((line) => line.how === 'debitedFromBank' && !line.bankLedgerId))
 			throw refuse('fee_invoice_bank_needed');
-		const home = await this.bookedAt();
+		const home = sender.at ?? (await this.bookedAt());
 		const invoice: FeeInvoice = {
 			...write,
+			lines,
+			...(bank ? { locationId: home.id } : {}),
 			id: `fee_${randomUUID()}`,
-			provider: row.name.en,
+			provider: sender.name,
 			supplierId: supplier.id,
 			supplierName: supplier.legalName,
 			supplierGstin: supplier.gstin,
 			interState: supplier.stateCode !== home.stateCode,
 			status: 'saved',
-			booked: await this.booked(row.id, write.month),
+			booked: await this.booked(write.methodRowId, write.month),
 			adjustmentVoucherId: null,
 			bankVoucherId: null,
 			expenseBillId: null,
@@ -192,14 +341,35 @@ export class FeeInvoicesService {
 			createdBy: principal?.userId ?? null,
 			matchedAt: null,
 		};
+		// Refused at Save, not first at Match: a bank's total the account did not pay, and a charge still to be paid whose
+		// GST fits no rate in force that day.
+		if (bank) bankSplit(invoice, await this.inputTax.bankCharges(bank, ...monthDays(write.month)));
+		await this.ratedToBePaid(invoice);
+		await this.register.refuseIfSeen(await this.paperKeys(invoice), null);
 		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
+			if (error.message !== 'fee_invoice_month_taken') throw error;
+			throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
 		});
-		await this.log.append(invoice.createdBy, 'feeInvoice.save', 'feeInvoice', invoice.id, [], {
-			provider: invoice.provider,
-			month: invoice.month,
-		});
+		await this.log.append(
+			invoice.createdBy,
+			'feeInvoice.save',
+			'feeInvoice',
+			invoice.id,
+			[],
+			stamped({ provider: invoice.provider, month: invoice.month }, stamp),
+		);
 		return invoice;
+	}
+
+	/** The provider's paper as the register of supplier papers keys it. */
+	private paperKeys(invoice: FeeInvoice): Promise<string[]> {
+		return this.register.paperKeys({
+			paper: 'bill',
+			supplierId: invoice.supplierId,
+			supplierGstin: invoice.supplierGstin,
+			number: invoice.number,
+			date: invoice.date,
+		});
 	}
 
 	/** Where a provider's charges and adjustments book: the default stock location (as an advance does). */
@@ -233,6 +403,8 @@ export class FeeInvoicesService {
 		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
 		if (invoice.status === 'matched') throw new ConflictException(accountsRefusal('fee_invoice_matched'));
 		const by = principal?.userId ?? null;
+		const sent = bankOfFeeInvoice(invoice.methodRowId);
+		if (sent) return this.matchBank(invoice, sent, principal, now);
 		const { row } = await this.row(invoice.methodRowId);
 		const fees = await this.methods.feesOf(row.id);
 		const charges: LedgerRef = fees.chargesLedgerId
@@ -248,7 +420,11 @@ export class FeeInvoicesService {
 		// Charges still to be paid become a posted bill first: a bill refused (a supplier with no GSTIN charging GST, a
 		// locked month) stops Match before anything is posted, and a Match run again reuses the bill it made.
 		const owed = await this.toBePaid(invoice, fees.chargesLedgerId, at.id, principal);
-		const matched = await this.transactions.withTransaction(async (context) => {
+		const own = holdsItsPaper(invoice) ? holderOf(invoice) : null;
+		const keys = own ? await this.paperKeys(invoice) : [];
+		if (own) await this.register.refuseIfSeen(keys, own);
+		const matching = this.transactions.withTransaction(async (context) => {
+			if (own) await this.register.hold(own, keys, context, now);
 			const adjustment = clearing
 				? await this.ledger.post(
 						{
@@ -262,7 +438,8 @@ export class FeeInvoicesService {
 								clearing,
 							).map((line) => ({ ...line, locationId: at.id })),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
-							idempotencyKey: `feeInvoice:${invoice.id}:adjustment`,
+							idempotencyKey: matchKey(invoice, 'adjustment'),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						},
 						context,
 						by,
@@ -284,7 +461,8 @@ export class FeeInvoicesService {
 								).map((posting) => ({ ...posting, locationId: at.id })),
 							),
 							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
-							idempotencyKey: `feeInvoice:${invoice.id}:bank`,
+							idempotencyKey: matchKey(invoice, 'bank'),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						},
 						context,
 						by,
@@ -302,11 +480,138 @@ export class FeeInvoicesService {
 			await this.store.saveFeeInvoice(next, context);
 			return next;
 		});
+		const matched = await matching.catch(this.register.rethrow(own));
 		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
 			chargesDiffPaise: chargesDiff,
 			gstDiffPaise: gstDiff,
 		});
 		return matched;
+	}
+
+	/**
+	 * A bank's invoice matched to the charges its account paid that month: nothing leaves the bank, and only the split
+	 * between the charges and each tax follows the invoice, once (its key is an ordinary match's).
+	 */
+	private async matchBank(
+		invoice: FeeInvoice,
+		bank: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<FeeInvoice> {
+		const by = principal?.userId ?? null;
+		const charged = await this.inputTax.bankCharges(bank, ...monthDays(invoice.month));
+		const booked = bankBooked(charged);
+		const { rows, chargesPaise, gstPaise } = bankSplit(invoice, charged);
+		const at = charged.locationId ?? invoice.locationId ?? (await this.bookedAt()).id;
+		const own = holderOf(invoice);
+		const keys = await this.paperKeys(invoice);
+		await this.register.refuseIfSeen(keys, own);
+		const matching = this.transactions.withTransaction(async (context) => {
+			await this.register.hold(own, keys, context, now);
+			const adjustment = rows.length
+				? await this.ledger.post(
+						{
+							date: invoice.date,
+							narration: `Fee invoice ${invoice.number} · ${invoice.provider} · ${invoice.month}: charges and GST as the bank's invoice`,
+							lines: rows.map((line) => ({ ...line, locationId: at })),
+							source: { type: 'feeInvoice', id: invoice.id, number: invoice.number },
+							idempotencyKey: matchKey(invoice, 'adjustment'),
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						},
+						context,
+						by,
+					)
+				: null;
+			const next: FeeInvoice = {
+				...invoice,
+				booked,
+				locationId: at,
+				status: 'matched',
+				adjustmentVoucherId: adjustment?.id ?? null,
+				matchedAt: now.toISOString(),
+			};
+			await this.store.saveFeeInvoice(next, context);
+			return next;
+		});
+		const matched = await matching.catch(this.register.rethrow(own));
+		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
+			chargesDiffPaise: chargesPaise - booked.chargesPaise,
+			gstDiffPaise: gstPaise - booked.gstPaise,
+		});
+		return matched;
+	}
+
+	/**
+	 * NB-01 (owner, 23 Dec 2026): a fee invoice matched wrongly is unmatched here, never on its vouchers' pages. In
+	 * one transaction the difference-from-payouts entry and the debited-from-bank entry are turned round
+	 * (`reverseByKey`, keyed, so a second run posts nothing) and the invoice goes back to saved with its run moved
+	 * on, only while it is still matched on the run read; it can then be corrected and matched again under new keys.
+	 *
+	 * Refused while the expense bill it made for charges still to be paid stands (`fee_invoice_bill_stands`: cancel
+	 * that bill on its own page first, which is itself refused once the bill is paid); when its month's GST return is
+	 * filed (`undo_gst_filed`: the provider's next invoice or note corrects it); when an accepted bank line is matched
+	 * to the debited-from-bank entry (`undo_bank_matched`); and when dated after today.
+	 */
+	async unmatch(
+		id: string,
+		write: DocumentUndo,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<FeeInvoice> {
+		const invoice = await this.store.feeInvoice(id);
+		if (!invoice) throw new NotFoundException(accountsRefusal('fee_invoice_not_found'));
+		if (invoice.status !== 'matched') throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+		if (invoice.expenseBillId && (await this.bills.get(invoice.expenseBillId)).status === 'posted')
+			throw refuse('fee_invoice_bill_stands');
+		const keys = [matchKey(invoice, 'adjustment'), matchKey(invoice, 'bank')];
+		const on = write.on ?? istDay(now);
+		const hold = await this.ledger.undoHold(keys, on, istDay(now));
+		if (hold) throw refuse(hold);
+		const by = principal?.userId ?? null;
+		const run = invoice.matchRun ?? 0;
+		const next = await this.transactions.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
+				keys,
+				{ on, reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}` },
+				context,
+				by,
+				!!principal?.permissions.includes('accounts.lock'),
+			);
+			// Its credit already written off as time-barred (s.16(4)) is no longer in the books: the write-off goes back too.
+			const writeOff = lapsedCreditKey('fee_invoice', invoice.id);
+			await this.ledger.reverseByKey(
+				writeOff,
+				{
+					date: on,
+					reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}`,
+					idempotencyKey: `${writeOff}:unmatch:${run}`,
+				},
+				context,
+				by,
+				!!principal?.permissions.includes('accounts.lock'),
+			);
+			await this.register.release({ kind: 'feeInvoice', id: invoice.id }, context);
+			const saved: FeeInvoice = {
+				...invoice,
+				status: 'saved',
+				adjustmentVoucherId: null,
+				bankVoucherId: null,
+				// The bill it made was cancelled before this; the next match makes its own.
+				expenseBillId: null,
+				matchedAt: null,
+				matchRun: run + 1,
+				matchesUndone: [
+					...(invoice.matchesUndone ?? []),
+					{ on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null },
+				],
+			};
+			// Someone unmatched it at the same moment: this transaction is undone and theirs stands.
+			if (!(await this.store.unmatchFeeInvoice(saved, run, context)))
+				throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+			return saved;
+		});
+		await this.log.append(by, 'feeInvoice.unmatch', 'feeInvoice', invoice.id, [], { reason: write.reason, on });
+		return next;
 	}
 
 	/**
@@ -319,7 +624,7 @@ export class FeeInvoicesService {
 		locationId: string,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<string | null> {
-		const lines = invoice.lines.filter((line) => line.how === 'toBePaid');
+		const lines = await this.ratedToBePaid(invoice);
 		if (!lines.length) return null;
 		if (!chargesLedgerId) throw refuse('fee_invoice_ledger_needed');
 		// Made by an earlier Match that stopped later: posted now if it is still a draft, never made twice.
@@ -339,7 +644,7 @@ export class FeeInvoicesService {
 				what: line.what,
 				sac: '',
 				taxableINR: line.taxableINR,
-				gstRatePct: line.taxableINR ? Math.round((line.gstINR / line.taxableINR) * 10_000) / 100 : 0,
+				gstRatePct: line.gstRatePct,
 				credit: 'claim',
 				blockedClause: '',
 			})),
@@ -392,5 +697,20 @@ export class FeeInvoicesController {
 	@ApiOperation({ operationId: 'feeInvoiceMatch', summary: 'Match a fee invoice: post what it still has to (H8)' })
 	match(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.invoices.match(id, principal);
+	}
+
+	@EveryPlaceOnly('act')
+	@Post(':id/unmatch')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'feeInvoiceUnmatch',
+		summary: 'Undo a fee invoice’s match: what it posted is turned round and it can be matched again',
+	})
+	unmatch(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.invoices.unmatch(id, body, principal);
 	}
 }

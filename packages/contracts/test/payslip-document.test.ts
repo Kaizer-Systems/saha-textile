@@ -46,10 +46,11 @@ describe('the payslip among the documents', () => {
 			// Payroll documents brief PD3 (2 Dec 2026): a letter's own words.
 			'letter',
 		]);
-		// Revision 6, C6: Form 16 Part B is the newest payroll document; the three statements (§9) follow it.
-		expect(DocumentKind.options.slice(-5)).toEqual([
+		// Form 16 Part B (revision 6, C6), then the sales commission statement; the three statements (§9) follow them.
+		expect(DocumentKind.options.slice(-6)).toEqual([
 			'revisionLetter',
 			'form16',
+			'commissionStatement',
 			'profitAndLoss',
 			'balanceSheet',
 			'plByLocation',

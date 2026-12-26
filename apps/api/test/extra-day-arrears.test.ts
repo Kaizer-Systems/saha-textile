@@ -281,6 +281,7 @@ describe('an increment cycle dated back (XA-D2)', () => {
 			'emp_rina',
 			expect.objectContaining({ arrearsOn: 'heads_and_extra_days' }),
 			undefined,
+			expect.any(Date),
 		);
 	});
 });

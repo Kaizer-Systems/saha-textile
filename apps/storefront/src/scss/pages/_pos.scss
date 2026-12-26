@@ -81,6 +81,8 @@
 
 				&.price {
 					margin-left: auto;
+					// An amount stays on one line ("₹ 1,784.00" broke after the ₹ on a tablet).
+					white-space: nowrap;
 
 					body.rtl & {
 						margin-left: unset;

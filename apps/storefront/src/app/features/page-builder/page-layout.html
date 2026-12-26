@@ -26,7 +26,10 @@
 	} @case ('blog_posts') {
 	<app-pb-blog-posts [section]="section" />
 	} @case ('newsletter') {
-	<app-pb-newsletter [section]="section" />
+	<app-pb-newsletter
+		[section]="section"
+		[revisionId]="revisionId()"
+	/>
 	} } } @else { @defer (on viewport; hydrate on viewport) { @switch (section.type) { @case ('banner_arrangement') {
 	<app-pb-banner [section]="section" />
 	} @case ('promo_banners') {
@@ -40,7 +43,10 @@
 	} @case ('blog_posts') {
 	<app-pb-blog-posts [section]="section" />
 	} @case ('newsletter') {
-	<app-pb-newsletter [section]="section" />
+	<app-pb-newsletter
+		[section]="section"
+		[revisionId]="revisionId()"
+	/>
 	} } } @placeholder {
 	<div></div>
 	} }

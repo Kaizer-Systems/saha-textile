@@ -33,7 +33,9 @@ test.describe('search engine view', () => {
 
 		expect(html).toContain('<title>Kurti Palazzo Set');
 		expect(html).toContain('app-buy-box');
-		expect(html).not.toContain('common-skeleton');
+		// No element is a placeholder. The styles in the head may name one: they are shared by every render of the page
+		// type, and a first render past the budget has placeholders.
+		expect(html).not.toMatch(/class="[^"]*common-skeleton/);
 	});
 
 	test('a product has absolute structured data and a real breadcrumb', async ({ page, baseURL }) => {

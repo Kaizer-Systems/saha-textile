@@ -1,4 +1,5 @@
 import { dateWords } from '@core/i18n/date-language';
+import { shortDate } from '@core/purchasing/purchasing-format';
 
 import type { EditLogEntry, JournalVoucher, VoucherHistory } from '@saha-textile/contracts';
 
@@ -27,26 +28,33 @@ export interface HistoryWords {
 }
 
 /** Documents whose posting step says what the document did, in its own words (B7-ED5, as drawn). */
-const OWN_POSTED_WORDS: readonly string[] = ['stockTransfer', 'purchaseReturn', 'creditNoteRefund'];
+const OWN_POSTED_WORDS: readonly string[] = [
+	'stockTransfer',
+	'purchaseReturn',
+	'purchaseReturnWrittenOff',
+	'creditNoteRefund',
+];
 
-/** "18 Dec 2026, 10:02", as drawn; Bengali month words in Bengali (BN-3). */
+/** "18 Dec 2026, 10:02", as drawn, in India time; Bengali month words in Bengali (BN-3). */
 export function historyWhen(iso: string): string {
 	const at = new Date(iso);
-	const day = dateWords(at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-	const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	const day = dateWords(
+		at.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }),
+	);
+	const time = at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 	return `${day}, ${time}`;
 }
 
 /** "18 Dec 2026" for a day ("2026-12-18"). */
 export function historyDay(day: string): string {
-	return dateWords(
-		new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-	);
+	return shortDate(day);
 }
 
 /** "19 Dec" for a moment, as the books line of an edit says it. */
 export function historyShortDay(iso: string): string {
-	return dateWords(new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
+	return dateWords(
+		new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }),
+	);
 }
 
 /** "a, b and c" in the admin's language. */

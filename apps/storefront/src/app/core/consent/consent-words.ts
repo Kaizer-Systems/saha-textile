@@ -1,4 +1,4 @@
-import type { ConsentLocale } from '@saha-textile/contracts';
+import type { ConsentLocale, NewsletterPlace } from '@saha-textile/contracts';
 
 /**
  * Consent to offers on the shop (consent brief, all cards approved by the owner on 23 Dec 2026).
@@ -7,13 +7,23 @@ import type { ConsentLocale } from '@saha-textile/contracts';
  * `CONSENT_WORDINGS`, and the shop shows them from its own `ofr_*` keys in en.json and bn.json: the contracts module
  * would bring zod into the browser bundle. `consent-words.spec.ts` keeps the two equal, so a new dated version of the
  * words fails the shop's tests until the keys say the same. Requests leave `wording.date` out, which the API reads as
- * the newest version: the one these keys show.
+ * the newest version: the one these keys show. The newsletter box and popup send their date (`NEWSLETTER_WORDS_DATE`).
  */
 
 /** The language a consent text is kept in, when the page is in one of the shop's consent languages. */
 export function consentLocale(lang: string): ConsentLocale | undefined {
 	return lang === 'en' || lang === 'bn' ? lang : undefined;
 }
+
+/**
+ * The version of its own words each newsletter place shows (`newsletter_section_*` in the box, `newsletter_popup_*` in
+ * the popup), sent with a join: a page opened before the words changed still saves the ones it showed.
+ * `consent-words.spec.ts` keeps each date the newest of that place's `CONSENT_WORDINGS`.
+ */
+export const NEWSLETTER_WORDS_DATE: Readonly<Record<NewsletterPlace, string>> = {
+	newsletter_box: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+	newsletter_popup: '2026-12-25', // law-values:allow our own consent wording's date, not a law value
+};
 
 /** A fresh key for one action, so a double tap or a retry is saved once (the API's unique request key). */
 export function newRequestKey(): string {

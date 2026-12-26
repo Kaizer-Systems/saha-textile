@@ -12,6 +12,29 @@ import { AuthService } from '@data-access/services/auth.service';
 import { Otp } from './otp';
 import { ForgotPassword } from '../forgot-password/forgot-password';
 
+import type { CountryListResponse, ListedCountry } from '@saha-textile/contracts';
+
+/** The server's one list: three countries we offer and two we don't. */
+const listed = (code: string, name: string, callingCode: string): ListedCountry => ({
+	code,
+	name,
+	callingCode,
+	phoneCode: callingCode,
+	mobileLengths: [],
+	subdivisionLabel: 'state',
+	postalCodeLabel: 'postal',
+	postalCodeRequired: false,
+	postalCodePattern: null,
+	hasSubdivisions: false,
+});
+const LISTS: CountryListResponse = {
+	version: 'v1',
+	countries: [listed('IN', 'India', '91'), listed('SG', 'Singapore', '65'), listed('US', 'United States', '1')],
+	notOffered: [listed('CW', 'Curaçao', '599'), listed('SM', 'San Marino', '378')],
+};
+const lists = signal<CountryListResponse>(LISTS);
+vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
+
 const translate = { provide: TranslocoService, useValue: { selectTranslate: () => of('Title') } };
 
 describe('Otp', () => {
@@ -60,6 +83,14 @@ describe('Otp', () => {
 		expect(page.step()).toBe('verify');
 	});
 
+	it('stays on the address when no code can go to anybody now', async () => {
+		const { page, store } = render();
+		store.requestLoginOtp.mockResolvedValue(false);
+		page.form.patchValue({ email: 'a@b.co' });
+		await page.submit();
+		expect([page.step(), page.sentTo()]).toEqual(['request', '']);
+	});
+
 	it('stops on a short or missing code, or while busy', async () => {
 		const { page, store } = await sent();
 		page.form.patchValue({ code: '123' });
@@ -103,6 +134,11 @@ describe('ForgotPassword', () => {
 		TestBed.overrideComponent(ForgotPassword, { set: { imports: [], template: '' } });
 		return { page: TestBed.createComponent(ForgotPassword).componentInstance, store };
 	};
+
+	it('lists every phone code, also of a country we don’t offer, so nobody is locked out', () => {
+		const codes = render().page.codes();
+		expect(codes.map((option) => option.value)).toEqual(['599', '91', '378', '65', '1']);
+	});
 
 	it('asks with the trimmed address and acknowledges', async () => {
 		const { page, store } = render();

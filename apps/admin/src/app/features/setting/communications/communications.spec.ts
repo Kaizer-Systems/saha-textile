@@ -166,6 +166,11 @@ describe('CommunicationsSettings', () => {
 		expect(modalRef.close).not.toHaveBeenCalled();
 		expect(page.saving()).toBe(false);
 
+		gateway.change.mockReturnValueOnce(throwError(() => refusal(429)));
+		page.confirm();
+		await flush();
+		expect(page.error()).toBe('too_many_tries_wait');
+
 		page.passwordForm.setValue({ password: 'right' });
 		page.confirm();
 		await flush();

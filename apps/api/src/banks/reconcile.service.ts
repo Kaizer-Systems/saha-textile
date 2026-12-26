@@ -50,6 +50,8 @@ import {
 	ruleEntryRows,
 	ruleProblem,
 	suggestMatch,
+	EVERY_PLACE,
+	addDays,
 	type AuditLogRepository,
 	type BankRepository,
 	type BankStatementRepository,
@@ -62,7 +64,6 @@ import {
 	type Suggestion,
 	type TransactionContext,
 	type TransactionManagerPort,
-	EVERY_PLACE,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -78,8 +79,8 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
-import { hsnRates } from '../gst/gst-law-entries';
-import { gstLaw } from '../gst/gst-law-entries';
+import { BooksViewDays } from '../date-rules/books-view-days';
+import { hsnRates, gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
@@ -93,9 +94,6 @@ const WINDOW_DAYS = 7;
 const SEARCH_DAYS = 180;
 /** The app's own rules carry this date until someone changes them. */
 const BUILT_IN_SINCE = '2026-11-24T00:00:00.000Z';
-
-const shift = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 type Found = Suggestion | { kind: 'entries'; voucherIds: string[]; why: string; sure: boolean; ruleId: null };
 /** Refunds brief D1: an entry the app suggests making, drafted until a person confirms it. */
@@ -189,6 +187,8 @@ export class ReconcileService implements OnModuleInit {
 		@Optional()
 		@Inject(LocationsService)
 		private readonly scopes: Pick<LocationsService, 'scope'> | null = null,
+		/** A day only looked at: not after today, nor before the books and their oldest entry. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
 	) {}
 
 	/** Copy-check fix 7: hears of every voucher posted, so a reversal frees the bank lines its entry was matched to. */
@@ -252,16 +252,15 @@ export class ReconcileService implements OnModuleInit {
 	}
 
 	/**
-	 * BA10, as the page shows them: an app rule's bank charge with no rate of its own shows the rate RS-HSN-RATES gives
-	 * a bank's charges today; each line still takes the rate of its own day.
+	 * BA10, as the page shows them: a bank-charge rule says beside its own rate the one RS-HSN-RATES gives a bank's
+	 * charges today (`lawGstPercent`). The two stay apart, so saving a rule never turns today's rate into its own; a rule
+	 * with none takes the rate of each line's day.
 	 */
 	async rulesShown(now = new Date()): Promise<MatchRule[]> {
 		const rates = this.templates ? await hsnRates(this.templates) : [];
 		const day = istDay(now);
 		return (await this.rules()).map((rule) =>
-			rule.then === 'bank_charge' && rule.gstPercent === null
-				? { ...rule, gstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) }
-				: rule,
+			rule.then === 'bank_charge' ? { ...rule, lawGstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) } : rule,
 		);
 	}
 
@@ -378,8 +377,8 @@ export class ReconcileService implements OnModuleInit {
 		if (!ledger) return [];
 		const rows = await this.books.statementLines(
 			ledger.id,
-			shift(period.from, -WINDOW_DAYS),
-			shift(period.to, WINDOW_DAYS),
+			addDays(period.from, -WINDOW_DAYS),
+			addDays(period.to, WINDOW_DAYS),
 			EVERY_PLACE,
 		);
 		const found: Candidate[] = [];
@@ -398,13 +397,16 @@ export class ReconcileService implements OnModuleInit {
 		return found;
 	}
 
-	/** Every line of the period and the suggestion for each one not matched yet, in date order. */
-	private async suggestions(account: BankAccount, period: ReconcilePeriod) {
-		const lines = await this.repo.inPeriod(account.id, period.from, period.to);
+	/**
+	 * Every line of the period and the suggestion for each one not matched yet, in date order; `openOnly` reads just the
+	 * lines still to match.
+	 */
+	private async suggestions(account: BankAccount, period: ReconcilePeriod, openOnly = false) {
+		const lines = await this.repo.inPeriod(account.id, period.from, period.to, openOnly);
 		const open = lines.filter((line) => line.status !== 'accepted');
 		const amounts = new Set(open.map((line) => line.inPaise || line.outPaise));
 		const [entries, held, rules] = await Promise.all([
-			this.entries(account, shift(period.from, -WINDOW_DAYS), shift(period.to, WINDOW_DAYS)),
+			this.entries(account, addDays(period.from, -WINDOW_DAYS), addDays(period.to, WINDOW_DAYS)),
 			this.repo.heldVoucherIds(account.id, ['accepted']),
 			this.rules(),
 		]);
@@ -612,7 +614,7 @@ export class ReconcileService implements OnModuleInit {
 		const account = await this.account(id);
 		const to = istDay(now);
 		const [entries, held] = await Promise.all([
-			this.entries(account, shift(to, -SEARCH_DAYS), to),
+			this.entries(account, addDays(to, -SEARCH_DAYS), to),
 			this.repo.heldVoucherIds(id, ['accepted']),
 		]);
 		const words = normalText(q);
@@ -631,11 +633,13 @@ export class ReconcileService implements OnModuleInit {
 	 * BA9: the bank reconciliation statement as at a day. From the balance in the books: entries not yet through the
 	 * bank (paid out, or paid in), statement lines not yet in the books (money in, money out, bank charges), and any
 	 * difference already there when the first imported statement starts; together they give the bank's balance, checked
-	 * against the statements' own (their opening plus every line to the day).
+	 * against the statements' own (their opening plus every line to the day). The lines are added up where they are kept,
+	 * and only those still to match are read, so the statement holds however many lines the account has.
 	 */
 	async brs(id: string, asAt: string): Promise<Brs> {
+		await this.viewed?.check(asAt, 'asAt');
 		const account = await this.account(id);
-		const bookPaise = await this.books.balanceBefore(account.ledgerId, shift(asAt, 1), EVERY_PLACE);
+		const bookPaise = await this.books.balanceBefore(account.ledgerId, addDays(asAt, 1), EVERY_PLACE);
 		const first = await this.repo.earliestLine(id);
 		if (!first || first.date > asAt)
 			return {
@@ -647,8 +651,9 @@ export class ReconcileService implements OnModuleInit {
 				startsOn: first?.date ?? null,
 			};
 		const start = first.date;
-		const [{ lines, found }, entries, before, opening] = await Promise.all([
-			this.suggestions(account, { from: start, to: asAt }),
+		const [{ lines: open, found }, statement, entries, before, opening] = await Promise.all([
+			this.suggestions(account, { from: start, to: asAt }, true),
+			this.repo.statementTo(id, asAt),
 			this.entries(account, start, asAt),
 			this.books.balanceBefore(account.ledgerId, start, EVERY_PLACE),
 			this.repo.importById(first.importId),
@@ -660,13 +665,9 @@ export class ReconcileService implements OnModuleInit {
 			bookBefore += openingEntry.inPaise - openingEntry.outPaise;
 			entries.delete(openingEntry.voucherId);
 		}
-		const cleared = new Set(
-			lines.flatMap((line) =>
-				line.status === 'accepted' ? (line.match as NonNullable<BankLine['match']>).voucherIds : [],
-			),
+		const outstanding = [...entries.values()].filter(
+			(e) => !statement.clearedIds.has(e.voucherId) && (e.inPaise || e.outPaise),
 		);
-		const outstanding = [...entries.values()].filter((e) => !cleared.has(e.voucherId) && (e.inPaise || e.outPaise));
-		const open = lines.filter((line) => line.status !== 'accepted');
 		const isCharge = (line: BankLine) => {
 			const suggestion = found.get(line.id);
 			// A split line (D4) pays an entry of the books too, so it is money out, not a charge.
@@ -706,7 +707,7 @@ export class ReconcileService implements OnModuleInit {
 			bookPaise,
 			rows,
 			computedPaise: rows.reduce((sum, row) => sum + row.paise, bookPaise),
-			statementPaise: lines.reduce((sum, line) => sum + line.inPaise - line.outPaise, statementOpening),
+			statementPaise: statementOpening + statement.netPaise,
 			startsOn: start,
 		};
 	}
@@ -872,6 +873,7 @@ export class ReconcileService implements OnModuleInit {
 					narration,
 					source: { type: 'bankLine', id: line.id, number: null },
 					idempotencyKey: key,
+					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					lines: lines.map((l, i) => ({
 						// As drafted, a line keeps the role it was drafted by, so an unmapped role is named when refused.
 						ledger: options.lines ? { id: l.ledgerId } : (plan.refs[i] as LedgerRef),

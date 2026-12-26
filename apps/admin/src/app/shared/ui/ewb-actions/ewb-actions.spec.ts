@@ -9,7 +9,7 @@ import { firstValueFrom, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 

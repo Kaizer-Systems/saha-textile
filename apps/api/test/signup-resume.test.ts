@@ -76,7 +76,9 @@ function harness(stored: PendingSignup | null): Harness {
 	};
 
 	const auth = { normalizeEmail: (value: string) => value.trim().toLowerCase() };
-	const signup = new SignupService(config, pending as never, {} as never, {} as never, auth as never);
+	const signup = new SignupService(config, pending as never, {} as never, {} as never, auth as never, {
+		refuseMobile: async () => undefined,
+	});
 
 	result.controller = new StorefrontAuthController(
 		auth as never,

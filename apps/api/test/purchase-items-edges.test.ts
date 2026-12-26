@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseItemsService, nextSkuFor } from '../src/purchasing/purchase-items.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const fact = (over: Record<string, unknown> = {}) => ({
 	variantId: 'v1',

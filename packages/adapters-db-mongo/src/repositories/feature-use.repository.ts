@@ -29,7 +29,7 @@ export class MongoFeatureUse implements FeatureUsePort {
 				}),
 				PaymentModel.collection.countDocuments({ method: 'cashOnDelivery', state: 'pending' }),
 				SelfInvoiceModel.collection.countDocuments({ status: 'issued' }),
-				FixedAssetModel.collection.countDocuments({ status: { $ne: 'disposed' } }),
+				FixedAssetModel.collection.countDocuments({ status: { $nin: ['disposed', 'cancelled'] } }),
 				EmployeeModel.collection.countDocuments({
 					$or: [{ leftOn: null }, { leftOn: { $exists: false } }, { leftOn: { $gte: today } }],
 				}),

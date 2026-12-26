@@ -16,6 +16,7 @@ describe('the payroll gateway: rules, structures, payslips, returns and advances
 			['payroll', 'statutory'],
 			['payroll', 'advances'],
 		]);
+		expect(PAYROLL_KEYS.ptYearCap('2027-04-01')).toEqual(['payroll', 'pt-year-cap', '2027-04-01']);
 		expect(PAYROLL_KEYS.schemes('2026-11')).toEqual(['payroll', 'schemes', '2026-11']);
 		expect(PAYROLL_KEYS.payslip('2026-11', 'e1')).toEqual(['payroll', 'payslip', '2026-11', 'e1']);
 		expect(PAYROLL_KEYS.advance('e1')).toEqual(['payroll', 'advance', 'e1']);
@@ -31,6 +32,7 @@ describe('the payroll gateway: rules, structures, payslips, returns and advances
 		const calls: [() => unknown, string, string, unknown][] = [
 			[() => gateway.rules(), 'GET', 'rules', null],
 			[() => gateway.addRules(body), 'POST', 'rules', body],
+			[() => gateway.ptYearCap('2027-04-01'), 'GET', 'rules/pt-year-cap?on=2027-04-01', null],
 			[() => gateway.schemes('2026-11'), 'GET', 'schemes/2026-11', null],
 			[() => gateway.structures(), 'GET', 'structures', null],
 			[() => gateway.previewStructure(body), 'POST', 'structures/preview', body],

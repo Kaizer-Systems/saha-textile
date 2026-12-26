@@ -11,7 +11,7 @@ import type { ChargebackRecovery, OrderPayment, PaymentDispute } from '@saha-tex
 
 /** What a dispute block asks the order page to do. */
 export interface DisputeAction {
-	kind: 'confirm' | 'close' | 'recovery' | 'writeOff' | 'approve' | 'printReceipt';
+	kind: 'confirm' | 'close' | 'recovery' | 'writeOff' | 'approve' | 'printReceipt' | 'letGo';
 	dispute: PaymentDispute;
 	/** printReceipt: which payment back. */
 	index?: number;
@@ -40,6 +40,8 @@ export class OrderDisputes {
 	readonly payments = input<readonly OrderPayment[]>([]);
 	readonly staff = input<ReadonlyMap<string, string>>(new Map());
 	readonly canApprove = input(false);
+	/** A-46: the disputes that hold the order now, by their id. */
+	readonly holding = input<readonly string[]>([]);
 	readonly act = output<DisputeAction>();
 
 	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);

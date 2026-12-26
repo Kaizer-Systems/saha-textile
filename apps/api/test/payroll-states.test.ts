@@ -15,7 +15,8 @@ import { PayrollService } from '../src/payroll/payroll.service';
 const at = '2026-12-01T06:00:00.000Z';
 const now = new Date(at);
 const refusal = (code: string) => ({ response: { message: code } });
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+/** Someone who approves, posts and pays payroll, and may lock the books. */
+const ca = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post', 'accounts.lock'] } as never;
 const clerk = { userId: 'adm_clerk', permissions: ['accounts.edit'] } as never;
 
 const stateSet = (stateCode: string, over: Partial<StatePayrollRules> = {}): StatePayrollRules => ({

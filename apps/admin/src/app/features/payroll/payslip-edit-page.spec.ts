@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
 	DEDUCTION_KINDS,
 	EARNING_KINDS,
@@ -113,7 +114,7 @@ async function editing(options: Options = {}) {
 		imports: [
 			PayslipEditPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -372,9 +373,9 @@ describe('Edit payslip (PE1, PE2)', () => {
 		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', page.edits());
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pe_saved');
 		expect(navigate).toHaveBeenCalledWith(['/payroll/runs'], { queryParams: { month: '2026-11' } });
-		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'run_not_draft' } })));
+		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_approved' } })));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_run_not_draft');
+		expect(notifier.showError).toHaveBeenCalledWith("This month's payroll is already approved.");
 		expect(page.busy()).toBe(false);
 	});
 
@@ -466,6 +467,62 @@ describe('Edit payslip (PE1, PE2)', () => {
 			'',
 			0,
 		]);
+	});
+
+	it('lists the month’s Sales commission on its own row, and works the State’s tax without what it does not count', async () => {
+		const commission = {
+			earnedPaise: 50_000,
+			deductionPaise: 0,
+			counts: { pf: false, esi: false, pt: false, minimumWages: false },
+		};
+		const paid = row({ grossPaise: 2_050_000, commission });
+		expect(keptEarnings(paid, undefined)).toEqual([
+			{ id: 'commission', word: 'payroll_head_sales_commission', params: {}, paise: 50_000 },
+		]);
+		const { page } = await editing({ run: { month: '2026-11', status: 'draft', rows: [paid] } });
+		// The rules' own pay is ₹20,000 once the commission is left out, so the run's own tax stands.
+		expect(page.lines()?.ptPaise).toBe(15_000);
+	});
+
+	it('works the year’s tax again on the pay as edited, by the income-tax rules in force', async () => {
+		// A flat 10% of the year's pay, no deduction or cess, over the twelve months still to come.
+		const incomeTax = {
+			newSlabs: [{ upToPaise: null, ratePct: 10 }],
+			newStandardDeductionPaise: 0,
+			newRebateUpToPaise: 0,
+			newSurcharge: [],
+			cessPct: 0,
+		};
+		const year = {
+			input: {
+				regime: 'new',
+				ageBand: 'below60',
+				salaryPaise: 24_000_000,
+				hraPaise: 0,
+				basicDaPaise: 0,
+				pfPaise: 0,
+				professionalTaxPaise: 0,
+				rentPaise: 0,
+				metro: false,
+				s80cPaise: 0,
+				s80dPaise: 0,
+				homeLoanInterestPaise: 0,
+			},
+			deductedBeforePaise: 0,
+			monthsLeft: 12,
+		};
+		// Edited before, so the payslip by the rules is kept with the working behind its TDS.
+		const byRules = { ...rulesOf(row({ tdsPaise: 200_000 })), tax: year };
+		const run = { month: '2026-11', status: 'draft', rows: [row({ byRules })] };
+		const { page } = await editing({ run, versions: [version({ incomeTax })] });
+		expect(page.lines()?.tdsPaise).toBe(200_000);
+		// ₹1,200 more this month is ₹120 more tax for the year, ₹10 of it this month.
+		page.setLine('basic', 11_200);
+		expect(page.lines()?.tdsPaise).toBe(201_000);
+		// With no income-tax rules in the version, the run's own TDS stands.
+		const { page: without } = await editing({ run });
+		without.setLine('basic', 11_200);
+		expect(without.lines()?.tdsPaise).toBe(200_000);
 	});
 
 	it('charges no State tax on a changed gross for a row with no State, or a version without States', async () => {
@@ -618,5 +675,98 @@ describe('the lines the run kept (K1)', () => {
 		expect(stranger.page.kept()).toEqual([
 			{ id: 'arrears', word: 'payroll_head_arrears', params: {}, paise: 1_000 },
 		]);
+	});
+});
+
+describe('a payslip with income tax, edited for the first time', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	/**
+	 * ₹1,50,000 a month (basic 90,000, HRA 40,000, special 20,000), new regime. The year's ₹18,00,000 less ₹75,000 is
+	 * ₹17,25,000: tax 20,000 + 40,000 + 60,000 + 25,000 = ₹1,45,000, ₹1,50,800 with cess. ₹88,300 was deducted from
+	 * April to October, so ₹62,500 over the five months left is ₹12,500. The API's own test works the same payslip.
+	 */
+	const tax = {
+		regime: 'new',
+		yearSalaryPaise: 180_000_000,
+		deductionsPaise: 7_500_000,
+		taxablePaise: 172_500_000,
+		yearTaxPaise: 15_080_000,
+		deductedBeforePaise: 8_830_000,
+		monthsLeft: 5,
+		input: {
+			regime: 'new',
+			ageBand: 'below_60',
+			salaryPaise: 180_000_000,
+			hraPaise: 48_000_000,
+			basicDaPaise: 108_000_000,
+			pfPaise: 2_160_000,
+			professionalTaxPaise: 240_000,
+			rentPaise: 0,
+			metro: false,
+			s80cPaise: 0,
+			s80dPaise: 0,
+			homeLoanInterestPaise: 0,
+		},
+	};
+	const incomeTax = {
+		newSlabs: [
+			{ upToPaise: 40_000_000, ratePct: 0 },
+			{ upToPaise: 80_000_000, ratePct: 5 },
+			{ upToPaise: 120_000_000, ratePct: 10 },
+			{ upToPaise: 160_000_000, ratePct: 15 },
+			{ upToPaise: 200_000_000, ratePct: 20 },
+			{ upToPaise: null, ratePct: 30 },
+		],
+		newStandardDeductionPaise: 7_500_000,
+		newRebateUpToPaise: 120_000_000,
+		newSurcharge: [],
+		cessPct: 4,
+	};
+	const paid = row({
+		grossPaise: 15_000_000,
+		pfWagesPaise: 9_000_000,
+		pfEmployeePaise: 180_000,
+		pfEmployerPaise: 180_000,
+		epsPaise: 125_000,
+		esiEmployeePaise: 0,
+		esiEmployerPaise: 0,
+		ptPaise: 20_000,
+		tdsPaise: 1_250_000,
+		advancePaise: 0,
+		netPaise: 13_550_000,
+		headsPaise: { basic: 9_000_000, hra: 4_000_000, special: 2_000_000 },
+		tax,
+	});
+
+	it('keeps the year behind the tax with the payslip by the rules, as the API keeps it', () => {
+		expect(rulesOf(paid).tax).toEqual(tax);
+		expect('tax' in rulesOf(row())).toBe(false);
+	});
+
+	it('shows the tax and the net the API saves when the basic is raised by ₹10,000', async () => {
+		const { page, find, enter } = await editing({
+			run: { month: '2026-11', status: 'draft', rows: [paid] },
+			employees: [{ ...ASHA, esiOn: false }],
+			versions: [version({ incomeTax })],
+		});
+		expect(page.lines()).toMatchObject({ grossPaise: 15_000_000, tdsPaise: 1_250_000, netPaise: 13_550_000 });
+		await enter(find('#pe_line_basic'), '100000');
+		// ₹17,35,000 taxable: ₹1,47,000, ₹1,52,880 with cess; less ₹88,300 is ₹64,580, ₹12,916 a month.
+		expect(page.lines()).toMatchObject({
+			grossPaise: 16_000_000,
+			pfEmployeePaise: 180_000,
+			ptPaise: 20_000,
+			tdsPaise: 1_291_600,
+			netPaise: 14_508_400,
+		});
+		expect(find('#pe_line_tds')?.value).toBe('12916');
+		expect(text(find('#pe_net'))).toBe(`${page.money(13_550_000)} → ${page.money(14_508_400)}`);
+		// By the rules, the tax stays what the run deducted.
+		expect(page.rule('tds')).toBe(1_250_000);
 	});
 });

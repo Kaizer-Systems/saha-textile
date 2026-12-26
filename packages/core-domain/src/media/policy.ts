@@ -79,8 +79,8 @@ export type IngestWarning = 'aspect_off_target' | 'below_recommended_size';
 
 /**
  * The limits every photo uploaded with image profiles (media step 2) meets, whatever it is for: one of the types the
- * worker reads (`PHOTO_FORMATS`), 25 MB, 8192 px on the long edge, 50 megapixels. Each profile's own rules come on
- * top. Uploads without profiles (customer review photos) keep the shorter `acceptedTypes` list in `checkIngest`.
+ * worker reads (`PHOTO_FORMATS`), and the policy's `maxBytes`, `maxLongEdge` and `maxMegapixels`. Each profile's own
+ * rules come on top. Uploads without profiles (customer review photos) keep the shorter `acceptedTypes` list in `checkIngest`.
  */
 export const checkCaps = (input: {
 	contentType: string;

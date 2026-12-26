@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -9,12 +9,15 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { ALL_SETTLEMENTS, SHEET_PILL, istTime, signedRupees, settlementApplies } from './cash-format';
 import { CashCountPopup } from './count-popup';
@@ -30,10 +33,11 @@ type How = CashSettleWrite['how'];
  */
 @Component({
 	selector: 'app-cash-sheet-page',
-	imports: [ActsAtDirective, PageWrapper, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [ActsAtDirective, DateBox, PageWrapper, TranslocoModule, FormsModule, NgTemplateOutlet],
 	templateUrl: './cash-sheet-page.html',
 })
 export class CashSheetPage {
+	private readonly auth = inject(AuthStore);
 	private readonly gateway = inject(CashGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
@@ -47,6 +51,7 @@ export class CashSheetPage {
 	readonly ways = ALL_SETTLEMENTS;
 	readonly pill = SHEET_PILL;
 	readonly inr = (paise: number) => rupees(paise);
+	readonly day = shortDate;
 	readonly time = istTime;
 	readonly signed = signedRupees;
 	readonly busy = signal(false);
@@ -56,6 +61,7 @@ export class CashSheetPage {
 	readonly bankLedgerId = signal('');
 	readonly depositSlip = signal('');
 	readonly depositDate = signal('');
+	private readonly depositBox = viewChild(DateBox);
 	readonly staffUserId = signal('');
 	readonly repayBy = signal<'cash' | 'payroll'>('cash');
 	readonly consent = signal(false);
@@ -75,6 +81,8 @@ export class CashSheetPage {
 	}));
 	readonly difference = computed(() => this.sheet.data()?.sheet.differencePaise ?? 0);
 	readonly waiting = computed(() => this.sheet.data()?.sheet.status === 'difference');
+	/** Settling a difference asks the server for Manage cash; without it the sheet is read and Resolve is not offered. */
+	readonly maySettle = computed(() => this.auth.permissions().includes('cash.manage'));
 	readonly applies = (how: How) => settlementApplies(how, this.difference());
 	/** Whether the chosen way has what it needs before Resolve. */
 	readonly ready = computed(() => {
@@ -87,7 +95,7 @@ export class CashSheetPage {
 			case 'missed_money_in':
 				return !!this.ledgerId();
 			case 'banked_not_recorded':
-				return !!this.bankLedgerId() && !!this.depositDate();
+				return !!this.bankLedgerId() && !!this.depositDate() && !this.depositBox()?.invalid();
 			case 'recover_from_staff':
 				return !!this.staffUserId() && (this.repayBy() === 'cash' || this.consent());
 			case 'theft':
@@ -100,7 +108,7 @@ export class CashSheetPage {
 	/** A row's words, as on today's sheet. */
 	rowWhat(row: CashSheetRow): string {
 		if (row.kind === 'opening') return this.transloco.translate('cash_row_opening');
-		if (row.kind === 'carried') return this.transloco.translate('cash_row_carried', { date: row.what });
+		if (row.kind === 'carried') return this.transloco.translate('cash_row_carried', { date: shortDate(row.what) });
 		return row.what;
 	}
 
@@ -152,7 +160,7 @@ export class CashSheetPage {
 			this.notifier.showSuccess(this.transloco.translate('cash_settled'));
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 		} catch (error) {
-			const problem = cashProblemKey(apiProblem(error, 'cash_failed'));
+			const problem = cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 		} finally {
 			this.busy.set(false);

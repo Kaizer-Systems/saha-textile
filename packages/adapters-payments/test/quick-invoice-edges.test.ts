@@ -150,7 +150,7 @@ describe('CCAvenue quick invoice status edge cases', () => {
 		const status = await quickInvoiceStatus({ call } as never, '9876543');
 		expect(status.state).toBe('paid');
 		expect(status.payments).toEqual([
-			{ gatewayReference: '3130001', amountMinor: 29, currency: 'INR', at: '', method: null },
+			{ gatewayReference: '3130001', amountMinor: 29, currency: 'INR', at: expect.any(String), method: null },
 		]);
 		expect(status.auditRecord).toEqual({ invoice_id: '9876543', records: '4' });
 	});

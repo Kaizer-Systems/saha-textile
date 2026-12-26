@@ -3,7 +3,7 @@ title: Inbox and mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -47,10 +47,10 @@ flowchart LR
 
 A super admin connects a mailbox once through Google's own sign-in. Every Settings › Mailboxes route needs `mailbox.manage` and the system Administrator role (`SUPER_ADMIN_ROLE_KEY`); the permission alone is not enough.
 
-- **Scopes.** The sign-in asks for `gmail.modify` (read, send, label, Bin), `gmail.settings.basic` (filters, vacation reply, signature) and full mail access (`https://mail.google.com/`), which Gmail requires for permanent delete. The scopes Google granted are stored per mailbox. A mailbox connected with fewer scopes keeps working; `needsReconnectFor` lists the features it cannot use until a super admin connects it again, and those routes answer 409 `mailbox_reconnect_for_feature`.
+- **Scopes.** The sign-in asks for `gmail.modify` (read, send, label, Bin), `gmail.settings.basic` (filters, vacation reply, signature) and full mail access (`https://mail.google.com/`), which Gmail requires for permanent delete. The scopes Google granted are stored per mailbox. A mailbox connected with fewer scopes keeps working; `needsReconnectFor` lists the features it cannot use until a super admin connects it again, and those routes answer 409 `mailbox_reconnect_for_feature` (the settings routes `mailbox_reconnect_for_settings`).
 - **Sign-in state.** The OAuth `state` is signed with a key derived from `MAILBOX_TOKEN_KEY`, expires after 10 minutes, and its nonce is stored hashed in `oauthStates` so it works once. The callback trusts the state, not the session cookie, because the access cookie can expire while someone reads Google's consent screen. It then checks that the admin who started it is still an active super admin.
 - **Allowed addresses.** Only addresses on `MAILBOX_DOMAIN` are accepted.
-- **Tokens.** The refresh token is encrypted before it is stored. See [Mailbox tokens](../backend/security-and-identity#mailbox-tokens).
+- **Tokens.** The refresh token is encrypted before it is stored. See [Mailbox tokens](../backend/security-and-identity#mailbox-tokens). Access tokens live in memory only: calls at the same moment share one refresh, a refresh that fails or gets no answer in 15 seconds is not kept, and when Gmail refuses a token, a new one is fetched and the call is made once more.
 - **Aliases.** The mailbox's Gmail send-as addresses, with their display names and signatures, are read at connection. **Refresh aliases** reads them again; it is separate from the Inbox's Refresh. An alias that Gmail refuses during a send is dropped from the stored list.
 - **Disconnecting.** **Disconnect** stops the mailbox at once, then asks Google to withdraw the grant. When Google confirms, the token is forgotten (`revocation: done`). When it does not, the encrypted token is kept only so **Try again** (`withdraw-again`) can ask once more (`revocation: failed`); the mailbox cannot be used either way.
 - **Withdrawn grants.** When Google withdraws a grant, the mailbox is marked as needing reconnection and its calls answer 409.
@@ -83,7 +83,7 @@ Each mailbox has its own access list. A person's rights in one mailbox come from
 - **Folder rail.** The rail is either pinned open (208 px, names and counts) or icons only (52 px, counts as badges). In icons mode, resting the pointer on the rail for 0.15 s, or tabbing into it, opens the full rail over the list without moving the columns; it closes 0.3 s after the pointer leaves, on Escape, or when a folder is chosen. The button at the top of the rail switches between the two, and the choice is kept in this browser (`inbox.rail`). Until a person chooses, screens 1400 px and wider start open and narrower ones as icons (`inbox-layout.ts`).
 - **Folders.** Inbox, Starred, Important, Sent, All mail, Spam and Bin map to Gmail labels in `FOLDER_LABELS`.
 - **Labels and categories.** The sidebar lists the mailbox's own labels, nested by "/" in their names, and the category tabs the mailbox uses, each with its unread count. Labels hidden in Gmail stay hidden. A conversation can carry several labels; they are shown as chips, not as folders it lives in. Nothing about labels is stored here.
-- **Search.** Search runs over All mail with Gmail's own query syntax. The options button in the search box opens Gmail's fields: From, To, Subject, Has the words, Doesn't have, Size, Date within, Search in (a folder or one label), Has attachment and Unread only. They become Gmail's own search words, and opening them again reads the current search back into the fields; words no field holds stay in Has the words (`inbox-search.ts`). **Create filter**, for people with the Settings right, opens Mailbox settings › Filters with the same conditions filled in; nothing is saved until **Save** there.
+- **Search.** Search runs over All mail with Gmail's own query syntax. The options button in the search box opens Gmail's fields: From, To, Subject, Has the words, Doesn't have, Size, Date within, Search in (a folder or one label), Has attachment and Unread only. They become Gmail's own search words, and opening them again reads the current search back into the fields; words no field holds stay in Has the words (`inbox-search.ts`). A day in a search, picked or typed (`after:2026/12/26`), is that day in India; Gmail alone would read it as midnight in California. **Create filter**, for people with the Settings right, opens Mailbox settings › Filters with the same conditions filled in; nothing is saved until **Save** there.
 - **Changing folder.** The rail, toolbar and title row stay where they are; the last rows fade under a thin progress line until the new list arrives. Inbox calls carry the `NO_PAGE_COVER` request mark, so the admin's page-wide "Loading" cover never shows for them. The same mark keeps the minute-by-minute checks behind the menu badges (unread mail, stock alerts) from covering any admin page.
 
 The page address names the place the operator is in:
@@ -177,11 +177,22 @@ People with a mailbox's Settings right see **Mailbox settings** in the Inbox sid
 
 - **Filters.** Filters are listed, added and deleted. They match on From, To, Subject, Gmail search words and attachments, and can skip the Inbox, mark read, star, mark important or never important, never send to spam, move to the Bin, or apply one of the mailbox's labels. Gmail has no way to edit a filter, so **Change** adds the new filter and then deletes the old one; when Gmail refuses the new one, the old one keeps working.
 - **Forwarding filters.** Filters that forward mail are shown with where they forward to, and are never made, changed or deleted here. Automatic forwarding stays in Gmail and Workspace.
-- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain.
+- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain. The two days are picked. While the reply is switched on, neither may have passed, the last can't come before the first, and both lie within the planning horizon; the days a reply is already on with may stay. A reply that is off keeps any days, so it can always be switched off.
 - **Signature.** Only the main address's signature can be changed by an app; alias signatures are changed in Gmail. The signature is edited with the compose box's editor and cleaned like composed mail. A signature with pictures is shown as it is and changed in Gmail, because the cleaning would drop the pictures.
 - Every change writes a `mailbox.settings_changed` audit record naming what changed, never its text.
 
 Every send writes a `mailbox.message_sent` audit record with Gmail's message and thread ids. Gmail records only that the mailbox sent a message; the Inbox reads these records to show which operator sent each reply from the admin.
+
+### How a refusal is said
+
+Every refusal of the mailbox and Inbox routes travels as a code in the answer's `issues`, with the values its words name, and the admin says it in the reader's language (`MAILBOXES_PAGES` in `core/accounts/page-refusals.ts`, words `mbx_problem_<code>` or the Inbox's own).
+
+- **A missing right names itself.** 403 answers `mailbox_right_missing_<right>`, and the words name the right to ask for.
+- **On the page.** The compose box, the saved replies popup, Mailbox settings, and a list or conversation that could not be read keep the reason on screen. Every other step says it in the notice. An answer with no code keeps the page's general sentence.
+- **By status.** What the page does next still follows the status: 412 opens the collision or draft-version choice, 404 on a draft starts a new one, and 409 on the Access popup shows the newer list.
+- **Orders to suppliers.** An order emailed from the purchase order page says a mailbox's refusal in the same words (`PURCHASE_NAMED` in `core/purchasing/purchase-refusal.ts`).
+
+`pnpm check:refusal-words` fails when a code has no words in both languages.
 
 ### Gmail calls
 
@@ -195,7 +206,7 @@ Every send writes a `mailbox.message_sent` audit record with Gmail's message and
 | Rate-limit retries      | A call Gmail refuses as too fast is retried after 500 ms and again after 1,500 ms                                                                                                                                                                              |
 | List cache              | A folder page is reused while the mailbox's `historyId` is unchanged (200 pages kept)                                                                                                                                                                          |
 | Conversation-line cache | A list line is reused while that conversation's `historyId` is unchanged (5,000 lines kept)                                                                                                                                                                    |
-| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 with no detail                                                                                                                                                              |
+| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 (`gmail_refused` when Gmail turned the change down, else `gmail_not_answering`)                                                                                             |
 | Last checked            | Written at most every 5 minutes per mailbox, however many people have it open                                                                                                                                                                                  |
 | Label list              | Reused while the mailbox's `historyId` is unchanged; counts read once per label otherwise                                                                                                                                                                      |
 | Batch changes           | `messages.batchModify` and `messages.batchDelete`, at most 1,000 ids per call                                                                                                                                                                                  |

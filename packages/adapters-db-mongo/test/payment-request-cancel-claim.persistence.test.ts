@@ -4,6 +4,7 @@ import { PaymentRequest } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { PaymentRequestModel } from '../src/models/orders-build.model';
 import { MongoPaymentRequestRepository } from '../src/repositories/orders-build.repository';
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
@@ -83,5 +84,27 @@ describe.runIf(hasMongoEnv())('a payment request’s cancel claim (rs0)', () => 
 		// A later save of the request leaves the claim where it is.
 		await requests.save({ ...request('three'), lastCheckedAt: new Date().toISOString() });
 		expect(await requests.claimCancel(`${P}three`, 'copy-c', 60_000)).toBeNull();
+	});
+
+	it('ends a request once, in the caller’s transaction, and only while it is active', async () => {
+		const tx = new MongoTransactionManager();
+		await requests.save(request('four'));
+		const end = (to: Parameters<typeof requests.endActive>[1]) =>
+			tx.withTransaction((context) => requests.endActive(`${P}four`, to, context));
+		const failed = new Error('the rest of the step failed');
+		await expect(
+			tx.withTransaction(async (context) => {
+				expect(await requests.endActive(`${P}four`, { status: 'paid' }, context)).toBe(true);
+				throw failed;
+			}),
+		).rejects.toBe(failed);
+		expect((await requests.findById(`${P}four`))?.status).toBe('active');
+		const ends = await Promise.all([end({ status: 'replaced', replacedBy: `${P}new` }), end({ status: 'paid' })]);
+		expect([...ends].sort()).toEqual([false, true]);
+		const stored = await requests.findById(`${P}four`);
+		expect(stored).toMatchObject(
+			ends[0] ? { status: 'replaced', replacedBy: `${P}new` } : { status: 'paid', replacedBy: null },
+		);
+		expect(await end({ status: 'paid' })).toBe(false);
 	});
 });

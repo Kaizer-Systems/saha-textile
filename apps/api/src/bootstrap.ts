@@ -16,6 +16,7 @@ import { AppModule, type AppModuleOptions } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
 import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
+import { bodyLimitFromRouteConfig } from './common/route-body-limit';
 import type { AppConfig } from './config/app-config';
 import { Draining, attachReadinessDrain } from './infra/cluster/draining';
 import { maskAddress } from './infra/log-masking';
@@ -66,7 +67,8 @@ const REDACTED_LOG_PATHS = [
  * read only when `TLS_CERT_FILE`/`TLS_KEY_FILE` are set, and its absence is not an error.
  *
  * Never falls back to a generated or bundled certificate: a server that silently serves TLS
- * nobody verified is worse than one that serves none.
+ * nobody verified is worse than one that serves none. One half of the pair without the other never
+ * reaches here: the configuration refuses it, naming the missing half (`app-config.ts`, `tls`).
  */
 function readTlsMaterial(config: AppConfig): { key: Buffer; cert: Buffer } | null {
 	if (!config.tls.certFile || !config.tls.keyFile) return null;
@@ -150,6 +152,8 @@ export async function createApp(config: AppConfig, options: AppModuleOptions = {
 	app.useLogger(createAppLogger(config));
 	const instance = app.getHttpAdapter().getInstance();
 
+	// A route that reads a whole file names its own request limit (books import); the rest keep the ordinary one.
+	instance.addHook('onRoute', bodyLimitFromRouteConfig);
 	// Echo the correlation id on every response, including successful ones, so a client
 	// or a support ticket can always name the exact request. No API answer belongs in a search
 	// engine, in any environment (owner, 2026-11-24).

@@ -4,11 +4,11 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { PERMISSION_CODES } from '@saha-textile/contracts';
-import { isWithinTier, mayGivePermissions } from '@saha-textile/core-domain';
+import { PERMISSION_CODES } from '@saha-textile/contracts/values';
+import { isWithinTier, mayGivePermissions } from '@saha-textile/core-domain/access';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom, map } from 'rxjs';
+import { type Subscription, catchError, firstValueFrom, map, of } from 'rxjs';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import {
@@ -25,6 +25,7 @@ import {
 import { AdminUsersGateway, type RoleWithPermissions } from '@core/admin-users/admin-users.gateway';
 import { injectGiver } from '@core/admin-users/giver';
 import { refusalCode, refusalKey } from '@core/admin-users/refusals';
+import { everyRow } from '@core/lists/every-row';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -109,7 +110,16 @@ export class RolePage {
 	/** The people who hold this role (Edit role), for the summary and the question before saving. */
 	readonly holdersQuery = injectQuery(() => ({
 		queryKey: ['admin-users', 'holders', this.roleId()],
-		queryFn: () => firstValueFrom(this.users.people({ roleId: this.roleId(), page: 1, pageSize: 50 })),
+		queryFn: () =>
+			everyRow(
+				async (page) => {
+					const people = await firstValueFrom(
+						this.users.people({ roleId: this.roleId(), page, pageSize: 100 }),
+					);
+					return { rows: people.items, total: people.meta.total };
+				},
+				(person) => person.id,
+			),
 		enabled: this.mode() === 'edit' && !!this.roleId() && this.canSeePeople(),
 	}));
 
@@ -132,6 +142,11 @@ export class RolePage {
 	readonly opened = signal<string[]>([]);
 	readonly touched = signal(false);
 	readonly busy = signal(false);
+	/** How many people keep a See this save takes out, because an extra of theirs needs it (the question before saving). */
+	readonly keepSee = signal(0);
+	/** It could not be asked: the question says so, since a missing line reads as "nobody". */
+	readonly keepSeeUnread = signal(false);
+	private keepSeeAsk: Subscription | null = null;
 
 	readonly steps = Array.from({ length: ADMINISTRATOR_ONLY_STEPS }, (_, at) => `perm_admin_only_${at + 1}`);
 	readonly moduleCount = PERMISSION_MODULES.length;
@@ -200,7 +215,7 @@ export class RolePage {
 			.map(permissionNameKey),
 	);
 	readonly holders = computed(() =>
-		(this.holdersQuery.data()?.items ?? []).map((person) => ({
+		(this.holdersQuery.data() ?? []).map((person) => ({
 			id: person.id,
 			name:
 				[person.firstName, person.surname].filter(Boolean).join(' ') ||
@@ -209,7 +224,7 @@ export class RolePage {
 				person.id,
 		})),
 	);
-	readonly holderCount = computed(() => this.holdersQuery.data()?.meta.total ?? 0);
+	readonly holderCount = computed(() => this.holdersQuery.data()?.length ?? 0);
 
 	/** What saving changes for the people who hold the role: each permission added and each taken off. */
 	readonly changes = computed(() => {
@@ -343,10 +358,34 @@ export class RolePage {
 			this.mode() === 'edit' && this.holderCount() > 0 && changes.added.length + changes.removed.length > 0;
 		const template = this.savePopup();
 		if (reaches && template) {
+			this.askWhoKeepsSee();
 			this.popup = this.modals.open(template, { centered: true });
 			return;
 		}
 		void this.save();
+	}
+
+	/**
+	 * Asks the server how many of the role's people keep a See being taken out, each time the question opens: what
+	 * extras they hold may have changed since. The save works it out again; this is what the question says.
+	 */
+	private askWhoKeepsSee(): void {
+		this.keepSeeAsk?.unsubscribe();
+		this.keepSee.set(0);
+		this.keepSeeUnread.set(false);
+		const after = this.set();
+		const sees = [...this.before()].filter((code) => code.endsWith('.index') && !after.has(code));
+		if (!sees.length) return;
+		this.keepSeeAsk = this.gateway
+			.seeKept(this.roleId(), sees)
+			.pipe(
+				map((answer) => answer.people),
+				catchError(() => {
+					this.keepSeeUnread.set(true);
+					return of(0);
+				}),
+			)
+			.subscribe((people) => this.keepSee.set(people));
 	}
 
 	async save(): Promise<void> {

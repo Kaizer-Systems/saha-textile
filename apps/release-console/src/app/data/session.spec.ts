@@ -7,6 +7,35 @@ import { ConsoleSession } from './session';
 afterEach(() => {
 	vi.restoreAllMocks();
 	sessionStorage.clear();
+	localStorage.clear();
+});
+
+describe('whose session a tab has', () => {
+	it('stays when the session ends, survives a reload, and is forgotten when they leave', () => {
+		const session = new ConsoleSession();
+		expect(session.person()).toBeNull();
+		session.set('token-1');
+		session.belongsTo({ id: 'asha-1', typed: 'asha' });
+		session.clear();
+		expect(session.token()).toBeNull();
+		expect(new ConsoleSession().person()).toEqual({ id: 'asha-1', typed: 'asha' });
+		session.leave();
+		expect(session.person()).toBeNull();
+		expect(new ConsoleSession().person()).toBeNull();
+	});
+
+	it('is nobody’s when what the tab kept is not a person', () => {
+		for (const kept of ['{"id":1}', '{"id":"asha-1"}', 'not json', '"asha"']) {
+			sessionStorage.setItem('release-console-person', kept);
+			expect(new ConsoleSession().person()).toBeNull();
+		}
+	});
+
+	it('keeps the last email or login ID for the next tab', () => {
+		expect(new ConsoleSession().lastId()).toBe('');
+		new ConsoleSession().keepId('asha');
+		expect(new ConsoleSession().lastId()).toBe('asha');
+	});
 });
 
 describe('where a locked tab returns', () => {

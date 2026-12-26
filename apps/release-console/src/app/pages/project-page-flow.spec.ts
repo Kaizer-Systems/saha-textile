@@ -67,7 +67,10 @@ const BARE = {
 };
 const PROJECT = { id: 'proj_1', name: 'Saha Textile', repositories: [REPO] };
 
-function make(inputs: Record<string, unknown>, options: { project?: unknown; api?: Record<string, unknown> } = {}) {
+function make(
+	inputs: Record<string, unknown>,
+	options: { project?: unknown; api?: Record<string, unknown>; drawn?: boolean } = {},
+) {
 	const api = {
 		attention: vi.fn(async () => []),
 		audit: vi.fn(async () => []),
@@ -92,7 +95,7 @@ function make(inputs: Record<string, unknown>, options: { project?: unknown; api
 			},
 		],
 	});
-	TestBed.overrideComponent(ProjectPage, { set: { imports: [], template: '' } });
+	if (!options.drawn) TestBed.overrideComponent(ProjectPage, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(ProjectPage);
 	for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
 	fixture.detectChanges();
@@ -237,7 +240,7 @@ describe('the project page', () => {
 		expect(make({ page: 'settings', tab: 'connections' }).c.actions()).toEqual([]);
 	});
 
-	it('says what needs the owner and who did what, with their tones and links', async () => {
+	it('says what needs the owner, with their tones and links', async () => {
 		const items = [
 			{ kind: 'key-expired', title: 'Key expired', repositoryId: 'shop', detail: 'renew it' },
 			{ kind: 'ci-failed', title: 'CI failed', repositoryId: null, detail: 'https://github.com/run/1' },
@@ -255,21 +258,28 @@ describe('the project page', () => {
 				{ t: 'open on GitHub ↗', href: 'https://github.com/run/1' },
 			],
 		]);
-		const entries = [{ at: '2026-12-01T10:00:00.000Z', action: 'unlock', detail: 'The console was unlocked' }];
-		const audit = make({ page: 'audit' }, { api: { audit: vi.fn(async () => entries) } });
-		const table = () =>
-			(audit.c.blocks()[0] as Extract<KitBlock, { k: 'card' }>).items?.[0] as {
-				rows: Array<{ cells: Array<{ t: string }> }>;
-				empty: string;
-			};
-		expect(table().empty).toBe('Reading the audit…');
-		await vi.waitFor(() => expect(audit.c.audit.data()).toEqual(entries));
-		expect(
-			table()
-				.rows[0]?.cells.map((x) => x.t)
-				.slice(1),
-		).toEqual(['unlock', 'The console was unlocked']);
-		expect(table().empty).toBe('Nothing has happened yet.');
+	});
+
+	it('lists who did what in the project, by person', async () => {
+		const entries = [
+			{
+				at: '2026-12-01T10:00:00.000Z',
+				projectId: 'proj_1',
+				action: 'key-linked',
+				detail: 'GitHub linked',
+				who: { id: 'asha-asha-asha-asha', name: 'Asha Roy', photo: null },
+			},
+		];
+		const audit = vi.fn(async () => entries);
+		const { fixture } = make({ page: 'audit' }, { api: { audit }, drawn: true });
+		const el = fixture.nativeElement as HTMLElement;
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(el.textContent).toContain('Asha Roy');
+		});
+		expect(audit).toHaveBeenCalledWith('proj_1');
+		expect(el.textContent).toContain('Saha Textile · who did what, newest first');
+		expect([...el.querySelectorAll('th')].map((h) => h.textContent)).toEqual(['When', 'Who', 'Action', 'Detail']);
 	});
 
 	it('takes its title actions from the open settings tab (Connections sets Link and check)', () => {

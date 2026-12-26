@@ -1,7 +1,9 @@
+import { indiaClockOf, istDay } from '@saha-textile/core-domain/days';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EventEmitter } from 'node:events';
 
+import { indiaTime } from '../src/http.ts';
 import { main, printLine, runAsProgram, settingsFromArgs, stopOnSignals, type RunningSimulator } from '../src/index.ts';
 import { readPayoutRequest } from '../src/payouts.ts';
 import { control, formFields, postForm, RETURN_URL, simulatorWithAdapters } from './support.ts';
@@ -168,7 +170,12 @@ describe('payout files', () => {
 			'keptBack must be { reference, paise }',
 		);
 		expect(readPayoutRequest({ gateway: 'paypal', keptBack: null })).toBe('keptBack must be { reference, paise }');
-		expect(readPayoutRequest({ gateway: 'paypal' })).toMatchObject({ date: new Date().toISOString().slice(0, 10) });
+		// Half past one at night on 1 April in India is still March in UTC.
+		vi.useFakeTimers({ now: Date.parse('2027-03-31T20:00:00Z'), toFake: ['Date'] });
+		expect(readPayoutRequest({ gateway: 'paypal' })).toMatchObject({ date: '2027-04-01' });
+		vi.useRealTimers();
+		for (const at of ['2027-03-31T18:29:59.999Z', '2027-03-31T18:30:00.000Z'])
+			expect(indiaTime(new Date(at)).slice(0, 16)).toBe(`${istDay(at)} ${indiaClockOf(at)}`);
 	});
 });
 

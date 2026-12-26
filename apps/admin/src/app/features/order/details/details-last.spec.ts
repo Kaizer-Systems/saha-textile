@@ -8,19 +8,24 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { Details } from './details';
 
-import type { AdminOrderDetail, OrderLine, PaymentRequest } from '@saha-textile/contracts';
+import type { AdminOrderDetail, OrderLine, PaymentRequest, RaiseEDocumentResult } from '@saha-textile/contracts';
 
 const h = vi.hoisted(() => ({
 	reason: 'Called the buyer' as unknown,
 	comment: null as unknown,
 	invalidate: vi.fn(async () => undefined),
 	refetch: vi.fn(async () => ({ data: undefined as unknown })),
+	/** The day the person picks in a reason window that asks one, and what the window was given for it. */
+	day: '',
+	dayAsked: null as unknown,
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
@@ -43,15 +48,19 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQueryClient: () => ({ invalidateQueries: h.invalidate }),
 }));
-/** The order's tax invoices, as the Summary's "On the invoice" reads them. */
-const invoiceRows = signal<{ status: string; totalINR: number }[] | undefined>(undefined);
 vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 	...(await original<typeof import('@core/accounts/invoices.gateway')>()),
-	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: invoiceRows }),
+	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: () => undefined }),
 }));
 vi.mock('@features/purchasing/shared/popups', () => ({
-	askReason: async (_modals: unknown, options: { act: (reason: string) => Promise<unknown> }) =>
-		typeof h.reason === 'string' ? options.act(h.reason) : h.reason,
+	askReason: async (
+		_modals: unknown,
+		{ act, day }: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+	) => {
+		h.dayAsked = day;
+		day?.value.set(h.day);
+		return typeof h.reason === 'string' ? act(h.reason) : h.reason;
+	},
 	askConfirmComment: async () => h.comment,
 }));
 
@@ -128,6 +137,8 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		answer: vi.fn((): unknown => null),
 		// Owner, 23 Dec 2026: whether the pop-up found the order changed (the page then reads it again on close).
 		moved: vi.fn(() => false),
+		// "Switch to ₹" on the request popup: the rupee order made there (none by default).
+		remade: vi.fn((): unknown => null),
 	};
 	const modals = {
 		open: vi.fn(() => {
@@ -139,30 +150,38 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 	};
 	const gateway = {
 		approveDisputeWriteOff: vi.fn(() => of({})),
+		letDisputeHoldGo: vi.fn(() => of({})),
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
+		setShipOnOrAfter: vi.fn(() => of({})),
 		packingSlip: vi.fn(() => of(new Blob(['%PDF']))),
 		receiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
 		disputeReceiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
 		changeStatus: vi.fn(() => of({})),
 		removeOpenLine: vi.fn(() => of({})),
 		markReceived: vi.fn(() => of({})),
+		paymentBounced: vi.fn(() => of({})),
 		cancelRequest: vi.fn(() => of({})),
 		raiseEInvoice: vi.fn(() => of({ outcome: 'raised' })),
-		raiseEWayBill: vi.fn(() => of({ outcome: 'manual' })),
+		raiseEWayBill: vi.fn(() => of<RaiseEDocumentResult>({ outcome: 'notConnected', invoice: null })),
 	};
 	const invoices = { forOrder: vi.fn(() => of([])) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			// The API's day in India, for the steps that ask none.
+			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
 			{ provide: OrdersGateway, useValue: gateway },
 			{ provide: InvoicesGateway, useValue: invoices },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['order.update']) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: saysRefusals(t), getActiveLang: () => options.lang ?? 'en' },
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: 'ord_1' })) },
@@ -194,6 +213,23 @@ afterEach(() => {
 });
 
 describe('the order page before its order loads', () => {
+	it('heads the page with when the order was made; the day alone of one keyed later, whose time nobody knows', () => {
+		const { page } = render();
+		const made = {
+			status: 'placed',
+			channel: 'admin',
+			orderNumber: 'ST-1',
+			createdAt: '2026-11-19T10:00:00.000Z',
+		} as const;
+		expect(page.titleOf(made)).toMatchObject({ day: '19 Nov 2026', time: '3:30 pm' });
+		expect(page.titleOf({ ...made, createdAt: '2026-11-13T18:30:00.000Z', orderedOn: '2026-11-14' })).toMatchObject(
+			{
+				day: '14 Nov 2026',
+				time: '',
+			},
+		);
+	});
+
 	it('reads empty, and every action waits for the order', async () => {
 		const { page, modals, gateway } = render();
 		expect([page.totalWords(), page.stepAt(), page.statusPill(), page.foreign()]).toEqual([
@@ -545,6 +581,20 @@ describe('the order page: words', () => {
 		});
 		// A person's "not paid" isn't the sweep's.
 		expect(entry('status', { reason: 'notPaid' }).text).toBe('');
+		// The shopper checked out again: the newer order is named, and it names this one. The coupon is said when it moved.
+		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002' }).text).toBe(
+			'ord_hist_cancel_replaced_by(ST/26-27/0002)',
+		);
+		expect(entry('status', { reason: 'notPaid', replacedBy: 'ST/26-27/0002', coupon: 'PUJA500' }).text).toBe(
+			'ord_hist_cancel_replaced(ST/26-27/0002)',
+		);
+		// Staff switched it to rupees.
+		expect(
+			entry('status', { reason: 'paymentNotReceived', replacedBy: 'ST/26-27/0002', inRupees: true }).text,
+		).toBe('ord_hist_cancel_in_rupees(ST/26-27/0002)');
+		expect(entry('created', { channel: 'shop', replaces: 'ST/26-27/0001' }).text).toBe(
+			'ord_history_created · ord_hist_replaces(ST/26-27/0001)',
+		);
 		expect(entry('status', { reason: 'soldOutBeforePayment', soldOutLines: 'l2' }).text).toBe(
 			'ord_hist_sold_before_payment(Cotton)',
 		);
@@ -620,6 +670,8 @@ describe('the order page: words', () => {
 		);
 		expect(page.smsReachable(request())).toBe(false);
 		expect(page.smsReachable(request({ sentTo: { mobile: '+91 98000-00000' } }))).toBe(true);
+		// Our own SMS goes abroad too (owner, 24 Dec 2026).
+		expect(page.smsReachable(request({ sentTo: { mobile: '+44 7700900123' } }))).toBe(true);
 	});
 
 	it('says what a gateway payment should bring into a payout, or the payout that paid it (brief 26 revision 8, E3)', () => {
@@ -650,11 +702,28 @@ describe('the order page: words', () => {
 		const line = page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected } as never);
 		expect(line).toContain('ord_payment_expected_gateway');
 		expect(line).toContain('ord_payment_expected_gateway(PayPal|');
-		// PayPal credits ₹5,100.00 for ₹5,040.00 paid: no charges, and ₹60.00 of exchange gain.
-		const gained = { chargesPaise: 0, gstPaise: 0, netPaise: 510_000, source: 'gateway' };
+		// PayPal credits ₹5,100.00 for ₹5,040.00 paid: its fee ₹218.04, and ₹278.04 of exchange gain, each as kept.
+		const gained = {
+			chargesPaise: 21_804,
+			gstPaise: 0,
+			netPaise: 510_000,
+			exchangePaise: 27_804,
+			source: 'gateway',
+		};
 		expect(
 			page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected: gained } as never),
-		).toBe('ord_payment_expected_gain(PayPal|₹5,040|₹0|₹60|₹5,100)');
+		).toBe('ord_payment_expected_exchange_gain(PayPal|₹5,040|₹218.04|₹278.04|₹5,100)');
+		// ₹4,700.00 credited: the fee ₹200.94 and an exchange loss of ₹139.06, shown as an amount.
+		const lost = {
+			chargesPaise: 20_094,
+			gstPaise: 0,
+			netPaise: 470_000,
+			exchangePaise: -13_906,
+			source: 'gateway',
+		};
+		expect(
+			page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected: lost } as never),
+		).toBe('ord_payment_expected_exchange_loss(PayPal|₹5,040|₹200.94|₹139.06|₹4,700)');
 		expect(page.payoutLine({ id: 'pay_paid', gateway: { id: 'paypal' } } as never)).toContain(
 			'ord_payment_paid_out_bank',
 		);
@@ -699,6 +768,11 @@ describe('the order page: words', () => {
 		expect(page.buyerPhone()).toBe('+91 98000 00000');
 		data.set(detail({ buyer: { name: 'A', mobile: { countryCallingCode: '44', number: '7700 900' } } }));
 		expect(page.buyerPhone()).toBe('+44 7700900');
+		// A counter bill's phone that can't be read as a number, as it was typed.
+		data.set(detail({ buyer: { name: 'A', mobile: null, mobileAsTyped: '98311 2233' } }));
+		expect(page.buyerPhone()).toBe('98311 2233');
+		data.set(detail({ buyer: { name: 'A', mobile: null } }));
+		expect(page.buyerPhone()).toBe('');
 		data.set(detail({ buyer: null }));
 		expect(page.buyerPhone()).toBe('');
 		expect(page.buyerFirstName()).toBe('');
@@ -926,7 +1000,7 @@ describe('the order page: actions', () => {
 		expect(modals.open).toHaveBeenCalledTimes(2);
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_saved');
 		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
-		expect(gateway.approveDisputeWriteOff).toHaveBeenCalledWith('d4', { version: 5, on: expect.any(String) });
+		expect(gateway.approveDisputeWriteOff).toHaveBeenCalledWith('d4', { version: 5, on: '2026-12-18' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_approved');
 		gateway.approveDisputeWriteOff.mockReturnValueOnce(throwError(() => ({ status: 0 })));
 		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
@@ -946,6 +1020,76 @@ describe('the order page: actions', () => {
 			[],
 			0,
 		]);
+	});
+
+	it('says why a parcel can’t be set back to on the way, inside the reason pop-up', async () => {
+		data.set(detail());
+		const { page, gateway } = render();
+		h.reason = 'The courier scanned the wrong parcel';
+		const parcel = { id: 'shp_1', number: 'P1', status: 'delivered', history: [] };
+		const refusedWith = async (code: string) => {
+			const parcelBackOnWay = vi.fn(() => throwError(() => ({ error: { issues: [{ code, message: '' }] } })));
+			Object.assign(gateway, { parcelBackOnWay });
+			return page.parcelBackOnWay(parcel as never).then(
+				() => 'went',
+				(error: Error) => error.message,
+			);
+		};
+		// The page behind reads the order again, so it doesn’t ask for a reload.
+		expect(await refusedWith('stale_revision')).toBe('ships_from_changed');
+		expect(await refusedWith('parcel_has_return')).toBe(ORDER_REFUSALS.en['ord_problem_parcel_has_return']);
+	});
+
+	it('says a dispute holds the order, and lets it go on with a reason (audit A-46)', async () => {
+		const draft = {
+			id: 'd1',
+			status: 'draft',
+			kind: 'chargeback',
+			caseId: 'CB-1',
+			walletHeldINR: 0,
+			recoveries: [],
+		};
+		const lost = { ...draft, id: 'd2', status: 'lost', close: { receivableINR: 0 }, writeOff: null };
+		const holds = ['d1', 'd2'].map((disputeId) => ({
+			disputeId,
+			caseId: 'CB-1',
+			state: disputeId === 'd1' ? ('open' as const) : ('lost' as const),
+			since: '2026-12-24T05:00:00.000Z',
+		}));
+		moneyRows.set({
+			walletEntries: [],
+			paypalRefunds: [],
+			disputes: { disputes: [draft, lost], canApproveWriteOff: false },
+		});
+		data.set(detail({ disputeHolds: holds }, { disputeHold: 'disputeOpen' }));
+		const { page, notifier, gateway } = render();
+		expect(page.heldByDisputes()).toEqual(['d1', 'd2']);
+		expect(page.disputeAlerts().map((alert) => [alert.id, alert.open, alert.text])).toEqual([
+			['d1', false, 'dsp_alert_draft(|) dsp_alert_held'],
+			['d2', true, 'dsp_alert_lost'],
+		]);
+		h.reason = 'The buyer is closing the case';
+		await page.onDisputeAction({ kind: 'letGo', dispute: draft as never });
+		expect(gateway.letDisputeHoldGo).toHaveBeenCalledWith('d1', { reason: 'The buyer is closing the case' });
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_let_go_done');
+		// Pressed again by someone else meanwhile: said in the page's language, inside the reason pop-up.
+		gateway.letDisputeHoldGo.mockReturnValueOnce(
+			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
+		);
+		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toThrow(
+			ORDER_REFUSALS.en['ret_problem_payment_dispute_no_hold'],
+		);
+		gateway.letDisputeHoldGo.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+		await expect(page.onDisputeAction({ kind: 'letGo', dispute: draft as never })).rejects.toThrow(
+			'ord_action_failed',
+		);
+		// Every piece has left: the server names no hold, so nothing of it is said and a lost case has no alert.
+		data.set(detail({ disputeHolds: holds }));
+		expect([page.heldByDisputes(), page.disputeAlerts().map((alert) => alert.text)]).toEqual([
+			[],
+			['dsp_alert_draft(|)'],
+		]);
+		h.reason = 'Called the buyer';
 	});
 
 	it('words each dispute stage in History (W15, W17)', () => {
@@ -976,18 +1120,12 @@ describe('the order page: actions', () => {
 	});
 
 	it('reads what left-out pieces were worth and what is on the invoice from the server (picture 3, OA-06)', () => {
-		data.set(detail({ balance: { leftOutINR: 2_100 } } as never));
-		invoiceRows.set([
-			{ status: 'issued', totalINR: 4_200 },
-			{ status: 'cancelled', totalINR: 900 },
-		]);
+		data.set(detail({ balance: { leftOutINR: 2_100, invoicedINR: 4_200 } } as never));
 		const { page } = render();
 		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([2_100, 4_200]);
 		// Before the first invoice there is no "On the invoice" figure, and most orders leave nothing out.
 		data.set(detail());
-		invoiceRows.set([]);
 		expect([page.leftOutINR(), page.invoicedINR()]).toEqual([0, null]);
-		invoiceRows.set(undefined);
 	});
 
 	it('after the invoice, the way chosen for the money left opens at once (pictures 2 to 4)', async () => {
@@ -1120,6 +1258,66 @@ describe('the order page: actions', () => {
 		]);
 	});
 
+	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
+		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const planned = detail(
+			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
+		);
+		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
+		expect([page.shipDay(), page.shipAfterNote(), page.mayPlan()]).toEqual(['', null, true]);
+		data.set(planned);
+		expect([page.shipDay(), page.shipAfterNote()]).toEqual(['2026-05-12', { name: 'Moulik', date: '8 May 2026' }]);
+		await page.shipOnOrAfter(planned.order, '2026-05-20');
+		await page.shipOnOrAfter(planned.order, '');
+		expect(gateway.setShipOnOrAfter.mock.calls).toEqual([
+			['ord_1', { day: '2026-05-20', revision: 4 }],
+			['ord_1', { day: null, revision: 4 }],
+		]);
+		expect(notifier.showSuccess.mock.calls).toEqual([['ord_ship_after_saved'], ['ord_ship_after_cleared']]);
+		// Refused: the box goes back to the day the order has, whether it has one or not.
+		gateway.setShipOnOrAfter.mockReturnValue(throwError(() => new Error('refused')));
+		for (const [order, day] of [
+			[planned.order, '2026-05-12'],
+			[detail().order, ''],
+		] as const) {
+			page.shipDay.set('2026-05-20');
+			await page.shipOnOrAfter(order, '2026-05-20');
+			expect([page.shipDay(), page.busy()]).toEqual([day, null]);
+		}
+		expect(notifier.showError).toHaveBeenCalledTimes(2);
+		// The day has come, or the row that says who set it isn't there: no note.
+		data.set(detail({ history: [set] }, { shipAfter: { day: '2026-05-12', ahead: false } }));
+		expect(page.shipAfterNote()).toBeNull();
+		data.set(detail({}, { shipAfter: { day: '2026-05-12', ahead: true } }));
+		expect(page.shipAfterNote()).toBeNull();
+		expect(render().page.mayPlan()).toBe(false);
+	});
+
+	it('the history says the day to ship on or after, and that it was cleared', () => {
+		data.set(detail());
+		const { page } = render();
+		const line = (to: string | null) =>
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
+		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
+	});
+
+	it('opens the rupee order "Switch to ₹" made, whether or not its payment request was sent', async () => {
+		data.set(detail({ currency: 'GBP' }));
+		for (const [answer, words] of [
+			[{ id: 'req_2' }, 'ord_request_sent_toast'],
+			[new Error('closed'), 'ord_rupees_made_toast'],
+		] as const) {
+			const { page, notifier, instance } = render({ popups: [answer] });
+			const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+			instance.remade.mockReturnValue({ from: 'ST-1', order: { id: 'ord_2' } });
+			await page.requestPayment();
+			expect(navigate).toHaveBeenCalledWith(['/order/details', 'ord_2']);
+			expect(notifier.showSuccess.mock.calls).toEqual([[words]]);
+		}
+	});
+
 	it('ticks a piece, prints the pack list and a receipt, marks packed, and says why one failed', async () => {
 		vi.useFakeTimers();
 		data.set(detail());
@@ -1144,10 +1342,14 @@ describe('the order page: actions', () => {
 		await page.markPacked();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_status_saved');
 		gateway.changeStatus.mockReturnValueOnce(
-			throwError(() => ({ error: { issues: [{ code: 'x', message: 'invoice_problem:no_hsn:ST-1' }] } })) as never,
+			throwError(() => ({
+				error: { issues: [{ code: 'x', message: 'invoice_problem:hsn_missing:ST-1' }] },
+			})) as never,
 		);
 		await page.markPacked();
-		expect(notifier.showError).toHaveBeenCalledWith('inv_problem_no_hsn(ST-1)');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			'ST-1 has no HSN code. Add it in Products before its tax invoice is made.',
+		);
 		gateway.changeStatus.mockReturnValueOnce(
 			throwError(() => ({ error: { issues: [{ code: 'x', message: 'Not now' }] } })) as never,
 		);
@@ -1198,19 +1400,22 @@ describe('the order page: actions', () => {
 		expect(instance.start).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'ord_1' }), null, 1);
 	});
 
-	it('marks a payment received after asking for the reference, and not on a no', async () => {
+	it('marks a payment received after asking for the reference and the day it came, and not on a no', async () => {
 		data.set(detail());
 		const { page, gateway, notifier } = render();
 		h.reason = null;
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).not.toHaveBeenCalled();
 		h.reason = 'UTR123';
+		h.day = '2026-12-16';
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).toHaveBeenCalledWith(
 			'ord_1',
 			'pay_1',
-			expect.objectContaining({ reference: 'UTR123' }),
+			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-16' }),
 		);
+		// The limits are this order's: never before it, never after today.
+		expect(h.dayAsked).toMatchObject({ field: 'payment.receivedOn', record: 'ord_1' });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_payment_saved');
 	});
 
@@ -1263,24 +1468,32 @@ describe('the order page: actions', () => {
 
 	it('raises an e-invoice at once, or opens the by-hand popup naming the right tax invoice', async () => {
 		data.set(detail());
-		const { page, invoices, instance, notifier } = render({ popups: [true, new Error('closed'), true] });
+		const { page, gateway, instance, notifier } = render({ popups: [true, new Error('closed'), true] });
 		await page.eDocument('eInvoice');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
-		invoices.forOrder.mockReturnValueOnce(
-			of([
-				{ status: 'issued', shipmentId: 's1', number: 'TI/1' },
-				{ status: 'draft', shipmentId: null, number: 'TI/0' },
-			]) as never,
-		);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', 'TI/1');
-		invoices.forOrder.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', null);
-		invoices.forOrder.mockReturnValueOnce(of([{ status: 'issued', shipmentId: null, number: 'TI/2' }]) as never);
-		await page.eDocument('eWayBill');
-		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', 'TI/2');
+		// The server names the invoice the details are recorded against; the page picks none itself.
+		for (const [invoice, number] of [
+			[{ id: 'inv_1', number: 'TI/1' }, 'TI/1'],
+			[null, null],
+			[{ id: 'inv_2', number: 'TI/2' }, 'TI/2'],
+		] as const) {
+			gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'notConnected', invoice }));
+			await page.eDocument('eWayBill');
+			expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', number, null);
+		}
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
+	});
+
+	it('hands the by-hand popup the reason a connection there is was not used (AE7)', async () => {
+		data.set(detail());
+		const { page, gateway, instance } = render({ popups: [new Error('closed'), new Error('closed')] });
+		const box = Object.assign(instance, { why: { set: vi.fn() } });
+		await page.eDocument('eWayBill');
+		expect(box.why.set).not.toHaveBeenCalled();
+		gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'notConnected', why: 'part_b_needed', invoice: null }));
+		await page.eDocument('eWayBill');
+		expect(box.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', null, null);
+		expect(box.why.set.mock.calls).toEqual([['part_b_needed']]);
 	});
 });
 
@@ -1557,5 +1770,70 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
 		await page.ewbChanged();
 		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('an e-invoice or e-way bill the portal refused', () => {
+	const invoice = { id: 'inv_1', number: 'TI/26-27/000041' };
+
+	it('says why in the portal’s own words, and still opens the by-hand pop-up with the reason in it', async () => {
+		data.set(detail());
+		const { page, gateway, instance, notifier } = render({ popups: [new Error('closed')] });
+		const why = 'edoc_problem_refused(2150: Duplicate IRN)';
+		gateway.raiseEInvoice.mockReturnValueOnce(
+			of({ outcome: 'refused', message: '2150: Duplicate IRN', invoice }) as never,
+		);
+		await page.eDocument('eInvoice');
+		expect(notifier.showError.mock.calls).toEqual([[why]]);
+		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eInvoice', 'TI/26-27/000041', why);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		// An order whose tax invoice could not be named (OS-11: the server says which, the page picks none).
+		gateway.raiseEWayBill.mockReturnValueOnce(of({ outcome: 'refused', message: '312: Bad PIN' }) as never);
+		await page.eDocument('eWayBill');
+		expect(instance.start).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'eWayBill',
+			null,
+			'ewb_problem_refused(312: Bad PIN)',
+		);
+		expect(page.busy()).toBeNull();
+	});
+
+	it('names in words what our own check found before anything was sent', async () => {
+		data.set(detail());
+		const { page, gateway, notifier } = render({ popups: [new Error('closed')] });
+		gateway.raiseEInvoice.mockReturnValueOnce(
+			of({ outcome: 'refused', message: 'einvoice_buyer_needs_gstin, doc_date_too_old', invoice }) as never,
+		);
+		await page.eDocument('eInvoice');
+		expect(notifier.showError).toHaveBeenCalledWith(
+			'edoc_not_sent(edoc_check_einvoice_buyer_needs_gstin edoc_check_doc_date_too_old)',
+		);
+	});
+});
+
+describe('a payment that bounced', () => {
+	it('asks from the day it was received, else the day in India it was recorded, and reads the order again', async () => {
+		const { page, instance, gateway, notifier } = render({ popups: [true, true, new Error('closed')] });
+		const payment = (over: Record<string, unknown> = {}) =>
+			({
+				id: 'pay_1',
+				amountINR: 500,
+				receivedOn: null,
+				recordedAt: '2027-03-31T20:00:00.000Z',
+				...over,
+			}) as never;
+		await page.paymentBounced(payment());
+		expect(instance.start).not.toHaveBeenCalled();
+		data.set(detail());
+		// Recorded at 01:30 on 1 April in India, still 31 March in UTC.
+		await page.paymentBounced(payment());
+		const asked = (instance.start.mock.lastCall as unknown[])[0] as { act: (write: unknown) => Promise<unknown> };
+		expect(asked).toMatchObject({ what: '₹500', receivedOn: '2027-04-01', chargeLedgers: [] });
+		await asked.act({ returnedOn: '2027-04-03' });
+		expect(gateway.paymentBounced).toHaveBeenCalledWith('ord_1', 'pay_1', { returnedOn: '2027-04-03' });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('bounced_done');
+		await page.paymentBounced(payment({ receivedOn: '2027-03-30' }));
+		expect((instance.start.mock.lastCall as unknown[])[0]).toMatchObject({ receivedOn: '2027-03-30' });
 	});
 });

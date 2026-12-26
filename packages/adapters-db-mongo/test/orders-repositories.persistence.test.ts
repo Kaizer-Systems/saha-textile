@@ -125,6 +125,30 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(next).not.toContain(`${P}legacyOld`);
 	});
 
+	it('finds a shopper’s own shop orders that wait for payment, newest first', async () => {
+		const mine = (key: string, over: Record<string, unknown> = {}) =>
+			order(key, {
+				channel: 'shop',
+				status: 'awaiting_payment',
+				buyer: { kind: 'person', customerId: `${P}asma`, name: 'Asma' },
+				...over,
+			});
+		await orders.create(mine('mineFirst'), null);
+		await orders.create(mine('mineSecond'), null);
+		await orders.create(mine('minePlaced', { status: 'placed' }), null);
+		await orders.create(mine('mineByStaff', { channel: 'admin' }), null);
+		await orders.create(mine('mineInReview'), null, undefined, { attention: ['paymentReview'] });
+		await OrderModel.collection.updateOne(
+			{ _id: `${P}mineFirst` as never },
+			{ $set: { createdAt: new Date('2001-01-01T00:00:00.000Z') } },
+		);
+		expect((await orders.listUnpaidOfShopper(`${P}asma`)).map((row) => row.id)).toEqual([
+			`${P}mineSecond`,
+			`${P}mineFirst`,
+		]);
+		expect(await orders.listUnpaidOfShopper(`${P}nobody`)).toEqual([]);
+	});
+
 	it('finds paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026)', async () => {
 		const card = (over: Record<string, unknown> = {}) => ({
 			lineId: 'line_gc',
@@ -156,6 +180,38 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(found).toContain(`${P}gcPaid`);
 		for (const key of ['gcWaiting', 'gcIssued', 'gcRefunded']) expect(found).not.toContain(`${P}${key}`);
 		expect((await orders.findById(`${P}gcPaid`))?.giftCards?.[0]?.amountINR).toBe(5_000);
+
+		// NA-21: placed orders of gift cards alone, a page at a time; one with goods too, or already delivered, is not one.
+		const listed = { q: TAG, filter: 'all', page: 1, pageSize: 10 } as never;
+		const toPackBefore = (await orders.counts(listed)).toPack ?? 0;
+		const goods = {
+			lineId: 'l1',
+			productId: 'prd_1',
+			title: { en: 'Saree' },
+			sku: 'S1',
+			quantity: 1,
+			unitPriceINR: 1_300,
+			unitPricePaid: 1_300,
+			lineTotalINR: 1_300,
+			lineTotalPaid: 1_300,
+		};
+		const withGoods = { status: 'placed', giftCards: [card()], lines: [goods] };
+		await orders.create(order('gcMixed', withGoods), null);
+		const page = async (limit: number, after: string | null) =>
+			(await orders.listGiftCardOrdersPlaced(limit, after)).map((row) => row.id);
+		const placed = (await page(5_000, null)).filter((id) => id.startsWith(P));
+		expect(placed).toEqual([`${P}gcIssued`, `${P}gcPaid`]);
+		expect(await page(1, `${P}gcIssued`)).toEqual([`${P}gcPaid`]);
+		// None of them is to pack, waits for a place, or holds money: only the one with goods.
+		expect((await orders.counts(listed)).toPack).toBe(toPackBefore + 1);
+		const waiting = (await orders.listWaitingForPlace(10_000)).map((row) => row.id);
+		expect(waiting.filter((id) => id.startsWith(`${P}gc`))).toEqual([`${P}gcMixed`]);
+		await OrderModel.updateMany(
+			{ _id: { $in: [`${P}gcPaid`, `${P}gcMixed`] } },
+			{ $set: { 'balance.paidINR': 5_000 } },
+		).exec();
+		const holding = (await orders.listHoldingCustomerMoney()).map((row) => row.id);
+		expect(holding.filter((id) => id.startsWith(`${P}gc`))).toEqual([`${P}gcMixed`]);
 	});
 
 	it('lists a business’s open orders on account, with and without a due date', async () => {
@@ -164,6 +220,7 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 				_id: `${P}acct1` as never,
 				orderNumber: `${TAG}-A1`,
 				status: 'placed',
+				placedWith: 'onAccount',
 				buyer: { kind: 'business', businessId: `${P}biz` },
 				balance: { dueINR: 500 },
 				onAccountDueOn: '2026-12-01',
@@ -173,9 +230,23 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 				_id: `${P}acct2` as never,
 				orderNumber: `${TAG}-A2`,
 				status: 'placed',
+				placedWith: 'onAccount',
 				buyer: { kind: 'business', businessId: `${P}biz` },
 				balance: { dueINR: 200 },
 			},
+			// Not the account's: to be paid by a link, paid in full, or cancelled.
+			...[
+				{ placedWith: 'paymentLink' },
+				{ placedWith: 'onAccount', balance: { dueINR: 0 } },
+				{ placedWith: 'onAccount', status: 'cancelled' },
+			].map((over, index) => ({
+				_id: `${P}acct_not_${index}` as never,
+				orderNumber: `${TAG}-N${index}`,
+				status: 'placed',
+				buyer: { kind: 'business', businessId: `${P}biz` },
+				balance: { dueINR: 700 },
+				...over,
+			})),
 		]);
 		expect(await orders.listOpenOnAccount(`${P}biz`)).toEqual([
 			{
@@ -331,6 +402,20 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		).toBe(0);
 		expect((await ledger.findById(`${P}l_new`))?.amountINR).toBe(200);
 		expect(await ledger.findById(`${P}none`)).toBeNull();
+		// Entries of one moment stand by their id, and a later page opens on the balance the ones before it closed on.
+		await ledger.append(entry('l_new_b', '2026-11-15T06:00:00.000Z', -50.25));
+		await ledger.append(entry('l_newest', '2026-11-20T06:00:00.000Z', 80));
+		const all = { page: 1, pageSize: 2 };
+		const pageOf = async (range: { from?: string; page: number; pageSize: number }) => {
+			const { rows, openingINR, total } = await ledger.list(`${P}biz`, 'receivable', range);
+			return [rows.map((row) => row.amountINR), openingINR, total];
+		};
+		expect([await pageOf(all), await pageOf({ ...all, page: 2 }), await pageOf({ ...all, page: 3 })]).toEqual([
+			[[300, 200], 0, 4],
+			[[-50.25, 80], 500, 4],
+			[[], 529.75, 4],
+		]);
+		expect(await pageOf({ from: '2026-11-01', page: 2, pageSize: 2 })).toEqual([[80], 449.75, 3]);
 	});
 
 	it('reads the numbering and order settings, and refuses a save over another revision', async () => {
@@ -372,6 +457,20 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect((await coupons.findByCode(` ${TAG.toLowerCase()}on `))?.id).toBe(`${P}on`);
 		expect(await coupons.findByCode('NO-SUCH-CODE')).toBeNull();
 		expect((await coupons.listUsable('shop', new Date())).map((row) => row.id)).toContain(`${P}on`);
+		// One that ends at 11:59 pm on 31 March is on, and usable, through that minute, and over at midnight in India.
+		await coupons.save(coupon('year', { validUntil: '2027-03-31T18:29:00.000Z' }), null);
+		const yearAt = async (iso: string) => {
+			const now = new Date(iso);
+			const { items } = await coupons.list(
+				{ q: `${TAG}YEAR`, filter: 'on', page: 1, pageSize: 10 } as never,
+				now,
+			);
+			const row = (await coupons.list({ q: `${TAG}YEAR`, page: 1, pageSize: 10 } as never, now)).items[0];
+			const usable = (await coupons.listUsable('shop', now)).some((c) => c.id === `${P}year`);
+			return { on: items.length === 1, expired: row?.expired, usable };
+		};
+		expect(await yearAt('2027-03-31T18:29:59.999Z')).toEqual({ on: true, expired: false, usable: true });
+		expect(await yearAt('2027-03-31T18:30:00.000Z')).toEqual({ on: false, expired: true, usable: false });
 		expect(await coupons.usedOnOrders(`${P}on`)).toBe(false);
 		await coupons.recordUse(`${P}on`, 'buyer', `${P}placed`);
 		expect(await coupons.usedOnOrders(`${P}on`)).toBe(true);

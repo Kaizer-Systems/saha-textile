@@ -31,7 +31,7 @@ import { lockedVersions, outdatedOf } from './lockfile.js';
 import { LIVE_MS } from './network-map.js';
 import { AgentRegistry } from '../agents/agent-registry.js';
 import { LocalAlerts } from '../local/local-alerts.js';
-import { read } from '../products/kit.js';
+import { india, read } from '../products/kit.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { VendorReadsService } from '../projects/vendor-reads.service.js';
 import { RunnerClient } from '../runner/runner-client.js';
@@ -50,8 +50,6 @@ const share = (part: number | null, whole: number | null) => (part === null ? nu
 export const LOG_CAP = 8 * 1024 * 1024;
 /** How long a MongoDB report stands for the rings: a server's means an SSH session, so at most one a minute. */
 const RINGS_KEPT_MS = 60_000;
-/** India time, as `2026-12-07T03:44:09.000Z` reads it (India keeps no summer time). */
-const india = (iso: string) => new Date(Date.parse(iso) + 330 * 60_000).toISOString();
 
 /**
  * The last `cap` bytes of an answer, read piece by piece so a long log is never held whole, from its first whole

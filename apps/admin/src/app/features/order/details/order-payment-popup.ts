@@ -1,21 +1,21 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { rupeesCredited } from '@saha-textile/core-domain/shipping';
 import { firstValueFrom } from 'rxjs';
 
-import { booksWords } from '@core/accounts/books-refusal';
 import { currencyDisplayName } from '@core/fx/fx.gateway';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, rupees } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
-
-import { indiaToday } from './order-status-popup';
 
 import type { ManualPaymentMethod, ManualPaymentWrite, Order, PaymentMethodChoice } from '@saha-textile/contracts';
 
@@ -54,6 +54,7 @@ const foreign = (value: number) => value.toLocaleString('en-US', { maximumFracti
 	selector: 'app-order-payment-popup',
 	templateUrl: './order-payment-popup.html',
 	imports: [
+		DateBox,
 		NumberDirective,
 		FormsModule,
 		PaymentMethodPickerComponent,
@@ -64,6 +65,7 @@ const foreign = (value: number) => value.toLocaleString('en-US', { maximumFracti
 })
 export class OrderPaymentPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(OrdersGateway);
 	private readonly transloco = inject(TranslocoService);
 
@@ -72,14 +74,15 @@ export class OrderPaymentPopup {
 	readonly method = signal<ManualPaymentMethod>('upi');
 	readonly amount = signal('');
 	readonly reference = signal('');
-	readonly receivedOn = signal(indiaToday());
+	readonly receivedOn = signal('');
+	/** The open tab's date box: a day that can't be used keeps the payment from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly received = signal(true);
 	readonly note = signal('');
 	/** od08: who collected the cash on delivery. */
 	readonly collectedBy = signal('');
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
 	readonly methods: readonly ManualPaymentMethod[] = ['upi', 'bankTransfer', 'cashOnDelivery'];
 	readonly recordKinds = RECORD_KINDS;
 
@@ -97,7 +100,7 @@ export class OrderPaymentPopup {
 	readonly foreignCharges = signal('');
 	readonly ourCharges = signal('');
 	readonly firaNumber = signal('');
-	readonly firaDate = signal(indiaToday());
+	readonly firaDate = signal('');
 	readonly bankReference = signal('');
 	readonly sign = computed(() => ABROAD_CURRENCIES[this.currency()] ?? this.currency());
 	/** "USD · US Dollar", in the admin's language. */
@@ -142,6 +145,7 @@ export class OrderPaymentPopup {
 			credited > 0 &&
 			!!this.firaNumber().trim() &&
 			!!this.firaDate() &&
+			!this.dayBox()?.invalid() &&
 			!!this.bankReference().trim()
 		);
 	}
@@ -220,6 +224,7 @@ export class OrderPaymentPopup {
 			value > 0 &&
 			!!this.reference().trim() &&
 			!!this.receivedOn() &&
+			!this.dayBox()?.invalid() &&
 			(!this.overBalance() || this.advance()) &&
 			this.methodReady()
 		);
@@ -275,15 +280,21 @@ export class OrderPaymentPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			const saved = await firstValueFrom(this.gateway.recordPayment(order.id, body));
+			// A-21: a payment whose day lies in a shut month is offered the first open day; it keeps its own day.
+			const saved = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(this.gateway.recordPayment(order.id, { ...body, bookOn })),
+			);
 			this.modal.close(saved);
 		} catch (error) {
-			// A step the books refused says why in words (Postings and Convert brief AP2).
+			// A day the API refused, or a step the books refused, says why in words (Postings and Convert brief AP2).
 			this.error.set(
-				booksWords(apiProblem(error, this.transloco.translate('ord_action_failed')), (key, params) =>
-					this.transloco.translate(key, params),
-				),
+				error instanceof BookOnDeclined
+					? this.transloco.translate(error.message)
+					: orderProblem(error, this.transloco),
 			);
+			// Transfers still on their way count too: what is really left stands under the amount, with the advance's box.
+			const { code, params } = orderRefusal(error);
+			if (code === 'payment_over_balance' && !body.abroad) this.dueINR.set(Number(params['dueINR']));
 		} finally {
 			this.busy.set(false);
 		}

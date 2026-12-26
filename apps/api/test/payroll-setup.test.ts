@@ -1,6 +1,11 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { PayrollRulesVersion, SalaryTemplate, SalaryTemplateWrite } from '@saha-textile/contracts';
+import type {
+	PayrollRulesVersion,
+	SalaryTemplate,
+	SalaryTemplateWrite,
+	StatePayrollRules,
+} from '@saha-textile/contracts';
 import { PAYROLL_RULES_2026, PAYROLL_SCHEMES_2026 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +18,7 @@ import {
 } from '../src/payroll/payroll-rules.service';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 
 /** Payroll rules (accounts brief S1), structure templates (S4) and the setup routes. */
 
@@ -53,6 +59,7 @@ function rulesBuild(
 		null,
 		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
 		{ limitOn: async () => 2_500 } as never,
+		dateRulesOver(),
 	);
 	return { service, store, audit };
 }
@@ -159,9 +166,22 @@ describe('payroll rule versions (S1)', () => {
 
 	it('refuses a version starting in or before an approved month, a day already taken, and passes on other failures', async () => {
 		const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version('2026-10-31');
-		const before = rulesBuild({ runs: [run('2026-10', 'approved')] }).service.add(write, ca);
-		await expect(before).rejects.toBeInstanceOf(BadRequestException);
-		await expect(before).rejects.toMatchObject(refusal('payroll_rules_before_approved'));
+		// A draft month holds nothing back; the last approved one does, whatever the order they come in.
+		const runs = [run('2026-10', 'approved'), run('2026-09', 'paid'), run('2026-11', 'draft')];
+		expect(await refusedDay(rulesBuild({ runs }).service.add(write, ca))).toEqual({
+			code: 'payroll_rules_before_approved',
+			path: 'from',
+			field: 'payrollRules.from',
+			sent: '2026-10-31',
+			first: '2026-11-01',
+			last: undefined,
+		});
+		expect(await refusedDay(rulesBuild({ runs }).service.add({ ...write, from: '2026-11-01' }, ca))).toBe('taken');
+		expect(
+			await refusedDay(
+				rulesBuild({ runs: [run('2026-11', 'draft')] }).service.add({ ...write, from: '2017-04-01' }, ca),
+			),
+		).toBe('taken');
 		const taken = rulesBuild({ insertFails: new Error('payroll_rules_from_taken') }).service.add(write, ca);
 		await expect(taken).rejects.toBeInstanceOf(ConflictException);
 		await expect(taken).rejects.toMatchObject(refusal('payroll_rules_from_taken'));
@@ -169,6 +189,94 @@ describe('payroll rule versions (S1)', () => {
 		await expect(rulesBuild({ insertFails: diskFull }).service.add(write, ca)).rejects.toBe(diskFull);
 		const odd = { code: 'not an error' };
 		await expect(rulesBuild({ insertFails: odd }).service.add(write, ca)).rejects.toBe(odd);
+	});
+
+	describe('the days inside a version (date rules)', () => {
+		const [bengal] = BUILT_IN_PAYROLL_RULES.states as StatePayrollRules[];
+		/** A version from 1 Nov 2026 with a State's holidays and wage notices; the other State's come second. */
+		const from = '2026-11-01';
+		const state = (days: string[], notices: string[] = [], stateCode = '19') =>
+			({
+				...bengal,
+				stateCode,
+				holidays: days.map((day) => ({ day, name: 'Holiday', locationId: null })),
+				minimumWages: notices.map((day) => ({ from: day, levels: { skilled: 1_270_500 } })),
+			}) as StatePayrollRules;
+		const adding = (states: StatePayrollRules[], stored: PayrollRulesVersion[] = []) => {
+			const { id: _id, builtIn: _b, createdBy: _c, createdAt: _a, ...write } = version(from, { states });
+			const { service, store } = rulesBuild({ stored });
+			return refusedDay(service.add(write, ca, now)).then((refused) => {
+				expect(store.insert).toHaveBeenCalledTimes(refused === 'taken' ? 1 : 0);
+				return refused;
+			});
+		};
+
+		it('a holiday lies from the version’s first day to the end of next year: in December the whole list is entered', async () => {
+			expect(await adding([state(['2026-12-25', '2027-01-26', '2027-12-25', '2027-12-31'])])).toBe('taken');
+			// Independence Day typed as 2062.
+			expect(await adding([state(['2026-12-25']), state(['2026-11-14', '2062-08-15'], [], '27')])).toEqual({
+				code: 'date_beyond_next_year',
+				path: 'states.1.holidays.1.day',
+				field: 'payrollRules.holiday',
+				sent: '2062-08-15',
+				first: '2026-11-01',
+				last: '2027-12-31',
+			});
+			expect(await adding([state(['2026-10-31'])])).toMatchObject({
+				code: 'date_before_event',
+				path: 'states.0.holidays.0.day',
+				first: '2026-11-01',
+			});
+		});
+
+		it('a holiday another version already has for the State stays in the copy, whatever its day', async () => {
+			const before = version('2026-04-01', { states: [state(['2026-08-15', '2062-08-15'])] });
+			expect(await adding([state(['2026-08-15', '2062-08-15', '2026-12-25'])], [before])).toBe('taken');
+			// For another State it is a new day.
+			expect(await adding([state([]), state(['2026-08-15'], [], '27')], [before])).toMatchObject({
+				path: 'states.1.holidays.0.day',
+				sent: '2026-08-15',
+			});
+			// One from before States kept holidays has none.
+			const { holidays: _none, ...older } = state([]);
+			expect(await adding([older as StatePayrollRules], [version('2026-04-01', { states: [older] })])).toBe(
+				'taken',
+			);
+		});
+
+		it('a wage notice may be of any day, and the rule is asked once for each day', async () => {
+			const check = vi.fn(async (..._asked: unknown[]) => null);
+			const {
+				id: _id,
+				builtIn: _b,
+				createdBy: _c,
+				createdAt: _a,
+				...write
+			} = version(from, {
+				states: [
+					state(['2026-12-25', '2026-12-25'], ['2019-10-01', '2028-10-01']),
+					state([], ['2019-10-01'], '27'),
+				],
+			});
+			await new PayrollRulesService(
+				{ list: async () => [], insert: async () => undefined } as never,
+				{ list: async () => [] } as never,
+				{ append: async () => undefined } as never,
+				null,
+				null,
+				null,
+				null,
+				{ limitOn: async () => 2_500 } as never,
+				{ check } as never,
+			).add(write, ca, now);
+			expect(check.mock.calls.map(([field, day, how]) => [field, day, (how as { path?: string }).path])).toEqual([
+				['payrollRules.from', from, undefined],
+				['payrollRules.holiday', '2026-12-25', 'states.0.holidays.0.day'],
+				['payrollRules.wagesFrom', '2019-10-01', 'states.0.minimumWages.0.from'],
+				['payrollRules.wagesFrom', '2028-10-01', 'states.0.minimumWages.1.from'],
+			]);
+			expect(await adding([state([], ['2019-10-01', '2028-10-01'])])).toBe('taken');
+		});
 	});
 });
 
@@ -282,6 +390,7 @@ describe('the payroll setup routes', () => {
 		const change = { name: 'Shop staff', version: 1 } as never;
 		const filing = { filedOn: '2026-12-14', reference: 'TRRN-1', stateCode: null };
 		const give = { amountINR: 5_000 } as never;
+		const undoing = { reason: 'Entered twice' };
 		const over = { amountINR: 600 } as never;
 		const settle = { how: 'written_off' } as never;
 		expect([
@@ -302,6 +411,7 @@ describe('the payroll setup routes', () => {
 			c.advance('emp_1'),
 			c.giveAdvance('emp_1', give, ca),
 			c.giveAdvance('emp_1', give),
+			c.undoAdvance('emp_1', 'adv_1', undoing, ca),
 			c.overpayments(),
 			c.recordOverpayment('2027-04', 'emp_1', over, ca),
 			c.settleOverpayment('emp_1', settle),
@@ -323,6 +433,7 @@ describe('the payroll setup routes', () => {
 			['advances', 'schedule', 'emp_1'],
 			['advances', 'give', 'emp_1', give, ca],
 			['advances', 'give', 'emp_1', give, undefined],
+			['advances', 'undo', 'emp_1', 'adv_1', undoing, ca],
 			['advances', 'overpayments'],
 			['advances', 'recordOverpayment', '2027-04', 'emp_1', over, ca],
 			['advances', 'settleOverpayment', 'emp_1', settle, undefined],
@@ -342,30 +453,32 @@ describe('the payroll setup routes', () => {
 			'listAdvances',
 			'advance',
 			'giveAdvance',
+			'undoAdvance',
 			'overpayments',
 			'recordOverpayment',
 			'settleOverpayment',
 		] as const;
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, PayrollSetupController.prototype[m]);
-		expect(routes.map(perm)).toEqual([
-			['accounts.index'],
-			['accounts.lock'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.edit'],
-			['accounts.edit'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.index'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.index'],
-			['accounts.post'],
-			['accounts.post'],
-		]);
+		expect(Object.fromEntries(routes.map((route) => [route, perm(route)[0]]))).toEqual({
+			listRules: 'payroll.index',
+			addRules: 'accounts.lock',
+			schemes: 'payroll.index',
+			structures: 'payroll.index',
+			preview: 'payroll.index',
+			createStructure: 'payroll.edit',
+			updateStructure: 'payroll.edit',
+			payslip: 'payroll.index',
+			statutory: 'payroll.index',
+			statutoryFile: 'payroll.index',
+			markFiled: 'payroll.post',
+			listAdvances: 'payroll.index',
+			advance: 'payroll.index',
+			giveAdvance: 'payroll.post',
+			undoAdvance: 'payroll.post',
+			overpayments: 'payroll.index',
+			recordOverpayment: 'payroll.post',
+			settleOverpayment: 'payroll.post',
+		});
 	});
 });

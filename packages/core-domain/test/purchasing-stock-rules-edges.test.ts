@@ -25,39 +25,62 @@ const layer = (id: string, receivedAt: string, quantityRemaining: number, unitCo
 
 describe('stock adjustments: what is refused', () => {
 	it('refuses untracked items and quantities of nothing', () => {
-		expect(refusal({ tracked: false })).toBe('This item does not keep stock.');
-		expect(refusal({ quantity: 0 })).toBe('The quantity must be more than 0.');
+		expect(refusal({ tracked: false })).toEqual({
+			code: 'adjust_untracked',
+			detail: 'This item does not keep stock.',
+		});
+		expect(refusal({ quantity: 0 })).toEqual({
+			code: 'adjust_quantity_zero',
+			detail: 'The quantity must be more than 0.',
+		});
 	});
 
+	const closed = { code: 'adjust_hold_closed', detail: 'That hold is no longer open.' };
+	const over = {
+		code: 'adjust_over_hold',
+		detail: 'Only 2 is held there.',
+		values: { heldQty: 2, soldBy: 'piece' },
+	};
+
 	it('releases only from an open hold, no more than it holds', () => {
-		expect(refusal({ action: 'release' })).toBe('That hold is no longer open.');
-		expect(refusal({ action: 'release', hold: { quantity: 2, status: 'closed' } })).toBe(
-			'That hold is no longer open.',
-		);
-		expect(refusal({ action: 'release', quantity: 3, hold: { quantity: 2, status: 'open' } })).toBe(
-			'Only 2 is held there.',
-		);
+		expect(refusal({ action: 'release' })).toEqual(closed);
+		expect(refusal({ action: 'release', hold: { quantity: 2, status: 'closed' } })).toEqual(closed);
+		expect(refusal({ action: 'release', quantity: 3, hold: { quantity: 2, status: 'open' } })).toEqual(over);
 		expect(refusal({ action: 'release', quantity: 2, hold: { quantity: 2, status: 'open' } })).toBeNull();
 	});
 
 	it('holds only what is free', () => {
-		expect(refusal({ action: 'hold', quantity: 9 })).toBe('Only 5 is free to hold.');
+		expect(refusal({ action: 'hold', quantity: 9 })).toEqual({
+			code: 'adjust_hold_over_free',
+			detail: 'Only 5 is free to hold.',
+			values: { freeQty: 5, soldBy: 'piece' },
+		});
 		expect(refusal({ action: 'hold', quantity: 5 })).toBeNull();
 	});
 
 	it('removes from an open hold within it, or from free stock', () => {
-		expect(refusal({ action: 'remove', hold: { quantity: 2, status: 'void' } })).toBe(
-			'That hold is no longer open.',
-		);
-		expect(refusal({ action: 'remove', quantity: 3, hold: { quantity: 2, status: 'open' } })).toBe(
-			'Only 2 is held there.',
-		);
+		expect(refusal({ action: 'remove', hold: { quantity: 2, status: 'void' } })).toEqual(closed);
+		expect(refusal({ action: 'remove', quantity: 3, hold: { quantity: 2, status: 'open' } })).toEqual(over);
 		expect(refusal({ action: 'remove', quantity: 2, hold: { quantity: 2, status: 'open' } })).toBeNull();
 		expect(refusal({ action: 'remove', quantity: 4 })).toBeNull();
-		expect(refusal({ action: 'remove', quantity: 9 })).toMatch(/paid orders need 3/);
-		expect(refusal({ action: 'remove', quantity: 9, facts: { onHand: 10, held: 2, reserved: 0 } })).toMatch(
-			/release held pieces first/,
-		);
+	});
+
+	it('says what keeps the rest: paid orders, held pieces, or only what is in stock', () => {
+		expect(refusal({ action: 'remove', quantity: 90, soldBy: 'metre' })).toEqual({
+			code: 'adjust_orders_need',
+			detail: 'Only 0.5 m can come out: paid orders need 0.3 m.',
+			values: { freeQty: 5, reservedQty: 3, soldBy: 'metre' },
+		});
+		expect(refusal({ action: 'remove', quantity: 9, facts: { onHand: 10, held: 2, reserved: 0 } })).toEqual({
+			code: 'adjust_held_first',
+			detail: 'Only 8 is free; release held pieces first or write off from Held stock.',
+			values: { freeQty: 8, heldQty: 2, soldBy: 'piece' },
+		});
+		expect(refusal({ action: 'remove', quantity: 1, facts: { onHand: 0, held: 0, reserved: 0 } })).toEqual({
+			code: 'adjust_over_stock',
+			detail: 'Only 0 is in stock.',
+			values: { freeQty: 0, soldBy: 'piece' },
+		});
 	});
 });
 

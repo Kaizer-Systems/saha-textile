@@ -24,7 +24,7 @@
 				class="alert alert-danger"
 				role="alert"
 			>
-				{{ refusal()! | transloco }}
+				{{ refusal()! | transloco: refusalWords() }}
 			</div>
 			} @if (notice()) {
 			<div
@@ -104,7 +104,7 @@
 						<select2
 							class="custom-select intl-tel-input"
 							[templates]="template"
-							[data]="codes"
+							[data]="codes()"
 							formControlName="country_code"
 						>
 							<ng-template
@@ -238,7 +238,7 @@
 				} @else {
 				<div class="col-12">
 					<label class="form-label">
-						{{ 'enter_code_sent_to' | transloco: { value: pendingChange()!.newValue } }}
+						{{ 'enter_code_for' | transloco: { value: pendingChange()!.newValue } }}
 					</label>
 					<div class="outer-otp">
 						<div

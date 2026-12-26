@@ -130,14 +130,22 @@ export type ProductFieldValue = z.infer<typeof productFieldValueSchema>;
 export const productFieldSchema = z.object({
 	key: z.string(),
 	label: z.string(),
-	/** `secret`: typed into a hidden box, sent once, never shown again or kept by the console. */
-	type: z.enum(['text', 'number', 'select', 'toggle', 'multi', 'textarea', 'cards', 'secret']),
+	/**
+	 * `secret`: typed into a hidden box, sent once, never shown again or kept by the console. `times`: a start and an
+	 * end picked in one calendar with their times, sent as two texts in India's time (`2026-12-28T18:00`).
+	 */
+	type: z.enum(['text', 'number', 'select', 'toggle', 'multi', 'textarea', 'cards', 'secret', 'times']),
 	options: z.array(z.object({ value: z.string(), label: z.string(), sub: z.string().default('') })).default([]),
 	value: productFieldValueSchema.nullable().default(null),
 	help: z.string().default(''),
 	required: z.boolean().default(false),
 	min: z.number().nullable().default(null),
 	max: z.number().nullable().default(null),
+	/** For `times`: today in India by the API's clock, and the first and last day that can be picked. */
+	calendar: z
+		.object({ today: z.string(), first: z.string().nullable(), last: z.string().nullable() })
+		.nullable()
+		.default(null),
 	readOnly: z.boolean().default(false),
 });
 export type ProductField = z.infer<typeof productFieldSchema>;

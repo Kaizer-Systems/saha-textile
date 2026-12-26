@@ -295,6 +295,19 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await gst.list()).toMatchObject([{ arn: 'AA1911261234567', month: '2026-10' }]);
 	});
 
+	it('takes back only the filing named, and the second of two presses finds nothing', async () => {
+		const gst = new MongoGstReturnRepository();
+		const [filing] = await gst.list();
+		const key = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B' as const, month: '2026-10', at: filing!.at };
+		// A filing marked again since it was read is another filing: it stays.
+		expect(await gst.remove({ ...key, at: '2026-11-24T10:00:00.000Z' })).toBe(false);
+		const presses = await Promise.all([gst.remove(key), gst.remove(key)]);
+		expect(presses.filter(Boolean)).toHaveLength(1);
+		expect(await gst.list()).toEqual([]);
+		await gst.insert(filing!);
+		expect(await gst.list()).toMatchObject([{ arn: 'AA1911261234567' }]);
+	});
+
 	it('keeps tax invoice numbers unique per GSTIN, one invoice per shipment, and cancels once', async () => {
 		const invoices = new MongoTaxInvoiceRepository();
 		const party = { name: 'K.R. Marketing', gstin: '19DBYPS6736R1ZZ', address: 'Barasat', stateCode: '19' };

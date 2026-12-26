@@ -3,6 +3,9 @@ import { Order, OrderSettings, type Shipment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, dispatchedAt } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /** A parcel's tax invoice is dated the day the goods left (CGST s.31), even when the shipment is recorded later. */
 
@@ -74,6 +77,7 @@ function build() {
 	let stored = order();
 	const shipments: Shipment[] = [];
 	const invoices = {
+		enabled: vi.fn(async () => true),
 		issueAtDispatch: vi.fn(async () => undefined),
 		issueBeforeDispatch: vi.fn(),
 		currentFor: vi.fn(async () => null),
@@ -131,14 +135,14 @@ const ship = (service: AdminOrdersService, shippedOn: string) =>
 	);
 
 describe('the Shipped step’s tax invoice', () => {
-	it('is dated noon on the day the parcel left when it is recorded later', async () => {
+	it('is dated the moment it is made, even when the parcel left days before (OS-16)', async () => {
 		const { service, invoices } = build();
 		await ship(service, '2026-11-18');
 		expect(invoices.issueAtDispatch).toHaveBeenCalledWith(
 			expect.objectContaining({
 				shipmentId: expect.any(String),
 				actorId: 'adm_1',
-				at: '2026-11-18T06:30:00.000Z',
+				at: NOW.toISOString(),
 			}),
 			expect.anything(),
 		);

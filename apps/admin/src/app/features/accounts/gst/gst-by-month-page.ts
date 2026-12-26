@@ -8,17 +8,15 @@ import { firstValueFrom } from 'rxjs';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
-import { monthLabel } from '@features/payroll/payroll-format';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-import type { GstMonthRow } from '@saha-textile/contracts';
+import type { GstMonthRow, GstYear } from '@saha-textile/contracts';
 
-/** The financial year's first and last months for a day: April to March. */
-export function financialYearMonths(day: string): { from: string; to: string } {
-	const year = Number(day.slice(0, 4));
-	const start = Number(day.slice(5, 7)) >= 4 ? year : year - 1;
-	return { from: `${start}-04`, to: `${start + 1}-03` };
+/** A GST financial year's first and last months, from the year the API read from rule data. */
+export function financialYearMonths(year: Pick<GstYear, 'from' | 'to'>): { from: string; to: string } {
+	return { from: year.from.slice(0, 7), to: year.to.slice(0, 7) };
 }
 
 /**
@@ -40,8 +38,13 @@ export class GstByMonthPage {
 
 	readonly inr = (paise: number) => rupees(paise);
 	readonly registrationId = signal('');
-	readonly from = signal(financialYearMonths(new Date(Date.now() + 330 * 60_000).toISOString()).from);
-	readonly to = signal(financialYearMonths(new Date(Date.now() + 330 * 60_000).toISOString()).to);
+	/** GST's financial year today falls in, read from rule data by the API; the page opens on its months. */
+	readonly gstYears = injectQuery(() => ({
+		queryKey: GST_KEYS.years,
+		queryFn: () => firstValueFrom(this.gateway.years()),
+	}));
+	readonly from = signal('');
+	readonly to = signal('');
 	readonly registrations = injectQuery(() => ({
 		queryKey: COMPANY_KEYS.registrations,
 		queryFn: () => firstValueFrom(this.company.registrations()),
@@ -60,6 +63,13 @@ export class GstByMonthPage {
 		effect(() => {
 			const [first] = this.active();
 			if (first && !this.registrationId()) this.registrationId.set(first.id);
+		});
+		effect(() => {
+			const year = this.gstYears.data()?.current;
+			if (!year || this.from() || this.to()) return;
+			const months = financialYearMonths(year);
+			this.from.set(months.from);
+			this.to.set(months.to);
 		});
 	}
 

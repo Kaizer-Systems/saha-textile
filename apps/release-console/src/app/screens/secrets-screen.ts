@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { VENDOR_NAMES, formatSecretsPlace, secretsSourceOf } from '@saha-textile/release-console-contracts';
+import { VENDOR_NAMES, formatSecretsPlace, secretsSourceOf, indiaWords } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { SecretNames } from './secret-names';
@@ -571,7 +571,7 @@ export class SecretsScreen {
 		return FOLDER_ICONS[folder] ?? 'tabler/folder';
 	}
 	protected readAt(iso: string): string {
-		return new Date(iso).toLocaleString('en-IN', { timeStyle: 'short', dateStyle: 'medium' });
+		return indiaWords(iso, { timeStyle: 'short', dateStyle: 'medium' }, 'en-IN');
 	}
 	protected fresh(): void {
 		this.fresher.set(true);

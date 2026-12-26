@@ -64,6 +64,10 @@ function harness(options: { passwordHash: string | null; acceptOtp?: string }): 
 		 * any rule at all. Binding the real function keeps them pointed at the thing that decides.
 		 */
 		assertStepUp: AuthService.prototype.assertStepUp,
+		stepUpCodeFits: AuthService.prototype['stepUpCodeFits'],
+		recordStepUpRefusal: async () => {},
+		reserveRateLimitAttempt: async () => true,
+		clearRateLimitIdentifier: async () => {},
 		// Deliberately trivial: the argon2 adapter has its own coverage, and a real KDF here would
 		// make the suite slow without testing anything this route owns.
 		verifyPassword: async (subject: { passwordHash: string | null }, plain: string) =>

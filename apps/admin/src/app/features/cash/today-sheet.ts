@@ -7,11 +7,14 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { cashProblem } from '@core/cash/cash-refusal';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { SHEET_PILL, istTime, signedRupees } from './cash-format';
@@ -37,10 +40,11 @@ export const ARRIVES = [
  */
 @Component({
 	selector: 'app-cash-today',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [HasPermissionDirective, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './today-sheet.html',
 })
 export class CashTodayPage {
+	private readonly auth = inject(AuthStore);
 	private readonly gateway = inject(CashGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
@@ -69,6 +73,11 @@ export class CashTodayPage {
 		queryFn: () => firstValueFrom(this.gateway.choices()),
 	}));
 	readonly view = computed(() => this.today.data()?.sheet ?? null);
+	/**
+	 * Opening the day, a petty expense, a deposit, the close count and confirming arriving cash each ask the server
+	 * for Count cash. Someone who only sees cash (See cash) reads the sheet and is offered none of them.
+	 */
+	readonly mayCount = computed(() => this.auth.permissions().includes('cash.count'));
 	readonly managerView = computed(() => !!this.view()?.amounts);
 	/** The tick on O7. */
 	readonly confirmed = signal(false);
@@ -77,7 +86,8 @@ export class CashTodayPage {
 	constructor() {
 		effect(() => {
 			const data = this.today.data();
-			if (!data || data.sheet) return;
+			// Opening the day is a count: it is asked only of someone who may count (Count cash).
+			if (!data || data.sheet || !this.mayCount()) return;
 			const key = `${data.box.id}:${data.today}:${data.stillOpen?.sheetId ?? ''}:${data.unsettled.length}`;
 			if (this.prompted === key) return;
 			this.prompted = key;
@@ -88,7 +98,7 @@ export class CashTodayPage {
 	/** What a row says (O3, O10): the opening and a carried difference in words, the books' own words for the rest. */
 	rowWhat(row: CashSheetRow): { key: string | null; text: string } {
 		if (row.kind === 'opening') return { key: 'cash_row_opening', text: '' };
-		if (row.kind === 'carried') return { key: 'cash_row_carried', text: row.what };
+		if (row.kind === 'carried') return { key: 'cash_row_carried', text: shortDate(row.what) };
 		return { key: null, text: row.what };
 	}
 
@@ -233,7 +243,7 @@ export class CashTodayPage {
 			await this.refresh(null);
 			return result;
 		} catch (error) {
-			const problem = cashProblemKey(apiProblem(error, 'cash_failed'));
+			const problem = cashProblem(error, this.transloco);
 			this.notifier.showError(this.transloco.translate(problem.key, problem.params));
 			return null;
 		} finally {

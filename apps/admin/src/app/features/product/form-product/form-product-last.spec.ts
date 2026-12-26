@@ -10,6 +10,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StockGateway } from '@core/purchasing/stock.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
@@ -29,9 +30,6 @@ vi.mock('@data-access/queries/product.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
-}));
-vi.mock('@data-access/queries/tag.queries', () => ({
-	injectTagsQuery: (p: () => unknown) => (p(), { data: signal(undefined) }),
 }));
 vi.mock('@data-access/queries/tax.queries', () => ({
 	injectTaxesQuery: (p: () => unknown) => (p(), { data: taxes }),
@@ -156,6 +154,12 @@ const render = (
 			{ provide: Router, useValue: router },
 			{ provide: HttpClient, useValue: {} },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: () => ['product.price', 'product.publish', 'shipping.index', 'setting.index'],
+				},
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: {
@@ -609,14 +613,14 @@ describe('FormProduct: drafts', () => {
 		restore(
 			{
 				v: 1,
-				raw: { variations: [{ id: 'v1', price: 60, sku: 'X' }], tags: [1] },
+				raw: { variations: [{ id: 'v1', price: 60, sku: 'X' }], tags: ['t1'] },
 				state: { tiles: { m1: 'u' }, imageSizes: { m1: [750, 1000] } },
 			},
 			new Set(['raw.variations.v1.sku', 'raw.tags']),
 		);
 		expect(page.variationControl.at(0).value.price).toBe(70);
 		expect(page.variationControl.at(0).value.sku).toBe('X');
-		expect(page.selectedTags).toEqual([1]);
+		expect(page.selectedTags).toEqual(['t1']);
 	});
 
 	it('counts what stops Save for a draft: no English name, and a metre problem', async () => {
@@ -643,14 +647,23 @@ describe('FormProduct: drafts', () => {
 		expect(page.wasFor(['variations', '9', 'price'])).toBeNull();
 	});
 
-	it('says a draft is gone when it cannot be read, new or of changes', async () => {
-		const failing = { get: vi.fn(() => throwError(() => new Error('down'))) };
-		const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts: failing });
-		await settle();
-		expect(created.toasts.showError).toHaveBeenCalledWith('draft_not_found');
-		const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts: failing });
-		await settle();
-		expect(edited.toasts.showError).toHaveBeenCalledWith('draft_not_found');
+	it('says a draft is gone only when it is, and that it could not be opened when reading failed', async () => {
+		const said = async (get: () => unknown) => {
+			const drafts = { get: vi.fn(get) };
+			const created = render({ type: 'create', query: { draft: 'pdr_1' }, drafts });
+			await settle();
+			const edited = render({ params: { id: 'p1' }, query: { draft: 'pdr_2' }, drafts });
+			await settle();
+			return [created, edited].map(({ toasts }) => toasts.showError.mock.calls);
+		};
+		expect(await said(() => throwError(() => ({ status: 503 })))).toEqual([[['draft_unread']], [['draft_unread']]]);
+		expect(await said(() => throwError(() => ({ status: 404 })))).toEqual([
+			[['draft_not_found']],
+			[['draft_not_found']],
+		]);
+		// A draft of another product is not this one's.
+		const other = { id: 'pdr_1', kind: 'edit', productId: 'p9', form: {}, updatedAt: 'u', createdAt: 'c' };
+		expect(await said(() => of(other))).toEqual([[['draft_not_found']], [['draft_not_found']]]);
 	});
 
 	it('continues only your own waiting draft', async () => {

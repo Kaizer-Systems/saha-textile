@@ -1,32 +1,35 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter } from '@saha-textile/core-domain/days';
+import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { yearStartMonth } from '@core/accounts/company-year';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { rangeWords } from './attendance-words';
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+import { injectPayFrom } from './pay-from';
+import { payrollRefusal } from './payroll-format';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { ArrearsOn, EmployeeView, IncrementPlan, IncrementRowsInputValue } from '@saha-textile/contracts';
 
 type PlanKind = IncrementPlan['kind'];
 
-/** 1 April of the coming financial year, in India: where a cycle usually starts. */
-export function nextCycleStart(now = new Date()): string {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	const year = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() + 1 : ist.getUTCFullYear();
-	return `${year}-04-01`;
+/** The first day of the company's books year after today's: where a cycle usually starts. */
+export function nextCycleStart(today: string): string {
+	return dayAfter(financialYearOfDay(today, yearStartMonth()).to);
 }
 
 /** The brief's example bands (TCS's FY26 cycle as reported, rounded): a starting point, edited freely. */
@@ -45,7 +48,7 @@ export const STARTING_BANDS = [
  */
 @Component({
 	selector: 'app-increments-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, DateBox],
 	templateUrl: './increments-page.html',
 })
 export class IncrementsPage {
@@ -56,7 +59,10 @@ export class IncrementsPage {
 	private readonly queries = inject(QueryClient);
 	private readonly modals = inject(NgbModal);
 
-	readonly from = signal(nextCycleStart());
+	readonly from = injectPayFrom(nextCycleStart);
+	private readonly fromBox = viewChild<DateBox>('fromBox');
+	/** A day the cycle may start on; each person's own days are judged on their row. */
+	private readonly fromOk = computed(() => !!this.from() && !this.fromBox()?.invalid());
 	/** The cycle's day in the admin's words for the heading: "1 Oct 2026", never "2026-10-01". */
 	readonly fromWords = computed(() => rangeWords(this.from(), ''));
 	readonly reason = signal('');
@@ -137,7 +143,7 @@ export class IncrementsPage {
 	readonly preview = injectQuery(() => ({
 		queryKey: [...PAYROLL_KEYS.all, 'increments', JSON.stringify(this.input())],
 		queryFn: () => firstValueFrom(this.gateway.incrementsPreview(this.input())),
-		enabled: this.people().length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(this.from()),
+		enabled: this.people().length > 0 && this.fromOk(),
 		placeholderData: keepPreviousData,
 	}));
 
@@ -193,10 +199,8 @@ export class IncrementsPage {
 		});
 	}
 
-	/** The breakup on screen is of what is typed now: a whole date, and not one kept from before. */
-	readonly current = computed(
-		() => !!this.preview.data() && !this.preview.isPlaceholderData() && /^\d{4}-\d{2}-\d{2}$/.test(this.from()),
-	);
+	/** The breakup on screen is of what is typed now, from a day that can be, and not one kept from before. */
+	readonly current = computed(() => !!this.preview.data() && !this.preview.isPlaceholderData() && this.fromOk());
 
 	removeBand(index: number): void {
 		this.bands.update((b) => b.filter((_, i) => i !== index));
@@ -227,7 +231,7 @@ export class IncrementsPage {
 			this.notifier.showSuccess(this.transloco.translate('inc_plan_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.incrementPlans });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		}
 	}
 
@@ -288,11 +292,11 @@ export class IncrementsPage {
 			this.notifier.showSuccess(this.transloco.translate('inc_accepted', { n: results.length - failed.length }));
 			for (const f of failed)
 				this.notifier.showError(
-					`${this.name(f.employeeId)}: ${this.transloco.translate(`payroll_problem_${f.problem ?? 'failed'}`)}`,
+					`${this.name(f.employeeId)}: ${payrollRefusal(f.problem ?? 'failed', this.transloco)}`,
 				);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -304,7 +308,7 @@ export class IncrementsPage {
 			fileName: `increments-${this.from()}`,
 			title: t('payroll_increments'),
 			area: 'accounts',
-			filters: [{ label: t('rev_from'), value: this.from() }],
+			filters: [{ label: t('rev_from'), date: this.from() }],
 			header: [
 				t('payroll_col_name'),
 				t('inc_rating'),

@@ -5,13 +5,14 @@ import { quarterBooks } from '../src/gst/gst-schemes';
 import {
 	GST_INTEREST_LEDGER,
 	gstr3b,
-	rule37,
 	rule37Interest,
 	setOff,
 	setOffPostings,
 	type Gstr3bInput,
 } from '../src/gst/gstr3b-rules';
 import { GST_LAW } from '../src/templates/law-packs';
+
+import { rule37 } from './rule37-claimed-in-full';
 
 /**
  * Audit V-04, table 5.1: interest is suggested on credit rule 37 takes back (s.50(3)), at RS-GST's

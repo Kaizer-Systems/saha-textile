@@ -1,21 +1,29 @@
 import 'reflect-metadata';
 
 import { ServiceUnavailableException } from '@nestjs/common';
+import { PromotionalSmsHoursRule } from '@saha-textile/contracts';
+import type { SmsSendWindow, TimeZoneDataPort } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
+import { FollowedStockMovement } from '../src/infra/followed-stock-movement';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { buildMailboxTokenStore } from '../src/infra/mail-adapters-factory';
 import { PersistenceModule } from '../src/infra/persistence.module';
 import {
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	DOCUMENT_RENDERER,
+	INSIGHTS_GLOBE_REPOSITORY,
+	POSTAL_PLACE_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
 	QUEUE_STATS,
 	SALE_PRICE_BOOK,
 	SEARCH_PORT,
+	SEO_REDIRECT_REPOSITORY,
+	SMS_SEND_WINDOW,
 	STOCK_MOVEMENT,
+	SUPPLIER_REPOSITORY,
+	TIME_ZONE_DATA_PORT,
 } from '../src/infra/tokens';
 import { UnavailableMailboxAdapter } from '../src/infra/unavailable-mailbox.adapter';
 import { UnavailableYouTubeAdapter } from '../src/infra/unavailable-youtube.adapter';
@@ -40,9 +48,7 @@ describe('persistence providers: the last factories', () => {
 		factoryFor(SALE_PRICE_BOOK)({}, {}, {}, signals);
 		expect(signals.cache).toHaveBeenCalledWith('sale-price-book', expect.any(Function), { maxAgeMs: 60_000 });
 		expect(factoryFor(PRODUCT_VARIANT_REPOSITORY)(book)).toBeDefined();
-		const reader = factoryFor(BUNDLE_READER)({}, {}, {}, book);
-		expect(reader).toBeDefined();
-		expect(factoryFor(BUNDLE_STOCK)({}, {}, reader)).toBeDefined();
+		expect(factoryFor(BUNDLE_READER)({}, {}, {}, book)).toBeDefined();
 	});
 
 	it('gives search the languages the store holds now, every copy, and how far each copy is behind', async () => {
@@ -77,19 +83,64 @@ describe('persistence providers: the last factories', () => {
 		};
 		factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] }, languageSignals);
 		expect(languageSignals.cache).toHaveBeenCalledWith('languages', expect.any(Function), { maxAgeMs: 30_000 });
-		// Every stock move records its location and whether it shows on the website, then may start Back in stock
-		// (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
-		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});
+		// Every stock move asks for what follows it, records its location and whether it shows on the website, then may
+		// start Back in stock (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
+		const followed = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, {}, {});
+		expect(followed).toBeInstanceOf(FollowedStockMovement);
+		const moves = (followed as { inner: unknown }).inner;
 		expect(moves).toBeInstanceOf(LocationStockMovement);
 		// In the API app the default location follows the change record every copy shares (N-12).
 		const signals = { cache: vi.fn(() => ({ get: vi.fn(), invalidate: vi.fn() })) };
-		factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, signals);
+		factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, {}, {}, signals);
 		expect(signals.cache).toHaveBeenCalledWith('default-stock-location', expect.any(Function), {
 			maxAgeMs: 300_000,
 		});
 		expect((moves as { inner: unknown }).inner).toBeInstanceOf(BackInStockMovement);
 		expect(factoryFor(DOCUMENT_RENDERER)({ redis, documents: { renderTimeoutMs: 30_000 } })).toBeDefined();
 		expect(factoryFor(QUEUE_STATS)({ redis })).toBeDefined();
+	});
+
+	it('answers when an offer SMS may go from the stored zones and hours, and reads the zones from the tz data', async () => {
+		const row = (country: string, zones: string[]) => ({
+			country,
+			zones,
+			origin: 'tz',
+			tzVersion: '2026a',
+			source: 'tz data',
+			refreshedAt: '2026-12-24T00:00:00.000Z',
+			states: [],
+		});
+		const hours = {
+			key: 'IN-2026-12-25',
+			country: 'IN',
+			from: '2026-12-25',
+			to: null,
+			windows: [{ days: [1, 2, 3, 4, 5, 6, 7], startMinute: 600, endMinute: 1260 }],
+			noPublicHolidays: false,
+			uncertain: false,
+			note: '',
+			source: 'test',
+		};
+		const smsWindow = factoryFor(SMS_SEND_WINDOW)(
+			{ zonesOf: async () => [row('IN', ['Asia/Kolkata'])] },
+			{ list: async () => [PromotionalSmsHoursRule.parse(hours)] },
+			{ holidaysOf: async () => [] },
+			{ findByPhone: async () => null },
+		) as SmsSendWindow;
+		// 09:59 and 10:00 in India.
+		expect(await smsWindow.openFor('+919830012345', new Date('2026-12-28T04:29:00.000Z'))).toBe(false);
+		expect(await smsWindow.openFor('+919830012345', new Date('2026-12-28T04:30:00.000Z'))).toBe(true);
+		const data = factoryFor(TIME_ZONE_DATA_PORT)() as TimeZoneDataPort;
+		// India has one zone, whichever of its two names the tz data of this Node prefers.
+		expect(data.countryZones().countries.find((one) => one.country === 'IN')?.zones).toHaveLength(1);
+	});
+
+	it('builds the redirects, the places for the maps, and suppliers that refuse a half-filled one', () => {
+		expect(factoryFor(SEO_REDIRECT_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(SEO_REDIRECT_REPOSITORY)({ bump: vi.fn() })).toBeDefined();
+		expect(factoryFor(INSIGHTS_GLOBE_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(POSTAL_PLACE_REPOSITORY)()).toBeDefined();
+		expect(factoryFor(SUPPLIER_REPOSITORY)()).toBeDefined();
 	});
 });
 
@@ -115,13 +166,15 @@ describe('stock moves by location: the last cases', () => {
 		expect(port.placeUnlocatedStock).toHaveBeenCalledTimes(2);
 	});
 
-	it('passes layers, per-location stock and placing straight through', async () => {
+	it('passes layers and placing straight through, and places stock before its split is read', async () => {
 		const port = inner();
+		port.placeUnlocatedStock.mockResolvedValue({});
 		const moves = new LocationStockMovement(port as never, warehouse as never);
 		// Audit V-11: the books' day of the draw passes through too.
 		await moves.consumeLayer('lay_1', 2, { session: 's' } as never, '2026-03-31');
 		expect(port.consumeLayer).toHaveBeenCalledWith('lay_1', 2, { session: 's' }, '2026-03-31');
 		expect(await moves.locationStock(['var_1'])).toEqual([{ variantId: 'var_1', locationId: 'loc_1', onHand: 2 }]);
+		expect(port.placeUnlocatedStock).toHaveBeenCalledWith('loc_1');
 		await moves.placeUnlocatedStock('loc_2');
 		expect(port.placeUnlocatedStock).toHaveBeenCalledWith('loc_2');
 	});

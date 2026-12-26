@@ -5,8 +5,10 @@ import { setOff, type TaxHeads } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { GstLocations } from '../src/gst/gst-locations';
 import { GstSetOffController } from '../src/gst/gst-set-off.controller';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
+import { dayChecks } from './day-checks';
 
 /**
  * Paying the other taxpayers' returns (accounts brief G1–G3, G7): PMT-06 into the GST cash ledger, CMP-08's composition
@@ -106,9 +108,13 @@ function build(options: { draft?: GstReturnDraft; saveFails?: unknown } = {}) {
 		{ get: async () => options.draft ?? draft() } as never,
 		drafts as never,
 		{ get: async () => ({ id: 'bank_1', ledgerId: 'led_hdfc' }) } as never,
-		{ list: async () => LOCATIONS } as never,
+		// Every location with its own registration: no home registration is needed.
+		new GstLocations({ list: async () => LOCATIONS } as never, { get: async () => null } as never, {
+			findRegistrationByGstin: async () => null,
+		}),
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		ledger as never,
+		dayChecks({ now: at }),
 	);
 	return { service, ledger, drafts, posted };
 }
@@ -166,6 +172,7 @@ describe('paying a CMP-08', () => {
 			narration: `Composition tax on the quarter's turnover, CMP-08 2026-12 · ${GSTIN}`,
 			source: { type: 'compositionTax', id: 'gsr_1', number: null },
 			idempotencyKey: 'compositionTax:gsr_1',
+			mayPostWhenClosed: false,
 			lines: [
 				{ ledger: { id: 'led_comp_tax' }, locationId: 'loc_bar', debitPaise: 10_000 },
 				{ ledger: { id: 'led_comp_payable' }, locationId: 'loc_bar', creditPaise: 10_000 },
@@ -253,6 +260,7 @@ describe('posting an ISD’s distribution (GSTR-6)', () => {
 				narration: `ISD distribution, GSTR-6 2026-11 · ${GSTIN} (rule 39)`,
 				source: { type: 'isdDistribution', id: 'gsr_1', number: null },
 				idempotencyKey: 'isdDistribution:gsr_1',
+				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { role: 'input_igst' }, locationId: 'loc_tr', debitPaise: 300 },
 					{ ledger: { role: 'input_igst' }, locationId: 'loc_bar', creditPaise: 300 },

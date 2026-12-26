@@ -9,6 +9,18 @@ import type { Msg91AdapterConfig, Msg91ToolDispatch, Msg91ToolResult } from '../
  * `providerTemplateId` is the MSG91 SMS template id. The TRAI DLT header and template live inside that template in
  * MSG91; we also pass `sender` from env (`MSG91_SENDER_ID`, SAHAT: the header approved on DLT on 26 Nov 2026).
  *
+ * ## Sender and foreign numbers (24 Dec 2026)
+ *
+ * The sender comes from the MSG91 template: each template version holds its own `sender_id` (SAHAT for ours), and
+ * MSG91's current Send SMS reference (send-sms.openapi.yml, updated 29 Oct 2026) has no `sender` field. Its older Flow
+ * page reads an API sender only when the flow's sender is set to "FromAPI". The `sender` below is that older field,
+ * sent unchanged for every number: no per-number sender logic is built on an undocumented field.
+ *
+ * A foreign number goes with the same body and the same template id: MSG91 works out the country from the number
+ * (country code first), so no route or country field is sent. The owner wants SAHAT on Indian numbers only and MSG91's
+ * default sender abroad (24 Dec 2026). Which sender MSG91 puts on a SAHAT template sent to a foreign number is not
+ * documented and has been asked of MSG91; any change here waits on its answer (`msg91-intl-sender-research.md`).
+ *
  * ## Short links (owner, 23 Dec 2026, templates brief question d)
  *
  * A DLT variable holds about 30 characters and our page addresses run to 60–114, so an SMS whose variables carry a web
@@ -56,7 +68,22 @@ export async function sendSmsFlowViaMsg91(
 	if (config.senderId) {
 		body['sender'] = config.senderId;
 	}
-	return client.postJson('https://control.msg91.com/api/v5/flow', body);
+	return client.postJson('https://control.msg91.com/api/v5/flow', body, flowMessageId);
+}
+
+/**
+ * The message's id in a successful Flow answer, kept on the outbox row so the SMS delivery report can find it. MSG91's
+ * Send SMS reference (send-sms.openapi.yml) answers 200 with `{ "message": "5e1e93cad6fc054d8e759a5b", "type":
+ * "success" }`: `message` is read only when `type` is `success`, and kept only when the whole value is 24 hexadecimal
+ * characters, so the sentence another answer carries in `message` is never kept as an id. Anything else keeps no id
+ * (null). That this is the message's id, and which delivery-report field carries it back, is listed with the other
+ * facts to confirm in `MSG91_DELIVERY_REPORT_FORMAT`.
+ */
+export function flowMessageId(answer: unknown): string | null {
+	if (!answer || typeof answer !== 'object') return null;
+	const { type, message } = answer as Record<string, unknown>;
+	if (type !== 'success' || typeof message !== 'string') return null;
+	return /^[0-9a-f]{24}$/i.test(message) ? message : null;
 }
 
 /** A whole web address, the kind of value MSG91 shortens: a link to one of our pages. */

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocaleCode, LocalizedText } from './common';
+import { Id, IsoDateTime, ListIds, LocaleCode, LocalizedText, PriceINR } from './common';
 import { GoLiveGap } from './catalog-write';
 import { ResolvedImage } from './media';
 
@@ -42,7 +42,19 @@ export const SaleRule = z.object({
 });
 export type SaleRule = z.infer<typeof SaleRule>;
 
-/** One product inside a category that does not follow the category rule. */
+/**
+ * The running sale that set a price: its event, the price before the sale and the sale price, all from one answer of
+ * the sale price book, so a price can never be paired with the event of another moment. It stands beside the price it
+ * set and is for the same unit (a piece, a metre, one set); a price no sale set has none.
+ */
+export const PriceSale = z.object({ eventId: Id, regularINR: PriceINR, saleINR: PriceINR });
+export type PriceSale = z.infer<typeof PriceSale>;
+
+/** A running sale's rule on a set, with its event: the set's quote takes the lowest price and names whose it is. */
+export const SetSaleRule = SaleRule.extend({ eventId: Id });
+export type SetSaleRule = z.infer<typeof SetSaleRule>;
+
+/** One product inside a category, or with a tag, that does not follow that line's rule. */
 export const SaleException = z.object({
 	productId: Id,
 	/** `held`: no sale price at all. `own`: the product's own rule. */
@@ -58,6 +70,17 @@ export const SaleCategoryLine = z.object({
 });
 export type SaleCategoryLine = z.infer<typeof SaleCategoryLine>;
 
+/**
+ * Every product with one tag, also one that gets it while the sale runs. A tag counts as a category does: the same
+ * kind of rule, the same exceptions, and the lower price where the two meet.
+ */
+export const SaleTagLine = z.object({
+	tagId: Id,
+	rule: SaleRule,
+	exceptions: z.array(SaleException).max(500).default([]),
+});
+export type SaleTagLine = z.infer<typeof SaleTagLine>;
+
 export const SaleProductLine = z.object({
 	productId: Id,
 	rule: SaleRule,
@@ -66,6 +89,7 @@ export type SaleProductLine = z.infer<typeof SaleProductLine>;
 
 export const SaleSetup = z.object({
 	categories: z.array(SaleCategoryLine).max(100).default([]),
+	tags: z.array(SaleTagLine).max(100).default([]),
 	products: z.array(SaleProductLine).max(1_000).default([]),
 	/**
 	 * Sets (bundles) the sale reaches get its rule on their set price; off (the default) leaves every set at
@@ -78,9 +102,11 @@ export type SaleSetup = z.infer<typeof SaleSetup>;
 export const LaunchSetup = z.object({
 	/** Draft categories that go live at the start. Their draft products come with them. */
 	categoryIds: z.array(Id).max(100).default([]),
-	/** Single draft products outside those categories. */
+	/** Draft products with one of these tags go live at the start; one tagged after it does not. */
+	tagIds: z.array(Id).max(100).default([]),
+	/** Single draft products outside those categories and tags. */
 	productIds: z.array(Id).max(1_000).default([]),
-	/** Draft products inside a picked category that stay draft. */
+	/** Draft products inside a picked category, or with a picked tag, that stay draft. */
 	heldProductIds: z.array(Id).max(1_000).default([]),
 });
 export type LaunchSetup = z.infer<typeof LaunchSetup>;
@@ -149,16 +175,21 @@ export const ShopEvent = z.object({
 	popupImageSide: PopupImageSide.default('right'),
 	/** A launch keeps a "Now live" line in the top bar this many days after its start. */
 	nowLiveDays: z.number().int().min(0).max(60).default(3),
-	launch: LaunchSetup.default({ categoryIds: [], productIds: [], heldProductIds: [] }),
-	sale: SaleSetup.default({ categories: [], products: [], includeSets: false }),
+	launch: LaunchSetup.default({ categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] }),
+	sale: SaleSetup.default({ categories: [], tags: [], products: [], includeSets: false }),
 	status: ShopEventStatus.default('draft'),
 	publishedAt: IsoDateTime.nullable().default(null),
 	startedAt: IsoDateTime.nullable().default(null),
 	endedAt: IsoDateTime.nullable().default(null),
 	cancelledAt: IsoDateTime.nullable().default(null),
+	/** The first Publish asked for the customer message; the timed job sends it from then on. */
+	messageQueuedAt: IsoDateTime.nullable().default(null),
+	/** When the message had gone to everyone. */
 	messageSentAt: IsoDateTime.nullable().default(null),
 	launchReport: LaunchReport.nullable().default(null),
 	saleRecord: SaleRecord.nullable().default(null),
+	/** Goes up by one with every change; a save names the one it was made from, so an older copy is refused. */
+	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });
@@ -191,13 +222,17 @@ export const ShopEventWrite = z.object({
 	imageVersions: z.record(z.string(), z.string()).default({}),
 	popupImageSide: PopupImageSide.default('right'),
 	nowLiveDays: z.number().int().min(0).max(60).default(3),
-	launch: LaunchSetup.default({ categoryIds: [], productIds: [], heldProductIds: [] }),
-	sale: SaleSetup.default({ categories: [], products: [], includeSets: false }),
+	launch: LaunchSetup.default({ categoryIds: [], tagIds: [], productIds: [], heldProductIds: [] }),
+	sale: SaleSetup.default({ categories: [], tags: [], products: [], includeSets: false }),
 });
 export type ShopEventWrite = z.infer<typeof ShopEventWrite>;
 
 export const ShopEventCreate = ShopEventWrite.extend({ type: ShopEventType });
 export type ShopEventCreate = z.infer<typeof ShopEventCreate>;
+
+/** Save on an event already made: the form, and the revision it was opened at. */
+export const ShopEventUpdate = ShopEventWrite.extend({ revision: ShopEvent.shape.revision.unwrap() });
+export type ShopEventUpdate = z.infer<typeof ShopEventUpdate>;
 
 /** A running sale may move only its end time, through the form or End now. */
 export const ShopEventEndWrite = z.object({ endsAt: IsoDateTime });
@@ -205,6 +240,8 @@ export type ShopEventEndWrite = z.infer<typeof ShopEventEndWrite>;
 
 export const AdminShopEventListQuery = z.object({
 	search: z.string().max(100).optional(),
+	/** Only these events (a commission rule reading the names of the sale events it holds). */
+	ids: ListIds.optional(),
 	type: ShopEventType.optional(),
 	status: ShopEventStatus.optional(),
 	/** Only items the shop shows that still lack text in this language (Settings › Languages). */
@@ -232,7 +269,10 @@ export const ShopEventProblem = z.object({
 		'missing_start',
 		'missing_end',
 		'start_passed',
+		'end_passed',
 		'end_before_start',
+		/** Past the planning horizon (Settings › Date rules); `detail` holds the last day a plan may have. */
+		'too_far_ahead',
 		'no_items',
 		'not_draft',
 		'not_ready',
@@ -240,7 +280,7 @@ export const ShopEventProblem = z.object({
 		'overlap',
 		'unknown_item',
 	]),
-	/** The field or item the problem belongs to: `title:bn`, a product id, a category id. */
+	/** The field or item the problem belongs to: `title:bn`, a product id, a category id, a tag id. */
 	target: z.string().default(''),
 	locale: z.string().nullable().default(null),
 	/** Go Live gaps for `not_ready`; the clashing sale's name for `overlap`. */
@@ -253,8 +293,6 @@ export const ShopEventPublishResult = z.object({
 	published: z.boolean(),
 	problems: z.array(ShopEventProblem),
 	event: ShopEvent.nullable(),
-	/** How many people the message went to (or will go to, on a dry run). */
-	recipients: z.number().int().nonnegative(),
 });
 export type ShopEventPublishResult = z.infer<typeof ShopEventPublishResult>;
 
@@ -264,8 +302,9 @@ export const ShopEventItemRow = z.object({
 	sku: z.string(),
 	title: z.string(),
 	status: z.string(),
-	/** Where the item came from: a picked category, or picked on its own. */
+	/** Where the item came from: a picked category, a picked tag, or picked on its own (both null). */
 	categoryId: Id.nullable(),
+	tagId: Id.nullable(),
 	held: z.boolean(),
 	/** Launch: Go Live gaps; empty means ready. */
 	gaps: z.array(GoLiveGap).default([]),
@@ -277,12 +316,15 @@ export const ShopEventPriceRow = z.object({
 	productId: Id,
 	productTitle: z.string(),
 	sku: z.string(),
+	/** What the prices are for: one piece, or one metre of cloth. */
+	soldBy: z.enum(['piece', 'metre']).default('piece'),
 	normalINR: Rupees,
 	saleINR: Rupees.nullable(),
-	/** `product`, `exception`, `category`, or `held`. */
-	source: z.enum(['product', 'exception', 'category', 'held']),
-	/** The category the rule came from, when it came from one. */
+	/** `product`, `exception`, `category`, `tag`, or `held`. */
+	source: z.enum(['product', 'exception', 'category', 'tag', 'held']),
+	/** The category or the tag the rule came from, when it came from one. */
 	categoryId: Id.nullable(),
+	tagId: Id.nullable(),
 	/** More than 60% off: probably a typing slip. */
 	warning: z.boolean(),
 	/** The rule cannot apply to this price: ₹ 0 or less, above normal, or more off than the price. */
@@ -298,20 +340,23 @@ export const ShopEventReview = z.object({
 });
 export type ShopEventReview = z.infer<typeof ShopEventReview>;
 
+const ShopEventGroupProducts = z.array(
+	z.object({
+		productId: Id,
+		sku: z.string(),
+		title: z.string(),
+		status: z.string(),
+		skus: z.array(z.object({ sku: z.string(), normalINR: Rupees })),
+	}),
+);
+
 /** The products in one category, for the launch item list and the sale exceptions modal. */
-export const ShopEventCategoryProducts = z.object({
-	categoryId: Id,
-	products: z.array(
-		z.object({
-			productId: Id,
-			sku: z.string(),
-			title: z.string(),
-			status: z.string(),
-			skus: z.array(z.object({ sku: z.string(), normalINR: Rupees })),
-		}),
-	),
-});
+export const ShopEventCategoryProducts = z.object({ categoryId: Id, products: ShopEventGroupProducts });
 export type ShopEventCategoryProducts = z.infer<typeof ShopEventCategoryProducts>;
+
+/** The products with one tag, and how many: the sale's tag rule and its exceptions modal. */
+export const ShopEventTagProducts = z.object({ tagId: Id, products: ShopEventGroupProducts });
+export type ShopEventTagProducts = z.infer<typeof ShopEventTagProducts>;
 
 // ── Public read ────────────────────────────────────────────────────────────────
 

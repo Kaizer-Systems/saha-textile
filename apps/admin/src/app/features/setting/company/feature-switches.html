@@ -19,17 +19,22 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'feature' | transloco }}</th>
-					<th>{{ 'on' | transloco }}</th>
-					<th>{{ 'feature_opens' | transloco }}</th>
-					<th>{{ 'feature_in_use' | transloco }}</th>
+					<th class="holds-name">{{ 'feature' | transloco }}</th>
+					<th class="holds-pill">{{ 'on' | transloco }}</th>
+					<th class="holds-text">{{ 'feature_opens' | transloco }}</th>
+					<th class="holds-label">{{ 'feature_in_use' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of rows(); track row.key) {
 				<tr>
 					<td class="text-start">
-						<b>{{ 'feature_' + row.key | transloco }}</b>
+						<b
+							class="name-lines"
+							[title]="'feature_' + row.key | transloco"
+						>
+							{{ 'feature_' + row.key | transloco }}
+						</b>
 						@if (row.note) {
 						<small class="d-block text-muted">{{ row.note | transloco }}</small>
 						} @if (row.missing) {

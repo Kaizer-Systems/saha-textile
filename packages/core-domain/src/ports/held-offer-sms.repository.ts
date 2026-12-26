@@ -1,10 +1,14 @@
-import type { HeldOfferSms, HeldOfferSmsDrop, MessageOutboxStatus } from '@saha-textile/contracts';
+import type { HeldOfferSms, HeldOfferSmsDrop, MessageOutboxStatus, SmsPlace } from '@saha-textile/contracts';
 
-/** An offer SMS to hold: it starts waiting (`held`), with no outcome. */
+/**
+ * An offer SMS to batch: it starts waiting (`held`) with no outcome, due when the person's window next opens; or, with
+ * `dropped`, it is recorded as dropped at once with that reason (no window can be worked out for the number, or the
+ * event is over before the window opens).
+ */
 export type NewHeldOfferSms = Pick<
 	HeldOfferSms,
-	'id' | 'idempotencyKey' | 'eventId' | 'consentRecordId' | 'dueAt' | 'createdAt'
->;
+	'id' | 'idempotencyKey' | 'eventId' | 'consentRecordId' | 'dueAt' | 'country' | 'timeZones' | 'createdAt'
+> & { dropped?: HeldOfferSmsDrop };
 
 /** How a held offer SMS ended: handed to the sender with its answer, or dropped with the reason. */
 export type HeldOfferSmsEnd =
@@ -12,8 +16,8 @@ export type HeldOfferSmsEnd =
 	| { status: 'dropped'; outcome: HeldOfferSmsDrop; outboxEntryId: null; doneAt: string };
 
 /**
- * Offer SMS held until the promotional hours open (`heldOfferSms`; owner, 23 Dec 2026). Rows are kept after they end,
- * as the record of what was held, sent and dropped.
+ * Offer SMS batched for the opening of each person's own sending window (`heldOfferSms`; owner, 23 and 24 Dec 2026).
+ * Rows are kept after they end, as the record of what was held, sent and dropped.
  */
 export interface HeldOfferSmsRepository {
 	/**
@@ -29,4 +33,9 @@ export interface HeldOfferSmsRepository {
 	claimDue(now: Date, staleMs: number): Promise<HeldOfferSms | null>;
 	/** Ends a row this run took (still `sending`); a row another copy took over and ended is left as it is. */
 	finish(id: string, end: HeldOfferSmsEnd): Promise<void>;
+	/**
+	 * Puts a row this run took (still `sending`) back to wait for its window's next opening, with the place that window
+	 * was worked out for: the window was shut at the send. A row another copy took over is left as it is.
+	 */
+	defer(id: string, next: { dueAt: string } & SmsPlace): Promise<void>;
 }

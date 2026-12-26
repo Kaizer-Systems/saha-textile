@@ -94,7 +94,7 @@
 				<button
 					type="button"
 					class="btn btn-theme btn-sm"
-					[disabled]="!note.ready || saving()"
+					[disabled]="!note.ready || saving() || invoicesOff()"
 					(click)="makeInvoice.emit(note)"
 				>
 					{{ 'sn_make_invoice' | transloco }}
@@ -113,6 +113,33 @@
 		<p class="help-text">{{ 'sn_look_only' | transloco }}</p>
 		} @else {
 		<p class="help-text">{{ 'sn_help' | transloco }}</p>
+		}
+		<!-- Checked now, its tax invoice is made now: the day the customer asked to wait for is said first. -->
+		<app-order-ship-early
+			[detail]="order()"
+			[step]="invoicesOff() ? 'pack' : 'check'"
+		/>
+		@if (invoicesOff()) {
+		<!-- Owner, 23 Dec 2026: with Tax invoices switched off the note can be checked but never invoiced. It says
+			 so, with the way to Settings › Features for a person who may switch it on. -->
+		<div
+			class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2"
+			role="status"
+			[id]="'sn_invoices_off_' + note.id"
+		>
+			<span>
+				<i class="ri-information-line me-1"></i>
+				{{ (mayFeatures() ? 'sn_invoices_off' : 'sn_invoices_off_ask') | transloco }}
+			</span>
+			@if (mayFeatures()) {
+			<a
+				class="btn btn-outline btn-sm"
+				[routerLink]="FEATURES_PAGE"
+			>
+				{{ 'mi_fix_features' | transloco }}
+			</a>
+			}
+		</div>
 		} @if (note.nothingToInvoice) {
 		<div
 			class="alert alert-warning py-2"
@@ -127,11 +154,11 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'sn_col_checked' | transloco }}</th>
-						<th>{{ 'sn_col_piece' | transloco }}</th>
-						<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
-						<th>{{ 'sn_col_wrong' | transloco }}</th>
-						<th>{{ 'sn_col_happens' | transloco }}</th>
+						<th class="holds-text">{{ 'sn_col_checked' | transloco }}</th>
+						<th class="holds-name">{{ 'sn_col_piece' | transloco }}</th>
+						<th class="holds-count text-end">{{ 'ord_col_qty' | transloco }}</th>
+						<th class="holds-text">{{ 'sn_col_wrong' | transloco }}</th>
+						<th class="holds-pill">{{ 'sn_col_happens' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -259,7 +286,12 @@
 			class="object-fit-cover rounded"
 		/>
 		<div>
-			<h6 class="mb-0">{{ row.title }}</h6>
+			<h6
+				class="name-lines mb-0"
+				[title]="row.title"
+			>
+				{{ row.title }}
+			</h6>
 			<!-- Pictures 1 and 7, tablet and phone: "TANT-MAR-01 · × 1" (the table has its own Qty column). -->
 			<small class="text-muted">
 				{{ row.sku }}@if (card) { · × {{ row.quantity | stockQty: row.unit ?? 'piece' }} }

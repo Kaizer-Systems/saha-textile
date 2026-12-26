@@ -533,7 +533,7 @@
 											{{ 'ord_cannot_ship_line' | transloco: { title: lineTitle(row.lineId) } }}
 										</p>
 										} } @else if (quote.isError()) {
-										<p class="small text-danger mb-0">{{ 'ord_quote_failed' | transloco }}</p>
+										<p class="small text-danger mb-0">{{ unpriced() }}</p>
 										} @else {
 										<p class="small text-muted mb-0">
 											{{ 'ord_choose_delivery_first' | transloco }}
@@ -694,7 +694,7 @@
 											</p>
 											} @case ('upi') {
 											<div class="row g-3 theme-form">
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-3">
 													<label
 														class="form-label"
 														for="pay_amount_ck"
@@ -709,11 +709,11 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-4">
 													<label
 														class="form-label"
 														for="pay_ref_ck"
@@ -729,20 +729,21 @@
 													/>
 													<p class="help-text mb-0">{{ 'ord_upi_ref_help' | transloco }}</p>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-12 col-xxl-5">
 													<label
 														class="form-label"
 														for="pay_on_ck"
 													>
 														{{ 'ord_paid_on' | transloco }}
 													</label>
-													<input
-														class="form-control"
-														id="pay_on_ck"
-														type="date"
-														[max]="today"
-														[value]="receivedOn()"
-														(input)="receivedOn.set($any($event.target).value)"
+													<app-date-box
+														#paidOn
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[follows]="[{ event: 'order', on: orderedOn() }]"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
 													/>
 												</div>
 												<div class="col-12">
@@ -764,7 +765,7 @@
 											</div>
 											} @case ('card') {
 											<div class="row g-3 theme-form">
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-3">
 													<label
 														class="form-label"
 														for="pay_amount_ck"
@@ -779,11 +780,11 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-6 col-xxl-4">
 													<label
 														class="form-label"
 														for="pay_ref_ck"
@@ -799,20 +800,21 @@
 													/>
 													<p class="help-text mb-0">{{ 'ord_card_ref_help' | transloco }}</p>
 												</div>
-												<div class="col-md-4">
+												<div class="col-md-12 col-xxl-5">
 													<label
 														class="form-label"
 														for="pay_on_ck"
 													>
 														{{ 'ord_paid_on' | transloco }}
 													</label>
-													<input
-														class="form-control"
-														id="pay_on_ck"
-														type="date"
-														[max]="today"
-														[value]="receivedOn()"
-														(input)="receivedOn.set($any($event.target).value)"
+													<app-date-box
+														#paidOn
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[follows]="[{ event: 'order', on: orderedOn() }]"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
 													/>
 												</div>
 											</div>
@@ -855,7 +857,7 @@
 															id="pay_amount_ck"
 															inputmode="decimal"
 															[value]="amount()"
-															(input)="amount.set($any($event.target).value)"
+															(input)="typeAmount($any($event.target).value)"
 														/>
 													</div>
 												</div>
@@ -917,6 +919,25 @@
 														{{ 'ord_transfer_later_help' | transloco }}
 													</p>
 												</div>
+												@if (received()) {
+												<div class="col-md-12 col-xxl-5">
+													<label
+														class="form-label"
+														for="pay_on_ck"
+													>
+														{{ 'ord_received_on' | transloco }}
+													</label>
+													<app-date-box
+														#paidOn
+														boxId="pay_on_ck"
+														field="payment.receivedOn"
+														[follows]="[{ event: 'order', on: orderedOn() }]"
+														[required]="true"
+														[filled]="true"
+														[(value)]="receivedOn"
+													/>
+												</div>
+												}
 											</div>
 											} @case ('cashOnDelivery') {
 											<div class="row g-3 theme-form">
@@ -1303,9 +1324,28 @@
 							role="alert"
 						>
 							<i class="ri-error-warning-line mt-1"></i>
-							<div>{{ problem }}</div>
+							<div>
+								{{ problem }} @if (cameDown(); as down) { {{ 'amount_came_down' | transloco: down }} }
+							</div>
 						</div>
 						}
+						<div class="mt-3">
+							<label
+								class="form-label-title d-block mb-2"
+								for="ordered_on"
+							>
+								{{ 'date_field_order_orderedOn' | transloco }}
+							</label>
+							<app-date-box
+								#orderDay
+								boxId="ordered_on"
+								field="order.orderedOn"
+								[required]="true"
+								[filled]="true"
+								[(value)]="orderedOn"
+							/>
+							<p class="help-text mt-1 mb-0">{{ 'ord_prices_are_todays' | transloco }}</p>
+						</div>
 						<ng-container *hasPermission="'order.create'">
 							<button
 								type="button"

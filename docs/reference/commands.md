@@ -3,7 +3,7 @@ title: Commands
 description: Every pnpm command a developer or operator runs, grouped by task, with what each does and when to use it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: pnpm commands scripts cheat sheet dev lint typecheck test coverage e2e build mongo redis stack secrets deploy server layout console portal seed search rebuild local refresh format
 source_of_truth:
     - package.json
@@ -77,42 +77,49 @@ Run `pnpm lint` and `pnpm typecheck` before a change is finished.
 
 Each guard runs alone under its own name and as part of `pnpm lint`. Each script names its allow marker or allowlist file for a deliberate exception.
 
-| Command                          | Fails when                                                                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `pnpm check:nitro-handlers`      | A file in the storefront's server routes or middleware is not a request handler                                 |
-| `pnpm check:naming`              | An identifier or text uses the brand name in shortened form                                                     |
-| `pnpm check:account-naming`      | Customer and operator account names are mixed up                                                                |
-| `pnpm check:browser-auth`        | Browser code holds a token, sends a bearer header or calls across audiences                                     |
-| `pnpm check:i18n-parity`         | A translation key is missing from one language file                                                             |
-| `pnpm check:route-contracts`     | A route has an unnamed request shape or an unstable operation id                                                |
-| `pnpm check:route-authorization` | An admin route declares no permission                                                                           |
-| `pnpm check:route-inventory`     | The route inventory page differs from the controllers. `pnpm docs:routes` rewrites the page                     |
-| `pnpm check:permission-registry` | A permission code is used outside the registry                                                                  |
-| `pnpm check:icon-titles`         | An icon-only admin action has no translated hover name                                                          |
-| `pnpm check:law-values`          | Shipping source holds a State code, legal date, rate or money limit as a literal                                |
-| `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing |
-| `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                           |
-| `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                            |
+| Command                          | Fails when                                                                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:nitro-handlers`      | A file in the storefront's server routes or middleware is not a request handler                                                     |
+| `pnpm check:naming`              | An identifier or text uses the brand name in shortened form                                                                         |
+| `pnpm check:account-naming`      | Customer and operator account names are mixed up                                                                                    |
+| `pnpm check:browser-auth`        | Browser code holds a token, sends a bearer header or calls across audiences                                                         |
+| `pnpm check:i18n-parity`         | A translation key is missing from one language file                                                                                 |
+| `pnpm check:route-contracts`     | A route has an unnamed request shape or an unstable operation id                                                                    |
+| `pnpm check:route-authorization` | An admin route declares no permission                                                                                               |
+| `pnpm check:route-inventory`     | The route inventory page differs from the controllers. `pnpm docs:routes` rewrites the page                                         |
+| `pnpm check:permission-registry` | A permission code is used outside the registry                                                                                      |
+| `pnpm check:icon-titles`         | An icon-only admin action has no translated hover name                                                                              |
+| `pnpm check:law-values`          | Shipping source holds a State code, legal date, rate or money limit as a literal                                                    |
+| `pnpm check:single-copy`         | Code is right only while one copy of a part runs. `pnpm report:single-copy` lists every finding without failing                     |
+| `pnpm check:release-steps`       | The data migrations are out of id order, repeated, or missing from [Release steps](../deployment/release-steps.md)                  |
+| `pnpm check:query-fields`        | A database query filters on a field its model's schema does not declare, or cannot be read                                          |
+| `pnpm check:refusal-words`       | A refusal the books, orders, purchases, stock, payroll or settings services can send has no words in the language files             |
+| `pnpm check:date-boxes`          | A template holds a date, month or time box that can be typed into, such as `<input type="date">`                                    |
+| `pnpm check:day-rules`           | A route that writes takes a day, a month or a moment that no date rule or refusal holds, with no reason in `scripts/day-rules.json` |
+| `pnpm check:days`                | Shipping source reads a day, a month or an hour without India's zone, or writes one of the shared day helpers again                 |
+| `pnpm check:infisical-names`     | The settings the code reads differ from the Infisical names inventory                                                               |
+| `pnpm check:e2e-types`           | The browser tests or their helpers have a type error                                                                                |
 
 ## Test
 
-| Command                                          | What it does                                                                                                    | Needs                          |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `pnpm test`                                      | Runs every workspace's unit tests                                                                               | Nothing                        |
-| `pnpm coverage`                                  | Runs the tests with coverage and fails a workspace below the floor, listing each file with missed lines         | `pnpm mongo:up`                |
-| `pnpm coverage -- api contracts`                 | The same for the named workspaces                                                                               | `pnpm mongo:up` for the API    |
-| `pnpm test:scripts`                              | Runs the tests of the repository's own scripts                                                                  | Nothing                        |
-| `pnpm e2e`                                       | Runs the browser tests against apps that are already running                                                    | The shop, admin and API        |
-| `pnpm e2e:stack`                                 | Builds the apps for production, seeds a throwaway database, serves everything, runs the browser tests and stops | MongoDB, Redis, search, Chrome |
-| `pnpm e2e:stack -- --keep`                       | The same, leaving the stack running afterwards                                                                  |                                |
-| `pnpm e2e:stack -- --serve`                      | Starts that stack and waits, without running a test                                                             |                                |
-| `pnpm e2e:stack -- <spec> --project=desktop`     | Runs one spec on that stack                                                                                     |                                |
-| `pnpm e2e:stack -- --two-copies`                 | Runs two of every app part, then the races between the API copies and the duplicate checks                      |                                |
-| `pnpm e2e:stack -- --two-copies --pull-the-plug` | The same while copies are killed and started again during the run                                               |                                |
-| `pnpm e2e:stack -- --speed`                      | Runs the speed gate (Lighthouse on the shop's Home) in place of the tests                                       |                                |
-| `pnpm e2e:session-rotation`                      | Builds the API and checks session rotation against the real application and database                            | `pnpm mongo:up`                |
-| `pnpm e2e:console`                               | Runs the Release Console's browser tests                                                                        |                                |
-| `pnpm e2e:console:loaders`                       | Also checks every screen's loader in every state. Slow, about ten minutes                                       |                                |
+| Command                                          | What it does                                                                                                    | Needs                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `pnpm test`                                      | Runs every workspace's unit tests                                                                               | Nothing                         |
+| `pnpm coverage`                                  | Runs the tests with coverage and fails a workspace below the floor, listing each file with missed lines         | `pnpm mongo:up`                 |
+| `pnpm coverage -- --area=shop`                   | The same for one of CI's areas: `shop`, `admin`, `api`, `database`, `console` or `shared`                       | `pnpm mongo:up` for two of them |
+| `pnpm coverage -- api contracts`                 | The same for the named workspaces                                                                               | `pnpm mongo:up` for the API     |
+| `pnpm test:scripts`                              | Runs the tests of the repository's own scripts                                                                  | Nothing                         |
+| `pnpm e2e`                                       | Runs the browser tests against apps that are already running                                                    | The shop, admin and API         |
+| `pnpm e2e:stack`                                 | Builds the apps for production, seeds a throwaway database, serves everything, runs the browser tests and stops | MongoDB, Redis, search, Chrome  |
+| `pnpm e2e:stack -- --keep`                       | The same, leaving the stack running afterwards                                                                  |                                 |
+| `pnpm e2e:stack -- --serve`                      | Starts that stack and waits, without running a test                                                             |                                 |
+| `pnpm e2e:stack -- <spec> --project=desktop`     | Runs one spec on that stack                                                                                     |                                 |
+| `pnpm e2e:stack -- --two-copies`                 | Runs two of every app part, then the races between the API copies and the duplicate checks                      |                                 |
+| `pnpm e2e:stack -- --two-copies --pull-the-plug` | The same while copies are killed and started again during the run                                               |                                 |
+| `pnpm e2e:stack -- --speed`                      | Runs the speed gate (Lighthouse on the shop's Home) in place of the tests                                       |                                 |
+| `pnpm e2e:session-rotation`                      | Builds the API and checks session rotation against the real application and database                            | `pnpm mongo:up`                 |
+| `pnpm e2e:console`                               | Runs the Release Console's browser tests                                                                        |                                 |
+| `pnpm e2e:console:loaders`                       | Also checks every screen's loader in every state. Slow, about ten minutes                                       |                                 |
 
 A test that needs a database uses a test database and the machine's test login. An opt-in database suite runs through the test-login helper:
 
@@ -258,16 +265,17 @@ See [Release Console](../tooling/release-console.md).
 
 ## Developer portal
 
-| Command                                                 | What it does                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm portal:persistent`                                | Builds the whole portal and serves it on this machine behind the local sign-in, rebuilding on a change |
-| `pnpm --filter @saha-textile/developer-portal validate` | Checks every page's front matter, sources, links, wording and freshness                                |
-| `pnpm docs:routes`                                      | Rewrites the API route inventory page from the controllers                                             |
-| `pnpm portal:serve`                                     | Runs the portal's release image on this machine. `-- build`, `-- up --tunnel`, `-- down`, `-- status`  |
-| `pnpm portal:access`                                    | Checks the portal's access settings file and prints the steps to apply it                              |
-| `pnpm portal:gate`                                      | Runs the portal's release gate: the access and origin checks a portal release must pass                |
-| `pnpm portal:answers`                                   | Runs the live questionnaire's answers program on this machine                                          |
-| `pnpm --filter @saha-textile/api sandbox:snapshot`      | Saves the API sandbox's demo copy. `sandbox:restore` puts it back                                      |
+| Command                                                 | What it does                                                                                          |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pnpm portal:persistent`                                | Builds the whole portal and serves it on this machine behind its sign-in, rebuilding on a change      |
+| `pnpm --filter @saha-textile/developer-portal validate` | Checks every page's front matter, sources, links, wording and freshness                               |
+| `pnpm docs:routes`                                      | Rewrites the API route inventory page from the controllers                                            |
+| `pnpm portal:serve`                                     | Runs the portal's release image on this machine. `-- build`, `-- up --tunnel`, `-- down`, `-- status` |
+| `pnpm portal:access`                                    | Checks the portal's access settings file and prints the steps to apply it                             |
+| `pnpm portal:gate`                                      | Runs the portal's release gate: the access and origin checks a portal release must pass               |
+| `pnpm portal:answers`                                   | Runs the portal's own program on this machine: its sign-in and the live questionnaire's answers       |
+| `pnpm portal:logins`                                    | Lists the portal's logins. `add`, `pin <id>` and `remove <id>` change them here and in Infisical      |
+| `pnpm --filter @saha-textile/api sandbox:snapshot`      | Saves the API sandbox's demo copy. `sandbox:restore` puts it back                                     |
 
 See [Generated surfaces and runtime](../tooling/generated-surfaces-and-runtime.md) and [API sandbox](../api/sandbox.md).
 
@@ -275,16 +283,17 @@ See [Generated surfaces and runtime](../tooling/generated-surfaces-and-runtime.m
 
 A pull request runs these jobs (`.github/workflows/ci.yml`). `pnpm pipeline:local -- --only checks` runs the same commands on a developer machine, and a script test fails when the two lists differ.
 
-| Job                                   | Command                                                              |
-| ------------------------------------- | -------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
-| Tests at 100% coverage                | `pnpm coverage`                                                      |
-| Production builds                     | `pnpm build:product-apps`                                            |
-| Browser tests on production builds    | `pnpm e2e:stack`                                                     |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`                                     |
-| Speed gate                            | `pnpm e2e:stack -- --speed`                                          |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changes |
-| Layouts                               | `pnpm layout:check -- plans`, then `links`                           |
+| Job                                        | Command                                                              |
+| ------------------------------------------ | -------------------------------------------------------------------- |
+| Lint & Typecheck                           | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
+| Tests by area, then Tests at 100% coverage | `pnpm coverage`, one job for each area whose code changed            |
+| Production builds                          | `pnpm build:product-apps`                                            |
+| Developer portal                           | `node scripts/portal/build-site.mjs --out <folder>`                  |
+| Browser tests on production builds         | `pnpm e2e:stack`, then `node e2e/stack/dev-servers.mjs`              |
+| Business flows with two of every part      | `pnpm e2e:stack -- --two-copies`                                     |
+| Speed gate                                 | `pnpm e2e:stack -- --speed`                                          |
+| Release Console                            | `pnpm check:console`, only when the console or shared set-up changes |
+| Layouts                                    | `pnpm layout:check -- plans`, then `links`                           |
 
 ## Related pages
 

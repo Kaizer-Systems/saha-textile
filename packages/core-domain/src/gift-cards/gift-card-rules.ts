@@ -18,7 +18,7 @@ import type {
 import { rolesOf } from '../ledger/roles';
 import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
-import { daysApart, plusDays } from './gift-card-basics';
+import { addDays, daysBetween, istDay } from '../days/days';
 
 /**
  * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
@@ -34,7 +34,7 @@ export const REFUND_GRACE_DAYS = 90;
 export const REMINDER_DAYS: readonly number[] = [30, 7];
 /** "Expiring soon" on the admin list and the account: within 30 days. */
 export const EXPIRING_SOON_DAYS = 30;
-/** Decision 3 (a): a buyer's money back within 7 days, only while nobody has added the card. */
+/** Decision 3 (a): a buyer's money back within 7 days of the card going out, only while nobody has added it. */
 export const BUYER_REFUND_DAYS = 7;
 
 /* ------------------------------------------------------------------ spending */
@@ -52,6 +52,34 @@ export function drawOrder<T extends Pick<GiftCardLot, 'expiresOn' | 'addedOn' | 
 			a.addedOn.localeCompare(b.addedOn) ||
 			a.createdAt.localeCompare(b.createdAt),
 	);
+}
+
+/**
+ * What an order never paid gives back to its lots: the draws of its gift card payments still received, and what is left
+ * of the promotional money taken off its price (a cancel may have given some of that back as a new lot already).
+ */
+export function drawsToReturn(
+	order: Pick<Order, 'giftCardDiscounts'>,
+	payments: readonly Pick<OrderPayment, 'method' | 'state' | 'giftCardDraws'>[],
+): GiftCardDraw[] {
+	return [
+		...payments
+			.filter((payment) => payment.method === 'giftCard' && payment.state === 'received')
+			.flatMap((payment) => payment.giftCardDraws ?? []),
+		...(order.giftCardDiscounts ?? [])
+			.map((draw) => ({ ...draw, amountINR: rupees(paise(draw.amountINR) - paise(draw.refundedINR)) }))
+			.filter((draw) => draw.amountINR > 0),
+	];
+}
+
+/** The lots as they would stand with these draws given back to them. */
+export function lotsWithReturned(
+	lots: readonly GiftCardLot[],
+	draws: readonly Pick<GiftCardDraw, 'lotId' | 'amountINR'>[],
+): GiftCardLot[] {
+	const back = new Map<string, number>();
+	for (const draw of draws) back.set(draw.lotId, (back.get(draw.lotId) ?? 0) + paise(draw.amountINR));
+	return lots.map((lot) => ({ ...lot, leftINR: rupees(paise(lot.leftINR) + (back.get(lot.id) ?? 0)) }));
 }
 
 /** What can be spent today, in rupees. */
@@ -172,7 +200,7 @@ export function refundLotDate(
 	if (draw.lotKind === 'promotional') return { until: draw.expiresOn, why: { rule: 'promotional' } };
 	if (draw.lotKind === 'refund')
 		return { until: draw.expiresOn, why: { rule: 'once', lotExpiresOn: draw.expiresOn } };
-	const grace = plusDays(refundDay, REFUND_GRACE_DAYS);
+	const grace = addDays(refundDay, REFUND_GRACE_DAYS);
 	return grace > draw.expiresOn
 		? { until: grace, why: { rule: 'grace', cardExpiresOn: draw.expiresOn, days: REFUND_GRACE_DAYS } }
 		: { until: draw.expiresOn, why: { rule: 'card_date', cardExpiresOn: draw.expiresOn } };
@@ -381,16 +409,45 @@ export function lapsesByDay(lots: readonly GiftCardLot[]): { day: string; lots: 
 		}));
 }
 
-/** The reminder a lot is due today (30 or 7 days before it lapses), once each; null when none. */
-export function reminderDue(lot: GiftCardLot, today: string): number | null {
+/** One reminder of a day: how many days before, and the last days of the lots it is for. */
+export interface ReminderRound {
+	days: number;
+	from: string;
+	to: string;
+}
+
+/**
+ * The reminders of a day, each with the last days of the lots it is for: the 30-day one for lots that end 8 to 30 days
+ * from now, the 7-day one for lots that end within 7. So a reminder whose day was missed (the server was down, the send
+ * failed) still goes on a later day, until the next one takes its place or the lot ends.
+ */
+export function reminderRounds(today: string): ReminderRound[] {
+	return REMINDER_DAYS.map((days, index) => {
+		const next = REMINDER_DAYS[index + 1];
+		return { days, from: addDays(today, next === undefined ? 0 : next + 1), to: addDays(today, days) };
+	});
+}
+
+/**
+ * The reminder a lot is due on a day, once each; null when none. A lot that came to the account after a reminder's own
+ * day (a card added 20 days before it ends) skips that one: its holder has just been told the date.
+ */
+export function reminderDue(
+	lot: Pick<GiftCardLot, 'customerId' | 'leftINR' | 'expiresOn' | 'addedOn' | 'reminded'>,
+	today: string,
+	addedAt: string | null,
+): number | null {
 	if (!lot.customerId || paise(lot.leftINR) <= 0) return null;
-	const days = daysApart(today, lot.expiresOn);
-	return REMINDER_DAYS.includes(days) && !lot.reminded.includes(days) ? days : null;
+	const round = reminderRounds(today).find(({ from, to }) => from <= lot.expiresOn && lot.expiresOn <= to);
+	if (!round || lot.reminded.includes(round.days)) return null;
+	const own = addDays(lot.expiresOn, -round.days);
+	const here = addedAt ? istDay(new Date(addedAt)) : lot.addedOn;
+	return own >= lot.addedOn && own >= here ? round.days : null;
 }
 
 /** The days the reminders go out for a lot. */
 export function reminderDays(expiresOn: string): string[] {
-	return REMINDER_DAYS.map((days) => plusDays(expiresOn, -days));
+	return REMINDER_DAYS.map((days) => addDays(expiresOn, -days));
 }
 
 /* ------------------------------------------------------------------ a card's state */
@@ -427,7 +484,7 @@ export function cardExpiresOn(card: Pick<GiftCard, 'expiresOn'>, lots: readonly 
 
 /** Whether a card with money left lapses within 30 days. */
 export function expiringSoon(lots: readonly GiftCardLot[], today: string): boolean {
-	return lots.some((lot) => spendable(lot, today) && daysApart(today, lot.expiresOn) <= EXPIRING_SOON_DAYS);
+	return lots.some((lot) => spendable(lot, today) && daysBetween(today, lot.expiresOn) <= EXPIRING_SOON_DAYS);
 }
 
 /** Whether a card falls under an admin list's filter. */
@@ -439,13 +496,41 @@ export function matchesFilter(status: GiftCardStatus, soon: boolean, filter: Adm
 	return status === filter;
 }
 
-/** Decision 3 (a): a sold card's buyer may have the money back within 7 days, while nobody has added it. */
+/** What says whether a bought card still has to go to the person it is for. */
+type SendingFacts = Pick<GiftCard, 'kind' | 'delivery' | 'recipientEmail' | 'sentAt' | 'refundedAt'>;
+
+/**
+ * NA-21: a bought card that hasn't gone yet to the person it is for: on its day, or as soon as its email goes. One
+ * stopped before it went is still owed. A card for the buyer to give went to the buyer when it was made, and one with
+ * no email address (7–22 Dec 2026) can never go.
+ */
+export function cardStillToSend(card: SendingFacts): boolean {
+	return (
+		card.kind === 'sold' && card.delivery === 'send' && !!card.recipientEmail && !card.sentAt && !card.refundedAt
+	);
+}
+
+/**
+ * NA-21: what an order of gift cards alone becomes, there being nothing to ship: `delivered` once nothing of it is
+ * left to send, `cancelled` when every card's money went back before that, null while a card still has to go.
+ */
+export function giftCardOrderEnd(cards: readonly SendingFacts[]): 'delivered' | 'cancelled' | null {
+	if (cards.some(cardStillToSend)) return null;
+	return cards.some((card) => !card.refundedAt) ? 'delivered' : 'cancelled';
+}
+
+/**
+ * Decision 3 (a): a sold card's buyer may have the money back while nobody has added it: until it goes to the person it
+ * is for, and for 7 days after (NA-21: a card for a later day would else run out of days before anyone saw it). A card
+ * for the buyer to give counts from the day it was sent to them.
+ */
 export function buyerRefundAllowed(
-	card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'>,
+	card: SendingFacts & Pick<GiftCard, 'heldBy' | 'blocked' | 'createdAt' | 'orderId'>,
 	now: Date,
 ): boolean {
 	if (card.kind !== 'sold' || card.heldBy || card.blocked || card.refundedAt || !card.orderId) return false;
-	return now.getTime() - Date.parse(card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
+	if (cardStillToSend(card)) return true;
+	return now.getTime() - Date.parse(card.sentAt ?? card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
 }
 
 /**

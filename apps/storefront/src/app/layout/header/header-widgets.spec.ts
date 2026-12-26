@@ -65,6 +65,37 @@ describe('MinimalHeader', () => {
 		expect(header.stick).toBe(false);
 	});
 
+	it('keeps the room its bar had, measured as it sticks, and gives it back', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			providers: [{ provide: ThemeModeStore, useValue: { switchShown: () => true } }],
+		});
+		TestBed.overrideComponent(MinimalHeader, {
+			set: {
+				imports: [],
+				template: '<header #bar [style.min-height.px]="stick && sticky() ? room : null"></header>',
+			},
+		});
+		const fixture = TestBed.createComponent(MinimalHeader);
+		fixture.componentRef.setInput('sticky', true);
+		fixture.detectChanges();
+		const element = (fixture.nativeElement as HTMLElement).querySelector('header') as HTMLElement;
+		const height = vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ height: 151.5 } as DOMRect);
+		const scrollTo = (y: number) => {
+			scrolled(y);
+			fixture.componentInstance.onWindowScroll();
+			fixture.changeDetectorRef.markForCheck();
+			fixture.detectChanges();
+			return element.style.minHeight;
+		};
+		expect(scrollTo(100)).toBe('');
+		expect(scrollTo(160)).toBe('151.5px');
+		// Fixed, the bar no longer counts: a later scroll must not measure the shorter header.
+		height.mockReturnValue({ height: 51 } as DOMRect);
+		expect(scrollTo(400)).toBe('151.5px');
+		expect(scrollTo(100)).toBe('');
+	});
+
 	it('does nothing on the server', () => {
 		const header = render('server');
 		scrolled(200);

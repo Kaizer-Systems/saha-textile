@@ -128,7 +128,10 @@ function setup(options: Options = {}) {
 		{
 			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.notes ?? []) : []),
 		} as never,
-		{ listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }] } as never,
+		{
+			listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }],
+			getProfile: async () => null,
+		} as never,
 		{ append: async (row: AuditLog) => (audit.push(row), row) },
 		{
 			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.creditNotes ?? []) : []),
@@ -218,7 +221,7 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			entityId: 'eb_1',
 			retentionTier: 'books',
 			actorUserId: 'adm_1',
-			metadata: { mode: 'itemised', rows: 3, matched: 2, withReason: 0 },
+			metadata: { mode: 'itemised', rows: 3, matched: 2, withReason: 0, repeated: 0 },
 		});
 		// Read before this change: a stale version is refused.
 		await expect(
@@ -259,6 +262,64 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		await expect(
 			setup().service.reason('eb_1', { trackingNumber: 'X', reason: null, note: null, version: 0 }, null),
 		).rejects.toThrow('bill_parcels_row_unknown');
+	});
+
+	it('names a parcel charged for on two bills on both of them, until one says what its charge is for (audit A-53)', async () => {
+		const bills: Record<string, ReturnType<typeof bill>> = {
+			eb_1: bill(),
+			eb_2: bill({ id: 'eb_2', number: 'EB/26-27/000013', billNumber: 'DL/2' }),
+		};
+		const made = setup({ bills, posted: Object.values(bills) });
+		await made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 168 }]), null, NOW);
+		const second = await made.service.pick(
+			'eb_2',
+			{ parcels: [{ shipmentId: 'shp_1', amountINR: 40.5 }], version: null },
+			null,
+			NOW,
+		);
+		const onFirst = { row: 0, expenseBillId: 'eb_1', number: 'EB/26-27/000012', billNumber: 'DL/HR/2611/004417' };
+		expect(second.repeats).toEqual([onFirst]);
+		expect(second.totals).toMatchObject({ matched: 0, repeated: 1, open: 0 });
+		expect((await made.service.view('eb_1')).repeats).toMatchObject([{ row: 0, expenseBillId: 'eb_2' }]);
+		// The month adds both charges to what the parcel cost, and counts each bill's repeat.
+		const month = await made.service.month('2026-11');
+		expect(month.parcels.find((each) => each.shipmentId === 'shp_1')?.onBillINR).toBe(208.5);
+		expect(month.bills.map((each) => [each.matched, each.repeated])).toEqual([
+			[0, 1],
+			[0, 1],
+		]);
+		// A reason on one of the two settles both; the parcel's only plain charge takes no reason.
+		const tracking = second.match?.rows[0]?.trackingNumber as string;
+		const why = { trackingNumber: tracking, reason: 'weight_difference' as const, note: null };
+		await made.service.reason('eb_2', { ...why, row: 0, version: 0 }, null, NOW);
+		expect((await made.service.view('eb_1')).totals).toMatchObject({ matched: 1, repeated: 0 });
+		await expect(made.service.reason('eb_1', { ...why, row: 0, version: 0 }, null)).rejects.toThrow(
+			'bill_parcels_row_unknown',
+		);
+		// A cancelled bill charges for nothing: its parcels are free again, and its charge leaves the parcel's cost.
+		bills.eb_2 = bill({ id: 'eb_2', status: 'cancelled' });
+		const after = await made.service.month('2026-11');
+		expect(after.parcels.find((each) => each.shipmentId === 'shp_1')?.onBillINR).toBe(168);
+	});
+
+	it('names a parcel charged for twice on one bill on both rows, with no other bill to point at', async () => {
+		const { service } = setup();
+		const view = await service.upload(
+			'eb_1',
+			upload([
+				{ trackingNumber: 'TRK1', amountINR: 168 },
+				{ trackingNumber: 'TRK2', amountINR: 90 },
+				{ trackingNumber: 'TRK1', amountINR: 40 },
+			]),
+			null,
+			NOW,
+		);
+		const here = { expenseBillId: null, number: null, billNumber: null };
+		expect(view.repeats).toEqual([
+			{ row: 0, ...here },
+			{ row: 2, ...here },
+		]);
+		expect(view.totals).toMatchObject({ matched: 1, repeated: 2 });
 	});
 
 	it('adds parcels picked by hand, keeps the list it came from, and refuses a parcel it can’t find', async () => {
@@ -340,7 +401,11 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			updatedAt: NOW.toISOString(),
 			updatedBy: null,
 		};
-		const made = setup({ links: [listed], invoices: { shp_1: invoice('shp_1', 112) } });
+		const made = setup({
+			links: [listed],
+			bills: { eb_1: bill(), eb_9: bill({ id: 'eb_9' }) },
+			invoices: { shp_1: invoice('shp_1', 112) },
+		});
 		expect(await made.service.candidates('eb_1')).toEqual([
 			{
 				shipmentId: 'shp_1',
@@ -390,6 +455,7 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 
 	it('adds the month’s delivery charged and its GST against partners’ bills, by partner and by parcel', async () => {
 		const made = setup({
+			bills: { eb_1: bill(), eb_9: bill({ id: 'eb_9', supplierId: 'sup_gone', billDate: '2026-12-31' }) },
 			monthInvoices: [
 				[invoice('shp_1', 112), invoice(null, 224), invoice('shp_3', 56, 'cancelled')],
 				[invoice('shp_4', 0), invoice('shp_2', 168, 'issued', 150)],

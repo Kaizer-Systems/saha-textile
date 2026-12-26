@@ -14,8 +14,8 @@ vi.mock('@data-access/queries/notification.queries', () => ({
 }));
 
 const OFFERS = {
-	email: { on: true, address: 'riya.sen@example.test', since: '2026-12-22T06:00:00.000Z' },
-	sms: { on: false, address: '+919830012345', since: '2026-12-23T04:00:00.000Z' },
+	email: { on: true, address: 'riya.sen@example.test', since: '2026-12-22T06:00:00.000Z', source: 'signup' },
+	sms: { on: false, address: '+919830012345', since: '2026-12-23T04:00:00.000Z', source: 'sms_link' },
 };
 const refused = (code: string) => throwError(() => ({ error: { error: { code: 'bad_request', issues: [{ code }] } } }));
 
@@ -50,7 +50,7 @@ describe('Account › Notifications: offers by email and SMS', () => {
 		expect(page.rows()).toEqual([]);
 	});
 
-	it('shows one row per channel: where it goes, since when, and the switch with the consent words', async () => {
+	it('shows one row per channel: where it goes, since when, where it was last set, and the switch with the consent words', async () => {
 		const { page } = await render();
 		expect(page.rows()).toEqual([
 			{
@@ -58,6 +58,7 @@ describe('Account › Notifications: offers by email and SMS', () => {
 				title: 'ofr_by_email',
 				label: 'ofr_account_email',
 				line: { key: 'ofr_row_on', params: { address: 'riya.sen@example.test', date: '22 Dec 2026' } },
+				how: 'ofr_how_signup',
 				on: true,
 				disabled: false,
 			},
@@ -66,6 +67,7 @@ describe('Account › Notifications: offers by email and SMS', () => {
 				title: 'ofr_by_sms',
 				label: 'ofr_account_sms',
 				line: { key: 'ofr_row_off_since', params: { address: '+919830012345', date: '23 Dec 2026' } },
+				how: 'ofr_how_sms_link',
 				on: false,
 				disabled: false,
 			},
@@ -76,14 +78,32 @@ describe('Account › Notifications: offers by email and SMS', () => {
 		const { page } = await render({
 			read: () =>
 				of({
-					email: { on: false, address: 'a@b.co', since: null },
-					sms: { on: false, address: null, since: null },
+					email: { on: false, address: 'a@b.co', since: null, source: null },
+					sms: { on: false, address: null, since: null, source: null },
 				}),
 		});
 		const [email, sms] = page.rows();
 		expect(email?.line.key).toBe('ofr_row_off');
 		expect(sms?.line.key).toBe('ofr_row_no_sms');
 		expect(sms?.disabled).toBe(true);
+		expect([email?.how, sms?.how]).toEqual([null, null]);
+	});
+
+	it('ends the line at the date when there are no words for the place, and names the address a change was about', async () => {
+		const since = '2026-12-23T04:00:00.000Z';
+		const { page } = await render({
+			read: () =>
+				of({
+					email: { on: false, address: 'a@b.co', since, source: 'contact_change' },
+					sms: { on: false, address: '+919830012345', since, source: 'account_closed' },
+				}),
+		});
+		expect(page.rows().map((row) => row.how)).toEqual(['ofr_how_contact_change_email', null]);
+		page.offers.set({
+			email: { on: true, address: 'a@b.co', since, source: null },
+			sms: { on: false, address: null, since, source: 'contact_change' },
+		});
+		expect(page.rows().map((row) => row.how)).toEqual([null, null]);
 	});
 
 	it('says when the switches cannot be read', async () => {

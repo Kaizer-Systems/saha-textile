@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
+import { counterProblemKey } from '@core/counter/counter-refusal';
+import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -90,6 +91,9 @@ const ADDRESS = {
 	isDefault: true,
 };
 
+/** Sold by (Salesman and commission brief a1, owner 23 Dec 2026): every counter bill names one of the shop's staff. */
+const SOHINI = { employeeId: 'emp_sohini', name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
+
 /** The methods taken at the Gariahat counter (revision 9, F3). */
 const COUNTER_METHODS = [
 	{ id: 'pm_cash', kind: 'cash', name: { en: 'Cash', bn: 'ক্যাশ' }, label: null, instruments: [], off: null },
@@ -110,7 +114,7 @@ function setup(
 	} = {},
 ) {
 	const queue = [...(options.answers ?? [])];
-	const instance = { start: vi.fn(async () => undefined) };
+	const instance = { start: vi.fn(async () => undefined), alreadyMade: () => false };
 	const modals = {
 		open: vi.fn(() => {
 			const answer = queue.shift();
@@ -338,10 +342,18 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([0, 0, 0]);
 		desk.toggle(true);
 		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		// Its price is still on the way.
+		expect([desk.total(), desk.taxable(), desk.gst(), desk.rows()[0]?.priced]).toEqual([0, 0, 0, null]);
 		await settle(fixture);
 		expect([desk.total(), desk.taxable(), desk.gst()]).toEqual([30_000, 28_571.43, 1428.57]);
 		expect(desk.rows()[0]?.priced?.sku).toBe('S0');
-		expect(desk.canPay()).toBe(true);
+		// Nobody named as the salesman yet: Take payment waits, and waits again once they are cleared.
+		expect(desk.canPay()).toBe(false);
+		desk.setSalesman(SOHINI);
+		expect([desk.salesman(), desk.canPay()]).toEqual([SOHINI, true]);
+		desk.setSalesman(null);
+		expect([desk.salesman(), desk.canPay()]).toEqual([null, false]);
+		desk.setSalesman(SOHINI);
 		desk.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(fixture);
 		// ₹60,000 is at or above the limit: the bill needs the buyer's name and address.
@@ -372,6 +384,7 @@ describe('the counter’s bill (P1, picture 12)', () => {
 		desk.toggle(true);
 		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(fixture);
+		desk.setSalesman(SOHINI);
 		expect(desk.total()).toBe(90_000);
 		expect(desk.addressNeeded()).toBe(false);
 		expect(desk.addressWhy()).toBe('');
@@ -505,12 +518,19 @@ describe('taking payment from the counter (P2)', () => {
 		desk.addLine({ productId: 'p_m', variationId: null, soldBy: 'metre', scanned: false });
 		desk.setBillBuyer({ name: 'Shreya', phone: '9831122334' });
 		await settle(fixture);
+		// No salesman named: the pop-up doesn't open.
+		await desk.takePayment();
+		expect(instance.start).not.toHaveBeenCalled();
+		desk.setSalesman(SOHINI);
 		await desk.takePayment();
 		const start = (instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart;
 		expect(start).toMatchObject({ store: GAR, totalINR: 2000, gstINR: 95.24, pieces: 2 });
 		expect(start.methods).toEqual(COUNTER_METHODS);
 		expect(start.sale.buyer).toEqual({ phone: '9831122334', name: 'Shreya', address: '', gstin: '' });
+		expect(start.sale.salesmanEmployeeId).toBe('emp_sohini');
 		expect(desk.lines()).toEqual([]);
+		// The next bill asks again who sold it.
+		expect(desk.salesman()).toBeNull();
 		expect(desk.billBuyer()).toBeNull();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('counter_sold');
 		expect(gateway.print).toHaveBeenCalledWith('ord_1', 'roll80');
@@ -522,9 +542,10 @@ describe('taking payment from the counter (P2)', () => {
 		await settle(closed.fixture);
 		closed.desk.toggle(true);
 		closed.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		closed.desk.setSalesman(SOHINI);
 		await settle(closed.fixture);
 		await closed.desk.takePayment();
-		expect(closed.desk.lines()).toHaveLength(1);
+		expect([closed.desk.lines().length, closed.desk.salesman()]).toEqual([1, SOHINI]);
 
 		const noPrint = setup({
 			answers: [sold],
@@ -534,10 +555,72 @@ describe('taking payment from the counter (P2)', () => {
 		await settle(noPrint.fixture);
 		noPrint.desk.toggle(true);
 		noPrint.desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		noPrint.desk.setSalesman(SOHINI);
 		await settle(noPrint.fixture);
 		await noPrint.desk.takePayment();
 		expect(noPrint.notifier.showError).toHaveBeenCalledWith('counter_print_failed');
 		expect(((noPrint.instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart).methods).toBeNull();
+	});
+});
+
+describe('one bill at the counter', () => {
+	const sale = (call: unknown[] | undefined) => (call?.[0] as CounterPaymentStart).sale;
+
+	it('keeps its own key each time Take payment opens, until it is sold or known to be made already', async () => {
+		const { fixture, desk, instance } = setup({ answers: [undefined, undefined, undefined] });
+		await settle(fixture);
+		desk.toggle(true);
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		desk.setSalesman(SOHINI);
+		await settle(fixture);
+		await desk.takePayment();
+		// Closed without an answer: the same bill pressed again is the same sale, never a second one.
+		instance.alreadyMade = () => true;
+		await desk.takePayment();
+		await desk.takePayment();
+		const keys = (instance.start.mock.calls as unknown[][]).map((call) => sale(call).requestKey);
+		expect(keys[0]).toMatch(/^counter-/);
+		expect(keys[1]).toBe(keys[0]);
+		// The pop-up said this bill was made already with other things on it: what is taken next is another bill.
+		expect(keys[2]).not.toBe(keys[0]);
+	});
+
+	it('starts with nobody as the salesman at another shop’s counter', async () => {
+		const { fixture, desk } = setup({ stores: [GAR, BAR], current: 'loc_gar' });
+		desk.setSalesman(SOHINI);
+		expect(desk.salesman()).toBeNull();
+		await settle(fixture);
+		desk.setSalesman(SOHINI);
+		expect(desk.salesman()).toEqual(SOHINI);
+		desk.picked.set('loc_bar');
+		expect(desk.salesman()).toBeNull();
+		desk.picked.set('loc_gar');
+		expect(desk.salesman()).toEqual(SOHINI);
+	});
+
+	it('shows the round off the server worked out, and none on an empty bill or a whole one', async () => {
+		let paise: number | undefined = -0.25;
+		const { fixture, desk } = setup({
+			quote: (write) => ({
+				lines: write.lines.map(() => priced('X', 100.25)),
+				taxableINR: 95.48,
+				cgstINR: 2.39,
+				sgstINR: 2.38,
+				totalINR: 100,
+				problems: [],
+				roundOffINR: paise,
+			}),
+		});
+		await settle(fixture);
+		desk.toggle(true);
+		expect(desk.roundOff()).toBeNull();
+		desk.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: false });
+		await settle(fixture);
+		expect(desk.roundOff()).toBe('− ₹0.25');
+		paise = undefined;
+		desk.change(desk.lines()[0]!.key, 1);
+		await settle(fixture);
+		expect(desk.roundOff()).toBeNull();
 	});
 });
 
@@ -554,6 +637,7 @@ describe('the Take payment popup (P2)', () => {
 			buyer: { phone: '', name: '', address: '', gstin: '' },
 			expectedTotalINR: 4000,
 			salesmanEmployeeId: 'emp_sohini',
+			requestKey: 'counter-9b1c',
 		},
 		...patch,
 	});
@@ -704,6 +788,17 @@ describe('the counter gateway', () => {
 			[() => gateway.scan('TNT WHT'), 'GET', 'scan?code=TNT%20WHT'],
 			[() => gateway.quote({} as never), 'POST', 'quote'],
 			[() => gateway.sell({} as never), 'POST', 'sales'],
+			[() => gateway.find('TI/26-27/000153'), 'GET', 'sales?number=TI/26-27/000153'],
+			[() => gateway.bill('ord/1'), 'GET', 'sales/ord%2F1'],
+			[() => gateway.exchange('ord/1', {} as never), 'POST', 'sales/ord%2F1/exchange'],
+			[() => gateway.salesmen('loc_gar', ''), 'GET', 'salesmen?locationId=loc_gar'],
+			[() => gateway.salesmen('loc_gar', 'soh'), 'GET', 'salesmen?locationId=loc_gar&q=soh'],
+			[() => gateway.commission('loc_gar'), 'GET', 'commission?locationId=loc_gar'],
+			[
+				() => gateway.summary({ locationId: 'loc_gar', from: '2026-12-01', to: '2026-12-26' } as never),
+				'GET',
+				'summary?locationId=loc_gar&from=2026-12-01&to=2026-12-26',
+			],
 			[() => gateway.print('ord/1', 'roll80'), 'GET', 'sales/ord%2F1/print?paper=roll80'],
 		];
 		for (const [call, method, path] of calls) {
@@ -740,9 +835,13 @@ describe('the counter gateway', () => {
 			key: 'cash_problem_role',
 			params: { role: 'upi_card_clearing' },
 		});
-		expect(counterProblemKey('voucher_problem:other')).toEqual({
+		expect(counterProblemKey('voucher_problem:period_locked')).toEqual({
+			key: 'accounts_problem_period_locked',
+			params: {},
+		});
+		expect(counterProblemKey('a_code_with_no_words')).toEqual({
 			key: 'cash_failed',
-			params: { code: 'voucher_problem:other' },
+			params: { code: 'a_code_with_no_words' },
 		});
 	});
 });

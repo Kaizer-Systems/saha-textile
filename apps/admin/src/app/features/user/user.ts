@@ -52,17 +52,18 @@ export class AdminUsers {
 
 	private readonly baseConfig: ITableConfig<AdminUserRow> = {
 		columns: [
-			{ title: 'name', dataField: 'name', sortable: true, sort_direction: 'desc' },
-			{ title: 'email', dataField: 'email' },
-			{ title: 'role', dataField: 'role_name' },
+			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'email', dataField: 'email', holds: 'text' },
+			{ title: 'role', dataField: 'role_name', holds: 'label' },
 			{
 				title: 'created_at',
 				dataField: 'created_at',
+				holds: 'date',
 				type: 'date',
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'status', dataField: 'status', type: 'switch' },
+			{ title: 'status', dataField: 'status', holds: 'pill', type: 'switch' },
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'admin_user.update' },

@@ -33,6 +33,7 @@ export const NOTIFICATION_MESSAGES: readonly { key: string; group: NotificationM
 	{ key: 'order_cancelled', group: 'orders' },
 	{ key: 'refund_processed', group: 'orders' },
 	{ key: 'tax_invoice', group: 'orders' },
+	{ key: 'payment_reminder', group: 'orders' },
 	{ key: 'order_payment_link', group: 'orders' },
 	{ key: 'order_extra_delivery', group: 'orders' },
 	{ key: 'payment_receipt', group: 'orders' },

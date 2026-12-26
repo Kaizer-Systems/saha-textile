@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { withDatabase } from './database';
-import { API_URL as API, buyBoxReady, expect, test } from './support';
+import { API_URL as API, buyBoxReady, expect, signInWithCode, test } from './support';
 
 const SAREE = 'katan-banarasi-saree';
 const SHOPPER = 'meera.sharma.003@example.com';
@@ -130,12 +130,7 @@ test.describe.serial('Cart across a sign-in', { tag: '@desktop-only' }, () => {
 	test('a guest cart follows the shopper in, and stays behind on sign-out', async ({ page }) => {
 		await addToCart(page);
 		await page.goto('/en/auth/login');
-		await page.waitForLoadState('networkidle');
-		await page.locator('#email').fill(SHOPPER);
-		await page.getByRole('button', { name: /one-time code/i }).click();
-		await page.locator('#login_btn').click();
-		await page.locator('input[formcontrolname="code"]').fill('123456');
-		await page.locator('#login_btn').click();
+		await signInWithCode(page, SHOPPER);
 		await expect(page).not.toHaveURL(/auth\/login/);
 
 		await page.goto('/en/cart');
@@ -145,6 +140,40 @@ test.describe.serial('Cart across a sign-in', { tag: '@desktop-only' }, () => {
 			return db.collection('carts').findOne({ userId: String(customer?._id) });
 		});
 		expect(held).toMatchObject({ guestToken: null, lines: [{ quantity: 1 }] });
+	});
+
+	test('an add after the short sign-in cookie lapses goes to the shopper’s own cart, not to a guest’s', async ({
+		page,
+		context,
+	}) => {
+		await page.goto('/en/auth/login');
+		await signInWithCode(page, SHOPPER);
+		await page.goto(`/en/product/${SAREE}`);
+		const buyBox = await buyBoxReady(page);
+		// A page left open past the access cookie's minutes: only the longer refresh cookie is still there.
+		await page.waitForLoadState('networkidle');
+		await context.clearCookies({ name: /st_access$/ });
+		const names = async () => (await context.cookies()).map((row) => row.name.replace(/^__(Host|Secure)-/, ''));
+		expect(await names()).toContain('st_refresh');
+		expect(await names()).not.toContain('st_access');
+
+		await buyBox
+			.getByRole('button', { name: /add to cart/i })
+			.first()
+			.click();
+		await expect
+			.poll(() =>
+				withDatabase(async (db) => {
+					const customer = await db.collection('customers').findOne({ email: SHOPPER });
+					const own = await db.collection('carts').findOne({ userId: String(customer?._id) });
+					return ((own?.['lines'] ?? []) as Array<{ quantity: number }>).map((line) => line.quantity);
+				}),
+			)
+			.toEqual([1]);
+		expect(await names()).toContain('st_access');
+		expect(await names()).not.toContain('st_guest');
+		await page.goto('/en/cart');
+		await expect(page.locator('.cart-table tbody tr')).toHaveCount(1);
 	});
 
 	test('a sold out line says so, and leaves the total', async ({ page }) => {

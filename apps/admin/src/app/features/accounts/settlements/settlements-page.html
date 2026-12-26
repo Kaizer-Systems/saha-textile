@@ -30,7 +30,8 @@
 		<b>{{ 'stl_unsettled' | transloco: { count: query.data()?.unsettled?.length } }}</b>
 		@for (p of query.data()?.unsettled ?? []; track p.paymentId) {
 		<small class="d-block">
-			{{ day(p.receivedOn) }} · {{ p.gateway }} · {{ p.reference ?? '—' }} · {{ rupees(p.amountINR * 100) }}
+			{{ day(p.receivedOn) }} · {{ p.gateway }} · {{ p.reference ?? '—' }} · {{ rupees(p.amountINR * 100) }}@if
+			(p.paidINR) { · {{ 'stl_unsettled_part' | transloco: { paid: rupees(p.paidINR * 100) } }} }
 		</small>
 		}
 	</div>
@@ -100,13 +101,12 @@
 	</div>
 	@if (feeView()) {
 	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="fee_month_filter"
-			type="month"
-			[attr.aria-label]="'fee_month' | transloco"
-			[value]="feeMonth()"
-			(change)="feeMonth.set($any($event.target).value)"
+		<app-date-box
+			boxId="fee_month_filter"
+			field="feeInvoiceList.month"
+			[label]="'fee_month' | transloco"
+			[required]="true"
+			[(value)]="feeMonth"
 		/>
 		<button
 			*hasPermission="'accounts.edit'"
@@ -126,19 +126,24 @@
 		>
 			<thead>
 				<tr>
-					<th>{{ 'fee_provider' | transloco }}</th>
-					<th>{{ 'fee_their_number' | transloco }}</th>
-					<th class="text-end">{{ 'fee_on_invoice' | transloco }}</th>
-					<th class="text-end">{{ 'fee_booked' | transloco }}</th>
-					<th>{{ 'status' | transloco }}</th>
-					<th></th>
+					<th class="holds-name">{{ 'fee_provider' | transloco }}</th>
+					<th class="holds-number">{{ 'fee_their_number' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'fee_on_invoice' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'fee_booked' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (f of fees.data() ?? []; track f.id) {
 				<tr>
 					<td>
-						{{ f.provider }}
+						<span
+							class="name-lines"
+							[title]="f.provider"
+						>
+							{{ f.provider }}
+						</span>
 						<small class="text-muted d-block">
 							{{ f.supplierName }}@if (f.supplierGstin) { · {{ f.supplierGstin }} }
 						</small>
@@ -151,7 +156,8 @@
 					<td class="text-end text-nowrap">
 						{{ rupees(f.booked.chargesPaise + f.booked.gstPaise) }}
 						<small class="text-muted d-block">
-							{{ 'fee_payouts_n' | transloco: { count: f.booked.payouts } }}
+							{{ (bankOfFeeInvoice(f.methodRowId) ? 'fee_entries_n' : 'fee_payouts_n') | transloco: {
+							count: f.booked.payouts } }}
 						</small>
 					</td>
 					<td>
@@ -171,13 +177,24 @@
 						>
 							{{ 'fee_match' | transloco }}
 						</button>
-						} @else if (f.expenseBillId) {
+						} @else { @if (f.expenseBillId) {
 						<a
 							class="small text-decoration-underline"
 							[routerLink]="['/expense-bills', f.expenseBillId]"
 						>
 							{{ 'fee_bill' | transloco }}
 						</a>
+						}
+						<button
+							*hasPermission="'accounts.edit'"
+							type="button"
+							class="btn btn-sm btn-outline ms-2"
+							[id]="'fee_unmatch_' + f.id"
+							[disabled]="busy()"
+							(click)="unmatchFee(f)"
+						>
+							{{ 'undo_fee_match' | transloco }}
+						</button>
 						}
 					</td>
 				</tr>
@@ -200,22 +217,22 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'stl_col_payout' | transloco }}</th>
-					<th>{{ 'date' | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_orders' | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+					<th class="holds-label">{{ 'stl_col_payout' | transloco }}</th>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'stl_col_orders' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_gross' | transloco }}</th>
 					@if (kind() !== 'cod') {
 					<!-- Brief "Refunds, fees and draft entries" F1: refunds taken out of each payout. -->
-					<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_refund' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_net' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_charges' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'stl_col_net' | transloco }}</th>
 					@if (kind() === 'card_machine') {
-					<th>{{ 'stl_col_machines' | transloco }}</th>
-					<th>{{ 'stl_col_store' | transloco }}</th>
+					<th class="holds-label">{{ 'stl_col_machines' | transloco }}</th>
+					<th class="holds-name">{{ 'stl_col_store' | transloco }}</th>
 					}
-					<th>{{ 'stl_col_matched' | transloco }}</th>
-					<th></th>
+					<th class="holds-pill">{{ 'stl_col_matched' | transloco }}</th>
+					<th class="holds-actions"></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -235,14 +252,27 @@
 					<td class="text-end text-nowrap">{{ rupees(row.netPaise) }}</td>
 					@if (kind() === 'card_machine') {
 					<td>{{ row.machines?.join(' · ') || '—' }}</td>
-					<td>{{ row.stores?.join(' · ') || '—' }}</td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.stores?.join(' · ') || '—'"
+						>
+							{{ row.stores?.join(' · ') || '—' }}
+						</span>
+					</td>
 					}
 					<td>
+						@if (row.undone) {
+						<div class="status-danger">
+							<span>{{ 'stl_undone' | transloco }}</span>
+						</div>
+						} @else {
 						<div [class]="allMatched(row) ? 'status-success' : 'status-pending'">
 							<span>
 								{{ 'stl_matched_n' | transloco: { matched: row.matched, total: row.rows.length } }}
 							</span>
 						</div>
+						}
 					</td>
 					<td class="text-nowrap">
 						<ul class="list-unstyled d-flex mb-0 gap-2">

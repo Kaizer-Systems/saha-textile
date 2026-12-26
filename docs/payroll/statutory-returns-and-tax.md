@@ -3,7 +3,7 @@ title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: provident fund pf eps edli ecr esi esic professional tax labour welfare fund lwf gratuity provision statutory bonus code on wages income tax new regime old regime declaration proof hra 80c section 126 home loan tds 24q form 16 part b statutory returns due date challan trrn mark filed paid late contributions 36(1)(va) statutory dues tan
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -93,7 +93,7 @@ The administration charges and EDLI are worked once for the run and kept on it (
 
 ## ESI
 
-A person pays ESI in a month when their **ESI** tick is on and the month's own pay is within the ESI limit (built-in ₹21,000). The month's own pay is the gross without arrears, extra-day pay and Sales commission, so none of those takes anyone out of ESI. The employee's rate (0.75%) and the employer's (3.25%) are worked on the wages and each rounded **up** to the whole rupee. The wages are the gross; Sales commission is in them only as the rules version says.
+A person pays ESI in a month when their **ESI** tick is on and their full month's salary is within the ESI limit (built-in ₹21,000). It is the salary in force for the month, not what the days paid came to: someone above the limit who joins, leaves or takes unpaid leave in the month pays no ESI. Arrears, extra-day pay and Sales commission take nobody out of ESI. The employee's rate (0.75%) and the employer's (3.25%) are worked on the wages and each rounded **up** to the whole rupee. The wages are the gross; Sales commission is in them only as the rules version says.
 
 **The ESIC file** (`ESIC-<month>.csv`) has a row per person who pays ESI: IP Number, IP Name, the days wages were paid for, Total Monthly Wages, the reason code for zero working days and the Last Working Day. A person who left in the month carries reason code 2 and their last day.
 
@@ -102,7 +102,7 @@ A person pays ESI in a month when their **ESI** tick is on and the month's own p
 Professional tax is a State's law, so it follows the State of each person's work location and that State's set in the rules version.
 
 - **Monthly**: the slab the month's gross falls in. A slab may charge another amount in one month of the year.
-- **Half-yearly or yearly**: deducted only in the set's months. On the **projected** basis the slab is read for this month's gross times six or twelve. On the **actual** basis it is read for what the period paid so far, this month included, and it is also deducted in the month a person leaves before the period ends.
+- **Half-yearly or yearly**: deducted only in the set's months. On the **projected** basis the slab is read for this month's gross times six or twelve. On the **actual** basis it is read for what the period paid so far, this month and pay brought in from before the books start included, and it is also deducted in the month a person leaves before the period ends.
 - **Women's slabs** apply to an employee whose gender is "woman", in a State that keeps separate slabs.
 - **Nobody is charged** who was not paid, who has reached the State's exempt age on the month's last day, who has a disability of 40% or more in a State that exempts it, or who is marked not charged for another reason.
 
@@ -124,8 +124,13 @@ Bonus is worked from the bonus figures of the rules version: the rate (8.33% to 
 
 - **A month's bonus wages** are the wages earned (the Code's wages, or Basic and DA, by the version's basis), at most the ceiling for the days paid. A person whose full month's wages pass the coverage limit earns none.
 - **The provision.** From the bonus headcount, when the version books bonus monthly, each run provides the rate on the month's bonus wages: Bonus Dr, Bonus payable Cr. The row keeps both figures (`bonusWagesPaise`, `bonusPaise`).
-- **The year.** The run page's **Bonus** card shows the financial year from its posted runs (`GET /admin/payroll/bonus/:year`): per covered person the year's bonus wages, what was provided, the days paid, and what the law asks: the rate on the wages, at least the minimum, nothing for someone who worked fewer than the qualifying days. The rate is that of the version in force in the year's March.
-- **Pay bonus** (`POST /admin/payroll/bonus/:year/pay`, `payroll.post`) takes the bank ledger and the day, and posts once for the year (key `bonusPay:<year>`). For each person, at their last location of the year: what was provided comes off Bonus payable; anything more is the year's Bonus expense; anything provided above what is due goes back from the payable to the expense; the bank is credited with what is due. A second press is refused with `bonus_paid` (409); a year with nobody covered with `bonus_nothing`.
+- **The year.** The run page's **Bonus** card shows the financial year from its posted runs and the pay brought in from before the books start (`GET /admin/payroll/bonus/:year`): per covered person the year's bonus wages, what was provided, the days paid, what the law asks (the rate on the wages, at least the minimum, nothing for someone who worked fewer than the qualifying days), what they were paid of it and what is left. The rate is that of the version in force in the year's March.
+- **Pay bonus** (`POST /admin/payroll/bonus/:year/pay`, `payroll.post`) pays everyone what is left of their bonus on the months posted so far, from the ledger and on the day given. It can be paid in parts: at Puja, say, and the rest once March is posted. While March's payroll is not posted the card says that the year is not over before anyone pays. Paid in cash, it counts with each person's cash of the day against the income-tax limit, as [salaries do](./payroll-runs-and-payslips.md#what-mark-paid-writes).
+- **What it posts.** For each person, at their last location of the year: what the runs provided and no earlier payment used comes off Bonus payable; anything more is the year's Bonus expense; the bank is credited with what is paid. Once the year is over, anything provided above what is due goes back from the payable to the expense, so the payable ends at nothing.
+- **Once per press.** The form's key names the payment (`bonusPay:<year>:<payment>`), so the same press sent twice pays once. Each person's payment is kept on their record (`bonusPaid`), saved in the posting's own transaction. Refused: nothing left to pay (`bonus_paid`, 409), another amount left than the page showed (`bonus_changed`, 409), nobody covered (`bonus_nothing`), a ledger that is no bank, overdraft or cash ledger (`pay_from_cash_or_bank`), a day after today in India (`paid_in_future`) or before the bonus year's first day (`date_before_event`), and one further back than the person may date an entry (`date_past_role_limit`).
+- **Undo.** Each payment on the card has **Undo**, with a reason (`POST /admin/payroll/bonus/:year/undo`, `payroll.post`): its entry is turned round, the payment stays on each person's record marked undone, and the amount is left to pay again.
+- **A year paid in one entry.** A payment made for everyone together, with nobody's part on their record, has the entry key `bonusPay:<year>`. The release step `0128-bonus-paid-in-one-entry` ([Release steps](../deployment/release-steps.md)) puts each person's part on their record. Until it does, the card shows that payment and the year as paid, and paying again is refused (`bonus_paid_in_one`, 409, naming the entry). A year the step can't divide stays so until **Undo** turns the payment round and it is entered again.
+- **Income tax.** A bonus is salary of the month it is paid. That month's run counts it in the year's salary ([The year, worked for one month](#the-year-worked-for-one-month)); one paid after its month's run is counted by the next run. It is in the month's **Salary paid** of the salary TDS return and in the year's salary on Form 16.
 
 ## Income tax on salary
 
@@ -142,7 +147,7 @@ An employee is on the **New regime** unless they choose otherwise. The employee 
 | 80C investments (the employee's own PF is added by itself)                                                                                                                 | Old regime   | The 80C limit                                              |
 | Health insurance, section 126: self, spouse and children; parents; preventive check-ups; an uninsured senior's medical bills; whether the spouse or a parent is 60 or over | Old regime   | Each group's limit, the higher one with a senior in it     |
 | Home loan interest                                                                                                                                                         | Old regime   | Its limit                                                  |
-| Salary and TDS this year from an earlier employer, or before these books                                                                                                   | Both         | Added to the year's salary and to the tax already deducted |
+| Salary and TDS this year from an earlier employer                                                                                                                          | Both         | Added to the year's salary and to the tax already deducted |
 | **Proof received**, per line                                                                                                                                               |              | Decides what counts from the proof month                   |
 
 The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and over), by the person's age on the financial year's last day.
@@ -153,26 +158,27 @@ The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and ov
 
 For each person the run projects the financial year (`taxWorkingFor`):
 
-1. **Salary for the year**: what the earlier runs of the year paid, plus this month, plus a full month for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
+1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus the year's bonus paid by the month's end, plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
 2. **The year's tax** on that salary, by the regime (`taxForYear`, below).
-3. **Already deducted**: the TDS of the earlier runs, plus an earlier employer's.
+3. **Already deducted**: the TDS of those earlier months, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
 
-A month with fewer paid days, a revision or a declaration changed mid-year therefore spreads over the months that remain.
+Arrears and other pay of one month are never counted in the months still to come. A month with fewer paid days, a revision or a declaration changed mid-year spreads over the months that remain; in March, or the month a person leaves, all that is left of the year's tax is deducted.
 
 For a person on the new regime paid ₹1,20,000 a month, in April with no earlier employer, by the built-in rule figures:
 
-| Step                                                                                   | Working                                                                     | Amount     |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------- |
-| Salary for the year                                                                    | April, and eleven full months to March                                      | ₹14,40,000 |
-| Less standard deduction                                                                |                                                                             | ₹75,000    |
-| Taxable income                                                                         |                                                                             | ₹13,65,000 |
-| Tax by slabs                                                                           | ₹20,000 + ₹40,000 + 15% of ₹1,65,000                                        | ₹84,750    |
-| Rebate                                                                                 | None: the income is above the limit and the tax is under the income over it |            |
-| Cess                                                                                   | 4% of ₹84,750                                                               | ₹3,390     |
-| Tax for the year                                                                       |                                                                             | ₹88,140    |
-| **April's TDS**                                                                        | ₹88,140 over 12 months                                                      | **₹7,345** |
-| Sales commission is salary for the year only when the rules version counts it for TDS. |
+| Step                    | Working                                                                     | Amount     |
+| ----------------------- | --------------------------------------------------------------------------- | ---------- |
+| Salary for the year     | April, and eleven full months to March                                      | ₹14,40,000 |
+| Less standard deduction |                                                                             | ₹75,000    |
+| Taxable income          |                                                                             | ₹13,65,000 |
+| Tax by slabs            | ₹20,000 + ₹40,000 + 15% of ₹1,65,000                                        | ₹84,750    |
+| Rebate                  | None: the income is above the limit and the tax is under the income over it |            |
+| Cess                    | 4% of ₹84,750                                                               | ₹3,390     |
+| Tax for the year        |                                                                             | ₹88,140    |
+| **April's TDS**         | ₹88,140 over 12 months                                                      | **₹7,345** |
+
+Sales commission is salary for the year only when the rules version counts it for TDS.
 
 | Step                       | New regime                                                                      | Old regime                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -192,9 +198,9 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 ### TDS payable and the salary TDS return
 
-Posting a run credits the month's TDS to TDS payable. The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
+Posting a run credits the month's TDS to TDS payable: each payslip's TDS line and any **Tax adjustment** added to it ([a tax adjustment is income tax](./payroll-runs-and-payslips.md#editing-payslips)). The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
-The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid and TDS deducted.
+The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
 
 ## Form 16 Part B
 
@@ -202,13 +208,13 @@ The return of TDS on salary (24Q) is one per return period. The periods and the 
 
 **Download** (`GET /admin/payroll/employees/:id/form16/:year`) prints Part B on the active "Form 16, Part B" format of Settings › Document formats:
 
-- the year and the regime of the last month's run;
+- the year, the part of it the person was employed here (**Employed here**) and the regime of the last month's run;
 - the employee's name, code, PAN and designation, and the employer's PAN and TAN;
 - the working of the year: salary (and an earlier employer's), each exemption and deduction that applies, the taxable income, the tax with rebate, surcharge and cess;
 - the TDS of each return period of the year, and an earlier employer's;
 - what is still payable, or was deducted above the tax.
 
-It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
+It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
 
 ## The returns
 
@@ -244,9 +250,11 @@ A due day that the following month does not have falls on that month's last day.
 
 ### Marking a return filed
 
-**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`).
+**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). That day is one from the last day the return covers (`date_before_event`) to today in India (`date_after_today`), and somebody without the Post vouchers permission may date it back only as far as the date rules let staff (`date_past_role_limit`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`).
 
 ### Paying a return
+
+On Payroll › Statutory returns every PF, ESI, professional tax and welfare fund row has **Record payment** (`payroll.post`). It opens on what the return still has payable and takes the challan: **Paid on**, **Paid from** (a bank or overdraft account), the **Challan number, TRRN or CRN**, what it pays of the return, and **Interest** and **Damages**. A row that has been paid in part says "Paid ₹… of ₹…"; the last challan is named under it with **Undo this**.
 
 `POST /admin/payroll/statutory/:kind/:period/paid` (`payroll.post`, body `StatutoryPaymentWrite`) records a challan that pays a PF, ESI, professional tax or welfare fund return: the day paid, the challan's reference, what it pays of the return, the bank ledger, and any interest and damages the challan or the authority's order shows.
 
@@ -260,14 +268,21 @@ Rules of a payment:
 
 - Several challans may pay one return. A challan of interest or damages alone pays nothing of the return (`amountINR` 0).
 - A challan never pays more than is still payable (`statutory_payment_over_due`).
+- A challan of a month locked since keeps its own day; its voucher goes to the first open day once the person accepts it ([what Mark paid writes](./payroll-runs-and-payslips.md#what-mark-paid-writes)).
 - One challan is kept once: the same reference again is refused (`statutory_already_paid`, 409).
-- The day is not after today (`paid_in_future`) and not before the month began (`statutory_paid_before_period`).
+- The day is not after today in India (`paid_in_future`), not before the month began (`statutory_paid_before_period`), and not further back than the person may date an entry (`date_past_role_limit`).
 - The money leaves a bank ledger (`cash_move_needs_bank`).
 - Salary TDS is refused here (`statutory_tds_paid_by_challan`): it is paid on TDS payable.
 
 The returns list then shows, per monthly return, what its challans paid so far (`paidPaise`), the day they reached its amount (`paidOn`), the last challan (`paymentReference`) and whether that day was after the due day (`paidLate`).
 
+### Undoing a payment
+
+A payment recorded wrongly is undone on **Statutory returns**: **Undo** beside `Paid: <reference>`, with a reason (`POST /admin/payroll/statutory/:kind/:period/paid/undo` with `{ reference, stateCode, reason }`, `payroll.post`). The payment's entry is turned round; the payment leaves the payments that count and is kept with its mark; and the filing the payment itself made by being recorded goes back with it, while a return marked filed by hand stays filed. The same challan can then be recorded again: its entry posts under the next key (`statutoryPayment:<key>:1`). It is refused while a bank line is matched to the payment (`undo_bank_matched`).
+
 ### Employees' contributions paid late
+
+The **Paid late** tab of Payroll › Statutory returns shows the list for this financial year or the one before: the return, its month, the due day, the employees' share, the day paid, and **On time**, the days late, or **Not paid**.
 
 `GET /admin/payroll/statutory/late?year=2025-26` (`payroll.index`) lists, for a financial year, each month's employees' own PF and ESI, its due day, the day it was paid and the days late; an unpaid month counts its days to today. A month marked filed with no payment recorded counts its filing day as the day paid. The employees' share paid after the due day is not deductible under the Income-tax Act (s.36(1)(va)), and the tax audit report asks for this list.
 
@@ -276,7 +291,7 @@ The returns list then shows, per monthly return, what its challans paid so far (
 `GET /admin/accounts/statutory-dues?within=7` (`accounts.index`, for a person who has every location) brings every statutory payment and return still to be done into one list by due day, each `overdue`, `soon` (within the days asked, 7 unless said, at most 90) or `later`:
 
 - each active GSTIN's GST returns not filed; a GSTIN whose due-day rules are not installed is named in `gstSkipped`;
-- TDS payable that no challan has paid, per month and section, with the amount owed;
+- TDS payable that no challan has paid, one line per month, section and due day with what its [rows](../accounts/tds.md#a-row-for-each-line-and-class-of-payee) still owe. Tax paid above one row's never lowers another's;
 - PF, ESI, professional tax and the welfare fund not paid in full, with what is still owed, and the salary TDS return not filed once its period is over. A monthly return marked filed with no payment recorded counts as done.
 
 `tanMissing` says the company deducted TDS and has no TAN: the month of the first deduction and the last day to apply, by the `TAN-APPLY` entry of `RS-TDS-DUE`.
@@ -313,7 +328,7 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 
 ## Limitations
 
-- Paying a return, the list of contributions paid late and the statutory dues list are API routes with no admin screen; the Statutory returns page marks returns filed.
+- The statutory dues list (`GET /admin/accounts/statutory-dues`) is shown on Accounts › Reports › Statutory dues, not on a payroll page.
 - The salary TDS file is the return's data as CSV, for the person who prepares the 24Q in the tax department's utility. It is not the utility's own file.
 - Gratuity is provided, not paid: no route pays a leaver's gratuity or uses up the provision.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the company's chartered accountant.

@@ -273,12 +273,12 @@ describe('an employee’s year worked both ways (TX1)', () => {
 		await expect(payroll().incomeTax('emp_gone', '2026-11')).rejects.toMatchObject(refusal('employee_not_found'));
 	});
 
-	it('is read at GET employees/:id/income-tax/:month by anyone who may see the accounts', async () => {
+	it('is read at GET employees/:id/income-tax/:month by anyone who may see payroll', async () => {
 		const payrollService = { incomeTax: vi.fn(async () => 'view') };
 		const controller = new PayrollController(payrollService as never);
 		expect(await controller.incomeTax('emp_meera', '2026-11')).toBe('view');
 		expect(payrollService.incomeTax).toHaveBeenCalledWith('emp_meera', '2026-11');
-		expect(new Reflector().get(PERMISSIONS_KEY, PayrollController.prototype.incomeTax)).toEqual(['accounts.index']);
+		expect(new Reflector().get(PERMISSIONS_KEY, PayrollController.prototype.incomeTax)).toEqual(['payroll.index']);
 		expect(Reflect.getMetadata('path', PayrollController.prototype.incomeTax)).toBe(
 			'employees/:id/income-tax/:month',
 		);

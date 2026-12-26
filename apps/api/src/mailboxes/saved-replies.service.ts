@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	MAX_SAVED_REPLIES,
 	type MailboxRight,
@@ -17,7 +17,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { MAILBOX_ACCESS_REPOSITORY, SAVED_REPLY_REPOSITORY } from '../infra/tokens';
-import { MailboxBookkeeping } from './mailbox-support';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import { MailboxBookkeeping, rightMissing } from './mailbox-support';
 
 /** The audit action for every saved-reply change; the text itself is never recorded. */
 export const SAVED_REPLY_CHANGED = 'mailbox.saved_reply_changed';
@@ -54,12 +55,13 @@ export class SavedRepliesService {
 		const rights = await this.rightsIn(adminUserId, mailboxId);
 		const shared = write.scope === 'shared';
 		if (shared && !rights.has('settings')) {
-			throw new ForbiddenException({ code: 'mailbox_right_missing', right: 'settings' });
+			throw rightMissing('settings');
 		}
 		const existing = shared
 			? await this.replies.listShared(mailboxId)
 			: await this.replies.listPersonal(adminUserId);
-		if (existing.length >= MAX_SAVED_REPLIES) throw new ConflictException({ code: 'too_many_saved_replies' });
+		if (existing.length >= MAX_SAVED_REPLIES)
+			throw new ConflictException(accountsRefusal('too_many_saved_replies', { limit: MAX_SAVED_REPLIES }));
 		const now = new Date().toISOString();
 		const reply = await this.replies.create({
 			id: `srp_${randomUUID()}`,
@@ -85,14 +87,14 @@ export class SavedRepliesService {
 			updatedBy: adminUserId,
 			updatedAt: new Date().toISOString(),
 		});
-		if (!updated) throw new NotFoundException('Saved reply not found');
+		if (!updated) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
 		await this.audit(adminUserId, mailboxId, updated, 'updated');
 		return this.view(updated, true);
 	}
 
 	async remove(adminUserId: string, mailboxId: string, id: string): Promise<void> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
-		if (!(await this.replies.delete(reply.id))) throw new NotFoundException('Saved reply not found');
+		if (!(await this.replies.delete(reply.id))) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
 		await this.audit(adminUserId, mailboxId, reply, 'deleted');
 	}
 
@@ -105,9 +107,9 @@ export class SavedRepliesService {
 		const reply = await this.replies.findById(id);
 		const own = reply?.scope === 'personal' && reply.ownerAdminUserId === adminUserId;
 		const sharedHere = reply?.scope === 'shared' && reply.mailboxId === mailboxId;
-		if (!reply || (!own && !sharedHere)) throw new NotFoundException('Saved reply not found');
+		if (!reply || (!own && !sharedHere)) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
 		if (sharedHere && !rights.has('settings')) {
-			throw new ForbiddenException({ code: 'mailbox_right_missing', right: 'settings' });
+			throw rightMissing('settings');
 		}
 		return reply;
 	}
@@ -115,8 +117,8 @@ export class SavedRepliesService {
 	/** The Send right in this mailbox is needed for any saved reply: they exist to write mail. */
 	private async rightsIn(adminUserId: string, mailboxId: string): Promise<ReadonlySet<MailboxRight>> {
 		const rights = mailboxRights(await this.access.listForAdminUser(adminUserId), adminUserId, mailboxId);
-		if (!rights.size) throw new NotFoundException('Mailbox not found');
-		if (!rights.has('send')) throw new ForbiddenException({ code: 'mailbox_right_missing', right: 'send' });
+		if (!rights.size) throw new NotFoundException(accountsRefusal('mailbox_not_found'));
+		if (!rights.has('send')) throw rightMissing('send');
 		return rights;
 	}
 

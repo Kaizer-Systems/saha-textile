@@ -15,6 +15,7 @@ import {
 	type InsightQuery,
 	type InsightRebuildResponse,
 	type InsightSavedChart,
+	type InsightSeason,
 	type InsightSettings,
 	type SaveInsightBoardRequest,
 	type SaveInsightChartRequest,
@@ -24,6 +25,9 @@ import { InsightStaleRevisionError } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { checkDay } from '../date-rules/check-day';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
 
 type Shared = { ownerId: string; openTo: 'me' | 'roles' | 'all'; roleIds: string[] };
@@ -50,7 +54,10 @@ const notYours = () => new ForbiddenException(codedRefusal('insights_not_yours',
 export class InsightsStoreService {
 	private readonly logger = new Logger('Insights');
 
-	constructor(@Inject(InsightsContext) private readonly ctx: InsightsContextApi) {}
+	constructor(
+		@Inject(InsightsContext) private readonly ctx: InsightsContextApi,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
+	) {}
 
 	private get repo() {
 		return this.ctx.repo;
@@ -87,6 +94,7 @@ export class InsightsStoreService {
 	): Promise<InsightSettings> {
 		const viewer = await this.ctx.viewer(principal);
 		const before = viewer.settings;
+		await this.checkSeasons(principal, before.seasons, input.seasons);
 		const saved = await this.save(() => this.repo.saveSettings(input, viewer.name, this.ctx.now()));
 		const rebuild =
 			before.kindLevel !== saved.kindLevel ||
@@ -100,6 +108,26 @@ export class InsightsStoreService {
 				);
 		}
 		return saved;
+	}
+
+	/** The two days of each season that is new or changed; the others stay as they are. */
+	private async checkSeasons(
+		principal: AuthenticatedPrincipal | undefined,
+		before: readonly InsightSeason[],
+		next: readonly InsightSeason[],
+	): Promise<void> {
+		for (const [index, { id, from, to }] of next.entries()) {
+			await this.dates?.checkRange(
+				{ from: 'insightSeason.from', to: 'insightSeason.to' },
+				{ from, to },
+				{
+					person: datePersonOf(principal),
+					now: this.ctx.now(),
+					saved: before.find((season) => season.id === id),
+					paths: { from: `seasons.${index}.from`, to: `seasons.${index}.to` },
+				},
+			);
+		}
 	}
 
 	async rebuild(principal: AuthenticatedPrincipal | undefined): Promise<InsightRebuildResponse> {
@@ -122,6 +150,7 @@ export class InsightsStoreService {
 		principal: AuthenticatedPrincipal | undefined,
 		input: CreateInsightNoteRequest,
 	): Promise<InsightNote> {
+		await checkDay(this.dates, 'insightNote.day', input.day, principal, { now: this.ctx.now() });
 		const viewer = await this.ctx.viewer(principal);
 		const note = {
 			id: `note_${randomUUID()}`,

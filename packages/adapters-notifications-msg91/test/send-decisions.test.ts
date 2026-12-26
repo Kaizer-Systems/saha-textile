@@ -1,13 +1,14 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
-import type {
-	MessageOutboxRepository,
-	NotificationMessage,
-	NotificationSettingsRepository,
-	NotificationTemplateRepository,
+import {
+	templateProviderId,
+	type MessageOutboxRepository,
+	type NotificationMessage,
+	type NotificationSettingsRepository,
+	type NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Msg91NotificationAdapter, resolveProviderTemplateId } from '../src/msg91-notification.adapter.js';
+import { Msg91NotificationAdapter } from '../src/msg91-notification.adapter.js';
 import { claimsFrom, planFrom, type PlanRow } from './plan-and-claims.js';
 
 /** A customer's consent record with email offers in a state, for the address the tests send to. */
@@ -242,18 +243,18 @@ describe('send decisions', () => {
 	});
 });
 
-describe('resolveProviderTemplateId', () => {
+describe('templateProviderId', () => {
 	it('picks the id for each channel', () => {
-		expect(resolveProviderTemplateId(template())).toBe('email_order_paid');
+		expect(templateProviderId(template())).toBe('email_order_paid');
 		expect(
-			resolveProviderTemplateId(
+			templateProviderId(
 				template({ channel: 'sms', dltTemplateId: '1777179795511148022', msg91SmsTemplateId: '6b2a490f' }),
 			),
 		).toBe('6b2a490f');
-		expect(resolveProviderTemplateId(template({ channel: 'whatsapp', whatsappTemplateId: 'wa_1' }))).toBe('wa_1');
+		expect(templateProviderId(template({ channel: 'whatsapp', whatsappTemplateId: 'wa_1' }))).toBe('wa_1');
 	});
 
-	it('hands back an unknown channel unchanged', () => {
-		expect(resolveProviderTemplateId(template({ channel: 'fax' }))).toBe('fax');
+	it('knows no id for a channel nothing is sent on', () => {
+		expect(templateProviderId(template({ channel: 'fax' }))).toBeNull();
 	});
 });

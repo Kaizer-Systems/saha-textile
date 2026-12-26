@@ -8,11 +8,16 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PaymentVoucherPage } from './payment-voucher-page';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(si|pur)_problem_/);
 
 /** A payment voucher (decision D5). */
 
@@ -26,6 +31,7 @@ const voucher = {
 	mode: 'bank_transfer',
 	reference: 'NEFT 7712',
 	reverseChargeTaxINR: 10_800,
+	paidFromLedgerId: 'led_sbi',
 	status: 'paid',
 };
 
@@ -67,12 +73,23 @@ function setup(
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
-		imports: [PaymentVoucherPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			PaymentVoucherPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: REFUSED },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap(id ? { id } : {})) } },
 			{ provide: SelfInvoicesGateway, useValue: gateway },
+			{
+				provide: LedgerGateway,
+				useValue: { chart: () => of({ groups: [], ledgers: [{ id: 'led_sbi', name: 'SBI current' }] }) },
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['purchase.payment']) } },
@@ -91,11 +108,18 @@ describe('a payment voucher’s page', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.voucher.data()).toBeTruthy());
 		await vi.waitFor(() => expect(page.history()).toHaveLength(1));
+		await vi.waitFor(() => expect(page.paidFrom.data()).toEqual({ led_sbi: 'SBI current' }));
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('SBI current');
 		expect(page.againstLink(voucher as never)).toEqual(['/accounts/self-invoices', 'si_1']);
 		expect(page.againstLink({ against: { kind: 'purchaseEntry', id: 'pe_31' } } as never)).toEqual([
 			'/purchase-entries',
 			'pe_31',
 		]);
+		// A bill from before the books started has no page of its own: its supplier's page shows it.
+		expect(
+			page.againstLink({ against: { kind: 'openingBill', id: 'open_1' }, supplierId: 'sup_1' } as never),
+		).toEqual(['/suppliers', 'sup_1']);
 		expect([page.day('2026-11-21'), page.inr(60_000)]).toEqual(['21 Nov 2026', '₹60,000.00']);
 		await page.print();
 		expect(gateway.voucherPdf).toHaveBeenCalledWith('pv_1');
@@ -104,6 +128,18 @@ describe('a payment voucher’s page', () => {
 		await failing.page.print();
 		expect(failing.notifier.showError).toHaveBeenCalled();
 		expect(failing.page.busy()).toBe(false);
+	});
+
+	it.each([
+		['selfInvoice', ['/accounts/self-invoices', 'x_1']],
+		['expenseBill', ['/expense-bills', 'x_1']],
+		['purchaseEntry', ['/purchase-entries', 'x_1']],
+		// Money paid before a bill came, and a bill from before the books: their page is the supplier's.
+		['supplierAdvance', ['/suppliers', 'sup_1']],
+		['openingBill', ['/suppliers', 'sup_1']],
+	] as const)('opens the page of what it paid: %s', (kind, link) => {
+		const { page } = setup();
+		expect(page.againstLink({ against: { kind, id: 'x_1' }, supplierId: 'sup_1' } as never)).toEqual(link);
 	});
 
 	it('cancels through the reason popup, with the refusal in words, only with the right to pay', async () => {
@@ -119,7 +155,7 @@ describe('a payment voucher’s page', () => {
 		await refused.page.cancel(voucher as never);
 		const refusedAsk = refused.asked.start.mock.calls[0]?.[0] as { act: (reason: string) => Promise<unknown> };
 		await expect(refusedAsk.act('x')).rejects.toMatchObject({
-			error: { message: expect.stringContaining('si_problem_month_locked') },
+			error: { message: REFUSED['si_problem_month_locked'] },
 		});
 		const other = setup('pv_1', false, { failCancel: 'Network down' });
 		await other.page.cancel(voucher as never);

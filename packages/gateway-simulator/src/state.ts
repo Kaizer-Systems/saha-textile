@@ -96,6 +96,8 @@ export interface QuickInvoice {
 	partial?: boolean;
 	id: string;
 	number: string;
+	/** PayPal: `detail.reference`, our order number, which its invoice search filters by. */
+	reference?: string;
 	currency: string;
 	amount: string;
 	status: string;

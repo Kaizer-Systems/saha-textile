@@ -3,7 +3,7 @@ title: Release pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
@@ -72,9 +72,11 @@ flowchart TB
 
 1. **CI** (`ci.yml`) runs on every pull request into `main`, `dev` or `staging`, and on every push to `main` and `dev`. Its jobs:
     - **Lint & Typecheck**: the repository guards, lint, the script tests and the type check.
-    - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it) or with a failing test.
+    - **The unit tests by area**: the shop, the admin, the API with the worker, the database, the Release Console, and the shared rules with the small services, a job each. An area whose code a change leaves alone is skipped ([The test areas in CI](../backend/testing-and-coverage.md#the-test-areas-in-ci)). A job fails for a failing test, or for a workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it).
+    - **Tests at 100% coverage**: answers for all the areas and keeps their reports together for the Release Console.
     - **Production builds**: the apps built as they ship.
-    - **Browser tests on production builds**: the Playwright suite against those builds.
+    - **Developer portal**: every page checked against its sources, then the whole portal built as its image builds it, without the image.
+    - **Browser tests on production builds**: the Playwright suite against those builds, then both apps opened on their development servers (`e2e/stack/dev-servers.mjs`).
     - **Business flows with two of every part**: the Playwright suite again with two copies of the API, the storefront and the worker and every timed job run 60 times as often, then the races between the API copies and the duplicate checks (see [Any number of copies](/maintenance/any-number-of-copies)).
     - **Speed gate**: Lighthouse on the shop's home page, split into parallel parts.
     - **Release Console**: its lint, types, tests and build, run only when a change touches the console or shared setup.

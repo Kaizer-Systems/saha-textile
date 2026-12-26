@@ -12,7 +12,7 @@ describe.skipIf(!hasMongoEnv())('first-run setup (integration)', () => {
 	const codes = seedCurrencies.map((currency) => currency.code);
 	const keys = CATALOG_NOTIFICATION_TEMPLATES.map((template) => template.key);
 	const clear = async () => {
-		await CurrencyModel.deleteMany({ code: { $in: codes } });
+		await CurrencyModel.deleteMany({ _id: { $in: codes } });
 		await NotificationTemplateModel.deleteMany({ key: { $in: keys } });
 	};
 

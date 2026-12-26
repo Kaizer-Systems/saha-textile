@@ -273,12 +273,14 @@
 				>
 					{{ 'pb_show_from' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="pb_pic_from"
-					type="datetime-local"
+				<app-date-box
+					field="pageSection.from"
+					boxId="pb_pic_from"
+					[saved]="when('from', opened())"
+					[end]="when('until')"
+					[disabled]="readOnly()"
 					[value]="when('from')"
-					(change)="setWhen('from', $any($event.target).value)"
+					(valueChange)="setWhen('from', $event)"
 				/>
 			</div>
 			<div class="col-6">
@@ -288,12 +290,14 @@
 				>
 					{{ 'pb_show_until' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="pb_pic_until"
-					type="datetime-local"
+				<app-date-box
+					field="pageSection.until"
+					boxId="pb_pic_until"
+					[saved]="when('until', opened())"
+					[start]="when('from')"
+					[disabled]="readOnly()"
 					[value]="when('until')"
-					(change)="setWhen('until', $any($event.target).value)"
+					(valueChange)="setWhen('until', $event)"
 				/>
 			</div>
 		</div>
@@ -311,7 +315,7 @@
 		type="button"
 		class="btn btn-theme"
 		id="pb_picture_done"
-		[disabled]="readOnly() || linkError()"
+		[disabled]="readOnly() || held()"
 		(click)="done()"
 	>
 		{{ 'pb_done' | transloco }}

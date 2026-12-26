@@ -1,5 +1,5 @@
 import { type ContentBlock, contentBlockAssetIds } from '@saha-textile/contracts';
-import type { ContentBlockFilter, ContentBlockRepository } from '@saha-textile/core-domain';
+import { earliestOpenEnd, type ContentBlockFilter, type ContentBlockRepository } from '@saha-textile/core-domain';
 
 import { ContentBlockModel, type ContentBlockDoc } from '../models/index';
 
@@ -57,7 +57,7 @@ export class MongoContentBlockRepository implements ContentBlockRepository {
 			status: 'active',
 			$and: [
 				{ $or: [{ startsAt: null }, { startsAt: { $lte: now } }] },
-				{ $or: [{ endsAt: null }, { endsAt: { $gt: now } }] },
+				{ $or: [{ endsAt: null }, { endsAt: { $gte: earliestOpenEnd(now) } }] },
 			],
 		})
 			.sort({ key: 1 })

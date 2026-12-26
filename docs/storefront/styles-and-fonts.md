@@ -3,7 +3,7 @@ title: Styles, dark mode and fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss
@@ -94,6 +94,8 @@ A page reaches a phone in pieces, and Chrome draws what it has read so far. The 
 - **What it costs.** On the same slowed phone the main content (Largest Contentful Paint) appears at the same moment with and without the hold; the first paint comes 0.3–0.7 s later, because it is the whole header instead of a partial one. On a fast connection nothing changes. Browsers without `rel="expect"` ignore it, and a page without the tag stops waiting at its end.
 
 `e2e/header-and-fonts.spec.ts` checks that nothing moves on a বাংলা page while it loads.
+
+**The header keeps its room.** Past 150 px of scroll, on a screen wider than 400 px, the header's bar is fixed to the top of the screen, outside the page's flow. While it is, the header holds the height it had before (`room` in `layout/header/minimal-header`), so everything under it stays in place and a button on a form stays under the finger that presses it. The same spec measures it on desktop and phone.
 
 ## The icon font
 
@@ -200,7 +202,7 @@ The shop's own screens use named colours instead of typed values, so they work i
 | `--st-danger-on-tint`                         | `#c62828`                       | `#ff8a80`                       | Red words on a pale red tint: the "% off" label, the "Out of Stock" chip |
 | `--st-warning-text`                           | `#b54708`                       | the dark amber mix              | Amber words on a pale amber tint, such as "Only 2 left"                  |
 
-Light values live in `scss/utils/_shop-colours.scss` (part of the light theme) and dark values in `scss/shop-dark.scss`, which `dark.scss` imports, so they load only in dark mode. `shop-dark.scss` also holds the few dark colours the theme itself lacks: Bootstrap tables, form labels, status pills, stock chips, the gallery arrows, the newsletter popup text, and hero text that keeps its light colours. Every rule in it is a colour.
+Light values live in `scss/utils/_shop-colours.scss` (part of the light theme) and dark values in `scss/shop-dark.scss`, which `dark.scss` imports, so they load only in dark mode. `shop-dark.scss` also holds the few dark colours the theme itself lacks: Bootstrap tables, form labels, status pills, stock chips, the gallery arrows, the words of every popup (`.theme-modal`), the greys of the cookie settings popup and of Account › Notifications, Bootstrap's grey helper, green success and red error words, select boxes, and hero text that keeps its light colours. Every rule in it is a colour.
 
 ### Contrast in both modes
 

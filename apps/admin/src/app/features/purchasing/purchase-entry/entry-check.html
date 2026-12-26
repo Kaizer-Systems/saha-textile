@@ -175,27 +175,37 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th style="width: 300px">{{ 'item' | transloco }}</th>
-						<th class="text-end">{{ 'on_the_bill' | transloco }}</th>
 						<th
-							class="text-end"
+							class="holds-name"
+							style="width: 300px"
+						>
+							{{ 'item' | transloco }}
+						</th>
+						<th class="holds-count text-end">{{ 'on_the_bill' | transloco }}</th>
+						<th
+							class="holds-entry text-end"
 							style="width: 130px"
 						>
 							{{ 'good_into_stock' | transloco }}
 						</th>
 						<th
-							class="text-end"
+							class="holds-choice text-end"
 							style="width: 130px"
 						>
 							{{ 'damaged_or_wrong' | transloco }}
 						</th>
 						<th
-							class="text-end"
+							class="holds-text text-end"
 							style="width: 110px"
 						>
 							{{ 'missing' | transloco }}
 						</th>
-						<th style="width: 260px">{{ 'what_is_wrong' | transloco }}</th>
+						<th
+							class="holds-text"
+							style="width: 260px"
+						>
+							{{ 'what_is_wrong' | transloco }}
+						</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -214,10 +224,15 @@
 								/>
 								}
 								<div>
-									<h6 class="mb-0">{{ count.line.title }}</h6>
+									<h6
+										class="name-lines mb-0"
+										[title]="count.line.title"
+									>
+										{{ count.line.title }}
+									</h6>
 									<small class="text-muted">
-										{{ count.line.sku }}@if (count.line.optionsLabel) { · {{ count.line.optionsLabel
-										}} }
+										<span class="d-inline text-nowrap">{{ count.line.sku }}</span>
+										@if (count.line.optionsLabel) { · {{ count.line.optionsLabel }} }
 									</small>
 									@if (problems()[i] || lineErrors()[count.line.lineId]) {
 									<div class="small text-danger mt-1">

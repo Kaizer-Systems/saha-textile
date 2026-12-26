@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -35,7 +35,7 @@ It is for staff who set these values and for developers who add a setting or con
 | The home hero and the promo banners                                                   | Store Front › Home banners                  | Content blocks in the database            | [Home banners](./storefront-content.md#home-banners) |
 | Categories that show first in search                                                  | Store Front › Storefront settings › Search  | `storefront.search` site setting          | This page                                            |
 | The YouTube channel and the home rail                                                 | Store Front › Storefront settings › YouTube | `youtube` site setting                    | [Videos](./videos.md)                                |
-| The share menu's apps, the X account and hashtags                                     | Store Front › Storefront settings › Sharing | `storefront.share` site setting           | This page                                            |
+| The Share button on product pages, the share menu's apps, the X account and hashtags  | Store Front › Storefront settings › Sharing | `storefront.share` site setting           | This page                                            |
 | Logos, the shop's name, social profiles, loading animations, the admin's theme colour | Settings › Brand Kit                        | `brand` site setting                      | [Brand Kit](./brand-kit.md)                          |
 | The top bar, the footer's words and links, product page helpers, the contact page     | The shop's settings file                    | `site-config.json`, shipped with the shop | This page                                            |
 
@@ -49,7 +49,7 @@ All four Store Front screens open with `theme_option.index` (See shop front page
 
 **Show first** is a list of product categories. When the typed words fit two products equally well, products in these categories come first. With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first.
 
-Saving stores the list, writes the audit line `storefront.settings.search`, and re-writes every product in the search index in the background, because the order of any product may change. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
+Saving stores the list, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, because the order of any product may change; the worker re-writes them in the search index on its next pass. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
 
 ### YouTube
 
@@ -57,13 +57,14 @@ The **Channel** handle, **Videos on the home rail**, **Show the rail on the home
 
 ### Sharing
 
-| Field                      | Rule                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **X account**              | Letters, digits and underscores, up to 15; a leading `@` is dropped. X posts name it as "via @…". It is the same value as the X profile in the Brand Kit: saving it here changes it there. Empty for none. |
-| **Hashtags on X**          | On: up to three tags from the product's facts are added to X posts only.                                                                                                                                   |
-| **Apps in the share menu** | A tick for each of WhatsApp, Instagram (phones), Facebook, Telegram, Email, X, LinkedIn and Pinterest. The menu keeps its own order. **Link** and **More apps** are always there.                          |
+| Field                             | Rule                                                                                                                                                                                                       |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Share button on product pages** | One switch for the whole shop, on at the start. Off: no product page has the Share button, in the page the server sends or in the browser.                                                                 |
+| **X account**                     | Letters, digits and underscores, up to 15; a leading `@` is dropped. X posts name it as "via @…". It is the same value as the X profile in the Brand Kit: saving it here changes it there. Empty for none. |
+| **Hashtags on X**                 | On: up to three tags from the product's facts are added to X posts only.                                                                                                                                   |
+| **Apps in the share menu**        | A tick for each of WhatsApp, Instagram (phones), Facebook, Telegram, Email, X, LinkedIn and Pinterest. The menu keeps its own order. **Link** and **More apps** are always there.                          |
 
-Saving writes the audit line `storefront.settings.share`. The share menu itself, its messages and its pictures are on [Sharing and brand](../storefront/sharing-and-brand.md).
+Saving writes the audit line `storefront.settings.share`. Turning the button off shows on the shop within five minutes. The share menu itself, its messages and its pictures are on [Sharing and brand](../storefront/sharing-and-brand.md).
 
 ### What Save does
 
@@ -75,9 +76,9 @@ Saving writes the audit line `storefront.settings.share`. The share menu itself,
 | ------------ | ----------------------------------- | ----------------------------------------- |
 | `GET`, `PUT` | `/admin/storefront-settings/search` | `theme_option.index`, `theme_option.edit` |
 | `GET`, `PUT` | `/admin/storefront-settings/share`  | `theme_option.index`, `theme_option.edit` |
-| `GET`, `PUT` | `/admin/youtube/settings`           | `setting.index`, `setting.edit`           |
-| `GET`        | `/admin/youtube/status`             | `setting.index`                           |
-| `POST`       | `/admin/youtube/refresh`            | `setting.edit`                            |
+| `GET`, `PUT` | `/admin/youtube/settings`           | `theme_option.index`, `theme_option.edit` |
+| `GET`        | `/admin/youtube/status`             | `theme_option.index`                      |
+| `POST`       | `/admin/youtube/refresh`            | `theme_option.edit`                       |
 
 The shop reads the share settings through `GET /catalog/share-settings`. The shapes are `StorefrontSearchSettings`, `StorefrontShareSettings` and `YouTubeSettings` in `packages/contracts/src/site-settings.ts`.
 
@@ -105,7 +106,7 @@ The shop reads the share settings through `GET /catalog/share-settings`. The sha
 | **About Us**     | About, Clients, Team, Testimonial and Blog blocks                                                                                                                                            |
 | **SEO**          | Meta title, tags and description; share title, description and picture                                                                                                                       |
 
-The screen is a scaffold. It fills its fields from a file shipped with the admin (`public/assets/data/theme-option.json`), and its **Save** button, shown with `theme_option.edit`, checks the form and sends nothing: the API has no theme options endpoint. Nothing typed on this screen reaches the shop.
+The screen is a scaffold. It fills its fields from a file shipped with the admin (`public/assets/data/theme-option.json`), and a notice at its top says that nothing on it is saved. Its **Submit** button, shown with `theme_option.edit`, is switched off: the API has no theme options endpoint. Nothing typed on this screen reaches the shop.
 
 ## What the shop reads
 
@@ -126,15 +127,13 @@ The shop uses these values from it:
 | `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line                                                                                                      |
 | `footer`     | `social_media_enable`                                         | Shows the social icons, whose addresses come from the Brand Kit                                                         |
 | `product`    | `is_trending_product`                                         | Shows the trending products block beside a product                                                                      |
-| `product`    | `shipping_and_return`                                         | The text of the product page's delivery and return popup                                                                |
 | `blog`       | `blog_author_enable`, `read_more_enable`                      | The author line and the Read more link on blog cards                                                                    |
 | `contact_us` | `contact_image_url`, `detail_1` to `detail_4`                 | The Contact Us page's picture and its four details                                                                      |
 
-The remaining values in the file (logos, site title, colours, header and footer styles, page layouts, the seller and About Us blocks, the SEO fields) are not read. Logos, the shop's name and the share picture come from the [Brand Kit](./brand-kit.md); page titles and descriptions come from each page's own data.
+The remaining values in the file (logos, site title, colours, header and footer styles, page layouts, the seller and About Us blocks, the SEO fields, the product page's shipping and return text) are not read. Logos, the shop's name and the share picture come from the [Brand Kit](./brand-kit.md); page titles and descriptions come from each page's own data; the product page's Delivery & Return pop-up shows the Refund & Returns page from [Pages](./pages.md).
 
 ## Limitations
 
 - Theme Options saves nothing, and the admin's file and the shop's file are separate copies. A value on the Theme Options screen may differ from what the shop shows.
 - The values the shop reads from `site-config.json` change only with a release of the shop.
-- The safe checkout and secure checkout pictures are drawn only for a product that carries its own flag for them, and the product data the API sends carries neither, so the pictures do not show.
-- The YouTube tab is read with `setting.index` and saved with `setting.edit`, while the page and its Save button ask for `theme_option.index` and `theme_option.edit`. Someone who holds only the Store Front permissions sees the tab without its values and cannot save it.
+- `product.safe_checkout` and `product.secure_checkout` are off in the shop's file, so neither block shows on a product page. The [payment logos](../storefront/sharing-and-brand.md#payment-logos) at the bottom of every page have no switch.

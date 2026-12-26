@@ -5,6 +5,7 @@ import { FreePick } from './free-with';
 import { CartGiftCard, GiftCardChoice } from './gift-cards';
 import { ResolvedImage } from './media';
 import { BundleChoice } from './product-bundle';
+import { PriceSale } from './shop-event';
 
 /**
  * A shop line, not a wholesale order: pieces, or tenths of a metre for fabric by the metre
@@ -109,9 +110,14 @@ export const CartViewChild = z.object({
 	image: ResolvedImage.nullable().default(null),
 	variantId: Id.nullable().default(null),
 	variantLabel: z.string().nullable().default(null),
+	/** Pieces, or tenths of a metre when `soldBy` is metre. */
 	quantity: z.number().int().positive(),
+	/** Cloth, sold by the metre; left out for pieces. */
+	soldBy: z.literal('metre').optional(),
 	/** The piece's share of the set price, an extra's price, or 0 for a free item. */
 	priceINR: money,
+	/** The running sale that lowered this piece's share, for one set, as `priceINR` is; left out when none did. */
+	sale: PriceSale.optional(),
 	mrpINR: money.nullable().default(null),
 });
 export type CartViewChild = z.infer<typeof CartViewChild>;
@@ -134,6 +140,8 @@ export const CartViewLine = z.object({
 	/** Units that can be bought now. Null means no limit. */
 	available: z.number().int().nonnegative().nullable(),
 	basePriceINR: money,
+	/** The running sale that set `basePriceINR`, before any add-on; left out when none did. */
+	sale: PriceSale.optional(),
 	unitPriceINR: money,
 	mrpINR: money.nullable(),
 	lineTotalINR: money,

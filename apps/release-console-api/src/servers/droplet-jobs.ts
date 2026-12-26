@@ -38,6 +38,7 @@ import { agentDepsOf } from './agent-access.js';
 import { type LayoutDeps, layoutDepsOf, type LayoutTarget } from './layout-server.js';
 import { LayoutPlanner } from '../layouts/layout-planner.js';
 import { LayoutsService } from '../layouts/layouts.service.js';
+import { india } from '../products/kit.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { PublicAddress } from '../server-mode/public-address.js';
@@ -1764,7 +1765,7 @@ export class DropletJobs {
 						`${job.name} has no deploy token: create the server again, or make one on Cloudflare.`,
 					);
 				token = await deps.cf.rotateServiceToken(keys.cfKey, zone.accountId, found.id);
-				return `${job.name} deploy: a new secret, same client id${found.expiresAt ? ` · ends ${found.expiresAt.slice(0, 10)}` : ''}`;
+				return `${job.name} deploy: a new secret, same client id${found.expiresAt ? ` · ends ${india(found.expiresAt).slice(0, 10)}` : ''}`;
 			});
 			const t = token as unknown as { clientId: string; clientSecret: string };
 			const apiHost = o.domains.find((h) => /^api[.-]/.test(h)) ?? null;

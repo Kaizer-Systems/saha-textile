@@ -70,7 +70,8 @@ const view = (patch: Partial<BillParcelsView> = {}, bill: Partial<BillParcelsVie
 		updatedAt: '2026-11-30T10:00:00.000Z',
 		updatedBy: null,
 	},
-	totals: { rows: 3, matched: 1, withReason: 1, open: 1, rowsINR: 2_840, differenceINR: 0 },
+	totals: { rows: 3, matched: 1, withReason: 1, repeated: 0, open: 1, rowsINR: 2_840, differenceINR: 0 },
+	repeats: [],
 	columns: null,
 	...patch,
 });
@@ -80,6 +81,7 @@ const words = {
 	bp_source: '{{partner}} {{month}} {{file}} {{count}}',
 	bp_rows_on_bill: '{{count}} rows',
 	bp_rows_matched: '{{matched}} matched · {{reason}} reason',
+	bp_rows_repeated: ' · {{count}} charged again',
 	bp_rows_open: ' · {{open}} open',
 	bp_add_up_ok: '{{taxable}} + {{tax}} {{gst}} = {{total}}',
 	bp_add_up_more: '{{rows}} more {{diff}} than {{taxable}}',
@@ -142,6 +144,7 @@ function setup(
 describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 	it('shows nothing for a supplier that doesn’t deliver our parcels, and says nothing before the bill is read', async () => {
 		const made = setup({ view: view({}, { deliversParcels: false }) });
+		expect(made.card.repeatOf(0)).toBeNull();
 		expect([made.card.view(), made.card.month(), made.card.summary(), made.card.oneSumNote()]).toEqual([
 			null,
 			'',
@@ -159,7 +162,7 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		const made = setup();
 		await made.loaded();
 		made.fixture.detectChanges();
-		expect(made.card.rows().map((r) => made.card.status(r))).toEqual(['matched', 'reason', 'open']);
+		expect(made.card.rows().map((r, at) => made.card.status(r, at))).toEqual(['matched', 'reason', 'open']);
 		expect(made.card.lead()).toBe('Delhivery November nov.csv 3');
 		expect(made.card.summary()).toEqual({
 			rows: '3 rows',
@@ -175,7 +178,17 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 	it('says by how much the rows miss the bill, and names GST rather than IGST on an in-State bill', async () => {
 		const more = setup({
 			view: view(
-				{ totals: { rows: 1, matched: 1, withReason: 0, open: 0, rowsINR: 2_900, differenceINR: 60 } },
+				{
+					totals: {
+						rows: 1,
+						matched: 1,
+						withReason: 0,
+						repeated: 0,
+						open: 0,
+						rowsINR: 2_900,
+						differenceINR: 60,
+					},
+				},
 				{ igstINR: 0 },
 			),
 		});
@@ -186,7 +199,17 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 			added: false,
 		});
 		const less = setup({
-			view: view({ totals: { rows: 1, matched: 1, withReason: 0, open: 0, rowsINR: 2_800, differenceINR: -40 } }),
+			view: view({
+				totals: {
+					rows: 1,
+					matched: 1,
+					withReason: 0,
+					repeated: 0,
+					open: 0,
+					rowsINR: 2_800,
+					differenceINR: -40,
+				},
+			}),
 		});
 		await less.loaded();
 		expect(less.card.summary()?.sum).toBe('₹2,800 less ₹40 than ₹2,840');
@@ -199,7 +222,7 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		const made = setup();
 		await made.loaded();
 		const [, given, open] = made.card.rows() as [BillParcelRow, BillParcelRow, BillParcelRow];
-		await made.card.giveReason(open, 'weight_difference');
+		await made.card.giveReason(open, 2, 'weight_difference');
 		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', {
 			trackingNumber: 'T3',
 			reason: 'weight_difference',
@@ -207,27 +230,55 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 			version: 4,
 		});
 		expect(made.notifier.showSuccess).toHaveBeenLastCalledWith('saved');
-		await made.card.giveReason(given, '');
+		await made.card.giveReason(given, 1, '');
 		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', expect.objectContaining({ reason: null }));
 		// "Other" waits for its note; an empty note saves nothing.
 		const calls = made.gateway.reason.mock.calls.length;
-		await made.card.giveReason(open, 'other');
-		expect(made.card.reasonOf(open)).toBe('other');
-		await made.card.saveNote(open);
+		await made.card.giveReason(open, 2, 'other');
+		expect(made.card.reasonOf(open, 2)).toBe('other');
+		await made.card.saveNote(open, 2);
 		expect(made.gateway.reason.mock.calls.length).toBe(calls);
-		made.card.setNote(open, 'Fuel surcharge');
-		expect(made.card.noteOf(open)).toBe('Fuel surcharge');
-		await made.card.saveNote(open);
+		made.card.setNote(open, 2, 'Fuel surcharge');
+		expect(made.card.noteOf(open, 2)).toBe('Fuel surcharge');
+		await made.card.saveNote(open, 2);
 		expect(made.gateway.reason).toHaveBeenLastCalledWith(
 			'eb_1',
 			expect.objectContaining({ reason: 'other', note: 'Fuel surcharge' }),
 		);
-		expect(made.card.reasonOf(open)).toBe('');
+		expect(made.card.reasonOf(open, 2)).toBe('');
 		// A note already typed goes with "Other" at once.
-		await made.card.giveReason(open, 'other');
+		await made.card.giveReason(open, 2, 'other');
 		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', expect.objectContaining({ reason: 'other' }));
-		expect(made.card.noteOf(given)).toBe('');
-		expect(made.card.reasonOf(given)).toBe('return_to_us');
+		expect(made.card.noteOf(given, 1)).toBe('');
+		expect(made.card.reasonOf(given, 1)).toBe('return_to_us');
+	});
+
+	it('asks why a parcel is charged for a second time, and names its row by its place in the bill', async () => {
+		const again = (amountINR: number) =>
+			row({ trackingNumber: 'T1', shipmentId: 'shp_1', orderId: 'ord_1', parcelNumber: 'ST-1/P1', amountINR });
+		const made = setup({
+			view: view({
+				match: { ...view().match, rows: [again(2_500), again(340)] } as never,
+				totals: { rows: 2, matched: 1, withReason: 0, repeated: 1, open: 0, rowsINR: 2_840, differenceINR: 0 },
+				repeats: [{ row: 1 }] as never,
+			}),
+		});
+		await made.loaded();
+		const [first, second] = made.card.rows() as [BillParcelRow, BillParcelRow];
+		expect([made.card.status(first, 0), made.card.status(second, 1)]).toEqual(['matched', 'repeated']);
+		expect([made.card.takesReason(first, 0), made.card.takesReason(second, 1)]).toEqual([false, true]);
+		expect(made.card.summary()?.counts).toBe('1 matched · 0 reason · 1 charged again');
+		// The two rows share one tracking number, so each keeps its own note.
+		made.card.setNote(second, 1, 'Weighed again');
+		expect([made.card.noteOf(first, 0), made.card.noteOf(second, 1)]).toEqual(['', 'Weighed again']);
+		await made.card.giveReason(second, 1, 'weight_difference');
+		expect(made.gateway.reason).toHaveBeenLastCalledWith('eb_1', {
+			trackingNumber: 'T1',
+			row: 1,
+			reason: 'weight_difference',
+			note: null,
+			version: 4,
+		});
 	});
 
 	it('keeps the bill as one sum and goes back to matching parcels', async () => {
@@ -252,7 +303,7 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 			{ mode: 'one_sum', version: null },
 			{ mode: 'itemised', version: null },
 		]);
-		await fresh.card.giveReason(row({ trackingNumber: 'Z' }), 'return_pickup');
+		await fresh.card.giveReason(row({ trackingNumber: 'Z' }), 0, 'return_pickup');
 		expect(fresh.gateway.reason).toHaveBeenLastCalledWith('eb_1', expect.objectContaining({ version: 0 }));
 	});
 

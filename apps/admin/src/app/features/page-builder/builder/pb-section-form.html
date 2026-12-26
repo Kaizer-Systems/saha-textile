@@ -414,12 +414,14 @@
 			>
 				{{ 'pb_show_from' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="pb_from"
-				type="datetime-local"
+			<app-date-box
+				field="pageSection.from"
+				boxId="pb_from"
+				[saved]="when('from', saved())"
+				[end]="when('until')"
+				[disabled]="readOnly()"
 				[value]="when('from')"
-				(change)="setWhen('from', $any($event.target).value)"
+				(valueChange)="setWhen('from', $event)"
 			/>
 		</div>
 		<div class="col-6">
@@ -429,12 +431,14 @@
 			>
 				{{ 'pb_show_until' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="pb_until"
-				type="datetime-local"
+			<app-date-box
+				field="pageSection.until"
+				boxId="pb_until"
+				[saved]="when('until', saved())"
+				[start]="when('from')"
+				[disabled]="readOnly()"
 				[value]="when('until')"
-				(change)="setWhen('until', $any($event.target).value)"
+				(valueChange)="setWhen('until', $event)"
 			/>
 		</div>
 	</div>

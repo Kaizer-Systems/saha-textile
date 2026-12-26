@@ -5,8 +5,8 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksCatchUpGateway, CATCH_UP_KEY } from '@core/accounts/books-catch-up.gateway';
-import { booksWords } from '@core/accounts/books-refusal';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { booksRefusalKey, refusalCode, refusalWords } from '@core/accounts/books-refusal';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { BooksCatchUpResult, CatchUpKind } from '@saha-textile/contracts';
@@ -18,13 +18,29 @@ export const CATCH_UP_KINDS: readonly CatchUpKind[] = [
 	'purchaseReturns',
 	'returnRefunds',
 	'businessReceipts',
+	'takenBackReceipts',
+	'bouncedReceipts',
 ];
+
+/** The card's own refusals, each with its words. */
+const CATCH_UP_WORDS: Readonly<Record<string, string>> = {
+	catch_up_super_admin_only: 'cu_super_admin_only',
+	books_not_set_up: 'cu_books_not_set_up',
+};
+
+/** Why a document was skipped, when the card and not the books says it. */
+const SKIPPED_WORDS: Readonly<Record<string, string>> = {
+	receipt_method_unknown: 'cu_method_unknown',
+	bounce_charge_ledger_unknown: 'cu_charge_ledger_unknown',
+};
 
 /**
  * Accounts › Periods and locks › "Saved before the books took them" (Postings and Convert brief AP3, AP-D3): how many
  * documents of each kind have no voucher yet, and Post them, each on its own date, once. Ones the books can't take
- * (a locked month, a missing bank account) are listed with why; nothing is unlocked. Super admin only: anyone else
- * is told so in place.
+ * (a locked month, a missing bank account) are listed with why; nothing is unlocked. It also counts the payments taken
+ * back after their invoice whose debt still sits on Customer advances, and owes each again on Customers, and what a
+ * business's receipt that bounced before the books took it leaves to book. Super admin only: anyone else is told so in
+ * place.
  */
 @Component({
 	selector: 'app-catch-up-card',
@@ -52,11 +68,7 @@ export class CatchUpCard {
 	readonly refused = computed(() => {
 		const error = this.waiting.error();
 		if (!error) return null;
-		const words: Record<string, string> = {
-			catch_up_super_admin_only: 'cu_super_admin_only',
-			books_not_set_up: 'cu_books_not_set_up',
-		};
-		return this.t(words[apiProblem(error, '')] ?? 'cu_failed');
+		return this.t(CATCH_UP_WORDS[refusalCode(error)] ?? 'cu_failed');
 	});
 	readonly total = computed(() =>
 		this.kinds.reduce((sum, kind) => sum + (this.waiting.data()?.waiting[kind] ?? 0), 0),
@@ -71,9 +83,12 @@ export class CatchUpCard {
 	);
 	readonly day = shortDate;
 
-	/** A skipped document's reason, in words when the books gave a code. */
+	/** A skipped document's reason in words: the books' own, else that it could not be posted. */
 	reason(code: string): string {
-		return code === 'receipt_method_unknown' ? this.t('cu_method_unknown') : booksWords(code, this.t);
+		const own = SKIPPED_WORDS[code];
+		if (own) return this.t(own);
+		const books = booksRefusalKey(code);
+		return this.t(books?.key ?? 'accounts_post_failed', books?.params);
 	}
 
 	async post(): Promise<void> {
@@ -85,7 +100,8 @@ export class CatchUpCard {
 			await this.queryClient.invalidateQueries({ queryKey: ['accounts'] });
 			this.notifier.showSuccess(this.t('cu_done', { count: String(posted) }));
 		} catch (error) {
-			this.notifier.showError(booksWords(apiProblem(error, this.t('cu_failed')), this.t));
+			const { key, params } = refusalWords(error, 'cu_', this.t, { named: CATCH_UP_WORDS });
+			this.notifier.showError(this.t(key, params));
 		} finally {
 			this.busy.set(false);
 		}

@@ -17,7 +17,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="asset_save"
-			[disabled]="busy() || name().trim().length < 2 || !locationId() || cost() <= 0 || (acquisition() === 'post' && !ledgerId())"
+			[disabled]="busy() || !putToUseOn() || inUseBox()?.invalid() || (!!id() && asset.data()?.status !== 'active') || name().trim().length < 2 || !locationId() || cost() <= 0 || (method() === 'wdv' && residual() <= 0) || (acquisition() === 'post' && !ledgerId())"
 			(click)="save()"
 		>
 			{{ 'assets_save' | transloco }}
@@ -108,13 +108,14 @@
 							>
 								{{ 'assets_col_in_use' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="asset_in_use"
-								type="date"
+							<app-date-box
+								boxId="asset_in_use"
+								field="asset.putToUseOn"
+								[required]="true"
 								[disabled]="!!id()"
-								[ngModel]="putToUseOn()"
-								(ngModelChange)="putToUseOn.set($event)"
+								[filled]="!id()"
+								[saved]="asset.data()?.putToUseOn"
+								[(value)]="putToUseOn"
 							/>
 						</div>
 						<div class="col-md-12">
@@ -191,6 +192,14 @@
 								[ngModel]="residual()"
 								(ngModelChange)="residual.set(+$event)"
 							/>
+							@if (method() === 'wdv' && residual() <= 0) {
+							<small
+								class="text-danger"
+								id="asset_residual_needed"
+							>
+								{{ 'assets_problem_asset_wdv_needs_residual' | transloco: { tag: '' } }}
+							</small>
+							}
 						</div>
 						<div class="col-md-3">
 							<label
@@ -286,67 +295,69 @@
 						<option [value]="l.id">{{ l.name }}</option>
 						}
 					</select>
-					} }
+					} } @if (asksCostLedger()) {
+					<label
+						class="form-label-title mt-3"
+						for="asset_cost_ledger"
+					>
+						{{ 'assets_cost_ledger' | transloco }}
+					</label>
+					<select2
+						class="custom-select d-block"
+						id="asset_cost_ledger"
+						[data]="costLedgers()"
+						[value]="costLedgerId()"
+						[placeholder]="'assets_cost_ledger_pick' | transloco"
+						noResultMessage="{{ 'no_data_found' | transloco }}"
+						(update)="pickCostLedger($event)"
+					/>
+					<small class="text-muted d-block">{{ 'assets_cost_ledger_help' | transloco }}</small>
+					} @if (handover(); as h) {
+					<label
+						class="form-label-title mt-3"
+						for="asset_earlier"
+					>
+						{{ 'assets_earlier' | transloco }}
+					</label>
+					<input
+						numbersOnly="2"
+						class="form-control"
+						id="asset_earlier"
+						type="number"
+						min="0"
+						[disabled]="earlierUsed()"
+						[ngModel]="earlier()"
+						(ngModelChange)="setEarlier($event)"
+					/>
+					<small class="text-muted d-block">
+						{{ 'assets_earlier_help' | transloco: h }} {{ 'assets_earlier_zero' | transloco }}
+					</small>
+					} @if (asset.data(); as a) { @if (a.acquisitionVoucherId) {
+					<p class="small mt-3 mb-2">
+						{{ 'assets_purchase_here' | transloco }}
+						<a [routerLink]="['/accounts/vouchers', a.acquisitionVoucherId]">{{ 'view' | transloco }}</a>
+					</p>
+					@if (a.status === 'active') {
+					<button
+						*hasPermission="'accounts.post'"
+						type="button"
+						class="btn btn-sm btn-outline"
+						id="asset_undo_purchase"
+						[disabled]="busy()"
+						(click)="undoPurchase(a)"
+					>
+						{{ 'assets_purchase_undo' | transloco }}
+					</button>
+					} } }
 					<p class="small text-muted mt-3 mb-0">
 						{{ 'assets_schedule_line' | transloco: { amount: money(monthly(cost(), residual(),
 						lifeMonths())) } }}
 					</p>
 				</div>
 			</div>
-			@if (asset.data(); as a) { @if (a.status === 'active') {
-			<div
-				*hasPermission="'accounts.post'"
-				class="card"
-			>
-				<div class="card-body theme-form theme-form-2">
-					<div class="title-header">
-						<h5>{{ 'assets_dispose' | transloco }}</h5>
-					</div>
-					<label
-						class="form-label-title"
-						for="asset_dispose_on"
-					>
-						{{ 'assets_dispose_on' | transloco }}
-					</label>
-					<input
-						class="form-control mb-2"
-						id="asset_dispose_on"
-						type="date"
-						[ngModel]="disposeOn()"
-						(ngModelChange)="disposeOn.set($event)"
-					/>
-					<label
-						class="form-label-title"
-						for="asset_proceeds"
-					>
-						{{ 'assets_proceeds' | transloco }} (₹)
-					</label>
-					<input
-						numbersOnly="2"
-						class="form-control mb-2"
-						id="asset_proceeds"
-						type="number"
-						min="0"
-						[ngModel]="proceeds()"
-						(ngModelChange)="proceeds.set(+$event)"
-					/>
-					<small class="text-muted d-block mb-2">{{ 'assets_dispose_help' | transloco }}</small>
-					<button
-						type="button"
-						class="btn btn-outline"
-						id="asset_dispose"
-						[disabled]="busy()"
-						(click)="dispose()"
-					>
-						{{ 'assets_dispose' | transloco }}
-					</button>
-				</div>
-			</div>
-			} @else {
-			<div class="alert alert-info py-2">
-				{{ 'assets_disposed_on' | transloco: { date: a.disposedOn ?? '' } }}
-			</div>
-			} }
+			@if (asset.data(); as a) {
+			<app-asset-leaving [asset]="a" />
+			}
 		</div>
 	</div>
 </app-page-wrapper>

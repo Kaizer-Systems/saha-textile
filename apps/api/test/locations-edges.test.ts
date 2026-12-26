@@ -1,9 +1,17 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AdminUserLocations, Location, LocationWrite } from '@saha-textile/contracts';
-import type { CompanyRepository, LocationRepository, ShopDetailsRepository } from '@saha-textile/core-domain';
+import {
+	type CompanyRepository,
+	type LocationRepository,
+	type ShopDetailsRepository,
+	StaleVersionError,
+} from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { LocationsService } from '../src/locations/locations.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('location_problem_');
 
 class MemoryLocations implements LocationRepository {
 	rows = new Map<string, Location>();
@@ -165,64 +173,59 @@ describe('locations: the remaining cases', () => {
 		expect(renamed.name).toBe('Renamed');
 		expect((await svc.update(made.id, write({ name: 'Again' }), null)).name).toBe('Again');
 		expect((await svc.setActive(made.id, false, 'adm')).active).toBe(false);
-		await expect(svc.update('loc_none', write(), null)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(svc.setActive('loc_none', true, null)).rejects.toBeInstanceOf(NotFoundException);
+		for (const step of [() => svc.update('loc_none', write(), null), () => svc.setActive('loc_none', true, null)]) {
+			const refused = await step().catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(NotFoundException);
+			expect(refused).toMatchObject({ response: { issues: [{ code: 'location_not_found' }] } });
+		}
+	});
+
+	it('names a short code another place took while a change was saved, and passes any other failure on', async () => {
+		const repo = new MemoryLocations();
+		const svc = service(repo);
+		const made = await svc.create(write(), 'adm');
+		repo.saveError = new Error('short_code_taken');
+		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'short_code_taken' }] },
+		});
+		// Opened in two tabs: the second save is told that the first one went through, never "something went wrong".
+		repo.saveError = new StaleVersionError('location', made.id, { version: 0, updatedAt: '', updatedBy: null });
+		await expect(svc.update(made.id, write({ name: 'Second tab' }), 'adm')).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
+		repo.saveError = new Error('database down');
+		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toThrow('database down');
 	});
 
 	it('refuses an unknown registration, and lets a save failure other than a taken code through', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);
-		await expect(svc.create(write({ gstRegistrationId: 'reg_none' }), null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
+		await expect(svc.create(write({ gstRegistrationId: 'reg_none' }), null)).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'gst_registration_unknown' }] },
+		});
 		repo.saveError = new Error('database down');
 		await expect(svc.create(write(), null)).rejects.toThrow('database down');
 		repo.saveError = 'not an error' as never;
 		await expect(svc.create(write({ shortCode: 'XYZ' }), null)).rejects.toBe('not an error');
 	});
 
-	it('checks where someone works: known places only, a home among them, the first place by default', async () => {
+	it('moves the pill among a person’s own locations and “All my locations”, for nobody else and nowhere else', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);
 		const made = await svc.create(write(), null);
-		const base = { maySwitch: false, maySeeAll: false };
-		await expect(
-			savePlaces(repo, 'usr_staff', { ...base, worksAt: ['loc_none'], homeLocationId: null } as never),
-		).rejects.toBeInstanceOf(BadRequestException);
-		await expect(
-			savePlaces(repo, 'usr_staff', {
-				...base,
-				worksAt: [made.id],
-				homeLocationId: 'loc_other',
-			} as never),
-		).rejects.toBeInstanceOf(BadRequestException);
-		expect(
-			(await savePlaces(repo, 'usr_staff', { ...base, worksAt: [], homeLocationId: null } as never))
-				.homeLocationId,
-		).toBeNull();
-	});
-
-	it('refuses switching for nobody, for someone without the right, to all without “may see all”, or to a place not theirs', async () => {
-		const repo = new MemoryLocations();
-		const svc = service(repo);
-		const made = await svc.create(write(), null);
+		const other = await svc.create(write({ shortCode: 'GRH' }), null);
 		await expect(svc.setChip(undefined, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await savePlaces(repo, 'usr_staff', {
-			worksAt: [made.id],
-			homeLocationId: null,
-			maySwitch: false,
-			maySeeAll: false,
-		} as never);
-		await expect(svc.setChip(staff, made.id)).rejects.toBeInstanceOf(ForbiddenException);
-		await savePlaces(repo, 'usr_staff', {
-			worksAt: [made.id],
-			homeLocationId: null,
-			maySwitch: true,
-			maySeeAll: false,
-		} as never);
-		await expect(svc.setChip(staff, null)).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(svc.setChip(staff, 'loc_other')).rejects.toBeInstanceOf(ForbiddenException);
-		expect((await svc.setChip(staff, made.id)).current?.id).toBe(made.id);
+		await savePlaces(repo, 'usr_staff', { worksAt: [made.id], homeLocationId: null });
+		await expect(svc.setChip(staff, other.id)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(svc.setChip(staff, 'loc_none')).rejects.toBeInstanceOf(ForbiddenException);
+		// Someone with one location is simply at it, whichever way the pill is put.
+		expect(await svc.setChip(staff, null)).toMatchObject({ current: { id: made.id }, maySwitch: false });
+		await savePlaces(repo, 'usr_staff', { worksAt: [made.id, other.id], homeLocationId: null });
+		expect(await svc.setChip(staff, other.id)).toMatchObject({ current: { id: other.id }, maySwitch: true });
+		expect(await svc.setChip(staff, null)).toMatchObject({ current: null, allLocations: true, maySeeAll: false });
 		expect(await svc.chip(undefined)).toMatchObject({ current: null, maySwitch: false, maySeeAll: false });
 	});
 });

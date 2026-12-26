@@ -7,6 +7,8 @@ import { entryOutstanding } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import {
 	PILLS,
@@ -20,16 +22,21 @@ import {
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { payingLedgerNames } from '@features/accounts/cash-bank-ledgers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
+import { claimedCredit } from '../shared/claimed-credit';
+import { PayByLawNotice } from '../shared/pay-by-law';
 import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
-import { returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
 
@@ -44,9 +51,11 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 	selector: 'app-entry-view',
 	templateUrl: './entry-view.html',
 	imports: [
+		WholeNumbersPipe,
 		ActsAtDirective,
 		HasPermissionDirective,
 		PageWrapper,
+		PayByLawNotice,
 		RouterModule,
 		RupeesPipe,
 		ShortDatePipe,
@@ -60,11 +69,13 @@ export class EntryView {
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly paymentVouchers = inject(SelfInvoicesGateway);
+	private readonly gst = inject(GstReturnsGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
+	private readonly ledgers = inject(LedgerGateway);
 
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<EntryTab>('lines');
@@ -84,6 +95,12 @@ export class EntryView {
 		queryKey: [...PURCHASING_KEYS.entries, 'payments', this.id()],
 		queryFn: () => firstValueFrom(this.gateway.payments(this.id())),
 		enabled: !!this.id() && this.tab() === 'payments',
+	}));
+	/** The bank or cash each payment left from, by name. */
+	readonly paidFrom = injectQuery(() => ({
+		queryKey: ['paying-ledger-names'],
+		queryFn: () => payingLedgerNames(this.ledgers, this.auth.permissions()),
+		enabled: (this.payments.data() ?? []).some((payment) => !!payment.paidFromLedgerId),
 	}));
 	/** Each payment's own voucher (accounts brief D4, decision D5). */
 	readonly vouchers = injectQuery(() => ({
@@ -120,13 +137,19 @@ export class EntryView {
 	);
 
 	t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+	/** A-21: the month a late entry's input tax was claimed in, in words ("January 2027"). */
+	monthWords(day: string): string {
+		return monthLabel(day.slice(0, 7), this.transloco.getActiveLang());
+	}
 	returnStatus = returnStatus;
+	returnNumberWords = returnNumberWords;
 	returnWhy = returnWhy;
 
 	private refresh(): void {
 		void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });
 		void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
-		void this.queryClient.invalidateQueries({ queryKey: SELF_INVOICE_KEYS.entryVouchers(this.id()) });
+		// Every voucher read: a payment issues one, and its reversal cancels it.
+		void this.queryClient.invalidateQueries({ queryKey: ['payment-vouchers'] });
 	}
 
 	edit(): void {
@@ -188,14 +211,15 @@ export class EntryView {
 		}
 	}
 
-	/** Void (restricted): a reason, then either done, or p12 naming the pieces that moved on. */
+	/** Void (restricted): a reason, then either done, or p12 naming the pieces that moved on. Credit claimed on it is said. */
 	async voidEntry(): Promise<void> {
 		const entry = this.entry();
 		if (!entry) return;
+		const claimed = await claimedCredit(this.gst, 'purchase-entry', entry.id, this.transloco.getActiveLang());
 		const done = (await askReason(this.modals, {
 			title: 'void_title',
-			body: 'void_body',
-			params: { number: entry.number ?? '' },
+			body: claimed ? 'void_body_claimed' : 'void_body',
+			params: { number: entry.number ?? '', ...claimed },
 			label: 'reason',
 			help: 'void_help',
 			confirm: 'void_confirm',

@@ -85,7 +85,7 @@
 				(click)="openRefund(refundModal, n)"
 			>
 				<i class="ri-refund-2-line"></i>
-				{{ 'cn_refund_now' | transloco: { amount: inr(n.totalINR) } }}
+				{{ 'cn_refund_now' | transloco: { amount: inr(refundINR()) } }}
 			</button>
 			} @if (canReverse()) {
 			<!-- B7-ED5: a paid refund can be reversed, in Refund now's place. -->
@@ -143,6 +143,13 @@
 		>
 			{{ 'cn_print_debit' | transloco }}
 		</a>
+	</div>
+	} @if (refundSending(); as s) {
+	<div
+		class="alert alert-warning"
+		id="cn_refund_sending"
+	>
+		{{ 'cn_refund_sending' | transloco: { day: day(s.at) } }}
 	</div>
 	} @if (n.cancellation; as c) {
 	<div class="alert alert-light border">{{ 'cn_cancelled_because' | transloco: { reason: c.reason } }}</div>
@@ -214,32 +221,38 @@
 						{{ 'cn_lines_from_invoice' | transloco }}
 					</div>
 					}
-					<!-- B9-HIST (owner, 23 Dec 2026, "vertically elongated"): columns sized to what they hold (table-fit, Payfix
+					<!-- B9-HIST (owner, 23 Dec 2026, "vertically elongated"): columns sized to what they hold (`holds-…`, Payfix
 					REQUEST-24), so the item takes the spare width and the figures stay on one line; a tax head may wrap under its
 					rate; the HSN sits in the item's small line, as the tax invoice page writes it. Phones show each line as its own
 					bordered card, as the bank draft popup's lines are (picture c3). -->
 					<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
-						<table class="all-package theme-table no-footer table-fit table">
+						<table class="all-package theme-table no-footer table-sm table">
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'inv_item' | transloco }}</th>
-									<th class="text-end">{{ 'inv_qty' | transloco }}</th>
-									<th class="text-end">{{ 'cn_col_taxable' | transloco }}</th>
+									<th class="holds-name text-start">{{ 'inv_item' | transloco }}</th>
+									<th class="holds-count text-end">{{ 'inv_qty' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cn_col_taxable' | transloco }}</th>
 									@for (head of taxHeads(); track head) {
-									<th class="text-end text-wrap">{{ head }}</th>
+									<th class="holds-money text-end text-wrap">{{ head }}</th>
 									}
-									<th class="text-end">{{ 'accounts_total' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'accounts_total' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								@for (line of n.lines; track line.lineId) {
 								<tr>
 									<td class="text-start">
-										{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}
+										<span
+											class="name-lines"
+											[title]="line.title"
+										>
+											{{ line.delivery ? ('cn_delivery_share' | transloco) : line.title }}
+										</span>
 										<small class="text-muted d-block">
 											@if (line.delivery) { {{ 'cn_delivery_' + line.note | transloco }} } @else {
-											{{ line.sku }} } · HSN {{ line.hsn }} @if (line.outcome) { · {{
-											'ret_outcome_' + line.outcome | transloco }} }
+											<span class="d-inline text-nowrap">{{ line.sku }}</span>
+											} · HSN {{ line.hsn }} @if (line.outcome) { · {{ 'ret_outcome_' +
+											line.outcome | transloco }} }
 										</small>
 									</td>
 									<td class="text-end text-nowrap">
@@ -461,8 +474,8 @@
 								</div>
 								<span class="d-block">
 									@if (returnEntry.data(); as r) { {{ 'cn_effect_order_return' | transloco: { number:
-									r.number } }} } {{ 'cn_effect_order_' + (n.refund?.status ?? (n.refundTo ===
-									'customer_account' ? 'kept' : 'due')) | transloco: { amount: inr(n.totalINR) } }}
+									r.number } }} } {{ 'cn_effect_order_' + effect().state | transloco: { amount:
+									inr(effect().amountINR) } }}
 								</span>
 							</div>
 						</li>
@@ -478,7 +491,7 @@
 									<span>
 										<b>{{ 'cn_undo_refund_title' | transloco }}</b>
 									</span>
-									<b class="text-nowrap">{{ inr(n.totalINR) }}</b>
+									<b class="text-nowrap">{{ inr(r.amountINR) }}</b>
 								</div>
 								<!-- prettier-ignore -->
 								<span class="d-block">{{ r.key | transloco: r.params }} @if (r.entry; as e) {<a [routerLink]="['/accounts/vouchers', e.id]">{{ e.number }}</a>{{ r.tail ? (r.tail | transloco) : '' }}}</span>
@@ -490,8 +503,8 @@
 							<div>
 								<b>{{ 'cn_effect_customer_title' | transloco }}</b>
 								<span class="d-block">
-									{{ 'cn_effect_customer_' + (n.refund?.status ?? (n.refundTo === 'customer_account' ?
-									'kept' : 'due')) | transloco: { amount: inr(n.totalINR) } }}
+									{{ 'cn_effect_customer_' + effect().state | transloco: { amount:
+									inr(effect().amountINR) } }}
 								</span>
 							</div>
 						</li>
@@ -544,8 +557,8 @@
 				<table class="all-package theme-table no-footer table">
 					<thead>
 						<tr>
-							<th class="text-start">{{ 'cn_check' | transloco }}</th>
-							<th>{{ 'cn_result' | transloco }}</th>
+							<th class="holds-text text-start">{{ 'cn_check' | transloco }}</th>
+							<th class="holds-pill">{{ 'cn_result' | transloco }}</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -572,8 +585,11 @@
 						<tr>
 							<td class="text-start">{{ 'cn_check_refund' | transloco }}</td>
 							<td>
-								<div [class]="c.refundPaid ? 'status-danger' : 'status-success'">
-									<span>{{ (c.refundPaid ? 'cn_yes' : 'cn_no') | transloco }}</span>
+								<div [class]="c.refundPaid || c.refundSending ? 'status-danger' : 'status-success'">
+									<span>
+										{{ (c.refundPaid ? 'cn_yes' : c.refundSending ? 'cn_pill_sending' : 'cn_no') |
+										transloco }}
+									</span>
 								</div>
 							</td>
 						</tr>
@@ -582,6 +598,8 @@
 			</div>
 			@if (!c.superAdmin) {
 			<div class="alert alert-warning py-2">{{ 'cn_cancel_super_admin' | transloco }}</div>
+			} @if (c.refundSending) {
+			<div class="alert alert-warning py-2">{{ 'ret_problem_credit_note_refund_being_sent' | transloco }}</div>
 			} }
 			<label
 				class="form-label-title"
@@ -709,7 +727,7 @@
 	>
 		<div class="modal-header">
 			<h5 class="mb-0">
-				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : n.totalINR) } }}
+				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : refundINR()) } }}
 			</h5>
 			<button
 				type="button"
@@ -727,6 +745,7 @@
 					[table]="tbl"
 					[cashLedgers]="cashLedgers()"
 					[bankLedgers]="bankLedgers()"
+					[noLedgers]="noLedgers()"
 					[walletAskable]="!!split()?.walletAskable"
 					[(choices)]="rowChoices"
 				/>
@@ -735,7 +754,7 @@
 			<!-- Wallet brief W24: what the business still owes, and where the money goes. -->
 			<app-set-off-choice
 				[view]="v"
-				[amountINR]="n.totalINR"
+				[amountINR]="refundINR()"
 				[wallet]="walletOnly()"
 				[walletINR]="toWallet()"
 				[money]="inr"
@@ -768,7 +787,7 @@
 					<tbody>
 						<tr>
 							<td class="text-start">{{ 'cn_refund_note_row' | transloco: { number: n.number } }}</td>
-							<td class="text-end">{{ inr(n.totalINR) }}</td>
+							<td class="text-end">{{ inr(split()?.walletINR ?? 0) }}</td>
 						</tr>
 						<tr>
 							<td class="text-start">
@@ -852,7 +871,7 @@
 				@if (settingOff()) { {{ (setOffPlan().restINR > 0 ? 'so_button_rest' : 'so_button') | transloco: { off:
 				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ?
 				'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ? toWallet() :
-				n.totalINR) } }} }
+				refundINR()) } }} }
 			</button>
 		</div>
 	</ng-template>
@@ -872,6 +891,14 @@
 		</div>
 		<div class="modal-body theme-form theme-form-2">
 			<p>{{ 'cn_debit_info' | transloco }}</p>
+			@if (wentBackINR() > 0) {
+			<div
+				class="alert alert-warning py-2"
+				id="cn_debit_owes"
+			>
+				{{ 'cn_debit_owes' | transloco: { amount: inr(wentBackINR()) } }}
+			</div>
+			}
 			<label
 				class="form-label-title"
 				for="cn_debit_reason"

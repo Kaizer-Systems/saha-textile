@@ -65,10 +65,10 @@ export class Otp {
 		if (this.form.controls['email'].invalid || this.pending()) return;
 
 		const address = this.form.value.email as string;
-		await this.authStore.requestLoginOtp(address, 'login');
-		// Always advance. The API accepts the request identically for a registered and an
-		// unregistered address, so stopping here for unknown ones would disclose which is
-		// which; a caller who is not registered simply never receives a code.
+		// The API accepts the request identically for a registered and an unregistered address, so
+		// advancing says nothing about which it is. It refuses, for every address alike, only when no
+		// code can go now: then the page says that and stays.
+		if (!(await this.authStore.requestLoginOtp(address, 'login'))) return;
 		this.sentTo.set(address);
 		this.step.set('verify');
 	}

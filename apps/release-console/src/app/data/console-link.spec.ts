@@ -43,12 +43,12 @@ describe('the console’s live state', () => {
 			[{ status: 200 }, { status: 401 }, { status: 429 }, { status: 500 }, { status: 531 }].map(consoleSilent),
 		).toEqual([false, false, false, false, false]);
 		expect([0, 1, 2, 5, 9].map(backoff)).toEqual([1000, 2000, 4000, 30_000, 30_000]);
-		const at = new Date(2026, 11, 7, 6, 1, 54).getTime();
+		const at = new Date('2026-12-07T06:01:54+05:30').getTime();
 		expect(seenAt(at)).toBe('06:01:54');
 	});
 
 	it('asks the console while a live screen is open, says RECONNECTING when it stops, LIVE on its first answer', async () => {
-		vi.setSystemTime(new Date(2026, 11, 7, 6, 1, 0));
+		vi.setSystemTime(new Date('2026-12-07T06:01:00+05:30'));
 		const { link, refetch } = setUp();
 		expect([link.state(), link.lastSeen(), link.lastSeenWords()]).toEqual(['live', null, '—']);
 		let answer: Response | Error = new Response('{}', { status: 200 });
@@ -94,7 +94,7 @@ describe('the console’s live state', () => {
 	});
 
 	it('hears the stream and every read: a drop says RECONNECTING, any answer LIVE', async () => {
-		vi.setSystemTime(new Date(2026, 11, 7, 6, 1, 0));
+		vi.setSystemTime(new Date('2026-12-07T06:01:00+05:30'));
 		const { link, queries, refetch } = setUp();
 		const fetch = vi.fn(async () => new Response('{}', { status: 200 }));
 		vi.stubGlobal('fetch', fetch);

@@ -52,4 +52,18 @@ describe.skipIf(!hasMongoEnv())('audit trail by module (integration, rs0)', () =
 		const exact = await repo.list({ module: mod, action: `${mod}x.other`, page: 1, pageSize: 50 });
 		expect(exact.items.map((i) => i.action)).toEqual([`${mod}x.other`]);
 	});
+
+	it('puts entries of one moment in one order on every page, so none is on two pages or on none', async () => {
+		const many = Array.from({ length: 23 }, (_, i) => String.fromCharCode(97 + ((i * 7) % 23)));
+		for (const letter of many) await repo.append(entry(`same_${letter}`, `${mod}y.same`));
+		const ids: string[] = [];
+		for (let page = 1; page <= 8; page += 1)
+			ids.push(...(await repo.list({ module: `${mod}y`, page, pageSize: 3 })).items.map((i) => i.id));
+		expect(ids).toEqual(
+			many
+				.map((letter) => `aud_${mod}_same_${letter}`)
+				.sort()
+				.reverse(),
+		);
+	});
 });

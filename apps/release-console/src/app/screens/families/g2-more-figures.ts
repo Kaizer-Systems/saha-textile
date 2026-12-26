@@ -1,4 +1,9 @@
-import { SECURITY_EVENTS_CAP, SPACES_PLAN_BYTES } from '@saha-textile/release-console-contracts';
+import {
+	indiaClock,
+	indiaWords,
+	SECURITY_EVENTS_CAP,
+	SPACES_PLAN_BYTES,
+} from '@saha-textile/release-console-contracts';
 
 import { MONTHS } from './g2-figures';
 
@@ -114,7 +119,7 @@ export function eventLine(e: SecurityEvent): EventLine {
 		cls: block ? 'e' : challenge ? 'w' : '',
 		lv: block ? 'lv-e' : challenge ? 'lv-w' : 'lv-i',
 		word: block ? 'BLOCK' : challenge ? 'CHALL' : e.action.toUpperCase(),
-		time: new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+		time: indiaClock(e.at, true),
 		text: `${e.ip} ${e.method} ${e.path} · ${SOURCE_WORDS[e.source] ?? e.source}${e.rule ? `: ${e.rule}` : ''}`,
 		country: e.country || '··',
 	};
@@ -225,11 +230,10 @@ export function auditTimeline(entries: AuditEntry[], n = 7): TimelineDay[] {
 	const latest = [...entries].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-n);
 	const days: TimelineDay[] = [];
 	for (const [i, e] of latest.entries()) {
-		const at = new Date(e.at);
-		const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+		const day = indiaWords(e.at, { day: 'numeric', month: 'long' });
 		const row = {
 			key: `${e.at} ${i}`,
-			time: at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+			time: indiaClock(e.at),
 			tone: /fail|refused/.test(e.action) ? 'r' : '',
 			text: `${e.action} · ${e.detail}`,
 		};

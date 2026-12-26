@@ -1,0 +1,497 @@
+import type { VoucherDraft } from '@saha-textile/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { claimKey, type PostingRequest } from '../src/ledger/ledger.service';
+
+import {
+	accountant,
+	administrator,
+	entry,
+	filed,
+	ledgerBench,
+	line,
+	lock,
+	refusal,
+	stale,
+	type BenchOptions,
+} from './api-books-ledger';
+
+/**
+ * The general ledger where a month is shut or someone else was first: a late document's entry on its true day, on the
+ * first open day, or refused with that day; what holds a document's undo; drafts used once; month locks, filings
+ * taken back, and what the grid shows of a month someone reopened.
+ */
+
+beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T06:30:00.000Z') }));
+afterAll(() => void vi.useRealTimers());
+
+const TX = { session: 'tx' } as never;
+/** A supplier's bill of ₹10,000 and 5% GST, saved in December for a day in October. */
+const BILL = [
+	{ ledger: { role: 'purchases' }, debitPaise: 10_000_00, locationId: 'loc_shop' },
+	{ ledger: { role: 'input_cgst' }, debitPaise: 250_00, locationId: 'loc_shop' },
+	{ ledger: { role: 'input_sgst' }, debitPaise: 250_00, locationId: 'loc_shop' },
+	{ ledger: { role: 'sundry_creditors' }, creditPaise: 10_500_00, locationId: 'loc_shop' },
+];
+/** Tax the business pays itself on a service of ₹1,000: it can't wait on a ledger. */
+const REVERSE_CHARGE = [
+	{ ledger: { id: 'led_rent' }, debitPaise: 180_00, locationId: 'loc_shop' },
+	{ ledger: { role: 'rcm_payable' }, creditPaise: 180_00, locationId: 'loc_shop' },
+];
+const bill = (over: Partial<PostingRequest> = {}): PostingRequest =>
+	({
+		date: '2026-10-05',
+		narration: 'Bill MW/118 · Mahalaxmi Weaves',
+		lines: BILL,
+		source: { type: 'purchaseEntry', id: 'pe_1', number: 'PE/26-27/000031' },
+		idempotencyKey: 'purchaseEntry:pe_1',
+		...over,
+	}) as PostingRequest;
+const post = async (options: BenchOptions, over: Partial<PostingRequest> = {}) => {
+	const made = ledgerBench(options);
+	const answer = await refusal(made.service.post(bill(over), TX, 'adm_ca'));
+	return { ...made, answer };
+};
+
+describe('a document saved after its month was shut (owner, 23 Dec 2026)', () => {
+	const shutPurchases = { locks: [lock('2026-10', 'purchases', 'locked')] };
+
+	it('is refused with the first open day until the person takes that day', async () => {
+		const refused = (code: string) => [`voucher_problem:${code}`, { bookOn: '2026-11-01' }];
+		expect((await post(shutPurchases)).answer).toEqual(refused('period_locked'));
+		expect((await post({ locks: [lock('2026-10', 'purchases', 'closed_for_staff')] })).answer).toEqual(
+			refused('period_closed_for_staff'),
+		);
+		// October is open in the books, but its return is filed, and this tax can't wait on a ledger.
+		expect(
+			(await post({ filings: [filed('GSTR-3B', '2026-10')] }, { lines: REVERSE_CHARGE } as never)).answer,
+		).toEqual(refused('gst_filed'));
+		// The day accepted is another one: asked again.
+		const other = await post(shutPurchases, { late: { bookOn: '2026-12-01' } });
+		expect(other.answer).toEqual(refused('period_locked'));
+		expect(other.vouchers).toEqual([]);
+	});
+
+	it('goes on the first open day once accepted, or by itself for an automatic posting, keeping its own day', async () => {
+		for (const late of [{ bookOn: '2026-11-01' }, 'automatic'] as const) {
+			const { answer, vouchers } = await post(shutPurchases, { late });
+			expect(answer).toBe('done');
+			expect(vouchers.map((v) => [v.date, v.ownDate, v.narration, v.totalPaise])).toEqual([
+				[
+					'2026-11-01',
+					'2026-10-05',
+					'Bill MW/118 · Mahalaxmi Weaves · dated 2026-10-05, booked on the first open day',
+					10_500_00,
+				],
+			]);
+		}
+	});
+
+	it('keeps its true day when only the return is filed: its input tax waits, and is claimed in the first open return', async () => {
+		const { answer, vouchers, ledgers } = await post({ filings: [filed('GSTR-3B', '2026-10')] });
+		expect(answer).toBe('done');
+		const waiting = ledgers.find((l) => l['name'] === 'GST input awaiting claim')?.['id'];
+		const moved = (index: number) =>
+			vouchers[index]?.lines.map((l) => [l.ledgerId, (l.debitPaise - l.creditPaise) / 100]);
+		expect(vouchers.map((v) => [v.date, v.idempotencyKey, v.ownDate])).toEqual([
+			['2026-10-05', 'purchaseEntry:pe_1', undefined],
+			['2026-11-01', claimKey('purchaseEntry:pe_1'), undefined],
+		]);
+		expect(moved(0)).toEqual([
+			['led_purchases', 10_000],
+			[waiting, 250],
+			[waiting, 250],
+			['led_creditors', -10_500],
+		]);
+		expect(moved(1)).toEqual([
+			['led_cgst_in', 250],
+			[waiting, -250],
+			['led_sgst_in', 250],
+			[waiting, -250],
+		]);
+		expect(vouchers[1]?.narration).toBe(
+			'Input tax claimed in the return for 2026-11 · Bill MW/118 · Mahalaxmi Weaves (dated 2026-10-05)',
+		);
+	});
+
+	it('is refused as before when no month up to today’s takes it, and returns its first voucher when sent again', async () => {
+		const locks = ['2026-10', '2026-11', '2026-12'].map((month) => lock(month, 'purchases', 'locked'));
+		expect((await post({ locks }, { late: 'automatic' })).answer).toBe('voucher_problem:period_locked');
+		const { service, vouchers } = await post({});
+		// Locked since: the same step sent again is no new posting.
+		expect(await service.post(bill(), TX)).toBe(vouchers[0]);
+		expect(vouchers).toHaveLength(1);
+		expect(await service.vouchersOfSource('purchaseEntry', 'pe_1')).toEqual(vouchers);
+	});
+});
+
+describe('the day an entry with no GST is dated when its month is shut (audit A-31)', () => {
+	const day = (locks: BenchOptions['locks'], ...more: [boolean?, string?]) =>
+		ledgerBench({ locks }).service.lateDayFor('2026-10-14', 'supplierPayment', ...more);
+
+	it('is the day itself, the first day of the next month that takes it, or none', async () => {
+		const locked = (month: string) => lock(month, 'purchases', 'locked');
+		const closed = lock('2026-10', 'purchases', 'closed_for_staff');
+		expect(await day([])).toEqual({ postOn: '2026-10-14', why: null });
+		expect(await day([locked('2026-10'), locked('2026-11')])).toEqual({
+			postOn: '2026-12-01',
+			why: 'period_locked',
+		});
+		expect(await day([closed])).toEqual({ postOn: '2026-11-01', why: 'period_closed_for_staff' });
+		expect(await day([closed], true)).toEqual({ postOn: '2026-10-14', why: null });
+		// Asked in October itself, there is no later month yet.
+		expect(await day([locked('2026-10')], false, '2026-10-30')).toEqual({ postOn: null, why: 'period_locked' });
+	});
+
+	it('is open for a source that restates nothing a return reported, though the month’s return is filed', async () => {
+		const { service } = ledgerBench({
+			filings: [filed('GSTR-3B', '2026-10')],
+			locks: [lock('2026-09', 'journal', 'locked')],
+		});
+		expect(await service.dayOpenFor('2026-10-14', 'gstSetOff', 'reg_wb')).toBe(true);
+		expect(await service.dayOpenFor('2026-09-30', 'gstSetOff', 'reg_wb')).toBe(false);
+		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_wb')).toBe(false);
+		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_other')).toBe(true);
+	});
+});
+
+describe('a voucher typed from a draft (B-21)', () => {
+	const typed = (draftId: string) =>
+		({
+			kind: 'payment',
+			date: '2026-12-05',
+			narration: 'December rent',
+			lines: [line('led_rent', 15_000), line('led_bank', -15_000)],
+			reverseOn: null,
+			attachments: [],
+			draftId,
+			idempotencyKey: `from-${draftId}`,
+		}) as never;
+	const draft = (id: string, over: Partial<VoucherDraft> = {}) =>
+		({ id, date: '2026-12-05', postedVoucherId: null, postedNumber: null, key: null, ...over }) as VoucherDraft;
+
+	it('is refused when the draft is gone, or was posted meanwhile, naming the voucher it became', async () => {
+		const drafts = [
+			draft('vd_taken', { postedVoucherId: 'jv_1', postedNumber: 'JV/26-27/000071' }),
+			draft('vd_old', { postedVoucherId: 'jv_2' }),
+		];
+		const { service } = ledgerBench({ drafts });
+		const answer = (id: string) => refusal(service.postByHand(typed(id), administrator));
+		expect(await answer('vd_gone')).toBe('draft_not_found');
+		expect(await answer('vd_taken')).toEqual(['draft_already_posted', { number: 'JV/26-27/000071' }]);
+		// One posted before its number was kept on the draft.
+		expect(await answer('vd_old')).toEqual(['draft_already_posted', { number: '' }]);
+		expect(await refusal(service.draft('vd_taken'))).toEqual([
+			'draft_already_posted',
+			{ number: 'JV/26-27/000071' },
+		]);
+		expect(await refusal(service.draft('vd_old'))).toEqual(['draft_already_posted', { number: '' }]);
+	});
+});
+
+describe('an entry reversed on its own page', () => {
+	const back = { date: '2026-12-10', reason: 'Paid twice', idempotencyKey: 'reverse-rent' };
+
+	it('asks the one resolver who is an Administrator, and without it nobody is', async () => {
+		const isAdministrator = vi.fn(async (id: string) => id === 'adm_owner');
+		const { service } = ledgerBench({ parts: { access: { isAdministrator } } });
+		const known = (userId: string) => ({ userId, permissions: [] }) as never;
+		expect([await service.isSuperAdmin(known('adm_owner')), await service.isSuperAdmin(known('adm_ca'))]).toEqual([
+			true,
+			false,
+		]);
+		expect(await ledgerBench().service.isSuperAdmin(known('adm_owner'))).toBe(false);
+	});
+
+	it('names a member of staff who has left by their record when their advance rests on it', async () => {
+		const shortage = entry({ source: { type: 'cashSettlement', id: 'cs_1', number: null } as never });
+		const { service } = ledgerBench({
+			vouchers: [shortage],
+			parts: {
+				staffAdvances: { onVoucher: async () => ({ employeeId: 'emp_gone', amountPaise: 450_00 }) },
+				employees: { get: async () => null },
+			},
+		});
+		expect(await refusal(service.reverseEntry('jv_rent', back, administrator))).toEqual([
+			'voucher_is_staff_advance',
+			{ name: 'emp_gone', owedINR: 450 },
+		]);
+	});
+
+	it('is refused for a document’s entry, naming the document', async () => {
+		const { service } = ledgerBench({
+			vouchers: [entry({ source: { type: 'expenseBill', id: 'eb_1', number: 'EB/1' } as never })],
+		});
+		expect(await refusal(service.reverseEntry('jv_rent', back, administrator))).toEqual([
+			'voucher_posted_by_document',
+			{ document: 'expenseBill' },
+		]);
+	});
+
+	it('has no day to offer when the books began this month and the month is shut', async () => {
+		const { service } = ledgerBench({
+			vouchers: [entry()],
+			profile: { kind: 'proprietorship', booksStartOn: '2026-12-01' },
+			locks: [lock('2026-11', 'bank', 'locked'), lock('2026-12', 'bank', 'locked')],
+		});
+		expect(await refusal(service.reverse('jv_rent', { ...back, date: '2026-11-30' }, administrator))).toEqual([
+			'books_eve_shut',
+			{ eve: '2026-11-30' },
+		]);
+	});
+
+	it('answers the reversal another click made at the same moment, and passes any other failure on', async () => {
+		const theirs = entry({ id: 'jv_back', reversalOfId: 'jv_rent', idempotencyKey: 'reverse-rent' });
+		const { service, books } = ledgerBench({ vouchers: [entry()] });
+		const clash = (key: string | null) => {
+			books.insertVoucher.mockRejectedValueOnce(new Error('duplicate_voucher_key'));
+			// Not there before the work, nor inside it; there once the insert was refused.
+			books.findVoucherByKey.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+			books.findVoucherByKey.mockResolvedValueOnce(key ? theirs : null);
+			return refusal(service.reverse('jv_rent', back, administrator));
+		};
+		expect(await clash('reverse-rent')).toBe('done');
+		// Someone else reversed it under another key: this one is told so.
+		expect(await clash(null)).toBe('voucher_problem:already_reversed');
+		for (const failure of [new Error('db down'), 'db down']) {
+			books.insertVoucher.mockRejectedValueOnce(failure);
+			await expect(service.reverse('jv_rent', back, administrator)).rejects.toBe(failure);
+		}
+		expect(books.markReversed).not.toHaveBeenCalled();
+	});
+});
+
+describe('a document’s entry undone with its late claim (NB-01)', () => {
+	const source = { type: 'purchaseEntry', id: 'pe_1', number: 'PE/1' } as never;
+	const own = (over = {}) =>
+		entry({
+			id: 'jv_bill',
+			kind: 'document',
+			date: '2026-10-05',
+			source,
+			idempotencyKey: 'purchaseEntry:pe_1',
+			lines: [line('led_purchases', 1_000), line('led_creditors', -1_000)],
+			...over,
+		});
+	const claim = (over = {}) =>
+		entry({
+			id: 'jv_claim',
+			kind: 'document',
+			date: '2026-11-01',
+			source,
+			idempotencyKey: claimKey('purchaseEntry:pe_1'),
+			lines: [line('led_cgst_in', 25), line('led_creditors', -25)],
+			...over,
+		});
+	const undo = (vouchers: ReturnType<typeof entry>[], date: string) => {
+		const made = ledgerBench({ vouchers });
+		return made.service
+			.reverseByKey(
+				'purchaseEntry:pe_1',
+				{ date, reason: 'Entered twice', idempotencyKey: 'undo-the-bill' },
+				TX,
+				'adm_ca',
+			)
+			.then((last) => ({ last, ...made }));
+	};
+
+	it('turns both round, the claim never before its own day, and neither a second time', async () => {
+		const early = await undo([own(), claim()], '2026-10-20');
+		expect(early.vouchers.slice(2).map((v) => [v.reversalOfId, v.date, v.idempotencyKey])).toEqual([
+			['jv_bill', '2026-10-20', 'undo-the-bill'],
+			['jv_claim', '2026-11-01', claimKey('undo-the-bill')],
+		]);
+		const later = await undo([own(), claim()], '2026-12-10');
+		expect(later.vouchers.slice(2).map((v) => [v.reversalOfId, v.date])).toEqual([
+			['jv_bill', '2026-12-10'],
+			['jv_claim', '2026-12-10'],
+		]);
+		const back = entry({ id: 'jv_back', reversalOfId: 'jv_bill', idempotencyKey: 'undone-before' });
+		const again = await undo(
+			[own({ reversedById: 'jv_back' }), claim({ reversedById: 'jv_claim_back' }), back],
+			'2026-12-10',
+		);
+		expect(again.last?.id).toBe('jv_back');
+		expect(again.vouchers).toHaveLength(3);
+	});
+
+	it('is held by a day to come, a matched bank line, a closed cash sheet or a filed return, the claim’s too', async () => {
+		const hold = (options: BenchOptions, on = '2026-12-20') =>
+			ledgerBench(options).service.undoHold(['purchaseEntry:pe_1'], on);
+		const both = [own(), claim()];
+		expect(await hold({ vouchers: both }, '2026-12-21')).toBe('undo_in_future');
+		expect(await hold({ vouchers: both })).toBeNull();
+		expect(
+			await hold({
+				vouchers: both,
+				parts: { bankLines: { linesHolding: async (id: string) => (id === 'jv_claim' ? ['bl_1'] : []) } },
+			}),
+		).toBe('undo_bank_matched');
+		const paidInCash = [own({ lines: [line('led_rent', 500), line('led_cash', -500)] })];
+		const cash = (status: string) => ({
+			cash: { boxes: async () => [{ id: 'box_1', ledgerId: 'led_cash' }], sheetOn: async () => ({ status }) },
+		});
+		expect(await hold({ vouchers: paidInCash, parts: cash('closed') })).toBe('undo_cash_sheet_closed');
+		expect(await hold({ vouchers: paidInCash, parts: cash('open') })).toBeNull();
+		// The claim stands in November, whose return is filed; reversed already, it holds nothing.
+		const filings = [filed('GSTR-3B', '2026-11')];
+		expect(await hold({ vouchers: both, filings })).toBe('undo_gst_filed');
+		expect(await hold({ vouchers: [own(), claim({ reversedById: 'jv_x' })], filings })).toBeNull();
+	});
+});
+
+describe('planned reversals (IB-3)', () => {
+	it('answers with why the books refused one, whatever was thrown, and goes on with the rest', async () => {
+		const gone = entry({
+			id: 'jv_gone',
+			number: 'JV/26-27/000011',
+			reverseOn: '2026-12-01',
+			idempotencyKey: 'gone',
+			lines: [line('led_removed', 900), line('led_bank', -900)],
+		});
+		const { service, books, vouchers } = ledgerBench({ vouchers: [gone, entry({ reverseOn: '2026-12-01' })] });
+		expect(await service.runDueReversals()).toEqual({
+			done: 1,
+			refused: [{ number: 'JV/26-27/000011', why: 'voucher_problem:ledger_unknown' }],
+		});
+		expect(vouchers.at(-1)).toMatchObject({ date: '2026-12-01', reversalOfId: 'jv_rent' });
+		books.insertVoucher.mockRejectedValueOnce('the store hung up');
+		gone.lines = [line('led_rent', 900), line('led_bank', -900)];
+		expect((await service.runDueReversals()).refused).toEqual([
+			{ number: 'JV/26-27/000011', why: 'the store hung up' },
+		]);
+	});
+
+	it('waits on the worklist only once its day has gone by, at the places the person may see', async () => {
+		const due = (id: string, reverseOn: string, locationId = 'loc_shop') =>
+			entry({
+				id,
+				number: id,
+				reverseOn,
+				lines: [line('led_rent', 10, { locationId }), line('led_bank', -10, { locationId })],
+			});
+		const { service, books } = ledgerBench({
+			vouchers: [due('late', '2026-12-01'), due('today', '2026-12-20'), due('away', '2026-12-01', 'loc_godown')],
+			locks: [lock('2026-12', 'bank', 'locked')],
+		});
+		const seen = async (userId: string) =>
+			(await service.reversalsWaiting({ userId } as never)).map((v) => [v.id, v.day, v.why]);
+		expect(await seen('adm_shop')).toEqual([['late', '2026-12-01', 'no_open_month']]);
+		expect(await seen('adm_owner')).toHaveLength(2);
+		// One with no day of its own is not late.
+		books.dueReversals.mockResolvedValueOnce([due('undated', null as never)]);
+		expect(await seen('adm_owner')).toEqual([]);
+	});
+});
+
+describe('what a person reads', () => {
+	it('is the places the request’s guard gives them, before where they work', async () => {
+		const { service, books } = ledgerBench();
+		const see = { every: false, ids: ['loc_godown'] };
+		await service.balances('2026-12-20', { userId: 'adm_shop', reach: { see } } as never);
+		expect(books.balancesAt).toHaveBeenLastCalledWith('2026-12-20', see);
+		await service.balances('2026-12-20', { userId: 'adm_shop' } as never);
+		expect(books.balancesAt).toHaveBeenLastCalledWith('2026-12-20', { every: false, ids: ['loc_shop'] });
+	});
+
+	it('says how a document’s entry is undone, and nothing of it for one typed by hand', async () => {
+		const { service } = ledgerBench({
+			vouchers: [
+				entry(),
+				entry({ id: 'jv_eb', source: { type: 'expenseBill', id: 'eb_1', number: 'EB/1' } as never }),
+				entry({ id: 'jv_line', source: { type: 'bankLine', id: 'bl_1', number: 'NEFT' } as never }),
+			],
+		});
+		const read = async (id: string) => {
+			const { postedByDocument, undoWay } = await service.voucher(id);
+			return [postedByDocument, undoWay];
+		};
+		expect([await read('jv_rent'), await read('jv_eb'), await read('jv_line')]).toEqual([
+			[false, null],
+			[true, 'undo'],
+			[false, null],
+		]);
+	});
+});
+
+describe('month locks and filings', () => {
+	const REGISTRATION = {
+		id: 'reg_wb',
+		active: true,
+		terms: [{ from: '2026-04-01', kind: 'regular', scheme: 'monthly' }],
+	};
+	const parts = {
+		gstDrafts: {
+			listForRegistration: async () => [
+				{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', status: 'approved' },
+			],
+		},
+	};
+
+	it('shows who reopened a month today, and offers a return only when its figures are approved', async () => {
+		const options = {
+			registrations: [REGISTRATION],
+			locks: [
+				lock('2026-09', 'cash', 'open', { reopenedOn: '2026-12-20' }),
+				lock('2026-08', 'cash', 'closed_for_staff', { reopenedOn: '2026-12-20', by: null }),
+				lock('2026-07', 'cash', 'open', { reopenedOn: '2026-12-19' }),
+				lock('2026-06', 'cash', 'locked', { reopenedOn: '2026-12-20' }),
+			],
+		};
+		const grid = await ledgerBench({ ...options, parts }).service.periodGrid();
+		expect(grid.reopened).toEqual([
+			{ month: '2026-09', part: 'cash', byName: 'Rina Ghosh', reopenedOn: '2026-12-20' },
+			{ month: '2026-08', part: 'cash', byName: '', reopenedOn: '2026-12-20' },
+		]);
+		// Reopened yesterday: locked itself again at the end of that day.
+		expect(grid.locks.map((l) => l.state)).toEqual(['open', 'closed_for_staff', 'locked', 'locked']);
+		expect(grid.gstr3bToFile).toEqual([{ gstRegistrationId: 'reg_wb', month: '2026-10' }]);
+		expect((await ledgerBench(options).service.periodGrid()).gstr3bToFile).toEqual([]);
+	});
+
+	it('takes a month out of locked for today only, never of a finalised year, and says when another saved first', async () => {
+		const change = (month: string, state: string) =>
+			({ months: [month], parts: ['cash'], state, reason: 'Till recount' }) as never;
+		const { service, periods, audit } = ledgerBench({
+			locks: [lock('2026-09', 'cash', 'locked'), lock('2026-02', 'cash', 'locked')],
+			parts: {
+				yearCloses: { list: async () => [{ year: '2025-26', closedAt: '2026-09-30', finalised: { on: 'x' } }] },
+			},
+		});
+		expect(await service.lockPeriods(change('2026-09', 'open'), administrator)).toEqual([
+			expect.objectContaining({ month: '2026-09', state: 'open', by: 'adm_owner', reopenedOn: '2026-12-20' }),
+		]);
+		expect(periods.save.mock.calls[0]?.[1]).toEqual(new Map([['2026-09:cash', '2026-12-01T05:00:00.000Z']]));
+		expect((await service.lockPeriods(change('2026-10', 'locked'), administrator))[0]?.reopenedOn).toBeNull();
+		expect(await refusal(service.lockPeriods(change('2026-02', 'open'), administrator))).toEqual([
+			'year_finalised',
+			{ month: '2026-02', part: 'cash', year: '2025-26' },
+		]);
+		audit.append.mockClear();
+		periods.save.mockRejectedValueOnce(stale());
+		expect(await refusal(service.lockPeriods(change('2026-10', 'locked'), accountant))).toBe('period_lock_changed');
+		const down = new Error('db down');
+		periods.save.mockRejectedValueOnce(down);
+		await expect(service.lockPeriods(change('2026-10', 'locked'), accountant)).rejects.toBe(down);
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('takes a filing back only for an Administrator, once, and only one that is there', async () => {
+		const write = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-10', reason: 'Wrong month' };
+		const { service, gstReturns, audit } = ledgerBench({ filings: [filed('GSTR-3B', '2026-10')] });
+		for (const person of [undefined, accountant])
+			expect(await refusal(service.takeBackFiling(write as never, person))).toBe('gst_filing_administrator_only');
+		expect(await refusal(service.takeBackFiling({ ...write, month: '2026-09' } as never, administrator))).toBe(
+			'gst_filing_not_found',
+		);
+		// Pressed twice: the second finds nothing to take back, and is not logged.
+		gstReturns.remove.mockResolvedValueOnce(false);
+		expect(await refusal(service.takeBackFiling(write as never, administrator))).toBe('gst_filing_not_found');
+		expect(audit.append).not.toHaveBeenCalled();
+		expect(await service.takeBackFiling(write as never, administrator)).toEqual({ takenBack: true });
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ actorUserId: 'adm_owner', action: 'accounts.gst.filing_taken_back' }),
+			{ session: 'tx' },
+		);
+	});
+});

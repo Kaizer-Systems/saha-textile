@@ -15,14 +15,13 @@ Master reference of every environment variable across the three phases. **No sec
 
 ## Where values live
 
-| Layer            | Template (committed)                         | Real file (gitignored / deploy-written)                                                | Consumed by                                                             |
-| ---------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| MCP servers      | `.env.mcp.example`                           | `.env.mcp`                                                                             | Cursor MCP (mongodb, postman, github, digitalocean, context7)           |
-| API              | `apps/api/.env.example`                      | `apps/api/.env` (local) · mounted read-only file, `DOTENV_CONFIG_PATH` (deployed)      | `apps/api` (NestJS, loads it via `dotenv/config`) + `adapters-db-mongo` |
-| Developer portal | `apps/developer-portal/.env.example`         | `apps/developer-portal/.env.local` (local only)                                        | Native `portal:persistent` server only; never a Docusaurus child build  |
-| Storefront       | `apps/storefront/public/config.example.json` | `apps/storefront/public/config.json` (localhost defaults committed; deploy overwrites) | Storefront at runtime via `core/config/runtime-config.ts`               |
-| Admin            | `apps/admin/public/config.example.json`      | `apps/admin/public/config.json` (same rule)                                            | Admin at runtime via `core/config/runtime-config.ts`                    |
-| Mongo host port  | — (default 27017 in compose)                 | `docker/mongo/.env` (`MONGO_HOST_PORT`, per-machine)                                   | `docker/mongo/docker-compose.yml` + `scripts/mongo-*.sh`                |
+| Layer           | Template (committed)                         | Real file (gitignored / deploy-written)                                                | Consumed by                                                             |
+| --------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| MCP servers     | `.env.mcp.example`                           | `.env.mcp`                                                                             | Cursor MCP (mongodb, postman, github, digitalocean, context7)           |
+| API             | `apps/api/.env.example`                      | `apps/api/.env` (local) · mounted read-only file, `DOTENV_CONFIG_PATH` (deployed)      | `apps/api` (NestJS, loads it via `dotenv/config`) + `adapters-db-mongo` |
+| Storefront      | `apps/storefront/public/config.example.json` | `apps/storefront/public/config.json` (localhost defaults committed; deploy overwrites) | Storefront at runtime via `core/config/runtime-config.ts`               |
+| Admin           | `apps/admin/public/config.example.json`      | `apps/admin/public/config.json` (same rule)                                            | Admin at runtime via `core/config/runtime-config.ts`                    |
+| Mongo host port | — (default 27017 in compose)                 | `docker/mongo/.env` (`MONGO_HOST_PORT`, per-machine)                                   | `docker/mongo/docker-compose.yml` + `scripts/mongo-*.sh`                |
 
 > **Angular runtime config (locked — no build-time bake-in).** The Angular apps read browser-facing, NON-SECRET config at **runtime**: `provideAppInitializer` fetches `public/config.json` before the app starts and fills the mutable `environment` object (`runtime-config.ts` in each app). No `fileReplacements` for deploy URLs — images are build-once/run-many; the deploy pipeline writes the per-environment `config.json` into the container (roadmap §0d `render-frontend-config`). No secret ever ships in the client bundle; server-only secrets live in the API env (KB §09).
 
@@ -39,16 +38,15 @@ Master reference of every environment variable across the three phases. **No sec
 | `GITHUB_READ_ONLY`             |             —              |            `false`             |               `true`               |                                                                                                                                                                                                                     |
 | `DIGITALOCEAN_API_TOKEN`       |             —              |           test token           |             prod token             | Absent in LOCAL                                                                                                                                                                                                     |
 
-## Developer portal local gate (`apps/developer-portal/.env.local`)
+## Developer portal sign-in (`PORTAL_LOGINS`)
 
-The Identity Loom login is a loopback-only convenience boundary for `pnpm portal:persistent`. It has no database, account collection, registration, roles, password reset, or dependency on the Saha Textile API. The server reads these values before it starts and strips both variables from every Docusaurus, Storybook, TypeDoc, Scalar, and API documentation-build subprocess environment.
+The portal has its own sign-in, the same on a Mac (`pnpm portal:persistent`, `pnpm portal:serve`) and on its server: a login ID or email, then a six-digit PIN. `pnpm portal:logins add | pin <id> | remove <id> | list` keeps the list. It asks for the PIN without showing it, turns it into an Argon2id hash on the Mac, and saves the list twice: in the Mac's own database file, and in Infisical as `PORTAL_LOGINS` (project `saha-textile-tools`, path `/tools`). No portal needs an environment file on a Mac.
 
-| Var                               |  LOCAL   | TEST-E2E | PROD-E2E | Notes                                                                                                                                   |
-| --------------------------------- | :------: | :------: | :------: | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEVELOPER_PORTAL_LOCAL_USERNAME` | required |    —     |    —     | Single local operator name; no default is committed.                                                                                    |
-| `DEVELOPER_PORTAL_LOCAL_PASSWORD` | required |    —     |    —     | Server-side local secret; never logged, indexed, copied into generated portal assets, or reused for customer/operator application auth. |
+| Var             | LOCAL | TEST-E2E |              PROD-E2E               | Notes                                                                                                                                                                               |
+| --------------- | :---: | :------: | :---------------------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORTAL_LOGINS` |   —   |    —     | required (Infisical `/tools`, prod) | Names, emails, login IDs, roles and PIN hashes in one encoded value. Treat it like a password: a six-digit PIN can be found from its hash in hours. Never in git, a log or an input |
 
-This local gate is **not hosted access control**. A hosted portal sits behind Cloudflare Access over the whole host (`DEC-PORTAL-PRIVATE-ACCESS`, answered 2026-12-03); its names live in Infisical `/tools` (`PORTAL_TUNNEL_TOKEN`, and for the release gate `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`, `PORTAL_ACCESS_TEAM`).
+On a server the portal's sign-in comes after Cloudflare Access over the whole host (`DEC-PORTAL-PRIVATE-ACCESS`, answered 2026-12-03, amended twice on 2026-12-25). Access's names live in Infisical `/tools` too (`PORTAL_TUNNEL_TOKEN`, `PORTAL_ACCESS_TEAM`, `PORTAL_ACCESS_AUD`, and for the release gate `PORTAL_LINK_CHECK_CLIENT_ID`, `PORTAL_LINK_CHECK_CLIENT_SECRET`, `PORTAL_ORIGIN_ADDRESS`).
 
 ## API (`apps/api/.env`)
 
@@ -194,4 +192,4 @@ Each environment needs the map files once per map version: run `scripts/geo/uplo
 3. Storefront/admin need nothing — committed localhost `public/config.json` is picked up at app init.
 4. Optional Cursor MCP: `cp .env.mcp.example .env.mcp` → fill LOCAL block; restart Cursor; keep tool count below the active-tool budget documented in `.cursor/rules/mcp-tools.mdc`.
 5. `pnpm lint` also runs the brand naming guard (`scripts/check-naming.sh`).
-6. Optional local developer portal: `cp apps/developer-portal/.env.example apps/developer-portal/.env.local` → choose one local username/password pair → `pnpm portal:persistent`. The server refuses non-loopback hosts.
+6. Optional local developer portal: `pnpm portal:logins add` once → `pnpm portal:persistent`. The server refuses non-loopback hosts.

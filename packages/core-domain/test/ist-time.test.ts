@@ -30,6 +30,17 @@ describe('India time for shoppers', () => {
 		expect(istDayRange('2026-11-24T19:00:00.000Z', '2026-11-25T18:29:00.000Z', 'en')).toBe('25 Nov 2026');
 	});
 
+	it('names the day an end at midnight closes, not the one that starts then', () => {
+		// 1 Dec 12:00 AM IST, picked as the end: the last day shoppers get the price is 30 Nov.
+		const midnight = '2026-11-30T18:30:00.000Z';
+		expect(istDayRange('2026-11-25T04:30:00.000Z', midnight, 'en')).toBe('25–30 Nov 2026');
+		expect(istDayRange('2026-11-29T18:30:00.000Z', midnight, 'en')).toBe('30 Nov 2026');
+		expect(istDayRange(null, midnight, 'bn')).toBe('30 নভেম্বর 2026 পর্যন্ত');
+		// One minute later it runs into 1 Dec, and an end in the afternoon is its own day.
+		expect(istDayRange(null, '2026-11-30T18:31:00.000Z', 'en')).toBe('Until 1 Dec 2026');
+		expect(istDayRange(null, '2026-11-30T12:30:00.000Z', 'en')).toBe('Until 30 Nov 2026');
+	});
+
 	it('says until or from when only one end is set, and nothing when neither is', () => {
 		expect(istDayRange(null, '2026-11-30T18:29:00.000Z', 'en')).toBe('Until 30 Nov 2026');
 		expect(istDayRange(null, '2026-11-30T18:29:00.000Z', 'bn')).toBe('30 নভেম্বর 2026 পর্যন্ত');

@@ -9,24 +9,34 @@ import {
 	PaymentAttempt,
 	PaymentRequest,
 	PURCHASED_ORDER_STATUSES,
+	PURCHASED_STORED_ORDER_STATUSES,
 	PriceZone,
 	Shipment,
+	readOrderSettings,
+	type ShipmentStatus,
 	type BusinessListQuery,
 	type CouponListQuery,
 	type CouponListResponse,
 	type LedgerSide,
 	type Order,
+	type OrderBuyer,
 	type OrderListQuery,
-	type SiteSettingKey,
+	type OrderSettingsRead,
 } from '@saha-textile/contracts';
 import {
 	CouponUsedUpError,
 	DuplicateCouponCodeError,
 	DuplicateOrderKeyError,
+	GstinTakenError,
 	NumberingSettingsUnreadableError,
 	StaleRevisionError,
 	WelcomeCouponTakenError,
 	normalizeForSearch,
+	orderSettingsInUse,
+	supplierSideMissing,
+	earliestOpenEnd,
+	firstMomentAfter,
+	firstMomentOf,
 	type AdminOrderRepository,
 	type BusinessRepository,
 	type CouponRepository,
@@ -35,6 +45,8 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
+	type PaymentRequestEnd,
+	type PaymentRequestChange,
 	type PaymentRequestRepository,
 	type PriceZoneRepository,
 	type ShipmentRepository,
@@ -53,13 +65,17 @@ import {
 	PaymentModel,
 	PaymentRequestModel,
 	PriceZoneModel,
+	STANDING_ORDER_STATUSES,
 	ShipmentModel,
 	SiteSettingModel,
 	SupplierModel,
+	isGstinClash,
 	type OrderDoc,
 	type OrdersBuildDoc,
 } from '../models/index';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
+import { writeSetting } from './write-setting';
+import { orderChanged, withOrderListed } from './insight-order-changes';
 
 type FilterQuery<T> = QueryFilter<T>;
 
@@ -82,12 +98,15 @@ function fromDoc(doc: OrdersBuildDoc | null): Record<string, unknown> | null {
 	return { id: _id, ...rest };
 }
 
-/** India midnight of a `YYYY-MM-DD` day, as an instant. */
-const indiaDayStart = (day: string): Date => new Date(`${day}T00:00:00+05:30`);
-
 /* ---------------------------------------------------------------------------------------------- */
 /* Orders                                                                                          */
 /* ---------------------------------------------------------------------------------------------- */
+
+/** The search words of a buyer's phone: its number with and without its country's code, or the text as it was typed. */
+export function buyerPhoneKeys({ mobile, mobileAsTyped }: Pick<OrderBuyer, 'mobile' | 'mobileAsTyped'>): string[] {
+	const words = mobile ? [mobile.number, `${mobile.countryCallingCode}${mobile.number}`] : [mobileAsTyped ?? ''];
+	return words.map((word) => normalizeForSearch(word)).filter((word) => word.length >= 2);
+}
 
 /** Search words an order is found by: its number in every form, the buyer, extra references. */
 export function orderSearchKeys(order: Order, extra: readonly string[] = []): string[] {
@@ -106,10 +125,7 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 			add(buyer.email);
 			add(buyer.email.split('@')[0]);
 		}
-		if (buyer.mobile) {
-			add(buyer.mobile.number);
-			add(`${buyer.mobile.countryCallingCode}${buyer.mobile.number}`);
-		}
+		for (const word of buyerPhoneKeys(buyer)) add(word);
 		add(buyer.gstin);
 	}
 	for (const text of extra) add(text);
@@ -119,6 +135,8 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 export interface OrderWriteMeta {
 	searchExtras?: readonly string[];
 	attention?: readonly string[];
+	/** Shop checkout: the key of what the order was made from, written when the order is created (see the port). */
+	checkoutKey?: string;
 }
 
 function orderSetFields(
@@ -138,6 +156,9 @@ function orderSetFields(
 	};
 }
 
+/** An order of gift cards alone: nothing to pack or ship; it waits only for its cards to go (NA-21). */
+const GIFT_CARDS_ALONE = { 'lines.0': { $exists: false }, 'giftCards.0': { $exists: true } } as const;
+
 const STATUS_BY_FILTER: Readonly<Record<string, readonly string[]>> = {
 	open: ['open'],
 	awaitingPayment: ['awaiting_payment', 'pending'],
@@ -146,6 +167,7 @@ const STATUS_BY_FILTER: Readonly<Record<string, readonly string[]>> = {
 	packed: ['packed'],
 	shipped: ['shipped', 'out_for_delivery'],
 	delivered: ['delivered'],
+	notDelivered: ['not_delivered'],
 	cancelled: ['cancelled', 'refunded'],
 };
 
@@ -177,8 +199,8 @@ function baseOrderFilter(query: OrderListQuery, kinds: readonly string[] | null)
 	if (query.currency) filter.currency = query.currency;
 	if (query.from || query.to) {
 		const range: Record<string, Date> = {};
-		if (query.from) range.$gte = indiaDayStart(query.from);
-		if (query.to) range.$lt = new Date(indiaDayStart(query.to).getTime() + 86_400_000);
+		if (query.from) range.$gte = new Date(firstMomentOf(query.from));
+		if (query.to) range.$lt = new Date(firstMomentAfter(query.to));
 		filter.createdAt = range;
 	}
 	if (query.productId) filter['lines.productId'] = query.productId;
@@ -294,6 +316,47 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return doc ? toOrder(doc) : null;
 	}
 
+	/**
+	 * Any order of the checkout but a cancelled one, the orders its key holds (`CHECKOUT_ORDER_KEY`): once that order
+	 * is cancelled the same checkout may make a new one. `checkoutKey` and `status` are declared on the schema.
+	 */
+	async findByCheckoutKey(key: string): Promise<Order | null> {
+		const doc = await OrderModel.findOne({
+			// The type and the statuses as `CHECKOUT_ORDER_KEY` has them, so Pay reads the one order and not all of them.
+			checkoutKey: { $eq: key, $type: 'string' },
+			status: { $in: [...STANDING_ORDER_STATUSES] },
+		})
+			.session(joined())
+			.lean<OrderDoc>()
+			.exec();
+		return doc ? toOrder(doc) : null;
+	}
+
+	async listKeepingPieces(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			status: 'awaiting_payment',
+			'lines.held': true,
+		})
+			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	async listUnpaidOfShopper(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			status: 'awaiting_payment',
+			channel: 'shop',
+			attention: { $ne: 'paymentReview' },
+		})
+			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	async create(
 		order: Order,
 		idempotencyKey: string | null,
@@ -302,14 +365,29 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<Order> {
 		const fields = orderSetFields(order, meta, []);
 		try {
-			await OrderModel.create([{ _id: order.id, ...fields, ...(idempotencyKey ? { idempotencyKey } : {}) }], {
-				session: sessionFrom(context),
+			// The Insights rows are a copy of the order: it is listed for their refresh in this same write.
+			await withOrderListed(context, async (session) => {
+				await OrderModel.create(
+					[
+						{
+							_id: order.id,
+							...fields,
+							...(idempotencyKey ? { idempotencyKey } : {}),
+							// The checkout's key: written here only, kept as issued (it never follows the bag afterwards).
+							...(meta.checkoutKey ? { checkoutKey: meta.checkoutKey } : {}),
+						},
+					],
+					{ session },
+				);
+				return { answer: undefined, orderId: order.id };
 			});
 		} catch (error) {
 			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
 			if (duplicate?.code === 11000) {
 				const key = Object.keys(duplicate.keyPattern ?? {})[0];
-				throw new DuplicateOrderKeyError(key === 'idempotencyKey' ? 'idempotencyKey' : 'orderNumber');
+				throw new DuplicateOrderKeyError(
+					key === 'idempotencyKey' || key === 'checkoutKey' ? key : 'orderNumber',
+				);
 			}
 			throw error;
 		}
@@ -333,12 +411,16 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			.exec();
 		if (!current) throw new Error(`Order ${order.id} does not exist`);
 		const fields = orderSetFields({ ...order, revision: expectedRevision + 1 }, meta, current.searchExtras ?? []);
-		const result = await OrderModel.updateOne(
-			{ _id: order.id, revision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
-			{ $set: fields },
-			{ session },
-		).exec();
-		if (result.matchedCount === 0) {
+		// The Insights rows are a copy of the order: it is listed for their refresh in this same write.
+		const matched = await withOrderListed(context, async (within) => {
+			const result = await OrderModel.updateOne(
+				{ _id: order.id, revision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
+				{ $set: fields },
+				{ session: within },
+			).exec();
+			return { answer: result.matchedCount, orderId: result.matchedCount ? order.id : null };
+		});
+		if (matched === 0) {
 			const latest = toOrder(current);
 			const last = latest.history.at(-1);
 			throw new StaleRevisionError(
@@ -362,7 +444,12 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		);
 		const skip = (query.page - 1) * query.pageSize;
 		const [docs, total] = await Promise.all([
-			OrderModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.pageSize).lean<OrderDoc[]>().exec(),
+			OrderModel.find(filter)
+				.sort({ createdAt: -1, _id: -1 })
+				.skip(skip)
+				.limit(query.pageSize)
+				.lean<OrderDoc[]>()
+				.exec(),
 			OrderModel.countDocuments(filter).exec(),
 		]);
 		return { orders: docs.map(toOrder), total };
@@ -389,6 +476,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		out.toPack = await OrderModel.countDocuments({
 			...base,
 			status: { $in: ['placed', 'paid', 'processing'] },
+			$nor: [GIFT_CARDS_ALONE],
 		}).exec();
 		return out;
 	}
@@ -398,8 +486,10 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	): Promise<
 		Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>
 	> {
+		// R1-12: only what the account charges. An order paid by link, bank or cash is settled on its own page.
 		const docs = await OrderModel.find({
 			'buyer.businessId': businessId,
+			placedWith: 'onAccount',
 			'balance.dueINR': { $gt: 0 },
 			status: { $ne: 'cancelled' },
 		})
@@ -461,9 +551,23 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
+	async listGiftCardOrdersPlaced(limit: number, after: string | null): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			...GIFT_CARDS_ALONE,
+			status: 'placed',
+			...(after ? { _id: { $gt: after } } : {}),
+		})
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	/**
 	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money,
-	 * oldest first: money left that isn't settled yet, or something paid on an order not shipped yet.
+	 * oldest first: money left that isn't settled yet, or something paid on an order not shipped yet. A placed order of
+	 * gift cards alone isn't one: its cards were sold when they were issued, and their money is Gift cards outstanding.
 	 */
 	async listHoldingCustomerMoney(): Promise<Order[]> {
 		const docs = await OrderModel.find({
@@ -472,6 +576,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 				{
 					status: { $in: ['open', 'awaiting_payment', 'placed', 'processing', 'packed'] },
 					'balance.paidINR': { $gt: 0 },
+					$nor: [{ ...GIFT_CARDS_ALONE, status: 'placed' }],
 				},
 			],
 		})
@@ -512,6 +617,8 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			status: { $in: ['placed', 'processing'] },
 			channel: { $ne: 'counter' },
 			shipsFromLocationId: null,
+			// Gift cards go by email: an order of them alone never waits for a place.
+			$nor: [GIFT_CARDS_ALONE],
 		})
 			.sort({ createdAt: 1 })
 			.limit(limit)
@@ -552,7 +659,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	async countPlacedByCustomer(customerId: string): Promise<number> {
 		return OrderModel.countDocuments({
 			$or: [{ 'buyer.customerId': customerId }, { userId: customerId }],
-			status: { $in: ['placed', 'paid', 'processing', 'packed', 'shipped', 'out_for_delivery', 'delivered'] },
+			status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] },
 		}).exec();
 	}
 }
@@ -601,6 +708,16 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		return paymentOf(await PaymentModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 	}
 
+	async claimForPayout(paymentIds: readonly string[], context: TransactionContext): Promise<void> {
+		if (!paymentIds.length) return;
+		// One order of ids for every import, so two files holding the same payments never wait for each other in a ring.
+		await PaymentModel.updateMany(
+			{ _id: { $in: [...paymentIds].sort() } },
+			{ $inc: { payoutsRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null> {
 		return paymentOf(
 			await PaymentModel.findOne({ gatewayKey: `${gateway}:${reference}` })
@@ -608,6 +725,44 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 				.lean<OrdersBuildDoc>()
 				.exec(),
 		);
+	}
+
+	async listByReceiptNumber(receiptNumber: string, context?: TransactionContext): Promise<OrderPayment[]> {
+		const docs = await PaymentModel.find({ receiptNumber })
+			.setOptions({ strictQuery: false })
+			.sort({ recordedAt: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => paymentOf(doc) as OrderPayment);
+	}
+
+	/**
+	 * A-31: the claim that takes a payment back once. Only a payment still received, with nothing refunded and nothing
+	 * a refund has claimed, goes to `void` with its mark; anything else is left as it is.
+	 */
+	async voidPayment(
+		paymentId: string,
+		voided: NonNullable<OrderPayment['voided']>,
+		context: TransactionContext,
+	): Promise<boolean> {
+		const none = (field: string) => ({ $or: [{ [field]: { $exists: false } }, { [field]: null }, { [field]: 0 }] });
+		const result = await PaymentModel.updateOne(
+			{ _id: paymentId, state: 'received', $and: [none('refundClaimedPaise'), none('refundedINR')] },
+			{ $set: { state: 'void', voided } },
+			{ session: sessionFrom(context), strict: false },
+		)
+			// The refund figures are not declared paths: without this the guard on them would be dropped from the filter.
+			.setOptions({ strictQuery: false })
+			.exec();
+		if (result.modifiedCount !== 1) return false;
+		// How the order was paid, in the Insights rows, is a copy of its payments: the order is listed for their refresh.
+		const taken = await PaymentModel.findById(paymentId, { orderId: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<{ orderId?: string }>()
+			.exec();
+		await orderChanged(taken?.orderId, sessionFrom(context));
+		return true;
 	}
 
 	/**
@@ -658,6 +813,7 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			.exec();
 		const payment = paymentOf(doc);
 		if (!payment) throw new Error('payment_not_found');
+		await orderChanged(payment.orderId, sessionFrom(context));
 		return payment;
 	}
 
@@ -683,7 +839,6 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 			// `receivedOn` isn't in the payment schema; without this, Mongoose would drop it from the filter.
 			.setOptions({ strictQuery: false })
 			.sort({ receivedOn: 1, _id: 1 })
-			.limit(5000)
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
@@ -696,18 +851,22 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 		const { _id, refundClaimedINR, ...rest } = toDoc(parsed) as OrdersBuildDoc & { refundClaimedINR?: number };
 		void refundClaimedINR;
 		const gatewayKey = parsed.gateway?.reference ? `${parsed.gateway.id}:${parsed.gateway.reference}` : null;
-		await PaymentModel.updateOne(
-			{ _id },
-			{
-				$set: {
-					...rest,
-					gatewayKey,
-					referenceKey: parsed.reference ? normalizeForSearch(parsed.reference) : null,
+		// How the order was paid and what the gateway kept, in the Insights rows, are a copy of its payments: the order
+		// is listed for their refresh in this same write.
+		return withOrderListed(context, async (session) => {
+			await PaymentModel.updateOne(
+				{ _id },
+				{
+					$set: {
+						...rest,
+						gatewayKey,
+						referenceKey: parsed.reference ? normalizeForSearch(parsed.reference) : null,
+					},
 				},
-			},
-			{ upsert: true, session: sessionFrom(context) },
-		).exec();
-		return parsed;
+				{ upsert: true, session },
+			).exec();
+			return { answer: parsed, orderId: parsed.orderId };
+		});
 	}
 }
 
@@ -724,6 +883,18 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map((doc) => PaymentAttempt.parse(fromDoc(doc)));
+	}
+
+	async claim(attempt: PaymentAttempt): Promise<boolean> {
+		const { _id, ...rest } = toDoc(PaymentAttempt.parse(attempt));
+		const result = await PaymentAttemptModel.updateOne({ _id }, { $setOnInsert: rest }, { upsert: true })
+			.exec()
+			.catch((error: unknown) => {
+				// Two upserts of one id at the same instant: the database lets the other one in.
+				if ((error as { code?: number }).code !== 11000) throw error;
+				return null;
+			});
+		return result?.upsertedCount === 1;
 	}
 
 	async save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt> {
@@ -750,6 +921,16 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 	}
 }
 
+/**
+ * A stored payment request as the port hands it out. The link is never read from the database: a row written before
+ * links were worked out may still hold one until release step 0073 has blanked it, and it must not leave with the
+ * request.
+ */
+function requestOf(doc: OrdersBuildDoc | null): PaymentRequest | null {
+	const plain = fromDoc(doc);
+	return plain ? PaymentRequest.parse({ ...plain, ourUrl: null }) : null;
+}
+
 export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 	async listByOrder(orderId: string): Promise<PaymentRequest[]> {
 		const docs = await PaymentRequestModel.find({ orderId })
@@ -757,38 +938,46 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			.session(joined())
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => PaymentRequest.parse(fromDoc(doc)));
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
 	}
 
 	async findById(id: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(await PaymentRequestModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
-		return doc ? PaymentRequest.parse(doc) : null;
+		return requestOf(await PaymentRequestModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 	}
 
 	async findByTokenHash(tokenHash: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(
+		return requestOf(
 			await PaymentRequestModel.findOne({ tokenHash }).session(joined()).lean<OrdersBuildDoc>().exec(),
 		);
-		return doc ? PaymentRequest.parse(doc) : null;
+	}
+
+	async rekeyToken(id: string, from: string, to: string): Promise<boolean> {
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, tokenHash: from },
+			{ $set: { tokenHash: to, ourUrl: null } },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 
 	async findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null> {
-		const doc = fromDoc(
+		return requestOf(
 			await PaymentRequestModel.findOne({ gatewayKey: `${gateway}:${gatewayRequestId}` })
 				.session(joined())
 				.lean<OrdersBuildDoc>()
 				.exec(),
 		);
-		return doc ? PaymentRequest.parse(doc) : null;
 	}
 
 	async save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest> {
-		const parsed = PaymentRequest.parse(request);
-		const { _id, ...rest } = toDoc(parsed);
+		// The link is never stored, whatever the caller holds: it is worked out from the id when an answer needs it.
+		const parsed = PaymentRequest.parse({ ...request, ourUrl: null });
+		const { _id, tokenHash, ...rest } = toDoc(parsed);
 		const gatewayKey = parsed.gatewayRequestId ? `${parsed.gateway}:${parsed.gatewayRequestId}` : null;
 		await PaymentRequestModel.updateOne(
 			{ _id },
-			{ $set: { ...rest, gatewayKey } },
+			// The token's hash is written with the request's first save only (`rekeyToken` is the one later write), so a
+			// save from a copy read before a new token was given cannot put the old hash back.
+			{ $set: { ...rest, gatewayKey }, $setOnInsert: { tokenHash } },
 			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return parsed;
@@ -801,7 +990,62 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			.limit(limit)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
-		return docs.map((doc) => PaymentRequest.parse(fromDoc(doc)));
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
+	}
+
+	async listToAskAgain(now: Date, limit: number): Promise<PaymentRequest[]> {
+		const docs = await PaymentRequestModel.find({
+			status: { $ne: 'active' },
+			askAgainAt: { $type: 'string', $lte: now.toISOString() },
+		})
+			.sort({ askAgainAt: 1 })
+			.limit(limit)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => requestOf(doc) as PaymentRequest);
+	}
+
+	async change(
+		id: string,
+		from: readonly PaymentRequest['status'][] | null,
+		set: PaymentRequestChange,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const session = sessionFrom(context);
+		const { gatewayRequestId } = set;
+		// `gatewayKey` is worked out from the gateway and its own id: it is written with the id, in this same write. A
+		// request's gateway never changes, so reading it first is safe.
+		const row = gatewayRequestId
+			? await PaymentRequestModel.findById(id)
+					.session(session ?? null)
+					.lean<OrdersBuildDoc>()
+					.exec()
+			: null;
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, ...(from ? { status: { $in: [...from] } } : {}) },
+			{ $set: { ...set, ...(row ? { gatewayKey: `${String(row['gateway'])}:${gatewayRequestId}` } : {}) } },
+			{ session },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
+	async addAttempts(id: string, attempts: PaymentRequest['attempts'], context?: TransactionContext): Promise<void> {
+		for (const attempt of attempts) {
+			const { gatewayReference } = attempt;
+			await PaymentRequestModel.updateOne(
+				{ _id: id, ...(gatewayReference ? { 'attempts.gatewayReference': { $ne: gatewayReference } } : {}) },
+				{ $push: { attempts: attempt } },
+				{ session: sessionFrom(context) },
+			).exec();
+		}
+	}
+
+	async addSend(id: string, send: PaymentRequest['sends'][number], context?: TransactionContext): Promise<void> {
+		await PaymentRequestModel.updateOne(
+			{ _id: id },
+			{ $push: { sends: send } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null> {
@@ -817,7 +1061,7 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 		)
 			.lean<OrdersBuildDoc>()
 			.exec();
-		return doc ? PaymentRequest.parse(fromDoc(doc)) : null;
+		return requestOf(doc);
 	}
 
 	async releaseCancel(id: string, holder: string): Promise<void> {
@@ -825,6 +1069,15 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			{ _id: id, cancelClaimBy: holder },
 			{ $set: { cancelClaimBy: null, cancelClaimUntil: null } },
 		).exec();
+	}
+
+	async endActive(id: string, end: PaymentRequestEnd, context: TransactionContext): Promise<boolean> {
+		const result = await PaymentRequestModel.updateOne(
+			{ _id: id, status: 'active' },
+			{ $set: { ...end, askAgainAt: new Date().toISOString() } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
 	}
 }
 
@@ -847,6 +1100,29 @@ export class MongoShipmentRepository implements ShipmentRepository {
 			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return parsed;
+	}
+
+	/**
+	 * The guarded save a parcel's end and its correction go through: the filter names the status the caller read, so the
+	 * write lands only while the parcel is still there. A parcel saved before statuses has none: it reads Delivered
+	 * with a delivery day and Shipped without, as `shipmentStatusOf` reads it. `status` and `deliveredOn` are declared
+	 * on the schema, so the filter is never dropped.
+	 */
+	async saveIfStatus(shipment: Shipment, was: ShipmentStatus, context?: TransactionContext): Promise<boolean> {
+		const parsed = Shipment.parse(shipment);
+		const { _id, ...rest } = toDoc(parsed);
+		const still: QueryFilter<OrdersBuildDoc> =
+			was === 'shipped'
+				? { $or: [{ status: 'shipped' }, { status: null, deliveredOn: null }] }
+				: was === 'delivered'
+					? { $or: [{ status: 'delivered' }, { status: null, deliveredOn: { $ne: null } }] }
+					: { status: was };
+		const result = await ShipmentModel.updateOne(
+			{ _id, ...still },
+			{ $set: { ...rest, trackingKey: normalizeForSearch(parsed.trackingNumber) } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.matchedCount === 1;
 	}
 
 	async courierNames(limit: number): Promise<string[]> {
@@ -910,6 +1186,7 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		legalName: row.legalName,
 		tradeName: (row.tradeName as string | undefined) ?? (row.shortName as string | undefined) ?? '',
 		businessType: row.businessType ?? 'other',
+		kind: row.kind ?? null,
 		gstin: row.gstin ?? null,
 		pan: row.pan ?? null,
 		stateCode: row.stateCode ?? '',
@@ -923,6 +1200,11 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 			name: String((contact as { name?: unknown }).name || row.legalName),
 		})),
 		roles: row.roles ?? { supplier: true, customer: null },
+		// The supplier's own fields, read only when all of them were saved (nothing is assumed for a missing one).
+		supplier:
+			supplierSideMissing(row).length === 0
+				? { paymentTermsDays: row.paymentTermsDays, usesItemCodes: row.usesItemCodes, taxType: row.taxType }
+				: null,
 		setOff: row.setOff ?? { mode: 'never' },
 		active: row.active ?? true,
 		notes: row.notes ?? null,
@@ -969,7 +1251,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 		delete anyStanding['roles.customer.standing'];
 		const [docs, total, all, customer, supplier, both, creditOnHold, blocked] = await Promise.all([
 			SupplierModel.find(filter)
-				.sort({ legalName: 1 })
+				.sort({ legalName: 1, _id: 1 })
 				.skip(skip)
 				.limit(query.pageSize)
 				.lean<OrdersBuildDoc[]>()
@@ -1040,6 +1322,11 @@ export class MongoBusinessRepository implements BusinessRepository {
 			phone: accounts?.mobile ? `+${accounts.mobile.countryCallingCode} ${accounts.mobile.number}` : null,
 			email: accounts?.email ?? null,
 			roles: parsed.roles,
+			// The party's GST kind, and the supplier's own fields while it has them: the same fields the Suppliers form
+			// writes, so the purchases module reads one complete record whichever form saved it. A business that stops
+			// selling to us keeps the terms it had (its old bills still read them); they are never blanked here.
+			...(parsed.kind ? { kind: parsed.kind } : {}),
+			...(parsed.supplier ?? {}),
 			setOff: parsed.setOff,
 			active: parsed.active,
 			notes: parsed.notes,
@@ -1047,19 +1334,28 @@ export class MongoBusinessRepository implements BusinessRepository {
 			updatedAt: parsed.updatedAt,
 			deletedAt: null,
 		};
-		if (expectedRevision === null) {
-			await SupplierModel.updateOne(
-				{ _id: parsed.id },
-				{ $set: { ...set, createdAt: parsed.createdAt } },
-				{ upsert: true, session },
-			).exec();
-		} else {
-			const result = await SupplierModel.updateOne(
-				{ _id: parsed.id, businessRevision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision },
-				{ $set: set },
-				{ session },
-			).exec();
-			if (result.matchedCount === 0) throw new StaleRevisionError('business', parsed.id);
+		try {
+			if (expectedRevision === null) {
+				await SupplierModel.updateOne(
+					{ _id: parsed.id },
+					{ $set: { ...set, createdAt: parsed.createdAt } },
+					{ upsert: true, session },
+				).exec();
+			} else {
+				const result = await SupplierModel.updateOne(
+					{
+						_id: parsed.id,
+						businessRevision: expectedRevision === 0 ? { $in: [0, null] } : expectedRevision,
+					},
+					{ $set: set },
+					{ session },
+				).exec();
+				if (result.matchedCount === 0) throw new StaleRevisionError('business', parsed.id);
+			}
+		} catch (error) {
+			// Two saves of one GSTIN at once: the one-party-per-GSTIN index lets one through; the other is told so.
+			if (isGstinClash(error)) throw new GstinTakenError(parsed.gstin);
+			throw error;
 		}
 		return { ...parsed, revision: (expectedRevision ?? -1) + 1 };
 	}
@@ -1090,36 +1386,82 @@ export class MongoLedgerRepository implements LedgerRepository {
 		return Math.round((row?.total ?? 0) * 100) / 100;
 	}
 
+	async balances(side: LedgerSide): Promise<Map<string, number>> {
+		const rows = await LedgerEntryModel.aggregate<{ _id: string; total: number }>([
+			{ $match: { side } },
+			{ $group: { _id: '$businessId', total: { $sum: '$amountINR' } } },
+		]).exec();
+		return new Map(
+			rows
+				.map(({ _id, total }) => [_id, Math.round(total * 100) / 100] as const)
+				.filter(([, total]) => total !== 0),
+		);
+	}
+
 	async list(
 		businessId: string,
 		side: LedgerSide,
 		range: { from?: string; to?: string; page: number; pageSize: number },
 	): Promise<{ rows: LedgerEntry[]; total: number; openingINR: number }> {
 		const at: Record<string, string> = {};
-		if (range.from) at.$gte = indiaDayStart(range.from).toISOString();
-		if (range.to) at.$lt = new Date(indiaDayStart(range.to).getTime() + 86_400_000).toISOString();
+		if (range.from) at.$gte = firstMomentOf(range.from);
+		if (range.to) at.$lt = firstMomentAfter(range.to);
 		const filter: FilterQuery<OrdersBuildDoc> = { businessId, side, ...(Object.keys(at).length ? { at } : {}) };
-		const [docs, total, opening] = await Promise.all([
+		const skipped = (range.page - 1) * range.pageSize;
+		const [docs, total, opening, earlier] = await Promise.all([
 			LedgerEntryModel.find(filter)
 				.sort({ at: 1, _id: 1 })
-				.skip((range.page - 1) * range.pageSize)
+				.skip(skipped)
 				.limit(range.pageSize)
 				.lean<OrdersBuildDoc[]>()
 				.exec(),
 			LedgerEntryModel.countDocuments(filter).exec(),
 			range.from
 				? LedgerEntryModel.aggregate<{ total: number }>([
-						{ $match: { businessId, side, at: { $lt: indiaDayStart(range.from).toISOString() } } },
+						{ $match: { businessId, side, at: { $lt: firstMomentOf(range.from) } } },
+						{ $group: { _id: null, total: { $sum: '$amountINR' } } },
+					]).exec()
+				: Promise.resolve([] as Array<{ total: number }>),
+			// A later page opens on the balance the pages before it closed on.
+			skipped
+				? LedgerEntryModel.aggregate<{ total: number }>([
+						{ $match: filter },
+						{ $sort: { at: 1, _id: 1 } },
+						{ $limit: skipped },
 						{ $group: { _id: null, total: { $sum: '$amountINR' } } },
 					]).exec()
 				: Promise.resolve([] as Array<{ total: number }>),
 		]);
-		return { rows: docs.map((doc) => LedgerEntry.parse(fromDoc(doc))), total, openingINR: opening[0]?.total ?? 0 };
+		const openingINR = Math.round(((opening[0]?.total ?? 0) + (earlier[0]?.total ?? 0)) * 100) / 100;
+		return { rows: docs.map((doc) => LedgerEntry.parse(fromDoc(doc))), total, openingINR };
 	}
 
 	async findById(id: string): Promise<LedgerEntry | null> {
 		const doc = fromDoc(await LedgerEntryModel.findById(id).lean<OrdersBuildDoc>().exec());
 		return doc ? LedgerEntry.parse(doc) : null;
+	}
+
+	async findReversalOf(businessId: string, id: string, context?: TransactionContext): Promise<LedgerEntry | null> {
+		const doc = fromDoc(
+			await LedgerEntryModel.findOne({ businessId, reversalOf: id })
+				.session(sessionFrom(context) ?? null)
+				.lean<OrdersBuildDoc>()
+				.exec(),
+		);
+		return doc ? LedgerEntry.parse(doc) : null;
+	}
+
+	async setOffsOf(businessIds: readonly string[]): Promise<LedgerEntry[]> {
+		const docs = await LedgerEntryModel.find({
+			businessId: { $in: [...businessIds] },
+			side: 'receivable',
+			kind: { $in: ['setOff', 'reversal'] },
+		})
+			.sort({ at: 1, _id: 1 })
+			.session(joined())
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => LedgerEntry.parse(fromDoc(doc)));
 	}
 
 	async forDocument(documentId: string, context?: TransactionContext): Promise<LedgerEntry[]> {
@@ -1135,47 +1477,6 @@ export class MongoLedgerRepository implements LedgerRepository {
 /* ---------------------------------------------------------------------------------------------- */
 /* Settings kept as typed site settings, with a revision check                                     */
 /* ---------------------------------------------------------------------------------------------- */
-
-async function readSetting<T>(key: SiteSettingKey, parse: (value: unknown) => T, fallback: () => T): Promise<T> {
-	const doc = await SiteSettingModel.findById(key).lean<{ value?: unknown }>().exec();
-	if (!doc?.value) return fallback();
-	try {
-		return parse(doc.value);
-	} catch {
-		return fallback();
-	}
-}
-
-async function writeSetting<T extends { revision: number }>(
-	key: SiteSettingKey,
-	value: T,
-	expectedRevision: number,
-): Promise<T> {
-	const next = { ...value, revision: expectedRevision + 1 };
-	if (expectedRevision === 0) {
-		// The first save, when the record may not exist yet, is one guarded write: it matches a record still at revision 0
-		// (or one made without a revision) and inserts when there is none. A record someone saved a moment ago no longer
-		// matches, and the insert this then tries is refused by its `_id`, so two first saves at once save one (it used
-		// to look first and then write over whatever was there by then).
-		try {
-			await SiteSettingModel.updateOne(
-				{ _id: key, 'value.revision': { $in: [0, null] } },
-				{ $set: { value: next } },
-				{ upsert: true },
-			).exec();
-		} catch (error) {
-			if ((error as { code?: number }).code !== 11000) throw error;
-			throw new StaleRevisionError('setting', key);
-		}
-		return next;
-	}
-	const result = await SiteSettingModel.updateOne(
-		{ _id: key, 'value.revision': expectedRevision },
-		{ $set: { value: next } },
-	).exec();
-	if (result.matchedCount === 0) throw new StaleRevisionError('setting', key);
-	return next;
-}
 
 export class MongoDocumentNumberingRepository implements DocumentNumberingRepository {
 	async get(): Promise<DocumentNumberingSettings> {
@@ -1214,11 +1515,12 @@ export class MongoDocumentNumberingRepository implements DocumentNumberingReposi
 
 export class MongoOrderSettingsRepository implements OrderSettingsRepository {
 	async get(): Promise<OrderSettings> {
-		return readSetting(
-			'orders.settings',
-			(value) => OrderSettings.parse(value),
-			() => OrderSettings.parse({}),
-		);
+		return orderSettingsInUse(await this.read());
+	}
+
+	async read(): Promise<OrderSettingsRead> {
+		const doc = await SiteSettingModel.findById('orders.settings').lean<{ value?: unknown }>().exec();
+		return readOrderSettings(doc?.value);
 	}
 
 	async save(settings: OrderSettings, expectedRevision: number): Promise<OrderSettings> {
@@ -1269,17 +1571,20 @@ const couponFromDoc = (doc: OrdersBuildDoc): Coupon => {
 	return Coupon.parse(raw);
 };
 
+/** One use row per coupon and order: the id itself is the once-only key. */
+const useIdOf = (couponId: string, orderId: string): string => `${couponId}:${orderId}`;
+
 export class MongoCouponRepository implements CouponRepository {
 	async list(query: CouponListQuery, now: Date): Promise<CouponListResponse> {
-		const nowIso = now.toISOString();
+		const open = earliestOpenEnd(now).toISOString();
 		const base: FilterQuery<OrdersBuildDoc> = { deletedAt: null };
 		if (query.q) {
 			const pattern = new RegExp(escapeRegex(query.q), 'i');
 			base.$or = [{ code: pattern }, { title: pattern }];
 		}
 		if (query.welcome) base.newsletterWelcome = true;
-		const expired = { validUntil: { $ne: null, $lt: nowIso } };
-		const notExpired = { $or: [{ validUntil: null }, { validUntil: { $gte: nowIso } }] };
+		const expired = { validUntil: { $ne: null, $lt: open } };
+		const notExpired = { $or: [{ validUntil: null }, { validUntil: { $gte: open } }] };
 		const byFilter = (name: string): FilterQuery<OrdersBuildDoc> => {
 			if (name === 'on') return { $and: [base, { enabled: true }, notExpired] };
 			if (name === 'off') return { $and: [base, { enabled: false }] };
@@ -1314,7 +1619,7 @@ export class MongoCouponRepository implements CouponRepository {
 					validUntil: coupon.validUntil,
 					newsletterWelcome: coupon.newsletterWelcome,
 					appliesTo: coupon.scope.kind,
-					expired: !!coupon.validUntil && coupon.validUntil < nowIso,
+					expired: !!coupon.validUntil && coupon.validUntil < open,
 				};
 			}),
 			total,
@@ -1342,11 +1647,10 @@ export class MongoCouponRepository implements CouponRepository {
 			[`channels.${channel}`]: true,
 			$and: [
 				{ $or: [{ validFrom: null }, { validFrom: { $lte: nowIso } }] },
-				{ $or: [{ validUntil: null }, { validUntil: { $gte: nowIso } }] },
+				{ $or: [{ validUntil: null }, { validUntil: { $gte: earliestOpenEnd(now).toISOString() } }] },
 			],
 		})
 			.sort({ code: 1 })
-			.limit(200)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map(couponFromDoc);
@@ -1441,21 +1745,26 @@ export class MongoCouponRepository implements CouponRepository {
 	 * MC-12: the order's use row first, then the count, in one transaction (the caller's, else one of its own). A use
 	 * already counted for this order is found by its row and changes nothing; two settlers writing the row at the same
 	 * moment conflict, and the one MongoDB retries finds the other's row. Past the limit, the error undoes the row.
+	 *
+	 * Every use writes the coupon itself, so two uses of one coupon never pass each other: the later one conflicts and is
+	 * run again after the first has finished. The buyer's own rows are therefore counted after that write, when every
+	 * use before this one is there to be read; no key of its own is needed for the limit per customer.
 	 */
 	async recordUse(
 		couponId: string,
 		buyerKey: string,
 		orderId: string,
 		context?: TransactionContext,
+		held = false,
 	): Promise<boolean> {
 		const session = sessionFrom(context);
 		if (!session)
 			return new MongoTransactionManager().withTransaction((own) =>
-				this.recordUse(couponId, buyerKey, orderId, own),
+				this.recordUse(couponId, buyerKey, orderId, own, held),
 			);
-		const id = `${couponId}:${orderId}`;
+		const id = useIdOf(couponId, orderId);
 		if (await CouponUseModel.exists({ _id: id }).session(session).exec()) return false;
-		await CouponUseModel.create([{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString() }], {
+		await CouponUseModel.create([{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString(), held }], {
 			session,
 		});
 		const updated = await CouponModel.findOneAndUpdate(
@@ -1463,10 +1772,56 @@ export class MongoCouponRepository implements CouponRepository {
 			{ $inc: { usedCount: 1 } },
 			{ session },
 		)
-			.lean()
+			.lean<OrdersBuildDoc & { usesPerCustomer?: unknown }>()
 			.exec();
 		if (!updated) throw new CouponUsedUpError(couponId);
+		// Read by the coupon's own shape, as the quote reads it: a coupon saved without the field has its default.
+		const perBuyer = Coupon.shape.usesPerCustomer.parse(updated.usesPerCustomer);
+		if (perBuyer !== null) {
+			const theirs = await CouponUseModel.countDocuments({ couponId, buyerKey }).session(session).exec();
+			if (theirs > perBuyer) throw new CouponUsedUpError(couponId, 'buyer');
+		}
 		return true;
+	}
+
+	/** Placed: the held row is spent in place, with no write to the coupon; a row let go earlier is counted again. */
+	async keepUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session)
+			return new MongoTransactionManager().withTransaction((own) =>
+				this.keepUse(couponId, buyerKey, orderId, own),
+			);
+		const id = useIdOf(couponId, orderId);
+		const kept = await CouponUseModel.updateOne({ _id: id }, { $set: { held: false } }, { session }).exec();
+		if (kept.matchedCount) return;
+		await CouponUseModel.create(
+			[{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString(), held: false }],
+			{ session },
+		);
+		await CouponModel.updateOne({ _id: couponId }, { $inc: { usedCount: 1 } }, { session }).exec();
+	}
+
+	/** The row first: a second release finds none and leaves the count alone, so a use comes back once. */
+	async releaseUse(couponId: string, orderId: string, context?: TransactionContext): Promise<boolean> {
+		const session = sessionFrom(context);
+		if (!session)
+			return new MongoTransactionManager().withTransaction((own) => this.releaseUse(couponId, orderId, own));
+		const gone = await CouponUseModel.deleteOne({ _id: useIdOf(couponId, orderId) }, { session }).exec();
+		if (!gone.deletedCount) return false;
+		await CouponModel.updateOne(
+			{ _id: couponId, usedCount: { $gt: 0 } },
+			{ $inc: { usedCount: -1 } },
+			{ session },
+		).exec();
+		return true;
+	}
+
+	async heldUses(couponId: string, buyerKey: string): Promise<string[]> {
+		const rows = await CouponUseModel.find({ couponId, buyerKey, held: true }, { orderId: 1 })
+			.sort({ at: 1, _id: 1 })
+			.lean<Array<{ orderId: string }>>()
+			.exec();
+		return rows.map((row) => row.orderId);
 	}
 
 	async usesBy(couponId: string, buyerKey: string): Promise<number> {

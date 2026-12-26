@@ -10,7 +10,7 @@
 </div>
 <div class="modal-body theme-form theme-form-2">
 	<div class="alert alert-info py-2">
-		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(n.totalINR), buyer:
+		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(movedINR()), buyer:
 		n.buyer.name, day: dayShown(n.refund?.paidAt ?? ''), way: way(), from: fromName(), reference:
 		n.refund?.reference ?? '—' } }}
 	</div>
@@ -19,8 +19,8 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'cn_check' | transloco }}</th>
-					<th>{{ 'cn_result' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'cn_check' | transloco }}</th>
+					<th class="holds-pill">{{ 'cn_result' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -138,16 +138,20 @@
 	@if (how() === 'came_back') {
 	<div class="row g-2 mb-3">
 		<div class="col-md-4">
-			<label class="form-label-title">{{ 'cn_undo_came_on' | transloco }}</label>
-			<app-period-picker
-				id="cn_undo_on"
-				[choices]="[]"
-				[start]="'custom'"
-				[single]="true"
-				[range]="{ from: cameOn(), to: cameOn() }"
-				[display]="dayShown"
-				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-				(picked)="pickDay($event)"
+			<label
+				class="form-label-title"
+				for="cn_undo_on"
+			>
+				{{ 'cn_undo_came_on' | transloco }}
+			</label>
+			<app-date-box
+				boxId="cn_undo_on"
+				field="refundUndo.cameBackOn"
+				[record]="n.id"
+				[required]="true"
+				[filled]="true"
+				[value]="cameOn()"
+				(valueChange)="pickDay($event)"
 			/>
 		</div>
 		<div class="col-md-4">
@@ -157,6 +161,9 @@
 			>
 				{{ 'cn_undo_into' | transloco }}
 			</label>
+			@if (noLedgers() && !ledgers().length) {
+			<small class="help-text d-block">{{ 'rf_ledgers_' + noLedgers() | transloco }}</small>
+			} @else {
 			<select
 				class="form-select"
 				id="cn_undo_into"
@@ -167,6 +174,7 @@
 				<option [ngValue]="l.id">{{ l.name }}</option>
 				}
 			</select>
+			}
 		</div>
 		<div class="col-md-4">
 			<label
@@ -205,7 +213,7 @@
 			<i class="ri-refund-2-line"></i>
 			<div>
 				<b>{{ 'cn_undo_refund_title' | transloco }}</b>
-				<span class="d-block">{{ 'cn_undo_refund' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_undo_refund' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">
@@ -214,9 +222,9 @@
 				<b>{{ 'counter_effect_books_title' | transloco }}</b>
 				<span class="d-block">
 					@if (how() === 'came_back') { {{ 'cn_undo_books_back' | transloco: { entry: entries(), day:
-					dayShown(day()), into: intoName(), amount: inr(n.totalINR), reference: reference().trim() || '—' }
-					}} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day: dayShown(day()), from:
-					fromName() || '—', amount: inr(n.totalINR) } }} }
+					dayShown(checks()?.on ?? ''), into: intoName(), amount: inr(movedINR()), reference:
+					reference().trim() || '—' } }} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day:
+					dayShown(checks()?.on ?? ''), from: fromName() || '—', amount: inr(movedINR()) } }} }
 				</span>
 			</div>
 		</li>
@@ -224,14 +232,14 @@
 			<i class="ri-file-list-3-line"></i>
 			<div>
 				<b>{{ 'cn_effect_order_title' | transloco: { number: n.orderNumber } }}</b>
-				<span class="d-block">{{ 'cn_effect_order_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_effect_order_due' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">
 			<i class="ri-user-line"></i>
 			<div>
 				<b>{{ 'cn_effect_customer_title' | transloco }}</b>
-				<span class="d-block">{{ 'cn_effect_customer_due' | transloco: { amount: inr(n.totalINR) } }}</span>
+				<span class="d-block">{{ 'cn_effect_customer_due' | transloco: { amount: inr(movedINR()) } }}</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">

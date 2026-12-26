@@ -27,13 +27,14 @@ import {
 } from '@saha-textile/contracts';
 import {
 	KIND_CHART_CODES,
+	addDays,
 	convertLines,
 	convertProblems,
 	convertRows,
+	financialYearOfDay,
 	istDay,
 	latestVersion,
 	monthsThrough,
-	nextDay,
 	ownersGroupIds,
 	type AuditLogRepository,
 	type CompanyRepository,
@@ -43,11 +44,13 @@ import {
 	type PeriodLockRepository,
 	type TransactionManagerPort,
 	EVERY_PLACE,
+	dayAfter,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { Principal } from '../auth/ownership';
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -68,15 +71,18 @@ const PARTS = BOOK_PARTS;
 /** The new kind's chart template: its groups and ledgers by key. */
 type Template = Pick<ChartTemplateContent, 'groups' | 'ledgers'>;
 
-/** The first day of the financial year before the one a day falls in (the Periods grid's two years). */
-const gridStart = (day: string): string => {
-	const year = Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < 4 ? 1 : 0);
-	return `${year - 1}-04-01`;
+/**
+ * The first day of the books year before the one a day falls in (the Periods grid's two years), for a year that starts
+ * in the company's own month (Settings › Company); no month is written here.
+ */
+const gridStart = (day: string, startMonth: number): string => {
+	const year = financialYearOfDay(day, startMonth);
+	return financialYearOfDay(addDays(year.from, -1), startMonth).from;
 };
 
 /** The first month Convert locks: the grid's, or the books' first month when they began later (browser check, 2 Dec). */
-export const lockFrom = (lastDay: string, booksStartOn: string | null): string => {
-	const grid = gridStart(lastDay);
+export const lockFrom = (lastDay: string, booksStartOn: string | null, startMonth: number): string => {
+	const grid = gridStart(lastDay, startMonth);
 	return booksStartOn && booksStartOn > grid ? booksStartOn : grid;
 };
 
@@ -116,7 +122,13 @@ export class ConvertService {
 	}
 
 	/** The rows to map, what they can go to, the months locked and what stops it. */
-	private async plan(kind: BusinessKind, lastDay: string, from: BusinessKind, booksStartOn: string | null) {
+	private async plan(
+		kind: BusinessKind,
+		lastDay: string,
+		from: BusinessKind,
+		booksStartOn: string | null,
+		startMonth: number,
+	) {
 		const [chart, balances, template] = await Promise.all([
 			this.ledger.chart(),
 			this.books.balancesAt(lastDay, EVERY_PLACE),
@@ -150,18 +162,24 @@ export class ConvertService {
 			targets,
 			template,
 			problems,
-			months: monthsThrough(lockFrom(lastDay, booksStartOn), lastDay),
+			months: monthsThrough(lockFrom(lastDay, booksStartOn, startMonth), lastDay),
 		};
 	}
 
 	async preview(query: ConvertQuery, principal: AuthenticatedPrincipal | undefined): Promise<ConvertPreview> {
 		const profile = await this.allowed(principal);
-		const plan = await this.plan(query.kind, query.lastDay, profile.kind, profile.booksStartOn);
+		const plan = await this.plan(
+			query.kind,
+			query.lastDay,
+			profile.kind,
+			profile.booksStartOn,
+			yearStartMonthOf(profile),
+		);
 		return {
 			from: profile.kind,
 			to: query.kind,
 			lastDay: query.lastDay,
-			openingDate: nextDay(query.lastDay),
+			openingDate: dayAfter(query.lastDay),
 			rows: plan.rows,
 			targets: plan.targets,
 			problems: plan.problems,
@@ -212,7 +230,13 @@ export class ConvertService {
 
 	async convert(write: ConvertWrite, principal: AuthenticatedPrincipal | undefined): Promise<ConvertResult> {
 		const profile = await this.allowed(principal);
-		const plan = await this.plan(write.kind, write.lastDay, profile.kind, profile.booksStartOn);
+		const plan = await this.plan(
+			write.kind,
+			write.lastDay,
+			profile.kind,
+			profile.booksStartOn,
+			yearStartMonthOf(profile),
+		);
 		const given = new Map(write.mapping.map((row) => [row.from, row.to]));
 		// Each row goes to an owners' ledger the preview offered, or to a new one named on the form.
 		const offered = new Set(plan.targets.map((t) => t.ledgerId ?? `key:${String(t.key)}`));
@@ -275,10 +299,11 @@ export class ConvertService {
 					this.ledger.post(
 						{
 							kind: 'opening',
-							date: nextDay(write.lastDay),
+							date: dayAfter(write.lastDay),
 							narration: `Opening balances after converting to ${write.kind}`,
 							source: { type: 'convert', id: `convert:${write.lastDay}` },
 							idempotencyKey: `convert:${write.lastDay}`,
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 							lines: lines.map((line) => ({
 								ledger: { id: line.ledgerId },
 								locationId: line.locationId,

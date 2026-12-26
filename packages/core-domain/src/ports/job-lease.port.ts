@@ -124,10 +124,21 @@ export interface TimedJobTotals {
 	readonly longestMs: number | null;
 }
 
+/** The timed jobs' states, with the database's clock read at the same moment. */
+export interface TimedJobStates {
+	/**
+	 * The database's time when the states were read. Whether a job is running (its lease's `heldUntil` is still ahead)
+	 * or late is judged against it, never against the answering copy's own clock: the lease times are the database's.
+	 */
+	readonly at: Date;
+	/** The jobs that have ever run, of those named. */
+	readonly states: TimedJobState[];
+}
+
 /** The timed jobs' states and kept runs, read for the Release Console's Schedules page. Nothing here changes a job. */
 export interface TimedJobHistoryPort {
-	/** The jobs that have ever run, of those named. */
-	states(jobs: readonly string[]): Promise<TimedJobState[]>;
+	/** The states of the jobs that have ever run, of those named, and the database's time of the read. */
+	states(jobs: readonly string[]): Promise<TimedJobStates>;
 	/** One job's kept runs, newest first; with `wrongOnly`, those that failed or were cut short. */
 	runs(job: string, limit: number, wrongOnly?: boolean): Promise<JobRun[]>;
 	totals(job: string): Promise<TimedJobTotals>;

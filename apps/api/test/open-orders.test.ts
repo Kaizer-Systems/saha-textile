@@ -1,7 +1,11 @@
-import { Order, OrderSettings, type OrderPayment } from '@saha-textile/contracts';
+import { Order, OrderSettings, type LedgerEntry, type OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
+import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (lineId: string, total: number) => ({
 	lineId,
@@ -63,8 +67,13 @@ const open = (over: Record<string, unknown> = {}) =>
 function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000) {
 	let stored = order;
 	const moves: Array<[string, string[]]> = [];
-	const ledger: Array<Record<string, unknown>> = [];
+	const ledger: LedgerEntry[] = [];
+	const business = {
+		id: 'biz_1',
+		roles: { customer: { creditLimitINR: limitINR, creditDays: 30, standing: 'active' } },
+	};
 	const settled: string[] = [];
+	const parcels: string[][] = [];
 	const tells: string[] = [];
 	const svc = new OpenOrdersService(
 		{
@@ -107,6 +116,7 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 						imageUrl: null,
 						unitPriceINR: 15_000,
 						unitPrice: 15_000,
+						lineTotalINR: 15_000,
 						lineTotal: 15_000,
 						zonePrice: null,
 						problem: null,
@@ -118,13 +128,16 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 			}),
 		} as never,
 		{
-			tryCart: async () => ({
-				status: 'priced',
-				zone: 'international',
-				amountINR: 2_000,
-				groups: [{ ruleSetId: 'rs2', ruleSetName: 'Saha Textile — International', version: 4, trace: [] }],
-				lines: [],
-			}),
+			tryCart: async (cart: { lines: { productId: string }[] }) => {
+				parcels.push(cart.lines.map((row) => row.productId));
+				return {
+					status: 'priced',
+					zone: 'international',
+					amountINR: 2_000,
+					groups: [{ ruleSetId: 'rs2', ruleSetName: 'Saha Textile — International', version: 4, trace: [] }],
+					lines: [],
+				};
+			},
 		} as never,
 		{
 			reserve: async (_o: Order, lines: Order['lines']) => moves.push(['reserve', lines.map((row) => row.sku)]),
@@ -132,16 +145,13 @@ function harness(order: Order, payments: OrderPayment[] = [], limitINR = 500_000
 		} as never,
 		{ listByOrder: async () => payments } as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
-		{
-			findById: async () => ({
-				id: 'biz_1',
-				roles: { customer: { creditLimitINR: limitINR, creditDays: 30, standing: 'active' } },
-			}),
-		} as never,
-		{ balance: async () => 0, append: async (entry: Record<string, unknown>) => ledger.push(entry) } as never,
+		{ findById: async () => business } as never,
+		{ balance: async () => 0 } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+		null,
+		accountHoldOn({ rows: ledger, business, payments: () => payments }),
 	);
-	return { svc, moves, ledger, settled, tells, current: () => stored };
+	return { svc, moves, ledger, settled, tells, parcels, current: () => stored };
 }
 
 const actor = { id: 'adm_1', name: null };
@@ -227,13 +237,72 @@ describe('open orders (oo01–oo08)', () => {
 		const ok = harness(open());
 		await ok.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor);
 		expect(ok.current()).toMatchObject({ status: 'placed', placedWith: 'onAccount', paymentStatus: 'on_account' });
+		expect(ok.ledger).toHaveLength(1);
 		expect(ok.ledger[0]).toMatchObject({ kind: 'orderOnAccount', amountINR: 22_000 });
+		// R1-02: what was received while it was open lowers the account in the same step.
+		const partPaid = harness(open(), [received(10_000)], 12_000);
+		await partPaid.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor);
+		expect(partPaid.ledger).toMatchObject([
+			{ id: 'led_order_ord_1', kind: 'orderOnAccount', amountINR: 22_000, documentType: 'order' },
+			{ id: 'led_money_p_0', kind: 'receipt', amountINR: -10_000, documentType: 'payment', documentId: 'p' },
+		]);
 		const over = harness(open(), [], 10_000);
 		await expect(
 			over.svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor),
 		).rejects.toMatchObject({
 			response: { issues: [{ code: 'credit_refused', params: { reason: 'overLimit' } }] },
 		});
+	});
+
+	it('charges a set’s delivery by its pieces, as Create order does: its own line is no piece of the parcel', async () => {
+		const set = { ...line('set', 0), role: 'bundle', held: false };
+		const lines = [set, { ...line('saree', 6_000), role: 'piece', parentLineId: 'set' }, line('a', 20_000)];
+		const { svc, parcels } = harness(open({ lines }));
+		await svc.closePreview('ord_1');
+		await svc.close('ord_1', { then: 'recordLater', currency: 'INR', revision: 0 }, actor);
+		expect(parcels).toEqual([
+			['p_saree', 'p_a'],
+			['p_saree', 'p_a'],
+		]);
+	});
+
+	it('takes a set off with everything beneath it: its pieces, their free items and its extras', async () => {
+		const lines = [
+			{ ...line('set', 0), role: 'bundle', held: false },
+			{ ...line('saree', 6_000), role: 'piece', parentLineId: 'set' },
+			{ ...line('blouse', 0), parentLineId: 'saree' },
+			{ ...line('box', 250), parentLineId: 'set' },
+			line('a', 20_000),
+		];
+		const { svc, moves, current } = harness(open({ lines }));
+		await svc.removeLine('ord_1', { lineId: 'set', reason: null, revision: 0 }, actor);
+		expect(current().lines.map((row) => row.sku)).toEqual(['SAR-a']);
+		expect(moves).toEqual([['release', ['SAR-set', 'SAR-saree', 'SAR-blouse', 'SAR-box']]]);
+	});
+
+	it('previews a whole-rupee order with its paise as Round off', async () => {
+		const { svc } = harness(open({ lines: [line('a', 19_999.6)], wholeRupees: true }));
+		expect(await svc.closePreview('ord_1')).toMatchObject({
+			goodsINR: 19_999.6,
+			totalINR: 22_000,
+			roundOffINR: 0.4,
+			dueINR: 22_000,
+		});
+		expect(await harness(open()).svc.closePreview('ord_1')).not.toHaveProperty('roundOffINR');
+	});
+
+	it('asks the limit again in the account’s own turn: an order that went on account a moment before counts', async () => {
+		const { svc, ledger, current } = harness(open(), [], 30_000);
+		// Not yet in what the screen's check read, but written before this close took its turn.
+		ledger.push({ id: 'led_other', kind: 'orderOnAccount', amountINR: 10_000 } as LedgerEntry);
+		await expect(
+			svc.close('ord_1', { then: 'toAccount', currency: 'INR', revision: 0 }, actor),
+		).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'credit_refused', path: 'then', params: { reason: 'overLimit' } }] },
+		});
+		expect(current().status).toBe('open');
+		expect(ledger).toHaveLength(1);
 	});
 
 	it('refuses changes once the order is no longer open', async () => {

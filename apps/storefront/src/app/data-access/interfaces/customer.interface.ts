@@ -11,14 +11,26 @@ export interface ICustomerAddress {
 	fullName: string;
 	line1: string;
 	line2?: string;
+	landmark?: string;
 	city: string;
 	state?: string;
+	/** The State's code in its country's list (`WB`); rows saved before it existed hold only `state`. */
+	subdivisionCode?: string;
 	postalCode: string;
 	country: string;
 	/** The ISO code; rows saved before it existed hold only `country`. */
 	countryCode?: string;
+	/** Rows saved before the country rules hold only `phone`. */
+	mobile?: ICustomerAddressPhone;
+	altMobile?: ICustomerAddressPhone | null;
 	phone?: string;
 	isDefault: boolean;
+}
+
+/** A phone number as the server keeps it: the calling code and the number within that country, digits only. */
+export interface ICustomerAddressPhone {
+	countryCallingCode: string;
+	number: string;
 }
 
 export interface ICustomerIdentity {

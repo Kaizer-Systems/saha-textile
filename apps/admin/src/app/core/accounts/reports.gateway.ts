@@ -10,10 +10,13 @@ import type {
 	AuditReportQuery,
 	CaroStockReport,
 	CashFlow,
+	CashPaidOverLimitReport,
+	Clause35Report,
 	FinancialStatement,
 	OutstandingAgeing,
 	PeriodQuery,
 	Ratios,
+	SmallSupplierDues,
 	PlByLocation,
 	PlByLocationFileQuery,
 	PlByLocationQuery,
@@ -23,6 +26,7 @@ import type {
 	ReportRunInput,
 	ReportTable,
 	StatementFileFormat,
+	StatutoryDues,
 	StatementFileQuery,
 	StatementKind,
 	StatementQuery,
@@ -43,6 +47,10 @@ export const REPORT_KEYS = {
 	ratios: (query: PeriodQuery) => ['reports', 'ratios', query] as const,
 	caroStock: (query: PeriodQuery & { locationId?: string }) => ['reports', 'caro-stock', query] as const,
 	audit: (query: Partial<AuditReportQuery>) => ['reports', 'audit', query] as const,
+	statutoryDues: (within: number) => ['reports', 'statutory-dues', within] as const,
+	form3cd: (year: string) => ['reports', 'form-3cd-quantities', year] as const,
+	cashPaidOverLimit: (year: string) => ['reports', 'cash-paid-over-limit', year] as const,
+	smallSupplierDues: (year: string) => ['reports', 'small-supplier-dues', year] as const,
 };
 
 /** Reports (accounts brief U, V): statements, the builder and saved reports. */
@@ -66,6 +74,28 @@ export class ReportsGateway {
 
 	plByLocationFile(format: StatementFileFormat, query: PlByLocationFileQuery): Observable<Blob> {
 		return this.http.get(this.api(`pl-by-location/${format}`), { params: { ...query }, responseType: 'blob' });
+	}
+
+	/** GST, TDS and payroll payments and returns overdue, due within these days, or later. */
+	statutoryDues(within: number): Observable<StatutoryDues> {
+		return this.http.get<StatutoryDues>(`${runtimeConfig.apiUrl}/admin/accounts/statutory-dues`, {
+			params: { within },
+		});
+	}
+
+	/** Form 3CD clause 35: the quantities of goods traded in a books year (`2026-27`). */
+	form3cdQuantities(year: string): Observable<Clause35Report> {
+		return this.http.get<Clause35Report>(this.api('form-3cd-quantities'), { params: { year } });
+	}
+
+	/** Unpaid to micro and small suppliers when a year ended, each bill with its last legal day. */
+	smallSupplierDues(year: string): Observable<SmallSupplierDues> {
+		return this.http.get<SmallSupplierDues>(this.api('small-supplier-dues'), { params: { year } });
+	}
+
+	/** Cash paid to one person above the day's income-tax limit in a books year, with the answer of each payment. */
+	cashPaidOverLimit(year: string): Observable<CashPaidOverLimitReport> {
+		return this.http.get<CashPaidOverLimitReport>(this.api('cash-paid-over-limit'), { params: { year } });
 	}
 
 	caroStock(query: PeriodQuery & { locationId?: string }): Observable<CaroStockReport> {

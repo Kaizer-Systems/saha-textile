@@ -1,15 +1,24 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AssetsGateway } from '@core/accounts/assets.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
+import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -25,7 +34,10 @@ import {
 } from './bill-form';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import type { ExpenseBill, TaxRuleEntry } from '@saha-textile/contracts';
+import type { ExpenseBill, GstBillCredit, TaxRuleEntry } from '@saha-textile/contracts';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** RS-HSN-RATES as the API answers it (owner lock 12 Dec 2026): SAC 997158, a payment gateway's fee, at 18%. */
 const SAC_RATES = [
@@ -120,7 +132,13 @@ interface Mounted {
 }
 
 function mount(
-	options: { id?: string; bill?: ExpenseBill | null; permissions?: string[]; gateway?: Record<string, unknown> } = {},
+	options: {
+		id?: string;
+		bill?: ExpenseBill | null;
+		permissions?: string[];
+		gateway?: Record<string, unknown>;
+		claimed?: GstBillCredit;
+	} = {},
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -134,6 +152,20 @@ function mount(
 		gstRates: vi.fn(() => of({ rates: [0, 5, 12, 18, 28, 40] })),
 		// RS-HSN-RATES of the bill's date: a payment gateway's fee (SAC 997158) at 18%.
 		hsnRates: vi.fn(() => of({ entries: SAC_RATES })),
+		// The reverse-charge list on the bill's date: shop rent, by its SAC or the rent ledger.
+		reverseChargeRules: vi.fn(() =>
+			of({
+				rules: [
+					{
+						key: 'shop_rent',
+						name: 'Rent of the shop',
+						code: '997212',
+						ratePercent: 18,
+						ledgerIds: ['rent'],
+					},
+				],
+			}),
+		),
 		get: vi.fn(() => (current ? of(current) : NEVER)),
 		form: vi.fn(() => of(OPTIONS)),
 		create: vi.fn((write: object) => keep(saved({ ...write, id: 'eb_9', version: 0 }))),
@@ -146,18 +178,20 @@ function mount(
 		cancel: vi.fn((id: string) => keep(saved({ ...current, id, status: 'cancelled', version: 10 }))),
 		...options.gateway,
 	} as Record<string, ReturnType<typeof vi.fn>>;
+	const claimedOn = vi.fn(() => of(options.claimed ?? { claimedIn: null, taxINR: 0 }));
 	const asked: ReasonAsk[] = [];
 	const answer = { value: undefined as unknown };
 	TestBed.configureTestingModule({
 		imports: [
 			ExpenseBillFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{
@@ -173,11 +207,19 @@ function mount(
 			},
 			{ provide: ExpenseBillsGateway, useValue: gateway },
 			{ provide: PurchasingGateway, useValue: { suppliers: vi.fn(() => of({ items: SUPPLIERS, total: 4 })) } },
+			{ provide: GstReturnsGateway, useValue: { claimedOn } },
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit', 'accounts.post']),
+					permissions: signal(
+						options.permissions ?? [
+							'accounts.index',
+							'accounts.edit',
+							'accounts.post',
+							'expense_bill.create',
+						],
+					),
 				},
 			},
 			{
@@ -240,6 +282,9 @@ async function filled() {
 	await settle(fixture);
 	return harness;
 }
+
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
 
 describe('an expense line as the form holds it, and as the API takes it (EB1)', () => {
 	it('starts empty with no rate (owner lock 12 Dec 2026: none in code) and the credit claimed', () => {
@@ -372,21 +417,45 @@ describe('a new expense bill (EB1)', () => {
 		expect(page.totals().blockedTaxINR).toBe(9_000);
 	});
 
-	it('sends a supplier without a GSTIN charging GST to a self-invoice, and holds the bill', async () => {
+	it('asks a supplier without a GSTIN’s rent line about reverse charge, and holds the posting until it is answered', async () => {
 		const { fixture, page } = await filled();
+		page.setLine(0, { sac: '', expenseLedgerId: 'rent' });
 		page.chooseSupplier({ value: 'sup_none' } as never);
 		await settle(fixture);
-		expect(page.needsSelfInvoice()).toBe(true);
+		// Such a supplier charges no GST, whatever rate the line held; a draft may wait for the answer, posting may not.
+		expect(page.totals()).toMatchObject({ cgstINR: 0, igstINR: 0, totalINR: 50_000 });
+		expect([page.unregistered(), page.asksReverseCharge(0), page.reverseChargeOpen()]).toEqual([true, true, true]);
 		expect(el(fixture, '#eb_self_invoice a')?.getAttribute('href')).toBe('/accounts/self-invoices/new');
-		expect(page.ready()).toBe(false);
-		page.setLine(0, { gstRatePct: 0 });
+		expect([page.ready(), el<HTMLButtonElement>(fixture, '#eb_post')?.disabled]).toEqual([true, true]);
+		page.setReverseCharge(0, { pick: 'shop_rent' });
 		await settle(fixture);
-		expect([page.needsSelfInvoice(), page.ready()]).toEqual([false, true]);
+		expect([page.reverseChargeOpen(), el<HTMLButtonElement>(fixture, '#eb_post')?.disabled]).toEqual([
+			false,
+			false,
+		]);
 		expect(el(fixture, '#eb_self_invoice')).toBeNull();
+		// The GST is ours: the supplier is owed the rent alone.
+		expect(page.totals()).toMatchObject({ cgstINR: 4_500, sgstINR: 4_500, totalINR: 50_000 });
+		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');
+		expect(page.write().lines[0]).toMatchObject({
+			gstRatePct: 18,
+			reverseCharge: { ruleKey: 'shop_rent', reason: '' },
+		});
+		// Under no rule: why, before it saves.
+		page.setReverseCharge(0, { pick: 'none' });
+		await settle(fixture);
+		expect(page.ready()).toBe(false);
+		page.setReverseCharge(0, { reason: 'Hire of machines' });
+		await settle(fixture);
+		expect([page.ready(), page.reverseChargeOpen()]).toEqual([true, false]);
+		expect(page.write().lines[0]).toMatchObject({
+			gstRatePct: 0,
+			reverseCharge: { ruleKey: null, reason: 'Hire of machines' },
+		});
 	});
 
 	it('is ready only with a supplier, a bill number, a day not after today, a location and every line complete', async () => {
-		const { page } = await filled();
+		const { fixture, page } = await filled();
 		expect(page.ready()).toBe(true);
 		const holds: [() => void, () => void][] = [
 			[() => page.supplierId.set(''), () => page.supplierId.set('sup_wb')],
@@ -400,8 +469,10 @@ describe('a new expense bill (EB1)', () => {
 		];
 		for (const [hold, release] of holds) {
 			hold();
+			fixture.detectChanges();
 			expect(page.ready()).toBe(false);
 			release();
+			fixture.detectChanges();
 			expect(page.ready()).toBe(true);
 		}
 		page.busy.set(true);
@@ -485,14 +556,24 @@ describe('a new expense bill (EB1)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened({ gateway: { create } });
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('eb_problem_use_self_invoice');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED['eb_problem_use_self_invoice']);
 		await page.save();
-		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_problem_period_locked');
+		expect(notifier.showError).toHaveBeenLastCalledWith(REFUSED['accounts_problem_period_locked']);
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('Bill number taken');
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('purchasing_action_failed');
 		expect(page.busy()).toBe(false);
+	});
+
+	it.each(['en', 'bn'] as const)('says why the bill’s day is refused, and which days work, in %s', async (lang) => {
+		const create = vi.fn(() => throwError(() => dayRefused('expenseBill.billDate')));
+		const { page, notifier } = await opened({ gateway: { create } });
+		const words = speak(lang);
+		await page.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			`${words['date_field_expenseBill_billDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
 	});
 
 	it('offers neither Post nor Cancel to someone who may not post, and is not ready for someone who may not edit', async () => {
@@ -579,13 +660,27 @@ describe('a saved expense bill (EB1)', () => {
 		expect(el(fixture, '#eb_cancel')).toBeNull();
 	});
 
+	it('says before cancelling that the next return gives back what a GSTR-3B claimed on the bill', async () => {
+		const { page, asked, answer } = await opened({
+			id: 'eb_1',
+			bill: saved({ number: 'EB/26-27/000007', status: 'posted' }),
+			claimed: { claimedIn: '2026-09', taxINR: 1_800 },
+		});
+		answer.value = null;
+		await page.cancel();
+		expect(asked[0]).toMatchObject({
+			body: 'eb_cancel_body_claimed',
+			params: { number: 'EB/26-27/000007', month: 'September 2026', tax: '₹1,800' },
+		});
+	});
+
 	it('cancels a draft under its bill number, and hands a refusal to the pop-up in words', async () => {
 		const cancel = vi.fn(() => throwError(() => refusal('expense_bill_not_draft')));
 		const { page, asked, notifier, answer } = await opened({ id: 'eb_1', gateway: { cancel } });
 		answer.value = null;
 		await page.cancel();
 		await expect((asked[0] as ReasonAsk).act('Entered twice')).rejects.toEqual({
-			error: { message: 'eb_problem_expense_bill_not_draft' },
+			error: { message: REFUSED['eb_problem_expense_bill_not_draft'] },
 		});
 		expect(asked[0]).toMatchObject({ body: 'eb_cancel_body_draft', params: { number: 'BP-77' } });
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
@@ -614,7 +709,7 @@ describe('a new bill whose posting is refused (EB1)', () => {
 		page.lines.set([line()]);
 		await page.post();
 		expect(gateway['create']).toHaveBeenCalledTimes(1);
-		expect(notifier.showError).toHaveBeenCalledWith('accounts_problem_period_locked');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['accounts_problem_period_locked']);
 		expect(navigate).toHaveBeenCalledWith(['/expense-bills', 'eb_9']);
 		await page.save();
 		expect(gateway['create']).toHaveBeenCalledTimes(1);
@@ -625,7 +720,7 @@ describe('a new bill whose posting is refused (EB1)', () => {
 		const post = vi.fn(() => throwError(() => refusal('expense_bill_changed')));
 		const { page, notifier, navigate } = await opened({ id: 'eb_1', gateway: { post } });
 		await page.post();
-		expect(notifier.showError).toHaveBeenCalledWith('eb_problem_expense_bill_changed');
+		expect(notifier.showError).toHaveBeenCalledWith(REFUSED['eb_problem_expense_bill_changed']);
 		expect(navigate).not.toHaveBeenCalled();
 	});
 });

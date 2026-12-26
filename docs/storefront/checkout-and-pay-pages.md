@@ -4,7 +4,7 @@ wide: true
 description: The checkout as the shopper sees it, step by step, the page the payment gateways return to, the pay page behind a payment link, and the 15 minutes an order's pieces are held.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: checkout steps delivery address billing address buying as business gstin tax id address in india gift cards wallet coupon summary round off pay place order payment return paid pending refunded currency popup rate changed pay page payment link token expired hold 15 minutes handoff redirect form post
 source_of_truth:
     - apps/storefront/src/app/pages/checkout
@@ -48,7 +48,7 @@ No popup opens on these pages: `/cart`, `/checkout` and `/pay` are on the quiet 
 
 ### 1. Delivery address
 
-Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
+Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. Its country and phone-code lists leave out the [countries we don't offer](../admin/countries-not-offered.md); a saved address in one of them keeps its card, and choosing it says "We don't offer …." with **Pay** off. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
 
 ### 2. Billing address
 
@@ -90,7 +90,7 @@ The step says how the rest is paid, in one of these forms:
 | Situation                                   | The step reads                                                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Rupees                                      | "Card, UPI or net banking, through our Indian payment partner."                                                                |
-| Another currency                            | "You'll pay … with PayPal (PayPal balance or card)." and the note on cancelling and PayPal's charges                           |
+| Another currency                            | "You'll pay … with PayPal (PayPal balance or card)."                                                                           |
 | Balances cover part                         | "You pay the rest, …, by card, UPI or net banking on the next step." (or "with PayPal")                                        |
 | Balances cover all                          | "Nothing more to pay: your balances cover the whole order."                                                                    |
 | No gateway for this currency                | "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |
@@ -100,7 +100,7 @@ The step says how the rest is paid, in one of these forms:
 
 ### The summary
 
-The box headed **Checkout** lists each line with its picture, unit price and quantity, then the totals:
+The box headed **Checkout** lists each line with its picture, unit price and quantity (cloth in metres, "× 2.3 m", beside its price for one metre), then the totals:
 
 | Row                   | When it shows                                                                                |
 | --------------------- | -------------------------------------------------------------------------------------------- |
@@ -136,16 +136,18 @@ The button carries its own state:
 The page keeps the shopper's choices in signals and nothing about prices.
 
 1. `request` is computed from the choices: delivery and billing (a saved address id, or a new address with the name to save it under), the address in India when any field is filled, the shop's currency, the coupon codes, and the two ticks. It is null until the delivery address is complete.
-2. Each change of `request` asks `POST /storefront/checkout/quote` through one query (`['shop-checkout', 'quote', request]`). The last quote stays on screen while the next one loads, so the summary never blanks.
+2. Each change of `request` or of the bag (the header's cart store: a line, a quantity, a price) asks `POST /storefront/checkout/quote` through one query (`['shop-checkout', 'quote', request, bag]`). The last quote stays on screen while the next one loads, so the summary never blanks, and Pay can't be pressed until the new one is in. A line taken out here goes through the same store, so the price is read after the server's bag has changed.
 3. The quote answers everything the page draws: the lines, shipping with its reason, coupons applied and refused, the totals, `wallet`, `giftCards`, `notes`, `currencyPicker`, `showAddressInIndia` and `payBlocked`.
-4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and problem. A third reads the shop's currencies (`GET /currency`) for the currency choices.
+4. A second query reads the bag (`GET /cart/current`) for each line's picture, MRP and shortest cut. What is wrong with a line is the quote's own (`problem`, `available`), so the marks and Pay never disagree. A third reads the shop's currencies (`GET /currency`) for the currency choices.
 
-A failed quote shows "We couldn't work out the total just now. Please try again."
+A failed quote shows "We couldn't work out the total just now. Please try again." A refused one says what to change (`quoteProblem()`): a saved address that needs a correction or was removed, an address in a country we don't offer, a typed address the server can't use, or a currency that is not on sale.
 
 ## What Pay does
 
-1. The page sends `POST /storefront/checkout/place` with the same request, the buyer (a business only once its details pass), a fresh idempotency key and, with a balance in use or in a currency other than rupees, `expected`: the total and what the wallet and the gift cards take, as the screen showed them.
-2. The API saves the order from those figures, holds its pieces, and answers with a hand-off:
+1. The page sends `POST /storefront/checkout/place` with the same request, the buyer (a business only once its details pass), a fresh idempotency key and, on every Pay, what the screen showed: `seen`, the value the quote on screen carried, and `expected`, the total and what the wallet and the gift cards take.
+2. The API prices the live bag again. When it comes to the same `seen`, it saves the order from those figures, holds its pieces, and answers with a hand-off. One checkout makes one order, whatever its amount: a second Pay for the same checkout, from another tab or after Back, is answered with the order it made, still waiting for payment or placed already (see [One checkout, one order](/business-flows/checkout#one-checkout-one-order)).
+
+The hand-off:
 
 | `handoff.kind` | The browser                                                                                                      |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -153,18 +155,29 @@ A failed quote shows "We couldn't work out the total just now. Please try again.
 | `form-post`    | Posts the signed fields to the gateway in a hidden form (`followHandoff`)                                        |
 | `none`         | Opens `/checkout/payment-return` on its paid view: the balances paid in full, and the header's bag is read again |
 
-3. A refusal keeps the shopper on the checkout with nothing charged:
+3. A refusal keeps the shopper on the checkout with nothing charged. The page reads the bag and the price again, then says the reason where it belongs; the whole list is in [When Pay is refused](/business-flows/checkout#when-pay-is-refused). By code:
 
-| Refusal code                | What the shopper sees                                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkout_amount_changed`   | The **Our rate changed** popup: the rate before and after, what the wallet now takes off and the new amount, with **Check the totals**. The page already shows the new figures. |
-| `gift_card_balance_changed` | "Your gift card balance changed meanwhile. Nothing was charged; check the figures and press Pay again."                                                                         |
-| A `buyer_…` code            | "These business details don't match your billing address. Check the GSTIN, or choose Personal."                                                                                 |
-| Anything else               | "The payment couldn't start. Nothing was charged; please try again."                                                                                                            |
+| Refusal code                                                                    | What the shopper sees                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout_amount_changed`, `wallet_balance_changed`                             | A popup with **Check the totals**; the page already shows the new figures. When only our rate moved (the same rupees, another amount in the order's currency) it is **Our rate changed**: the rate before and after, what the wallet now takes off and the new amount. Otherwise it is **Your order changed**: "While this page was open, something in your order changed: a price, an offer, your cart or an address. You now pay …" |
+| `out_of_stock`, `pay_blocked`                                                   | The new quote's own reason: under the line, and on Pay, which is off. A line with fewer left than asked is marked only once Pay was refused for it (`tooFewLeft`)                                                                                                                                                                                                                                                                     |
+| `saved_address_incomplete`                                                      | "This saved address needs a correction before we can use it. Correct it under My Addresses, or enter a new address here." The same words stand in place of the total when the quote meets such an address. Pay is off until another address is chosen                                                                                                                                                                                 |
+| `address_missing`                                                               | "This saved address was removed. Choose another address, or enter a new one here." Pay is off until then                                                                                                                                                                                                                                                                                                                              |
+| `country_not_offered`                                                           | "We don't offer ….", with the country's name, for the delivery or the billing address. Pay is off until another address is chosen                                                                                                                                                                                                                                                                                                     |
+| `delivery_outside_state`                                                        | "We can deliver this order only within our own State. Nothing was charged; please choose another delivery address." Pay is off until then                                                                                                                                                                                                                                                                                             |
+| `gift_card_balance_changed`                                                     | "Your gift card balance changed meanwhile. Nothing was charged; check the figures and press Pay again."                                                                                                                                                                                                                                                                                                                               |
+| `piece_order_being_paid`, `coupon_order_being_paid`, `balance_order_being_paid` | Another order of the shopper has the piece, the coupon or the balance, and a payment for it is under way or already made. It is named, to check in My Orders first. Without the coupon, or with the balances unticked, this checkout can be paid for as well                                                                                                                                                                          |
+| `piece_on_waiting_order`, `coupon_on_waiting_order`                             | An order staff made for the shopper has the piece or the coupon and waits for payment. It is named                                                                                                                                                                                                                                                                                                                                    |
+| A `buyer_…` code                                                                | "These business details don't match your billing address. Check the GSTIN, or choose Personal." Said beside the details; Pay is off until they or the billing address change                                                                                                                                                                                                                                                          |
+| Anything else                                                                   | "The payment couldn't start. Nothing was taken from your card or bank; please try again." The same when the gateway's page can't be opened (`payment_not_started`), without reading the price again                                                                                                                                                                                                                                   |
+
+When no answer comes at all (the connection or the server failed), the page can't know what became of the order: a balance that pays it all places it with no gateway. It says "We didn't get an answer, so we can't tell whether your order went through. Nothing was taken from your card or bank. Press Pay again: you'll never get a second order for it." Pay stays on.
+
+"Nothing was taken" is said of the card or the bank only. When a balance pays part of the order and the rest did not go through, the line above Pay adds "What your balance pays is still yours: use it here or on another order." See [The balance the shopper already used](/business-flows/checkout#the-balance-the-shopper-already-used).
 
 ## The 15-minute hold
 
-From **Pay**, the order's pieces are held for 15 minutes (`SHOP_HOLD_MINUTES` in `core-domain/src/orders/shop-payment.ts`), so nobody else can buy them while the shopper is at the gateway.
+From **Pay**, the order's pieces are held for 15 minutes (`SHOP_HOLD_MINUTES` in `core-domain/src/orders/shop-payment.ts`), so nobody else can buy them while the shopper is at the gateway. When the last piece goes to another order between the price on screen and Pay, nothing is charged: Pay answers `out_of_stock`, the page says something in the bag sold out, and it reads the bag and the price again.
 
 | What happens at the gateway | The pieces                                                                                               | The shopper sees                                 |
 | --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
@@ -187,24 +200,26 @@ The gateways send the shopper to `/checkout/payment-return?attempt=…` (PayPal 
 | `failed` or `cancelled` | Nothing here: the page is replaced by the checkout                                                                                                     |
 | The check itself failed | "We couldn't check this payment just now. Nothing more is charged; please look at your orders in a moment."                                            |
 
-For a payment that did not go through, the return page hands the outcome to the checkout in the browser's history state, never in the address, and replaces itself in the history so **Back** never asks the gateway again. The checkout clears the state and then opens one of the two currency popups, **Please choose your currency** or **Switch to your region's currency**, or, with no popup, says "The payment didn't go through and nothing was charged. You can try again." above **Pay**. The popups are described in [The currency popups](../business-flows/checkout.md#the-currency-popups).
+For a payment that did not go through, the return page hands the outcome to the checkout in the browser's history state, never in the address, and replaces itself in the history so **Back** never asks the gateway again. The checkout clears the state and then opens one of the two currency popups, **Please choose your currency** or **Switch to your region's currency**, or, with no popup, says "The payment didn't go through, and nothing was taken from your card or bank. You can try again." above **Pay**. The popups are described in [The currency popups](../business-flows/checkout.md#the-currency-popups).
 
 ## The pay page
 
-A payment request is a link staff send for an amount an order still owes, such as an order taken in the admin or the extra delivery on a later parcel of a split order. The link is `https://<shop>/pay/<token>`, with a long random token. An address without a language answers `302` to the visitor's remembered language, else English. The page needs no sign-in: the link is the key, and it shows nothing personal beyond the delivery city.
+A payment request is a link staff send for an amount an order still owes, such as an order taken in the admin or the extra delivery on a later parcel of a split order. The link is `https://<shop>/pay/<token>`, with a long token that cannot be guessed: the API works it out from the request with a server key and stores only its hash ([Orders list and order page](../admin/orders-list-and-order-page.md#payments)). An address without a language answers `302` to the visitor's remembered language, else English. The page needs no sign-in: the link is the key, and it shows nothing personal beyond the delivery city.
 
 The page (`features/shop/pay/pay-page.ts`) reads `GET /storefront/pay/:token` and draws one of four states:
 
-| State     | The page shows                                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `payable` | **Pay for your order**, the order number and the link's end, the delivery city and country, the items, the total, the wallet step when the customer has a balance, and **Pay**        |
-| `paid`    | **This order is paid**: "Order … is paid. Thank you!"                                                                                                                                 |
-| `expired` | **This payment link has expired**: "Nothing was charged. Ask us for a new link and we'll send it straight away.", with **Call us** and **Email us** from the store's contact settings |
-| Not found | "This payment link doesn't exist. Please check the link, or ask us for a new one."                                                                                                    |
+| State     | The page shows                                                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `payable` | **Pay for your order**, the order number and the link's end, the delivery city and country, the items (cloth in metres), the total, the wallet step when the customer has a balance, and **Pay**           |
+| `paid`    | **This order is paid**: "Order … is paid. Thank you!"                                                                                                                                                      |
+| `expired` | **This payment link has expired**: "Nothing was taken from your card or bank. Ask us for a new link and we'll send it straight away.", with **Call us** and **Email us** from the store's contact settings |
+| Not found | "This payment link doesn't exist. Please check the link, or ask us for a new one."                                                                                                                         |
 
 - **The price holds until the link ends.** A link in a currency other than rupees keeps the rate it was sent at and names the hours its price holds: "this link works for … hours, until … India time, and the price stays as shown until then." A rupee link names its end only.
+- **The link ends with its order.** When the order is cancelled, or owes less than the amount, the page shows the expired or the paid state from that moment, also for a link the gateway itself cannot stop. Money that still comes through the gateway's own email is given back or kept for staff to check ([Orders list and order page](../admin/orders-list-and-order-page.md#a-payment-request)).
 - **Pay goes to the gateway only when pressed.** Opening the page starts nothing; **Pay** forwards to the gateway's own request (`payUrl`).
 - **The wallet.** **Use my wallet balance** is ticked when the customer's wallet can pay (`GET /storefront/pay/:token/wallet`). With it ticked, **Pay** posts what the screen showed (`POST /storefront/pay/:token/wallet`); the API takes the wallet's share and answers with the gateway's request for the rest, or with the payment done when the wallet covers it all ("Your wallet covers this payment, so there is nothing more to pay.").
+- **Pressed twice.** A link is paid by the wallet once. Pay pressed again for the same link, in a second tab or by a request sent again, gives the first press's answer: the payment done, or the same request for the rest. Two presses at the same moment go one after the other. When the wallet can't pay after all, or the gateway's answer never comes, its request for the rest is stopped at the gateway and the link stays as it was.
 - **Figures that moved.** When the wallet changed while the page was open, nothing is taken and the **Your wallet changed** popup gives the new figures. When staff sent a newer link meanwhile, the popup is **Our rate changed** with the new total.
 
 While a payment request is open, the shopper's own order page also offers **Pay** with the amount, which opens the same pay page (see [Money still due](./sets-orders-and-quick-view.md#money-still-due)).
@@ -229,7 +244,7 @@ Every route goes through `CheckoutGateway` (`core/checkout/checkout.gateway.ts`)
 ## Changing the checkout
 
 - **A new step** is a block in `checkout.html` with its choice in a signal. When the choice changes a price, add it to `request` (and to `CheckoutRequest` in `packages/contracts/src/checkout.ts`) so the quote prices it; when it does not, send it with **Pay** only, as the buyer is.
-- **A new reason Pay is off** is a `payBlocked` value in the contract and a `chk_pay_off_<reason>` key in both language files; `payWords()` picks it up by name.
+- **A new reason Pay is off** is a `payBlocked` value in the contract and a `chk_pay_off_<reason>` key in both language files; `payWords()` picks it up by name. A reason only Pay can know goes in `sayRefusal()`, with `off` when the shopper has to change something first.
 - **A new coupon refusal** is a `chk_coupon_refusal_<reason>` key in both language files.
 - **Words** come from the `chk_`, `ret_` and `pay_` keys. Amounts are written by `shopMoney()`: whole rupees for INR, two decimals for other currencies.
 - The page never computes a total. A figure the page needs is added to the quote.

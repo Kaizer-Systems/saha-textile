@@ -22,7 +22,12 @@ export class Msg91HttpClient {
 		this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	}
 
-	async postJson(url: string, body: unknown): Promise<Msg91ToolResult> {
+	/**
+	 * Posts `body` as JSON. The message's id is read by the names MSG91's APIs share (`extractProviderMessageId`);
+	 * `readId` reads one API's own answer instead, and only when MSG91 took the message (the SMS Flow answer names its
+	 * id `message`, a word that holds a sentence in MSG91's other answers, so it is read there and nowhere else).
+	 */
+	async postJson(url: string, body: unknown, readId?: (answer: unknown) => string | null): Promise<Msg91ToolResult> {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 		try {
@@ -45,8 +50,9 @@ export class Msg91HttpClient {
 					parsed = { raw: text.slice(0, 200) };
 				}
 			}
-			const providerMessageId = extractProviderMessageId(parsed);
-			if (!response.ok || refusedInside(parsed)) {
+			const refused = !response.ok || refusedInside(parsed);
+			const providerMessageId = extractProviderMessageId(parsed) ?? (!refused && readId ? readId(parsed) : null);
+			if (refused) {
 				return {
 					ok: false,
 					providerMessageId,

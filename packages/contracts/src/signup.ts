@@ -193,6 +193,11 @@ export type SignupOtpVerifyResponse = z.infer<typeof SignupOtpVerifyResponse>;
  * identifiers could name somebody else's.
  */
 export const FinaliseSignupRequest = z.object({
+	/**
+	 * The name as it stands in the form when Sign Up is pressed: it may be typed or changed after the first Verify, which
+	 * is what began the sign-up. Left out, the name given then is used; with neither the answer is `signup_name_needed`.
+	 */
+	displayName: EnglishName.optional(),
 	/** Absent on the social paths, which set a password later from the account page. */
 	password: z.string().min(12).max(256).optional(),
 	/** The terms box, needed: saved as a terms row with the page versions (consent brief, 23 Dec 2026). */
@@ -229,6 +234,8 @@ export const SignupErrorCode = z.enum([
 	'signup_expired',
 	/** Both fields must be verified before an account can exist. */
 	'signup_incomplete',
+	/** Both fields are proven and no name was ever given. Nothing is spent: with a name the same sign-up finishes. */
+	'signup_name_needed',
 	/** Per-destination or per-flood send budget spent. */
 	'otp_send_limit_reached',
 	/** Wrong or expired code. Never says which. */

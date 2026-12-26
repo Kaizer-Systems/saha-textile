@@ -9,8 +9,9 @@ import { InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { openPdf } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { OrderDocumentRow } from '@saha-textile/contracts';
@@ -120,7 +121,7 @@ export class OrderDocuments {
 		try {
 			openPdf(await firstValueFrom(this.pdf(doc)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

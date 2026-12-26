@@ -11,6 +11,7 @@ import {
 	type PaletteKind,
 	type PaletteRow,
 	type RailItem,
+	type SideRow,
 	Shell,
 	groupName,
 	railKeyOf,
@@ -18,6 +19,7 @@ import {
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { ConsoleSession } from '../data/session';
 import { repositoryMenu } from '../menu/repo-menu';
 
 import type { ConsoleMenu, MenuGroup } from '../menu/menu.types';
@@ -89,6 +91,8 @@ interface ShellView {
 	goScreen(key: string): void;
 	openRail(item: RailItem): void;
 	openEnv(name: string): void;
+	me: () => { name: string } | null;
+	side: () => { groups: { rows: SideRow[] }[] };
 	openBell(): void;
 	openPhoneTab(key: string): void;
 	openBack(): void;
@@ -323,7 +327,40 @@ describe('the rail of the approved frames', () => {
 		c.openPalette('group:nothing');
 		expect(c.paletteGroups()).toEqual([]);
 		ctx.menuOverride.set({ ...menu, menu: [{ label: 'Governance', subs: [{ label: null, items: ['zzz'] }] }] });
-		expect(c.moreRows()[0]?.small).toBe('zzz');
+		expect(c.moreRows()[1]?.small).toBe('zzz');
+	});
+});
+
+describe('the person signed in', () => {
+	it('is named in the top bar’s menu, in More and in Profile, and their session is known to be theirs', async () => {
+		const { c, ctx, router, api } = make();
+		expect(c.me()).toBeNull();
+		c.openPalette('who');
+		expect(c.paletteGroups()[0]?.label).toBe('You');
+		const asha = { id: 'asha-1', name: 'Asha Roy', photo: null, email: 'asha@example.com', login: 'asha' };
+		api['lockStatus']?.mockImplementation(async () => ({ account: asha }));
+		const session = TestBed.inject(ConsoleSession);
+		session.set('token-1');
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(c.me()?.name).toBe('Asha Roy');
+		});
+		expect(session.person()).toEqual({ id: 'asha-1', typed: 'asha' });
+		// The words they signed in with stay: the account is already known.
+		session.belongsTo({ id: 'asha-1', typed: 'asha@example.com' });
+		TestBed.tick();
+		expect(session.person()?.typed).toBe('asha@example.com');
+		expect(c.paletteGroups()[0]?.label).toBe('Asha Roy');
+		expect(c.paletteRows()[0]).toMatchObject({ label: 'Profile', person: asha });
+		expect(c.moreRows()[0]).toMatchObject({ label: 'Asha Roy', person: asha });
+		c.openMore('profile');
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'profile'], { queryParams: {} });
+		ctx.level.set('console');
+		c.phoneList.set(null);
+		const listed = c.side().groups[0]?.rows ?? [];
+		expect(listed.filter((r) => r.person).map((r) => [r.label, r.person])).toEqual([['Profile', asha]]);
+		session.clear();
+		session.leave();
 	});
 });
 
@@ -366,12 +403,12 @@ describe('the top bar', () => {
 		expect(c.pickProject()?.name).toBe('Saha Textile');
 		expect(c.paletteRows().map((r) => r.label)).toEqual(['Project overview', 'shop']);
 		c.openPalette('who');
-		expect(c.paletteRows().map((r) => r.label)).toEqual(['Lock now', 'Console settings']);
-		c.run(c.paletteRows()[0]);
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Profile', 'Lock now', 'Console settings']);
+		c.run(c.paletteRows()[1]);
 		expect(api['lockNow']).toHaveBeenCalled();
 		expect(c.palette()).toBeNull();
 		c.openPalette('who');
-		c.run(c.paletteRows()[1]);
+		c.run(c.paletteRows()[2]);
 		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'settings'], { queryParams: {} });
 		c.run(undefined);
 		projectsGone(ctx);
@@ -514,6 +551,7 @@ describe('the phone app', () => {
 		const { c, ctx, router, api } = make();
 		const more = c.moreRows();
 		expect(more.map((r) => r.label)).toEqual([
+			'Profile',
 			'Cloud · DigitalOcean',
 			'Edge · Cloudflare',
 			'Governance',
@@ -521,8 +559,8 @@ describe('the phone app', () => {
 			'Settings',
 			'Lock now',
 		]);
-		expect(more[0]?.small).toMatch(/^\d+ screens$/);
-		expect(more[2]?.small).toBe('who has access, audit, privacy requests, costs and quotas');
+		expect(more[1]?.small).toMatch(/^\d+ screens$/);
+		expect(more[3]?.small).toBe('who has access, audit, privacy requests, costs and quotas');
 		c.openMore('cloud');
 		expect(c.listTitle()).toBe('DigitalOcean');
 		// Inside a repository, More › Settings is Console settings (owner, 7 Dec 2026).
@@ -534,7 +572,7 @@ describe('the phone app', () => {
 		expect(c.listTitle()).toBe('More');
 		ctx.repo.set(BARE);
 		ctx.project.set(OTHER);
-		expect(c.moreRows().map((r) => r.key)).toEqual(['govern', 'settings', 'lock']);
+		expect(c.moreRows().map((r) => r.key)).toEqual(['profile', 'govern', 'settings', 'lock']);
 	});
 
 	it('names the group above a screen and goes back to its list', () => {

@@ -1,3 +1,5 @@
+import { dayAfter, dayOfMonth, monthEnd, monthPlus } from '../days/days';
+
 import type { Holiday } from './attendance-days';
 import type { LeaveType } from './leave';
 import type { PenaltySet } from './penalty-rules';
@@ -104,12 +106,17 @@ export interface PtPerson {
 /** Someone the rules ask nothing about: the slabs for everyone, no exemption. */
 export const PT_ANYONE: PtPerson = { woman: false, age: null, disability: false, exempt: false };
 
-/** A person's age on a day. In law an age is reached on the day before the birthday. */
+/**
+ * A person's age on a day, for professional tax. An age is reached on the day before the birthday: the general rule of
+ * Prabhu Dayal Sesma v. State of Rajasthan (Supreme Court, 1986), which the income tax follows by CBDT Circular 28/2016
+ * of 27 July 2016. No State's professional tax text says how it counts: not confirmed, on the accountant's list. Another
+ * law's age (PF, ESI, the pension, the youngest age to join) is counted by its own text, never by this.
+ */
 export function ageOn(dateOfBirth: string, day: string): number {
-	const [by, bm, bd] = dateOfBirth.split('-').map(Number) as [number, number, number];
-	const y = Number(day.slice(0, 4));
-	const eve = new Date(Date.UTC(y, bm - 1, bd - 1)).toISOString().slice(0, 10);
-	return y - by - (day < eve ? 1 : 0);
+	// The birthday counts from the evening before it, across the end of a year too: 1 January is reached on 31 December.
+	const next = dayAfter(day);
+	const birthdayPassed = next.slice(5) >= dateOfBirth.slice(5);
+	return Number(next.slice(0, 4)) - Number(dateOfBirth.slice(0, 4)) - (birthdayPassed ? 0 : 1);
 }
 
 /** PT3: what the State's rules may ask, read from an employee, with their age on the month's last day. */
@@ -117,11 +124,9 @@ export function ptPersonOf(
 	employee: { gender?: string; disability?: boolean; ptExemptReason?: string; dateOfBirth?: string | null },
 	month: string,
 ): PtPerson {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 	return {
 		woman: employee.gender === 'woman',
-		age: employee.dateOfBirth ? ageOn(employee.dateOfBirth, last) : null,
+		age: employee.dateOfBirth ? ageOn(employee.dateOfBirth, monthEnd(month)) : null,
 		disability: employee.disability === true,
 		exempt: !!employee.ptExemptReason?.trim(),
 	};
@@ -191,7 +196,8 @@ export function ptPeriodMonths(month: string, rules: StateRules): string[] {
 
 /**
  * PT1: the most one person can pay in a year under the set, worked out from its slabs (both lists, each slab's
- * differing month counted once), so a figure past the Constitution's ₹2,500 a year (Article 276) is caught.
+ * differing month counted once), so a figure past the Constitution's yearly most (Article 276(2); RS-LIMITS holds it as
+ * `professional_tax_year_cap`) is caught.
  */
 export function ptYearMost(rules: StateRules): number {
 	if (rules.ptFrequency === 'none') return 0;
@@ -208,9 +214,6 @@ export function ptYearMost(rules: StateRules): number {
 	return Math.max(most(rules.ptSlabs), most(rules.ptWomenSlabs ?? []));
 }
 
-/** The Constitution's cap on a profession tax, a year (Article 276(2)). */
-export const PT_YEAR_CAP_PAISE = 2_500_00;
-
 /** The labour welfare fund for a month under a State's set: due only in its months, for someone paid that month. */
 export function stateLwf(
 	month: string,
@@ -224,10 +227,5 @@ export function stateLwf(
 
 /** When a State's professional tax or welfare fund for a month falls due: its day in the following month. */
 export function stateDue(kind: 'pt' | 'lwf', month: string, rules: StateRules): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const ny = m === 12 ? y + 1 : y;
-	const nm = m === 12 ? 1 : m + 1;
-	const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-	const day = Math.min(kind === 'pt' ? rules.ptDueDay : rules.lwfDueDay, last);
-	return `${ny}-${String(nm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	return dayOfMonth(monthPlus(month, 1), kind === 'pt' ? rules.ptDueDay : rules.lwfDueDay);
 }

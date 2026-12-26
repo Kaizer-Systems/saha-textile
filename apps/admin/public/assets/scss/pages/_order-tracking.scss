@@ -433,6 +433,57 @@
 			white-space: nowrap;
 		}
 	}
+
+	// From tablet width up every step fits inside the strip: the steps share its width, each icon sits above its
+	// name and a long name ("Out for delivery") wraps. With every name on one line beside its icon the strip was
+	// wider than the page, and its last steps were cut off. A phone keeps the strip that scrolls sideways.
+	@media (min-width: 768px) {
+		padding: 0;
+		ul {
+			padding: 0;
+			overflow: hidden;
+			li {
+				flex: 1 1 0;
+				min-width: 0;
+				width: auto;
+				height: 84px;
+				padding: 0 0 0 18px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				[dir='rtl'] & {
+					padding: 0 18px 0 0;
+				}
+				&:after,
+				&:before {
+					border-top-width: 42px;
+					border-bottom-width: 42px;
+				}
+			}
+		}
+		.panel-content {
+			flex-direction: column;
+			gap: 5px;
+			.icon {
+				width: 30px;
+				height: 30px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				img {
+					max-height: 30px;
+					width: auto;
+				}
+			}
+			.status {
+				font-size: 13px;
+				line-height: 1.15;
+				text-align: center;
+				letter-spacing: 0;
+				white-space: normal;
+			}
+		}
+	}
 }
 
 .sticky-top-sec {

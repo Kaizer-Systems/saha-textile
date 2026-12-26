@@ -3,7 +3,7 @@ title: Payroll and attendance
 description: The payroll area end to end - who does what, the month's cycle from the first mark in to the paid payslip and the filed return, the menu, and where each part is built.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: payroll attendance overview employees salary month cycle lock prepare approve post pay payslip statutory returns permissions roles staff accountant store manager menu collections timed job payroll-drafts audit trail worklist
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -40,18 +40,18 @@ This section is for the people who run attendance and payroll and for developers
 
 Access is by permission code. A role holds a set of codes; a person can hold extra ones ([Users, roles and the audit trail](../admin/users-roles-and-audit.md)).
 
-| Code                 | Name on the Roles screen              | What it opens                                                                                                                                           |
-| -------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `attendance.use`     | Mark their own days and ask for leave | Payroll › My attendance: mark in and out, My calendar, Ask for leave, ask for a change to a past day                                                    |
-| `attendance.index`   | See the attendance of their locations | Payroll › Attendance for the locations in the person's charge; ask for a change to someone's day, apply leave for someone, ask for a penalty correction |
-| `attendance.edit`    | Change days and lock the month        | A change applies at once instead of waiting; mark closures and extra working days, mark everyone, upload the biometric report, lock the month           |
-| `attendance.approve` | Approve changes and leave             | Approve or turn down a waiting change, leave request or penalty correction, on the worklist or on the day. Nobody decides their own request             |
-| `attendance.export`  | Read and export for payroll           | Payroll › Attendance read only: the month, its calendar, its penalties and the Export menu                                                              |
-| `payroll.index`      | See payroll                           | Employees, salary structures, runs, payslips, advances, statutory returns, Form 16, Settings › Payroll rules                                            |
-| `payroll.edit`       | Prepare payroll                       | Add and change employees and structures, revise pay, run increment cycles, prepare a run, edit payslips, save the month's payroll sheet                 |
-| `payroll.approve`    | Approve payroll                       | The Approve step of a run (asked together with `payroll.post`)                                                                                          |
-| `payroll.post`       | Pay payroll                           | A run's steps (Approve, Post, Mark paid), advances, the year's bonus, marking a return filed or paid, recording money paid over                         |
-| `accounts.lock`      | Close and lock months                 | Save a payroll rules version; see Aadhaar and bank account numbers whole                                                                                |
+| Code                 | Name on the Roles screen              | What it opens                                                                                                                                                   |
+| -------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attendance.use`     | Mark their own days and ask for leave | Payroll › My attendance: mark in and out, My calendar, Ask for leave, ask for a change to a past day                                                            |
+| `attendance.index`   | See the attendance of their locations | Payroll › Attendance for the locations in the person's charge; ask for a change to someone's day, apply leave for someone, ask for a penalty correction         |
+| `attendance.edit`    | Change days and lock the month        | A change applies at once instead of waiting; mark closures and extra working days, mark everyone, upload the biometric report, lock the month                   |
+| `attendance.approve` | Approve changes and leave             | Approve or turn down a waiting change, leave request or penalty correction, on the worklist or on the day. Nobody decides their own request                     |
+| `attendance.export`  | Read and export for payroll           | Payroll › Attendance read only: the month, its calendar, its penalties and the Export menu                                                                      |
+| `payroll.index`      | See payroll                           | Employees, salary structures, runs, payslips, advances, statutory returns, Form 16, Settings › Payroll rules                                                    |
+| `payroll.edit`       | Prepare payroll                       | Add and change employees and structures, revise pay, run increment cycles, prepare a run, edit payslips, save the month's payroll sheet                         |
+| `payroll.approve`    | Approve payroll                       | The Approve step of a run, asked alone: a person may approve a run without being able to post or pay it                                                         |
+| `payroll.post`       | Pay payroll                           | A run's Post and Mark paid steps, undoing a posting, advances, the year's bonus, marking a return filed or paid, recording money paid over                      |
+| `accounts.lock`      | Close and lock months                 | Save a payroll rules version; see Aadhaar and bank account numbers whole; change pay from before the books start once an approved run has counted it in its tax |
 
 The roles the system seeds hold these codes:
 
@@ -110,15 +110,15 @@ flowchart LR
 
 1. **Through the month** each person marks in and out on My attendance, or the location's biometric report is uploaded. Leave is asked for and answered. Closures and extra working days are marked on the location's calendar.
 2. **After the month's last day** every day needs an answer at every location: a mark, leave, a weekly off, a holiday or a closure. Someone with `attendance.edit` then locks the month. The lock counts each person's paid days, leave and penalties into one row per person, which is all the run reads.
-3. **A draft run** is prepared from the locked rows with the payroll rules in force on the month's last day. The timed job `payroll-drafts` prepares it from 06:00 on the 1st, India time, or as soon after as the month is locked; **Prepare** on Payroll › Payroll runs does the same by hand.
-4. **Payslips are checked and, where needed, edited** on the draft. A payslip with a blocking check holds the run.
+3. **A draft run** is prepared from the locked rows with the payroll rules in force on the month's last day. The timed job `payroll-drafts` prepares it from 06:00 on the 1st, India time, or as soon as the month is locked, however late that is, the oldest month first. A month from before the books start gets none; **Prepare** on Payroll › Payroll runs does the same by hand.
+4. **Payslips are checked and, where needed, edited** on the draft. A payslip with a blocking check holds the run. So does a change since the draft was prepared to anything it was worked out from (attendance, a salary, a leaving date, an advance, a declaration, the rules): the run page names whom it changes, and the draft is prepared again before it is approved.
 5. **Approve** fixes the figures. **Post** writes one journal dated the month's last day. **Publish** on the run page does both in one press.
-6. **Mark paid** records the bank payment of the net pay and gives each payslip its number.
+6. **Mark paid** records the payment of the net pay, from a bank account or in cash, and gives each payslip its number.
 7. **Statutory returns** for the month appear on Payroll › Statutory returns once the run is posted: PF, ESI, professional tax and the welfare fund each month, salary TDS by its return period.
 
 Through the year the same records feed the year's bonus (Pay bonus on the run page), each person's income tax worked month by month, and Form 16 Part B once a person's last month of the year is posted.
 
-A run's status only moves forward: `draft` → `approved` → `posted` → `paid`. A month whose run has left `draft` is never worked out again: a later change in pay reaches it as arrears in the next run, and money paid over is recovered like an advance.
+A run's status moves forward: `draft` → `approved` → `posted` → `paid`. The one step back is **Undo posting**, which makes a posted run that is not paid `approved` again, to be posted again; an approved run never goes back to `draft` ([Undoing a posting](./payroll-runs-and-payslips.md#undoing-a-posting)). A month whose run has left `draft` is never worked out again: a later change in pay reaches it as arrears in the next run, and money paid over is recovered like an advance.
 
 ## Rules that hold across the area
 
@@ -162,8 +162,8 @@ The admin's screens work figures out the same way as the server by importing the
 ### Right with any number of copies
 
 - Every record that changes is saved over the version read. A second writer is refused with a `…_changed` code (409) and reloads: `employee_changed`, `attendance_changed`, `attendance_day_changed`, `penalty_month_changed`, `calendar_day_changed`, `payroll_run_changed`, `salary_template_changed`.
-- One run per month is a unique index, listed in `packages/adapters-db-mongo/src/once-per.ts`.
-- Every voucher carries a key, so a second press posts nothing: `payroll:<month>`, `payrollPay:<month>`, `bonusPay:<year>`, `payrollAdvance:<id>`, `payrollOverpayment:<id>`, `statutoryPayment:<return>:<challan>`.
+- One run per month, and one login linked to at most one employee, are unique indexes listed in `packages/adapters-db-mongo/src/once-per.ts`.
+- Every voucher carries a key, so a second press posts nothing: `payroll:<month>`, `payrollPay:<month>`, `bonusPay:<year>:<payment>`, `payrollAdvance:<id>` (and `payrollAdvance:<id>:undo`), `payrollOverpayment:<id>`, `payrollOverpaymentSettle:<id>`, `statutoryPayment:<return>:<challan>`. After an undo, a payroll posting or a challan is entered again under the same key with a number added.
 - The draft job runs under the lease `payroll-drafts`, one API copy at a time ([Many copies of the API](../backend/many-copies.md#timed-jobs-in-the-api)).
 - Sales commission is claimed inside the approval's transaction, each entry over its own version, so an entry reaches one run.
 
@@ -174,9 +174,12 @@ Changes are written to the audit trail with who, when and why:
 | Action                                                                           | Written when                                                        |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `payroll.employee.view_full`                                                     | Aadhaar or bank numbers were shown whole                            |
+| `payroll.employee.login`                                                         | An employee's login is linked, changed or unlinked                  |
 | `payroll.salary.revise`                                                          | A pay revision is accepted                                          |
 | `payroll.payslip.edit`                                                           | A payslip is edited on a draft                                      |
+| `payroll.run.posting_undone`                                                     | A posted run's posting is undone                                    |
 | `payroll.rules.add`                                                              | A rules version is saved                                            |
+| `payroll.opening_pay.saved`                                                      | Pay from before the books start is saved for a person               |
 | `payroll.opening_leave.accept`                                                   | Opening leave above a type's cap is accepted on the worklist        |
 | `attendance.day.change`, `.ask`, `.approve`, `.reject`, `.withdraw`, `.everyone` | A day is changed, asked for, answered, withdrawn, or marked for all |
 | `attendance.leave.ask`, `.apply`, `.withdraw`                                    | Leave is asked for, applied at once, or withdrawn                   |
@@ -185,7 +188,7 @@ Changes are written to the audit trail with who, when and why:
 | `attendance.biometric.upload`                                                    | A biometric report is confirmed                                     |
 | `attendance.month.lock`                                                          | The month is locked                                                 |
 
-A challan recorded for a return writes `statutory.payment.record` to the edit log.
+A challan recorded for a return writes `statutory.payment.record` to the edit log, and one undone writes `statutory.payment.undo`.
 
 ### Worklist
 
@@ -194,8 +197,7 @@ The [worklist](../admin/worklist.md) carries payroll and attendance rows: `atten
 ## Limitations
 
 - There is no final-settlement run. A leaver's last month is an ordinary run; leave encashment and gratuity are not paid through payroll.
-- The admin has no control that links a login to an employee. `userId` on the employee is set through the API's employee write; without it My attendance answers `attendance_no_employee`.
-- Paying a statutory return, the list of employees' contributions paid late, the statutory dues list, recording money paid over and saving the month's payroll sheet by hand are API routes with no admin screen.
+- The month's payroll sheet is an API route with no admin screen.
 - Leave rules hold year-end encashment and each credit's own validity; the balance applies carry-forward at the year's end, and nothing pays an encashment.
 
 ## Where to go next

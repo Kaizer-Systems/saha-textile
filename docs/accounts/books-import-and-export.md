@@ -3,13 +3,19 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
     - packages/core-domain/src/ledger/books-import.ts
     - apps/api/src/ledger/books-import.ts
     - apps/api/src/reports/books-export.ts
+    - apps/api/src/reports/books-reports.service.ts
+    - apps/api/src/common/route-body-limit.ts
+    - docker/production/nginx/edge.conf.template
+    - docker/stack/nginx/edge.conf
+    - packages/adapters-db-mongo/src/models/bank.model.ts
+    - packages/adapters-db-mongo/src/repositories/books-import.repository.ts
     - apps/admin/src/app/features/accounts/books-import-page.ts
     - apps/admin/src/app/features/accounts/books-import-page.html
     - apps/admin/src/app/features/accounts/books-export-page.ts
@@ -23,11 +29,11 @@ A business that moves to this software from another accounting program brings it
 
 An import brings in ledger balances as at the day before the books start. It does not bring in past vouchers.
 
-| Brought in                                                                               | Entered separately                                           |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Every ledger's opening balance                                                           | Opening stock by item: Purchases › **Opening stock**         |
-| Customers' and suppliers' balances, on the control ledgers, each party named in its line | Open bills and invoices one by one                           |
-| Ledgers the chart lacks, made under the matching group                                   | Fixed assets with their details: Accounts › **Fixed assets** |
+| Brought in                                                                               | Entered separately                                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every ledger's opening balance                                                           | Opening stock by item: Purchases › **Opening stock**                                                                                               |
+| Customers' and suppliers' balances, on the control ledgers, each party named in its line | Bills still unpaid, one by one, as a part of that line: the business's page, [Opening balances](../admin/businesses-and-zones.md#opening-balances) |
+| Ledgers the chart lacks, made under the matching group                                   | Fixed assets with their details: Accounts › **Fixed assets**                                                                                       |
 
 ## Files that can be read
 
@@ -47,7 +53,7 @@ Tally writes a debit as a negative amount; `tallyAmountPaise` turns it round, so
 You need `accounts.post` and every location.
 
 1. Open Accounts › **Import**. The page is titled **Bring your books in** and has four steps.
-2. **Source and start.** Choose **From**, the **Start** (at a year start, or on a date you choose), **Books start on**, the location the **Balances sit at**, and the **File**.
+2. **Source and start.** Choose **From**, the **Start** (at a year start, or on a date you choose), **Books start on**, the location the **Balances sit at**, and the **File**. The day in **Books start on** is the company's own books start day: an import sets it when Settings › Company has none, and is refused, naming the day set, when the two differ.
 3. Press **Next**. **Match ledgers** lists every ledger in the file with its group, where it goes here, how it was matched and its balance. **Only those to check** narrows the list.
 4. For each row marked **You choose**, pick **An existing ledger** or **A new ledger in** a group. Change any other row the same way.
 5. Press **Next**. **Check** shows the two checks and what the import does.
@@ -80,19 +86,34 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 
 ### What Bring in does
 
-1. Makes each ledger marked **New ledger** that has a balance, under its group.
-2. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
-3. Saves the import (`booksImports`): the file, the start day, the location, the journal, the ledgers made and how many vouchers the books held.
-4. Writes `accounts.import` to the audit log.
+1. Refuses balances that already stand ([The same balances are brought in once](#the-same-balances-are-brought-in-once)).
+2. Makes each ledger marked **New ledger** that has a balance, under its group.
+3. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
+4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`). The journal and the import's record stand together or not at all.
+5. Writes `accounts.import` to the audit log.
+
+### The same balances are brought in once
+
+An import is named by what it brings in: the day the books start, the location, and every ledger that has a balance with that balance (`importBalancesText`, kept as a SHA-256 hash in `balancesKey`). One import with a given name stands at a time.
+
+| What is sent                                                    | What happens                                                                                              |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The same file again, or **Bring in** pressed twice              | Refused with `409 import_already_brought_in`. Nothing is posted.                                          |
+| The same balances from two people or two API copies at one time | One import stands. The other's record is refused by the unique key and its journal leaves with it.        |
+| The same balances after the first import was undone             | Brought in again: an undone import does not count.                                                        |
+| Other balances, another start day or another location           | Brought in. A business that keeps balances at several locations brings each location's file in by itself. |
+
+The rule is a unique index on `booksImports.balancesKey` over the imports that are not undone, listed in `once-per.ts`. An import saved before the name was kept carries none; release step `0056-accounts-once-keys` lists standing imports with the same start day, location and total for a person to undo the extra one.
 
 The journal sits on the eve of the books, the one day before the books start that a posting may use ([General ledger](./general-ledger.md#vouchers)). It restates nothing a GST return reported, so a filed return never refuses it ([Periods and locks](./periods-and-locks.md#which-part-a-posting-belongs-to)).
 
 ## Undoing an import
 
-**Imports so far**, under the steps, lists each import with **Undo** for people who hold `accounts.lock`.
+**Imports so far**, under the steps, lists each import, with **Undo** for an Administrator: undoing asks `accounts.lock`, and turning the opening journal round asks the Administrator role.
 
 - An import can be undone while nothing has been posted since: the books hold only the vouchers they had before it and its own journal. After that it is refused with `import_books_in_use`; correct with a journal.
-- Undoing reverses the opening journal on its own date and marks the import undone. Reversing a voucher needs the Administrator role (`reverse_super_admin_only`).
+- Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
+- An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
 - The undo is written to the audit log as `accounts.import.undo`.
 
@@ -100,17 +121,19 @@ The journal sits on the eve of the books, the one day before the books start tha
 
 **Export the books** opens from the top of the Import page (`/accounts/export`). Choose the **Format**, the **Period** and the **Locations** (all, or one), and press **Make the export**. The browser saves the file.
 
-| Format                                             | `format`            | File                              | Holds                                                                                                                                |
-| -------------------------------------------------- | ------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Tally (XML: masters and vouchers)                  | `tally_xml`         | `tally-<from>-to-<to>.xml`        | Every ledger with its Tally primary group and its balance on the day before the period, and every voucher of the period as a journal |
-| Trial balance (CSV, our import template's columns) | `trial_balance_csv` | `trial-balance-<to>.csv`          | Ledger, Group, Debit, Credit as at the period's last day                                                                             |
-| Every ledger line (CSV)                            | `ledger_lines_csv`  | `ledger-lines-<from>-to-<to>.csv` | Date, Voucher, Kind, Ledger, Location, Narration, Debit, Credit                                                                      |
-| The edit log (CSV)                                 | `edit_log_csv`      | `edit-log-<from>-to-<to>.csv`     | When, Who, What, Record, Change: the [audit report](./reports-and-report-builder.md#the-audit-report)'s rows                         |
+| Format                                             | `format`            | File                              | Holds                                                                                                                                           |
+| -------------------------------------------------- | ------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tally (XML: masters and vouchers)                  | `tally_xml`         | `tally-<from>-to-<to>.xml`        | Every ledger with its Tally primary group and its balance on the day before the period, and every voucher of the period as a journal            |
+| Trial balance (CSV, our import template's columns) | `trial_balance_csv` | `trial-balance-<to>.csv`          | Ledger, Group, Debit, Credit as at the period's last day, for the books year that day falls in                                                  |
+| Every ledger line (CSV)                            | `ledger_lines_csv`  | `ledger-lines-<from>-to-<to>.csv` | Date, Voucher, Kind, Ledger, Location, Narration, Debit, Credit                                                                                 |
+| The edit log (CSV)                                 | `edit_log_csv`      | `edit-log-<from>-to-<to>.csv`     | When, Who, What, Record, Change: every row of the [audit report](./reports-and-report-builder.md#the-audit-report) for the period, newest first |
 
 Rules that hold for every format:
 
 - **Locations.** With one location chosen, only lines at that location are written.
-- **The year's closing.** The Tally file leaves out the year-close vouchers, and the trial balance shows the year's figures as the [trial balance](./reports-and-report-builder.md#trial-balance) report does.
+- **The year's closing.** The Tally file leaves out the year-close vouchers, and the trial balance shows the year's figures as the [trial balance](./reports-and-report-builder.md#trial-balance) report does. The year is the company's books year (Settings › Company, **Financial year starts in**): income and expense are counted from its first day.
+- **A whole period or none.** The edit log is exported whole. A period that holds more audit entries than one read takes (10,000) is refused with `export_too_large`; choose a shorter period. The same refusal meets a period with more than 20,000 vouchers in the Tally and ledger-line files.
+- **This year so far.** The page opens on the books year so far: its first day, by the company's own year, to today.
 - **Groups Tally does not have.** A ledger goes under the nearest group above it that Tally has a primary group for; a ledger with none goes under Suspense A/c.
 - **Every export is logged.** `accounts.export` is written to the audit log with the format, the period and the location.
 - **No personal numbers.** Payroll's sealed personal numbers are never part of the books, so no export holds them.
@@ -124,28 +147,45 @@ Financial statements as PDF or Excel are made on the statement's own page, and t
 | GET    | `/admin/accounts/import`          | `accounts.index` | Imports so far                                         |
 | POST   | `/admin/accounts/import/check`    | `accounts.post`  | Read a file and match its ledgers; saves nothing       |
 | POST   | `/admin/accounts/import`          | `accounts.post`  | Bring in: the file again, the location and the choices |
-| POST   | `/admin/accounts/import/:id/undo` | `accounts.lock`  | Undo an import                                         |
+| POST   | `/admin/accounts/import/:id/undo` | `accounts.lock`  | Undo an import (Administrator)                         |
 | GET    | `/admin/accounts/export`          | `accounts.index` | A file: `format`, `from`, `to`, `locationId`           |
 
 Every route covers the whole company and needs every location (`403 location_out_of_scope`; [the place guard](../backend/security-and-identity.md)).
 
 The file is read in the browser and sent as text (`ImportInput.text`). Bring in sends the same text again with `locationId` and the person's `choices`, each a ledger name with the ledger or group picked for it. The export answers `{ fileName, text }`.
 
+### How large a file may be
+
+One import takes a file of up to 5 MB. That is the one ceiling (`IMPORT_FILE_MAX_BYTES` in `packages/contracts/src/values.ts`); the other limits follow from it and are stated together in `packages/contracts/src/books-import.ts`.
+
+| Where it is checked                         | Limit                                                                                                                                     | Why                                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The screen, before the file is read         | The file's size: 5 MB (`IMPORT_FILE_MAX_BYTES`). A larger file is refused with "This file is larger than 5 MB, the most one import takes" | The figure a person is told                                                                                                          |
+| The contract                                | As many characters of text as the file has bytes (`IMPORT_TEXT_MAX_CHARS`)                                                                | The text of a file is never longer than its bytes                                                                                    |
+| The API's two import routes                 | A request of 12 MB (`IMPORT_BODY_MAX_BYTES`)                                                                                              | Sent as JSON, a quote or a line break is written as two bytes, so the text can double; the request also carries the person's choices |
+| The edge, for `/admin/accounts/import` only | `client_max_body_size 12m` in a location of its own                                                                                       | The same request has to pass the proxy in front of the API                                                                           |
+
+The import routes name their own request limit with `@RouteConfig({ bodyLimit })`, and `bodyLimitFromRouteConfig` (`apps/api/src/common/route-body-limit.ts`) copies it onto the route when the API starts. The edge has a location for the import's address that is `location /` of the API with the larger limit (`docker/production/nginx/edge.conf.template`, and `docker/stack/nginx/edge.conf` for the local stack). Every other route and address keeps the ordinary limits ([Request lifecycle](../backend/request-lifecycle.md)). `scripts/deploy/edge-config.test.mjs` fails when the contract, the two edge files and the location drift apart.
+
+A request that is still too large (a file full of characters that JSON writes at length) is answered `413`, and the page says the same words.
+
 ### Refusals
 
-| Code                       | Meaning                                             |
-| -------------------------- | --------------------------------------------------- |
-| `import_nothing_read`      | No ledgers could be read from the file              |
-| `import_ledgers_to_choose` | A ledger with a balance has no place                |
-| `import_not_balanced`      | Debits and credits differ                           |
-| `import_nothing_to_bring`  | Every balance in the file is zero                   |
-| `location_unknown`         | The location does not exist                         |
-| `import_group_unknown`     | A group chosen for a new ledger is not in the chart |
-| `import_not_found`         | No such import (404)                                |
-| `import_undone`            | The import is already undone                        |
-| `import_books_in_use`      | Entries have been posted since the import           |
-| `export_too_large`         | The period holds more than 20,000 vouchers          |
-| `report_period_backwards`  | The period ends before it starts                    |
+| Code                        | Meaning                                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `import_nothing_read`       | No ledgers could be read from the file                                                          |
+| `import_ledgers_to_choose`  | A ledger with a balance has no place                                                            |
+| `import_not_balanced`       | Debits and credits differ                                                                       |
+| `import_nothing_to_bring`   | Every balance in the file is zero                                                               |
+| `location_unknown`          | The location does not exist                                                                     |
+| `import_group_unknown`      | A group chosen for a new ledger is not in the chart                                             |
+| `import_not_found`          | No such import (404)                                                                            |
+| `import_undone`             | The import is already undone                                                                    |
+| `import_books_in_use`       | Entries have been posted since the import                                                       |
+| `import_start_differs`      | The start day typed is not the books start day the company has, which the refusal names (409)   |
+| `import_already_brought_in` | The same balances already stand for the start day and location (409)                            |
+| `export_too_large`          | The period holds more than 20,000 vouchers, or more audit entries than the edit log reads whole |
+| `report_period_backwards`   | The period ends before it starts                                                                |
 
 ## Extending
 
@@ -157,7 +197,6 @@ The file is read in the browser and sent as text (`ImportInput.text`). Bring in 
 
 - An import reads balances only. The **Start** choice "With the full history of past vouchers" is shown disabled.
 - Zoho, Busy and Marg files are read as the template's four columns; a file in the program's own layout is rearranged first.
-- A second import can be brought in after the first; nothing stops two files carrying the same balances.
+- A second import with other balances can be brought in after the first. Only the same balances for the same start day and location are held back; an import saved before imports were named is not compared.
 - The Tally export writes every voucher as a journal, whatever its kind here.
-- The edit log export holds the newest 500 rows of the period.
-- The import's contract takes a file of up to 5,000,000 characters, and the API server's request limit is its default of about 1 MB. A larger file is refused before it is read.
+- The ledgers an import makes are made before its journal is posted. An import refused at that last step leaves those ledgers in the chart, with no balance.

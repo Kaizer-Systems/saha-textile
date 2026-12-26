@@ -52,12 +52,14 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 ## Runtime and operations routes
 
 <!-- routes
-file ^(health|ops|critical-css)/
+file ^(health|ops|critical-css|delivery-reports)/
 -->
 
-The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and are limited to 60 a minute across every API copy for each server, or for each address when the caller is not one of the servers ([Operations counts](/backend/readiness-testing-and-observability#who-is-counted)). They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
+
+`POST /notifications/delivery-reports/sms` and `/email` are where the message provider (MSG91) reports what became of each message it accepted. They need no session: the provider sends `MSG91_RECEIPT_TOKEN` in the `x-delivery-report-token` header (or as the address's `token` value), compared in constant time; a missing or wrong key answers 401, and both answer 404 while the setting is blank. A call without the right key is held to `RATE_LIMIT_MAX` a minute for its address, counted before the key is compared; calls with it have a budget of their own, `DELIVERY_REPORT_RATE_LIMIT_MAX` a minute. Each report changes only the delivery state of the outbox row its message id names; see [Notifications](/backend/notifications#delivery-reports).
 
 ## Sandbox routes
 
@@ -131,6 +133,14 @@ path ^/admin/notifications
 
 These routes manage non-secret settings. The MSG91 key stays in the API environment.
 
+## Admin offer SMS hours routes
+
+<!-- routes
+path ^/admin/offer-sms-hours
+-->
+
+Settings › Offer SMS hours: when offer SMS go to each country. `setting.index` reads; `setting.edit` adds hours and sets the time zone of a country the standard table has none for. A country whose hours are set by law (India) is refused with `administrator_only` to anyone but the Administrator role. New hours are always a new dated row; nothing edits or deletes one that has started. The preview saves nothing. See [Offer SMS by each country's hours](/business-flows/marketing-consent#offer-sms-by-each-countrys-hours).
+
 ## Admin communications routes
 
 <!-- routes
@@ -146,6 +156,22 @@ file ^languages/
 -->
 
 Settings › Languages. Every signed-in admin reads the working list; everything else needs `language.manage`. Every change is audited and answers the whole page. `GET /storefront/languages` is the public list the shop reads.
+
+## Admin date rules routes
+
+<!-- routes
+file ^date-rules/
+-->
+
+`GET /admin/date-rules/bounds` answers which days a date field may hold now: the first and the last day with the one reason for each, the days between that can't be chosen, and where the books take a day whose month is shut. The admin's calendar reads it when it opens. It needs no permission of its own: each field names the rights of its own screen, and a record outside the person's locations answers as if it didn't exist. Every route that saves such a day judges it again by the same rules, so a script gets the same answer as the screen. `GET /admin/payroll/employees/day-rules` gives the employee form India's day and the ages for work with the law's dates, so that a birth date is never part of an address.
+
+## Admin countries routes
+
+<!-- routes
+file ^countries/
+-->
+
+Settings › Countries we don't offer. Every change is audited and answers the whole page. `GET /geo/countries` is the one list the shop's and the admin's dropdowns read, without the countries on this page. See [Countries we don't offer](../admin/countries-not-offered.md) for the rules.
 
 ## Admin customer routes
 
@@ -266,7 +292,7 @@ The bell's two routes need only an admin session: each operator reads and clears
 ## Admin order routes
 
 <!-- routes
-file ^(admin-orders/admin-orders|documents/order-documents|routing/order-ships|invoicing/|stock-out-notes/)
+file ^(admin-orders/admin-orders|admin-orders/parcel-end-states|admin-orders/receipt-undo|admin-orders/rupee-order|documents/order-documents|routing/order-ships|invoicing/|stock-out-notes/)
 not path ^/admin/(coupons|businesses)
 -->
 
@@ -284,11 +310,15 @@ file ^routing/order-routing
 <!-- routes
 file ^orders-setup/
 or
+file ^business-set-off/
+or
+file ^party-openings/
+or
 file ^admin-orders/
 path ^/admin/(coupons|businesses)
 -->
 
-Coupons, price zones, order settings and business accounts.
+Coupons, price zones, order settings, business accounts, and the opening balances of customers and suppliers.
 
 ## Admin returns and refund routes
 

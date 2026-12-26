@@ -5,7 +5,6 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -20,6 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { bankLedgers } from '../cash-bank-ledgers';
 import { toPaise } from '../ledger-helpers';
@@ -35,6 +35,7 @@ import type {
 	GovCorrectionView,
 	Ledger,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const PARTS: readonly GovCorrectionPart[] = ['taxPaise', 'interestPaise', 'lateFeePaise', 'penaltyPaise'];
 const total = (split: GovCorrectionSplit) => PARTS.reduce((sum, part) => sum + split[part], 0);
@@ -130,7 +131,7 @@ export function historyRows(entries: readonly EditLogEntry[], view: GovCorrectio
  */
 @Component({
 	selector: 'app-gov-correction-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './gov-correction-page.html',
 })
 export class GovCorrectionPage {
@@ -145,7 +146,6 @@ export class GovCorrectionPage {
 	private modal: NgbModalRef | null = null;
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
 	readonly parts = PARTS;
 	readonly figure = figure;
 	readonly inr = inr;
@@ -252,7 +252,7 @@ export class GovCorrectionPage {
 	readonly payAmount = signal('');
 	readonly refundInterest = signal('');
 	readonly challan = signal('');
-	readonly paidOn = signal(this.today);
+	readonly paidOn = signal('');
 	readonly bankId = signal('');
 	/** After the decision a payment or refund is one amount; before it, each part. */
 	readonly payOneAmount = computed(() => !!this.correction.data()?.decision);
@@ -305,10 +305,23 @@ export class GovCorrectionPage {
 		this.setPayKind(this.payKinds()[0] as GovCorrectionPaymentKind);
 		this.refundInterest.set('');
 		this.challan.set('');
-		this.paidOn.set(this.today);
+		this.paidOn.set('');
 		this.bankId.set('');
 		if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+	}
+
+	/** A payment comes after the order, and after the decision once there is one. */
+	demanded(c: Pick<GovCorrectionView, 'order' | 'decision'>): DateThing[] {
+		return [
+			{ event: 'assessed', on: c.order?.date ?? null },
+			{ event: 'decided', on: c.decision?.decidedOn ?? null },
+		];
+	}
+
+	/** The decision comes after the appeal. */
+	appealed(c: Pick<GovCorrectionView, 'appeal'>): DateThing[] {
+		return [{ event: 'appealed', on: c.appeal?.filedOn ?? null }];
 	}
 
 	pay(c: GovCorrectionView): Promise<void> {
@@ -333,7 +346,7 @@ export class GovCorrectionPage {
 	/* ---------------------------------- Record the decision ---------------------------------- */
 
 	readonly outcome = signal<GovCorrectionOutcome>('upheld');
-	readonly decidedOn = signal(this.today);
+	readonly decidedOn = signal('');
 	readonly decisionReference = signal('');
 	readonly keptParts = signal<Record<GovCorrectionPart, string>>({
 		taxPaise: '',
@@ -370,7 +383,7 @@ export class GovCorrectionPage {
 		const c = this.correction.data() as GovCorrectionView;
 		const disputable = minus(c.demand, c.figures.settled);
 		this.outcome.set('upheld');
-		this.decidedOn.set(this.today);
+		this.decidedOn.set('');
 		this.decisionReference.set('');
 		this.keptParts.set({
 			taxPaise: rupeesOf(disputable.taxPaise),

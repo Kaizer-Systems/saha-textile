@@ -1,5 +1,5 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
-import { GST_LAW_SET, GST_YEAR_SET, HSN_RATE_SET } from '@saha-textile/core-domain';
+import { GST_LAW_SET, GST_RETURNS_SET, GST_YEAR_SET, HSN_RATE_SET } from '@saha-textile/core-domain';
 
 import type { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 
@@ -22,4 +22,13 @@ export async function gstLaw(templates: Pick<AccountsTemplatesService, 'ruleSetE
  */
 export function hsnRates(templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>): Promise<TaxRuleEntry[]> {
 	return templates.ruleSetEntries(HSN_RATE_SET);
+}
+
+/**
+ * What the GST returns read of the form and the portal (RS-GST-RETURNS): the row of GSTR-3B table 4(B) each reversal goes
+ * to, what the portal allows for a supplier's note, and which day puts reverse-charge tax in a return. Every entry; each
+ * reader picks by the return's own period.
+ */
+export function gstReturnRules(templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>): Promise<TaxRuleEntry[]> {
+	return templates.ruleSetEntries(GST_RETURNS_SET);
 }

@@ -3,14 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	formatPhoneNumber,
+	SavedAddressWrite,
 	type Address,
 	type AddressProblem,
 	type Customer,
 	type PostalAddressInput,
-	type SavedAddressWrite,
+	type SavedAddressPatch,
 } from '@saha-textile/contracts';
-import { checkAddress, type CustomerRepository, type GeoDataPort } from '@saha-textile/core-domain';
+import {
+	checkAddress,
+	type AddressCountries,
+	type CustomerRepository,
+	type GeoDataPort,
+} from '@saha-textile/core-domain';
 
+import { CountryOffer } from '../countries/country-offer';
 import { CUSTOMER_REPOSITORY, GEO_DATA_PORT } from '../infra/tokens';
 
 /** An address after the checks, as saved addresses and orders keep it. */
@@ -30,15 +37,29 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
  * mobile is required (10 digits in India, the country's own lengths abroad); in India the PIN code
  * must exist and match the State once the PIN directory is loaded. The State's name and GST code
  * come from the country data, never from the form.
+ *
+ * A country on Settings › Countries we don't offer is refused, as is a number of one (owner, 24 Dec 2026). An address
+ * saved there before it was listed stays as it is; to save it again, an offered country is picked.
  */
 @Injectable()
 export class AddressBookService {
 	constructor(
 		@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
+		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseAddress'>,
 	) {}
 
-	async check(input: PostalAddressInput): Promise<CheckedPostalAddress> {
+	/** Refuses an address saved in a country no longer offered, or with a number of one, where it is picked for an order. */
+	refuseNotOffered(address: AddressCountries): Promise<void> {
+		return this.countries.refuseAddress(address);
+	}
+
+	/**
+	 * Checks a typed address. `kept` is the address an order already has: an order placed before its country was listed
+	 * keeps it. A saved address has no such right.
+	 */
+	async check(input: PostalAddressInput, kept: AddressCountries | null = null): Promise<CheckedPostalAddress> {
+		await this.countries.refuseAddress(input, kept);
 		const country = await this.geo.country(input.countryCode);
 		const pin =
 			input.countryCode === 'IN' && /^\d{6}$/.test(input.postalCode)
@@ -81,6 +102,28 @@ export class AddressBookService {
 		return updated;
 	}
 
+	/**
+	 * Changes some fields of one saved address: the fields sent are laid over the saved row and the WHOLE result is
+	 * checked as a new address is, then written as `replace` writes. A row saved before the country rules (no country
+	 * code, no mobile, no name) is refused with the fields it lacks, so it is corrected through the address form and
+	 * never carried forward unchecked.
+	 */
+	async patch(customerId: string, addressId: string, patch: SavedAddressPatch): Promise<Customer> {
+		const customer = await this.customers.findById(customerId);
+		const row =
+			customer?.status === 'deleted' ? undefined : customer?.addresses.find((one) => one.id === addressId);
+		if (!row) throw new NotFoundException('Address not found');
+		const sent = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+		const whole = SavedAddressWrite.safeParse({ ...savedAsWritten(row), ...sent });
+		if (!whole.success) {
+			throw new BadRequestException({
+				message: 'Validation failed',
+				issues: whole.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+			});
+		}
+		return this.replace(customerId, addressId, whole.data);
+	}
+
 	/** Replaces every field of one saved address (an emptied field is cleared, not kept). */
 	async replace(customerId: string, addressId: string, input: SavedAddressWrite): Promise<Customer> {
 		const checked = await this.check(input);
@@ -95,4 +138,26 @@ export class AddressBookService {
 		}
 		return updated;
 	}
+}
+
+/**
+ * A saved row in the shape the address form sends, so a patch can be laid over it. Only what the row holds is
+ * carried; a field an older row never had stays missing, and the check of the whole names it.
+ */
+function savedAsWritten(row: Address): Record<string, unknown> {
+	return {
+		fullName: row.fullName,
+		line1: row.line1,
+		...(row.line2 ? { line2: row.line2 } : {}),
+		...(row.landmark ? { landmark: row.landmark } : {}),
+		city: row.city,
+		...(row.state ? { state: row.state } : {}),
+		...(row.subdivisionCode ? { subdivisionCode: row.subdivisionCode } : {}),
+		postalCode: row.postalCode,
+		...(row.countryCode ? { countryCode: row.countryCode } : {}),
+		...(row.mobile ? { mobile: row.mobile } : {}),
+		altMobile: row.altMobile ?? null,
+		...(row.label ? { label: row.label } : {}),
+		isDefault: row.isDefault,
+	};
 }

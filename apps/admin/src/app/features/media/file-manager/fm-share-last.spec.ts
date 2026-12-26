@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -7,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
+import { AuthStore } from '@core/state/auth.store';
 
 import { FmShare } from './fm-share';
 import { FmStorageDetails } from './fm-storage-details';
@@ -49,9 +51,11 @@ const setup = (
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: MediaLibraryGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: () => ['attachment.share'] } },
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(['attachment.share']) } },
 			{
 				provide: TranslocoService,
 				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },

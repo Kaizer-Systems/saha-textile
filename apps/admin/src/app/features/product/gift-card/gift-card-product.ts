@@ -7,9 +7,9 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { OCCASION_KINDS, seasonText } from '@core/gift-cards/gift-card-words';
 import { GIFT_CARD_KEYS, GiftCardsGateway, injectGiftCardDesigns } from '@core/gift-cards/gift-cards.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
@@ -97,7 +97,7 @@ export class GiftCardProduct {
 			await work();
 			await this.refresh();
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('gh_save_failed')));
+			this.notifier.showError(giftCardRefusal(error, this.transloco) ?? this.t('gh_save_failed'));
 		}
 	}
 

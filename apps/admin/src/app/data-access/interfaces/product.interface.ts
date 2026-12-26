@@ -41,7 +41,6 @@ export interface IProduct {
 	return_policy_text: string;
 	safe_checkout: boolean;
 	secure_checkout: boolean;
-	social_share: boolean;
 	encourage_order: boolean;
 	encourage_view: boolean;
 	is_free_shipping: boolean;

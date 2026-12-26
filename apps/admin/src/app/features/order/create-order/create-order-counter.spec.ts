@@ -47,6 +47,7 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 }));
 
 const GAR = { locationId: 'loc_gar', name: 'Hindustan Park shop', place: 'Kolkata, West Bengal', sheetOpen: true };
+const SOHINI = { employeeId: 'emp_1', name: 'Sohini Pal', code: 'E015', designation: 'Sales' };
 const card = (over: Partial<AdminProductCard> = {}): AdminProductCard => ({
 	productId: 'p_tnt',
 	title: 'Maroon Handloom Tant Saree',
@@ -85,6 +86,9 @@ function setup(options: { quote?: (write: { lines: unknown[] }) => unknown } = {
 	cart.set(undefined);
 	cards.set({ items: [card(), card({ productId: 'p_red', title: 'Red Banarasi Silk Saree', stock: 0 })], total: 2 });
 	const counter = {
+		// "Sold by" above the buyer card (Salesman and commission brief a1): this shop's staff, no commission set up.
+		salesmen: vi.fn(() => of([SOHINI])),
+		commission: vi.fn(() => of({ businessOn: false, shopOn: false, ruleSet: null })),
 		here: vi.fn(() => of({ current: 'loc_gar', stores: [GAR] })),
 		scan: vi.fn((code: string) =>
 			code === 'TANT-MAR-01'
@@ -238,6 +242,10 @@ describe('Create order, sold at the counter (picture 12)', () => {
 		expect(el.textContent).toContain('counter_taxable');
 		const pay = el.querySelector('#counter_take_payment') as HTMLButtonElement;
 		expect(pay.textContent).toContain('counter_take_payment');
+		// Take payment waits until the bill names its salesman (owner, 23 Dec 2026).
+		expect(pay.disabled).toBe(true);
+		desk.setSalesman(SOHINI);
+		await settle(fixture);
 		expect(pay.disabled).toBe(false);
 		const key = desk.lines()[1]!.key;
 		page.step(key, 1);
@@ -263,6 +271,7 @@ describe('Create order, sold at the counter (picture 12)', () => {
 		await settle(fixture);
 		desk.toggle(true);
 		desk.addLine({ productId: 'p_x', variationId: null, soldBy: 'piece', scanned: false });
+		desk.setSalesman(SOHINI);
 		await settle(fixture);
 		expect(page.shownRows()[0]?.problem).toBe('out_of_stock');
 		expect(el.textContent).toContain('ord_cart_problem_out_of_stock');

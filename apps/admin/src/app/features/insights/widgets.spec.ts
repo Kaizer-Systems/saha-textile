@@ -105,6 +105,7 @@ const SAMPLE: InsightReads = {
 				variantId: 'v1',
 				title: { en: 'Red Banarasi' },
 				sku: 'RB-1',
+				soldBy: 'piece',
 				inStock: 2,
 				perWeek: 3,
 				daysLeft: 5,
@@ -119,6 +120,7 @@ const SAMPLE: InsightReads = {
 				variantId: 'v2',
 				title: { en: 'Blue Jamdani' },
 				sku: 'BJ-1',
+				soldBy: 'metre',
 				inStock: 9,
 				perWeek: 2,
 				daysLeft: null,
@@ -149,6 +151,7 @@ const SAMPLE: InsightReads = {
 	},
 	'stock/ageing': {
 		basis: 'cost',
+		metres: false,
 		rows: [{ kindId: 'k1', label: { en: 'Banarasi' }, values: [10_000, 5_000, 2_000, 1_000] }],
 	},
 	'stock/cover': {
@@ -183,7 +186,7 @@ const SAMPLE: InsightReads = {
 	},
 	'stock/missed': { ...frame, rows: [{ kindId: 'k1', label: { en: 'Banarasi' }, value: 18_000 }] },
 	'stock/reorder': {
-		variant: { productId: 'p1', variantId: 'v1', title: { en: 'Red Banarasi' }, sku: 'RB-1' },
+		variant: { productId: 'p1', variantId: 'v1', title: { en: 'Red Banarasi' }, sku: 'RB-1', soldBy: 'piece' },
 		days: ['2026-11-28', '2026-11-29', '2026-11-30'],
 		stock: [8, 6],
 		reorderPoint: 5,
@@ -328,23 +331,30 @@ const SAMPLE: InsightReads = {
 		bill: 3_800,
 		gst: 180,
 		cost: 2_000,
+		delivery: 90,
 		courier: 120,
+		courierFrom: 'parcels',
 		fees: 70,
 		packing: 40,
 		markup: 0,
-		left: 1_390,
+		left: 1_480,
 	},
 	'money/profit': {
 		...frame,
+		filtered: false,
 		paid: 460_000,
 		returns: 9_000,
+		priceCuts: 2_000,
+		undelivered: 3_000,
 		gst: 22_000,
 		cost: 240_000,
+		delivery: 6_000,
 		couriers: 14_000,
 		fees: 8_000,
 		packing: 4_800,
 		running: 60_000,
-		profit: 102_200,
+		// 460,000 less every step above it, and the delivery paid for added
+		profit: 103_200,
 	},
 	'money/costs': {
 		...frame,
@@ -503,6 +513,16 @@ describe('the widget registry', () => {
 		expect(WIDGET_BY_ID.size).toBe(INSIGHT_WIDGETS.length);
 	});
 
+	it('marks the cards the filters do not narrow, and the one they narrow in part', () => {
+		const whole = WIDGETS.filter((item) => item.filtered === 'ins_whole_shop').map((item) => item.id);
+		expect(whole.join(' ')).toBe(
+			'E4 E6 E7 E8 D2 D3 D4 D5 D6 D10 D12 D16 D17 D18 D19 D20 D21 D22 D25 D27 D28 D29 D31 D32',
+		);
+		expect(WIDGETS.filter((item) => item.filtered && !whole.includes(item.id)).map((item) => item.id)).toEqual([
+			'D11',
+		]);
+	});
+
 	it('places every deep-dive and tab card on a defined widget', () => {
 		const ids = [
 			...DEEP_GROUPS.flatMap((group) => group.widgets),
@@ -525,7 +545,8 @@ describe('the widget registry', () => {
 			if (def.params) expect(typeof def.params(c)).toBe('object');
 			if (def.blank) expect(fn<string | null>(def.blank)(c, data)).toBeNull();
 			if (def.empty) expect(fn<boolean>(def.empty)(data)).toBe(false);
-			if (def.subtitle) expect(typeof fn<string | null>(def.subtitle)(c, data)).toBe('string');
+			// A card says something under its title, or nothing.
+			if (def.subtitle) expect(['string', 'object']).toContain(typeof fn<string | null>(def.subtitle)(c, data));
 			if (def.option) expect(fn<Option>(def.option)(c, data)).toEqual(expect.any(Object));
 			const result = fn<InsightTable>(def.table)(c, data);
 			expect(result.columns.length).toBeGreaterThan(0);
@@ -534,6 +555,17 @@ describe('the widget registry', () => {
 			if (def.second)
 				expect(fn<Option>(def.second.option)(c, SAMPLE[def.second.path])).toEqual(expect.any(Object));
 		}
+	});
+
+	it('heads the stock column in pieces, or in metres for a fabric sold by the metre', () => {
+		const def = WIDGETS.find((one) => one.id === 'D16');
+		const sample = sampleFor('D16') as { variant: object };
+		const heads = (soldBy: string) =>
+			fn<InsightTable>(def?.table)(ctx(), { ...sample, variant: { ...sample.variant, soldBy } }).columns.map(
+				(column) => column.label,
+			);
+		expect(heads('piece')[1]).toContain('ins_pieces_in_stock');
+		expect(heads('metre')[1]).toContain('ins_metres_in_stock');
 	});
 
 	it('marks a widget empty when its answer holds nothing for these dates', () => {
@@ -821,8 +853,8 @@ describe('Layer 1 · Everyday', () => {
 
 	it('E6 running out: the supplier, or a blank when there is none', () => {
 		expect(table('E6').rows).toEqual([
-			['Red Banarasi', 2, 3, 5, 10, 12, 'Kolkata Looms'],
-			['Blue Jamdani', 9, 2, null, 7, 6, ''],
+			['Red Banarasi', 2, 3, 5, 10, 12, 'ins_pieces', 'Kolkata Looms'],
+			['Blue Jamdani', 9, 2, null, 7, 6, 'ins_metres', ''],
 		]);
 	});
 
@@ -839,6 +871,8 @@ describe('Layer 1 · Everyday', () => {
 		const pieces = table('E8', variant('stock/ageing', { basis: 'pieces' }));
 		expect(pieces.columns.slice(1).map((column) => column.kind)).toEqual(['number', 'number', 'number', 'number']);
 		expect(pieces.rows).toEqual([['Banarasi', 10_000, 5_000, 2_000, 1_000]]);
+		expect(subtitle('E8')).toBeNull();
+		expect(subtitle('E8', variant('stock/ageing', { basis: 'pieces', metres: true }))).toBe('ins_fabric_in_metres');
 		expect(target('E8', pick({ dataIndex: 0 }))).toEqual({ key: 'kind', value: 'k1', name: 'Banarasi' });
 		expect(target('E8', pick({ dataIndex: 2 }))).toBeNull();
 	});
@@ -920,11 +954,26 @@ describe('Layer 1 · Everyday', () => {
 
 	it('E14 profit: last month, step by step', () => {
 		expect(params('E14')).toEqual({ preset: 'last_month' });
+		// Only a filtered answer says what it leaves out.
+		expect(widget('E14').subtitle?.(ctx(), SAMPLE['money/profit'] as never)).toBeNull();
+		expect(widget('E14').subtitle?.(ctx(), { ...SAMPLE['money/profit'], filtered: true } as never)).toBe(
+			'ins_e14_filtered',
+		);
 		expect(table('E14', undefined, ctx({ w: (key) => `${key}\nline` })).rows[0]).toEqual([
 			'ins_step_paid line',
 			460_000,
 		]);
-		expect(table('E14').rows).toHaveLength(9);
+		const rows = table('E14').rows;
+		expect(rows).toHaveLength(12);
+		// Money given back for a lower price and for parcels that never arrived: steps of their own, after the returns.
+		expect(rows.slice(1, 4)).toEqual([
+			['ins_step_returns', -9_000],
+			['ins_step_price_cuts', -2_000],
+			['ins_step_undelivered', -3_000],
+		]);
+		expect(rows.at(-1)).toEqual(['ins_step_profit', 103_200]);
+		// The steps add up to the profit.
+		expect(rows.slice(0, -1).reduce((sum, [, value]) => sum + Number(value), 0)).toBe(103_200);
 	});
 
 	it('E15 kinds, month by month: the months split by kind, in rupees, pieces or each kind’s share of its month', () => {
@@ -1152,6 +1201,12 @@ describe('Layer 2 · Deep dive', () => {
 	it('D25 per order, D26 margin by month and D27 costs', () => {
 		expect(params('D25', ctx({ local: { market: 'abroad' } }))).toEqual({ market: 'abroad' });
 		expect(table('D25').rows.length).toBeGreaterThan(0);
+		// It says so when the courier cost is not this market's own bills.
+		const unit = SAMPLE['money/unit-economics'];
+		expect(widget('D25').subtitle?.(ctx(), unit as never)).toBeNull();
+		expect(widget('D25').subtitle?.(ctx(), { ...unit, courierFrom: 'average' } as never)).toBe(
+			'ins_d25_courier_average',
+		);
 		expect(params('D26')).toEqual({ dim: 'kind', split: 'month', measure: 'marginPct', top: 8 });
 		expect(table('D26')).toEqual({
 			columns: [

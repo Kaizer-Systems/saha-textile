@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { type BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstRegistration, Location, PurchasePlace, StockPlace } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
 	type LocationRepository,
 	type ShopDetailsRepository,
+	type StockMovementRefusedError,
 	type StockPlaceFilter,
 	defaultStockLocation,
 	termsOn,
@@ -14,7 +15,7 @@ import { GstLocations } from '../gst/gst-locations';
 import { COMPANY_REPOSITORY, LOCATION_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
 import { listReach, seeListOr } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
-import { refuse } from './purchasing-support';
+import { refuse, stockShortHere } from './purchasing-support';
 
 /**
  * Purchases tied to a location (brief "Locations, refunds and money from abroad" §1, approved 2026-12-07): a purchase
@@ -142,6 +143,24 @@ export class PurchaseLocations {
 				throw refuse('location_out_of_scope', 'You do not work at that location.', field);
 		}
 		return location;
+	}
+
+	/** A location's name, for a refusal's words; null when it is not known. */
+	async placeName(id: string | null | undefined): Promise<string | null> {
+		if (!id) return null;
+		return (await this.locations.list()).find((location) => location.id === id)?.name ?? null;
+	}
+
+	/**
+	 * The refusal for a move its place could not cover, saying how many are there now; null when the error is not a
+	 * place's own refusal (the caller then says what it always said).
+	 */
+	async shortHere(
+		error: StockMovementRefusedError,
+		of: { sku: string; soldBy: 'piece' | 'metre' } | undefined,
+	): Promise<BadRequestException | null> {
+		if (!error.here || !of) return null;
+		return stockShortHere({ ...of, place: await this.placeName(error.here.locationId), here: error.here });
 	}
 
 	/**

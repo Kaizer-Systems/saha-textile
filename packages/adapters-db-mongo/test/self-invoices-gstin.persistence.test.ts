@@ -107,4 +107,17 @@ describe.skipIf(!hasMongoEnv())('a GSTIN’s issued self-invoices (integration, 
 		]);
 		expect(await repo.issuedForGstin(REG, '2027-01-01', '2027-01-31')).toEqual([]);
 	});
+
+	it('reads one whose tax counts in another month there, and only there (audit C4-1.11)', async () => {
+		await wipe();
+		// Made on 10 December, paid on 25 November, by a rule that takes the earlier day.
+		await repo.insert(selfInvoice('si_sigst_tax', 'SI/26-27/000091', '2026-12-10', { taxOn: '2026-11-25' }));
+		// Made before the day was kept: its own.
+		await repo.insert(selfInvoice('si_sigst_old', 'SI/26-27/000092', '2026-12-11'));
+		const ids = async (month: string) =>
+			(await repo.issuedForGstin(REG, `${month}-01`, `${month}-31`)).map((one) => one.id);
+		expect(await ids('2026-11')).toEqual(['si_sigst_tax']);
+		expect(await ids('2026-12')).toEqual(['si_sigst_old']);
+		await wipe();
+	});
 });

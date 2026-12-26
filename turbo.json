@@ -6,7 +6,7 @@
 		"build": {
 			"dependsOn": ["^build"],
 			"env": ["BUILD_ID"],
-			"outputs": ["dist/**", "!**/.angular/cache/**", "!**/.nitro/**"]
+			"outputs": ["dist/**", "*.tsbuildinfo", "!**/.angular/cache/**", "!**/.nitro/**"]
 		},
 		"styles": {
 			"outputs": [

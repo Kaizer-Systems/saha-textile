@@ -18,6 +18,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { indiaClock } from '../india-time.mjs';
+
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const NAME = 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT';
 /** Where the apps on this Mac send their spans: the trace store's OTLP address. */
@@ -304,10 +306,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		console.error('Say on or off.');
 		process.exit(2);
 	}
-	// Each line starts with its time; the console's Output panel shows it in the first column.
-	const stamp = () => new Date().toTimeString().slice(0, 8);
-	switchTracing(mode === 'on', { say: (line) => console.log(`${stamp()} ${line}`) }).catch((error) => {
-		console.log(`${stamp()} Failed: ${error.message}`);
+	// Each line starts with its time in India; the console's Output panel shows it in the first column.
+	switchTracing(mode === 'on', { say: (line) => console.log(`${indiaClock()} ${line}`) }).catch((error) => {
+		console.log(`${indiaClock()} Failed: ${error.message}`);
 		process.exit(1);
 	});
 }

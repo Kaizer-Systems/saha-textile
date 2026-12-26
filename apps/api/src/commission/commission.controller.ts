@@ -11,6 +11,7 @@ import {
 	Post,
 	Put,
 	Query,
+	Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
@@ -35,6 +36,8 @@ import {
 	OrderSalesmanWrite,
 } from '@saha-textile/contracts';
 
+import type { FastifyReply } from 'fastify';
+
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
@@ -42,8 +45,17 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CommissionEntriesService } from './commission-entries.service';
 import { CommissionRulesService } from './commission-rules.service';
-import { CommissionStatementsService } from './commission-statements.service';
+import { CommissionStatementsService, type CommissionStatementFile } from './commission-statements.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+
+/** A printed statement goes out as a file to keep, never cached. */
+function sendPdf(reply: FastifyReply, file: CommissionStatementFile): void {
+	void reply
+		.header('Content-Type', 'application/pdf')
+		.header('Content-Disposition', `attachment; filename="${file.fileName}"`)
+		.header('Cache-Control', 'no-store')
+		.send(Buffer.from(file.data));
+}
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -350,6 +362,36 @@ export class PayrollCommissionController {
 		return this.statements.mine(query.month, principal);
 	}
 
+	@WithinReach('see')
+	@Get('statements.pdf')
+	@RequirePermissions('payroll.index')
+	@ApiOperation({
+		operationId: 'commissionStatementsPdf',
+		summary: 'The commission statement of everyone the month lists, each from a new page, as a PDF',
+	})
+	async statementsPdf(
+		@Query(new ZodValidationPipe(CommissionMonthQuery)) query: CommissionMonthQuery,
+		@Res() reply: FastifyReply,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		sendPdf(reply, await this.statements.statementsPdf(query.month, principal));
+	}
+
+	@NotPlaceBound('the reader’s own commission statement')
+	@Get('mine/statement.pdf')
+	@RequirePermissions('attendance.use')
+	@ApiOperation({
+		operationId: 'myCommissionPdf',
+		summary: 'The signed-in person’s own commission statement, as a PDF',
+	})
+	async minePdf(
+		@Query(new ZodValidationPipe(CommissionMonthQuery)) query: CommissionMonthQuery,
+		@Res() reply: FastifyReply,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		sendPdf(reply, await this.statements.minePdf(query.month, principal));
+	}
+
 	@AtPlace('employee', 'see', 'employeeId')
 	@Get(':employeeId')
 	@Header('Cache-Control', 'no-store')
@@ -362,5 +404,18 @@ export class PayrollCommissionController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.statements.statement(employeeId, query.month, principal);
+	}
+
+	@AtPlace('employee', 'see', 'employeeId')
+	@Get(':employeeId/statement.pdf')
+	@RequirePermissions('payroll.index')
+	@ApiOperation({ operationId: 'commissionStatementPdf', summary: 'One person’s commission statement, as a PDF' })
+	async statementPdf(
+		@Param('employeeId') employeeId: string,
+		@Query(new ZodValidationPipe(CommissionMonthQuery)) query: CommissionMonthQuery,
+		@Res() reply: FastifyReply,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		sendPdf(reply, await this.statements.statementPdf(employeeId, query.month, principal));
 	}
 }

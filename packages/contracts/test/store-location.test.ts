@@ -127,7 +127,9 @@ describe('StoreLocationWrite', () => {
 		const parsed = StoreLocationWrite.parse(base);
 		expect(parsed.pinCode).toBe('700124');
 		expect(parsed.phone).toBe('+913325521595');
-		expect(parsed).toMatchObject({ landmark: {}, geo: null, photoAssetIds: [], active: false });
+		expect(parsed).toMatchObject({ landmark: {}, photoAssetIds: [], active: false });
+		// A save that does not name the map position leaves it for the server to keep.
+		expect(parsed.geo).toBeUndefined();
 	});
 
 	it('keeps an unknown phone as empty', () => {

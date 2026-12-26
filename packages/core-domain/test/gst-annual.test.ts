@@ -73,7 +73,8 @@ describe('a return’s tables', () => {
 	});
 
 	it('takes supplies from GSTR-1’s B2B, B2C large, B2C others and notes, and exports from 6A', () => {
-		expect(GSTR1_SUPPLY_TABLES).toEqual(['4A', '5', '7', '9B']);
+		// And what a return filed outside the app gave beyond the books' working.
+		expect(GSTR1_SUPPLY_TABLES).toEqual(['4A', '5', '7', '9B', 'filed_difference']);
 		expect(GSTR1_EXPORT_TABLES).toEqual(['6A']);
 	});
 });

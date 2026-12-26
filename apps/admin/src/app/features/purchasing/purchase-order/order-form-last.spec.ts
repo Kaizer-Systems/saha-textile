@@ -1,20 +1,24 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { OrderForm, lineFromOption, lineFromOrder, orderEstimate } from './order-form';
+import { OrderForm, lineFromOption, lineFromOrder, orderEstimate, type OrderFormLine } from './order-form';
 
-import type { PurchaseItemOption, PurchaseOrderLine, PurchasePlace } from '@saha-textile/contracts';
+import type { PurchaseItemOption, PurchaseOrderLine, PurchasePlace, TaxRuleEntry } from '@saha-textile/contracts';
 
 const suppliers = signal<unknown>(undefined);
 const h = vi.hoisted(() => ({
@@ -24,6 +28,22 @@ const h = vi.hoisted(() => ({
 	/** §1: the reader's locations and the header's location. */
 	places: [] as PurchasePlace[],
 	current: null as string | null,
+	/** RS-HSN-RATES of today as the API answers it: silk 5%; a garment 5% up to ₹2,500 and 18% above. */
+	hsnRates: {
+		entries: [
+			{ code: '50', ratePercent: 5, from: '2017-07-01', to: null, hsnRate: null },
+			{ code: '62', ratePercent: 5, from: '2025-09-22', to: null, hsnRate: { aboveINR: null, upToINR: 2_500 } },
+			{ code: '62', ratePercent: 18, from: '2025-09-22', to: null, hsnRate: { aboveINR: 2_500, upToINR: null } },
+		],
+	} as unknown,
+	queries: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown }>,
+}));
+vi.mock('@tanstack/angular-query-experimental', async (original) => ({
+	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
+	injectQuery: (query: () => { queryKey: unknown[]; queryFn: () => unknown }) => {
+		h.queries.push(query);
+		return { data: () => h.hsnRates };
+	},
 }));
 vi.mock('../shared/purchase-places', async (original) => {
 	const real = await original<typeof import('../shared/purchase-places')>();
@@ -71,6 +91,7 @@ const option = (variantId: string, over: Partial<PurchaseItemOption> = {}) =>
 		imageUrl: null,
 		soldBy: 'piece',
 		lastCostINR: 8600,
+		hsnCode: '500720',
 		supplierItemCode: null,
 		...over,
 	}) as PurchaseItemOption;
@@ -143,6 +164,7 @@ function form(options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{
 				provide: ActivatedRoute,
 				useValue: {
@@ -180,6 +202,24 @@ afterEach(() => {
 });
 
 describe('a purchase order’s form (po02): the last cases', () => {
+	it('reads today’s GST rates for its estimate, and estimates no GST until they are read', async () => {
+		h.queries = [];
+		const rates = h.hsnRates;
+		h.hsnRates = undefined;
+		const hsnRates = vi.fn((_on: string) => of({ entries: [] }));
+		const { page } = form({ gateway: { hsnRates } });
+		const query = h.queries[0]!();
+		await query.queryFn();
+		expect(query.queryKey).toEqual(['gst-hsn-rates', page.today]);
+		expect(hsnRates).toHaveBeenCalledWith(page.today);
+		const line = { ...lineFromOption(option('v1'), 1, null), price: '1000' };
+		page.lines.set([line]);
+		const without = page.estimate();
+		h.hsnRates = rates;
+		expect(without).toEqual(orderEstimate([line], [], page.today));
+		expect(without).not.toEqual(orderEstimate([line], (rates as { entries: TaxRuleEntry[] }).entries, page.today));
+	});
+
 	it('lines from an item or a saved order line, and an estimate that skips unfinished lines', () => {
 		expect(lineFromOption(option('m', { soldBy: 'metre', lastCostINR: null }), null, null)).toMatchObject({
 			quantity: '',
@@ -194,12 +234,33 @@ describe('a purchase order’s form (po02): the last cases', () => {
 			backorderLineIds: [],
 		});
 		expect(
-			orderEstimate([
-				lineFromOption(option('a'), 2, 100),
-				{ ...lineFromOption(option('b'), 1, 100), price: 'abc' },
-				{ ...lineFromOption(option('c'), null, 100) },
-			]),
+			orderEstimate(
+				[
+					lineFromOption(option('a'), 2, 100),
+					{ ...lineFromOption(option('b'), 1, 100), price: 'abc' },
+					{ ...lineFromOption(option('c'), null, 100) },
+				],
+				(h.hsnRates as { entries: TaxRuleEntry[] }).entries,
+				'2026-12-24',
+			),
 		).toEqual({ linesINR: 200, gstINR: 10, totalINR: 210, rates: [5] });
+	});
+
+	it('estimates GST at the rate of each item’s own HSN at its price, and leaves an unknown price blank', () => {
+		const rates = (h.hsnRates as { entries: TaxRuleEntry[] }).entries;
+		const kurta = (price: number) => lineFromOption(option('k', { hsnCode: '621142' }), 1, price);
+		const estimate = (...lines: OrderFormLine[]) => orderEstimate(lines, rates, '2026-12-24');
+		expect(estimate(kurta(2_500))).toEqual({ linesINR: 2_500, gstINR: 125, totalINR: 2_625, rates: [5] });
+		expect(estimate(kurta(2_501))).toEqual({ linesINR: 2_501, gstINR: 450.18, totalINR: 2_951.18, rates: [18] });
+		expect(estimate(kurta(1_000), kurta(3_000)).rates).toEqual([5, 18]);
+		// No HSN on the item: no GST in the estimate, and the rate the order was saved with where it has one.
+		const bare = lineFromOption(option('n', { hsnCode: null }), 1, 100);
+		expect(estimate(bare)).toEqual({ linesINR: 100, gstINR: 0, totalINR: 100, rates: [] });
+		expect(estimate({ ...bare, savedRatePct: 12 })).toMatchObject({ gstINR: 12, rates: [12] });
+
+		const unpriced = lineFromOrder(orderLine({ agreedPriceINR: null, lastCostINR: null, gstRatePct: null }));
+		expect(unpriced).toMatchObject({ price: '', productHsn: null, savedRatePct: null });
+		expect(estimate(unpriced)).toEqual({ linesINR: 0, gstINR: 0, totalINR: 0, rates: [] });
 	});
 
 	it('a new order: header problems, Deliver to from the settings’ default, and suppliers to pick from', () => {
@@ -341,7 +402,7 @@ describe('a purchase order’s form (po02): the last cases', () => {
 		expect(page.body().lines.map((line) => [line.quantity, line.agreedPriceINR])).toEqual([
 			[4, 9100],
 			[0, 8600],
-			[0, 0],
+			[0, null],
 			[0, 8600],
 		]);
 		page.removeLine(3);

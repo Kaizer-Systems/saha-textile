@@ -1,4 +1,5 @@
 import { PERMISSION_CODES, type AdminRole, type PermissionCode, type SandboxRole } from '@saha-textile/contracts';
+import { dayAfter, indiaMoment, istDay } from '@saha-textile/core-domain';
 
 /** The Administrator system role's key (seeded by `seed:system-roles`, holds every permission). */
 export const ADMINISTRATOR_ROLE_KEY = 'administrator';
@@ -125,8 +126,7 @@ export const SANDBOX_ROLE_DEFINITIONS: readonly SandboxRoleDefinition[] = [
 
 /** The next 03:00 in India (UTC+5:30) after `now`: when the demo data is put back (sandbox brief S3). */
 export function nextResetAt(now: Date): Date {
-	const IST_MS = (5 * 60 + 30) * 60 * 1000;
-	const india = new Date(now.getTime() + IST_MS);
-	const today = Date.UTC(india.getUTCFullYear(), india.getUTCMonth(), india.getUTCDate(), 3) - IST_MS;
-	return new Date(today > now.getTime() ? today : today + 24 * 60 * 60 * 1000);
+	const today = istDay(now);
+	const here = new Date(indiaMoment(today, '03:00'));
+	return here > now ? here : new Date(indiaMoment(dayAfter(today), '03:00'));
 }

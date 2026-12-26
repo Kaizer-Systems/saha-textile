@@ -6,13 +6,14 @@
  * saha-textile-tools · prod · /tools (serve.mjs readFromInfisical):
  *
  *   node scripts/portal/portal-release.mjs files --image ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
- *       --answers-image ghcr.io/<owner>/saha-textile-portal-answers@sha256:… --out <dir>
+ *       --answers-image ghcr.io/<owner>/saha-textile-portal-service@sha256:… --out <dir>
  *       The folder the job ships over SSH to the tools server's receive-console.sh (`portal start`):
  *         compose.yaml       docker/developer-portal/compose.yaml, as it is
  *         compose.env        PORTAL_IMAGE and PORTAL_ANSWERS_IMAGE, each pinned by digest
  *         env/tunnel-token   the portal tunnel's token, one line (0600; the server makes it cloudflared's own, 0400)
- *         env/answers.env    the live CA questionnaire's answers program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD and
- *                            PORTAL_ANSWERS_PEOPLE from /tools, each checked (0600; 0400 on the server)
+ *         env/answers.env    the portal's own program: PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_LOGINS (everyone
+ *                            who can sign in: `pnpm portal:logins`) and PORTAL_LINK_CHECK_CLIENT_ID from /tools, each
+ *                            checked (0600; 0400 on the server)
  *
  *   node scripts/portal/portal-release.mjs gate
  *       The release check: `pnpm portal:gate` (access-gate.mjs) with only its four names from /tools
@@ -38,15 +39,23 @@ export const GATE_NAMES = [
 	'PORTAL_ACCESS_TEAM',
 ];
 const IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-developer-portal@sha256:[0-9a-f]{64}$/;
-const ANSWERS_IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-portal-answers@sha256:[0-9a-f]{64}$/;
-/** The answers program's own names from /tools (apps/portal-answers settings), and no other. */
-export const ANSWERS_NAMES = ['PORTAL_ACCESS_TEAM', 'PORTAL_ACCESS_AUD', 'PORTAL_ANSWERS_PEOPLE'];
+const ANSWERS_IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-portal-service@sha256:[0-9a-f]{64}$/;
+/** The portal's own program's names from /tools (apps/portal-service settings), and no other. */
+export const ANSWERS_NAMES = [
+	'PORTAL_ACCESS_TEAM',
+	'PORTAL_ACCESS_AUD',
+	'PORTAL_LOGINS',
+	'PORTAL_LINK_CHECK_CLIENT_ID',
+];
 const TEAM = /^[a-z0-9-]+$/;
 const AUD = /^[0-9a-f]{64}$/;
-const PERSON = /^[^\s=,@]+@[^\s=,@]+=(developer|owner|ca)$/;
+/** The list `pnpm portal:logins` saves: base64url, on one line (apps/portal-service/src/logins.ts packLogins). */
+const LOGINS = /^[A-Za-z0-9_-]{16,}$/;
+/** A Cloudflare Access service token's client ID. */
+const CLIENT_ID = /^[a-z0-9]+\.access$/;
 const TOKEN = /^[A-Za-z0-9+/=_-]{40,}$/;
 const USAGE =
-	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --answers-image <ghcr.io/…/saha-textile-portal-answers@sha256:…> --out <dir> | gate';
+	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --answers-image <ghcr.io/…/saha-textile-portal-service@sha256:…> --out <dir> | gate';
 
 export class PortalReleaseError extends Error {}
 
@@ -59,7 +68,7 @@ export class PortalReleaseError extends Error {}
 export function portalFiles(values, image, token, answersImage) {
 	if (!IMAGE.test(image)) throw new PortalReleaseError('The image must be the portal image pinned by digest.');
 	if (!ANSWERS_IMAGE.test(answersImage))
-		throw new PortalReleaseError('The answers image must be the answers program image pinned by digest.');
+		throw new PortalReleaseError('The answers image must be the portal service image pinned by digest.');
 	const value = values.get(token.name)?.trim() ?? '';
 	if (!value) throw new PortalReleaseError(`Infisical ${token.folder} is missing ${token.name}.`);
 	if (!TOKEN.test(value)) throw new PortalReleaseError(`${token.name} is not a tunnel token.`);
@@ -71,8 +80,9 @@ export function portalFiles(values, image, token, answersImage) {
 }
 
 /**
- * The answers program's settings file, each name checked and never quoted back: the Access team (its name alone),
- * the Access application's audience tag, and who answers (`email=role`, comma-separated, roles developer, owner, ca).
+ * The program's settings file, each name checked and never quoted back: the Access team (its name alone), the Access
+ * application's audience tag, everyone who can sign in (one of them a developer; the program checks the rest of the
+ * list when it starts), and the release check's service token by its client ID, never its secret.
  * @param {Map<string, string>} values  /tools
  * @param {string} folder  for the messages
  */
@@ -84,13 +94,22 @@ export function answersSettings(values, folder) {
 		throw new PortalReleaseError('PORTAL_ACCESS_TEAM is not an Access team name.');
 	if (!AUD.test(read('PORTAL_ACCESS_AUD')))
 		throw new PortalReleaseError('PORTAL_ACCESS_AUD is not an Access application tag.');
-	const people = read('PORTAL_ANSWERS_PEOPLE').split(',');
-	if (!people.every((person) => PERSON.test(person.trim())))
-		throw new PortalReleaseError(
-			'PORTAL_ANSWERS_PEOPLE must be email=role pairs, comma-separated (developer, owner, ca).',
-		);
-	const peopleLine = people.map((person) => person.trim()).join(',');
-	return `PORTAL_ACCESS_TEAM=${read('PORTAL_ACCESS_TEAM')}\nPORTAL_ACCESS_AUD=${read('PORTAL_ACCESS_AUD')}\nPORTAL_ANSWERS_PEOPLE=${peopleLine}\n`;
+	if (!hasDeveloper(read('PORTAL_LOGINS')))
+		throw new PortalReleaseError('PORTAL_LOGINS is not the list pnpm portal:logins saves.');
+	if (!CLIENT_ID.test(read('PORTAL_LINK_CHECK_CLIENT_ID')))
+		throw new PortalReleaseError('PORTAL_LINK_CHECK_CLIENT_ID is not an Access client ID.');
+	return `${ANSWERS_NAMES.map((name) => `${name}=${read(name)}`).join('\n')}\n`;
+}
+
+/** Whether a packed list opens and has a developer in it, so a release never ends with a portal nobody can open. */
+function hasDeveloper(packed) {
+	if (!LOGINS.test(packed)) return false;
+	try {
+		const list = JSON.parse(Buffer.from(packed, 'base64url').toString('utf8'));
+		return Array.isArray(list) && list.some((login) => login?.role === 'developer');
+	} catch {
+		return false;
+	}
 }
 
 /**

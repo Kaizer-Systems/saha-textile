@@ -10,6 +10,7 @@ import {
 	calendar,
 	cohorts,
 	costs,
+	courierWords,
 	cover,
 	delivery,
 	demand,
@@ -842,6 +843,16 @@ describe('reorder (D16)', () => {
 			`<div class="ins-tip-head">2 Nov</div>${tipRow(t.s[0] as string, 'ins_pieces_in_stock', '8')}`,
 		);
 	});
+
+	it('names metres for fabric, on the axis, the order-again line and the tooltip', () => {
+		const variant = { productId: 'p1', variantId: 'v1', title: { en: 'Mulmul' }, sku: 'M-1' };
+		const option = reorder(t, w, { ...data, variant: { ...variant, soldBy: 'metre' } });
+		expect(at(option, 'yAxis.name')).toBe('ins_metres');
+		expect(at(option, 'series.0.markLine.data.0.name')).toBe('ins_d16_order_again_at_metres(count=9)');
+		expect(fn(option, 'tooltip.formatter')([{ name: '2 Nov', value: 42.5 }])).toBe(
+			`<div class="ins-tip-head">2 Nov</div>${tipRow(t.s[0] as string, 'ins_metres_in_stock', 'unit_metres(value=42.5)')}`,
+		);
+	});
 });
 
 describe('cover (D17)', () => {
@@ -1157,7 +1168,9 @@ describe('unitSteps (D25)', () => {
 		bill: 3000,
 		gst: 150,
 		cost: 1500,
+		delivery: 0,
 		courier: 100,
+		courierFrom: 'parcels',
 		fees: 60,
 		packing: 20,
 		markup: 0,
@@ -1174,6 +1187,21 @@ describe('unitSteps (D25)', () => {
 			{ name: 'ins_d25_packing', value: -20 },
 			{ name: 'ins_d25_left', value: 1170, total: true },
 		]);
+	});
+
+	it('adds the delivery paid for, and says where the courier cost comes from or that it is hidden', () => {
+		const paid = unitSteps(w, { ...india, delivery: 80, courierFrom: 'average', left: 1250 });
+		expect(paid.slice(3, 5)).toEqual([
+			{ name: 'ins_step_delivery', value: 80, note: 'ins_d25_delivery_note' },
+			{ name: 'ins_d25_courier', value: -100, note: 'ins_d25_courier_average' },
+		]);
+		const hidden = unitSteps(w, { ...india, courier: 0, courierFrom: 'hidden', left: 1270 });
+		expect(hidden.map((step) => step.name)).not.toContain('ins_d25_courier');
+		expect(hidden.at(-1)).toEqual({ name: 'ins_d25_left_hidden', value: 1270, total: true });
+		const without = unitSteps(w, { ...india, courier: 0, courierFrom: 'hidden', fees: 0, left: 1330 });
+		expect(without.map((step) => step.name)).not.toContain('ins_d25_fees');
+		expect(courierWords(w, india)).toBeNull();
+		expect(courierWords(w, { ...india, courierFrom: 'none' })).toBe('ins_d25_courier_none');
 	});
 
 	it('adds the markup kept on a foreign order', () => {

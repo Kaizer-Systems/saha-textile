@@ -41,6 +41,12 @@ const june = {
 } as unknown as GstReturnDraft;
 
 /** Audit V-04: table 5.1's interest runs to the quarter's GSTR-3B due date, at RS-GST's rate, read with the carry. */
+const rules = {
+	returnRules: expect.any(Array),
+	toReclaim: heads(0),
+	opening: null,
+	earlierWithoutFigures: null,
+};
 const interest = { returnDueOn: expect.any(String), law: expect.any(Array) };
 
 function build(earlier: GstReturnDraft[], openingMonth: string | null, cash = heads(0)) {
@@ -53,9 +59,11 @@ function build(earlier: GstReturnDraft[], openingMonth: string | null, cash = he
 		reverseChargeCash: heads(0),
 		deposited: heads(0),
 	}));
-	const forMonth = vi.fn(async (_registration: string, month: string) =>
-		month === openingMonth ? heads(400) : undefined,
-	);
+	const forFirst = vi.fn(async (_registration: string, months: readonly string[]) => ({
+		carriedIn: openingMonth && months.includes(openingMonth) ? heads(400) : undefined,
+		toReclaim: undefined,
+		opening: null,
+	}));
 	const service = new GstReturnsService(
 		{
 			get: async (id: string) => store.get(id) ?? null,
@@ -90,9 +98,9 @@ function build(earlier: GstReturnDraft[], openingMonth: string | null, cash = he
 		{ collect: async () => ({}) } as never,
 		{ quarterGstr1: async () => ({ summary: [], problems: [], portal: {} }), quarterGstr3b } as never,
 		{ branchInvoicesFrom: async () => [] } as never,
-		{ forMonth } as never,
+		{ forFirst } as never,
 	);
-	return { service, quarterGstr3b, forMonth };
+	return { service, quarterGstr3b, forFirst };
 }
 
 const prepare = (service: GstReturnsService) =>
@@ -104,24 +112,39 @@ const prepare = (service: GstReturnsService) =>
 
 describe('a quarterly GSTR-3B’s carried credit and carried negative tax', () => {
 	it('passes what the last 3B carried, credit and negative tax, to the quarter’s working', async () => {
-		const { service, quarterGstr3b, forMonth } = build([june], null);
+		const { service, quarterGstr3b, forFirst } = build([june], null);
 		await prepare(service);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(700), negativeIn: heads(250), interest });
-		expect(forMonth).not.toHaveBeenCalled();
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({
+			...rules,
+			carriedIn: heads(700),
+			negativeIn: heads(250),
+			interest,
+		});
+		expect(forFirst).not.toHaveBeenCalled();
 	});
 
 	it('with no earlier 3B, uses the credit the books brought in when they started in one of the quarter’s months', async () => {
-		const { service, quarterGstr3b, forMonth } = build([], '2026-08');
+		const { service, quarterGstr3b, forFirst } = build([], '2026-08');
 		await prepare(service);
-		expect(forMonth.mock.calls.map(([, month]) => month)).toEqual(['2026-07', '2026-08']);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(400), negativeIn: undefined, interest });
+		expect(forFirst.mock.calls.map(([, months]) => months)).toEqual([['2026-07', '2026-08', '2026-09']]);
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({
+			...rules,
+			carriedIn: heads(400),
+			negativeIn: undefined,
+			interest,
+		});
 	});
 
 	it('with no earlier 3B and books started in another quarter, carries nothing in', async () => {
-		const { service, quarterGstr3b, forMonth } = build([], null);
+		const { service, quarterGstr3b, forFirst } = build([], null);
 		await prepare(service);
-		expect(forMonth).toHaveBeenCalledTimes(3);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: undefined, negativeIn: undefined, interest });
+		expect(forFirst).toHaveBeenCalledTimes(1);
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({
+			...rules,
+			carriedIn: undefined,
+			negativeIn: undefined,
+			interest,
+		});
 	});
 
 	it('marks a quarter whose set-off posts nothing as settled, and one with cash to pay as open (audit 2 C-14)', async () => {

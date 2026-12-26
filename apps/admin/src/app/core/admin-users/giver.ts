@@ -1,11 +1,13 @@
 import { computed, inject, type Signal } from '@angular/core';
 
-import { placeReach, type Giver, type PlaceReach } from '@saha-textile/core-domain';
+import { placeReach } from '@saha-textile/core-domain/access';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
+
+import type { Giver, PlaceReach } from '@saha-textile/core-domain';
 
 /**
  * The signed-in person as a giver of access (Users and Roles, the grant rules): what they hold, their level, whether

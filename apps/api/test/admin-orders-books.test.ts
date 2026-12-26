@@ -1,12 +1,21 @@
 import {
+	type LedgerEntry,
 	type ManualPaymentWrite,
 	Order,
 	OrderSettings,
+	RaiseEDocumentResult,
+	readOrderSettings,
 	type OrderPayment,
 	type PaymentRequest,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type EInvoicePort } from '@saha-textile/core-domain';
+import {
+	NOT_CONNECTED_EINVOICE,
+	NOT_CONNECTED_EWAYBILL,
+	orderSettingsInUse,
+	StaleRevisionError,
+	type EInvoicePort,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,6 +27,10 @@ import {
 	metaOf,
 	paymentDetailOf,
 } from '../src/admin-orders/admin-orders.service';
+import { accountHoldOn } from './account-hold-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * The order page service: every path the older tests leave, and a payment received by hand posted to the books in the
@@ -80,6 +93,7 @@ const request = (over: Partial<PaymentRequest> = {}) =>
 		orderId: 'ord_1',
 		number: 'ST-2611-482190/Q1',
 		gateway: 'ccavenue',
+		amountINR: 1_000,
 		status: 'expired',
 		expiresAt: '2026-11-19T10:00:00.000Z',
 		attempts: [],
@@ -131,16 +145,20 @@ function harness(options: Options = {}) {
 	let stored = options.order === undefined ? makeOrder() : options.order;
 	const payments = [...(options.payments ?? [])];
 	const shipments: Shipment[] = [];
-	const ledger: unknown[] = [];
+	const ledger: LedgerEntry[] = [];
 	const metas: unknown[] = [];
 	const stockMoves: string[] = [];
 	const edocs = {
 		eInvoiceEnabled: vi.fn(async () => false),
 		recordForOrder: vi.fn(async () => undefined),
+		// None has an IRN on record.
+		invoicesWithoutIrn: vi.fn(async (issued: readonly { id: string }[]) => [...issued]),
 		// Rule 138's limit from RS-GST, by the order's day and States.
 		eWayBillLimit: vi.fn(async (_day: string, _from: string | null, _to: string | null) => 50_000),
 	};
 	const invoices = {
+		// Tax invoices switched off: the pieces are ticked and shipped without a stock-out note.
+		enabled: vi.fn(async () => false),
 		issueAtDispatch: vi.fn(async () => undefined),
 		issueBeforeDispatch: vi.fn(async () => undefined),
 		currentFor: vi.fn(async () => options.invoices?.current ?? null),
@@ -192,7 +210,7 @@ function harness(options: Options = {}) {
 		} as never,
 		{ get: async () => OrderSettings.parse(options.settings ?? {}) } as never,
 		{ findById: async () => options.business ?? null } as never,
-		{ balance: async () => 0, append: async (entry: unknown) => ledger.push(entry) } as never,
+		{ balance: async () => 0 } as never,
 		options.eInvoice ?? NOT_CONNECTED_EINVOICE,
 		NOT_CONNECTED_EWAYBILL,
 		{
@@ -232,6 +250,7 @@ function harness(options: Options = {}) {
 		options.money ? ({ listForOrder: async () => options.money?.refunds } as never) : null,
 		options.money ? ({ listForOrder: async () => options.money?.disputes } as never) : null,
 	);
+	Object.assign(service, { accountHold: accountHoldOn({ rows: ledger, business: null, payments: () => payments }) });
 	return {
 		service,
 		payments,
@@ -249,6 +268,8 @@ function harness(options: Options = {}) {
 
 const actor = { id: 'adm_1', name: 'Staff' };
 const nobody = { id: null, name: null };
+/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month. */
+const POSTED = { keepCustomerPayment: true, mayPostWhenClosed: undefined, bookOn: undefined };
 const step = {
 	comment: null,
 	shipped: null,
@@ -313,6 +334,9 @@ describe('the order page helpers', () => {
 		expect(
 			attentionOf(open, [], OrderSettings.parse({ openOrders: { enabled: true, remindAfterDays: 30 } }), NOW),
 		).toEqual([]);
+		// The reminder only shows: a list still opens, without it, while its setting cannot be read.
+		const unread = orderSettingsInUse(readOrderSettings({ openOrders: { enabled: true, remindAfterDays: '3' } }));
+		expect(attentionOf(open, [], unread, NOW)).toEqual([]);
 	});
 
 	it('words the payment line from the live request, how it will be paid, or the last payment received', () => {
@@ -424,7 +448,7 @@ describe('the order page service', () => {
 				orders: [
 					open,
 					paid,
-					makeOrder({ id: 'ord_3', addresses: undefined }),
+					makeOrder({ id: 'ord_3', addresses: undefined, orderedOn: '2026-11-14' }),
 					makeOrder({ id: 'ord_4', status: 'open', openedAt: '2026-11-19T10:00:00.000Z' }),
 				],
 				total: 4,
@@ -450,6 +474,8 @@ describe('the order page service', () => {
 		});
 		expect(result.items[1]).toMatchObject({ deliveryCountry: 'IN', open: null, buyerName: 'Ananya Das' });
 		expect(result.items[2]?.deliveryCountry).toBeNull();
+		// Keyed after the day it was taken: the list shows that day, without a time.
+		expect(result.items.map((row) => row.orderedOn)).toEqual([undefined, undefined, '2026-11-14', undefined]);
 		expect(result.items[3]?.open).toMatchObject({ goodsINR: 6_000, dueINR: 6_000 });
 	});
 
@@ -750,6 +776,13 @@ describe('pack list, comments and the invoice address', () => {
 				revision: 0,
 			}),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'pack_closed' }] } });
+		// With tax invoices on, the pieces are checked on the stock-out note.
+		const noted = harness({ order: makeOrder({ status: 'processing' }) });
+		Object.assign(noted.service, { invoicesSvc: { enabled: async () => true } });
+		await expect(
+			noted.service.packTick('ord_1', { lineId: 'l1', ticked: true, revision: 0 }, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'pack_on_note' }] } });
+		expect(noted.current().packTicks).toEqual([]);
 	});
 
 	it('refuses an invoice address with nothing to add it to, or outside India', async () => {
@@ -767,7 +800,113 @@ describe('pack list, comments and the invoice address', () => {
 				{ address: { ...address, countryCode: 'GB' }, confirmedHow: 'x', revision: 0 } as never,
 				actor,
 			),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'invoice_address_india' }] } });
+		).rejects.toMatchObject({
+			response: { issues: [{ code: 'invoice_address_india', params: { countryCode: 'IN' } }] },
+		});
+	});
+});
+
+describe('ship on or after (date rules, QD)', () => {
+	const TOMORROW = '2026-11-21';
+	/** The date rules as they answer, with every day they were asked about. */
+	const judged = (service: object, refused?: Error) => {
+		const check = vi.fn(async (..._asked: unknown[]) => {
+			if (refused) throw refused;
+			return {};
+		});
+		Object.assign(service, { dates: { check } });
+		return check;
+	};
+
+	it('saves the day the customer asked for, changes it and clears it, each with who and when', async () => {
+		const { service, current } = harness();
+		const check = judged(service);
+		const seller = { ...actor, dates: { accountant: false, mayPostWhenClosed: false } };
+		const set = await service.setShipOnOrAfter('ord_1', { day: TOMORROW, revision: 0 }, seller, NOW);
+		expect(set.shipAfter).toEqual({ day: TOMORROW, ahead: true });
+		expect(set.order.shipOnOrAfter).toBe(TOMORROW);
+		await service.setShipOnOrAfter('ord_1', { day: '2026-12-05', revision: 1 }, actor, NOW);
+		expect(check.mock.calls).toEqual([
+			['order.shipOnOrAfter', TOMORROW, { person: seller.dates, record: {}, saved: null, now: NOW, path: 'day' }],
+			['order.shipOnOrAfter', '2026-12-05', { person: null, record: {}, saved: TOMORROW, now: NOW, path: 'day' }],
+		]);
+		// Clearing asks no rule: any day may go.
+		const cleared = await service.setShipOnOrAfter('ord_1', { day: null, revision: 2 }, actor, NOW);
+		expect(cleared.shipAfter).toEqual({ day: null, ahead: false });
+		expect(check).toHaveBeenCalledTimes(2);
+		expect(current().history.map(({ kind, by, from, to }) => [kind, by, from, to])).toEqual([
+			['shipOnOrAfter', 'adm_1', null, TOMORROW],
+			['shipOnOrAfter', 'adm_1', TOMORROW, '2026-12-05'],
+			['shipOnOrAfter', 'adm_1', '2026-12-05', null],
+		]);
+	});
+
+	it('saves nothing the date rules refuse', async () => {
+		const { service, current } = harness();
+		judged(service, new Error('date_before_now'));
+		await expect(service.setShipOnOrAfter('ord_1', { day: '2026-11-01', revision: 0 }, actor, NOW)).rejects.toThrow(
+			'date_before_now',
+		);
+		expect(current()).toMatchObject({ history: [], revision: 0 });
+	});
+
+	it('is still ahead until its own day begins in India, whatever hour UTC has', async () => {
+		const order = makeOrder({ shipOnOrAfter: TOMORROW });
+		const ahead = async (at: string) => (await harness({ order }).service.detail('ord_1', new Date(at))).shipAfter;
+		expect(await ahead('2026-11-20T18:29:59.999Z')).toEqual({ day: TOMORROW, ahead: true });
+		expect(await ahead('2026-11-20T18:30:00.000Z')).toEqual({ day: TOMORROW, ahead: false });
+	});
+
+	it('is about pieces still here: some left of a part sent order, none of one that has left or was cancelled', async () => {
+		const parcel = (quantity: number) =>
+			({
+				id: 'shp_1',
+				orderId: 'ord_1',
+				number: 'ST-2611-482190/P1',
+				lineIds: ['l1'],
+				pieces: [{ lineId: 'l1', quantity }],
+				status: 'shipped',
+				shippedOn: '2026-11-20',
+				deliveredOn: null,
+			}) as unknown as Shipment;
+		const sent = (quantity: number, pieces: number) => {
+			const made = harness({
+				order: makeOrder({
+					status: 'shipped',
+					shipOnOrAfter: TOMORROW,
+					lines: [{ ...line, quantity: pieces }],
+				}),
+			});
+			made.shipments.push(parcel(quantity));
+			judged(made.service);
+			return made;
+		};
+		expect((await sent(1, 3).service.detail('ord_1', NOW)).shipAfter).toEqual({ day: TOMORROW, ahead: true });
+		const kept = await sent(1, 3).service.setShipOnOrAfter('ord_1', { day: null, revision: 0 }, actor, NOW);
+		expect(kept.shipAfter).toEqual({ day: null, ahead: false });
+		for (const gone of [
+			sent(3, 3),
+			harness({ order: makeOrder({ status: 'cancelled', shipOnOrAfter: TOMORROW }) }),
+		]) {
+			expect((await gone.service.detail('ord_1', NOW)).shipAfter).toBeUndefined();
+			for (const day of [TOMORROW, null])
+				await expect(
+					gone.service.setShipOnOrAfter('ord_1', { day, revision: 0 }, actor, NOW),
+				).rejects.toMatchObject({ response: { issues: [{ code: 'nothing_to_ship', path: 'day' }] } });
+			expect(gone.current().history).toEqual([]);
+		}
+	});
+
+	it('is not saved over somebody else’s change', async () => {
+		const { service } = harness();
+		Object.assign((service as unknown as { orders: object }).orders, {
+			update: async () => {
+				throw new StaleRevisionError('Order', 'ord_1');
+			},
+		});
+		await expect(service.setShipOnOrAfter('ord_1', { day: null, revision: 0 }, actor)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
 	});
 });
 
@@ -786,6 +925,32 @@ describe('e-invoice and e-way bill', () => {
 		expect(await service.raise('ord_1', 'eInvoice', actor)).toEqual({
 			outcome: 'refused',
 			message: 'GSTIN inactive',
+			invoice: null,
+		});
+	});
+
+	it('names the tax invoice beside a refusal, for the details typed by hand next (OS-11)', async () => {
+		const { service } = harness({
+			eInvoice: { connected: true, raise: async () => ({ kind: 'refused', message: '2150: Duplicate IRN' }) },
+			invoices: { current: { id: 'inv_1', number: 'TI/26-27/000041' } },
+		});
+		expect(await service.raise('ord_1', 'eInvoice', actor)).toEqual({
+			outcome: 'refused',
+			message: '2150: Duplicate IRN',
+			invoice: { id: 'inv_1', number: 'TI/26-27/000041' },
+		});
+	});
+
+	it('passes on why a connection there is was not used, so that nobody reads "no connection" (AE7)', async () => {
+		const { service } = harness({
+			eInvoice: { connected: true, raise: async () => ({ kind: 'notConnected', why: 'unreachable' }) },
+			invoices: { current: { id: 'inv_1', number: 'TI/26-27/000041' } },
+		});
+		const answer = await service.raise('ord_1', 'eInvoice', actor);
+		expect(RaiseEDocumentResult.parse(answer)).toEqual({
+			outcome: 'notConnected',
+			why: 'unreachable',
+			invoice: { id: 'inv_1', number: 'TI/26-27/000041' },
 		});
 	});
 
@@ -901,6 +1066,7 @@ describe('payments typed by hand, posted to the books', () => {
 			expect.objectContaining({ id: 'ord_1' }),
 			{ tx: 1 },
 			'adm_1',
+			POSTED,
 		);
 		expect(payments[0]).toMatchObject({ state: 'received', receiptNumber: 'RC/26-27/000001' });
 		const waiting = harness({ books: { refuse: 'money_lands_not_set:received_by_bank' } });
@@ -958,7 +1124,7 @@ describe('payments typed by hand, posted to the books', () => {
 			NOW,
 		);
 		expect(payments[0]).toMatchObject({ state: 'received', reference: 'UTR9', receiptNumber: 'RC/26-27/000002' });
-		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], expect.anything(), { tx: 1 }, 'adm_1');
+		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], expect.anything(), { tx: 1 }, 'adm_1', POSTED);
 		expect(notices.send).toHaveBeenCalledWith(expect.anything(), ['payment_receipt'], expect.anything(), 'pay_1');
 		const awaiting = harness({
 			order: makeOrder({ status: 'awaiting_payment' }),

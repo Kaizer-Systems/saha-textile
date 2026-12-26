@@ -4,12 +4,14 @@ wide: true
 description: How the shop's product page lays out its first screen on phones and laptops, the photo gallery, option looks and table, the measurement row, the buy bar and its sheets, and set pages with their piece rows, picks, optional pieces and set price.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-detail.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-box/buy-box.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-bar/buy-bar.ts
     - apps/storefront/src/app/features/shop/product-detail/sidebar/sidebar.ts
+    - apps/storefront/src/app/features/shop/product-detail/widgets/product-action/product-action.ts
+    - packages/core-domain/src/catalog/returnable.ts
     - apps/storefront/src/app/features/shop/product-detail/product-gallery/product-gallery.ts
     - apps/storefront/src/app/shared/ui/product-config/product-configurator/product-configurator.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/variation-table/variation-table.ts
@@ -42,7 +44,9 @@ the buttons.
 The buy box puts the decision first, so Buy now and Add to cart sit in the first screen at common laptop sizes:
 
 - **Price line**: price, MRP and % off, "Inclusive of all taxes", a stock chip ("In stock · 3 left", amber at two
-  or fewer, red when sold out) and the wishlist, compare and share icons. The count is the website's stock:
+  or fewer, red when sold out) and the wishlist, compare and share icons. The share icon is on every product page or
+  on none, by one switch in [Storefront settings › Sharing](../admin/theme-options-and-storefront-settings.md#storefront-settings).
+  The count is the website's stock:
   what is free to sell at the locations that ship online orders (`CatalogPublicService.page`, reach `website`), and
   a set's pieces are counted the same way.
 - **Description**: two lines with an ellipsis (`.st-clamp-2`); the whole text stays in the page and in the
@@ -53,6 +57,12 @@ The buy box puts the decision first, so Buy now and Add to cart sit in the first
 - **Below the buttons** (`.st-after-cta`): the attribute chips and the option table, which describe rather than
   choose. The product pop-up (cards and cart Edit) keeps them above, with the choices.
 - **Total box**: shown only once an add-on adds to the price.
+- **Links under the buy box** (`ProductAction`): Size Chart when the product has a size guide, Delivery & Return when
+  a buyer may return the product, and Ask a question on every product. The page's read carries the answer on returns
+  (`returnable`): the product's own, else its main category's, worked out on every read (`productReturnable`); an
+  order line keeps the answer of the day it was sold. Delivery & Return opens
+  the shop's Refund & Returns page ([Pages](../admin/pages.md)) in a pop-up, in the page language, so the two always
+  say the same thing.
 
 The styles live in the shared partials under `apps/storefront/src/scss/components`, so the page and every pop-up draw
 the parts the same way, and the critical-CSS step inlines what the first screen needs.

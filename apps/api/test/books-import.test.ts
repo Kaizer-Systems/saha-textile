@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BooksImportController, BooksImportService, applyChoices, readFile } from '../src/ledger/books-import';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /** Bringing books in from Tally or a trial balance (accounts brief I1, W1–W3), and undoing it. */
 
@@ -72,6 +73,7 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 	const transactions = {
 		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 	};
+	const company = { startBooksFor: vi.fn(async (_day: string, _by: string | null) => undefined) };
 	const service = new BooksImportService(
 		store as never,
 		books as never,
@@ -79,8 +81,10 @@ function build(options: { saved?: Record<string, unknown>[]; total?: number } = 
 		transactions as never,
 		audit as never,
 		ledger as never,
+		company,
+		dayChecks(),
 	);
-	return { service, store, books, ledger, audit, transactions, saved };
+	return { service, store, books, ledger, audit, transactions, saved, company };
 }
 
 describe('reading a file and laying choices over the matches', () => {
@@ -148,7 +152,7 @@ describe('checking a file (W2–W3)', () => {
 
 describe('bringing the books in (W3)', () => {
 	it('makes the new ledgers with a balance, posts one opening journal the day before the books start, and logs it', async () => {
-		const { service, ledger, store, audit, transactions } = build();
+		const { service, ledger, store, audit, transactions, company } = build();
 		const entry = await service.bringIn(bringIn(), owner, now);
 		expect(ledger.addLedger.mock.calls).toEqual([
 			[{ name: 'Capital', groupId: 'g_cap', active: true, expectedUpdatedAt: null }, 'adm_owner'],
@@ -215,7 +219,9 @@ describe('bringing the books in (W3)', () => {
 			vouchersAtImport: 7,
 		});
 		expect(entry.id).toMatch(/^imp_/);
-		expect(store.save).toHaveBeenCalledWith(entry);
+		// The import's record stands with its journal, in one transaction, once the books start day is one with it.
+		expect(store.save).toHaveBeenCalledWith(entry, { session: 'tx' });
+		expect(company.startBooksFor).toHaveBeenCalledWith(entry.startOn, entry.createdBy);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actorUserId: 'adm_owner',
@@ -268,6 +274,44 @@ describe('bringing the books in (W3)', () => {
 		await expect(build().service.bringIn(bringIn({ locationId: 'loc_gone' }), owner)).rejects.toMatchObject(
 			refusal('location_unknown'),
 		);
+	});
+
+	it('brings the same balances in once: refused while that import stands, free again once it is undone', async () => {
+		const { service, ledger, store } = build();
+		const first = await service.bringIn(bringIn(), owner, now);
+		await expect(service.bringIn(bringIn({ fileName: 'again.csv' }), owner, now)).rejects.toMatchObject({
+			...refusal('import_already_brought_in'),
+			status: 409,
+		});
+		expect(ledger.post).toHaveBeenCalledTimes(1);
+		await store.save({ ...first, undoneAt: at } as never);
+		expect((await service.bringIn(bringIn(), owner, now)).id).not.toBe(first.id);
+	});
+
+	it('says so too when a second one sent at the same moment is refused by the store, and passes any other failure on', async () => {
+		const twice = build();
+		twice.store.save.mockRejectedValueOnce(new Error('import_already_brought_in'));
+		await expect(twice.service.bringIn(bringIn(), owner, now)).rejects.toMatchObject({
+			...refusal('import_already_brought_in'),
+			status: 409,
+		});
+		expect(twice.audit.append).not.toHaveBeenCalled();
+		const down = build();
+		down.store.save.mockRejectedValueOnce(new Error('the database is away'));
+		await expect(down.service.bringIn(bringIn(), owner, now)).rejects.toThrow('the database is away');
+		const odd = build();
+		odd.store.save.mockRejectedValueOnce('closed');
+		await expect(odd.service.bringIn(bringIn(), owner, now)).rejects.toBe('closed');
+	});
+
+	it('asks the start day’s own rule before anything is made', async () => {
+		const { service, company, ledger, saved } = build();
+		await expect(service.bringIn(bringIn({ startOn: '2026-02-30' }), owner)).rejects.toMatchObject(
+			dayRefusal('date_not_a_day'),
+		);
+		expect(company.startBooksFor).not.toHaveBeenCalled();
+		expect(ledger.addLedger).not.toHaveBeenCalled();
+		expect(saved.size).toBe(0);
 	});
 
 	it('refuses a new ledger in a group the chart doesn’t have', async () => {

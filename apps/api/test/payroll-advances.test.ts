@@ -51,6 +51,8 @@ function build(
 		given?: PayrollAdvance[];
 		runs?: unknown[];
 		ledgers?: Record<string, unknown>[];
+		/** What holds the advance's entry where it stands. */
+		hold?: string;
 	} = {},
 ) {
 	const people = new Map((options.employees ?? [PRIYA, person('emp_meera', 'Meera')]).map((e) => [e.id, e]));
@@ -66,13 +68,28 @@ function build(
 	const advances = {
 		list: vi.fn(async (employeeId?: string) => given.filter((g) => !employeeId || g.employeeId === employeeId)),
 		insert: vi.fn(async (advance: PayrollAdvance, _context?: unknown) => void given.push(advance)),
+		markUndone: vi.fn(async (id: string, undone: PayrollAdvance['undone'], _context?: unknown) => {
+			const row = given.find((g) => g.id === id && !g.undone);
+			if (row) given[given.indexOf(row)] = { ...row, undone };
+			return !!row;
+		}),
 	};
 	const ledger = {
+		// The cash box an advance is paid from sits under the group that plays "cash in hand", as in the real chart.
 		chart: async () => ({
-			groups: [],
-			ledgers: options.ledgers ?? [{ id: 'led_staff_advance', roles: ['staff_advance'] }],
+			groups: [{ id: 'g_cash', systemKey: 'cash_in_hand' }],
+			ledgers: [
+				...(options.ledgers ?? [{ id: 'led_staff_advance', roles: ['staff_advance'] }]),
+				{ id: 'led_cash', groupId: 'g_cash', name: 'Shop cash', active: true },
+			],
 		}),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_new' })),
+		undoHold: vi.fn(async (_keys: readonly string[], _on: string, _today?: string) => options.hold ?? null),
+		undoByKeys: vi.fn(async (..._args: unknown[]): Promise<{ id: string } | null> => ({ id: 'jv_undo' })),
+	};
+	const cash = {
+		leaves: vi.fn(async (id: string, _principal?: unknown) => ({ id })),
+		answerFor: async () => null,
 	};
 	const service = new PayrollAdvancesService(
 		employees as never,
@@ -80,8 +97,10 @@ function build(
 		{ list: async () => options.runs ?? RUNS } as never,
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
+		// The box is at a place the giver works at, and the payment within the day's limit (payroll-cash-limit.test.ts).
+		cash as never,
 	);
-	return { service, employees, advances, ledger, people };
+	return { service, employees, advances, ledger, people, cash };
 }
 
 describe('an advance’s schedule (S9)', () => {
@@ -156,6 +175,8 @@ describe('giving an advance (S9)', () => {
 				ledgerId: 'led_cash',
 				voucherId: 'jv_new',
 				note: '',
+				inCash: true,
+				perMonth: { setINR: 1_500, beforeINR: 1_000 },
 				createdBy: 'adm_clerk',
 				createdAt: at,
 			},
@@ -185,5 +206,158 @@ describe('giving an advance (S9)', () => {
 			refusal('books_not_set_up'),
 		);
 		await expect(build().service.give('emp_gone', give(), clerk)).rejects.toBeInstanceOf(NotFoundException);
+	});
+});
+
+describe('undoing an advance given by mistake', () => {
+	/** ₹12,000 given on 1 December at ₹2,000 a month, nothing taken back yet. */
+	const MISTAKE: PayrollAdvance = {
+		...GIVEN,
+		id: 'adv_12000',
+		givenOn: '2026-12-01',
+		amountPaise: 1_200_000,
+		voucherId: 'jv_12000',
+		perMonth: { setINR: 2_000, beforeINR: 0 },
+		createdAt: '2026-12-01T05:00:00.000Z',
+	};
+	const owing = (advanceDueINR: number, over: Partial<Employee> = {}) =>
+		person('emp_priya', 'Priya', { advanceDueINR, advancePerMonthINR: 2_000, ...over });
+	const undone = (over: Parameters<typeof build>[0] = {}) =>
+		build({ employees: [owing(12_000)], given: [MISTAKE], runs: [], ...over });
+	const why = { reason: 'Entered twice' };
+	const accountant = { userId: 'adm_acc', permissions: ['payroll.post', 'accounts.lock'] } as never;
+
+	it('turns its payment round, takes it off what the person owes and lists it apart, in one go', async () => {
+		const { service, ledger, advances, employees, people, cash } = undone();
+		const schedule = await service.undo('emp_priya', 'adv_12000', why, accountant, now);
+		expect(ledger.undoHold).toHaveBeenCalledWith(['payrollAdvance:adv_12000'], '2026-12-01', '2026-12-01');
+		expect(cash.leaves).toHaveBeenCalledWith('led_cash', accountant);
+		expect(ledger.undoByKeys).toHaveBeenCalledWith(
+			['payrollAdvance:adv_12000'],
+			{ on: '2026-12-01', reason: 'Advance to Priya undone: Entered twice' },
+			{ session: 'tx' },
+			'adm_acc',
+			true,
+		);
+		const record = { on: '2026-12-01', reason: 'Entered twice', at, by: 'adm_acc', voucherId: 'jv_undo' };
+		expect(advances.markUndone).toHaveBeenCalledWith('adv_12000', record, { session: 'tx' });
+		expect(employees.save).toHaveBeenCalledWith(expect.objectContaining({ updatedAt: at }), 4, { session: 'tx' });
+		expect(people.get('emp_priya')).toMatchObject({ advanceDueINR: 0, advancePerMonthINR: 0 });
+		expect(schedule).toMatchObject({ leftPaise: 0, perMonthPaise: 0, given: [], rows: [] });
+		expect(schedule.undone).toEqual([{ ...MISTAKE, undone: record }]);
+		// Nobody owes it, so the list of advances leaves the person out.
+		expect(await service.list()).toEqual([]);
+	});
+
+	it('on the day asked, by someone unnamed, and when the entry was never in the books', async () => {
+		const { service, ledger, advances } = undone();
+		ledger.undoByKeys.mockResolvedValueOnce(null);
+		await service.undo(
+			'emp_priya',
+			'adv_12000',
+			{ ...why, on: '2026-12-10' },
+			undefined,
+			new Date('2026-12-20T06:00:00.000Z'),
+		);
+		expect(ledger.undoHold).toHaveBeenCalledWith(['payrollAdvance:adv_12000'], '2026-12-10', '2026-12-20');
+		expect(ledger.undoByKeys.mock.calls[0]?.slice(1)).toEqual([
+			{ on: '2026-12-10', reason: 'Advance to Priya undone: Entered twice' },
+			{ session: 'tx' },
+			null,
+			false,
+		]);
+		expect(advances.markUndone.mock.calls[0]?.[1]).toMatchObject({ on: '2026-12-10', by: null, voucherId: null });
+	});
+
+	it('answers a second press with the one undo, and one of two at the same moment too', async () => {
+		const { service, ledger, employees, advances, people } = undone();
+		const first = await service.undo('emp_priya', 'adv_12000', why, accountant, now);
+		expect(await service.undo('emp_priya', 'adv_12000', why, accountant, now)).toEqual(first);
+		expect(ledger.undoByKeys).toHaveBeenCalledTimes(1);
+		expect(employees.save).toHaveBeenCalledTimes(1);
+
+		// The other copy undid it between this one's reading and its own transaction.
+		const race = undone();
+		race.advances.markUndone.mockImplementationOnce(async (id) => {
+			await race.advances.markUndone(id, {
+				on: '2026-12-01',
+				reason: 'Theirs',
+				at,
+				by: 'adm_b',
+				voucherId: 'jv_b',
+			});
+			race.people.set('emp_priya', owing(0, { version: 5 }));
+			return false;
+		});
+		const theirs = await race.service.undo('emp_priya', 'adv_12000', why, accountant, now);
+		expect(theirs.undone[0]?.undone?.reason).toBe('Theirs');
+		expect(race.employees.save).not.toHaveBeenCalled();
+
+		// Someone changed the person for another reason: nothing is undone, and the screen reads them again.
+		const changed = undone();
+		changed.advances.markUndone.mockResolvedValueOnce(false);
+		await expect(changed.service.undo('emp_priya', 'adv_12000', why, accountant, now)).rejects.toMatchObject(
+			refusal('employee_changed'),
+		);
+		expect([advances.markUndone.mock.calls.length, people.get('emp_priya')?.advanceDueINR]).toEqual([1, 0]);
+	});
+
+	it('refuses one partly taken back, one an approved payroll is about to take, and what holds its entry', async () => {
+		const refused = async (options: Parameters<typeof build>[0], id = 'adv_12000') => {
+			const { service, ledger, advances } = undone(options);
+			const response = await service.undo('emp_priya', id, why, accountant, now).then(
+				() => null,
+				(error: { getResponse: () => unknown }) => error.getResponse(),
+			);
+			expect(ledger.undoByKeys).not.toHaveBeenCalled();
+			expect(advances.markUndone).not.toHaveBeenCalled();
+			return response;
+		};
+		// ₹2,000 taken by November's payroll: ₹10,000 left.
+		expect(await refused({ employees: [owing(10_000)] })).toMatchObject({
+			message: 'advance_undo_taken_back',
+			issues: [{ params: { takenINR: 2_000 } }],
+		});
+		expect(await refused({ runs: [runOf('2026-12', 'approved', 200_000)] })).toMatchObject({
+			message: 'employee_advance_in_run',
+		});
+		expect(await refused({ hold: 'undo_cash_sheet_closed' })).toMatchObject({ message: 'undo_cash_sheet_closed' });
+		expect(await refused({}, 'adv_gone')).toMatchObject({ message: 'advance_not_found' });
+		for (const id of ['adv_over_2026-11_emp_priya', 'adv_short_sheet_1'])
+			expect(await refused({ given: [{ ...MISTAKE, id }] }, id)).toMatchObject({
+				message: 'advance_undo_not_given',
+			});
+	});
+
+	it('leaves the other advances’ schedule right after one of them is undone', async () => {
+		// November's ₹12,000 undone; December's ₹5,000 stands with the ₹2,000 a payroll took before it: ₹3,000 left.
+		const november = { ...MISTAKE, givenOn: '2026-10-05', createdAt: '2026-10-05T05:00:00.000Z' };
+		const december: PayrollAdvance = {
+			...MISTAKE,
+			id: 'adv_5000',
+			givenOn: '2026-12-05',
+			amountPaise: 500_000,
+			perMonth: { setINR: 1_000, beforeINR: 2_000 },
+			createdAt: '2026-12-05T05:00:00.000Z',
+		};
+		const { service } = undone({
+			employees: [owing(15_000, { advancePerMonthINR: 1_000 })],
+			given: [november, december],
+			runs: [runOf('2026-11', 'posted', 200_000)],
+		});
+		const schedule = await service.undo(
+			'emp_priya',
+			'adv_12000',
+			why,
+			accountant,
+			new Date('2026-12-20T06:00:00.000Z'),
+		);
+		expect([schedule.leftPaise, schedule.perMonthPaise]).toEqual([300_000, 100_000]);
+		expect(schedule.rows.map((r) => [r.month, r.givenPaise, r.recoveredPaise, r.leftPaise])).toEqual([
+			['2026-12', 500_000, 100_000, 200_000],
+			['2027-01', 0, 100_000, 100_000],
+			['2027-02', 0, 100_000, 0],
+		]);
+		expect((await service.list()).map((s) => [s.given.length, s.undone.length])).toEqual([[1, 1]]);
 	});
 });

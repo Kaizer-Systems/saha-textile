@@ -4,7 +4,7 @@ wide: true
 description: The four legal pages — Privacy Policy, Terms & Conditions, Refund & Returns Policy, Shipping Policy — written per language in Admin › Pages, saved with every earlier version kept, and read by the shop from the API with a Last updated date.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/legal-page.ts
     - packages/core-domain/src/legal/legal-pages.ts
@@ -21,7 +21,7 @@ source_of_truth:
 
 # Legal pages
 
-**Pages** (`/page`) in the sidebar holds the shop's four legal pages: Privacy Policy, Terms & Conditions, Refund & Returns Policy and Shipping Policy. Their addresses are fixed (`privacy-policy`, `terms-conditions`, `refund-returns`, `shipping-policy`), because the footer, the cookie box, checkout and search engines link to them, and they are always on the shop. So the list has no Add Page, Delete, tick boxes or Status switch.
+**Pages** (`/page`) in the sidebar holds the shop's four legal pages: Privacy Policy, Terms & Conditions, Refund & Returns Policy and Shipping Policy. Their addresses are fixed (`privacy-policy`, `terms-conditions`, `refund-returns`, `shipping-policy`), because the footer, the cookie box, checkout, the product page's Delivery & Return pop-up and search engines use them, and they are always on the shop. So the list has no Add Page, Delete, tick boxes or Status switch.
 
 ## The list
 

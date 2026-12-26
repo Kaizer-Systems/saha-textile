@@ -15,6 +15,7 @@ import {
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
+	type DisputeHoldReleaseWrite,
 	type CreditNote,
 	type CustomerOwedRow,
 	type CreditNoteRefund,
@@ -36,14 +37,18 @@ import {
 import {
 	type AdminOrderRepository,
 	bankLanding,
+	cashBuyerOf,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	disputedShareINR,
+	disputeHoldsAfter,
+	type DisputeHoldStep,
 	disputeLostPosting,
 	disputeOpenPosting,
+	disputeOwedINR,
 	disputeWonPosting,
 	istDay,
 	ledgerClass,
@@ -67,6 +72,9 @@ import {
 
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { afterPaymentFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
@@ -84,7 +92,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
-import { ReturnsService } from '../returns/returns.service';
+import { refuseWhileRefundIsSent, ReturnsService } from '../returns/returns.service';
 import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
 
@@ -163,6 +171,12 @@ export class PaymentDisputesService {
 		@Optional()
 		@Inject(RefundReask)
 		private readonly refundsWaiting: Pick<RefundReask, 'worklistRows'> | null = null,
+		/** A-65: the limit on cash from one person. The app always wires it: a missing provider stops the start. */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -187,6 +201,7 @@ export class PaymentDisputesService {
 	async open(orderId: string, write: PaymentDisputeOpenWrite, actorId: string | null, now = new Date()) {
 		const order = await this.order(orderId);
 		const payment = await this.gatewayPayment(order);
+		await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
 		const money = await this.moneyOf(write, 'paypal', actorId);
 		const id = `pdp_${randomUUID()}`;
@@ -213,7 +228,17 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
-			await this.noteOnOrder(order, record, 'open', { heldINR: write.heldINR }, actorId, at, context);
+			await this.noteOnOrder(
+				order,
+				record,
+				'open',
+				{ heldINR: write.heldINR },
+				actorId,
+				at,
+				context,
+				null,
+				'recorded',
+			);
 			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
 			return record;
 		});
@@ -252,7 +277,7 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
-			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context);
+			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
 			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
 			return record;
 		});
@@ -263,6 +288,8 @@ export class PaymentDisputesService {
 		const record = await this.get(id);
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
+		const payment = (await this.payments.listByOrder(order.id)).find(({ id }) => id === record.paymentId);
+		await this.checkOpened(record.openedOn, payment, now);
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -308,9 +335,14 @@ export class PaymentDisputesService {
 		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
 		if (
 			creditNoteId &&
-			(!note || note.orderId !== record.orderId || note.status !== 'issued' || note.refund?.status !== 'due')
+			(!note ||
+				note.orderId !== record.orderId ||
+				note.status !== 'issued' ||
+				!!note.debitNoteId ||
+				note.refund?.status !== 'due')
 		)
 			throw refuse('payment_dispute_note_not_open');
+		if (note) refuseWhileRefundIsSent(note);
 		const owedINR = disputedShareINR(payment, record.amount);
 		return {
 			owedINR,
@@ -320,7 +352,8 @@ export class PaymentDisputesService {
 				owedINR,
 				walletLeftINR: record.walletHeldINR,
 				advanceINR: advance,
-				creditNoteINR: note?.totalINR ?? 0,
+				// What the note may still give back, never its total: it first lowered what the order owes.
+				creditNoteINR: note ? await this.returns.refundableINR(note) : 0,
 			}),
 		};
 	}
@@ -337,6 +370,7 @@ export class PaymentDisputesService {
 	async close(id: string, write: PaymentDisputeCloseWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
+		await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
@@ -353,7 +387,17 @@ export class PaymentDisputesService {
 					context,
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
-				await this.noteOnOrder(order, record, 'won', { backINR: write.backINR }, actorId, at, context);
+				await this.noteOnOrder(
+					order,
+					record,
+					'won',
+					{ backINR: write.backINR },
+					actorId,
+					at,
+					context,
+					null,
+					'won',
+				);
 				const close = {
 					...write,
 					voucherId: voucher,
@@ -399,6 +443,8 @@ export class PaymentDisputesService {
 				actorId,
 				at,
 				context,
+				null,
+				'lost',
 			).catch((error: unknown) => {
 				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
 			});
@@ -443,7 +489,14 @@ export class PaymentDisputesService {
 					wallet: null,
 					buyerAsked: null,
 				};
-				await this.returns.paidElsewhere(note, refund, actorId, now, context);
+				await this.returns.paidElsewhere(
+					note,
+					refund,
+					{ way: 'dispute', amountINR: split.creditNoteINR },
+					actorId,
+					now,
+					context,
+				);
 			}
 			const close = {
 				...this.blankClose(),
@@ -474,10 +527,23 @@ export class PaymentDisputesService {
 	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
+		await this.checkStep('dispute.paidBackOn', write.on, record, now);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
 		return this.tx.withTransaction(async (context) => {
+			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
+			// day and the order's cash of any day, before anything of it is written.
+			if (landed.facts.method === 'cash')
+				await this.cashReceipts?.refuseOver(
+					{
+						day: write.on,
+						buyer: cashBuyerOf(await this.order(record.orderId)),
+						cashINR: write.amountINR,
+						orders: [{ orderId: record.orderId, cashINR: write.amountINR }],
+					},
+					context,
+				);
 			const voucher = await this.post(
 				record,
 				`recovery${record.recoveries.length + 1}`,
@@ -519,7 +585,37 @@ export class PaymentDisputesService {
 				recovery.at,
 				context,
 			);
-			return this.save({ ...record, recoveries: [...record.recoveries, recovery] }, write.version, context);
+			const saved = await this.save(
+				{ ...record, recoveries: [...record.recoveries, recovery] },
+				write.version,
+				context,
+			);
+			// Copied value: the order's payment status counts what the buyer still owes on the case (A-46).
+			await this.orderMoney.moneyMoved(record.orderId, context, now);
+			return saved;
+		});
+	}
+
+	/**
+	 * A-46: staff let an order go although this dispute holds it, with why. Nothing is posted and the case goes on; the
+	 * hold comes off the order in one step over its revision, so of two presses one is refused.
+	 */
+	async letGo(id: string, write: DisputeHoldReleaseWrite, actorId: string | null, now = new Date()) {
+		const record = await this.get(id);
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const order = await this.order(record.orderId);
+			if (!order.disputeHolds?.some((hold) => hold.disputeId === id)) throw refuse('payment_dispute_no_hold');
+			await this.noteOnOrder(order, record, 'letGo', {}, actorId, at, context, write.reason, 'letGo').catch(
+				(error: unknown) => {
+					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
+				},
+			);
+			await this.log.append(actorId, 'paymentDispute.letGo', 'order', record.orderId, [], {
+				caseId: record.caseId,
+				reason: write.reason,
+			});
+			return record;
 		});
 	}
 
@@ -530,7 +626,7 @@ export class PaymentDisputesService {
 	async recoveryReceipt(id: string, index: number): Promise<{ order: Order; payment: ReceiptPayment }> {
 		const record = await this.get(id);
 		const recovery = record.recoveries[index];
-		if (!recovery?.receiptNumber) throw new NotFoundException({ code: 'receipt_not_issued' });
+		if (!recovery?.receiptNumber) throw new NotFoundException(accountsRefusal('receipt_not_issued'));
 		return {
 			order: await this.order(record.orderId),
 			payment: {
@@ -549,9 +645,11 @@ export class PaymentDisputesService {
 	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === ledgerId);
-		if (!into || ledgerClass(into, chart.groups) === 'other')
+		const kind = into ? ledgerClass(into, chart.groups) : 'other';
+		if (!into || kind === 'other')
 			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
-		return { ledgerId: into.id, facts: {}, used: [] };
+		// Cash is cash whichever list it was picked from: its receipt says so, and the limit on cash counts it.
+		return { ledgerId: into.id, facts: kind === 'cash' ? { method: 'cash' } : {}, used: [] };
 	}
 
 	/**
@@ -608,7 +706,7 @@ export class PaymentDisputesService {
 		try {
 			return resolveRole(chart.ledgers, role).id;
 		} catch (error) {
-			throw new BadRequestException(accountsRefusal((error as Error).message));
+			throw new BadRequestException(accountsRefusal(`voucher_problem:${(error as Error).message}`));
 		}
 	}
 
@@ -666,6 +764,7 @@ export class PaymentDisputesService {
 			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
 		const record = await this.get(id);
 		if (!record.writeOff || record.writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
+		await this.checkStep('dispute.writtenOffOn', write.on, record, now);
 		return this.approved(record, write.version, write.on, by, now.toISOString());
 	}
 
@@ -814,11 +913,14 @@ export class PaymentDisputesService {
 				reason: writeOff.reason,
 				requestedBy: writeOff.requestedBy,
 			});
-			return this.save(
+			const saved = await this.save(
 				{ ...record, writeOff: { ...writeOff, approvedAt: at, approvedBy: by, on, voucherId: voucher } },
 				version,
 				context,
 			);
+			// Copied value: nothing is owed on the case any more, and the order's payment status says so (A-46).
+			await this.orderMoney.moneyMoved(record.orderId, context, new Date(at));
+			return saved;
 		});
 	}
 
@@ -831,12 +933,23 @@ export class PaymentDisputesService {
 	private async noteOnOrder(
 		order: Order,
 		record: PaymentDispute,
-		to: 'draft' | 'open' | 'won' | 'lost' | 'recovery' | 'writeOffAsked' | 'writtenOff' | 'writeOffDeclined',
+		to:
+			| 'draft'
+			| 'open'
+			| 'won'
+			| 'lost'
+			| 'recovery'
+			| 'writeOffAsked'
+			| 'writtenOff'
+			| 'writeOffDeclined'
+			| 'letGo',
 		detail: Record<string, number>,
 		by: string | null,
 		at: string,
 		context: TransactionContext,
 		comment: string | null = null,
+		/** A-46: what this step does to the order's hold; a step that does nothing to it leaves it as it is. */
+		hold: DisputeHoldStep | null = null,
 	): Promise<void> {
 		const entry: OrderHistoryEntry = {
 			at,
@@ -849,15 +962,15 @@ export class PaymentDisputesService {
 			messages: [],
 			detail: { caseId: record.caseId, kind: record.kind, ...detail },
 		};
-		await this.orders.update({ ...order, history: [...order.history, entry] }, order.revision, context);
+		// Copied value: the hold follows its dispute in this same transaction, and moves the order's revision, so a step
+		// that packs, invoices or sends from a copy read before it is refused.
+		const held = hold ? { disputeHolds: disputeHoldsAfter(order.disputeHolds, record, hold, at) } : {};
+		await this.orders.update({ ...order, ...held, history: [...order.history, entry] }, order.revision, context);
 	}
 
 	/** What a lost dispute still leaves the customer owing: the receivable less what came back and was written off. */
 	private owing(record: PaymentDispute): number {
-		if (record.status !== 'lost' || !record.close) return 0;
-		const back = record.recoveries.reduce((sum, r) => sum + Math.round(r.amountINR * 100), 0);
-		const off = record.writeOff?.approvedAt ? Math.round(record.writeOff.amountINR * 100) : 0;
-		return Math.max(0, Math.round(record.close.receivableINR * 100) - back - off) / 100;
+		return disputeOwedINR(record);
 	}
 
 	private blankClose() {
@@ -933,6 +1046,8 @@ export class PaymentDisputesService {
 				lines: lines.map((line) => ({ ...line, locationId: record.locationId })),
 				source: { type, id: record.id, number: record.caseId },
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
+				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+				late: 'automatic',
 			},
 			context,
 			actorId,
@@ -950,10 +1065,29 @@ export class PaymentDisputesService {
 		return net > 0 ? this.wallet.hold(customerId, net / 100, context) : 0;
 	}
 
+	/*
+	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
+	 * nobody's rights change them.
+	 */
+	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
+		await this.dates?.check('dispute.openedOn', openedOn, {
+			person: null,
+			record: afterPaymentFacts(payment),
+			now,
+		});
+	}
+
+	private async checkStep(
+		field: 'dispute.closedOn' | 'dispute.paidBackOn' | 'dispute.writtenOffOn',
+		on: string,
+		record: PaymentDispute,
+		now: Date,
+	): Promise<void> {
+		await this.dates?.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+	}
+
 	private async gatewayPayment(order: Order): Promise<OrderPayment> {
-		const payment = (await this.payments.listByOrder(order.id)).find(
-			(p) => p.method === 'gateway' && p.gateway?.id === 'paypal' && p.state !== 'failed' && p.state !== 'void',
-		);
+		const payment = paypalPaymentOf(await this.payments.listByOrder(order.id));
 		if (!payment) throw refuse('payment_dispute_no_gateway_payment');
 		return payment;
 	}
@@ -966,13 +1100,13 @@ export class PaymentDisputesService {
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
 	private async get(id: string): Promise<PaymentDispute> {
 		const record = await this.records.get(id);
-		if (!record) throw new NotFoundException('payment_dispute_not_found');
+		if (!record) throw new NotFoundException(accountsRefusal('payment_dispute_not_found'));
 		return record;
 	}
 

@@ -122,19 +122,29 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 180px">{{ 'when' | transloco }}</th>
-					<th style="width: 170px">{{ 'what_happened' | transloco }}</th>
-					<th>{{ 'reference' | transloco }}</th>
-					<th>{{ 'who' | transloco }}</th>
-					<th class="text-end">{{ 'qty_change' | transloco }}</th>
-					<th class="text-end">{{ 'on_hand_after' | transloco }}</th>
-					<th>{{ 'note' | transloco }}</th>
+					<th
+						class="holds-moment"
+						style="width: 180px"
+					>
+						{{ 'when' | transloco }}
+					</th>
+					<th
+						class="holds-pill"
+						style="width: 170px"
+					>
+						{{ 'what_happened' | transloco }}
+					</th>
+					<th class="holds-number">{{ 'reference' | transloco }}</th>
+					<th class="holds-person">{{ 'who' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'qty_change' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'on_hand_after' | transloco }}</th>
+					<th class="holds-text">{{ 'note' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of d.history; track row.id) {
 				<tr>
-					<td>{{ row.at | shortDateTime }}</td>
+					<td [innerHTML]="row.at | shortDateTime | wholeNumbers"></td>
 					<td>
 						<div [class]="'status-' + pill(row)">
 							<span>{{ 'movement_' + row.source | transloco }}</span>
@@ -147,8 +157,17 @@
 						transloco) : '—') }} }
 					</td>
 					<td>
-						{{ row.actorName ?? '—' }}@if (row.approverName && row.approverName !== row.actorName) { · {{
-						'approved_by' | transloco: { name: row.approverName } }} }
+						<span
+							class="name-lines"
+							[title]="row.actorName ?? '—'"
+						>
+							{{ row.actorName ?? '—' }}
+						</span>
+						@if (row.approverName && row.approverName !== row.actorName) {
+						<small class="d-block text-muted">
+							{{ 'approved_by' | transloco: { name: row.approverName } }}
+						</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">
 						<strong
@@ -189,20 +208,23 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'received' | transloco }}</th>
-					<th>{{ 'from' | transloco }}</th>
-					<th class="text-end">{{ 'pieces_in' | transloco }}</th>
-					<th class="text-end">{{ 'still_here' | transloco }}</th>
-					<th class="text-end">{{ 'cost_each' | transloco }}</th>
-					<th class="text-end">{{ 'value_still_here' | transloco }}</th>
-					<th></th>
+					<th class="holds-date">{{ 'received' | transloco }}</th>
+					<th class="holds-text">{{ 'from' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'pieces_in' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'still_here' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'cost_each' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value_still_here' | transloco }}</th>
+					<th class="holds-pill"></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (layer of d.layers; track layer.id) {
 				<tr [class.text-muted]="layer.quantityRemaining === 0">
 					<td>{{ layer.receivedAt | shortDate }}</td>
-					<td>{{ 'layer_from_' + layer.sourceType | transloco }} {{ layer.sourceNumber }}</td>
+					<td>
+						{{ 'layer_from_' + layer.sourceType | transloco }}
+						<span class="d-inline text-nowrap">{{ layer.sourceNumber }}</span>
+					</td>
 					<td class="text-end text-nowrap">{{ layer.quantityReceived | stockQty: d.row.soldBy }}</td>
 					<td class="text-end text-nowrap">{{ layer.quantityRemaining | stockQty: d.row.soldBy }}</td>
 					<td class="text-end text-nowrap">

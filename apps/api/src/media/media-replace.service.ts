@@ -36,6 +36,7 @@ import {
 	STORAGE_PORT,
 } from '../infra/tokens';
 import { fileName } from './media-library.service';
+import { PHOTO_LIMIT_WORDS } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** English fallbacks; the Media page names each refusal in its own words. */
@@ -44,10 +45,10 @@ const REFUSALS = {
 	no_versions: 'This photo has no versions to remake',
 	replacing: 'This photo is already being replaced',
 	versions_making: 'Wait until this photo’s versions are made',
-	photo_type_waits: 'Only JPEG and PNG photos can replace a photo now',
-	type_not_accepted: 'Only JPEG and PNG photos are processed',
-	too_large: 'The photo is over 25 MB',
-	too_many_pixels: 'The photo is larger than 8192 px on its long edge or 50 megapixels',
+	photo_type_waits: `Only these photo types can replace a photo: ${PHOTO_LIMIT_WORDS.processedTypes}`,
+	type_not_accepted: `Only these photo types are processed: ${PHOTO_LIMIT_WORDS.processedTypes}`,
+	too_large: `The photo is over ${PHOTO_LIMIT_WORDS.megabytes} MB`,
+	too_many_pixels: `The photo is larger than ${PHOTO_LIMIT_WORDS.pixels}`,
 	versions_refused: 'The new photo can’t make every version this photo has',
 	not_uploading: 'There is no upload waiting to finish',
 	not_cancellable: 'This Replace is already under way',

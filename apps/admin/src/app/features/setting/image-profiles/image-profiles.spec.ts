@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { SEEDED_MEDIA_PROFILES } from '@saha-textile/core-domain';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,7 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ImageProfilesSettings } from './image-profiles';
-import { fillKey, shapeBox, shapeLabel, sizesLabel } from './profile-words';
+import { fillKey, profileNameKey, shapeBox, shapeLabel, sizesLabel } from './profile-words';
 
 const query = vi.hoisted(() => ({ data: undefined as unknown as () => unknown }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
@@ -148,5 +152,16 @@ describe('ImageProfilesSettings', () => {
 		await flush();
 		expect(cancelled.gateway.remove).not.toHaveBeenCalled();
 		expect(cancelled.page.ask()).toBeNull();
+	});
+});
+
+describe('the names of the built-in profiles', () => {
+	it.each(['en', 'bn'])('has a name for every one, in %s', (lang) => {
+		const words = JSON.parse(
+			readFileSync(resolve(__dirname, `../../../../../public/assets/i18n/${lang}.json`), 'utf8'),
+		) as Record<string, string>;
+		const builtIn = SEEDED_MEDIA_PROFILES.filter((profile) => profile.builtIn);
+		expect(builtIn.length).toBeGreaterThan(0);
+		expect(builtIn.map(profileNameKey).filter((key) => !words[key])).toEqual([]);
 	});
 });

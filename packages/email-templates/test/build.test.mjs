@@ -116,6 +116,13 @@ it('returns an error status, names invalid body and subject markup, and writes n
 	expect(build.log).not.toHaveBeenCalled();
 });
 
+it('refuses a subject longer than MSG91 takes, Handlebars included', async () => {
+	build.templates.push(receipt('<p>Paid.</p>', `{{#if paid}}${'Paid '.repeat(50)}{{/if}}`));
+	await expect(runBuild()).resolves.toBe(1);
+	expect(build.error).toHaveBeenCalledWith('receipt subject: 269 characters, more than the 255 MSG91 takes');
+	expect(build.writeFile).not.toHaveBeenCalled();
+});
+
 it('names a mark the values file does not fill', async () => {
 	build.templates.push(receipt('<p>[[gstin]] [[unknown_mark]] [[unknown_mark]]</p>'));
 	await expect(runBuild(['--env', 'production'])).resolves.toBe(1);

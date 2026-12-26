@@ -29,8 +29,9 @@ SCALER="$SAHA_TEXTILE_ROOT/scaler"
 HOST="$SCALER/host"
 REQUESTS="$SCALER/requests"
 RESULTS="$HOST/results"
-LOCK="$SAHA_TEXTILE_ROOT/change.lock"
+LOCK="$SAHA_TEXTILE_ROOT/change.flock"
 DEPLOYING="$SAHA_TEXTILE_ROOT/deploying"
+RESTORING="$SAHA_TEXTILE_ROOT/restoring"
 
 say() { printf '%s\n' "$*"; }
 
@@ -87,14 +88,15 @@ os.replace(path + '.new', path)
 PYTHON
 }
 
-# True while the server's change lock is held by a live process, or a release received in waves is being deployed
-# (marked within the last 6 hours, as receive-release.sh reads it).
+# True while a run holds the server's change lock (bin/lib.sh, hold_server), or a release received in waves is being
+# deployed (marked within the last 6 hours, as receive-release.sh reads it). The file is empty when nothing holds it; a
+# run that died left its number, so the lock itself is asked, shared and for a moment only.
 busy() {
-	local holder
-	if [[ -d "$LOCK" ]]; then
-		holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
-		[[ -z "$holder" ]] || ! kill -0 "$holder" 2>/dev/null || return 0
+	if [[ -s "$LOCK" ]] && ! python3 -c 'import fcntl, sys
+fcntl.flock(open(sys.argv[1]), fcntl.LOCK_SH | fcntl.LOCK_NB)' "$LOCK" 2>/dev/null; then
+		return 0
 	fi
+	[[ ! -f "$RESTORING" ]] || return 0
 	[[ -f "$DEPLOYING" && -n "$(find "$DEPLOYING" -mmin -360 2>/dev/null)" ]]
 }
 

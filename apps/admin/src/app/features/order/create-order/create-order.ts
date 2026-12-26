@@ -12,13 +12,13 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { type DraftBuyer, OrderDraftStore } from '@core/orders/order-draft.store';
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import {
 	injectAdminCardsQuery,
 	injectAdminCartPlacesQuery,
 	injectAdminCartQuery,
 	OrdersGateway,
 } from '@core/orders/orders.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { LoaderStore } from '@core/state/loader.store';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -241,7 +241,7 @@ export class CreateOrder {
 				buyer,
 			);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -272,7 +272,7 @@ export class CreateOrder {
 			}
 			this.draft.startUsingHeld({ orderId, orderNumber: order.orderNumber }, buyer);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -337,7 +337,7 @@ export class CreateOrder {
 			this.notifier.showSuccess(this.transloco.translate('ord_pieces_added'));
 			await this.router.navigate(['/order/details', adding.orderId]);
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.addingBusy.set(false);
 		}

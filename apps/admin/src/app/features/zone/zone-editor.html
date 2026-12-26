@@ -339,24 +339,28 @@
 								</div>
 								<div class="input-group">
 									<span class="input-group-text">{{ 'zone_valid_from' | transloco }}</span>
-									<input
-										class="form-control"
-										type="datetime-local"
-										[attr.aria-label]="'zone_valid_from' | transloco"
+									<app-date-box
+										class="flex-grow-1"
+										field="zoneRule.validFrom"
+										[label]="'zone_valid_from' | transloco"
 										[disabled]="readOnly()"
 										[value]="toLocal(rule.validFrom)"
-										(change)="update(rule, { validFrom: fromLocal($any($event.target).value) })"
+										[saved]="savedAt(rule, 'validFrom')"
+										[end]="toLocal(rule.validUntil)"
+										(valueChange)="update(rule, { validFrom: fromLocal($event) })"
 									/>
 								</div>
 								<div class="input-group">
 									<span class="input-group-text">{{ 'zone_valid_until' | transloco }}</span>
-									<input
-										class="form-control"
-										type="datetime-local"
-										[attr.aria-label]="'zone_valid_until' | transloco"
+									<app-date-box
+										class="flex-grow-1"
+										field="zoneRule.validUntil"
+										[label]="'zone_valid_until' | transloco"
 										[disabled]="readOnly()"
 										[value]="toLocal(rule.validUntil)"
-										(change)="update(rule, { validUntil: fromLocal($any($event.target).value) })"
+										[saved]="savedAt(rule, 'validUntil')"
+										[start]="toLocal(rule.validFrom)"
+										(valueChange)="update(rule, { validUntil: fromLocal($event) })"
 									/>
 								</div>
 							</div>

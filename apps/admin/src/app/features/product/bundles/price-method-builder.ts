@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { omit } from '@shared/util/omit';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -37,7 +38,7 @@ const blank = (): BundlePriceMethodWrite => ({
 @Component({
 	selector: 'app-price-method-builder',
 	templateUrl: './price-method-builder.html',
-	imports: [BundleRuleRows, FormsModule, PageWrapper, RouterModule, TranslocoModule],
+	imports: [BundleRuleRows, FormsModule, HasPermissionDirective, PageWrapper, RouterModule, TranslocoModule],
 })
 export class PriceMethodBuilder {
 	private readonly route = inject(ActivatedRoute);

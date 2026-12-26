@@ -4,11 +4,13 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { termsOn } from '@saha-textile/core-domain/company';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 
 import type { GstRegistrationTerms } from '@saha-textile/contracts';
 
@@ -69,7 +71,7 @@ export function forYou(
 /** GST reports (accounts brief G7): every GST report with what it is and whether it is for this GSTIN. */
 @Component({
 	selector: 'app-gst-reports-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './gst-reports-page.html',
 })
 export class GstReportsPage {
@@ -85,9 +87,7 @@ export class GstReportsPage {
 	/** The picked GSTIN's terms today. */
 	readonly terms = computed(() => {
 		const registration = this.active().find((r) => r.id === this.registrationId());
-		return registration
-			? termsOn(registration, new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10))
-			: null;
+		return registration ? termsOn(registration, todayInIndia()) : null;
 	});
 
 	constructor() {

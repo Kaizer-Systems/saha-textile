@@ -2,6 +2,8 @@
  * DigitalOcean networking extras, Spaces, monitoring, AI, the account, and two screens DigitalOcean
  * has no API for (secrets, security posture), which the console works out from what it can read.
  */
+import { indiaClock } from '@saha-textile/release-console-contracts';
+
 import { signV4 } from '../vendors/sigv4.js';
 import type { ProductCtx, ProductScreen } from './kit.js';
 import {
@@ -1401,7 +1403,7 @@ export const securityScreen: ProductScreen = {
 					status: `${list_.length} findings`,
 					tone: list_.some((f) => f.level === 'red') ? 'red' : list_.length ? 'amber' : 'ok',
 				},
-				notes: [note(`Read ${new Date().toISOString().slice(11, 16)} UTC from DigitalOcean.`, 'muted')],
+				notes: [note(`Read ${indiaClock(new Date())} India time from DigitalOcean.`, 'muted')],
 			});
 		},
 		history: async () =>

@@ -1,5 +1,11 @@
 import { FeeInvoice, Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
-import type { SettlementRepository, TransactionContext } from '@saha-textile/core-domain';
+import {
+	type PaidByPayout,
+	PayoutHeldError,
+	payoutHolds,
+	type SettlementRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
 import { FeeInvoiceModel, SettlementModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
@@ -14,11 +20,21 @@ const feeInvoiceOf = (doc: AggregateDoc) => {
 	return FeeInvoice.parse({ ...rest, id: _id });
 };
 
+/** C-13: a payout whose import was not undone (an older one has no mark at all). */
+const STANDING = { undone: null };
+
 /** Gateway payouts and courier COD remittances in MongoDB (`settlements`). */
 export class MongoSettlementRepository implements SettlementRepository {
 	async insert(settlement: Settlement, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = settlement;
-		await SettlementModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+		try {
+			await SettlementModel.create([{ _id: id, ...rest, holds: payoutHolds(settlement) }], {
+				session: sessionFrom(context),
+			});
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000) throw new PayoutHeldError({ cause: error });
+			throw error;
+		}
 	}
 
 	async get(id: string): Promise<Settlement | null> {
@@ -29,7 +45,7 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async list(query: SettlementListQuery, machineIds: readonly string[] = []) {
 		const range = { date: { $gte: query.from, $lte: query.to } };
 		// Brief 26 revision 8 (E4): a payout differs when what reached the bank isn't what its payments should have brought.
-		const differ = { differencePaise: { $nin: [0, null] } };
+		const differ = { differencePaise: { $nin: [0, null] }, ...STANDING };
 		// Revision 11 (K8): one store's payouts: matched to it, or to one of its machines.
 		const store = query.locationId
 			? { $or: [{ locationId: query.locationId }, { 'rows.instrumentId': { $in: [...machineIds] } }] }
@@ -53,20 +69,27 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return { items: docs.map(withId), total, counts, differences };
 	}
 
-	async payoutReferencesIn(kind: SettlementKind, provider: string, references: readonly string[]) {
+	async payoutsHolding(holds: readonly string[], context?: TransactionContext) {
+		const asked = new Set(holds);
 		const docs = await SettlementModel.find(
-			{ kind, provider, payoutReference: { $in: [...references] } },
-			{ payoutReference: 1 },
+			{ holds: { $in: [...holds] } },
+			{ provider: 1, date: 1, holds: 1 },
+			{ session: sessionFrom(context) },
 		)
-			.lean<Array<{ payoutReference: string }>>()
+			.lean<{ _id: string; provider: string; date: string; holds: string[] }[]>()
 			.exec();
-		return new Set(docs.map((d) => d.payoutReference));
+		return docs.map((doc) => ({
+			id: doc._id,
+			provider: doc.provider,
+			date: doc.date,
+			holds: doc.holds.filter((hold) => asked.has(hold)),
+		}));
 	}
 
 	async payoutsOf(paymentIds: readonly string[]) {
 		const asked = new Set(paymentIds);
 		const docs = await SettlementModel.find(
-			{ 'rows.paymentId': { $in: [...paymentIds] } },
+			{ 'rows.paymentId': { $in: [...paymentIds] }, ...STANDING },
 			{ payoutReference: 1, date: 1, bankAccountId: 1, voucherId: 1, 'rows.paymentId': 1 },
 		)
 			.lean<
@@ -95,14 +118,53 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>> {
 		const ids = await SettlementModel.distinct('rows.paymentId', {
 			'rows.paymentId': { $in: [...paymentIds] },
+			...STANDING,
 		}).exec();
 		const asked = new Set(paymentIds);
 		return new Set(ids.map(String).filter((id) => asked.has(id)));
 	}
 
+	async paidOutOf(paymentIds: readonly string[], context?: TransactionContext): Promise<PaidByPayout[]> {
+		if (!paymentIds.length) return [];
+		const asked = new Set(paymentIds);
+		const docs = await SettlementModel.find(
+			{ 'rows.paymentId': { $in: [...asked] }, ...STANDING },
+			{ provider: 1, payoutReference: 1, date: 1, 'rows.paymentId': 1, 'rows.grossPaise': 1 },
+			{ session: sessionFrom(context) },
+		)
+			.sort({ date: 1, _id: 1 })
+			.lean<
+				(Pick<Settlement, 'provider' | 'payoutReference' | 'date'> & {
+					rows: { paymentId: string | null; grossPaise: number }[];
+				})[]
+			>()
+			.exec();
+		return docs.flatMap((doc) =>
+			doc.rows
+				.filter((row) => row.paymentId !== null && asked.has(row.paymentId))
+				.map((row) => ({
+					paymentId: row.paymentId as string,
+					paise: row.grossPaise,
+					provider: doc.provider,
+					payoutReference: doc.payoutReference,
+					date: doc.date,
+				})),
+		);
+	}
+
+	async markUndone(id: string, undone: NonNullable<Settlement['undone']>, context: TransactionContext) {
+		const result = await SettlementModel.updateOne(
+			{ _id: id, ...STANDING },
+			{ $set: { undone }, $unset: { holds: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
 	async refundDocumentsTaken(documentIds: readonly string[]): Promise<Set<string>> {
 		const ids = await SettlementModel.distinct('rows.refundDocument.id', {
 			'rows.refundDocument.id': { $in: [...documentIds] },
+			...STANDING,
 		}).exec();
 		const asked = new Set(documentIds);
 		return new Set(ids.map(String).filter((id) => asked.has(id)));
@@ -111,7 +173,6 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async feeInvoices(month?: string): Promise<FeeInvoice[]> {
 		const docs = await FeeInvoiceModel.find(month ? { month } : {})
 			.sort({ month: -1, _id: 1 })
-			.limit(500)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(feeInvoiceOf);
@@ -136,5 +197,17 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async saveFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = invoice;
 		await FeeInvoiceModel.replaceOne({ _id: id }, { _id: id, ...rest }, { session: sessionFrom(context) }).exec();
+	}
+
+	async unmatchFeeInvoice(invoice: FeeInvoice, run: number, context?: TransactionContext): Promise<boolean> {
+		const { id, ...rest } = invoice;
+		// The claim: only an invoice still matched on the run read is replaced, so two undos at once leave one.
+		const onRun = run ? { matchRun: run } : { $or: [{ matchRun: 0 }, { matchRun: { $exists: false } }] };
+		const result = await FeeInvoiceModel.replaceOne(
+			{ _id: id, status: 'matched', ...onRun },
+			{ _id: id, ...rest },
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.matchedCount === 1;
 	}
 }

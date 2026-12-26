@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -90,7 +91,15 @@ async function rules(addRules: () => unknown = () => of({})) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			{ provide: PayrollGateway, useValue: { rules: vi.fn(() => of([VERSION])), addRules: vi.fn(addRules) } },
+			dayLimits('2026-11-26').provider,
+			{
+				provide: PayrollGateway,
+				useValue: {
+					rules: vi.fn(() => of([VERSION])),
+					ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
+					addRules: vi.fn(addRules),
+				},
+			},
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.lock']) } },

@@ -3,7 +3,7 @@ title: Deployment overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/.env.example
     - docker/mongo/docker-compose.yml
@@ -46,6 +46,8 @@ This page gives the model the other pages build on: the four images, the local p
 | `storefront` | The Analog and Nitro server                                               |
 | `admin`      | The static Angular build behind Nginx                                     |
 | `ops`        | Backup and check tools, and the back-in-a-moment pages, run on demand     |
+
+The `api` image also holds what PDFs and gift card pictures need: Chromium, DejaVu, and the documents' own fonts unpacked for the system (`docker/images/fonts.conf`).
 
 Four more images have Dockerfiles of their own: the Release Console (`docker/release-console`), its server agent (`docker/release-console-agent`), the server scaler (`docker/server-scaler`) and the developer portal (`docker/developer-portal`).
 

@@ -1,5 +1,8 @@
 import type {
+	BusinessSetOffShare,
 	ExpenseBill,
+	LedgerEntry,
+	PartyOpening,
 	PaymentVoucher,
 	PurchaseEntry,
 	PurchaseReturn,
@@ -8,6 +11,9 @@ import type {
 	SupplierStatementRow,
 } from '@saha-textile/contracts';
 
+import { advanceHeld, billLeft, voucherSettledINR } from '../ledger/expense-bills';
+import { openingDueOn, openingLeft } from '../ledger/party-openings';
+import { istDay } from './fiscal-year';
 import { fromPaise, toPaise } from './money';
 
 /**
@@ -28,6 +34,151 @@ import { fromPaise, toPaise } from './money';
 /** What is still to pay on one bill; negative when the supplier owes us on it. */
 export function entryOutstanding(entry: Pick<PurchaseEntry, 'totals' | 'paidINR' | 'creditedINR'>): number {
 	return fromPaise(toPaise(entry.totals.totalINR) - toPaise(entry.paidINR) - toPaise(entry.creditedINR ?? 0));
+}
+
+/** What is still to pay on a self-invoice: its taxable value (the tax on it is ours to pay to the Government). */
+export function selfInvoiceLeft(invoice: Pick<SelfInvoice, 'taxableINR' | 'paidINR'>): number {
+	return fromPaise(toPaise(invoice.taxableINR) - toPaise(invoice.paidINR));
+}
+
+/** A supplier's bill that was unpaid when the books started, and stands. */
+export const isOpeningBillOwed = (opening: Pick<PartyOpening, 'side' | 'kind' | 'status'>): boolean =>
+	opening.side === 'payable' && opening.kind === 'bill' && opening.status === 'standing';
+
+/** Money of ours a supplier held when the books started, and that stands. */
+export const isOpeningAdvancePaid = (opening: Pick<PartyOpening, 'side' | 'kind' | 'status'>): boolean =>
+	opening.side === 'payable' && opening.kind === 'advance' && opening.status === 'standing';
+
+/**
+ * What a supplier still holds of ours, on no bill yet: the advances paid (payment vouchers not cancelled) and the ones
+ * that stood when the books started, less what was set against their expense bills, purchase entries and opening bills.
+ */
+export function supplierAdvanceHeld(books: {
+	vouchers: readonly Pick<PaymentVoucher, 'against' | 'status' | 'amountINR'>[];
+	expenseBills: readonly Pick<ExpenseBill, 'setOffs'>[];
+	entries: readonly Pick<PurchaseEntry, 'businessSetOffs'>[];
+	openings: readonly PartyOpening[];
+}): number {
+	return advanceHeld(
+		[
+			...books.vouchers.filter((voucher) => voucher.against.kind === 'supplierAdvance'),
+			...books.openings.filter(isOpeningAdvancePaid).map(({ amountINR }) => ({ amountINR })),
+		],
+		[
+			...books.expenseBills.flatMap((bill) => bill.setOffs ?? []),
+			...[...books.entries, ...books.openings]
+				.flatMap((paper) => paper.businessSetOffs ?? [])
+				.filter((share) => share.from === 'advance' && !share.undone),
+		],
+	);
+}
+
+/** One paper a supplier is owed on, whatever its kind. */
+export interface PayablePaper {
+	kind: 'purchaseEntry' | 'expenseBill' | 'selfInvoice' | 'openingBill';
+	id: string;
+	number: string | null;
+	supplierId: string;
+	supplierName: string;
+	/** The supplier's own number; empty on a self-invoice that names none. */
+	billNumber: string;
+	billDate: string;
+	/** The day the goods or the service were taken, which the law's time to pay is counted from (`payByLaw`). */
+	acceptedOn: string;
+	dueOn: string;
+	locationId: string | null;
+	totalINR: number;
+	/** What is still to pay on it; a minus when the supplier owes us on it (a debit note after its payment). */
+	leftINR: number;
+}
+
+/**
+ * Every paper that stands in the Suppliers ledger with what is left on it: posted purchase entries, posted expense
+ * bills, issued self-invoices and the bills still unpaid when the books started. A self-invoice made for a bill is that
+ * bill's tax document: the bill is what is owed.
+ * Every screen that says what a supplier is owed reads this list, so all of them say one figure.
+ */
+export function payablePapers(books: {
+	entries: readonly PurchaseEntry[];
+	expenseBills: readonly ExpenseBill[];
+	selfInvoices: readonly SelfInvoice[];
+	openings: readonly PartyOpening[];
+}): PayablePaper[] {
+	return [
+		...books.entries
+			.filter((entry) => entry.status === 'posted')
+			.map((entry) => ({
+				kind: 'purchaseEntry' as const,
+				id: entry.id,
+				number: entry.number,
+				supplierId: entry.supplierId,
+				supplierName: entry.supplierName,
+				billNumber: entry.billNumber,
+				billDate: entry.billDate,
+				acceptedOn: entry.goodsReceivedOn,
+				dueOn: entry.dueOn,
+				locationId: entry.locationId,
+				totalINR: entry.totals.totalINR,
+				leftINR: entryOutstanding(entry),
+			})),
+		...books.expenseBills
+			.filter((bill) => bill.status === 'posted')
+			.map((bill) => ({
+				kind: 'expenseBill' as const,
+				id: bill.id,
+				number: bill.number,
+				supplierId: bill.supplierId,
+				supplierName: bill.supplierName,
+				billNumber: bill.billNumber,
+				billDate: bill.billDate,
+				// An expense bill keeps no day of its own for the service, so its bill's day stands for it.
+				acceptedOn: bill.billDate,
+				// A bill saved before due days falls due on its own day.
+				dueOn: bill.dueOn ?? bill.billDate,
+				locationId: bill.locationId,
+				totalINR: bill.totalINR,
+				leftINR: billLeft(bill),
+			})),
+		...books.selfInvoices
+			.filter((invoice) => invoice.status === 'issued' && !invoice.expenseBillId)
+			.map((invoice) => ({
+				kind: 'selfInvoice' as const,
+				id: invoice.id,
+				number: invoice.number,
+				supplierId: invoice.supplierId,
+				supplierName: invoice.supplierName,
+				billNumber: invoice.supplierBillNumber ?? '',
+				// An issued self-invoice has its day; it falls due on it.
+				billDate: String(invoice.date),
+				acceptedOn: String(invoice.date),
+				dueOn: String(invoice.date),
+				locationId: invoice.locationId,
+				totalINR: invoice.taxableINR,
+				leftINR: selfInvoiceLeft(invoice),
+			})),
+		...books.openings.filter(isOpeningBillOwed).map((opening) => ({
+			kind: 'openingBill' as const,
+			id: opening.id,
+			number: opening.number,
+			supplierId: opening.businessId,
+			supplierName: opening.partyName,
+			billNumber: opening.number,
+			billDate: opening.date,
+			acceptedOn: opening.date,
+			dueOn: openingDueOn(opening),
+			locationId: opening.locationId,
+			totalINR: opening.amountINR,
+			leftINR: openingLeft(opening),
+		})),
+	];
+}
+
+/**
+ * What a supplier is owed, the balance of their ledger: what is left on every paper, one overpaid counted as a minus,
+ * with `accountINR`, the set-offs recorded on their account before set-offs settled bills (a minus).
+ */
+export function supplierOwedINR(papers: readonly Pick<PayablePaper, 'leftINR'>[], accountINR = 0): number {
+	return fromPaise(papers.reduce((sum, paper) => sum + toPaise(paper.leftINR), toPaise(accountINR)));
 }
 
 /** Paid once nothing is left to pay; part paid once any money went; else unpaid. */
@@ -61,21 +212,54 @@ export function paymentsTotal(payments: readonly SupplierPayment[]): number {
  * The statement: every bill, debit note, settlement and payment in date order with a running
  * balance. Same-day rows go bills first, then debit notes, then money, so a bill paid the day
  * it arrived never shows a negative balance in between. Self-invoices made for their reverse-charge supplies, and
- * the payment vouchers that paid them, sit on the same statement (accounts brief D).
+ * the payment vouchers that paid them, sit on the same statement (accounts brief D). A payment's row is what it settled,
+ * the TDS kept back included, so the last balance is what is owed. A set-off against what the same business owes us is
+ * one row on each paper it settled, on its day; its undo is another, on the day it was undone. One recorded before
+ * set-offs settled bills is a row of the business's own account (`accountRows`). A bill still unpaid when the books
+ * started (`openings`) is a row on its own day, for what was unpaid then.
  */
 export function supplierStatement(input: {
 	entries: readonly PurchaseEntry[];
 	payments: readonly SupplierPayment[];
 	returns: readonly PurchaseReturn[];
 	selfInvoices?: readonly SelfInvoice[];
-	/** Every payment voucher of the supplier's: those for self-invoices and those for expense bills. */
+	/** Every payment voucher of the supplier's: those for self-invoices, expense bills and opening bills. */
 	selfInvoicePayments?: readonly PaymentVoucher[];
 	expenseBills?: readonly ExpenseBill[];
+	openings?: readonly PartyOpening[];
+	/** The supplier side of the business's account: set-offs recorded before they settled bills, and their undoing. */
+	accountRows?: readonly LedgerEntry[];
 }): SupplierStatementRow[] {
 	type Row = Omit<SupplierStatementRow, 'balanceINR'> & { order: number; billPaise: number; creditPaise: number };
 	const rows: Row[] = [];
 	const push = (row: Omit<Row, 'billINR' | 'paidOrCreditedINR'>) =>
 		rows.push({ ...row, billINR: fromPaise(row.billPaise), paidOrCreditedINR: fromPaise(row.creditPaise) });
+	const pushSetOffs = (shares: readonly BusinessSetOffShare[] | undefined, paper: string) => {
+		for (const share of shares ?? []) {
+			const row = { documentId: share.setOffId, documentNumber: share.number };
+			const advance = share.from === 'advance';
+			push({
+				...row,
+				date: share.date,
+				kind: advance ? 'advance_set_off' : 'business_set_off',
+				details: advance ? `From the advance, settles ${paper}` : `Set-off, settles ${paper}`,
+				order: 3,
+				billPaise: 0,
+				creditPaise: toPaise(share.amountINR),
+			});
+			if (share.undone)
+				push({
+					...row,
+					documentNumber: share.undone.number ?? share.number,
+					date: share.undone.on,
+					kind: advance ? 'advance_set_off_undone' : 'business_set_off_undone',
+					details: `Set-off undone: ${share.undone.reason}`,
+					order: 4,
+					billPaise: toPaise(share.amountINR),
+					creditPaise: 0,
+				});
+		}
+	};
 
 	for (const entry of input.entries) {
 		if (entry.status !== 'posted' && entry.status !== 'void') continue;
@@ -89,9 +273,10 @@ export function supplierStatement(input: {
 			billPaise: toPaise(entry.totals.totalINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(entry.businessSetOffs, entry.number ?? entry.billNumber);
 		if (entry.status === 'void' && entry.voidedAt) {
 			push({
-				date: entry.voidedAt.slice(0, 10),
+				date: istDay(entry.voidedAt),
 				kind: 'credit_note',
 				documentId: entry.id,
 				documentNumber: entry.number ?? entry.billNumber,
@@ -105,7 +290,7 @@ export function supplierStatement(input: {
 	for (const doc of input.returns) {
 		if (doc.status === 'draft' || !doc.sentAt) continue;
 		push({
-			date: doc.sentAt.slice(0, 10),
+			date: istDay(doc.sentAt),
 			kind: 'debit_note',
 			documentId: doc.id,
 			documentNumber: doc.number ?? '',
@@ -165,17 +350,17 @@ export function supplierStatement(input: {
 			details: payment.mode,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(payment.amountINR),
+			creditPaise: toPaise(payment.amountINR) + toPaise(payment.tdsINR),
 		});
 		if (payment.reversedAt) {
 			push({
-				date: payment.reversedAt.slice(0, 10),
+				date: istDay(payment.reversedAt),
 				kind: 'payment_reversed',
 				documentId: payment.purchaseEntryId,
 				documentNumber: payment.reference ?? '',
 				details: payment.reverseReason ?? '',
 				order: 4,
-				billPaise: toPaise(payment.amountINR),
+				billPaise: toPaise(payment.amountINR) + toPaise(payment.tdsINR),
 				creditPaise: 0,
 			});
 		}
@@ -192,10 +377,11 @@ export function supplierStatement(input: {
 			billPaise: toPaise(invoice.taxableINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(invoice.businessSetOffs, invoice.number);
 		if (invoice.cancelledAt)
 			push({
 				...row,
-				date: invoice.cancelledAt.slice(0, 10),
+				date: istDay(invoice.cancelledAt),
 				kind: 'self_invoice_cancelled',
 				details: invoice.cancelReason ?? '',
 				order: 1,
@@ -212,23 +398,26 @@ export function supplierStatement(input: {
 			details: voucher.against.number,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(voucher.amountINR),
+			creditPaise: toPaise(voucherSettledINR(voucher)),
 		});
 		if (voucher.cancelledAt)
 			push({
 				...row,
-				date: voucher.cancelledAt.slice(0, 10),
+				date: istDay(voucher.cancelledAt),
 				kind: 'self_invoice_payment_cancelled',
 				details: voucher.cancelReason ?? '',
 				order: 4,
-				billPaise: toPaise(voucher.amountINR),
+				billPaise: toPaise(voucherSettledINR(voucher)),
 				creditPaise: 0,
 			});
 	}
 
-	// Brief 25 EB: a posted expense bill is owed to the supplier like a purchase bill; a cancelled one is taken back.
-	for (const bill of input.expenseBills ?? []) {
-		if (!bill.number) continue;
+	// Brief 25 EB: a posted expense bill is owed to the supplier like a purchase bill; a cancelled one is taken back. The
+	// list arrives newest first, and the bills of one day read in number order.
+	const expenseBills = (input.expenseBills ?? []).flatMap((bill) =>
+		bill.number ? [{ ...bill, number: bill.number }] : [],
+	);
+	for (const bill of expenseBills.sort((a, b) => a.number.localeCompare(b.number))) {
 		const row = { documentId: bill.id, documentNumber: bill.number, details: `Bill ${bill.billNumber}` };
 		push({
 			...row,
@@ -238,10 +427,30 @@ export function supplierStatement(input: {
 			billPaise: toPaise(bill.totalINR),
 			creditPaise: 0,
 		});
+		pushSetOffs(bill.businessSetOffs, bill.number);
+		for (const note of bill.creditNotes ?? [])
+			push({
+				...row,
+				date: note.date,
+				kind: 'credit_note',
+				details: `Their credit note ${note.number}`,
+				order: 2,
+				billPaise: 0,
+				creditPaise: toPaise(note.totalINR),
+			});
+		for (const use of bill.setOffs ?? [])
+			push({
+				...row,
+				date: use.date,
+				kind: 'advance_set_off',
+				order: 3,
+				billPaise: 0,
+				creditPaise: toPaise(use.amountINR),
+			});
 		if (bill.cancelledAt)
 			push({
 				...row,
-				date: bill.cancelledAt.slice(0, 10),
+				date: istDay(bill.cancelledAt),
 				kind: 'expense_bill_cancelled',
 				details: bill.cancelReason ?? '',
 				order: 1,
@@ -249,27 +458,57 @@ export function supplierStatement(input: {
 				creditPaise: toPaise(bill.totalINR),
 			});
 	}
-	for (const voucher of (input.selfInvoicePayments ?? []).filter((pv) => pv.against.kind === 'expenseBill')) {
+	for (const opening of (input.openings ?? []).filter(isOpeningBillOwed)) {
+		push({
+			date: opening.date,
+			kind: 'opening_bill',
+			documentId: opening.id,
+			documentNumber: opening.number,
+			details: opening.note ? `Opening balance: ${opening.note}` : 'Opening balance',
+			order: 0,
+			billPaise: toPaise(opening.amountINR),
+			creditPaise: 0,
+		});
+		pushSetOffs(opening.businessSetOffs, opening.number);
+	}
+	const paysABill = { expenseBill: 'expense_bill_payment', openingBill: 'opening_bill_payment' } as const;
+	for (const voucher of input.selfInvoicePayments ?? []) {
+		const kind = paysABill[voucher.against.kind as keyof typeof paysABill];
+		if (!kind) continue;
 		const row = { documentId: voucher.id, documentNumber: voucher.number };
 		push({
 			...row,
 			date: voucher.date,
-			kind: 'expense_bill_payment',
+			kind,
 			details: voucher.against.number,
 			order: 3,
 			billPaise: 0,
-			creditPaise: toPaise(voucher.amountINR),
+			creditPaise: toPaise(voucherSettledINR(voucher)),
 		});
 		if (voucher.cancelledAt)
 			push({
 				...row,
-				date: voucher.cancelledAt.slice(0, 10),
-				kind: 'expense_bill_payment_cancelled',
+				date: istDay(voucher.cancelledAt),
+				kind: `${kind}_cancelled`,
 				details: voucher.cancelReason ?? '',
 				order: 4,
-				billPaise: toPaise(voucher.amountINR),
+				billPaise: toPaise(voucherSettledINR(voucher)),
 				creditPaise: 0,
 			});
+	}
+
+	for (const row of input.accountRows ?? []) {
+		const undoes = row.amountINR > 0;
+		push({
+			date: istDay(row.at),
+			kind: undoes ? 'business_set_off_undone' : 'business_set_off',
+			documentId: row.documentId,
+			documentNumber: row.documentNumber ?? '',
+			details: row.note ?? '',
+			order: undoes ? 4 : 3,
+			billPaise: undoes ? toPaise(row.amountINR) : 0,
+			creditPaise: undoes ? 0 : -toPaise(row.amountINR),
+		});
 	}
 
 	rows.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);

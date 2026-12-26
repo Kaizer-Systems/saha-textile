@@ -24,7 +24,7 @@ function mount(answer: boolean, deleteDraft: ReturnType<typeof vi.fn>) {
 		imports: [
 			VouchersListPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { accounts_draft_already_posted: 'It was posted as {{number}}.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -77,11 +77,25 @@ describe('deleting a voucher draft (Q3)', () => {
 	it('names a refusal to delete, or says it simply failed', async () => {
 		const deleteDraft = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => ({ error: { message: 'Draft already posted' } })))
+			.mockReturnValueOnce(
+				throwError(() => ({
+					error: {
+						error: {
+							issues: [
+								{
+									code: 'draft_already_posted',
+									message: 'draft_already_posted',
+									params: { number: 'JV/26-27/000007' },
+								},
+							],
+						},
+					},
+				})),
+			)
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = mount(true, deleteDraft);
 		await page.deleteDraft('d1');
-		expect(notifier.showError).toHaveBeenLastCalledWith('Draft already posted');
+		expect(notifier.showError).toHaveBeenLastCalledWith('It was posted as JV/26-27/000007.');
 		await page.deleteDraft('d1');
 		expect(notifier.showError).toHaveBeenLastCalledWith('ord_action_failed');
 	});

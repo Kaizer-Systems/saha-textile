@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
 import { CompareStore } from '@core/state/compare/compare.store';
-import { SiteConfigStore } from '@core/state/site-config.store';
 import { WishlistStore } from '@core/state/wishlist/wishlist.store';
 
 import { Compare } from './compare/compare';
@@ -121,22 +120,14 @@ describe('Wishlist page', () => {
 });
 
 describe('ProductAction', () => {
-	it('reads the policy and the sign-in state', () => {
-		const siteConfig = signal<unknown>(null);
+	it('reads the sign-in state', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
-			providers: [
-				{ provide: AuthStore, useValue: { isAuthenticated: signal(true) } },
-				{ provide: SiteConfigStore, useValue: { siteConfig } },
-			],
+			providers: [{ provide: AuthStore, useValue: { isAuthenticated: signal(true) } }],
 		});
 		TestBed.overrideComponent(ProductAction, { set: { imports: [], template: '' } });
 		const widget = TestBed.createComponent(ProductAction).componentInstance;
-		TestBed.tick();
 		expect(widget.isLogin).toBe(true);
-		siteConfig.set({ product: { shipping_and_return: 'Policy' } });
-		TestBed.tick();
-		expect(widget.policy).toBe('Policy');
 	});
 });
 

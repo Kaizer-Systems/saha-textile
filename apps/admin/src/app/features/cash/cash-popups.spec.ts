@@ -1,15 +1,23 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
+import { speak } from '@core/accounts/cash-short.testing';
+import { cashProblemKey } from '@core/cash/cash-refusal';
+import { CashGateway } from '@core/cash/cash.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 
 import {
 	ALL_SETTLEMENTS,
@@ -26,6 +34,7 @@ import { CashCountPopup } from './count-popup';
 import { CashMovePopup } from './move-popup';
 import { CashPettyPopup } from './petty-popup';
 
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 import type { CashBox, Denomination } from '@saha-textile/contracts';
 
 /** Cash's gateway, helpers and pop-ups (accounts brief O2, O4, O5, O6). */
@@ -46,10 +55,15 @@ const translocoModule = () =>
 		preloadLangs: true,
 	});
 
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
+
 describe('the cash gateway', () => {
 	it('calls each cash route with its body and query', () => {
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(CashGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/cash/`;
@@ -124,7 +138,7 @@ describe('the count pop-up (O2, O5, O6)', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			imports: [CashCountPopup, translocoModule()],
-			providers: [{ provide: NgbActiveModal, useValue: active }],
+			providers: [dayRules(istDay(new Date())).provider, { provide: NgbActiveModal, useValue: active }],
 		});
 		const fixture = TestBed.createComponent(CashCountPopup);
 		vi.unstubAllGlobals();
@@ -176,7 +190,14 @@ describe('the petty expense pop-up (O4)', () => {
 		const active = { close: vi.fn(), dismiss: vi.fn() };
 		const gateway = {
 			pettyCheck: vi.fn(() =>
-				of({ paidTodayPaise: 0, openedAt: '2026-11-23T04:32:00.000Z', billOverPaise: 50_000, ...check }),
+				of({
+					paidTodayPaise: 0,
+					openedAt: '2026-11-23T04:32:00.000Z',
+					billOverPaise: 50_000,
+					gstRates: [5, 18],
+					creditBlocked: null,
+					...check,
+				}),
 			),
 			pay: vi.fn((_write: unknown) => pay),
 		};
@@ -189,6 +210,7 @@ describe('the petty expense pop-up (O4)', () => {
 		TestBed.configureTestingModule({
 			imports: [CashPettyPopup, translocoModule()],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				provideTanStackQuery(new QueryClient()),
 				{ provide: NgbActiveModal, useValue: active },
 				{ provide: NgbModal, useValue: modals },
@@ -227,6 +249,7 @@ describe('the petty expense pop-up (O4)', () => {
 			whatFor: 'Urgent saree',
 			billMediaId: null,
 			gst: null,
+			cashOverLimit: null,
 		});
 		expect(active.close).toHaveBeenCalledWith({ id: 'pc_1' });
 	});
@@ -246,15 +269,62 @@ describe('the petty expense pop-up (O4)', () => {
 		expect(popup.ready()).toBe(false);
 		popup.gstin.set('19aaaaa0000a1z5');
 		popup.billNumber.set('PH/88');
+		popup.setRate('18');
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(popup.ready()).toBe(true));
 		await popup.pay();
 		expect(gateway.pay.mock.calls[0]?.[0]).toMatchObject({
 			billMediaId: 'med_bill',
-			gst: { supplierGstin: '19AAAAA0000A1Z5', billNumber: 'PH/88', billDate: '2026-11-23', ratePercent: 18 },
+			gst: {
+				supplierGstin: '19AAAAA0000A1Z5',
+				billNumber: 'PH/88',
+				billDate: '2026-11-23',
+				ratePercent: 18,
+				showsOurGstin: false,
+				credit: 'blocked',
+			},
 		});
 		expect(popup.problem()).toEqual({ key: 'cash_problem_cash_limit_exceeded', params: {} });
 		expect(popup.busy()).toBe(false);
+	});
+
+	it.each(['en', 'bn'] as const)('says why a bill’s day is refused, and which days work, in %s', async (lang) => {
+		const { fixture, popup, active } = petty(
+			undefined,
+			throwError(() => dayRefused('petty.billDate')),
+		);
+		const words = speak(lang);
+		fill(popup);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(popup.ready()).toBe(true));
+		await popup.pay();
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+			`${words['date_field_petty_billDate']} ${DAY_REFUSED_SAID[lang]}`,
+		);
+		expect(active.close).not.toHaveBeenCalled();
+	});
+
+	it('asks why the same payment is made again, and says in words why that was refused', async () => {
+		const refused = (code: string) => throwError(() => ({ error: { issues: [{ code, message: code }] } }));
+		const { fixture, popup, gateway, modals, active } = petty(undefined, refused('petty_same_payment') as never);
+		await fixture.whenStable();
+		fill(popup);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(popup.ready()).toBe(true));
+		let asked: ReasonAsk | undefined;
+		modals.open.mockReturnValueOnce({
+			result: new Promise(() => undefined),
+			componentInstance: { start: (ask: ReasonAsk) => (asked = ask) },
+		} as never);
+		void popup.pay();
+		await vi.waitFor(() => expect(asked?.title).toBe('petty_same_title'));
+		gateway.pay.mockReturnValueOnce(refused('cash_sheet_not_open') as never);
+		await expect(asked?.act('A second parcel')).rejects.toEqual({
+			error: { message: 'cash_problem_cash_sheet_not_open' },
+		});
+		expect(gateway.pay).toHaveBeenLastCalledWith(expect.objectContaining({ sameAgainReason: 'A second parcel' }));
+		expect(active.close).not.toHaveBeenCalled();
 	});
 
 	it('keeps no bill when the picker is closed, and checks nothing without a box', async () => {
@@ -284,6 +354,7 @@ describe('the move pop-up', () => {
 		TestBed.configureTestingModule({
 			imports: [CashMovePopup, translocoModule()],
 			providers: [
+				dayRules(istDay(new Date())).provider,
 				{ provide: NgbActiveModal, useValue: active },
 				{ provide: CashGateway, useValue: gateway },
 			],
@@ -326,6 +397,6 @@ describe('the move pop-up', () => {
 		refused.popup.to.set('led_hdfc');
 		refused.popup.amount.set('1');
 		await refused.popup.save();
-		expect(refused.popup.problem()?.key).toBe('cash_failed');
+		expect(refused.popup.problem()?.key).toBe('something_went_wrong_please_try_again');
 	});
 });

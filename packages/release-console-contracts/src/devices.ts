@@ -1,9 +1,12 @@
 /**
  * Devices, passkeys and push alerts (Servers Anywhere brief D4, D5, D2.8). Each device signs in with its own passkey
- * (Face ID, Touch ID, Windows Hello, a fingerprint or the screen lock), or with the console PIN where it has nothing
+ * (Face ID, Touch ID, Windows Hello, a fingerprint or the screen lock), or with its person's PIN where it has nothing
  * better, and may receive push alerts. The console keeps each passkey's public half only.
  */
 import { z } from 'zod';
+
+import { accountIdSchema, unlockAnswerSchema } from './accounts.js';
+import { deviceCheckSchema } from './device-check.js';
 
 /** Unpadded base64url, as WebAuthn and Web Push carry binary values in JSON. */
 export const base64urlSchema = z.string().regex(/^[A-Za-z0-9_-]*$/, 'base64url');
@@ -144,9 +147,6 @@ export type RequestTicket = z.infer<typeof requestTicketSchema>;
 
 /* ----- requests ----- */
 
-/** The device check: the console PIN (or password), or the one-time code a passkey check gave. */
-const deviceCheckSchema = z.string().min(6).max(200);
-
 /** POST /api/devices/add: this device, with its new passkey, or with none (a device that uses the PIN). */
 export const addDeviceSchema = z.object({
 	name: deviceNameSchema,
@@ -169,7 +169,10 @@ export const deviceSeenSchema = z.object({ pin: deviceCheckSchema });
 /** POST /api/devices/passkey/sign-in: the lock screen's passkey. */
 export const passkeySignInSchema = z.object({ ticket: z.string().min(16).max(64), credential: passkeyAssertionSchema });
 export type PasskeySignIn = z.infer<typeof passkeySignInSchema>;
-export const passkeySignInAnswerSchema = z.object({ session: z.string().min(32), device: deviceIdSchema });
+export const passkeySignInAnswerSchema = z.object({
+	...unlockAnswerSchema.shape,
+	device: deviceIdSchema,
+});
 export type PasskeySignInAnswer = z.infer<typeof passkeySignInAnswerSchema>;
 
 /** POST /api/devices/passkey/check-options: a device check for one change, with this device's passkey. */
@@ -190,6 +193,8 @@ export const signInHintSchema = z.object({
 	proof: z.string().nullable(),
 	platform: devicePlatformSchema.nullable(),
 	lastSignIn: z.string().nullable(),
+	/** Whose device it is, so the PIN step after an idle lock offers the passkey to its own person only. */
+	account: accountIdSchema.nullable(),
 });
 export type SignInHint = z.infer<typeof signInHintSchema>;
 

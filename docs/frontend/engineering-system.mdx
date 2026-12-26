@@ -4,7 +4,7 @@ wide: true
 description: Shared decision rules for state, contracts, layers, reusable UI, and cross-application behavior.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/admin/src/app/app.config.ts
@@ -37,6 +37,7 @@ Choose the shape that best describes the value you are adding.
 flowchart TB
     Contracts["packages/contracts — zod API shapes"]
     Config["packages/config — shared configuration rules"]
+    Core["packages/core-domain — pure rules"]
     Storefront["apps/storefront — public SSR customer UI"]
     Admin["apps/admin — private operator SPA"]
     API["apps/api — composition and HTTP edge"]
@@ -47,11 +48,14 @@ flowchart TB
     Config --> Storefront
     Config --> Admin
     Config --> API
+    Core --> Storefront
+    Core --> Admin
+    Core --> API
     Storefront -->|HTTP only| API
     Admin -->|HTTP only| API
 ```
 
-Angular applications may consume contracts, `@saha-textile/http-transport` and non-secret shared configuration. They never import database, payment, shipping, storage, search, authentication, or other server adapters.
+Angular applications may consume contracts, `@saha-textile/http-transport` and non-secret shared configuration. They also import core's pure rules, such as the country and phone-code lists from `@saha-textile/core-domain/countries`, so a screen and the API follow one rule. They never import database, payment, shipping, storage, search, authentication, or other server adapters.
 
 ## Runtime configuration
 
@@ -60,7 +64,7 @@ Both applications read public, non-secret configuration at startup from `/config
 - The file holds non-secret values only: API and site URLs, locales and public client IDs.
 - The committed `config.json` holds localhost defaults. Deployments supply their own.
 - During server rendering the loader reads `SAHA_TEXTILE_PUBLIC_CONFIG` from the environment, then falls back to defaults.
-- On a deployed host the storefront refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address. A development host starts with the defaults even when the fetch fails. See [State and data ownership](../storefront/state-and-data.md#runtime-configuration).
+- On a deployed host the storefront refuses to start when `apiUrl` or `siteUrl` is missing, unreadable or still a local address. A local host (`localhost` or a `*.localhost` name) starts with the defaults even when the fetch fails. The storefront's page server refuses the same on every server: with `DEPLOY_ENV` of `development`, `staging` or `production` it does not start on a missing or local config. See [State and data ownership](../storefront/state-and-data.md#runtime-configuration).
 
 The auth interceptor sends `withCredentials: true` so that cookie sessions flow, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and lives in memory. No bearer token exists, because the API reads the access cookie only.
 
@@ -113,7 +117,7 @@ When behaviour becomes stable across both applications, extract the smallest sha
 
 An import across a boundary passes four tests:
 
-1. It is a contract, a configuration value or a reusable UI primitive.
+1. It is a contract, a configuration value, a pure core rule or a reusable UI primitive.
 2. It points inward toward a stable abstraction.
 3. It exposes no secrets, persistence shapes or adapter behaviour.
 4. Replacing the backend adapter would leave it unchanged.

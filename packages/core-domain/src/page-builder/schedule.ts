@@ -1,16 +1,19 @@
 import type { ScheduleEntry } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 /**
  * The schedule is data, read on every request (Page Builder FX-6): which revision shows now is decided from the
  * entries and the server's clock, never by a job having run. Entries are stored in UTC.
  */
 
 const at = (iso: string): number => Date.parse(iso);
+const endAt = (iso: string): number => endMoment(iso).getTime();
 
 /** Entries showing at `now`: started, and not ended. */
 function active(schedule: readonly ScheduleEntry[], now: Date): ScheduleEntry[] {
 	const time = now.getTime();
-	return schedule.filter((entry) => at(entry.from) <= time && (entry.until === null || time < at(entry.until)));
+	return schedule.filter((entry) => at(entry.from) <= time && (entry.until === null || time < endAt(entry.until)));
 }
 
 /**
@@ -27,7 +30,7 @@ export function liveEntry(schedule: readonly ScheduleEntry[], now: Date): Schedu
 export function nextSwitchAt(schedule: readonly ScheduleEntry[], now: Date): Date | null {
 	const time = now.getTime();
 	const moments = schedule
-		.flatMap((entry) => [at(entry.from), entry.until === null ? Number.NaN : at(entry.until)])
+		.flatMap((entry) => [at(entry.from), entry.until === null ? Number.NaN : endAt(entry.until)])
 		.filter((moment) => Number.isFinite(moment) && moment > time);
 	return moments.length ? new Date(Math.min(...moments)) : null;
 }
@@ -35,7 +38,7 @@ export function nextSwitchAt(schedule: readonly ScheduleEntry[], now: Date): Dat
 /** Entries that overlap another entry's time, for the "the later start wins" warning in the list. */
 export function overlappingEntries(schedule: readonly ScheduleEntry[]): ScheduleEntry[] {
 	// Read only for entries with an end (the filter checks both first).
-	const end = (entry: ScheduleEntry) => at(entry.until as string);
+	const end = (entry: ScheduleEntry) => endAt(entry.until as string);
 	return schedule.filter((entry) =>
 		schedule.some(
 			(other) =>
@@ -66,7 +69,7 @@ export function layoutStatus(
 	if (live?.layoutId === layoutId) return { status: 'live', from: live.from, until: live.until };
 	const time = now.getTime();
 	const coming = mine
-		.filter((entry) => at(entry.from) > time || entry.until === null || at(entry.until) > time)
+		.filter((entry) => at(entry.from) > time || entry.until === null || endAt(entry.until) > time)
 		.sort((a, b) => at(a.from) - at(b.from));
 	const next = coming[0];
 	if (next) return { status: 'scheduled', from: next.from, until: next.until };
@@ -92,7 +95,7 @@ export function livePeriods(schedule: readonly ScheduleEntry[], now: Date, limit
 	const cuts = [
 		...new Set(
 			schedule
-				.flatMap((entry) => [at(entry.from), entry.until === null ? Number.NaN : at(entry.until)])
+				.flatMap((entry) => [at(entry.from), entry.until === null ? Number.NaN : endAt(entry.until)])
 				.filter((moment) => Number.isFinite(moment) && moment <= time),
 		),
 	].sort((a, b) => a - b);

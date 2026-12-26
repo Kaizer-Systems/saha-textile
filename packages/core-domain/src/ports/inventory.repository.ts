@@ -45,6 +45,8 @@ export interface InventoryRepository {
  */
 export interface InventoryCostLayerRepository {
 	listOpenLayers(variantId: string): Promise<InventoryCostLayer[]>;
+	/** The layers with these ids, used up or not; one that isn't there is left out. */
+	layersByIds(ids: readonly string[], context?: TransactionContext): Promise<InventoryCostLayer[]>;
 	/**
 	 * `on` (audit V-11): the day the books date the layer's pieces in by, such as a purchase's goods-received day; stock
 	 * value on a past day counts the layer from it. Left out: the India day the layer is recorded.

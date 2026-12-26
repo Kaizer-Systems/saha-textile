@@ -14,7 +14,20 @@ describe('a held offer SMS', () => {
 	};
 
 	it('waits with no outcome, no outbox row and no finish time', () => {
-		expect(HeldOfferSms.parse(row)).toEqual({ ...row, outcome: null, outboxEntryId: null, doneAt: null });
+		expect(HeldOfferSms.parse(row)).toEqual({
+			...row,
+			country: null,
+			timeZones: [],
+			outcome: null,
+			outboxEntryId: null,
+			doneAt: null,
+		});
+	});
+
+	it('keeps the country and zones it was batched by', () => {
+		const batched = HeldOfferSms.parse({ ...row, country: 'us', timeZones: ['America/New_York'] });
+		expect(batched).toMatchObject({ country: 'US', timeZones: ['America/New_York'] });
+		expect(HeldOfferSms.safeParse({ ...row, country: 'USA' }).success).toBe(false);
 	});
 
 	it('ends with the sender’s answer or a reason it was dropped', () => {
@@ -24,6 +37,9 @@ describe('a held offer SMS', () => {
 		).toBe('sent');
 		expect(HeldOfferSms.parse({ ...row, ...done, status: 'dropped', outcome: 'event_ended' }).outcome).toBe(
 			'event_ended',
+		);
+		expect(HeldOfferSms.parse({ ...row, ...done, status: 'dropped', outcome: 'no_time_zone' }).outcome).toBe(
+			'no_time_zone',
 		);
 		expect(HeldOfferSms.safeParse({ ...row, outcome: 'lost' }).success).toBe(false);
 		expect(HeldOfferSms.safeParse({ ...row, status: 'waiting' }).success).toBe(false);

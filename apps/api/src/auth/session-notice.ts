@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain';
+
 /** How long the sign-in pages explain an emergency sign-out (the grace period's length). */
 export const SESSION_NOTICE_DAYS = 30;
 
@@ -10,5 +12,5 @@ export function recentSessionReset(resetAt: string | undefined, now = Date.now()
 	if (!resetAt) return null;
 	const at = Date.parse(resetAt);
 	if (!Number.isFinite(at) || at > now || now - at > SESSION_NOTICE_DAYS * 24 * 60 * 60 * 1000) return null;
-	return new Date(at).toISOString().slice(0, 10);
+	return istDay(new Date(at));
 }

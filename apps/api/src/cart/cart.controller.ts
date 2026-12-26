@@ -4,7 +4,7 @@ import { AddCartLineRequest, UpdateCartLineRequest } from '@saha-textile/contrac
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
-import { type AuthenticatedPrincipal, Public } from '../auth/session.guard';
+import { type AuthenticatedPrincipal, BindsToPerson, Public } from '../auth/session.guard';
 import { CatalogLocaleInterceptor } from '../catalog/catalog-locale';
 import { CatalogRateLimit } from '../catalog/catalog-rate-limit';
 import { cookieNames, sessionCookieOptions } from '../common/cookies';
@@ -22,8 +22,13 @@ const GUEST_TTL_SECONDS = 60 * 60 * 24 * 30;
  * Guest add-to-cart is an owner lock, so these routes stay reachable without an account. The
  * cart is found from the session or the httpOnly `st_guest` cookie, never from an id the browser
  * sends, so one shopper cannot name another's cart.
+ *
+ * A signed-in shopper's bag is their account's: a request whose access token has run out while the browser still holds
+ * its refresh cookie is refused as expired (`@BindsToPerson()`), so the browser rotates the session and asks again,
+ * and nothing is ever put in a guest bag the shopper cannot see.
  */
 @Public()
+@BindsToPerson()
 @UseInterceptors(CatalogLocaleInterceptor)
 export class CartController {
 	constructor(

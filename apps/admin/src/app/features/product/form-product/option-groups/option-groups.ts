@@ -28,6 +28,9 @@ function termFrom(term: AttributeDefinition['terms'][number], position: number):
 		code: term.code,
 		label: term.label,
 		...(term.subLabel ? { subLabel: term.subLabel } : {}),
+		// Copied value: the attribute's own "none" mark, taken once when the value is picked, as where an add-on
+		// group's base value starts. Kept as picked on purpose: from then on the product's Base value list decides it
+		// (`withBase`), and a later change to the attribute's mark does not reach the product.
 		isBase: term.isBase,
 		...(term.hex ? { hex: term.hex } : {}),
 		...(term.swatchAssetId ? { swatchAssetId: term.swatchAssetId } : {}),
@@ -39,6 +42,29 @@ function termFrom(term: AttributeDefinition['terms'][number], position: number):
 }
 
 const PLACEHOLDER = 'assets/images/product.png';
+
+/**
+ * An add-on group keeps exactly one base value: the value its Base value list names, marked on the product's own
+ * copy of that value, and on no other. A base value that is no longer among the group's values is forgotten; a
+ * group with none chosen starts on the value its attribute marks as the "none" value, when it offers one. A group
+ * of any other role shows no Base value list, so it only forgets a starting value it no longer offers.
+ */
+export function withBase(group: ProductOptionGroup): ProductOptionGroup {
+	const chosen = group.terms.find((term) => term.code === group.defaultTermCode);
+	if (group.semanticRole !== 'named_add_on') return chosen ? group : { ...group, defaultTermCode: null };
+	const base = (chosen ?? group.terms.find((term) => term.isBase))?.code ?? null;
+	return {
+		...group,
+		defaultTermCode: base,
+		terms: group.terms.map((term) =>
+			term.isBase === (term.code === base) ? term : { ...term, isBase: term.code === base },
+		),
+	};
+}
+
+/** Add-on groups of a product that have no base value yet: the save waits for each of them. */
+export const groupsWithoutBase = (groups: readonly ProductOptionGroup[]): ProductOptionGroup[] =>
+	groups.filter((group) => group.semanticRole === 'named_add_on' && !group.defaultTermCode);
 
 /**
  * The product's option groups. The role decides behaviour, the style only the look. A value is one
@@ -188,15 +214,18 @@ export class OptionGroups {
 			defaultTermCode: null,
 			terms: definition.terms.slice(0, 1).map(termFrom),
 		} as ProductOptionGroup;
-		this.groups.update((rows) => [...rows, group]);
+		this.groups.update((rows) => [...rows, withBase(group)]);
 	}
 
 	remove(index: number): void {
 		this.groups.update((rows) => rows.filter((_, position) => position !== index));
 	}
 
+	/** Every change to a group goes through here, so an add-on group's base value always follows its Base value list. */
 	update(index: number, change: Partial<ProductOptionGroup>): void {
-		this.groups.update((rows) => rows.map((row, position) => (position === index ? { ...row, ...change } : row)));
+		this.groups.update((rows) =>
+			rows.map((row, position) => (position === index ? withBase({ ...row, ...change }) : row)),
+		);
 	}
 
 	pick(index: number, group: ProductOptionGroup, event: Select2UpdateEvent): void {

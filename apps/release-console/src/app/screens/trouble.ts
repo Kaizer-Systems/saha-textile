@@ -95,10 +95,12 @@ export const TROUBLE_STEPS: Record<Trouble, string[]> = {
 		'Each release keeps the files of the last 3 releases; older ones go when the next release finishes.',
 		'If the data itself has grown, resize the server’s volume in DigitalOcean (Cloud › Droplets).',
 	],
+	// The alert's own card has room for the first two.
 	'server-clock': [
-		'The alert names how far off the clock is and when chrony said so; its server writes that every minute to /opt/saha-textile/status/clock.json, which its agent sends.',
-		'On the server, `chronyc tracking` shows the offset and `chronyc sources` the time servers it reads; `systemctl status chrony` shows whether it runs.',
-		'chrony steps a clock that starts over a second off, then slews it a little at a time: the alert ends by itself once the offset is back under 500 ms.',
+		'On the server, `systemctl status chrony` shows whether it runs, `chronyc tracking` how far off the clock is, and `chronyc sources` its time servers, reached through UDP 123 and TCP 4460 outwards.',
+		'The next release puts back whatever is missing; on the console’s own server, Deploy tools does with `start`. A release stops while the clock is over 5 seconds off.',
+		'Not reported, or the report stopped: `systemctl status saha-textile-clock-status.timer` on the server. It writes status/clock.json every minute (in /opt/saha-textile, or /opt/saha-textile-release-console on the console’s own server), which the agent sends.',
+		'chrony corrects a running clock a little at a time, at most 5 seconds each minute: the alert ends by itself once the offset is back under 500 ms.',
 	],
 	'server-rotation': [
 		'Run › Load balancing › Servers (and Edge › Cloudflare › Server rotation) shows what each watcher sees of each server and whether its addresses are in Cloudflare.',

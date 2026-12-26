@@ -1,5 +1,12 @@
-import { SearchTerm } from '@saha-textile/contracts';
-import { termWords, type Paginated, type SearchTermFilter, type SearchTermRepository } from '@saha-textile/core-domain';
+import { SearchTerm, type SearchTermStatus } from '@saha-textile/contracts';
+import {
+	searchTermNameKey,
+	termWords,
+	type Paginated,
+	type SearchTermFilter,
+	type SearchTermRepository,
+	type SearchTermSave,
+} from '@saha-textile/core-domain';
 
 import { SearchTermModel, type SearchTermDoc } from '../models/index';
 
@@ -12,11 +19,23 @@ const toTerm = (doc: SearchTermDoc): SearchTerm =>
 		categoryIds: doc.categoryIds,
 		productIds: doc.productIds,
 		status: doc.status,
+		revision: doc.revision ?? 0,
 		createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
 		updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
 	});
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** That version of a word; a word saved before versions were kept is version 0. */
+const onVersion = (id: string, revision: number) => ({
+	_id: id,
+	revision: revision === 0 ? { $in: [0, null] } : revision,
+});
+
+const isNameTaken = (error: unknown): boolean => {
+	const refused = error as { code?: unknown; keyPattern?: Record<string, unknown> } | null;
+	return refused?.code === 11000 && 'nameKey' in (refused.keyPattern ?? {});
+};
 
 export class MongoSearchTermRepository implements SearchTermRepository {
 	async list({ search, status, ids, page, pageSize }: SearchTermFilter): Promise<Paginated<SearchTerm>> {
@@ -56,14 +75,53 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 		return docs.map(toTerm);
 	}
 
-	async save(term: SearchTerm): Promise<SearchTerm> {
+	async save(term: SearchTerm, onRevision: number | null): Promise<SearchTermSave> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = term;
-		await SearchTermModel.updateOne(
-			{ _id: id },
-			{ $set: { ...rest, searchText: termWords(term).join(' ') } },
-			{ upsert: true },
-		).exec();
-		return (await this.findById(id)) ?? term;
+		// The list's search text and the name's key are written with the names they come from, so they never lag.
+		const row = {
+			...rest,
+			searchText: termWords(term).join(' '),
+			nameKey: searchTermNameKey(term),
+			revision: (onRevision ?? 0) + 1,
+		};
+		try {
+			if (onRevision === null) {
+				const added = await SearchTermModel.create({ _id: id, ...row });
+				return { saved: true, term: toTerm(added.toObject()) };
+			}
+			const written = await SearchTermModel.findOneAndUpdate(
+				onVersion(id, onRevision),
+				{ $set: row },
+				{ returnDocument: 'after' },
+			)
+				.lean<SearchTermDoc>()
+				.exec();
+			return written ? { saved: true, term: toTerm(written) } : { saved: false, reason: 'stale' };
+		} catch (error) {
+			if (isNameTaken(error)) return { saved: false, reason: 'name_taken' };
+			throw error;
+		}
+	}
+
+	async setStatus(id: string, status: SearchTermStatus, onRevision: number): Promise<boolean> {
+		const written = await SearchTermModel.updateOne(onVersion(id, onRevision), {
+			$set: { status, revision: onRevision + 1 },
+		}).exec();
+		return written.matchedCount > 0;
+	}
+
+	async listSharing(words: readonly string[], exceptId: string): Promise<SearchTerm[]> {
+		if (!words.length) return [];
+		const docs = await SearchTermModel.find({
+			_id: { $ne: exceptId },
+			$or: words.map((word) => ({ searchText: { $regex: escape(word) } })),
+		})
+			.sort({ _id: 1 })
+			.lean<SearchTermDoc[]>()
+			.exec();
+		// The text runs the words together, so a hit is only a candidate until a whole word matches.
+		const wanted = new Set(words);
+		return docs.map(toTerm).filter((term) => termWords(term).some((word) => wanted.has(word)));
 	}
 
 	async remove(id: string): Promise<void> {

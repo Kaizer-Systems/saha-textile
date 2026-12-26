@@ -1,7 +1,7 @@
+import { addDays, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { describe, expect, it } from 'vitest';
 
 import {
-	addDays,
 	askedPill,
 	changeWords,
 	clockPlus,
@@ -9,7 +9,7 @@ import {
 	dayNumber,
 	dayOf,
 	dayRow,
-	daysBetween,
+	daysThrough,
 	extraPay,
 	firstOf,
 	frameFromGrid,
@@ -17,7 +17,6 @@ import {
 	fyMonths,
 	istClock,
 	istMinutes,
-	lastOf,
 	leaveLook,
 	leaveRank,
 	legendChip,
@@ -36,7 +35,6 @@ import {
 	recordOf,
 	runBadge,
 	shiftLine,
-	shiftMonth,
 	shortDay,
 	shortMonth,
 	shortPlace,
@@ -145,14 +143,14 @@ describe('the calendars’ days', () => {
 		expect([
 			monthOf('2026-12-02'),
 			firstOf('2026-02'),
-			lastOf('2028-02'),
-			shiftMonth('2026-12', 1),
-			shiftMonth('2026-01', -1),
+			monthEnd('2028-02'),
+			monthPlus('2026-12', 1),
+			monthPlus('2026-01', -1),
 		]).toEqual(['2026-12', '2026-02-01', '2028-02-29', '2027-01', '2025-12']);
-		expect(daysBetween('2026-11-29', '2026-12-01')).toEqual(['2026-11-29', '2026-11-30', '2026-12-01']);
+		expect(daysThrough('2026-11-29', '2026-12-01')).toEqual(['2026-11-29', '2026-11-30', '2026-12-01']);
 		const october = monthWeeks('2026-10');
 		expect([october.length, october[0]?.[0], october.at(-1)?.[6]]).toEqual([5, '2026-09-28', '2026-11-01']);
-		expect(weeksOf('2026-12-02', '2026-12-02')).toEqual([daysBetween('2026-11-30', '2026-12-06')]);
+		expect(weeksOf('2026-12-02', '2026-12-02')).toEqual([daysThrough('2026-11-30', '2026-12-06')]);
 		expect(sixWeeks('2026-10').at(-1)).toEqual(['', '', '', '', '', '', '']);
 		expect(sixWeeks('2026-11').length).toBe(6);
 		expect([fyMonths('2026-12-02')[0], fyMonths('2027-02-01')[11], fyMonths('2026-04-01')[0]]).toEqual([

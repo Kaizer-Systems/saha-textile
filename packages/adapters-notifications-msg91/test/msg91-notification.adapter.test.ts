@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
 	MessageOutboxRepository,
+	MobileCountryCheck,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
 
 import { Msg91NotificationAdapter } from '../src/msg91-notification.adapter.js';
+import { NO_PLAN_CHANGES } from './plan-and-claims';
 
 function memoryOutbox(): MessageOutboxRepository & {
 	entries: Map<string, Record<string, unknown>>;
@@ -64,10 +66,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: 0,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,
@@ -108,7 +113,8 @@ describe('Msg91NotificationAdapter', () => {
 	it('dispatches email tool and records sent + usage', async () => {
 		const fetchImpl = vi.fn(
 			async () =>
-				new Response(JSON.stringify({ type: 'success', request_id: 'req_abc' }), {
+				// MSG91's email answer, as its Send Email reference documents it: the queued message's id in data.unique_id.
+				new Response(JSON.stringify({ data: { unique_id: 'req_abc' }, status: 'success', hasError: false }), {
 					status: 200,
 					headers: { 'content-type': 'application/json' },
 				}),
@@ -126,10 +132,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: usage,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async ({ by }) => {
 				usage += by;
 				return usage;
@@ -186,6 +195,8 @@ describe('Msg91NotificationAdapter', () => {
 
 		expect(result.status).toBe('sent');
 		expect(result.providerMessageId).toBe('req_abc');
+		// Kept on the outbox row, where the delivery report finds the message.
+		expect(outbox.entries.get('outbox_test_2')?.['providerMessageId']).toBe('req_abc');
 		expect(usage).toBe(1);
 		expect(fetchImpl).toHaveBeenCalledOnce();
 		const calls = fetchImpl.mock.calls as unknown as Array<[unknown, RequestInit]>;
@@ -223,10 +234,13 @@ describe('Msg91NotificationAdapter', () => {
 					usedThisPeriod: 0,
 					warnThresholdPct: 80,
 					autoDisableAtLimit: false,
+					planPeriod: 'month' as const,
 					periodResetAt: null,
+					stoppedAtLimitAt: null,
 				}) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,
@@ -288,13 +302,18 @@ describe('Msg91NotificationAdapter', () => {
 });
 
 describe('Msg91NotificationAdapter and Settings › Communications', () => {
-	const build = (enabled: boolean, allows: (templateKey: string) => Promise<boolean>) => {
+	const build = (
+		enabled: boolean,
+		allows: (templateKey: string) => Promise<boolean>,
+		countries?: MobileCountryCheck,
+	) => {
 		const outbox = memoryOutbox();
 		const fetchImpl = vi.fn();
 		const settings: NotificationSettingsRepository = {
 			findSettings: async () => ({ enabled, planLimit: null, usedThisPeriod: 0 }) as never,
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
+			...NO_PLAN_CHANGES,
 			incrementUsage: async () => 0,
 			reserveUsage: async () => true,
 			releaseUsage: async () => undefined,
@@ -306,6 +325,7 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 			outbox,
 			offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
 			gate: { allows: vi.fn(async (templateKey: string) => allows(templateKey)) },
+			countries,
 			fetchImpl,
 			idFactory: () => 'outbox_gate_1',
 		});
@@ -323,6 +343,24 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 		expect((await adapter.send(message)).status).toBe('suppressed_use_disabled');
 		expect(outbox.entries.get('outbox_gate_1')?.['status']).toBe('suppressed_use_disabled');
 		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
+	it('sends no SMS to a country we don’t offer, says so in the log, and leaves the email alone', async () => {
+		const sanMarino = { code: 'SM', name: 'San Marino', callingCode: '378' };
+		const notOfferedCountryOf = vi.fn(async () => sanMarino);
+		const { adapter, outbox, fetchImpl } = build(true, async () => true, { notOfferedCountryOf });
+		const mobile = '+37866661212';
+		expect((await adapter.send({ ...message, destination: mobile })).status).toBe('suppressed_country_not_offered');
+		expect(notOfferedCountryOf).toHaveBeenCalledWith(mobile);
+		expect(outbox.entries.get('outbox_gate_1')).toMatchObject({
+			status: 'suppressed_country_not_offered',
+			errorMessage: 'country not offered',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
+
+		// The email goes on to its own checks (here: no template row).
+		const email = { ...message, channel: 'email' as const, destination: 'maria@example.test' };
+		expect((await adapter.send(email)).status).toBe('failed');
 	});
 
 	it('lets the channel kill switch win', async () => {

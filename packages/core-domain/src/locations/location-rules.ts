@@ -1,6 +1,7 @@
 import type { Location, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
 
 import { GST_STATES } from '../company/gst-identity';
+import { closesTooEarly } from './opening-hours';
 
 /**
  * Location rules (accounts brief K1–K3, L1–L3; owner-approved 2026-11-23). Pure: the API checks saves with them
@@ -14,6 +15,7 @@ export type LocationProblem =
 	| 'gstin_other_state'
 	| 'stores_page_needs_store'
 	| 'address_needed'
+	| 'closes_too_early'
 	| 'used_cannot_stop_holding_stock';
 
 /** A store is always a warehouse (K2 rules); an office holds no stock. */
@@ -40,6 +42,7 @@ export function locationProblems(
 		| 'gstRegistrationId'
 		| 'address'
 		| 'pin'
+		| 'hours'
 	>,
 	context: {
 		/** Other locations' short codes. */
@@ -49,6 +52,8 @@ export function locationProblems(
 		/** Stock held there now (F4); turning Warehouse off needs zero. */
 		stockUnits?: number;
 		wasWarehouse?: boolean;
+		/** Its hours as saved: a row that isn't changed is not judged. */
+		savedHours?: Location['hours'];
 	},
 ): LocationProblem[] {
 	const problems: LocationProblem[] = [];
@@ -60,6 +65,7 @@ export function locationProblems(
 	if (write.showOnStoresPage && !write.store) problems.push('stores_page_needs_store');
 	if ((write.store || write.showOnStoresPage) && (!write.address.trim() || !write.pin))
 		problems.push('address_needed');
+	if (closesTooEarly(write.hours ?? [], context.savedHours).length) problems.push('closes_too_early');
 	if (context.wasWarehouse && !write.warehouse && (context.stockUnits ?? 0) > 0)
 		problems.push('used_cannot_stop_holding_stock');
 	return problems;

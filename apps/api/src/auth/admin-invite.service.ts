@@ -9,6 +9,7 @@ import {
 	UnauthorizedException,
 } from '@nestjs/common';
 import {
+	type AccessChangeReason,
 	type AdminInvite,
 	type AdminInviteAcceptRequest,
 	type AdminInviteRequest,
@@ -16,16 +17,19 @@ import {
 	type AdminUser,
 	type AuditLog,
 	PermissionCode,
+	PERMISSION_CODES,
 	PERMISSIONS_NOT_IN_USE,
 	type Role,
 } from '@saha-textile/contracts';
 import {
+	AccountAlreadyExistsError,
 	type AdminInviteRepository,
 	type AdminUserAuthRepository,
 	type AdminUserExtraPermissionRepository,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
+	extrasWithSee,
 	homeOf,
 	InvitePendingError,
 	type LocationRepository,
@@ -64,6 +68,8 @@ const INVITE_TTL_HOURS = 24 * 7;
 
 /** What an invitation that can no longer be used answers. One message for every reason it became void. */
 const VOID_INVITATION = 'This invitation can no longer be used. Ask for a new one.';
+
+const ACCOUNT_EXISTS = 'An account already exists for that address';
 
 /** Thrown inside the acceptance transaction so everything it did, the link's use included, is rolled back. */
 class InvitationVoid extends Error {
@@ -133,10 +139,7 @@ export class AdminInviteService {
 		// An existing operator account is not re-invited: changing an established user's role
 		// is a different, separately audited operation.
 		const existing = await this.authUsers.findAuthStateByIdentifier(emailNormalized);
-		if (existing)
-			throw new BadRequestException(
-				codedRefusal('account_exists', 'An account already exists for that address', 'email'),
-			);
+		if (existing) throw new BadRequestException(codedRefusal('account_exists', ACCOUNT_EXISTS, 'email'));
 
 		// Checked before the ID is claimed, so a refused invitation does not use a number up; checked again inside
 		// the transaction, on what is true at that moment.
@@ -162,7 +165,8 @@ export class AdminInviteService {
 				role: granted.role.baseRole,
 				permissions: [],
 				roleId: granted.role.id,
-				extras: [...(input.request.extras ?? [])],
+				// Each extra with its module's See, as checked against the inviter (core `extrasWithSee`).
+				extras: granted.extras,
 				places: granted.places,
 				firstName: input.request.firstName,
 				surname: input.request.surname,
@@ -183,7 +187,7 @@ export class AdminInviteService {
 				if (await this.invites.revoke(waiting.id, at, context))
 					await this.audit.append(
 						this.auditEntry(input.invitedByUserId, 'admin.invite.revoke', waiting, input.requestId, {
-							reason: 'expired',
+							reason: 'expired' satisfies AccessChangeReason,
 						}),
 						context,
 					);
@@ -229,13 +233,16 @@ export class AdminInviteService {
 			// The claim: only the press that withdraws the old invitation goes on to send.
 			if (!(await this.invites.revoke(old.id, at, context))) return null;
 			await this.audit.append(
-				this.auditEntry(actorUserId, 'admin.invite.revoke', old, requestId, { reason: 'sent_again' }),
+				this.auditEntry(actorUserId, 'admin.invite.revoke', old, requestId, {
+					reason: 'sent_again' satisfies AccessChangeReason,
+				}),
 				context,
 			);
 			const invite: AdminInvite = {
 				...old,
 				id: `inv_${randomUUID()}`,
 				role: granted.role.baseRole,
+				extras: granted.extras,
 				places: granted.places,
 				invitedByUserId: actorUserId,
 				tokenHash: this.auth.hash(token),
@@ -318,6 +325,9 @@ export class AdminInviteService {
 				this.acceptWithin(request, { passwordHash, pinHash }, context),
 			);
 		} catch (error) {
+			// The address got an account since the invitation was sent. Said in words: only somebody holding the link sent
+			// to that mailbox reads this. The invitation is not used up; whoever sent it can withdraw it.
+			if (error instanceof AccountAlreadyExistsError) throw domainRefusal('account_exists', ACCOUNT_EXISTS);
 			if (!(error instanceof InvitationVoid)) throw error;
 			// Everything the transaction did was rolled back, the link's use included. The invitation is withdrawn here so
 			// it stops waiting: one conditional write, and its audit row only when that write withdrew it.
@@ -325,7 +335,7 @@ export class AdminInviteService {
 				if (await this.invites.revoke(error.invite.id, new Date().toISOString(), context))
 					await this.audit.append(
 						this.auditEntry(error.invite.invitedByUserId, 'admin.invite.revoke', error.invite, null, {
-							reason: 'grant_no_longer_stands',
+							reason: 'grant_no_longer_stands' satisfies AccessChangeReason,
 						}),
 						context,
 					);
@@ -401,6 +411,7 @@ export class AdminInviteService {
 			},
 			context,
 		);
+		// Each extra comes with its module's See where the role does not give it (`grantStillStands` adds and checks it).
 		for (const code of granted.extras) {
 			await this.extras.give(
 				{
@@ -481,14 +492,16 @@ export class AdminInviteService {
 		inviterUserId: string,
 		request: Pick<AdminInviteRequest, 'roleId' | 'extras' | 'places'>,
 		context?: TransactionContext,
-	): Promise<{ role: Role; places: AdminInvite['places'] }> {
+	): Promise<{ role: Role; places: AdminInvite['places']; extras: PermissionCode[] }> {
 		const inviter = await this.access.of(inviterUserId, context);
 		if (!inviter || inviter.status !== 'active') throw new ForbiddenException('Your account is not active');
 		const role = await this.roles.findById(request.roleId, context);
 		if (!role) throw domainRefusal('role_not_found', 'That role does not exist any more.');
+		// An extra comes with its module's See where the role does not give it, checked against the inviter with the rest.
+		const extras = extrasWithSee(request.extras ?? [], role.permissions, PERMISSION_CODES, PERMISSIONS_NOT_IN_USE);
 		const refusal =
 			mayGiveRole(this.access.giver(inviter), role) ??
-			mayGivePermissions(this.access.giver(inviter), request.extras ?? [], PERMISSIONS_NOT_IN_USE);
+			mayGivePermissions(this.access.giver(inviter), extras, PERMISSIONS_NOT_IN_USE);
 		if (refusal) refuseGrant(refusal);
 		const asked = request.places ? placesOf(request.places) : null;
 		const places: AdminInvite['places'] = asked
@@ -503,7 +516,7 @@ export class AdminInviteService {
 			const refused = await this.placesRefused(inviter, places, context);
 			if (refused) refuseGrant(refused);
 		}
-		return { role, places };
+		return { role, places, extras };
 	}
 
 	private async placesRefused(inviter: PersonAccess, places: PlacesWrite, context?: TransactionContext) {
@@ -526,17 +539,26 @@ export class AdminInviteService {
 		if (!inviter || inviter.status !== 'active') return null;
 		const role = await this.roles.findById(invite.roleId, context);
 		if (!role) return null;
+		// A code that has left the registry since the invitation was sent gives nothing and is left out. Each extra
+		// comes with its module's See where the role as it is now does not give it (an invitation sent before that
+		// rule carries none), and the inviter must still hold every code given.
+		const extras = extrasWithSee(
+			invite.extras.filter((code): code is PermissionCode => PermissionCode.safeParse(code).success),
+			role.permissions,
+			PERMISSION_CODES,
+			PERMISSIONS_NOT_IN_USE,
+		);
 		const giver = this.access.giver(inviter);
-		if (mayGiveRole(giver, role) ?? mayGivePermissions(giver, invite.extras, PERMISSIONS_NOT_IN_USE)) return null;
+		if (
+			mayGiveRole(giver, role) ??
+			mayGivePermissions(giver, [...invite.extras, ...extras], PERMISSIONS_NOT_IN_USE)
+		)
+			return null;
 		if (invite.places) {
 			if (!inviter.permissions.includes('location.edit')) return null;
 			if (await this.placesRefused(inviter, invite.places, context)) return null;
 		}
-		// A code that has left the registry since the invitation was sent gives nothing and is left out.
-		return {
-			role,
-			extras: invite.extras.filter((code): code is PermissionCode => PermissionCode.safeParse(code).success),
-		};
+		return { role, extras };
 	}
 
 	/**

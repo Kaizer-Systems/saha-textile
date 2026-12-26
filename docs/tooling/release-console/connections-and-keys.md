@@ -3,7 +3,7 @@ title: Connections and keys
 description: How the console gets its vendor keys from Infisical without ever storing one, the Connections tab, linking and checking a key, the key file, every key name and the rights each key needs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: release console connections keys infisical key file console.env console:env link a key check unlink token github fine-grained digitalocean spaces cloudflare read change token expiry ops token search console key states verified expiring expired failed
 source_of_truth:
     - apps/release-console/src/app/pages/connections.ts
@@ -61,7 +61,8 @@ Project settings › **Connections** lists every key by category and repository:
 1. Make the key on the vendor's page with the rights in the table below, and save it in Infisical under its name.
 2. Run `pnpm console:env` on the Mac (or **Deploy tools** with `start` for the console on its server).
 3. Open Project settings › **Connections** › **Link a key** and pick the kind.
-4. Leave **Use it for** ticked for the slots that should use it, and link.
+4. For a key that ends, pick its last day under **Expires**. The key counts as good to the end of that day in India.
+5. Leave **Use it for** ticked for the slots that should use it, and link.
 
 The key is checked as soon as it is linked.
 
@@ -94,7 +95,7 @@ DigitalOcean and Cloudflare screens read with the read key when the slot has one
 | Name                                                             | Used for                                                                                                                                                          | Required |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | `CONSOLE_CF_USER_TOKEN`                                          | A personal Cloudflare token for Page Rules, whose API refuses account tokens ([Cloud, edge and governance screens](./cloud-and-edge-screens.md#cloudflare-rules)) | No       |
-| `CONSOLE_OPS_TOKEN_LOCAL`, `_DEV`, `_STAGING`, `_PRODUCTION`     | Each environment's shop operations address: the same value as that environment's `OPS_TOKEN` ([Shop screens](./shop-screens.md#the-operations-address))           | No       |
+| `CONSOLE_OPS_TOKEN_LOCAL`, `_DEV`, `_STAGING`, `_PRODUCTION`     | Each environment's shop operations address: the same value as that environment's `OPS_CONSOLE_TOKEN` ([Shop screens](./shop-screens.md#the-operations-address))   | No       |
 | `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID`, `_ACCESS_SECRET` | The Mac reading Fleet from the console on its server; all three or none ([The console on its own server](./console-on-its-own-server.md#settings-on-the-server))  | No       |
 | `GOOGLE_SEARCH_CONSOLE_KEY`                                      | A service-account key for Google Search Console ([Shop screens](./shop-screens.md#search-engines))                                                                | No       |
 

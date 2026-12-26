@@ -137,6 +137,7 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 			nextOn: '2026-11-05',
 			lastMadeOn: null,
 			lastDraftId: null,
+			missedOn: ['2026-10-05'],
 			createdBy: null,
 			createdAt: '2026-11-01T00:00:00.000Z',
 			updatedAt: '2026-11-01T00:00:00.000Z',
@@ -166,5 +167,19 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 		});
 		// The next hour finds nothing due.
 		expect(await copy().makeDue(now)).toBe(0);
+		// A missed day's draft asked for on both copies at once: one draft, and the day is answered.
+		const press = { day: '2026-10-05', make: true, version: 1 };
+		const presses = await Promise.allSettled([
+			copy().answerMissed('rec_rent', press, undefined, now),
+			copy().answerMissed('rec_rent', press, undefined, now),
+		]);
+		expect(presses.map((p) => p.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(await VoucherDraftModel.countDocuments({ key: 'recurring:rec_rent:2026-10-05' }).exec()).toBe(1);
+		expect(await entries.get('rec_rent')).toMatchObject({
+			lastMadeOn: '2026-11-05',
+			nextOn: '2026-12-05',
+			missedOn: [],
+			version: 2,
+		});
 	});
 });

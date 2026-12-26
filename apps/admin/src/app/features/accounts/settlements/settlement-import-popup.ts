@@ -7,11 +7,13 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
 import { PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { LOCATION_KEYS, LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { money } from '@core/orders/order-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DATE_FORMATS, guessDateFormat } from '@features/accounts/banks/statement-columns';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -21,10 +23,12 @@ import { PAYOUT_FIELDS, guessPayoutColumns, payoutRows, type PayoutColumns, type
 import { payoutDifference } from './payout-difference';
 
 import type {
+	PaymentProvidersQuery,
 	SettlementImportWrite,
 	SettlementKind,
 	SettlementPreview,
 	SettlementRow,
+	SettlementRowBeyond,
 	StatementDateFormat,
 } from '@saha-textile/contracts';
 
@@ -34,19 +38,13 @@ type PreviewPayout = SettlementPreview['payouts'][number];
 const TAKES_REFUNDS: ReadonlySet<SettlementKind> = new Set(['gateway', 'card_machine']);
 
 /** Revision 9 (F5): the Payment methods kind whose providers a payout kind comes from. */
-const PROVIDER_KIND: Partial<Record<SettlementKind, 'card' | 'cashOnDelivery'>> = {
+const PROVIDER_KIND: Record<SettlementKind, PaymentProvidersQuery['kind']> = {
+	gateway: 'gateway',
 	card_machine: 'card',
 	cod: 'cashOnDelivery',
 };
 
-/** The provider a kind starts with; any other can be typed (a card machine by its bank's name). */
-/** Revision 8 (E4): the gateway a provider's name stands for, as Settings › Payment method keys it. */
-const GATEWAY_IDS: Readonly<Record<string, 'ccavenue' | 'paypal' | 'razorpay'>> = {
-	ccavenue: 'ccavenue',
-	paypal: 'paypal',
-	razorpay: 'razorpay',
-};
-
+/** The provider a kind starts with, until one is picked; a provider with no row in Payment methods is typed. */
 const PROVIDERS: Record<SettlementKind, string> = {
 	gateway: 'CCAvenue',
 	cod: 'Shiprocket',
@@ -102,28 +100,35 @@ export class SettlementImportPopup {
 
 	readonly kind = signal<SettlementKind>('gateway');
 	readonly locationId = signal('');
-	/** Revision 9 (F5): the provider or courier picked from Settings › Payment methods. */
-	readonly methodRowId = signal('');
+	/**
+	 * The gateway, provider or courier picked from Settings › Payment methods, which is what a payout is known by; the
+	 * name is typed only for one that has no row there. A gateway's file starts at the first gateway.
+	 */
+	readonly pickedRow = signal<string | null>(null);
 	readonly providerList = injectQuery(() => {
 		const kind = PROVIDER_KIND[this.kind()];
 		return {
-			queryKey: PAYMENT_METHOD_KEYS.providers(kind ?? 'card'),
-			// Only fetched for a card machine's or a courier's file (enabled below).
-			queryFn: () => firstValueFrom(this.methods.providers(kind as 'card' | 'cashOnDelivery')),
-			enabled: !!kind,
+			queryKey: PAYMENT_METHOD_KEYS.providers(kind),
+			queryFn: () => firstValueFrom(this.methods.providers(kind)),
 		};
 	});
-	/** The providers to pick from; none (or a gateway file) keeps the typed name and the store. */
-	readonly providers = computed(() =>
-		PROVIDER_KIND[this.kind()] ? (this.providerList.data()?.providers ?? []) : [],
+	/** The providers to pick from; none keeps the typed name and the store. */
+	readonly providers = computed(() => this.providerList.data()?.providers ?? []);
+	readonly methodRowId = computed(
+		() => this.pickedRow() ?? (this.kind() === 'gateway' ? (this.providers()[0]?.id ?? '') : ''),
 	);
 	readonly providerPicked = computed(() => this.providers().find((p) => p.id === this.methodRowId()) ?? null);
-	readonly provider = signal(PROVIDERS.gateway);
+	readonly typedName = signal(PROVIDERS.gateway);
+	readonly provider = computed(() => this.providerPicked()?.path.join(' › ') ?? this.typedName());
+	/** The box for a name shows where there is no list, and for a gateway's file from a provider that is not on it. */
+	readonly typesName = computed(
+		() => !this.providers().length || (this.kind() === 'gateway' && !this.providerPicked()),
+	);
 	readonly bankAccountId = signal('');
 	private readonly routing = injectPaymentRoutingQuery();
-	/** Revision 8 (E4): the bank the named gateway pays into now, from Settings › Payment method. */
+	/** Revision 8 (E4): the bank the gateway picked pays into now, from Settings › Payment method. */
 	readonly gatewayBank = computed(() => {
-		const id = this.kind() === 'gateway' ? GATEWAY_IDS[this.provider().trim().toLowerCase()] : undefined;
+		const id = this.providerPicked()?.gateway;
 		const banks = id ? (this.routing.data()?.settings.paysInto[id] ?? []) : [];
 		return banks[banks.length - 1]?.bankAccountId ?? '';
 	});
@@ -133,8 +138,9 @@ export class SettlementImportPopup {
 	/** F5: a provider picked: its name goes on the payout, and its machines are matched by terminal ID. */
 	pickProvider(id: string): void {
 		const picked = this.providers().find((p) => p.id === id);
-		this.methodRowId.set(picked ? id : '');
-		if (picked) this.provider.set(picked.path.join(' › '));
+		this.pickedRow.set(picked ? id : '');
+		// Nothing picked on a gateway's file: another provider's, whose name is typed.
+		if (!picked) this.typedName.set(this.kind() === 'gateway' ? '' : PROVIDERS[this.kind()]);
 	}
 
 	/** F5's Machines column: how many batches of the payout each machine had. */
@@ -158,7 +164,7 @@ export class SettlementImportPopup {
 	readonly step = signal<'map' | 'check'>('map');
 	readonly preview = signal<SettlementPreview | null>(null);
 	readonly busy = signal(false);
-	readonly problem = signal<string | null>(null);
+	readonly problem = signal<RefusalWords | null>(null);
 
 	readonly heading = computed(() => this.table()[this.headingAt()] ?? []);
 	readonly read = computed(() => {
@@ -178,7 +184,32 @@ export class SettlementImportPopup {
 			this.read().rows.length > 0 &&
 			(this.kind() !== 'card_machine' || !!this.locationId() || !!this.methodRowId()),
 	);
-	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
+	/** C-13: payouts chosen to be booked though a row pays its payment beyond what is left of it (their `accept`). */
+	readonly accepted = signal<readonly string[]>([]);
+	/** The payouts Import would book: not in the books, and chosen when they pay a payment again. */
+	readonly fresh = computed(
+		() =>
+			(this.preview()?.payouts ?? []).filter(
+				(p) => !p.already && (!p.accept || this.accepted().includes(p.accept)),
+			).length,
+	);
+
+	choose(accept: string, chosen: boolean): void {
+		this.accepted.update((all) => [...all.filter((one) => one !== accept), ...(chosen ? [accept] : [])]);
+	}
+
+	/** C-13: a row's words when it pays more than what is left, each amount in the payment's own currency. */
+	beyondWords(beyond: SettlementRowBeyond): { key: string; params: Record<string, string> } {
+		const inOwn = (amount: number) => money(amount, beyond.currency);
+		const [paid, left, pays, amount] = [beyond.paid, beyond.left, beyond.pays, beyond.amount].map(inOwn) as [
+			string,
+			string,
+			string,
+			string,
+		];
+		const by = beyond.by.map((one) => `${one.provider} ${one.payoutReference}, ${this.day(one.date)}`).join('; ');
+		return { key: by ? 'stl_row_beyond' : 'stl_row_beyond_first', params: { amount, paid, left, pays, by } };
+	}
 
 	/** The bank Paid into was last filled with by itself (revision 8, E4). */
 	private filledBank = '';
@@ -200,8 +231,8 @@ export class SettlementImportPopup {
 
 	setKind(kind: SettlementKind): void {
 		this.kind.set(kind);
-		this.methodRowId.set('');
-		this.provider.set(PROVIDERS[kind]);
+		this.pickedRow.set(null);
+		this.typedName.set(PROVIDERS[kind]);
 	}
 
 	/** Reads the CSV in the browser and guesses its columns and date format from its headings. */
@@ -211,12 +242,12 @@ export class SettlementImportPopup {
 		this.problem.set(null);
 		this.table.set([]);
 		if (!/\.(csv|txt|tsv)$/i.test(file.name)) {
-			this.problem.set('import_csv_only');
+			this.problem.set({ key: 'import_csv_only', params: {} });
 			return;
 		}
 		const rows = parseCsv(await file.text());
 		if (!rows.length) {
-			this.problem.set('bank_import_empty');
+			this.problem.set({ key: 'bank_import_empty', params: {} });
 			return;
 		}
 		const guess = guessPayoutColumns(rows);
@@ -240,6 +271,7 @@ export class SettlementImportPopup {
 			rows: this.read().rows,
 			locationId: this.kind() === 'card_machine' && !this.methodRowId() ? this.locationId() : null,
 			methodRowId: this.methodRowId() || null,
+			acceptedPayouts: [...this.accepted()],
 		};
 	}
 
@@ -255,6 +287,7 @@ export class SettlementImportPopup {
 	async check(): Promise<void> {
 		if (!this.ready()) return;
 		await this.run(async () => {
+			this.accepted.set([]);
 			this.preview.set(await firstValueFrom(this.gateway.preview(this.write())));
 			this.step.set('check');
 		});
@@ -263,6 +296,9 @@ export class SettlementImportPopup {
 	async save(): Promise<void> {
 		await this.run(async () => {
 			const done = await firstValueFrom(this.gateway.import(this.write()));
+			// Closed with its answer first: a success message dismisses every open pop-up, and the page reads its list
+			// again only on this one's `true`.
+			this.modal.close(true);
 			this.notifier.showSuccess(
 				this.transloco.translate('stl_saved', { saved: done.saved.length, skipped: done.skipped.length }),
 			);
@@ -270,7 +306,10 @@ export class SettlementImportPopup {
 				this.notifier.showError(
 					this.transloco.translate('stl_unmatched_left', { payouts: done.unmatched.join(', ') }),
 				);
-			this.modal.close(true);
+			if (done.paidBefore.length)
+				this.notifier.showError(
+					this.transloco.translate('stl_paid_before_left', { payouts: done.paidBefore.join(', ') }),
+				);
 		});
 	}
 
@@ -349,8 +388,9 @@ export class SettlementImportPopup {
 		try {
 			await work();
 		} catch (error) {
-			const [code] = apiProblem(error, 'failed').split(':');
-			this.problem.set(`stl_problem_${code}`);
+			this.problem.set(
+				refusalWords(error, 'stl_problem_', (key, params) => this.transloco.translate(key, params)),
+			);
 		} finally {
 			this.busy.set(false);
 		}

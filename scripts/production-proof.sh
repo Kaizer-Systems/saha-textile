@@ -20,6 +20,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROOF="$ROOT_DIR/.production-proof"
 export SAHA_TEXTILE_ROOT="$PROOF/root"
 export COMPOSE_PROJECT=saha-textile-proof
+# This machine is no server of the shop: where systemd runs it (a CI runner), a deploy here leaves its clock alone
+# (bin/lib.sh check_clock looks for this folder).
+export SYSTEMD_RUN="$PROOF/no-systemd"
 REGISTRY_PORT="${REGISTRY_PORT:-5055}"
 EDGE_PORT="${EDGE_PORT:-9443}"
 REGISTRY="localhost:$REGISTRY_PORT"

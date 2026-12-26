@@ -8,14 +8,15 @@ import {
 	type AuditLogRepository,
 	type CustomerAuthRepository,
 	type CustomerRepository,
-	type NotificationMessage,
 	type NotificationPort,
 	type PendingContactChange,
 	type PendingContactChangeRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { AuthService } from '../auth/auth.service';
+import { AuthService, type CodeSendReservation } from '../auth/auth.service';
+import { CountryOffer } from '../countries/country-offer';
+import { contactChangeWarnings } from './contact-change-warnings';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
@@ -61,6 +62,8 @@ export class ContactChangeService {
 		private readonly auth: AuthService,
 		/** A changed email or mobile ends that channel's offers: the yes named the old address (consent brief). */
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
+		/** Settings › Countries we don't offer: the code that proves a new mobile goes there by SMS, which is never sent. */
+		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
 	) {}
 
 	/**
@@ -68,13 +71,15 @@ export class ContactChangeService {
 	 *
 	 * Step-up comes FIRST, before anything is written or any message leaves — so a caller who
 	 * cannot prove themselves learns nothing and costs nothing, and cannot use this route to
-	 * send mail to an address they do not own.
+	 * send mail to an address they do not own. The limits come next, still before anything is
+	 * written: a refused start replaces no change in flight and warns nobody.
 	 */
 	async start(input: {
 		customerId: string;
 		field: ContactField;
 		rawValue: string;
 		proof: { password?: string; otpCode?: string };
+		ip: string;
 	}): Promise<PendingContactChangeState> {
 		await this.auth.assertStepUp(input.customerId, input.proof);
 
@@ -88,6 +93,10 @@ export class ContactChangeService {
 			throw domainRefusal('contact_change_unchanged', 'That is already the value on this account');
 		}
 
+		// Refused even for a customer whose mobile is of that country already: no code can reach the new number.
+		if (input.field === 'phone') await this.countries?.refuseMobile(newValue, 'newPhone');
+
+		const budget = await this.reserveSend(input.customerId, input.field, newValue, input.ip);
 		const now = Date.now();
 		const record = await this.pending.start({
 			id: `pcc_${randomUUID()}`,
@@ -107,7 +116,7 @@ export class ContactChangeService {
 		// to be a warning.
 		await this.notifyPrevious(customer, input.field, newValue);
 
-		return this.toState(await this.send(record));
+		return this.toState(await this.send(record, budget));
 	}
 
 	/**
@@ -117,8 +126,39 @@ export class ContactChangeService {
 	 * cannot redirect it anywhere. Asking for the password again to re-send to an address the
 	 * server chose would be ceremony, not security.
 	 */
-	async resend(customerId: string): Promise<PendingContactChangeState> {
-		return this.toState(await this.send(await this.require(customerId)));
+	async resend(customerId: string, ip: string): Promise<PendingContactChangeState> {
+		const record = await this.require(customerId);
+		if (record.sends >= MAX_SENDS) {
+			throw domainRefusal('otp_send_limit_reached', 'No more codes can be sent for this change');
+		}
+		const waitSeconds = resendDelaySeconds(record.sends);
+		if (record.lastSentAt && Date.now() - Date.parse(record.lastSentAt) < waitSeconds * 1000) {
+			throw domainRefusal('otp_just_sent', 'A code was just sent — wait before asking for another');
+		}
+		const budget = await this.reserveSend(customerId, record.field, record.newValue, ip);
+		return this.toState(await this.send(record, budget));
+	}
+
+	/**
+	 * The limits of one code: the address or number it goes to, however often and by whoever it is
+	 * asked for, the account asking, and the caller. A plain refusal in words: the caller is signed in,
+	 * and the counts are the same whether or not the value belongs to somebody.
+	 *
+	 * A code that cannot go to anybody (switched off, or no template yet) is refused first, for every value alike. One
+	 * that fails later is not told apart from one withheld (`send`), so the page says a code is on its way, never that
+	 * it was sent.
+	 */
+	private async reserveSend(
+		customerId: string,
+		field: ContactField,
+		newValue: string,
+		ip: string,
+	): Promise<CodeSendReservation> {
+		if (!(await this.auth.canSend('otp_change_contact', field === 'email' ? 'email' : 'sms')))
+			throw domainRefusal('otp_not_sent', 'The code could not be sent');
+		const budget = await this.auth.reserveCodeSend({ destination: newValue, accountId: customerId, ip });
+		if (!budget.decision.allowed) throw domainRefusal('otp_send_limit_reached', 'Too many codes were asked for');
+		return budget;
 	}
 
 	/**
@@ -127,17 +167,24 @@ export class ContactChangeService {
 	 * The budget and the backoff move IDENTICALLY whether or not a message actually goes out.
 	 * When the wanted value already belongs to another account nothing is dispatched, because
 	 * saying so would answer "is this address registered?" for any value a caller cares to type.
-	 * Recording the send anyway is what makes the two cases indistinguishable — the response,
+	 * Counting the send anyway is what makes the two cases indistinguishable — the response,
 	 * the countdown and the remaining budget are the same, and the only difference is a code
 	 * that never arrives, exactly as if it had gone astray.
+	 *
+	 * The send is counted before it leaves. Of presses that arrive together one claims it; the
+	 * others send nothing, get their share of the limits back and are told a code was just sent.
 	 */
-	private async send(record: PendingContactChange): Promise<PendingContactChange> {
-		if (record.sends >= MAX_SENDS) {
-			throw domainRefusal('otp_send_limit_reached', 'No more codes can be sent for this change');
-		}
-		const waitSeconds = resendDelaySeconds(record.sends);
-		if (record.lastSentAt && Date.now() - Date.parse(record.lastSentAt) < waitSeconds * 1000) {
-			throw domainRefusal('otp_send_limit_reached', 'A code was just sent — wait before asking for another');
+	private async send(record: PendingContactChange, budget: CodeSendReservation): Promise<PendingContactChange> {
+		const claimed = await this.pending.claimSend(record.id, {
+			newValue: record.newValue,
+			sendsBefore: record.sends,
+			sentAt: new Date().toISOString(),
+			expiresAt: this.slide(record),
+		});
+		if (!claimed) {
+			await budget.giveBack();
+			await this.require(record.customerId);
+			throw domainRefusal('otp_just_sent', 'A code was just sent — wait before asking for another');
 		}
 
 		if (!(await this.ownedByAnother(record))) {
@@ -149,7 +196,7 @@ export class ContactChangeService {
 			});
 		}
 
-		return (await this.pending.recordSend(record.id, new Date().toISOString(), this.slide(record))) ?? record;
+		return claimed;
 	}
 
 	/**
@@ -166,9 +213,10 @@ export class ContactChangeService {
 	 * enumeration oracle the flow is shaped to avoid, and the only sensible next move is a
 	 * different address, which needs a fresh code regardless.
 	 *
-	 * ## The three writes commit together
+	 * ## The writes commit together
 	 *
-	 * Spending the proof, moving the value and recording the audit are ONE transaction. Run in
+	 * Spending the proof, moving the value, ending the older links and codes, and recording the audit
+	 * are ONE transaction. Run in
 	 * sequence they each failed differently and badly: a failed write left the proof spent and
 	 * the account unchanged, forcing the whole step-up dance again; and a failed audit left the
 	 * credential MOVED, the caller told it had not been, and no record of it — a changed recovery
@@ -177,15 +225,17 @@ export class ContactChangeService {
 	 * If the transaction aborts, the pending record is still there and the account is untouched:
 	 * the person needs a new code, not a new proof of identity.
 	 */
-	async confirm(customerId: string, code: string): Promise<Customer> {
+	async confirm(customerId: string, code: string, ip: string): Promise<Customer> {
 		const record = await this.require(customerId);
 
-		const verified = await this.auth.verifyOtp({
+		const verified = await this.auth.tryOtp({
 			identifier: record.newValue,
 			purpose: 'change_contact',
 			code,
+			ip,
 		});
-		if (!verified) throw domainRefusal('otp_invalid', 'That code is not valid');
+		// A code for this address that was sent for another account's change confirms nothing here.
+		if (verified?.userId !== customerId) throw domainRefusal('otp_invalid', 'That code is not valid');
 
 		if (await this.ownedByAnother(record)) {
 			throw domainRefusal('contact_in_use', 'That value already belongs to another account');
@@ -195,16 +245,28 @@ export class ContactChangeService {
 
 		try {
 			await this.transactions.withTransaction(async () => {
-				const consumed = await this.pending.consume(record.id);
-				if (!consumed) {
+				// Spent only as the value the code was checked for: a change started again for another address
+				// meanwhile keeps this record's id, and stays in flight waiting for its own code.
+				const consumed = await this.pending.consume(record.id, {
+					field: record.field,
+					newValue: record.newValue,
+				});
+				const moved =
+					consumed !== null &&
+					(consumed.field === 'email'
+						? await this.customerAuth.moveToProvenEmail(customerId, {
+								from: previous.email,
+								to: consumed.newValue,
+							})
+						: await this.customerAuth.moveToProvenPhone(customerId, {
+								from: previous.phone,
+								to: consumed.newValue,
+							}));
+				if (!consumed || !moved) {
 					throw domainRefusal('contact_change_expired', 'That change is no longer in flight');
 				}
-
-				if (consumed.field === 'email') {
-					await this.customerAuth.markEmailVerified(customerId, consumed.newValue);
-				} else {
-					await this.customerAuth.markPhoneVerified(customerId, consumed.newValue);
-				}
+				// Whatever was already sent to the old address stops working with the change, not after it.
+				await this.auth.endLinksAndCodes(customerId, new Date().toISOString());
 				// Same transaction: the switch's address follows the account's, and that channel's offers stop.
 				await this.consents?.contactChanged(
 					customerId,
@@ -289,29 +351,7 @@ export class ContactChangeService {
 	 * rather than lost.
 	 */
 	private async notifyPrevious(customer: Customer, field: ContactField, newValue: string): Promise<void> {
-		const warnings: NotificationMessage[] = [];
-		const warn = (channel: 'email' | 'sms', destination: string, variables: Record<string, string>) =>
-			warnings.push({
-				channel,
-				category: 'transactional',
-				templateKey: 'contact_change_requested',
-				destination,
-				userId: customer.id,
-				// The new value is deliberately NOT a variable: this message goes to the person an attacker is trying to
-				// displace, and it should not hand them a confirmed alternative contact for the victim if they are reading
-				// it. Only a recognisable part goes: the new number's last 4 digits, the new address's first 2 letters.
-				variables,
-			});
-
-		if (field === 'email') {
-			if (customer.email) warn('email', customer.email, emailWarning(field, maskEmail(newValue)));
-		} else {
-			const last4 = lastFourDigits(newValue);
-			// The DLT template mobile_change_alert ("…to one ending {#num#}…") is in MSG91 as "##var##": digits only.
-			if (customer.phone) warn('sms', customer.phone, { var: last4 });
-			if (customer.email) warn('email', customer.email, emailWarning(field, `one ending ${last4}`));
-		}
-
+		const warnings = contactChangeWarnings(customer, field, newValue);
 		await Promise.all(warnings.map((message) => this.notifications.send(message).catch(() => undefined)));
 	}
 
@@ -356,28 +396,4 @@ export class ContactChangeService {
 			expiresAt: record.expiresAt,
 		};
 	}
-}
-
-/** What the registered email names after "change the": "…change the mobile number on your account to one ending 4417". */
-const FIELD_WORDS: Readonly<Record<ContactField, string>> = { email: 'email address', phone: 'mobile number' };
-
-/** The variables of the email `saha_textile_email_contact_change_requested`: `{{field}}` and `{{masked_value}}`. */
-function emailWarning(field: ContactField, maskedValue: string): Record<string, string> {
-	return { field: FIELD_WORDS[field], masked_value: maskedValue };
-}
-
-/**
- * Enough of the new value to recognise it, not enough to reuse it.
- *
- * The warning has to say what is being changed to, or it cannot be acted on; it must not hand a
- * reader a working address for the account holder.
- */
-function maskEmail(value: string): string {
-	const [local = '', domain = ''] = value.split('@');
-	return `${local.slice(0, 2)}•••@${domain}`;
-}
-
-/** A number's last 4 digits, the only part of a new mobile number the warning shows (SMS and email alike). */
-function lastFourDigits(value: string): string {
-	return value.replace(/\D/g, '').slice(-4);
 }

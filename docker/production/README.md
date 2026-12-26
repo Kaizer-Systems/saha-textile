@@ -106,10 +106,16 @@ bin/deploy.sh --check-only <release-folder>
 bin/rollback.sh
 bin/backup.sh
 CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
+bin/restore.sh pause                      # on the other servers of a layout, before a restore; `resume` after it
+bin/restore.sh search                     # the search index only
 ```
 
 Each deploy also brings `/opt/saha-textile/bin/receive-release.sh` and `observe.sh` up to date from
 its release, so a server made earlier learns new requests.
+
+Before anything is pulled or started, a deploy checks the server's clock (`check_clock` in `bin/lib.sh`): it installs or
+starts chrony and its minute's report (`status/clock.json`) where they are missing, never restarts a chrony that runs,
+warns past 500 ms, and stops past 5 seconds. A new server waits for its first answer from a time server.
 
 **Restarting a container from the Release Console** (owner, 7 Dec 2026). The console's Restart on a server starts the
 Deploy workflow's `restart` action (`environment`, `server`, `container`, and `request`, the console's own id for it,
@@ -119,7 +125,7 @@ reviewer like a deploy (production for the owner), then reaches the server as a 
 `restart <part>` (`scripts/deploy/restart-part.sh`). `receive-release.sh` takes only a part name, and `bin/restart.sh`
 restarts only a service of the live release's compose file on that server: `worker` restarts (or, when stopped,
 starts) each copy in turn, the next once the last is ready, so a part with two copies keeps serving; `api-2` does
-that one copy. The server refuses a restart while another change holds it (`change.lock`: a release received or
+that one copy. The server refuses a restart while another change holds it (its lock, `change.flock`: a release received or
 deployed, a wave, an undo, a retire, a move step, a rollback, another restart) and while a release received for a
 layout is still being deployed in waves (`deploying`, removed when it goes live or is undone, ignored after 6 hours).
 A server whose live release predates `bin/restart.sh` says so until its next deploy.
@@ -128,7 +134,7 @@ A server whose live release predates `bin/restart.sh` says so until its next dep
 `environment`, `part` shop or api, `copies` 1 to 4, `reason`, and `request`, the console's own id) has its own
 concurrency group per environment and waits for the environment's reviewer. Its job `Scale on <environment>` finds the
 server the layout puts the part on and sends `scale <part> <copies>` with three lines (who, why, the request)
-(`scripts/deploy/scale-part.sh`). `bin/scale.sh` refuses while the server is busy (the same `change.lock` and
+(`scripts/deploy/scale-part.sh`). `bin/scale.sh` refuses while the server is busy (the same `change.flock` and
 `deploying` as a restart, and it never waits). Up checks the room first (about `idleCores` idle cores and the copy's
 memory ceiling plus `spareMb` free per added copy, from the layout's `scaling.guards`, in the release's
 `layout/scaling.env`) and refuses with the figures; each new copy must be ready within 3 minutes or every new one is
@@ -171,7 +177,20 @@ release's own `bin/backup.sh` on that release, as `deploy.sh` does, and only in 
 does nothing. `backup.sh` writes `/opt/saha-textile/status/last-backup` (the backup's time). A failure writes
 `status/last-backup-failed`: the time, then one line of why (backup.sh's `FAILED:` line, or the step it stopped in);
 the next backup that works removes it. The output goes to the journal (`journalctl -u saha-textile-backup`), step names
-only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs.
+only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs. A copy's
+folder in the bucket gets the mark `whole` last, after every step ended well; the restore, the check on the backup's age
+and the next nightly run count marked copies only. The month's first whole nightly copy is kept for a year too, in
+`monthly/`, on whatever day it is made.
+
+**A restore** (`bin/restore.sh`). The copy, from `daily/` or else `monthly/`, is downloaded, decrypted and read to its end
+first; until that has worked nothing is touched and the shop keeps serving. Then the restore takes the environment's lock
+and the server's, stops the apps (visitors see the back-in-a-moment page), shuts the shop's login out of the database, and
+saves the database as it stands (the safety copy). It empties the database, restores the copy, runs the live release's
+steps on it, starts and checks every part, and rebuilds the search index. Stopped while it replaces the data, it prints
+the command that puts the safety copy back. Until a restore has finished, the file `restoring` keeps the apps stopped
+through any restart of the server, and refuses deploys, restarts, scaling, the nightly reboot and backups there. A copy
+with no mark is restored with a warning when it is older than the first marked one; a later one is a backup that failed,
+and needs `CONFIRM_COPY_NOT_WHOLE=yes`. `CONFIRM_NO_SAFETY_COPY=yes` goes on when no safety copy can be made.
 
 The `observer` user is the Release Console's read-only way in (Release Path brief Q8). Its key, made
 on the console's machine, is forced to `sudo -n /opt/saha-textile/bin/observe.sh`, which answers

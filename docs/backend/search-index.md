@@ -3,7 +3,7 @@ title: Search index
 description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/search/search-index-version.ts
     - apps/api/src/search/meilisearch-search.ts
@@ -41,7 +41,7 @@ Meilisearch can run as one server or as one full copy per server. Each copy hold
 - **Searches go to the copy in step.** The API ranks the copies every 15 seconds and again as soon as one fails: copies with this version built and no change waiting longer than 60 seconds come first, then copies that are behind (least behind first), then a copy without this version's index, then one that does not answer. Equal copies keep the configured order, so each server reads its own copy. A copy that fails a search is skipped for that search and the next one is asked. A copy that is behind is asked only when no copy in step answers.
 - **No copy answers.** `GET /catalog/search` answers 503 and category listings fall back to MongoDB (`catalog/resilient-listing.ts`), as with one copy.
 - **Rebuilt from MongoDB.** MongoDB stays the source. On each drain, the worker rebuilds a copy that has lost this version's index (a new or wiped server), or one with a change waiting longer than 30 minutes (`SEARCH_COPY_REBUILD_AFTER_MS`). The rebuild indexes every live product with the current settings and search words, replays the changes saved meanwhile, and records the copy as having every earlier change.
-- **Readiness.** With several copies, `GET /health/ready` names how many are ready, for example `2 of 3 search copies ready`, and reports search as up while at least one copy answers with this version's index.
+- **Readiness.** With several copies, `GET /health/ready` names how many are ready, for example `2 of 3 search copies ready`, and reports search as up while at least one copy answers with this version's index. Each copy has 1 second to answer it.
 
 With one copy, the queue keeps a single done mark, searches go to the one server, and readiness reports search without a copy count.
 
@@ -53,7 +53,8 @@ Product saves reach the index through a queue in MongoDB, `searchOutbox`, so a s
 - Each document carries the admin's search words, read through `SearchVocabularyService`. The service keeps the words, the "show first" categories and the category tree in memory. A save that changes them raises the change record `search-vocabulary`, and every API copy drops its copy within moments (the MongoDB change stream, with a 30 s re-read behind it). A copy that missed every signal reloads after 5 minutes (`SEARCH_VOCABULARY_MAX_AGE_MS`), so no copy writes documents with old words for longer.
 - The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes. With several copies, each copy takes the rows it has not taken yet on its own.
 - Finished rows are kept for 14 days, then removed by a TTL index.
-- After an index build, the queue is replayed, so changes made during the build are not lost. The worker also catches up once when it starts.
+- **Stock that moved.** Every stock move writes the same row in its own transaction (`requestStockMoved`), with a mark (`stockMovedMark`) that asks for the sets holding the piece as well. `FollowedStockMovement`, the outermost wrapper of the stock movement port, does it for all of them, so no mover has to. A product save, Go Live, Take off shop, Discontinue and a set's save ask the same way. Each pass of the worker first works out those sets' stock (`drainStockMoved`) and queues them, so they reach the index in the same round. A mark ends only after its sets are saved, and only while no newer move replaced it; it is apart from the search request, so a product save that sends the row to search at once never ends it.
+- After an index build, the queue is replayed, so changes made during the build are not lost. One worker copy also replays them once in each release, after its queues are served.
 - `GET /health/ready` reports search as `degraded`, with the queue size and oldest waiting change, when the index is unreachable. The shop keeps selling; `GET /catalog/search` answers 503.
 
 ## Search at release time

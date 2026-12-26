@@ -1,19 +1,22 @@
 import { createHash } from 'node:crypto';
 
-import { EDocUnavailableError, type EDocSession, type EDocSessionShare } from '@saha-textile/core-domain';
+import { EDocUnavailableError, KeptSignIns, type EDocSession, type EDocSessionShare } from '@saha-textile/core-domain';
 
 /**
  * An adapter's sign-ins (A-08). With a `share` (the API passes one), every API copy uses the one session stored for
  * the key, and only one copy signs in at a time; without it (scripts, tests) the session is kept in this instance.
- * Either way a refused token (`stale`) is never used again, and the next sign-in asks for a fresh one.
+ * Either way a failed sign-in is never kept, a refused token (`stale`) is never used again, and the next sign-in asks
+ * for a fresh one.
  */
 export class SignIns {
-	private readonly local = new Map<string, EDocSession>();
+	private readonly local: KeptSignIns<EDocSession>;
 
 	constructor(
 		private readonly share: EDocSessionShare | undefined,
-		private readonly now: () => number,
-	) {}
+		now: () => number,
+	) {
+		this.local = new KeptSignIns<EDocSession>(now);
+	}
 
 	async get(
 		key: string,
@@ -21,12 +24,9 @@ export class SignIns {
 		marginMs: number,
 		stale?: string,
 	): Promise<EDocSession> {
-		if (this.share) return this.share.session(key, signIn, { marginMs, ...(stale === undefined ? {} : { stale }) });
-		const cached = this.local.get(key);
-		if (cached && cached.token !== stale && cached.expiresAt - marginMs > this.now()) return cached;
-		const fresh = await signIn(stale !== undefined);
-		this.local.set(key, fresh);
-		return fresh;
+		const request = { marginMs, ...(stale === undefined ? {} : { stale }) };
+		if (this.share) return this.share.session(key, signIn, request);
+		return this.local.get(key, () => signIn(stale !== undefined), request);
 	}
 
 	/**
@@ -34,7 +34,7 @@ export class SignIns {
 	 * there is no share. Never written to the share, which only the lease holder writes.
 	 */
 	remember(key: string, session: EDocSession): void {
-		if (!this.share) this.local.set(key, session);
+		if (!this.share) this.local.keep(key, session);
 	}
 }
 

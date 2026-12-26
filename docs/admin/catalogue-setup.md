@@ -1,10 +1,10 @@
 ---
 title: Catalogue setup
 wide: true
-description: Categories and their tree, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
+description: Categories and their tree, the staff-only product tags, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -13,21 +13,25 @@ source_of_truth:
     - apps/admin/src/app/data-access/services/category.service.ts
     - apps/admin/src/app/data-access/services/addon-template.service.ts
     - apps/admin/src/app/data-access/services/redirect.service.ts
-    - apps/admin/src/app/data-access/services/tag.service.ts
+    - apps/admin/src/app/data-access/services/product-tag.service.ts
     - apps/api/src/catalog/admin-taxonomy.controller.ts
     - apps/api/src/catalog/taxonomy.service.ts
+    - apps/api/src/catalog/hsn-rate-check.service.ts
+    - apps/api/src/catalog/admin-product-tags.controller.ts
+    - apps/api/src/catalog/product-tags.service.ts
     - apps/api/src/catalog/admin-addon-templates.controller.ts
     - apps/api/src/catalog/admin-redirects.controller.ts
     - apps/api/src/catalog/catalog.service.ts
     - packages/contracts/src/catalog-write.ts
     - packages/contracts/src/attribute.ts
+    - packages/contracts/src/product-tag.ts
     - packages/contracts/src/seo-redirect.ts
     - packages/contracts/src/category-placement.ts
 ---
 
 # Catalogue setup
 
-Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. The product form is described in [Products](./products.md) and the product list in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
+Under **Products** in the sidebar, four pages set up the catalogue around the products themselves: **Categories**, **Tags**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers who change these screens or their API. The product form is described in [Products](./products.md) and the product list in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
 
 ## Categories
 
@@ -50,7 +54,9 @@ A category belongs to one parent, or to none for a top-level category. It may al
 | **Image**, **Icon**                | One picture each, chosen or uploaded through the Media picker (profiles `category_3x4` and `square_1x1`).                                                                                           |
 | **SEO title**, **SEO description** | Per language.                                                                                                                                                                                       |
 
-Changing a saved category's HSN asks **Also update the products?**. The answer comes from `GET /admin/catalog/categories/:id/hsn-impact`: the count of products that follow the category's code, and the list of products that carry their own code and stay as they are. Choosing **Update** sets the new code on the products whose main category is this one and whose HSN is empty or the category's old code.
+Changing a saved category's HSN asks **Also update the products?**. The answer comes from `GET /admin/catalog/categories/:id/hsn-impact`: the count of products that follow the category's code, and the list of products that carry their own code and stay as they are. Choosing **Update** sets the new code on the products whose main category is this one and whose HSN is empty or the category's old code. When the count can't be read, the category is not saved, so its products are never left on the old code unasked.
+
+A category is saved with any HSN, and warns when the code has no GST rate today: the answer's `hsnWithoutRate` gives the code, how many products take it from this category, and how many of those are live. Those products can't be invoiced until the code is put right, so the live ones are listed on the [Worklist](./worklist.md) and the others can't go live ([HSN and GST](./products.md#hsn-and-gst)).
 
 ### What a save does
 
@@ -70,15 +76,48 @@ A product's shop search entry holds the names of its categories, so a change to 
 
 Categories live in `categories`; their addresses in `categoryPlacements`. The contract is `AdminCategoryWrite` and `AdminCategoryRow` in `catalog-write.ts`, and `CategoryPlacement` in `category-placement.ts`. The same tree and form components also serve blog categories; see [Blog](/business-flows/blog).
 
+## Tags
+
+A tag is a word staff put on products to group them in ways the shop's categories do not, such as "Puja 2027" or "Photo shoot 3". Tags are for staff only: no shop page, public route, search entry or feed carries one. A product can have any number of tags, and there can be any number of tags.
+
+A tag does four jobs:
+
+- it filters the product list, and the list's search box finds products by a tag's name;
+- it chooses the products of a sale or the draft products of a launch ([Launch and sale events](../business-flows/events.md#sale-rules-and-pricing));
+- it chooses what a coupon covers ([Coupons](./coupons.md#the-builder));
+- it is put on or taken off many products at once ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#tags-on-many-products)).
+
+**Products › Tags** (`/tag`, `tag.index`) lists **Name**, **Products**, **Used in** and **Created At**. The number of products opens the product list filtered to that tag. **Used in** names each sale, launch and coupon that chooses its items by the tag and is still to come or running; a dash means none. Below desktop width (1200 pixels) each tag is a small card with the same facts, its tick box and its actions.
+
+- **Add** (`/tag/create`, `tag.create`) and **Edit** (`/tag/edit/:id`, `tag.edit`) hold a **Name** (up to 60 characters) and a **Description** (up to 500). Staff who hold `tag.create` can also add a tag from the Tags box of a product, a set or many products at once: when no tag on the list has the typed letters, Enter adds the name as a tag.
+- **Renaming** shows everywhere at once. Products, sales, launches and coupons keep the tag's id, never its name.
+- Two names that differ only in capital letters or spaces are one tag. The second is refused with `product_tag_name_taken` (`409`).
+- **Delete** (`tag.destroy`) asks first and says how many products the tag comes off; the products stay as they are. A tag used by a draft, scheduled or running sale, by a draft or scheduled launch, or by a coupon that has not ended is refused with `product_tag_in_use` (`409`), which names what uses it and links there.
+
+A save names the `revision` it was made from, so a second person's older copy is refused with `product_tag_changed` (`409`). A save that newly names a tag (a product's, a sale's or launch's, a coupon's) holds that tag inside its own transaction, so a tag can not be deleted in the same moment.
+
+| Method and path                   | Permission                                                    |
+| --------------------------------- | ------------------------------------------------------------- |
+| `GET /admin/catalog/tags`         | `tag.index`                                                   |
+| `GET /admin/catalog/tags/options` | `tag.index`, `product.index`, `event.index` or `coupon.index` |
+| `GET /admin/catalog/tags/:id`     | `tag.index`                                                   |
+| `POST /admin/catalog/tags`        | `tag.create`                                                  |
+| `POST /admin/catalog/tags/:id`    | `tag.edit`                                                    |
+| `DELETE /admin/catalog/tags/:id`  | `tag.destroy`                                                 |
+
+Tags live in `productTags`, with a unique key on the folded name; a product holds the ids in `tags`. Each change is audited (`catalog.product_tag.create`, `catalog.product_tag.save`, `catalog.product_tag.delete`, and `catalog.product_tag.bulk` for many products at once). Blog tags are a separate list, shown to readers and managed under [Blog](./blog.md#categories-and-tags); both lists ask for the same `tag.*` codes.
+
 ## Add-on templates and Measurements
 
-A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`) and **Add-on templates** (`/addon-template`). Both open the same screen and need `product.index`; the create and edit pages need `product.edit`.
+A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`) and **Add-on templates** (`/addon-template`). Both open the same screen and need `product.index`. Saving a template asks for `product.edit` and `product.price` together, so the create and edit pages, the Create link and a row's Edit need both; Delete needs `product.edit`.
 
 The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
 
 - **Name** per language (required in English), **Code** (the template's key; saving under an existing code replaces that template) and **Price**, in whole rupees. A product may override the price.
 - **Add Measurement** adds a field. Each field has a label per language (the English label makes its code), a unit (inches or centimetres), **Min**, **Max** and **Step**. An empty range allows any value. A range must have **Min** below **Max** and divide evenly by the step.
 - **Size guide**: rows of a **Size** and a value for each measurement. It is written once and shown on every product that uses the template. Leaving it empty hides the link on the product page.
+
+A template that a product uses can't be deleted (`409 addon_template_in_use`, with how many products and the first SKUs); drafts count, a discontinued product does not. Give those products another template first. The count and the delete are one transaction, and a product's save that newly names a template holds it in its own, so neither passes the other; a save that names a template already deleted is refused (`400 addon_template_missing`). Should a product still name a template that is gone, Go Live refuses it, the shop leaves its made-to-measure options off the page, and the [Worklist](./worklist.md) lists it while it is live.
 
 A product points at its template with `addonTemplateCode`. The customer's measurements are saved on the cart line.
 
@@ -92,7 +131,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 ## Redirects
 
-**Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Legacy** and **Manual**; the search box filters on the path.
+**Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Category moved**, **Category archived**, **Legacy** and **Manual**, and the Reason column uses the same words; both come from one list (`REDIRECT_REASONS`). The search box reads the path, the target and the reason's words.
 
 **Create** opens the form with **Path**, **Status** and, for 301 and 302, **Target**. The create and edit pages need `product.edit`:
 
@@ -116,5 +155,4 @@ Rows live in `seoRedirects`. The contract is `SeoRedirectWrite` in `seo-redirect
 
 ## Limitations
 
-- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. The create page asks for `tag.create` and the edit page for `tag.edit`. Blog tags are stored through the API and are managed under Blog (`/admin/blog/tags`).
 - Add-on templates and redirects are guarded by the product permissions (`product.index`, `product.edit` and, for saving a template, `product.price`), not by codes of their own.

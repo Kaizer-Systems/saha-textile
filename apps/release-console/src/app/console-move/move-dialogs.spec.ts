@@ -18,7 +18,7 @@ import type {
 	MoveCopyFacts,
 } from '@saha-textile/release-console-contracts';
 
-const SINCE = new Date(2026, 11, 6, 9, 30, 12).toISOString();
+const SINCE = new Date('2026-12-06T09:30:12+05:30').toISOString();
 const status = (over: Partial<ConsoleMoveStatus> = {}): ConsoleMoveStatus => ({
 	consoleId: 'c-mac',
 	state: 'active',
@@ -33,7 +33,7 @@ const status = (over: Partial<ConsoleMoveStatus> = {}): ConsoleMoveStatus => ({
 });
 const COPY: MoveCopy = {
 	id: 'copy-20261206-093012-abc123',
-	at: new Date(2026, 11, 6, 9, 30, 41).toISOString(),
+	at: new Date('2026-12-06T09:30:41+05:30').toISOString(),
 	bytes: 6,
 	sha256: 'a'.repeat(64),
 	parts: 2,
@@ -48,7 +48,7 @@ const FACTS: MoveCopyFacts = {
 	tables: { fleet_samples: 2_146_181, agents: 3, alerts: 214, audit: 1912 },
 	version: 8,
 	here: 8,
-	newer: [{ agent: 'staging/mac-test', here: new Date(2026, 11, 6, 10, 2).toISOString(), copy: SINCE }],
+	newer: [{ agent: 'staging/mac-test', here: new Date('2026-12-06T10:02:00+05:30').toISOString(), copy: SINCE }],
 };
 const ADDRESS: ConsoleMoveAddress = { url: 'https://console.sahatextile.com', reaches: 'nobody', other: null };
 
@@ -138,7 +138,7 @@ describe('Move the console (D2) and Handing the console over (D3)', () => {
 		typePin(t.el);
 		t.render();
 		expect(t.button('Hand over · PIN').disabled).toBe(false);
-		queries.setQueryData(['console-move'], status({ since: new Date(2026, 11, 6, 9, 30, 5).toISOString() }));
+		queries.setQueryData(['console-move'], status({ since: new Date('2026-12-06T09:30:05+05:30').toISOString() }));
 		t.submit();
 		await settle(t, 'Saved it on this device');
 		expect(api['moveOut']).toHaveBeenCalledWith('135790');
@@ -246,7 +246,7 @@ describe('Bring a copy in (D5) and Copy brought in (D6)', () => {
 		);
 		expect(api['moveInCheck']).toHaveBeenCalledWith('in-20261206-1');
 		expect([...t.el.querySelectorAll('dd')].map((d) => d.textContent)).toEqual([
-			'the console on its server · 6 Dec 2026 09:30 UTC',
+			'the console on its server · 6 Dec 2026 15:00 India time',
 			'2,148,310 rows · 3 agents · 214 alerts · 1,912 activity lines',
 			'yes',
 		]);

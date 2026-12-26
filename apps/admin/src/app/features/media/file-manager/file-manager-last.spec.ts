@@ -979,4 +979,114 @@ describe('the Media page: the last cases', () => {
 		expect(page.dragging()).toMatchObject({ folderIds: ['fld_w'], fileIds: ['med_1'] });
 		expect(dataTransfer.effectAllowed).toBe('move');
 	});
+
+	describe('a view of more files than one part holds', () => {
+		/** 450 files as the library hands them over, and which parts were asked for. */
+		const library = (count = 450) => {
+			const files = Array.from({ length: count }, (_, i) => file(`med_${i}`));
+			const asked: unknown[] = [];
+			const browse = vi.fn((query: { page: number; pageSize: number; search?: string }) => {
+				asked.push([query.page, query.pageSize]);
+				const { page, pageSize } = query;
+				return of({
+					folder: null,
+					breadcrumb: [],
+					folders: [folder('fld_w')],
+					files: files.slice((page - 1) * pageSize, page * pageSize),
+					total: files.length,
+					page,
+					pageSize,
+				});
+			});
+			return { files, asked, browse };
+		};
+		const shows = async (page: FileManager, count: number) => {
+			for (let i = 0; i < 100 && (page.browse.isFetching() || page.result()?.files.length !== count); i += 1)
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			expect(page.result()?.files).toHaveLength(count);
+		};
+
+		it('shows its first part and grows part by part to its end, then asks for no more', async () => {
+			const { browse, asked } = library();
+			const { page } = setup({ gateway: { browse } });
+			await shows(page, 200);
+			expect(page.more()).toBe(200);
+			expect(page.result()?.total).toBe(450);
+			page.parts.set(2);
+			await shows(page, 400);
+			expect(page.more()).toBe(400);
+			page.parts.set(3);
+			await shows(page, 450);
+			expect(page.more()).toBeNull();
+			expect(asked).toEqual([
+				[1, 200],
+				[2, 200],
+				[200, 1],
+				[3, 200],
+				[400, 1],
+			]);
+		});
+
+		it('asks for nothing while a part is on its way', async () => {
+			const { page } = setup({ browse: 'never' });
+			await settle();
+			expect(page.more()).toBeNull();
+		});
+
+		it('reads every part shown again after a change to the library', async () => {
+			const { browse, files } = library();
+			const { page } = setup({ gateway: { browse } });
+			await shows(page, 200);
+			page.parts.set(2);
+			await shows(page, 400);
+			files.splice(0, 100);
+			await TestBed.inject(QueryClient).invalidateQueries({ queryKey: ['media-library'] });
+			await shows(page, 350);
+			expect(page.result()?.files[0]?.id).toBe('med_100');
+			expect(page.more()).toBeNull();
+		});
+
+		it('reads all of it again when it is refreshed, and keeps it when that fails', async () => {
+			const { browse, files } = library();
+			const { page } = setup({ gateway: { browse } });
+			await shows(page, 200);
+			page.parts.set(2);
+			await shows(page, 400);
+			files[0] = file('med_new');
+			await page.browse.refetch();
+			await vi.waitFor(() => expect(page.result()?.files[0]?.id).toBe('med_new'));
+			expect(page.result()?.files).toHaveLength(400);
+			browse.mockImplementation(() => throwError(() => new Error('down')));
+			void page.browse.refetch();
+			await vi.waitFor(() => expect(page.browse.failureCount()).toBe(1));
+			expect(page.result()?.files).toHaveLength(400);
+		});
+
+		it('empties the whole Trash, not the part that is shown', async () => {
+			const { browse } = library();
+			const { page, gateway } = setup({ params: { view: 'trash' }, answers: [true], gateway: { browse } });
+			await shows(page, 200);
+			await page.emptyTrash();
+			expect(page.ask()).toMatchObject({ kind: 'empty', count: 451 });
+			const sent = gateway.deleteForever.mock.calls.flatMap(
+				([part]: unknown[]) => (part as { fileIds: string[] }).fileIds,
+			);
+			expect(new Set(sent).size).toBe(450);
+		});
+
+		it('deletes nothing, and says so, when the Trash cannot be read to its end', async () => {
+			const { browse } = library();
+			const { page, gateway, modals, notifications } = setup({
+				params: { view: 'trash' },
+				answers: [true],
+				gateway: { browse },
+			});
+			await shows(page, 200);
+			browse.mockImplementation(() => throwError(() => new Error('down')));
+			await page.emptyTrash();
+			expect(notifications.showError).toHaveBeenCalledWith('fm_action_failed');
+			expect(modals.open).not.toHaveBeenCalled();
+			expect(gateway.deleteForever).not.toHaveBeenCalled();
+		});
+	});
 });

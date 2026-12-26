@@ -7,7 +7,7 @@ import {
 	type AccountsListTab,
 	type DayBookChip,
 } from '@saha-textile/contracts';
-import type { AccountsListsReader } from '@saha-textile/core-domain';
+import { istDay, type AccountsListsReader, firstMomentAfter, firstMomentOf } from '@saha-textile/core-domain';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { LedgerEntryModel, PaymentModel } from '../models/orders-build.model';
@@ -55,7 +55,7 @@ interface Source {
 	tab: AccountsListTab;
 	/** The Day book chip it falls under; sales and purchase bills are not vouchers and stay out of the Day book. */
 	day?: Exclude<DayBookChip, 'all'>;
-	/** Stages before the match, for what the document itself doesn't keep (its order's channel, credit notes). */
+	/** Stages after the period and before the match, for what the document itself doesn't keep (its order's channel). */
 	pre?: unknown[];
 	model: ReadModel;
 	collection: string;
@@ -68,29 +68,28 @@ interface Source {
 	search: string[];
 	/** The India day it is dated, as YYYY-MM-DD. */
 	date: unknown;
+	/** Where the document keeps the number it is known by; `number` when left out. */
+	numbered?: 'receiptNumber' | 'documentNumber';
 	row: (doc: Doc, lookups: Lookups) => Omit<AccountsListRow, 'id' | 'tab'>;
 }
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The UTC instants an India day range runs between, for fields kept as date-times. */
-const istStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
-const istEnd = (day: string): string =>
-	new Date(new Date(`${day}T00:00:00+05:30`).getTime() + 86_400_000).toISOString();
 const between = (field: string, from: string, to: string): Filter => ({ [field]: { $gte: from, $lte: to } });
 const instants = (field: string, from: string, to: string): Filter => ({
-	[field]: { $gte: istStart(from), $lt: istEnd(to) },
+	[field]: { $gte: firstMomentOf(from), $lt: firstMomentAfter(to) },
 });
 const istDayOf = (instant: unknown) => ({
 	$dateToString: { date: { $toDate: instant }, format: '%Y-%m-%d', timezone: 'Asia/Kolkata' },
 });
+/** Sorts after every number, so a paper without one stands on top of its day. */
+const NO_NUMBER_YET = '\uffff';
 const ITC = /input tax|s\.17\(5\)\(h\)/i;
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 const field = (doc: Doc, path: string): unknown =>
 	path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | null)?.[key] ?? null, doc);
-const dayOfInstant = (iso: unknown): string =>
-	new Date(new Date(String(iso)).getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const dayOfInstant = (iso: unknown): string => istDay(String(iso));
 
 const blank = {
 	number: null,
@@ -185,6 +184,7 @@ const SOURCES: readonly Source[] = [
 		chips: { all: {}, against_orders: {}, refunded: { state: { $in: ['refunded', 'partRefunded'] } } },
 		search: ['receiptNumber', 'reference'],
 		date: '$receivedOn',
+		numbered: 'receiptNumber',
 		row: (doc, { orders }) => {
 			const order = orders.get(String(doc['orderId']));
 			const state = String(doc['state']);
@@ -210,10 +210,17 @@ const SOURCES: readonly Source[] = [
 		day: 'receipts',
 		model: LedgerEntryModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.LedgerEntry,
-		match: (from, to) => ({ kind: 'receipt', documentNumber: { $ne: null }, ...instants('at', from, to) }),
+		// A payment on one order is on the register as that payment already; its row on the account is not a second receipt.
+		match: (from, to) => ({
+			kind: 'receipt',
+			documentType: 'receipt',
+			documentNumber: { $ne: null },
+			...instants('at', from, to),
+		}),
 		chips: { all: {}, on_account: {} },
 		search: ['documentNumber', 'note'],
 		date: istDayOf('$at'),
+		numbered: 'documentNumber',
 		row: (doc, { businesses, settled }) => {
 			const orders = settled.get(String(doc['documentNumber'])) ?? [];
 			const amount = Math.abs(Number(doc['amountINR']));
@@ -244,8 +251,9 @@ const SOURCES: readonly Source[] = [
 		match: (from, to) => between('date', from, to),
 		chips: {
 			all: {},
-			reverse_charge: { 'against.kind': 'selfInvoice' },
-			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill'] } },
+			// Paid against a self-invoice, or against an expense bill on which we pay the GST.
+			reverse_charge: { reverseChargeTaxINR: { $ne: null } },
+			supplier_bills: { 'against.kind': { $in: ['purchaseEntry', 'expenseBill', 'openingBill'] } },
 			cancelled: { status: 'cancelled' },
 		},
 		made: { status: 'paid' },
@@ -284,6 +292,8 @@ const SOURCES: readonly Source[] = [
 		match: (from, to) => ({
 			...between('date', from, to),
 			replaced: { $ne: true },
+			// A set-off's entry and its undo are on the list as the set-off (the source below), named for the business.
+			'source.type': { $ne: 'businessSetOff' },
 			$or: [{ kind: 'journal' }, { reversalOfId: { $ne: null } }, { narration: ITC }],
 		}),
 		chips: { all: {}, reversals: { reversalOfId: { $ne: null } }, itc_reversed: { narration: ITC } },
@@ -297,7 +307,7 @@ const SOURCES: readonly Source[] = [
 		day: 'journals',
 		model: LedgerEntryModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.LedgerEntry,
-		// A set-off is two entries (what we owe and what is owed to us): the receivable side stands for it.
+		// The customer account's row stands for a set-off: it holds the set-off's number, business and amount.
 		match: (from, to) => ({
 			kind: { $in: ['setOff', 'reversal'] },
 			side: 'receivable',
@@ -307,6 +317,7 @@ const SOURCES: readonly Source[] = [
 		chips: { all: {}, set_offs: { kind: 'setOff' }, reversals: { kind: 'reversal' } },
 		search: ['documentNumber', 'note'],
 		date: istDayOf('$at'),
+		numbered: 'documentNumber',
 		row: (doc, { businesses }) => ({
 			...blank,
 			number: text(doc['documentNumber']),
@@ -326,11 +337,38 @@ const SOURCES: readonly Source[] = [
 		day: 'creditNotes',
 		model: CreditNoteModel as unknown as ReadModel,
 		collection: COLLECTION_NAMES.CreditNote,
+		// A credit note waits for the buyer only while its order has money to give back: on an order nobody paid it has just
+		// lowered what the order owes. The order's own summary says so (`balance.notesDueINR`, kept with every money
+		// event); an order whose summary has no such figure yet is taken as waiting.
+		pre: [
+			{
+				$lookup: {
+					from: COLLECTION_NAMES.Order,
+					localField: 'orderId',
+					foreignField: '_id',
+					as: 'order',
+					pipeline: [{ $project: { 'balance.notesDueINR': 1 } }],
+				},
+			},
+			{
+				$set: {
+					refundWaits: {
+						$and: [
+							{ $eq: ['$status', 'issued'] },
+							{ $eq: ['$refund.status', 'due'] },
+							{ $not: ['$debitNoteId'] },
+							{ $ne: [{ $first: '$order.balance.notesDueINR' }, 0] },
+						],
+					},
+				},
+			},
+			{ $unset: 'order' },
+		],
 		match: (from, to) => between('date', from, to),
 		chips: {
 			all: {},
 			drafts: { status: 'draft' },
-			waiting_for_buyer: { status: 'issued', 'refund.status': 'due' },
+			waiting_for_buyer: { refundWaits: true },
 			issued: { status: 'issued' },
 			cancelled: { status: 'cancelled' },
 		},
@@ -340,7 +378,6 @@ const SOURCES: readonly Source[] = [
 		row: (doc) => {
 			const lines = (doc['lines'] as Array<{ quantity?: number }> | undefined) ?? [];
 			const pieces = lines.reduce((sum, line) => sum + (line.quantity ?? 0), 0);
-			const waiting = doc['status'] === 'issued' && field(doc, 'refund.status') === 'due';
 			return {
 				...blank,
 				number: text(doc['number']),
@@ -353,7 +390,7 @@ const SOURCES: readonly Source[] = [
 				moneyOutINR: num(doc['totalINR']),
 				stock: doc['kind'] === 'return' && pieces ? pieces : null,
 				by: text(doc['issuedBy']) ?? text(doc['createdBy']),
-				status: waiting ? 'waiting_for_buyer' : String(doc['status']),
+				status: doc['refundWaits'] ? 'waiting_for_buyer' : String(doc['status']),
 				extra: {
 					orderNumber: text(doc['orderNumber']),
 					orderId: text(doc['orderId']),
@@ -436,7 +473,8 @@ const SOURCES: readonly Source[] = [
 		date: { $ifNull: ['$date', '$receivedOn'] },
 		row: (doc) => ({
 			...blank,
-			number: text(doc['number']),
+			// Where the supplier's own bill stands in for a self-invoice, its number.
+			number: text(doc['number']) ?? text(doc['supplierBillNumber']),
 			date: String(doc['date'] ?? doc['receivedOn']),
 			party: text(doc['supplierName']),
 			against: text(field(doc, 'rule.name')),
@@ -604,11 +642,15 @@ const SOURCES: readonly Source[] = [
 ];
 
 export class MongoAccountsListsReader implements AccountsListsReader {
-	async list(tab: AccountsListTab, query: AccountsListQuery, today: string): Promise<AccountsListPage> {
+	async list(
+		tab: AccountsListTab,
+		query: AccountsListQuery,
+		dueSoon: { from: string; to: string } | null,
+	): Promise<AccountsListPage> {
 		const sources = SOURCES.filter((source) => source.tab === tab);
 		const chips = ACCOUNTS_LIST_CHIPS[tab];
 		const filterFor = (source: Source, chip: string): Filter | null => {
-			const chosen = chip === 'due_soon' ? this.dueSoon(today) : source.chips[chip];
+			const chosen = chip === 'due_soon' ? this.dueSoon(dueSoon) : source.chips[chip];
 			if (!chosen) return null;
 			const parts = [source.match(query.from, query.to), chosen, this.searchOf(source, query.search)];
 			if (tab === 'stockAdjustments' && query.reason) parts.push({ reasonCode: query.reason });
@@ -623,7 +665,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				}),
 				query,
 			),
-			this.counts(chips, (chip) =>
+			this.counts(chips, query, (chip) =>
 				sources.flatMap((source) => {
 					const filter = filterFor(source, chip);
 					return filter ? [{ source, filter }] : [];
@@ -647,16 +689,14 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 			}));
 		const [page, counts] = await Promise.all([
 			this.page(within(query.chip), query),
-			this.counts(DAY_BOOK_CHIPS, within),
+			this.counts(DAY_BOOK_CHIPS, query, within),
 		]);
 		return { ...page, total: counts[query.chip] ?? 0, counts, totals: {} };
 	}
 
-	/** Self-invoices waiting to be issued with five days or less of their 30 left (A7, Rule 47A). */
-	private dueSoon(today: string): Filter {
-		const by = new Date(`${today}T00:00:00Z`);
-		by.setUTCDate(by.getUTCDate() - 25);
-		return { status: 'draft', receivedOn: { $lte: by.toISOString().slice(0, 10) } };
+	/** Self-invoices waiting to be issued with few of their days left, or none (A7, Rule 47A); no days, none are due. */
+	private dueSoon(days: { from: string; to: string } | null): Filter {
+		return { status: 'draft', receivedOn: days ? { $gte: days.from, $lte: days.to } : { $in: [] } };
 	}
 
 	private searchOf(source: Source, search: string): Filter {
@@ -665,7 +705,11 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		return { $or: source.search.map((path) => ({ [path]: pattern })) };
 	}
 
-	/** One page across every source, newest first, then each document read and made a row. */
+	/**
+	 * One page across every source, newest first, then each document read and made a row. Papers of one day stand by
+	 * their number, the last one first, under those that have none yet (drafts); the id settles only what is left, so
+	 * no row is on two pages.
+	 */
 	private async page(
 		parts: readonly { source: Source; filter: Filter }[],
 		query: AccountsListQuery,
@@ -674,9 +718,16 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		const [first, ...rest] = parts as [{ source: Source; filter: Filter }, ...{ source: Source; filter: Filter }[]];
 		// Each document comes back whole with its date and source, so nothing is read twice.
 		const stage = (part: { source: Source; filter: Filter }, index: number) => [
-			...(part.source.pre ?? []),
+			...this.before(part.source, query),
 			{ $match: part.filter },
-			{ $project: { d: part.source.date, s: { $literal: index }, doc: '$$ROOT' } },
+			{
+				$project: {
+					d: part.source.date,
+					n: { $ifNull: ['$' + (part.source.numbered ?? 'number'), NO_NUMBER_YET] },
+					s: { $literal: index },
+					doc: '$$ROOT',
+				},
+			},
 		];
 		const found = await first.source.model.collection
 			.aggregate<{ s: number; doc: Doc }>([
@@ -684,7 +735,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				...rest.map((part, index) => ({
 					$unionWith: { coll: part.source.collection, pipeline: stage(part, index + 1) },
 				})),
-				{ $sort: { d: -1, _id: -1 } },
+				{ $sort: { d: -1, n: -1, _id: -1 } },
 				{ $skip: (query.page - 1) * query.pageSize },
 				{ $limit: query.pageSize },
 			])
@@ -698,8 +749,14 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		};
 	}
 
+	/** A source's own stages, run on its documents of the period only. */
+	private before(source: Source, query: Pick<AccountsListQuery, 'from' | 'to'>): unknown[] {
+		return source.pre ? [{ $match: source.match(query.from, query.to) }, ...source.pre] : [];
+	}
+
 	private async counts(
 		chips: readonly string[],
+		query: Pick<AccountsListQuery, 'from' | 'to'>,
 		partsOf: (chip: string) => readonly { source: Source; filter: Filter }[],
 	): Promise<Record<string, number>> {
 		const entries = await Promise.all(
@@ -709,7 +766,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 						part.source.pre
 							? part.source.model.collection
 									.aggregate<{ n: number }>([
-										...part.source.pre,
+										...this.before(part.source, query),
 										{ $match: part.filter },
 										{ $count: 'n' },
 									])

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { PostalAddressInput } from './address-book';
 import { Id, PriceINR } from './common';
+import { CartLineProblem } from './cart';
 import { AppliedCoupon, CouponRefusal } from './coupon';
 import { CartGiftCard, CheckoutGiftCards } from './gift-cards';
 import { Gstin } from './gst';
@@ -13,8 +14,9 @@ import { WalletHold } from './wallet';
  *
  * Steps: delivery address · billing (same as delivery unless unticked) · "Address in India
  * (optional)" only when both addresses are abroad on the export-off path · the shipping line with
- * its reason · coupons · Pay. The currency decides the gateway (₹ → the INR gateway; any other →
- * PayPal); shoppers never see a gateway name. Shop words never mention invoices or GST.
+ * its reason · coupons · Pay. The currency decides which gateway takes the payment: rupees go to the INR gateway
+ * that Settings › Payment method has switched on, any other currency to the gateway for foreign currencies when it
+ * is switched on. Shoppers never see a gateway name. Shop words never mention invoices or GST.
  */
 
 export const CheckoutAddressChoice = z.discriminatedUnion('kind', [
@@ -71,8 +73,8 @@ export const CheckoutRequest = z.object({
 	 */
 	useGiftCards: z.boolean().optional(),
 	/**
-	 * What the screen showed when Pay was pressed (wallet brief Q7): when the server's figures differ (our rate moved),
-	 * nothing is charged and Pay answers `checkout_amount_changed` with the new figures. Null skips the check.
+	 * The figures the screen showed when Pay was pressed, for the words of the "changed" popup (the total and what the
+	 * wallet and the gift card balance took). Null on a quote; Pay always sends them.
 	 */
 	expected: z
 		.object({
@@ -101,6 +103,10 @@ export const CheckoutWallet = z.object({
 });
 export type CheckoutWallet = z.infer<typeof CheckoutWallet>;
 
+/** The quote's "what the shopper saw" value, as the server made it (a hash; the shop never reads into it). */
+export const CheckoutSeen = z.string().regex(/^[A-Za-z0-9_-]{32,64}$/, { message: 'checkout_seen_shape' });
+export type CheckoutSeen = z.infer<typeof CheckoutSeen>;
+
 /** Why Pay stays off. */
 export const PayBlockedReason = z.enum([
 	'pieceCannotShip',
@@ -121,6 +127,10 @@ export const CheckoutQuote = z.object({
 			unitPrice: z.number().nonnegative(),
 			lineTotal: z.number().nonnegative(),
 			couponAmount: z.number().nonnegative(),
+			/** What is wrong with the line at this moment, in the bag's own words; `limited` alone does not stop Pay. */
+			problem: CartLineProblem.nullable().optional(),
+			/** How many there are for this shopper; null when it is made to order. */
+			available: z.number().nullable().optional(),
 			/** Shown under the line with a Remove button when the piece can't go to the delivery country. */
 			cannotShipReason: z.string().nullable(),
 			/** A gift card line: "Gift card · ₹5,000 for Riya, sends 21 Oct" and its design. */
@@ -156,6 +166,12 @@ export const CheckoutQuote = z.object({
 	/** S5/S7 before HDFC takes cards issued abroad: the currency picker opens with this currency first. */
 	currencyPicker: z.object({ first: z.string().length(3) }).nullable(),
 	payBlocked: PayBlockedReason.nullable(),
+	/**
+	 * What the shopper saw: one value for everything this quote was priced from (the bag's lines, both addresses, the
+	 * currency, coupons, the delivery charge, what the wallet and the gift card balance take, the total). Pay sends it
+	 * back unchanged; the server works it out again from the live bag and charges nothing when it differs.
+	 */
+	seen: CheckoutSeen,
 	/** The shopper's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
 	wallet: CheckoutWallet.nullable().default(null),
 	/** The shopper's gift card balance, when they have one (brief "Gift cards", 7 Dec 2026); null otherwise. */
@@ -163,11 +179,19 @@ export const CheckoutQuote = z.object({
 });
 export type CheckoutQuote = z.infer<typeof CheckoutQuote>;
 
-/** Paying with the wallet needs the figures the screen showed, so Pay can check them again (review B11). */
-export const CheckoutPlace = CheckoutRequest.extend({ idempotencyKey: z.string().min(16).max(80) }).refine(
-	(place) => !(place.useWallet || place.useGiftCards) || place.expected !== null,
-	{ message: 'checkout_expected_needed', path: ['expected'] },
-);
+/**
+ * Pay. Every Pay carries what the shopper saw (`seen`, from the quote on screen) and the figures the screen showed
+ * (`expected`): the order is made only when the server, pricing the live bag again, comes to the same `seen`. When it
+ * does not, nothing is charged and Pay answers `checkout_amount_changed` with the figures as they are now.
+ *
+ * `idempotencyKey` names this one request, so the same request sent twice answers with the same order. Two different
+ * requests for the same checkout (another tab, Back and Pay again) also end with one order: `seen` and the buyer's
+ * details are the order's own key while it waits for payment.
+ */
+export const CheckoutPlace = CheckoutRequest.extend({
+	idempotencyKey: z.string().min(16).max(80),
+	seen: CheckoutSeen,
+}).refine((place) => place.expected !== null, { message: 'checkout_expected_needed', path: ['expected'] });
 export type CheckoutPlace = z.infer<typeof CheckoutPlace>;
 
 /** What the browser does next: post or go to the gateway's page. */

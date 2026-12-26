@@ -19,6 +19,7 @@ import { InvoicesService } from './invoices.service';
 	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, EDocsModule, AccountsTemplatesModule, OrdersModule],
 	controllers: [InvoicesController, AccountsInvoicesController, ShopInvoicesController],
 	providers: [InvoicesService, BooksDocumentsService, AccountHoldService, InvoicePdfService],
-	exports: [InvoicesService, BooksDocumentsService, AccountHoldService],
+	// InvoicePdfService: the payment reminder email attaches the invoice (admin orders' CreditRemindersService).
+	exports: [InvoicesService, BooksDocumentsService, AccountHoldService, InvoicePdfService],
 })
 export class InvoicingModule {}

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -6,12 +7,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ContentBlocksGateway } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BannerSlotForm } from './banner-slot-form/banner-slot-form';
 import { HomeBanners } from './home-banners';
 
-const setup = () => {
+/** The notices are words of the language files (24 Dec 2026); with none loaded, a sentence is its key. */
+const setup = (permissions: string[] = ['theme_option.edit']) => {
 	const gateway = {
 		heroLayout: vi.fn(() => of('hero_main_side')),
 		setHeroLayout: vi.fn((layout: string) => of(layout)),
@@ -37,14 +40,15 @@ const setup = () => {
 			{ provide: ContentBlocksGateway, useValue: gateway },
 			{ provide: MediaGateway, useValue: media },
 			{ provide: NotificationService, useValue: notifications },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 		],
 	});
 	return { gateway, media, notifications };
 };
 
 describe('HomeBanners', () => {
-	const render = () => {
-		const parts = setup();
+	const render = (permissions?: string[]) => {
+		const parts = setup(permissions);
 		TestBed.overrideComponent(HomeBanners, { set: { imports: [], template: '' } });
 		return { ...parts, page: TestBed.createComponent(HomeBanners).componentInstance };
 	};
@@ -86,11 +90,16 @@ describe('HomeBanners', () => {
 		const { page, gateway, notifications } = render();
 		await page.chooseLayout('hero_full');
 		expect(page.layout()).toBe('hero_full');
-		expect(notifications.showSuccess).toHaveBeenCalledOnce();
+		expect(notifications.showSuccess.mock.calls).toEqual([['en.hero_layout_saved']]);
 		gateway.setHeroLayout.mockReturnValue(throwError(() => new Error('no')));
 		await page.chooseLayout('hero_main_stack');
 		expect(page.layout()).toBe('hero_full');
-		expect(notifications.showError).toHaveBeenCalledOnce();
+		expect(notifications.showError.mock.calls).toEqual([['en.hero_layout_not_saved']]);
+	});
+
+	it('lets only someone who may edit theme options choose the layout, which saves at once', () => {
+		expect(render().page.mayEdit()).toBe(true);
+		expect(render(['theme_option.index']).page.mayEdit()).toBe(false);
 	});
 });
 
@@ -140,7 +149,7 @@ describe('BannerSlotForm', () => {
 			desktop: 'd1',
 			linkHref: '/shop',
 			linkExternal: true,
-			startsAt: '2026-11-01T10:30',
+			startsAt: '2026-11-01T16:00',
 			endsAt: '',
 		});
 		expect(media.get).toHaveBeenCalledTimes(2);
@@ -180,7 +189,7 @@ describe('BannerSlotForm', () => {
 	it('needs a desktop image', async () => {
 		const { page, gateway, notifications } = await render();
 		await page.save();
-		expect(notifications.showError).toHaveBeenCalledWith('Choose a desktop image first.');
+		expect(notifications.showError).toHaveBeenCalledWith('en.banner_need_desktop');
 		expect(gateway.save).not.toHaveBeenCalled();
 	});
 
@@ -190,9 +199,7 @@ describe('BannerSlotForm', () => {
 		wide.page.form.patchValue({ desktop: 'd', containsText: true });
 		expect(wide.page.phoneRequired).toBe(true);
 		await wide.page.save();
-		expect(wide.notifications.showError).toHaveBeenCalledWith(
-			'This slot needs a phone image when the art contains text.',
-		);
+		expect(wide.notifications.showError).toHaveBeenCalledWith('en.banner_need_phone');
 		wide.page.form.patchValue({ phone: 'p' });
 		await wide.page.save();
 		expect(wide.gateway.save).toHaveBeenCalledOnce();
@@ -221,7 +228,7 @@ describe('BannerSlotForm', () => {
 			endsAt: null,
 		});
 		expect((sent as { startsAt: string }).startsAt).toContain('2026-11-01');
-		expect(notifications.showSuccess).toHaveBeenCalledWith('Banner saved.');
+		expect(notifications.showSuccess).toHaveBeenCalledWith('en.banner_saved');
 		expect(saved).toHaveBeenCalledOnce();
 		expect(page.saving()).toBe(false);
 	});
@@ -243,7 +250,7 @@ describe('BannerSlotForm', () => {
 		expect(notifications.showError).toHaveBeenLastCalledWith('One Two');
 		gateway.save.mockReturnValue(throwError(() => ({})));
 		await page.save();
-		expect(notifications.showError).toHaveBeenLastCalledWith('The banner could not be saved.');
+		expect(notifications.showError).toHaveBeenLastCalledWith('en.banner_not_saved');
 		expect(page.saving()).toBe(false);
 	});
 
@@ -256,7 +263,7 @@ describe('BannerSlotForm', () => {
 		page.saved.subscribe(saved);
 		await page.remove();
 		expect(gateway.remove).toHaveBeenCalledWith('k1');
-		expect(notifications.showSuccess).toHaveBeenCalledWith('Banner removed.');
+		expect(notifications.showSuccess).toHaveBeenCalledWith('en.banner_removed');
 		expect(saved).toHaveBeenCalledOnce();
 	});
 });

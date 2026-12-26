@@ -1,3 +1,5 @@
+import type { ProductVariant } from '@saha-textile/contracts';
+
 /**
  * Card and product-page money for a variable garment.
  *
@@ -36,6 +38,29 @@ export type CardPrice = SingleCardPrice | RangeCardPrice;
 /** Selling price from the stored pair. `salePriceINR` wins when the admin set it. */
 export function sellingPriceINR(priceINR: number, salePriceINR: number | null): number {
 	return salePriceINR ?? priceINR;
+}
+
+/**
+ * Whether something sold has a price. A product, a variation or a set whose own selling price is nothing was left
+ * without one: it can't go live or be saved on sale, and a bag refuses it. This is the thing's own price (per piece,
+ * per set, or per metre), before add-ons: a free item, a piece inside a set and a free add-on are parts of a line with
+ * rules of their own and are never read here.
+ */
+export function hasPrice(sellingINR: number): boolean {
+	return sellingINR > 0;
+}
+
+/** The variants a shopper could choose that have no selling price. One switched off is not sold, so it may have none. */
+export function skusWithoutPrice(
+	variants: readonly Pick<ProductVariant, 'sku' | 'status' | 'priceINR' | 'salePriceINR'>[],
+): string[] {
+	return variants.flatMap((row) =>
+		row.status === 'disabled' ||
+		row.status === 'discontinued' ||
+		hasPrice(sellingPriceINR(row.priceINR, row.salePriceINR))
+			? []
+			: [row.sku],
+	);
 }
 
 /**

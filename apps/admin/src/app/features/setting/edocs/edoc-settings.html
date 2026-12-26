@@ -75,7 +75,7 @@
 							</label>
 							}
 						</div>
-						<div class="col-md-6">
+						<div class="col-12">
 							<div class="d-flex align-items-center gap-2">
 								<label class="switch mb-0">
 									<input
@@ -91,24 +91,23 @@
 							</div>
 							<small class="help-text d-block mt-1">{{ 'edoc_with_einvoice_help' | transloco }}</small>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-6">
 							<label
 								class="form-label-title"
 								for="edoc_enabled_from"
 							>
 								{{ 'edoc_enabled_from' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								type="date"
-								id="edoc_enabled_from"
-								[ngModel]="enabledFrom()"
-								(ngModelChange)="enabledFrom.set($event)"
+							<app-date-box
+								boxId="edoc_enabled_from"
+								field="edocs.eInvoiceEnabledFrom"
+								[saved]="s.eInvoiceEnabledFrom"
 								[disabled]="!canEdit()"
+								[(value)]="enabledFrom"
 							/>
 							<small class="help-text d-block">{{ 'edoc_enabled_from_help' | transloco }}</small>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-6">
 							<label
 								class="form-label-title"
 								for="edoc_threshold"
@@ -158,11 +157,11 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'edoc_path' | transloco }}</th>
-									<th>{{ 'edoc_needs' | transloco }}</th>
-									<th>{{ 'edoc_cost' | transloco }}</th>
-									<th>{{ 'status' | transloco }}</th>
-									<th></th>
+									<th class="holds-label">{{ 'edoc_path' | transloco }}</th>
+									<th class="holds-text">{{ 'edoc_needs' | transloco }}</th>
+									<th class="holds-money">{{ 'edoc_cost' | transloco }}</th>
+									<th class="holds-pill">{{ 'status' | transloco }}</th>
+									<th class="holds-actions"></th>
 								</tr>
 							</thead>
 							<tbody>

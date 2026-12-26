@@ -1,0 +1,285 @@
+import type { Product, ProductTag } from '@saha-textile/contracts';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { AddonTemplateModel } from '../src/models/merchandising.model';
+import { CouponModel, ProductModel, ProductTagModel, ProductVariantModel, ShopEventModel } from '../src/models/index';
+import { MongoProductTagRepository } from '../src/repositories/product-tag.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
+
+import { hasMongoEnv } from './mongo-test-env';
+import { allStored, type Doc, ownDatabase, put, stored } from './own-database';
+import { AT, NOW, now } from './row-fixtures';
+import { sampleProducts } from './sample-products';
+
+/** The catalogue's tags: the list people edit, the products under each, and the sales and coupons that name one. */
+describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
+	ownDatabase('product_tags');
+	beforeAll(async () => {
+		await ProductTagModel.createIndexes();
+	}, 60_000);
+	afterEach(() => vi.restoreAllMocks());
+	const tags = new MongoProductTagRepository();
+	const products = new MongoProductRepository();
+	const transactions = new MongoTransactionManager();
+	const tag = (id: string, name: string, description = ''): ProductTag => ({ id, name, description, revision: 0 });
+	const row = (id: string, name: string, over: Doc = {}): Doc => ({
+		_id: id,
+		name,
+		nameKey: name.toLowerCase().replaceAll(' ', ''),
+		description: '',
+		revision: 1,
+		claims: 0,
+		...over,
+	});
+	const product = (id: string, over: Doc = {}): Doc => ({ _id: id, slug: id, sku: id.toUpperCase(), ...over });
+	const tagsOf = async () => (await allStored(ProductModel)).map((one) => [one['_id'], one['tags']]);
+
+	it('adds a tag once under its name however it is spaced, and saves only over the revision read', async () => {
+		const added = await tags.save(tag('t1', 'Pure Silk'), null);
+		expect(added).toMatchObject({
+			saved: true,
+			tag: { id: 't1', name: 'Pure Silk', description: '', revision: 1 },
+		});
+		expect(await tags.save(tag('t2', 'pure  SILK'), null)).toEqual({ saved: false, reason: 'name_taken' });
+		await tags.save(tag('t2', 'Tant'), null);
+		expect(await tags.save(tag('t2', 'PureSilk'), 1)).toEqual({ saved: false, reason: 'name_taken' });
+		expect(await tags.save(tag('t2', 'Tant', 'Cotton of Bengal'), 0)).toEqual({ saved: false, reason: 'stale' });
+		expect(await tags.save(tag('t2', 'Tant', 'Cotton of Bengal'), 1)).toMatchObject({
+			saved: true,
+			tag: { id: 't2', description: 'Cotton of Bengal', revision: 2 },
+		});
+		expect(await tags.findById('t2')).toMatchObject({ name: 'Tant', revision: 2, updatedAt: expect.any(String) });
+		expect(await tags.findById('none')).toBeNull();
+
+		// A second save under one id is not a name taken, and any refusal of the server is passed on.
+		await expect(tags.save(tag('t1', 'Jamdani'), null)).rejects.toMatchObject({ code: 11000 });
+		vi.spyOn(ProductTagModel, 'create').mockRejectedValueOnce({ code: 11000 });
+		await expect(tags.save(tag('t3', 'Jamdani'), null)).rejects.toEqual({ code: 11000 });
+	});
+
+	it('lists by words in the name or description, in the order asked, and finds tags by their names', async () => {
+		await put(
+			ProductTagModel,
+			row('t1', 'Silk 10', { description: 'Heavy' }),
+			row('t2', 'Silk 2', { description: 'Light' }),
+			row('t3', 'silk 1', { description: 'heavy border' }),
+			row('t4', 'C++ (test)', { createdAt: new Date(AT), updatedAt: new Date(NOW) }),
+		);
+		const list = async (over: Doc = {}) => {
+			const { items, total } = await tags.list({
+				sort: 'name',
+				direction: 'asc',
+				page: 1,
+				pageSize: 10,
+				...over,
+			} as never);
+			return [items.map((one) => one.name), total];
+		};
+		// Numbers in names count as numbers.
+		expect(await list()).toEqual([['C++ (test)', 'silk 1', 'Silk 2', 'Silk 10'], 4]);
+		expect(await list({ direction: 'desc', pageSize: 2 })).toEqual([['Silk 10', 'Silk 2'], 4]);
+		expect(await list({ pageSize: 3, page: 2 })).toEqual([['Silk 10'], 4]);
+		expect(await list({ search: ' heavy silk ' })).toEqual([['silk 1', 'Silk 10'], 2]);
+		expect(await list({ search: 'c++ (' })).toEqual([['C++ (test)'], 1]);
+		expect((await tags.findById('t4'))?.createdAt).toBe(AT);
+		expect(await tags.options()).toEqual([
+			{ id: 't4', name: 'C++ (test)' },
+			{ id: 't3', name: 'silk 1' },
+			{ id: 't2', name: 'Silk 2' },
+			{ id: 't1', name: 'Silk 10' },
+		]);
+		// By name only, every word of it.
+		expect((await tags.idsNamed('silk 1')).sort()).toEqual(['t1', 't3']);
+		expect(await tags.idsNamed('heavy')).toEqual([]);
+		expect(await tags.idsNamed('  ')).toEqual([]);
+	});
+
+	it('holds the tags still there while something that names them is saved', async () => {
+		await put(ProductTagModel, row('t1', 'Silk'), row('t2', 'Tant'));
+		expect(await transactions.withTransaction(async () => tags.hold(['t2', 'gone', 't1', 't2']))).toEqual([
+			't2',
+			't1',
+		]);
+		expect((await allStored(ProductTagModel)).map((one) => one['claims'])).toEqual([1, 1]);
+		expect(await tags.hold([])).toEqual([]);
+	});
+
+	it('counts the products of each tag, puts tags on and off one product, and removes a tag everywhere', async () => {
+		await put(ProductTagModel, row('t1', 'Silk'), row('t2', 'Tant'));
+		await put(
+			ProductModel,
+			product('p1', { tags: ['t1', 't2'] }),
+			product('p2', { tags: ['t2'] }),
+			product('p3', { tags: [] }),
+		);
+		expect(await tags.productCounts(['t1', 't2', 't9'])).toEqual(
+			new Map([
+				['t1', 1],
+				['t2', 2],
+			]),
+		);
+		expect(await tags.productCounts([])).toEqual(new Map());
+
+		expect(await tags.changeOnProduct('p2', { putOn: ['t1', 't1', 't2'], takeOff: [] })).toBe(true);
+		expect(await tags.changeOnProduct('p2', { putOn: ['t1'], takeOff: ['t9'] })).toBe(false);
+		expect(await tags.changeOnProduct('p1', { putOn: [], takeOff: ['t1'] })).toBe(true);
+		expect(await tags.changeOnProduct('p3', { putOn: ['t2'], takeOff: ['t1'] })).toBe(true);
+		expect(await tags.changeOnProduct('gone', { putOn: ['t2'], takeOff: [] })).toBe(false);
+		expect(await tagsOf()).toEqual([
+			['p1', ['t2']],
+			['p2', ['t2', 't1']],
+			['p3', ['t2']],
+		]);
+
+		expect(await transactions.withTransaction(async () => tags.remove('t2'))).toBe(3);
+		expect(await tagsOf()).toEqual([
+			['p1', []],
+			['p2', ['t1']],
+			['p3', []],
+		]);
+		expect((await tags.options()).map((one) => one.id)).toEqual(['t1']);
+	});
+
+	it('names the sales, launches and coupons that still need a tag', async () => {
+		const event = (id: string, type: string, status: string, over: Doc = {}): Doc => ({
+			_id: id,
+			type,
+			status,
+			name: `Event ${id}`,
+			...(type === 'sale'
+				? { sale: { tags: [{ tagId: 't1' }, { tagId: 't1' }, { tagId: 't2' }] }, launch: {} }
+				: { launch: { tagIds: ['t1'] }, sale: {} }),
+			launchReport: null,
+			...over,
+		});
+		await put(
+			ShopEventModel,
+			event('e1', 'sale', 'live'),
+			event('e2', 'sale', 'ended'),
+			event('e3', 'launch', 'scheduled'),
+			// A launch that ran has read its tags already; one going live still reads them.
+			event('e4', 'launch', 'live', { launchReport: { products: 3 } }),
+			event('e5', 'launch', 'live'),
+			event('e6', 'sale', 'draft', { sale: { tags: [{ tagId: 't9' }] } }),
+		);
+		const coupon = (id: string, over: Doc = {}): Doc => ({
+			_id: id,
+			code: id.toUpperCase(),
+			scope: { tagIds: ['t2'] },
+			validUntil: null,
+			deletedAt: null,
+			...over,
+		});
+		await put(
+			CouponModel,
+			coupon('puja10', { scope: { tagIds: ['t2', 't1'] } }),
+			// Over at its end itself; one that ends a moment later still counts.
+			coupon('now', { validUntil: NOW }),
+			coupon('today', { validUntil: new Date(Date.parse(NOW) + 1).toISOString() }),
+			coupon('over', { validUntil: '2026-12-24T05:59:59.000Z' }),
+			coupon('binned', { deletedAt: AT }),
+		);
+		expect(await tags.uses(['t1', 't2', 't3'], now())).toEqual(
+			new Map([
+				[
+					't1',
+					[
+						{ kind: 'sale', id: 'e1', name: 'Event e1' },
+						{ kind: 'launch', id: 'e3', name: 'Event e3' },
+						{ kind: 'launch', id: 'e5', name: 'Event e5' },
+						{ kind: 'coupon', id: 'puja10', name: 'PUJA10' },
+					],
+				],
+				[
+					't2',
+					[
+						{ kind: 'sale', id: 'e1', name: 'Event e1' },
+						{ kind: 'coupon', id: 'puja10', name: 'PUJA10' },
+						{ kind: 'coupon', id: 'today', name: 'TODAY' },
+					],
+				],
+			]),
+		);
+		// Asked of one tag, the answer names that one only.
+		const ofSecond = await tags.uses(['t2'], now());
+		expect([...ofSecond.keys()]).toEqual(['t2']);
+		expect(ofSecond.get('t2')?.map((use) => use.id)).toEqual(['e1', 'puja10', 'today']);
+		expect(await tags.uses([], now())).toEqual(new Map());
+		// A coupon that ends at 11:59 pm needs its tag to the end of that minute.
+		await put(CouponModel, coupon('night', { scope: { tagIds: ['t3'] }, validUntil: '2026-12-26T18:29:00.000Z' }));
+		const ofThird = async (moment: string) => (await tags.uses(['t3'], new Date(moment))).get('t3')?.length ?? 0;
+		expect([await ofThird('2026-12-26T18:29:59.999Z'), await ofThird('2026-12-26T18:30:00.000Z')]).toEqual([1, 0]);
+	});
+
+	describe('what the catalogue answers beside them', () => {
+		const saree = sampleProducts[0] as Product;
+		const save = (id: string, over: Partial<Product> = {}) =>
+			products.save({ ...saree, id, slug: id, sku: id.toUpperCase(), tags: [], ...over });
+		const ids = (rows: Product[]) => rows.map((one) => one.id);
+
+		it('finds by tag for the admin only, and never writes the tags of a product already there', async () => {
+			await save('p1', { tags: ['t1'] });
+			await save('p2', { tags: ['t2'], title: { en: 'Dhakai Jamdani' } });
+			await save('p1', { tags: ['t9'], title: { en: 'Banarasi' } });
+			expect((await stored(ProductModel, 'p1'))?.['tags']).toEqual(['t1']);
+			const found = async (filter: Doc) => ids((await products.list(filter as never)).items).sort();
+			expect(await found({ audience: 'admin', tagIds: ['t1'] })).toEqual(['p1']);
+			expect(await found({ tagIds: ['t1'] })).toEqual(['p1', 'p2']);
+			expect(await found({ audience: 'admin', search: 'jamdani', searchTagIds: ['t1'] })).toEqual(['p1', 'p2']);
+			expect(await found({ audience: 'admin', search: 'jamdani', searchTagIds: [] })).toEqual(['p2']);
+			expect(await found({ search: 'jamdani', searchTagIds: ['t1'] })).toEqual(['p2']);
+			expect(await products.storedCategoryIds('p1')).toEqual(['cat_pure_silk']);
+			expect(await products.storedCategoryIds('gone')).toEqual([]);
+		});
+
+		it('counts the products on a measurement form, and names live ones whose form is gone', async () => {
+			const madeToMeasure = [
+				{ code: 'blouse', label: { en: 'Blouse' }, role: 'stitching', terms: [{ requiresMeasurements: true }] },
+			];
+			await put(AddonTemplateModel, { _id: 'at1', code: 'blouse-form' });
+			for (const [id, over] of [
+				['p1', { addonTemplateCode: 'blouse-form' }],
+				['p2', { addonTemplateCode: 'blouse-form', status: 'draft' }],
+				['p3', { addonTemplateCode: 'blouse-form', status: 'discontinued' }],
+				['p4', { addonTemplateCode: 'lost-form' }],
+				['p5', { addonTemplateCode: 'lost-form', status: 'draft' }],
+				['p6', { addonTemplateCode: 'lost-form', optionGroups: [] }],
+				['p7', { addonTemplateCode: 'lost-form' }],
+			] as const) {
+				await save(id);
+				await ProductModel.collection.updateOne(
+					{ _id: id } as never,
+					{ $set: { optionGroups: madeToMeasure, ...over } } as never,
+				);
+			}
+			expect(await products.usingAddonTemplate('blouse-form')).toEqual({ count: 2, skus: ['P1', 'P2'] });
+			expect(await products.usingAddonTemplate('none')).toEqual({ count: 0, skus: [] });
+			expect(ids(await products.listLiveWithoutAddonTemplate(10))).toEqual(['p4', 'p7']);
+			expect(ids(await products.listLiveWithoutAddonTemplate(1))).toEqual(['p4']);
+		});
+
+		it('reads every HSN code in use once, and the live products a code reaches', async () => {
+			await save('p1', { hsnCode: '5007' });
+			await save('p2', { hsnCode: null });
+			await save('p3', { hsnCode: null, categoryIds: ['cat_tant'] });
+			await save('p4', { hsnCode: '5208', status: 'draft' });
+			await save('p5', { hsnCode: '5007', type: 'bundle' });
+			await put(
+				ProductVariantModel,
+				{ _id: 'v3', productId: 'p3', taxProfile: { hsnCode: '6206' } },
+				{ _id: 'v1', productId: 'p1', taxProfile: { hsnCode: '5007' } },
+				{ _id: 'v2', productId: 'p2', taxProfile: { hsnCode: null } },
+			);
+			expect((await products.liveHsnCodes()).sort()).toEqual(['5007', '6206']);
+			const under = async (codes: string[], categoryIds: string[], limit = 10) =>
+				ids(await products.listLiveUnderHsn({ codes, categoryIds, limit }));
+			expect(await under(['5007'], [])).toEqual(['p1']);
+			// A product with no code of its own takes its main category's.
+			expect(await under(['5007'], ['cat_pure_silk'])).toEqual(['p1', 'p2']);
+			expect(await under(['5007'], ['cat_pure_silk'], 1)).toEqual(['p1']);
+			expect(await under(['6206'], [])).toEqual(['p3']);
+			expect(await under(['5208'], [])).toEqual([]);
+		});
+	});
+});

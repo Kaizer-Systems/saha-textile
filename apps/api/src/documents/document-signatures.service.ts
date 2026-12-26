@@ -33,6 +33,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -102,7 +103,7 @@ export class DocumentSignaturesService {
 		const by = await this.superAdmin(principal);
 		const bytes = Uint8Array.from(Buffer.from(body.png, 'base64'));
 		const refusal = signatureRefusal(bytes);
-		if (refusal) throw new BadRequestException({ code: `document_signature_${refusal}` });
+		if (refusal) throw new BadRequestException(accountsRefusal(`document_signature_${refusal}`));
 		const id = `dsg_${randomUUID()}`;
 		await this.storage.upload({
 			key: signatureKey(id),
@@ -134,13 +135,13 @@ export class DocumentSignaturesService {
 	): Promise<DocumentFormat> {
 		const by = await this.superAdmin(principal);
 		const format = await this.formats.findById(formatId);
-		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
+		if (!format) throw new NotFoundException(accountsRefusal('document_format_not_found'));
 		const block = format.blocks.find((item) => item.id === body.blockId && item.type === 'signature');
 		const spec = DOCUMENT_SPECS[format.doc].blocks.find((item) => item.type === 'signature');
 		if (!block || !spec?.fields.some((field) => SIGNATORY_FIELDS.includes(field)))
-			throw new BadRequestException({ code: 'document_signature_no_place' });
+			throw new BadRequestException(accountsRefusal('document_signature_no_place'));
 		if (body.signatureId && !(await this.signatures.findById(body.signatureId)))
-			throw new NotFoundException({ code: 'document_signature_not_found' });
+			throw new NotFoundException(accountsRefusal('document_signature_not_found'));
 		const from = new Date().toISOString();
 		const blocks = format.blocks.map((item) =>
 			item === block
@@ -152,7 +153,7 @@ export class DocumentSignaturesService {
 				: item,
 		);
 		const saved = await this.formats.update({ ...format, blocks, updatedBy: by }, format.version);
-		if (!saved) throw new ConflictException({ code: 'document_format_changed' });
+		if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
 		await this.log(
 			by,
 			body.signatureId ? 'document_format.signature.use' : 'document_format.signature.remove',
@@ -204,7 +205,7 @@ export class DocumentSignaturesService {
 
 	private async superAdmin(principal: AuthenticatedPrincipal | undefined): Promise<string> {
 		if (!principal || !(await this.mayChange(principal)))
-			throw new ForbiddenException({ code: 'document_signature_super_admin_only' });
+			throw new ForbiddenException(accountsRefusal('document_signature_super_admin_only'));
 		return principal.userId;
 	}
 

@@ -31,21 +31,37 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Refunds waiting for the gateway',
 		about: 'Asks CCAvenue again about refunds it has not answered, and saves each answer on its refund voucher',
 	},
+	'credit-reminder-round': {
+		title: 'Payment reminders for invoices on credit',
+		about: 'Emails the payment reminders of a tax invoice on credit once it was sent to its buyer: weekly, before the due day, on it and past it, while money is still due and the message is switched on',
+	},
 	'undo-send': {
 		title: 'Emails waiting out Undo send',
 		about: 'Sends the Inbox’s emails once their Undo time is over',
+	},
+	'account-message-round': {
+		title: 'Sign-in codes and reset links left over',
+		about: 'Sends the sign-in codes and password reset links whose server stopped between answering and sending; normally there are none',
 	},
 	'contact-messages': {
 		title: 'Contact Us messages',
 		about: 'Puts messages from the Contact Us form into the mailbox again when the first try did not go through',
 	},
+	'notification-plan-round': {
+		title: 'Message limits',
+		about: 'Starts each channel’s message count again when its day, week or month is over, and turns a channel off at its limit when it is set to',
+	},
 	'event-clock': {
 		title: 'Sale events',
 		about: 'Starts and ends launches and sales on time',
 	},
+	'event-message': {
+		title: 'Sale and launch messages',
+		about: 'Emails a published sale or launch to the people who agreed to offers, once each, and stops when the event is cancelled',
+	},
 	'held-offer-sms': {
-		title: 'Offer SMS held for the morning',
-		about: 'Sends the sale and launch SMS published outside the hours offer SMS may go, once those hours open, unless the person turned SMS offers off or the event ended',
+		title: 'Offer SMS by each country’s hours',
+		about: 'Sends each sale and launch SMS when the sending hours of its number’s country open (Settings › Offer SMS hours, in all of a country’s zones), at most as many a day as that country allows, unless the person turned SMS offers off or the event ended',
 	},
 	'payroll-drafts': {
 		title: 'Payroll drafts',
@@ -54,6 +70,14 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	'recurring-entries': {
 		title: 'Recurring entries',
 		about: 'Makes the draft of each rent or repeating entry on its day',
+	},
+	'countries-not-offered-names': {
+		title: 'Names of the countries we don’t offer',
+		about: 'Brings the names and calling codes on Settings › Countries we don’t offer up to date with the shop’s country data',
+	},
+	'voucher-reversals': {
+		title: 'Planned reversals',
+		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',
 	},
 	'cash-suspense': {
 		title: 'Cash in suspense',
@@ -70,7 +94,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'worker-search-outbox': {
 		title: 'Search changes',
-		about: 'Sends product changes that could not reach the search at once',
+		about: 'Works out the stock of sets whose pieces sold, and sends product changes that wait to the search',
 	},
 	'worker-page-go-live-waiting': {
 		title: 'Page Builder pages waiting to go live',

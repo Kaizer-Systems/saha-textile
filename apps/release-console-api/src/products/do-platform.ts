@@ -9,6 +9,7 @@ import {
 	col,
 	fact,
 	field,
+	india,
 	int,
 	list,
 	note,
@@ -845,7 +846,7 @@ export const nfsScreen = resource({
 		submit: 'Take snapshot',
 		fields: (_ctx, s) => [
 			field('name', 'Snapshot name', 'text', {
-				value: `${str(s?.['name'])}-${new Date().toISOString().slice(0, 10)}`,
+				value: `${str(s?.['name'])}-${india(new Date().toISOString()).slice(0, 10)}`,
 			}),
 		],
 		cost: 'Snapshots are billed per GiB stored.',

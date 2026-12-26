@@ -7,20 +7,27 @@ import type {
 	NotificationChannelSettings,
 	NotificationTemplate,
 } from '@saha-textile/contracts';
+import { COMMUNICATION_USES } from '@saha-textile/contracts';
 import {
+	isSecurityTemplate,
 	offerAllowedTo,
-	withinPromotionalHours,
+	templateProviderId,
+	SMS_COUNTRY_NOT_OFFERED,
+	smsCountryNotOffered,
 	type CommunicationSendGate,
 	type MarketingConsentRepository,
 	type MessageOutboxRepository,
+	type MobileCountryCheck,
 	type NotificationKind,
 	type NotificationMessage,
 	type NotificationPort,
+	type NotificationReadiness,
 	type NotificationResult,
 	type NotificationSendCheck,
 	type NotificationStop,
 	type NotificationSettingsRepository,
 	type NotificationTemplateRepository,
+	type SmsSendWindow,
 } from '@saha-textile/core-domain';
 
 import { attachmentProblem } from './attachments.js';
@@ -46,6 +53,13 @@ export interface Msg91NotificationAdapterDeps {
 	offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	/** Settings › Communications: a message switched off on a channel is not sent. */
 	gate?: Pick<CommunicationSendGate, 'allows'>;
+	/**
+	 * Each number's offer SMS sending window (owner, 24 Dec 2026): the hours of its country, in all its zones. Without
+	 * it no marketing SMS goes (fail closed).
+	 */
+	smsWindow?: Pick<SmsSendWindow, 'openFor'>;
+	/** Settings › Countries we don't offer (owner, 24 Dec 2026): no SMS goes to a number of a listed country. */
+	countries?: MobileCountryCheck;
 	fetchImpl?: Msg91Fetch;
 	now?: () => Date;
 	idFactory?: () => string;
@@ -57,7 +71,7 @@ export interface Msg91NotificationAdapterDeps {
  * Kill-switches / plan limits / marketing consent / outbox live here so auth/CRM
  * callers stay provider-agnostic. Authkey is constructor-only (API env).
  */
-export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck {
+export class Msg91NotificationAdapter implements NotificationPort, NotificationSendCheck, NotificationReadiness {
 	private readonly client: Msg91HttpClient;
 	private readonly config: Msg91AdapterConfig;
 	private readonly settings: NotificationSettingsRepository;
@@ -65,6 +79,8 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 	private readonly outbox: MessageOutboxRepository;
 	private readonly offers: Pick<MarketingConsentRepository, 'findByCustomer' | 'findByGuestEmail'>;
 	private readonly gate: Pick<CommunicationSendGate, 'allows'> | null;
+	private readonly smsWindow: Pick<SmsSendWindow, 'openFor'> | null;
+	private readonly countries: MobileCountryCheck | null;
 	private readonly now: () => Date;
 	private readonly idFactory: () => string;
 
@@ -75,6 +91,8 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		this.outbox = deps.outbox;
 		this.offers = deps.offers;
 		this.gate = deps.gate ?? null;
+		this.smsWindow = deps.smsWindow ?? null;
+		this.countries = deps.countries ?? null;
 		this.now = deps.now ?? (() => new Date());
 		this.idFactory = deps.idFactory ?? (() => `outbox_${randomUUID()}`);
 		this.client = new Msg91HttpClient({
@@ -91,23 +109,39 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 
 	/**
 	 * Whether a kind of message would be tried now, by the checks `send` makes before MSG91 and in its order, reading
-	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take), the template set to
-	 * disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
+	 * only: the two switches, a place left in the period's plan (what `reserveUsage` would take; a security message
+	 * needs none), the template set to disabled. Consent and files depend on the one message, so `send` keeps them. A missing template or ID is a fault
 	 * `send` records as failed, not a switch, so it is not a stop.
 	 */
 	async stoppedNow(kind: NotificationKind): Promise<NotificationStop | null> {
 		const off = await this.switchedOff(kind);
 		if (off) return off;
-		if (!planHasRoom(await this.settings.findSettings(kind.channel, kind.category))) return 'suppressed_plan_limit';
+		const held =
+			!isSecurityTemplate(kind.templateKey, COMMUNICATION_USES) &&
+			!planHasRoom(await this.settings.findSettings(kind.channel, kind.category));
+		if (held) return 'suppressed_plan_limit';
 		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
 		return template && templateDisabled(template) ? 'template_disabled' : null;
 	}
 
-	/** The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. */
+	/** Whether a message of this kind would reach MSG91: not stopped, and its template has an MSG91 id on the channel. */
+	async canGo(kind: NotificationKind): Promise<boolean> {
+		if (await this.stoppedNow(kind)) return false;
+		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
+		return !!template && template.channel === kind.channel && !!templateProviderId(template);
+	}
+
+	/**
+	 * The channel's kill switch for the category wins; then the message's own switch on Settings › Communications. A
+	 * channel its limit turned off still carries security messages: only a person's switch stops them.
+	 */
 	private async switchedOff(
 		kind: NotificationKind,
 	): Promise<'suppressed_channel_disabled' | 'suppressed_use_disabled' | null> {
-		if (!(await this.isChannelEnabled(kind.channel, kind.category))) return 'suppressed_channel_disabled';
+		const settings = await this.settings.findSettings(kind.channel, kind.category);
+		const passesLimit = !!settings?.stoppedAtLimitAt && isSecurityTemplate(kind.templateKey, COMMUNICATION_USES);
+		// A missing row is an open channel (before the admin's rows are seeded).
+		if (settings?.enabled === false && !passesLimit) return 'suppressed_channel_disabled';
 		if (this.gate && !(await this.gate.allows(kind.templateKey, kind.channel))) return 'suppressed_use_disabled';
 		return null;
 	}
@@ -156,11 +190,17 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		if (off) {
 			return this.finish(outboxEntryId, off, null, null);
 		}
+		if (await smsCountryNotOffered(message, this.countries)) {
+			return this.finish(outboxEntryId, 'suppressed_country_not_offered', null, SMS_COUNTRY_NOT_OFFERED);
+		}
 
 		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a
-		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted.
+		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted. A security message is
+		// counted the same way and goes whatever the limit says: a sign-in code never waits for next month's plan.
 		const usage = { channel: message.channel, category: message.category, by: 1 };
-		if (!(await this.settings.reserveUsage(usage))) {
+		if (isSecurityTemplate(message.templateKey, COMMUNICATION_USES)) {
+			await this.settings.incrementUsage(usage);
+		} else if (!(await this.settings.reserveUsage(usage))) {
 			return this.finish(outboxEntryId, 'suppressed_plan_limit', null, null);
 		}
 		let result: NotificationResult | null = null;
@@ -183,8 +223,9 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 			if (!allowed) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, null);
 			}
-			// Promotional SMS only in the hours operators allow (dated rule data, read at the moment of sending).
-			if (message.channel === 'sms' && !withinPromotionalHours(this.now())) {
+			// Promotional SMS only inside the window of the number's country (dated rule data, all its zones, read at the
+			// moment of sending); no window to read: none goes.
+			if (message.channel === 'sms' && !(await this.smsWindow?.openFor(message.destination, this.now()))) {
 				return this.finish(outboxEntryId, 'suppressed_no_consent', null, 'Outside promotional SMS hours');
 			}
 		}
@@ -202,7 +243,7 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 			return this.finish(outboxEntryId, 'failed', null, 'Notification template is disabled');
 		}
 
-		const providerTemplateId = resolveProviderTemplateId(template);
+		const providerTemplateId = templateProviderId(template);
 		if (!providerTemplateId) {
 			return this.finish(
 				outboxEntryId,
@@ -222,7 +263,13 @@ export class Msg91NotificationAdapter implements NotificationPort, NotificationS
 		});
 
 		if (!toolResult.ok) {
-			return this.finish(outboxEntryId, 'failed', toolResult.providerMessageId, toolResult.errorMessage);
+			const failed = await this.finish(
+				outboxEntryId,
+				'failed',
+				toolResult.providerMessageId,
+				toolResult.errorMessage,
+			);
+			return { ...failed, providerAsked: true };
 		}
 
 		return this.finish(outboxEntryId, 'sent', toolResult.providerMessageId, null, nowIso);
@@ -273,26 +320,4 @@ function templateDisabled(template: NotificationTemplate): boolean {
 
 function hashDestination(destination: string): string {
 	return createHash('sha256').update(destination).digest('hex');
-}
-
-/**
- * Email: the MSG91 email template ID stored in `emailTemplateId` (`saha_textile_email_<key>`, owner 22 Dec 2026), never worked out
- * from the key, so a template not yet registered fails as "Provider template id missing" instead of reaching MSG91.
- * SMS: the MSG91 SMS template ID in `msg91SmsTemplateId` (templates brief question f), never the DLT template ID in
- * `dltTemplateId`: MSG91 knows a template by its own ID, given when the DLT-approved template is added there.
- * WhatsApp: approved template name/id in `whatsappTemplateId`.
- */
-export function resolveProviderTemplateId(template: NotificationTemplate): string | null {
-	switch (template.channel) {
-		case 'email':
-			return template.emailTemplateId;
-		case 'sms':
-			return template.msg91SmsTemplateId;
-		case 'whatsapp':
-			return template.whatsappTemplateId;
-		default: {
-			const _exhaustive: never = template.channel;
-			return _exhaustive;
-		}
-	}
 }

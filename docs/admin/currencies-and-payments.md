@@ -4,7 +4,7 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts
@@ -22,7 +22,7 @@ source_of_truth:
 
 # Currencies and payment method
 
-Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added and the result rounded to two decimals, half away from zero. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone. The rates are kept on **Currencies** (`/currency`) in the sidebar, and the gateway for each currency on **Settings › General › Payment method**.
+Product prices are always stored in rupees. A shopper who picks another currency sees each price converted at the active rate, with the PayPal markup added and the result rounded to two decimals, half away from zero. The currency also chooses the payment gateway: rupees go to the active INR gateway, and every other currency goes to PayPal. The delivery country never changes the currency, and the currency never changes the shipping zone. The rates are kept on **Currencies** (`/currency`) in the sidebar, and the gateway for each currency on the **Online payment gateways** tab of **Settings › General**.
 
 ## Currencies page (`/currency`)
 
@@ -75,13 +75,15 @@ One row per launch currency, then any other stored currency:
 
 The pencil opens a popup to type the rate in rupees per unit and switch the currency on or off. A typed rate replaces the stored one until the next daily fetch, if the fetch is on. Rupees have no rate. A currency with no rate is hidden from the shop's currency picker.
 
-## Settings › General › Payment method
+## Settings › General › Online payment gateways
 
 A table shows which gateway takes each currency: ₹ goes to the active INR gateway, chosen in the select (`ccavenue`, `razorpay` or "None", which stops rupee payments). Razorpay shows "not built yet" and cannot be chosen, because the API's `built` flag for it is false; CCAvenue and PayPal are built. Every other currency goes to PayPal. Shoppers never see a gateway name.
 
-Two switches control the shopper popups:
+The choice is the whole company's, so it is changed by someone who may edit settings and works at every location. Anyone else who sees Settings reads it, with every box greyed.
 
-- **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the cart, so a payer inside India can switch to ₹.
+Two switches turn the shopper popups on and off (`popups` in the settings). `paymentPopup` in `packages/core-domain/src/orders/shop-payment.ts` picks the popup after an unfinished payment and reads them; with its popup off, the shopper gets the line saying the payment didn't go through.
+
+- **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the checkout, so a payer inside India can switch to ₹.
 - **If the INR gateway rejects a card from abroad**: show "Switch to your region's currency" when the gateway's reason says so and the shop sells another currency (not while PayPal's keys are missing).
 
 Tabs for PayPal, CCAvenue and Razorpay each show the same rows:
@@ -101,20 +103,20 @@ This tab saves through the Settings page's own Save button, and only when someth
 
 ## API
 
-| Route                             | Permission                      | Does                                                                                                   |
-| --------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET /admin/fx`                   | `currency.index`                | Settings, the currency rows, whether the markup is editable for this admin                             |
-| `POST /admin/fx/settings`         | `currency.edit` (+ super admin) | Source, markup, daily fetch; refused when the revision is stale                                        |
-| `POST /admin/fx/currencies/:code` | `currency.edit`                 | A typed rate in rupees per unit, and on/off                                                            |
-| `POST /admin/fx/fetch-now`        | `currency.edit`                 | Fetches from ExchangeRate-API now                                                                      |
-| `GET /admin/payments/routing`     | `setting.index`                 | Gateway routing settings, which gateways are built, whether keys are set                               |
-| `POST /admin/payments/routing`    | `setting.edit`                  | Saves routing; refuses a gateway that isn't built, one switched on without a bank, and an unknown bank |
+| Route                             | Permission                        | Does                                                                                                   |
+| --------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET /admin/fx`                   | `currency.index`                  | Settings, the currency rows, whether the markup is editable for this admin                             |
+| `POST /admin/fx/settings`         | `currency.edit` (+ super admin)   | Source, markup, daily fetch; refused when the revision is stale                                        |
+| `POST /admin/fx/currencies/:code` | `currency.edit`                   | A typed rate in rupees per unit, and on/off                                                            |
+| `POST /admin/fx/fetch-now`        | `currency.edit`                   | Fetches from ExchangeRate-API now                                                                      |
+| `GET /admin/payments/routing`     | `setting.index`                   | Gateway routing settings, which gateways are built, whether keys are set                               |
+| `POST /admin/payments/routing`    | `setting.edit`, at every location | Saves routing; refuses a gateway that isn't built, one switched on without a bank, and an unknown bank |
 
 Every change is written to the audit log.
 
 ### Refusals
 
-A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency`, `gateway_not_built`, `pay_bank_needed` (a gateway switched on without a bank) and `pay_bank_unknown` (a bank account that does not exist), all 400. The admin reads them with `refusalCodes` and shows its own translated words; these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
+A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency`, `unknown_currency`, `gateway_not_built`, `pay_bank_needed` (a gateway switched on without a bank) and `pay_bank_unknown` (a bank account that does not exist), all 400. The admin reads them with `refusalCodes` and shows its own translated words; these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
 
 ## Data
 

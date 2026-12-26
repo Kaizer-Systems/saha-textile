@@ -15,6 +15,7 @@ export const USER_ROLE_REFUSALS = [
 	'system_role_closed',
 	'person_above_you',
 	'last_administrator',
+	'see_needed_by_extra',
 	'role_in_use',
 	'invitation_void',
 	'staff_id_needs_english_name',

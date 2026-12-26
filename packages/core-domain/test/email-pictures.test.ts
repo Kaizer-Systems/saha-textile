@@ -8,6 +8,7 @@ import {
 	isEmailPictureKey,
 	keptAfterReplace,
 	publicKeys,
+	remakePhotosStoppedAtFirstHome,
 	storedKeys,
 } from '../src/index';
 
@@ -24,7 +25,7 @@ const file = (storageKey: string, role: string, versionId: string | null = null)
 	roleVersion: 1,
 	versionId,
 });
-const EMAIL_NEW = 'email/med_e/red-banarasi-300w-1f3a9c2e.jpg';
+const EMAIL_NEW = 'media/email/med_e/red-banarasi-300w-1f3a9c2e.jpg';
 const EMAIL_OLD = 'media/med_e/red-banarasi-email-thumb-300w-0a1b2c3d.jpg';
 const CARD = 'media/med_e/product-3x4-white/red-banarasi-card-400w-9f8e7d6c.webp';
 const photo = {
@@ -112,6 +113,10 @@ describe('email pictures (media step 3f)', () => {
 		const now = new Date('2026-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_2y', now)).toBe('2024-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_1y', now)).toBe('2025-11-16T10:00:00.000Z');
+		// 29 February has no day a year back: its month's last one, not 1 March.
+		expect(emailPictureCutoff('over_1y', new Date('2028-02-29T10:00:00.000Z'))).toBe('2027-02-28T10:00:00.000Z');
+		// 01:30 on 1 March in India, still 29 February in UTC.
+		expect(emailPictureCutoff('over_2y', new Date('2028-02-29T20:00:00.000Z'))).toBe('2026-02-28T20:00:00.000Z');
 	});
 
 	it('give an email its photo: the largest email picture, else a card picture, else nothing', () => {
@@ -135,5 +140,34 @@ describe('email pictures (media step 3f)', () => {
 		);
 		// Not public, or not processed yet: nothing to show.
 		expect(emailPictureUrl({ ...shown, visibility: 'private' } as MediaAsset, url)).toBe('');
+	});
+});
+
+describe('photos that stopped at their first home', () => {
+	it('are all sent to be made again, a batch after another', async () => {
+		const ids = Array.from({ length: 1_000 }, (_, at) => `med_${String(at).padStart(4, '0')}`);
+		const sent: unknown[] = [];
+		const asked: Array<string | null> = [];
+		const count = await remakePhotosStoppedAtFirstHome({
+			stopped: async (after, limit) => {
+				asked.push(after);
+				return ids.filter((id) => after === null || id > after).slice(0, limit);
+			},
+			queue: { enqueue: async (job: unknown) => void sent.push(job) } as never,
+		});
+		expect(count).toBe(1_000);
+		expect(sent).toHaveLength(1_000);
+		expect(sent[0]).toEqual({ type: 'reprocess', assetId: 'med_0000', reason: 'primary' });
+		expect(asked.length).toBeGreaterThan(1);
+		expect(asked[0]).toBeNull();
+	});
+
+	it('sends nothing when none stopped', async () => {
+		await expect(
+			remakePhotosStoppedAtFirstHome({
+				stopped: async () => [],
+				queue: { enqueue: async () => undefined } as never,
+			}),
+		).resolves.toBe(0);
 	});
 });

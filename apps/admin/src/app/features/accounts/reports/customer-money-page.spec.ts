@@ -30,6 +30,11 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 
+/** The two ledgers as the company's own chart names them. */
+const LEDGERS = {
+	advances: { name: 'Customer advances', group: 'Current liabilities' },
+	wallet: { name: 'Store wallet', group: 'Other liabilities' },
+};
 const report = (over: Partial<CustomerMoneyReport> = {}): CustomerMoneyReport => ({
 	asAt: '2026-12-22',
 	rows: [
@@ -57,7 +62,7 @@ const report = (over: Partial<CustomerMoneyReport> = {}): CustomerMoneyReport =>
 		},
 	],
 	totals: { paidNotInvoiced: 315_000, held: 260_000, wallet: 75_000, total: 650_000 },
-	books: { advances: 575_000, wallet: 75_000 },
+	books: { advances: 575_000, wallet: 75_000, tied: true, ledgers: LEDGERS },
 	...over,
 });
 
@@ -92,7 +97,15 @@ describe('the Customer money we hold page', () => {
 		await settle(fixture);
 		expect(el.querySelectorAll('tbody tr')).toHaveLength(3);
 		expect(el.textContent).toContain('ST-2612-532001');
-		expect(page.booksLine()?.key).toBe('cm_books_tied');
+		expect(page.booksLine()).toMatchObject({
+			key: 'cm_books_tied',
+			params: { advancesName: 'Customer advances', advancesGroup: 'Current liabilities', advances: '₹5,750.00' },
+		});
+		// "22 Dec" in the report's own year, the year named for an older day.
+		expect([page.since('2026-12-22', '2026-12-22'), page.since('2025-12-22', '2026-12-22')]).toEqual([
+			'22 Dec',
+			'22 Dec 2025',
+		]);
 		expect(page.link({ kind: 'customer', partyId: 'cus_1' })).toEqual(['/customer/edit', 'cus_1']);
 		expect(page.link({ kind: 'business', partyId: 'biz_1' })).toEqual(['/businesses', 'biz_1']);
 		expect(page.link({ kind: 'guest', partyId: 'ord_9' })).toEqual(['/order/details', 'ord_9']);
@@ -104,14 +117,25 @@ describe('the Customer money we hold page', () => {
 		expect(el.textContent).toContain('cm_none');
 	});
 
-	it('says when the books show other money, or are not set up, and nothing before the report comes', async () => {
-		const differ = mount(() => of(report({ books: { advances: 1, wallet: 75_000 } })));
+	it('says when the server finds other money in the books, or none set up, and nothing before the report comes', async () => {
+		const differ = mount(() => of(report({ books: { advances: 1, wallet: 75_000, tied: false } })));
 		expect([differ.page.booksLine(), differ.page.rows()]).toEqual([null, []]);
 		await settle(differ.fixture);
-		expect(differ.page.booksLine()?.key).toBe('cm_books_differ');
-		const wallet = mount(() => of(report({ books: { advances: 575_000, wallet: 1 } })));
+		expect(differ.page.booksLine()).toMatchObject({
+			key: 'cm_books_differ',
+			params: {
+				advancesName: '',
+				advancesGroup: '',
+				walletPart: expect.stringContaining('cm_books_wallet_none'),
+			},
+		});
+		// No wallet ledger until a wallet is first used.
+		const unused = { advances: 575_000, wallet: 0, tied: true, ledgers: { ...LEDGERS, wallet: null } };
+		const wallet = mount(() => of(report({ books: unused })));
 		await settle(wallet.fixture);
-		expect(wallet.page.booksLine()?.key).toBe('cm_books_differ');
+		expect(wallet.page.booksLine()?.params).toMatchObject({
+			walletPart: expect.stringContaining('cm_books_wallet_none'),
+		});
 		const none = mount(() => of(report({ books: null })));
 		await settle(none.fixture);
 		expect(none.page.booksLine()).toEqual({ key: 'cm_books_none', params: {} });

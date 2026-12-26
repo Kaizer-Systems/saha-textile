@@ -1,10 +1,14 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { RefundVoucher } from '@saha-textile/contracts';
+import { type OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refundVoucherData } from '../src/documents/refund-voucher-print';
 import { CancelAndRefundController, RefundVouchersController } from '../src/returns/refund-vouchers.controller';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
+import { type Listed, refundGateway, RefundMemory } from './selling-refund-memory';
+
+refusalsInWords('gc_refusal_', 'ord_problem_', 'rf_problem_', 'undo_problem_');
 
 /** Refund vouchers (accounts brief C1, C2, Rule 51) with in-memory stores. */
 
@@ -27,9 +31,11 @@ const payment = (patch: Record<string, unknown> = {}) => ({
 interface Options {
 	payments?: ReturnType<typeof payment>[];
 	invoices?: { id?: string; status: string; lines?: { lineId: string }[] }[];
-	/** The order's lines (default: one line of 2 at ₹2,000). */
-	lines?: { lineId: string; quantity: number; lineTotalINR: number; couponINR?: number }[];
+	/** The order's lines (default: one line of 2 at ₹2,000); `held` while its pieces are kept for the order. */
+	lines?: { lineId: string; quantity: number; lineTotalINR: number; couponINR?: number; held?: boolean }[];
 	answer?: 'accepted' | 'duplicate' | 'refused' | 'throw';
+	/** What the gateway's own refund list says of our refund. */
+	listed?: Listed;
 	noGateways?: boolean;
 	shipsFrom?: string | null;
 	locations?: unknown[];
@@ -39,6 +45,8 @@ interface Options {
 	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
 	paidAheadINR?: number | null;
 	noCreditNotes?: boolean;
+	/** Runs before the books take an entry: throws when they refuse it. */
+	beforePost?: (memory: RefundMemory) => void | Promise<void>;
 	/** The customer wallet (owner, 29 Nov): its moves, the buyer's customer id, the PayPal cancel charge setting. */
 	wallet?: boolean;
 	customerId?: string;
@@ -46,6 +54,8 @@ interface Options {
 	businessId?: string;
 	/** SC6: the payment links' cancel-beyond-due step; 'throw' when it fails (best effort), null when absent. */
 	requests?: 'ok' | 'throw' | null;
+	/** How the order was placed, when it matters (an order on account). */
+	placedWith?: 'onAccount';
 	/** An order saved before it kept its rate and mark-up. */
 	noRate?: boolean;
 	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
@@ -53,91 +63,59 @@ interface Options {
 }
 
 function setup(options: Options = {}) {
-	const payments = options.payments ?? [payment()];
-	const vouchers: RefundVoucher[] = [];
-	const saved: { id: string; state: string }[] = [];
 	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[] }[] = [];
 	const logged: { action: string; actor: string | null }[] = [];
-	const changed: unknown[] = [];
-	const asked: unknown[] = [];
 	const beyondDue: unknown[] = [];
 	const setOffs: unknown[][] = [];
-	const settledOrders: unknown[][] = [];
 	const logMeta: { action: string; metadata: unknown }[] = [];
-	let n = 0;
-	const order = {
-		id: 'ord_1',
-		orderNumber: 'ST-2611-688796',
-		shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
-		// Its £ price carried PayPal's 6% mark-up (owner, 30 Nov); orders saved before rates were kept have none.
-		...(options.noRate ? {} : { currencyRecord: { markupPercent: 6 } }),
-		...(options.noBuyer
-			? {}
-			: options.businessId
-				? {
-						buyer: {
-							kind: 'business',
-							name: 'Bose Boutique',
-							customerId: null,
-							businessId: options.businessId,
-						},
-					}
-				: { buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null } }),
-		lines: options.lines ?? [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 }],
-	};
-	const credited: unknown[] = [];
+	const credited: unknown[][] = [];
+	const notSent: unknown[][] = [];
 	const walletMoves: unknown[] = [];
-	const port = {
-		gateway: 'ccavenue',
-		refundPayment: async (input: unknown) => {
-			asked.push(input);
-			if (options.answer === 'throw') throw new Error('timeout');
-			return {
-				outcome: options.answer ?? 'accepted',
-				refundReference: 'x',
-				refusalReason: options.answer === 'refused' ? 'E31' : null,
-			};
+	let n = 0;
+	const memory = new RefundMemory(
+		{
+			id: 'ord_1',
+			orderNumber: 'ST-2611-688796',
+			shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
+			// Its £ price carried PayPal's 6% mark-up (owner, 30 Nov); orders saved before rates were kept have none.
+			...(options.noRate ? {} : { currencyRecord: { markupPercent: 6 } }),
+			...(options.placedWith ? { placedWith: options.placedWith } : {}),
+			...(options.noBuyer
+				? {}
+				: options.businessId
+					? {
+							buyer: {
+								kind: 'business',
+								name: 'Bose Boutique',
+								customerId: null,
+								businessId: options.businessId,
+							},
+						}
+					: { buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null } }),
+			lines: options.lines ?? [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 }],
 		},
-	};
+		[...(options.payments ?? [payment()])] as unknown as OrderPayment[],
+	);
+	memory.aheadINR = options.paidAheadINR;
+	memory.staleSave = options.staleSave ?? false;
+	const gateway = refundGateway({ answer: options.answer, listed: options.listed });
 	const service = new RefundVouchersService(
-		{
-			changeStatus: async (...args: unknown[]) => void changed.push(args),
-			// B7-RF3: each refund that went back asks the order to work its money out again.
-			refundSettled: async (...args: unknown[]) => void settledOrders.push(args),
-			cancelWaiting: async (...args: unknown[]) => (
-				changed.push(args),
-				{
-					...order,
-					balance:
-						options.paidAheadINR === null ? undefined : { paidAheadINR: options.paidAheadINR ?? 1_000 },
-				}
-			),
-		} as never,
-		{ findById: async (id: string) => (options.noOrder || id !== 'ord_1' ? null : order) } as never,
-		{
-			listByOrder: async () => payments,
-			findById: async (id: string) => payments.find((p) => p.id === id) ?? null,
-			save: async (p: { id: string; state: string }) => (saved.push(p), p),
-		} as never,
+		memory.adminOrders as never,
+		{ findById: async (id: string) => (options.noOrder || id !== 'ord_1' ? null : memory.order) } as never,
+		memory.paymentStore as never,
 		{ listForOrder: async () => options.invoices ?? [] } as never,
-		{
-			insert: async (v: RefundVoucher) => void vouchers.push(v),
-			get: async (id: string) => vouchers.find((v) => v.id === id) ?? null,
-			listForOrder: async () => [...vouchers],
-			list: async () => ({ items: vouchers, total: vouchers.length }),
-			save: async (v: RefundVoucher, expected: string) => {
-				const i = vouchers.findIndex((x) => x.id === v.id);
-				if (options.staleSave || vouchers[i]?.updatedAt !== expected) throw new Error('refund_voucher_changed');
-				vouchers[i] = v;
-			},
-		} as never,
+		memory.voucherStore as never,
 		{ list: async () => options.locations ?? [] } as never,
-		(options.noGateways ? { inr: null, paypal: null } : { inr: port, paypal: null }) as never,
+		(options.noGateways ? { inr: null, paypal: null } : { inr: gateway.port, paypal: null }) as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
-		{ issue: async () => `RF/26-27/00000${++n}` } as never,
+		{ issue: async () => `RF/26-27/00000${++n}`, refundRegistration: async () => 'gst_wb' } as never,
 		{
-			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
-			ensureRoleLedger: async () => 'led_wallet',
+			post: async (request: (typeof posted)[number]) => {
+				await options.beforePost?.(memory);
+				posted.push(request);
+				return { id: `jv_${posted.length}` };
+			},
+			ensureRoleLedger: async (role: string) => (role === 'customer_wallet' ? 'led_wallet' : `led_${role}`),
 			chart: async () => ({
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'g_bank' },
@@ -157,7 +135,43 @@ function setup(options: Options = {}) {
 		} as never,
 		(options.noCreditNotes
 			? null
-			: { priceAdjustment: async (...args: unknown[]) => (credited.push(args), { id: 'cn_1' }) }) as never,
+			: {
+					priceAdjustment: async (...args: unknown[]) => {
+						credited.push(args);
+						const { lines } = args[1] as { lines: { lowerByINR: number }[] };
+						// A draft for cancelled pieces: its money is on its way back from the moment it is made.
+						memory.notes.push({
+							status: 'draft',
+							undone: false,
+							piecesCancelled: true,
+							totalINR: lines.reduce((sum, line) => sum + line.lowerByINR, 0),
+							refund: null,
+						});
+						return { id: `cn_${credited.length}` };
+					},
+					notSent: async (...args: unknown[]) => (
+						notSent.push(args),
+						{ id: `cns_${notSent.length}`, version: 1 }
+					),
+					issue: async (id: string, version: number) => {
+						const asked = notSent[Number(id.slice(4)) - 1]?.[1] as {
+							pieces: { quantity: number }[];
+							delivery: boolean;
+						};
+						// Each piece at what was paid for it here (₹1,000) and the ₹600 delivery, the money due from the note.
+						memory.notes.push({
+							status: 'issued',
+							undone: false,
+							piecesCancelled: true,
+							totalINR: asked.pieces.reduce(
+								(sum, piece) => sum + piece.quantity * 1_000,
+								asked.delivery ? 600 : 0,
+							),
+							refund: 'due',
+						});
+						return { id, version: version + 1 };
+					},
+				}) as never,
 		(options.wallet ? { move: async (input: unknown) => (walletMoves.push(input), input) } : null) as never,
 		(options.requests === null
 			? null
@@ -181,17 +195,24 @@ function setup(options: Options = {}) {
 	);
 	return {
 		service,
-		vouchers,
-		saved,
+		memory,
+		gateway,
+		vouchers: memory.vouchers,
+		saved: memory.settled,
 		posted,
 		logged,
-		changed,
-		asked,
+		/** The order steps asked for, each with its arguments. */
+		get changed() {
+			return memory.steps.map((step) => step.args);
+		},
+		steps: memory.steps,
+		asked: gateway.asked,
 		credited,
+		notSent,
 		walletMoves,
 		beyondDue,
 		setOffs,
-		settledOrders,
+		settledOrders: memory.moved,
 		logMeta,
 	};
 }
@@ -214,7 +235,8 @@ describe('cancel a paid order and refund it (C1)', () => {
 		]);
 		expect(made.asked[0]).toEqual({
 			gatewayReference: '113000123',
-			refundReference: 'RFpay1',
+			// The voucher's own id, so asking again can never refund twice.
+			refundReference: voucher?.reference,
 			amountMinor: 260_000,
 			currency: 'INR',
 		});
@@ -228,7 +250,11 @@ describe('cancel a paid order and refund it (C1)', () => {
 			reason: 'order_cancelled',
 			locationId: 'loc_bar',
 			voucherId: 'jv_1',
+			gstRegistrationId: 'gst_wb',
+			eventKey: 'cancel:ord_1',
+			actions: [],
 		});
+		expect(voucher?.reference).toMatch(/^rf[0-9a-f]{28}$/);
 		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_1', state: 'refunded' })]);
 		expect(made.posted[0]?.lines).toEqual([
 			{ ledger: { role: 'customer_advances' }, debitPaise: 260_000, locationId: 'loc_bar' },
@@ -236,7 +262,7 @@ describe('cancel a paid order and refund it (C1)', () => {
 		]);
 		expect(made.logged.map((l) => [l.action, l.actor])).toEqual([
 			['refundVoucher.issue', 'adm_1'],
-			['refundVoucher.outcome', null],
+			['refundVoucher.outcome', 'adm_1'],
 		]);
 	});
 
@@ -279,7 +305,13 @@ describe('cancel a paid order and refund it (C1)', () => {
 			setup({ noOrder: true }).service.cancelAndRefund('ord_1', write(), actor, NOW),
 		).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
-			setup({ invoices: [{ status: 'cancelled' }, { status: 'issued' }] }).service.cancelAndRefund(
+			setup({
+				invoices: [{ status: 'cancelled' }, { id: 'inv_1', status: 'issued' }],
+				setOff: { owedINR: 50_000 },
+			}).service.cancelAndRefund('ord_1', write({ how: 'set_off', rest: null }), actor, NOW),
+		).rejects.toThrow('refund_after_invoice_needs_credit_note');
+		await expect(
+			setup({ invoices: [{ id: 'inv_1', status: 'issued' }], noCreditNotes: true }).service.cancelAndRefund(
 				'ord_1',
 				write(),
 				actor,
@@ -305,12 +337,16 @@ describe('cancel a paid order and refund it (C1)', () => {
 	});
 
 	it('keeps a refused refund as Failed and an unanswered one as Waiting, moving nothing in the books', async () => {
-		for (const [answer, status] of [
-			['refused', 'failed'],
-			['throw', 'waiting_for_gateway'],
-			['duplicate', 'refunded'],
+		for (const [answer, listed, status] of [
+			['refused', undefined, 'failed'],
+			['throw', undefined, 'waiting_for_gateway'],
+			// The gateway holds this reference already: its own refund list says what became of it.
+			['duplicate', 'completed', 'refunded'],
+			['duplicate', 'failed', 'failed'],
+			['duplicate', 'review', 'waiting_for_gateway'],
+			['duplicate', 'throw', 'waiting_for_gateway'],
 		] as const) {
-			const made = setup({ answer });
+			const made = setup({ answer, listed });
 			const [voucher] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
 			expect(voucher?.status).toBe(status);
 			expect(made.posted).toHaveLength(status === 'refunded' ? 1 : 0);
@@ -336,7 +372,7 @@ describe('cancel a paid order and refund it (C1)', () => {
 		expect(refused.settledOrders).toEqual([]);
 		// Refused again: the retry's row keeps the new words too.
 		await refused.service.retry(failed!.id, 'adm_1', NOW);
-		expect(refused.logMeta.at(-1)).toEqual({ action: 'refundVoucher.retry', metadata: { refusal: 'E31' } });
+		expect(refused.logMeta.at(-1)).toMatchObject({ metadata: { status: 'failed', refusal: 'E31' } });
 		const accepted = setup();
 		await accepted.service.cancelAndRefund('ord_1', write(), actor, NOW);
 		expect(accepted.logMeta.find((entry) => entry.action === 'refundVoucher.outcome')?.metadata).toEqual({
@@ -344,11 +380,157 @@ describe('cancel a paid order and refund it (C1)', () => {
 			how: 'gateway',
 			number: 'RF/26-27/000001',
 		});
-		expect(accepted.settledOrders).toEqual([['ord_1', {}]]);
+		expect(accepted.settledOrders).toEqual([['ord_1', {}, NOW]]);
 		// Paid by hand later: no words to keep, and the order's money is worked out again.
 		await refused.service.byHand(failed!.id, { ledgerId: 'led_hdfc', reference: 'NEFT0001' }, 'adm_1', NOW);
-		expect(refused.logMeta.at(-1)).toEqual({ action: 'refundVoucher.by_hand', metadata: undefined });
-		expect(refused.settledOrders).toEqual([['ord_1', {}]]);
+		expect(refused.logMeta.at(-1)).toEqual({
+			action: 'refundVoucher.by_hand',
+			metadata: { status: 'refunded', how: 'bank_transfer', number: 'RF/26-27/000001' },
+		});
+		expect(refused.settledOrders).toEqual([['ord_1', {}, NOW]]);
+	});
+});
+
+describe('cancelling an order whose tax invoice is made but which has not left (OS-04)', () => {
+	const invoice = { id: 'inv_1', status: 'issued', lines: [{ lineId: 'a', quantity: 2 }] };
+
+	it('gives each invoice a “not sent” credit note with its delivery, and vouchers only for what no note covers', async () => {
+		const made = setup({ invoices: [invoice] });
+		// The note covers all of it, so its own Refund now gives the money back.
+		expect(await made.service.cancelAndRefund('ord_1', write(), actor, NOW)).toEqual([]);
+		expect(made.notSent).toEqual([
+			[
+				'ord_1',
+				{
+					invoiceId: 'inv_1',
+					pieces: [{ lineId: 'a', quantity: 2 }],
+					delivery: true,
+					refundTo: 'original_payment',
+				},
+				'adm_1',
+				NOW,
+			],
+		]);
+		expect(made.steps[0]?.extra).toEqual({ withCreditNote: true });
+		expect(made.asked).toEqual([]);
+		// ₹3,000 was paid for the ₹2,600 order: the ₹400 no note covers goes back with a voucher.
+		const over = setup({ invoices: [invoice], payments: [payment({ amountINR: 3_000, amount: 3_000 })] });
+		const [voucher] = await over.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(voucher).toMatchObject({ amountINR: 400, status: 'refunded', reason: 'order_cancelled' });
+	});
+
+	it('cancels an order on account that nobody has paid, its note kept on the business’s account', async () => {
+		const made = setup({ invoices: [invoice], payments: [], businessId: 'biz_1', placedWith: 'onAccount' });
+		expect(await made.service.cancelAndRefund('ord_1', write(), actor, NOW)).toEqual([]);
+		expect(made.notSent[0]?.[1]).toMatchObject({ refundTo: 'customer_account' });
+		// With no business account to keep it on, the money goes back the way it came.
+		const person = setup({ invoices: [invoice], payments: [], placedWith: 'onAccount' });
+		await person.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(person.notSent[0]?.[1]).toMatchObject({ refundTo: 'original_payment' });
+	});
+});
+
+describe('a refund that stops half way is resumed from its own voucher', () => {
+	it('keeps why it stopped on a voucher still to send, sends the others, and sends it when asked again', async () => {
+		let refuse = true;
+		const made = setup({
+			payments: [
+				payment({ method: 'upi', gateway: null }),
+				payment({ id: 'pay_2', amountINR: 500, amount: 500 }),
+			],
+			beforePost: () => {
+				if (!refuse) return;
+				refuse = false;
+				throw new Error('The month is locked');
+			},
+		});
+		const [stopped, sent] = await made.service.cancelAndRefund(
+			'ord_1',
+			write({
+				how: 'each',
+				payments: [
+					{ paymentId: 'pay_1', way: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0001' } },
+					{ paymentId: 'pay_2', way: { how: 'gateway' } },
+				],
+			}),
+			actor,
+			NOW,
+		);
+		expect(stopped).toMatchObject({
+			status: 'to_send',
+			stoppedWhy: 'The month is locked',
+			actions: ['send', 'pay_by_bank'],
+		});
+		expect(sent).toMatchObject({ status: 'refunded' });
+		expect(await made.service.retry(stopped!.id, 'adm_1')).toMatchObject({
+			status: 'refunded',
+			stoppedWhy: null,
+			reference: 'NEFT0001',
+		});
+		expect(made.vouchers).toHaveLength(2);
+	});
+
+	it('answers with the voucher as it stands when another copy moved it on, or the note could not be saved', async () => {
+		const byHand = write({ how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0001' });
+		const upi = [payment({ method: 'upi', gateway: null })];
+		const elsewhere = setup({
+			payments: upi,
+			beforePost: (memory) => {
+				memory.vouchers[0] = { ...memory.vouchers[0]!, status: 'refunded' };
+				throw new Error('refund_voucher_changed');
+			},
+		});
+		const [there] = await elsewhere.service.cancelAndRefund('ord_1', byHand, actor, NOW);
+		expect([there?.status, there?.stoppedWhy ?? null]).toEqual(['refunded', null]);
+		const unsaved = setup({
+			payments: upi,
+			staleSave: true,
+			beforePost: () => {
+				throw 'the books are closed';
+			},
+		});
+		const [asItWas] = await unsaved.service.cancelAndRefund('ord_1', byHand, actor, NOW);
+		expect([asItWas?.status, asItWas?.stoppedWhy ?? null]).toEqual(['to_send', null]);
+		const words = setup({
+			payments: upi,
+			beforePost: () => {
+				throw 'the books are closed';
+			},
+		});
+		expect((await words.service.cancelAndRefund('ord_1', byHand, actor, NOW))[0]?.stoppedWhy).toBe(
+			'the books are closed',
+		);
+	});
+
+	it('finds nothing left to refund while a voucher that is still waiting holds all of the payment', async () => {
+		const made = setup({ answer: 'throw' });
+		await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		await expect(made.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('nothing_to_refund');
+	});
+
+	it('undoes the whole cancel when the payment’s cap has no room, or this refund was started already', async () => {
+		const capped = setup();
+		capped.memory.paymentStore.claimRefund = async () => false;
+		await expect(capped.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow(
+			'refund_more_than_payment',
+		);
+		const twice = setup();
+		twice.memory.voucherStore.insert = async () => {
+			throw new Error('duplicate_refund_voucher');
+		};
+		await expect(twice.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow(
+			'refund_already_started',
+		);
+		const down = setup();
+		down.memory.voucherStore.insert = async () => {
+			throw new Error('connection lost');
+		};
+		await expect(down.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('connection lost');
+		for (const made of [capped, twice, down]) {
+			expect(made.steps).toEqual([]);
+			expect(made.vouchers).toEqual([]);
+			expect(made.asked).toEqual([]);
+		}
 	});
 });
 
@@ -358,14 +540,14 @@ describe('a refund voucher afterwards (C2)', () => {
 		const [failed] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
 		const again = await made.service.retry(failed!.id, 'adm_1', new Date('2026-11-23T05:00:00.000Z'));
 		expect([again.status, made.asked.length]).toEqual(['failed', 2]);
-		expect((made.asked[1] as { refundReference: string }).refundReference).toBe('RFpay1');
+		expect(made.asked[1]?.refundReference).toBe(failed?.reference);
 		const ok = setup({ answer: 'throw' });
 		const [waiting] = await ok.service.cancelAndRefund('ord_1', write(), actor, NOW);
 		const port = setup();
 		port.vouchers.push(waiting!);
 		const done = await port.service.retry(waiting!.id, null, new Date('2026-11-23T05:00:00.000Z'));
 		expect(done).toMatchObject({ status: 'refunded', date: '2026-11-23', voucherId: 'jv_1' });
-		expect(port.logged.at(-1)).toEqual({ action: 'refundVoucher.retry', actor: null });
+		expect(port.logged.at(-1)).toEqual({ action: 'refundVoucher.outcome', actor: null });
 		await expect(port.service.retry(waiting!.id, null)).rejects.toThrow('refund_voucher_already_refunded');
 	});
 
@@ -385,8 +567,7 @@ describe('a refund voucher afterwards (C2)', () => {
 		expect(made.posted[0]?.lines[1]).toMatchObject({ ledger: { id: 'led_hdfc' } });
 		const byBank = setup({ answer: 'refused' });
 		const [stored] = await byBank.service.cancelAndRefund('ord_1', write(), actor, NOW);
-		byBank.vouchers[0] = { ...stored!, how: 'bank_transfer', status: 'failed', receiptNumber: null };
-		await expect(byBank.service.retry(stored!.id, null)).rejects.toThrow('refund_voucher_not_by_gateway');
+		byBank.vouchers[0] = { ...stored!, how: 'bank_transfer', status: 'to_send', receiptNumber: null };
 		expect(
 			(await byBank.service.byHand(stored!.id, { ledgerId: 'led_hdfc', reference: 'NEFT0002' }, null, NOW))
 				.status,
@@ -404,11 +585,109 @@ describe('a refund voucher afterwards (C2)', () => {
 		const lost = setup({ payments: [payment({ gateway: null })] });
 		lost.vouchers.push({ ...failed! });
 		expect((await lost.service.retry(failed!.id, null, NOW)).status).toBe('waiting_for_gateway');
+		// Still waiting, and its payment names no gateway to read the refund list of: it goes on waiting.
+		lost.vouchers[0] = { ...failed!, status: 'waiting_for_gateway' };
+		expect((await lost.service.retry(failed!.id, null, NOW)).status).toBe('waiting_for_gateway');
+		expect(lost.gateway.read).toEqual([]);
+		const noReference = setup({
+			payments: [payment({ gateway: { id: 'ccavenue', attemptId: 'a', reference: null, requestId: null } })],
+		});
+		noReference.vouchers.push({ ...failed!, status: 'waiting_for_gateway' });
+		expect((await noReference.service.retry(failed!.id, null, NOW)).status).toBe('waiting_for_gateway');
+		expect(noReference.gateway.read).toEqual([]);
 		const raced = setup({ staleSave: true });
 		raced.vouchers.push({ ...failed! });
 		await expect(raced.service.retry(failed!.id, null, NOW)).rejects.toBeInstanceOf(ConflictException);
 		await made.service.printed(failed!.id, 'adm_1');
 		expect(made.logged.at(-1)?.action).toBe('refundVoucher.print');
+	});
+
+	it('shows a voucher with what may be done to it now', async () => {
+		const made = setup({ answer: 'refused' });
+		const [failed] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(failed?.actions).toEqual(['ask_gateway', 'pay_by_bank']);
+		expect(await made.service.view(failed!.id)).toMatchObject({
+			id: failed!.id,
+			actions: ['ask_gateway', 'pay_by_bank'],
+		});
+	});
+
+	it('reads the gateway’s own refund list before a waiting refund is asked for again', async () => {
+		const later = new Date('2026-11-23T05:00:00.000Z');
+		const held = async (listed: Listed) => {
+			const made = setup({ answer: 'throw', listed });
+			const [waiting] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+			expect(waiting?.status).toBe('waiting_for_gateway');
+			made.gateway.told.answer = 'accepted';
+			return { made, waiting: waiting! };
+		};
+		// The gateway made it: recorded, and not asked for again.
+		const sent = await held('completed');
+		expect(await sent.made.service.retry(sent.waiting.id, 'adm_1', later)).toMatchObject({
+			status: 'refunded',
+			date: '2026-11-23',
+			askedAt: later.toISOString(),
+			actions: [],
+		});
+		expect(sent.made.logged.at(-1)).toEqual({ action: 'refundVoucher.retry', actor: 'adm_1' });
+		expect(sent.made.gateway.read).toEqual(['113000123']);
+		expect(sent.made.asked).toHaveLength(1);
+		// It did not make it: recorded as refused, moving nothing.
+		const refused = await held('failed');
+		expect((await refused.made.service.retry(refused.waiting.id, 'adm_1', later)).status).toBe('failed');
+		expect([refused.made.asked.length, refused.made.posted.length]).toEqual([1, 0]);
+		// It holds none, is still deciding, or cannot say: asked again with the same reference.
+		for (const listed of ['none', 'review', 'throw'] as const) {
+			const again = await held(listed);
+			expect((await again.made.service.retry(again.waiting.id, 'adm_1', later)).status).toBe('refunded');
+			expect(again.made.asked.map((a) => a.refundReference)).toEqual([
+				again.waiting.reference,
+				again.waiting.reference,
+			]);
+		}
+	});
+
+	it('pays a refund nobody answered by bank transfer only when the gateway’s list says it made none (RR-03)', async () => {
+		const byBank = { ledgerId: 'led_hdfc', reference: 'NEFT0009' };
+		const held = async (listed: Listed) => {
+			const made = setup({ answer: 'throw', listed });
+			const [waiting] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+			return { made, id: waiting!.id, reference: waiting!.reference };
+		};
+		for (const [listed, code] of [
+			['completed', 'refund_voucher_gateway_refunded'],
+			['review', 'refund_voucher_gateway_unanswered'],
+			['throw', 'refund_voucher_gateway_unanswered'],
+		] as const) {
+			const { made, id } = await held(listed);
+			await expect(made.service.byHand(id, byBank, 'adm_1')).rejects.toThrow(code);
+			expect(made.posted).toEqual([]);
+		}
+		const { made, id, reference } = await held('none');
+		expect(await made.service.byHand(id, byBank, 'adm_1')).toMatchObject({
+			how: 'bank_transfer',
+			status: 'refunded',
+			reference: 'NEFT0009',
+			// The reference the gateway was asked with stays on the voucher.
+			gatewayReference: reference,
+		});
+		await expect(made.service.byHand(id, byBank, 'adm_1')).rejects.toThrow('refund_voucher_already_refunded');
+	});
+
+	it('refuses to send money again that goes back to its own balance or by hand, naming why', async () => {
+		const made = setup({ answer: 'refused' });
+		const [failed] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		for (const [how, code] of [
+			['set_off', 'refund_voucher_set_off'],
+			['gift_card', 'refund_voucher_to_balance'],
+			['wallet', 'refund_voucher_to_balance'],
+			['bank_transfer', 'refund_voucher_not_by_gateway'],
+		] as const) {
+			made.vouchers[0] = { ...failed!, how, status: 'failed' };
+			await expect(made.service.retry(failed!.id, null)).rejects.toThrow(code);
+		}
+		made.vouchers[0] = { ...failed!, status: 'kept', how: 'set_off' };
+		await expect(made.service.retry(failed!.id, null)).rejects.toThrow('refund_voucher_already_refunded');
 	});
 });
 
@@ -456,7 +735,7 @@ describe('refund voucher routes and print', () => {
 	it('passes each route to the service with who is acting, prints and logs the print', async () => {
 		const calls: unknown[][] = [];
 		const service = new Proxy(
-			{ get: async () => voucher },
+			{ get: async () => voucher, view: async () => ({ ...voucher, actions: [] }) },
 			{
 				get: (target, name) =>
 					(target as Record<string | symbol, unknown>)[name] ??
@@ -480,7 +759,7 @@ describe('refund voucher routes and print', () => {
 		await cancel.cancelWaitingPieces('ord_1', write(), principal);
 		// Order to Invoice brief: money held for left-out pieces goes back.
 		await cancel.giveBackLeft('ord_1', { revision: 0, refund: { how: 'gateway' } } as never, principal);
-		expect(await routes.get('rf_1')).toBe(voucher);
+		expect(await routes.get('rf_1')).toEqual({ ...voucher, actions: [] });
 		expect(await routes.log('rf_1')).toEqual(['refundVoucher', 'rf_1']);
 		const headers: Record<string, string> = {};
 		const reply = {
@@ -580,6 +859,46 @@ describe('the shop’s own refunds (OD1)', () => {
 		expect([...waiting.posted, ...refused.posted]).toEqual([]);
 	});
 
+	it('makes none when nothing is left on the payment, or its cap was taken meanwhile', async () => {
+		const spent = setup({ payments: [payment({ amountINR: 0, amount: 0 })] });
+		expect(
+			await spent.service.automatic(
+				shopOrder(),
+				payment({ amountINR: 0, amount: 0 }) as never,
+				refund('accepted'),
+				NOW,
+			),
+		).toBeNull();
+		const raced = setup();
+		raced.memory.paymentStore.claimRefund = async () => false;
+		expect(await raced.service.automatic(shopOrder(), payment() as never, refund('accepted'), NOW)).toBeNull();
+		// All of it went back with the cancel's own voucher: that voucher is the answer.
+		const gone = setup();
+		const [kept] = await gone.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect((await gone.service.automatic(shopOrder(), payment() as never, refund('accepted'), NOW))?.id).toBe(
+			kept?.id,
+		);
+		const part = setup();
+		const { vouchers } = await part.service.cancelWaitingPieces(
+			'ord_1',
+			{ ...(write() as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+			actor,
+			NOW,
+		);
+		part.memory.paymentStore.claimRefund = async () => false;
+		expect((await part.service.automatic(shopOrder(), payment() as never, refund('accepted'), NOW))?.id).toBe(
+			vouchers[0]?.id,
+		);
+	});
+
+	it('names the order when it has no buyer', async () => {
+		const made = setup();
+		const { buyer: _nobody, ...order } = shopOrder() as unknown as { buyer: unknown };
+		expect((await made.service.automatic(order as never, payment() as never, refund('accepted'), NOW))?.payee).toBe(
+			'ST-2611-688796',
+		);
+	});
+
 	it('keeps it at the warehouse when the order names no location, and makes none with no location at all', async () => {
 		const warehouse = setup({
 			locations: [{ id: 'loc_wh', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-01-01' }],
@@ -607,12 +926,17 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(result.vouchers).toEqual([
 			expect.objectContaining({ amountINR: 1_000, amount: 1_000, reason: 'line_cancelled', status: 'refunded' }),
 		]);
-		expect(made.asked[0]).toMatchObject({ refundReference: 'RFpay1', amountMinor: 100_000 });
+		expect(made.asked[0]).toMatchObject({
+			refundReference: result.vouchers[0]?.reference,
+			amountMinor: 100_000,
+		});
 		// The payment stays open and records what went back, so the order's balance stops counting it (review A1).
 		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_1', state: 'received', refundedINR: 1_000 })]);
 		const [rest] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
 		expect(rest).toMatchObject({ amountINR: 1_600, amount: 1_600 });
-		expect(made.asked[1]).toMatchObject({ refundReference: 'RF2pay1', amountMinor: 160_000 });
+		// A second refund on the same payment is a voucher of its own, with its own reference (RR-01).
+		expect(made.asked[1]).toMatchObject({ refundReference: rest?.reference, amountMinor: 160_000 });
+		expect(rest?.reference).not.toBe(result.vouchers[0]?.reference);
 		expect(made.saved.at(-1)).toEqual(expect.objectContaining({ id: 'pay_1', state: 'refunded' }));
 		await expect(made.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('nothing_to_refund');
 	});
@@ -642,7 +966,9 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 	});
 
 	it('drafts a credit note for invoiced pieces and refunds only what is left over from vouchers', async () => {
+		const held = [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000, held: true }];
 		const made = setup({
+			lines: held,
 			invoices: [{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }, { lineId: 'zz' }] }],
 			paidAheadINR: 1_500,
 		});
@@ -659,7 +985,7 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(made.credited[0]).toEqual([
 			'ord_1',
 			{
-				lines: [{ lineId: 'a', lowerByINR: 1_000 }],
+				lines: [{ lineId: 'a', lowerByINR: 1_000, piecesCancelled: 1 }],
 				reason: 'Pieces cancelled before they left',
 				refundTo: 'original_payment',
 			},
@@ -667,15 +993,60 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 			NOW,
 		]);
 		expect(result.vouchers.map((v) => v.amountINR)).toEqual([500]);
-		const silent = setup({
-			invoices: [{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] }],
-			noCreditNotes: true,
+		// With no credit notes service, no note is made and the pieces' money goes back with vouchers.
+		for (const lines of [held, undefined]) {
+			const silent = setup({
+				lines,
+				invoices: [{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] }],
+				noCreditNotes: true,
+			});
+			expect(await silent.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).toMatchObject({
+				vouchers: [{ amountINR: 1_000, status: 'refunded' }],
+				creditNoteId: null,
+				creditNoteIds: [],
+			});
+		}
+	});
+
+	it('gives pieces the invoice already sold a “not sent” credit note at once, one per invoice, and no voucher (OS-03)', async () => {
+		const made = setup({
+			lines: [
+				{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 },
+				{ lineId: 'b', quantity: 2, lineTotalINR: 2_000 },
+			],
+			payments: [payment({ amountINR: 4_000, amount: 4_000 })],
+			invoices: [
+				{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] },
+				{ id: 'inv_2', status: 'issued', lines: [{ lineId: 'b' }] },
+			],
 		});
-		expect(await silent.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).toEqual({
-			vouchers: [],
-			creditNoteId: null,
-			creditNoteIds: [],
-		});
+		const result = await made.service.cancelWaitingPieces(
+			'ord_1',
+			waiting({ how: 'gateway' }, [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'b', quantity: 2 },
+			]),
+			actor,
+			NOW,
+		);
+		expect(made.notSent.map((call) => call[1])).toEqual([
+			{
+				invoiceId: 'inv_1',
+				pieces: [{ lineId: 'a', quantity: 1 }],
+				delivery: false,
+				refundTo: 'original_payment',
+			},
+			{
+				invoiceId: 'inv_2',
+				pieces: [{ lineId: 'b', quantity: 2 }],
+				delivery: false,
+				refundTo: 'original_payment',
+			},
+		]);
+		expect(result).toEqual({ vouchers: [], creditNoteId: 'cns_1', creditNoteIds: ['cns_1', 'cns_2'] });
+		expect(made.credited).toEqual([]);
+		// The money goes back from the notes (Refund now), so the gateway is not asked here.
+		expect(made.asked).toEqual([]);
 	});
 
 	it('then stops a payment link asking more than is now due, and a failing gateway doesn’t undo the cancel (SC6)', async () => {
@@ -690,8 +1061,8 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 	it('credits invoiced pieces at what was paid for them (after the coupon), one note per invoice', async () => {
 		const made = setup({
 			lines: [
-				{ lineId: 'a', quantity: 2, lineTotalINR: 2_000, couponINR: 200 },
-				{ lineId: 'b', quantity: 1, lineTotalINR: 1_500 },
+				{ lineId: 'a', quantity: 2, lineTotalINR: 2_000, couponINR: 200, held: true },
+				{ lineId: 'b', quantity: 1, lineTotalINR: 1_500, held: true },
 			],
 			invoices: [
 				{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] },
@@ -709,8 +1080,8 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 			NOW,
 		);
 		expect(made.credited.map((call) => (call as unknown[])[1])).toEqual([
-			expect.objectContaining({ lines: [{ lineId: 'a', lowerByINR: 900 }] }),
-			expect.objectContaining({ lines: [{ lineId: 'b', lowerByINR: 1_500 }] }),
+			expect.objectContaining({ lines: [{ lineId: 'a', lowerByINR: 900, piecesCancelled: 1 }] }),
+			expect.objectContaining({ lines: [{ lineId: 'b', lowerByINR: 1_500, piecesCancelled: 1 }] }),
 		]);
 		expect(result.creditNoteIds).toHaveLength(2);
 		expect(result.vouchers).toEqual([]);
@@ -718,7 +1089,7 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 
 	it('credits a piece at its paid share to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
 		const made = setup({
-			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 20_000.01 }],
+			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 20_000.01, held: true }],
 			invoices: [{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] }],
 			paidAheadINR: 0,
 		});
@@ -730,7 +1101,7 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		);
 		// One of two pieces for ₹20,000.01 is ₹10,000.005: ₹10,000.01 (the old rounding gave ₹10,000.00).
 		expect(made.credited.map((call) => (call as unknown[])[1])).toEqual([
-			expect.objectContaining({ lines: [{ lineId: 'a', lowerByINR: 10_000.01 }] }),
+			expect.objectContaining({ lines: [{ lineId: 'a', lowerByINR: 10_000.01, piecesCancelled: 1 }] }),
 		]);
 	});
 
@@ -851,7 +1222,7 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 			markupINR: 0,
 			currency: 'GBP',
 			amount: 100,
-			reference: expect.stringMatching(/^WRF/),
+			reference: expect.stringMatching(/^Wrf/),
 		});
 		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_pp', state: 'refunded' })]);
 		expect(made.posted[0]?.lines).toEqual([
@@ -929,7 +1300,7 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 				markupINR: 0,
 				buyerAsked: kept,
 			});
-			expect(voucher?.reference).toMatch(/^WRF/);
+			expect(voucher?.reference).toMatch(/^Wrf/);
 			// Nothing asked of the gateway; the wallet gets the rupees.
 			expect(made.asked).toEqual([]);
 			expect(made.walletMoves).toEqual([
@@ -1224,6 +1595,27 @@ describe('cancel and set the money off against what the business owes (wallet br
 			['gateway', 'refunded', 1_600],
 		]);
 		expect((made.changed[0] as unknown[])[4]).toEqual({ setOffINR: 1_000 });
+	});
+
+	it('splits a foreign payment between the set-off and the wallet so the two add up in its own currency', async () => {
+		const made = setup({
+			setOff: { owedINR: 3_333 },
+			wallet: true,
+			businessId: 'biz_1',
+			payments: [
+				payment({
+					currency: 'GBP',
+					amount: 100,
+					amountINR: 10_600,
+					gateway: { id: 'paypal', attemptId: 'att_pp', reference: 'CAP-77', requestId: null },
+				}),
+			],
+		});
+		const vouchers = await made.service.cancelAndRefund('ord_1', setOffWrite({ how: 'gateway' }), actor, NOW);
+		expect(vouchers.map((v) => [v.how, v.amountINR, v.currency, v.amount])).toEqual([
+			['set_off', 3_333, 'GBP', 31.44],
+			['wallet', 7_267, 'GBP', 68.56],
+		]);
 	});
 
 	it('sends a later payment back in full once what was owed is set off from the first', async () => {

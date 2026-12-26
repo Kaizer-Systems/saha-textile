@@ -1,4 +1,4 @@
-import { OrderSettings, type CheckoutRequest } from '@saha-textile/contracts';
+import { OrderSettings, PaymentRoutingSettings, type CheckoutRequest } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
@@ -35,20 +35,33 @@ function harness(
 						productId: 'p1',
 						variationId: null,
 						title: 'Kanjivaram saree',
+						sku: 'KAN-1',
 						quantity: options.pieceINR === undefined ? 2 : 1,
 						soldBy: 'piece',
+						image: null,
+						options: [],
+						measurements: [],
+						basePriceINR: options.pieceINR ?? 10_000,
 						unitPriceINR: options.pieceINR ?? 10_000,
+						mrpINR: null,
 						lineTotalINR: options.pieceINR ?? 20_000,
 						problem: null,
+						setHeading: null,
+						children: [],
 					},
 				],
 			}),
 		} as never,
 		{
+			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string; city: string; postalCode: string; state?: string }) => ({
 				...input,
 				country: input.countryCode,
 				state: input.state ?? '',
+				// The address check answers with the State's GST code, from the country data.
+				...(input.state
+					? { gstStateCode: ({ 'West Bengal': '19' } as Record<string, string>)[input.state] ?? '27' }
+					: {}),
 			}),
 		} as never,
 		{
@@ -69,13 +82,21 @@ function harness(
 			}),
 			listForShop: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'GBP' }],
 		} as never,
-		{ factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }] } as never,
+		{
+			factsFor: async () => [
+				{ product: { tags: [] }, facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } },
+			],
+		} as never,
 		{} as never,
 		{} as never,
-		{} as never,
+		{ waitingShares: async () => ({ orders: [], walletINR: 0, draws: [] }) } as never,
 		{ findById: async () => ({ id: 'cus_1', addresses: [] }) } as never,
 		{ findByCode: async () => null } as never,
-		{ countPlacedByCustomer: async () => 1 } as never,
+		{
+			countPlacedByCustomer: async () => 1,
+			findByCheckoutKey: async () => null,
+			listKeepingPieces: async () => [],
+		} as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
 		{
 			getSettings: async () => ({
@@ -155,7 +176,10 @@ describe('shop checkout quote (S1–S10, shop01–shop09)', () => {
 
 	it('blocks Pay while the gateway has no bank to pay into (brief 26 revision 8, E2)', async () => {
 		const svc = harness();
-		(svc as unknown as { routing: unknown }).routing = { gatewayReady: async (id: string) => id !== 'ccavenue' };
+		(svc as unknown as { routing: unknown }).routing = {
+			current: async () => PaymentRoutingSettings.parse({}),
+			gatewayReady: async (id: string) => id !== 'ccavenue',
+		};
 		expect((await svc.quote(request('IN', null, 'INR'), principal)).payBlocked).toBe('noGateway');
 		expect((await svc.quote(request('GB', null, 'GBP'), principal)).payBlocked).toBeNull();
 	});
@@ -186,7 +210,7 @@ describe('shop checkout: buying as a business (OD7)', () => {
 		}
 	});
 
-	it('works the State out from its name when an older saved address has no code (review A7)', async () => {
+	it('reads the State by the code the address check gives for it, never by the name typed (review A7)', async () => {
 		const named = (state: string): CheckoutRequest => ({
 			...request('IN', null, 'INR'),
 			billing: { kind: 'new', address: address('IN', { state }) as never, saveAs: null },
@@ -224,22 +248,38 @@ describe('shop checkout Pay (place)', () => {
 			revision: 3,
 			history: [],
 			lines: [{ lineId: 'l1', productId: 'p1', sku: 'S', quantity: 1, held: false }],
+			currency: 'INR',
+			coupons: [],
+			addresses: {
+				delivery: { ...address('IN'), country: 'IN' },
+				billing: { ...address('IN'), country: 'IN' },
+				billingSameAsDelivery: true,
+				addressInIndia: null,
+				invoice: { needed: false },
+			},
 		};
 		const svc = new ShopCheckoutService(
 			{} as never,
+			{ check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode }) } as never,
 			{} as never,
 			{} as never,
 			{} as never,
 			{} as never,
-			{} as never,
-			{ reserve: async () => void calls.push('reserve') } as never,
 			{
+				keepAgain: async (order: object) => {
+					calls.push('reserve');
+					return order;
+				},
+			} as never,
+			{
+				balancesOn: async () => ({ wallet: false, giftCards: false }),
+				placeWhenNothingDue: async (order: object) => order,
 				start: async (order: { holdUntil: string; lastPayAt: string }, locale: string) => {
 					calls.push(`start:${locale}:${order.holdUntil}:${order.lastPayAt}`);
 					return { handoff: { kind: 'redirect', url: 'https://gateway.test' } };
 				},
 			} as never,
-			{} as never,
+			{ findById: async () => ({ id: 'cus_1', addresses: [] }) } as never,
 			{} as never,
 			{
 				findByIdempotencyKey: async (key: string) =>
@@ -253,7 +293,12 @@ describe('shop checkout Pay (place)', () => {
 			{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
 		);
 		const handoff = await svc.place(
-			{ ...request('IN', null, 'INR'), idempotencyKey: 'key-0123456789abcdef' },
+			{
+				...request('IN', null, 'INR'),
+				idempotencyKey: 'key-0123456789abcdef',
+				// The value the quote on screen carried (a SHA-256 in URL-safe base64).
+				seen: 'Nf3oGQ0qVbM1pXk8s2yZc7uHh4tLr9wE6aJdBnCiKxA',
+			},
 			principal,
 			'en',
 			new Date('2026-11-20T10:00:00.000Z'),

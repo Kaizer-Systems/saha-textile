@@ -1,14 +1,8 @@
-@if (option()?.product?.safe_checkout && product()?.safe_checkout) {
+@if (option()?.product?.safe_checkout && logos().length) {
 <div class="paymnet-option">
 	<div class="product-title">
 		<h4>{{ 'guaranteed_safe_checkout' | transloco }}</h4>
-		@if (option()?.product?.safe_checkout_image) {
-		<img
-			[src]="option()?.product?.safe_checkout_image"
-			class="img-fluid payment-img"
-			alt="img"
-		/>
-		}
+		<app-payment-logos class="justify-content-center justify-content-md-start" />
 	</div>
 </div>
 } @if (option()?.product?.secure_checkout && product()?.secure_checkout) {

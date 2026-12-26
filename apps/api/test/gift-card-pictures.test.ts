@@ -263,7 +263,7 @@ describe('the card’s messages', () => {
 			}),
 			idempotencyKey: 'giftCard:gc_1:email:first',
 		});
-		// Owner, 23 Dec 2026 (question h): an Indian mobile gets the SMS too, as DLT template gift_card_received reads it.
+		// The mobile gets the SMS too, as DLT template gift_card_received reads it (owner, 24 Dec 2026: every number).
 		expect(send).toHaveBeenNthCalledWith(2, {
 			channel: 'sms',
 			category: 'transactional',
@@ -276,15 +276,20 @@ describe('the card’s messages', () => {
 		expect(notices.addUrl('a b')).toBe('https://shop.example/en/gift-cards/add/a%20b');
 	});
 
-	it('sends the SMS only to an Indian mobile, beside the email, with a sender’s name in English letters', async () => {
+	it('sends the SMS to a mobile in any country, beside the email, with a sender’s name in English letters', async () => {
 		const { send, notices } = setup();
 		const to = { code: 'X', link: 'l', email: 'riya@example.com', self: false };
 		const sms = () =>
 			(send.mock.calls as unknown as Array<[{ channel: string }]>).filter(
 				([message]) => message.channel === 'sms',
 			);
-		// A number from abroad, or none (a card bought on 23 Dec 2026 before the mobile came back): the email only.
-		for (const mobile of ['+447700900123', null, '+915830012345']) {
+		// A number from abroad gets the SMS too (owner, 24 Dec 2026), at the number as stored.
+		send.mockClear();
+		expect(await notices.sendCard(card(), { ...to, mobile: '+447700900123' })).toBe(true);
+		expect(sms()[0]?.[0]).toMatchObject({ templateKey: 'gift_card_received', destination: '+447700900123' });
+		expect(send).toHaveBeenCalledTimes(2);
+		// None (a card bought on 23 Dec 2026 before the mobile came back), or one that cannot take an SMS: the email only.
+		for (const mobile of [null, '+915830012345']) {
 			send.mockClear();
 			expect(await notices.sendCard(card(), { ...to, mobile })).toBe(true);
 			expect(send).toHaveBeenCalledTimes(1);
@@ -357,11 +362,11 @@ describe('the card’s messages', () => {
 		expect(await notices.sendCard(card(), { ...none, email: 'a@b.c' })).toBe(false);
 	});
 
-	it('reminds the holder 30 and 7 days before a lot lapses, by email, and by SMS to an Indian mobile', async () => {
+	it('reminds the holder 30 and 7 days before a lot lapses, by email, and by SMS to their mobile anywhere', async () => {
 		const { send, notices } = setup();
 		const holder = { id: 'cus_1', displayName: 'Priya', email: 'priya@example.com', phone: '+919000000002' };
 		const lot = { id: 'lot_1', leftINR: 2_000, expiresOn: '2027-01-10' };
-		expect(await notices.remind(card(), lot as never, holder as never, 30)).toBe(true);
+		expect(await notices.remind(card(), lot as never, holder as never, { round: 30, days: 30 })).toBe('sent');
 		expect(send).toHaveBeenNthCalledWith(
 			1,
 			expect.objectContaining({
@@ -376,7 +381,7 @@ describe('the card’s messages', () => {
 				idempotencyKey: 'giftCardLot:lot_1:remind:30:email',
 			}),
 		);
-		// The account's Indian mobile gets the SMS (DLT template gift_card_reminder): whole rupees, the day without spaces.
+		// The account's mobile gets the SMS (DLT template gift_card_reminder): whole rupees, the day without spaces.
 		expect(send).toHaveBeenNthCalledWith(2, {
 			channel: 'sms',
 			category: 'transactional',
@@ -387,14 +392,18 @@ describe('the card’s messages', () => {
 			idempotencyKey: 'giftCardLot:lot_1:remind:30:sms',
 		});
 		expect(send).toHaveBeenCalledTimes(2);
-		// A mobile from abroad: the email only. No email but an Indian mobile: the SMS alone, and it counts.
+		// A mobile from abroad: the SMS too (owner, 24 Dec 2026). No email but a mobile: the SMS alone, and it counts.
 		send.mockClear();
-		expect(await notices.remind(card(), lot as never, { ...holder, phone: '+447700900123' } as never, 7)).toBe(
-			true,
+		const seven = { round: 7, days: 7 };
+		expect(await notices.remind(card(), lot as never, { ...holder, phone: '+447700900123' } as never, seven)).toBe(
+			'sent',
 		);
-		expect(send).toHaveBeenCalledTimes(1);
+		expect(send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ channel: 'sms', destination: '+447700900123' }),
+		);
+		expect(send).toHaveBeenCalledTimes(2);
 		send.mockClear();
-		expect(await notices.remind(card(), lot as never, { ...holder, email: null } as never, 7)).toBe(true);
+		expect(await notices.remind(card(), lot as never, { ...holder, email: null } as never, seven)).toBe('sent');
 		expect(send).toHaveBeenCalledWith(expect.objectContaining({ channel: 'sms' }));
 		expect(send).toHaveBeenCalledTimes(1);
 		send.mockClear();
@@ -403,9 +412,32 @@ describe('the card’s messages', () => {
 				card(),
 				lot as never,
 				{ id: 'c', displayName: null, email: null, phone: null } as never,
-				7,
+				seven,
 			),
-		).toBe(false);
+		).toBe('no_address');
+		expect(send).not.toHaveBeenCalled();
+		// The provider took neither.
+		send.mockResolvedValue({ status: 'failed', providerMessageId: null, outboxEntryId: 'o' });
+		expect(await notices.remind(card(), lot as never, holder as never, seven)).toBe('not_sent');
+	});
+
+	it('asks about each message’s switch first: only what is on is sent, and with both off nothing is tried', async () => {
+		const send = vi.fn(async () => sent('sent'));
+		const off = new Set<string>(['email']);
+		const notices = new GiftCardNotices(
+			{ send, stoppedNow: async (message: { channel: string }) => off.has(message.channel) } as never,
+			{ media: { shopOrigin: 'https://shop.example' } } as never,
+		);
+		const holder = { id: 'cus_1', displayName: 'Priya', email: 'priya@example.com', phone: '+919000000002' };
+		const lot = { id: 'lot_1', leftINR: 2_000, expiresOn: '2027-01-10' };
+		const due = { round: 30, days: 30 };
+		expect(await notices.remind(card(), lot as never, holder as never, due)).toBe('sent');
+		expect((send.mock.calls as unknown[][]).map(([message]) => (message as { channel: string }).channel)).toEqual([
+			'sms',
+		]);
+		off.add('sms');
+		send.mockClear();
+		expect(await notices.remind(card(), lot as never, holder as never, due)).toBe('switched_off');
 		expect(send).not.toHaveBeenCalled();
 	});
 });
@@ -678,13 +710,13 @@ describe('a design’s art and a sent card’s picture', () => {
 		const made = setup();
 		const pdf = await made.service.statementFile('cus_1', 'Priya', 'pdf');
 		expect(pdf).toMatchObject({ fileName: 'gift-card-statement.pdf', contentType: 'application/pdf' });
-		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 5_000 });
+		expect(made.store.entriesOfCustomer).toHaveBeenCalledWith('cus_1', { page: 1, pageSize: 200 });
 		const xlsx = await made.service.statementFile('cus_1', 'Priya', 'xlsx', 'gc_1');
 		expect(xlsx.contentType).toContain('spreadsheetml');
 		expect(made.store.entriesOfCustomer).toHaveBeenLastCalledWith('cus_1', {
 			cardId: 'gc_1',
 			page: 1,
-			pageSize: 5_000,
+			pageSize: 200,
 		});
 	});
 });

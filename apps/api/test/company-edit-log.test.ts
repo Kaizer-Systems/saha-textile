@@ -74,7 +74,11 @@ describe('the company’s own edit log (F1)', () => {
 	it('logs each changed field of the profile, and nothing for a save that changed nothing', async () => {
 		const { service, rows } = setup();
 		const write = {
-			...CompanyProfile.parse({ kind: 'proprietorship', legalName: 'K.R. Marketing' }),
+			...CompanyProfile.parse({
+				kind: 'proprietorship',
+				legalName: 'K.R. Marketing',
+				booksStartOn: '2026-04-01',
+			}),
 			proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 },
 		} as CompanyProfileWrite;
 		const first = await service.saveProfile(write, 'usr_owner', true, null);

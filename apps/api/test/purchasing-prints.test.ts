@@ -3,6 +3,9 @@ import type { DocumentRenderRequest } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchasingPrints } from '../src/purchasing/purchasing-prints';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 const settings = ShopDetails.parse({
 	legalName: 'Saha Textile',

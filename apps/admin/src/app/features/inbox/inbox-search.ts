@@ -1,3 +1,5 @@
+import { addDays, daysBetween, isRealDay } from '@saha-textile/core-domain/days';
+
 /**
  * The Inbox's search options (Inbox redesign brief, R3): the fields Gmail offers under its search box,
  * turned into Gmail's own search words and read back from them, so a search can be adjusted. Words
@@ -68,12 +70,9 @@ function term(prefix: string, value: string): string {
 	return /\s/.test(clean) ? `${prefix}(${clean})` : `${prefix}${clean}`;
 }
 
-const DAY_MS = 86_400_000;
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 /** `2026-11-24` moved by whole days, as Gmail writes dates (`2026/11/24`). */
 function gmailDay(iso: string, days: number): string {
-	return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10).replace(/-/g, '/');
+	return addDays(iso, days).replace(/-/g, '/');
 }
 
 /** The fields as Gmail search words, in Gmail's own order. */
@@ -85,7 +84,7 @@ export function buildQuery(fields: SearchFields): string {
 	if (fields.size.trim() && Number.isFinite(size) && size > 0) {
 		parts.push(`${fields.sizeOp}:${size}${SIZE_UNITS[fields.sizeUnit]}`);
 	}
-	if (ISO_DAY.test(fields.date)) {
+	if (isRealDay(fields.date)) {
 		// Gmail's `before:` is the day after the last one included.
 		const span = WITHIN_DAYS[fields.within];
 		parts.push(`after:${gmailDay(fields.date, -span)}`, `before:${gmailDay(fields.date, span + 1)}`);
@@ -147,17 +146,13 @@ export function readQuery(q: string): SearchFields {
 
 /** `after:` and `before:` as "within N of a day", when they are exactly that. */
 function dateWithin(after: string, before: string): Pick<SearchFields, 'within' | 'date'> | null {
-	const day = (term: string) => {
-		const iso = term.slice(term.indexOf(':') + 1).replace(/\//g, '-');
-		return ISO_DAY.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN;
-	};
+	const day = (term: string) => term.slice(term.indexOf(':') + 1).replace(/\//g, '-');
 	const start = day(after);
-	const end = day(before);
-	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-	const width = (end - start) / DAY_MS;
+	if (!isRealDay(start) || !isRealDay(day(before))) return null;
+	const width = daysBetween(start, day(before));
 	const within = WITHIN_OPTIONS.find((option) => WITHIN_DAYS[option] * 2 + 1 === width);
 	if (!within) return null;
-	return { within, date: new Date(start + WITHIN_DAYS[within] * DAY_MS).toISOString().slice(0, 10) };
+	return { within, date: addDays(start, WITHIN_DAYS[within]) };
 }
 
 /** What a filter can hold of a search: Gmail filters take from, to, subject, words and attachment. */

@@ -14,6 +14,7 @@ import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { PersonCalendar } from './calendars/person-calendar';
 import { MyAttendancePage } from './my-attendance-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { AttendanceDay, MyAttendance } from '@saha-textile/contracts';
 
@@ -118,7 +119,7 @@ async function myAttendance(gateway: Record<string, unknown> = server()) {
 		imports: [
 			MyAttendancePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: WORDS },
+				langs: { en: { ...PAYROLL_REFUSALS, ...WORDS } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -251,7 +252,7 @@ describe('My attendance (AT1)', () => {
 		};
 		const { page, notifier } = await myAttendance(gateway);
 		await page.mark();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_already_in');
+		expect(notifier.showError).toHaveBeenCalledWith('You have already marked in today.');
 		expect([page.state(), page.busy()]).toEqual(['out', false]);
 	});
 
@@ -260,8 +261,10 @@ describe('My attendance (AT1)', () => {
 			...server(),
 			me: vi.fn(() => throwError(() => ({ error: { message: 'attendance_no_employee' } }))),
 		});
-		expect(refused.page.problem()).toBe('attendance_no_employee');
-		expect(text(refused.find('#att_problem'))).toBe('payroll_problem_attendance_no_employee');
+		expect(refused.page.problem()).toBe(PAYROLL_REFUSALS['payroll_problem_attendance_no_employee']);
+		expect(text(refused.find('#att_problem'))).toBe(
+			"Your login isn't linked to an employee. Ask the accountant to link it on your employee record.",
+		);
 		expect(refused.find('#att_me_name')).toBeNull();
 		const loading = await myAttendance({ ...server(), me: vi.fn(() => NEVER) });
 		expect([

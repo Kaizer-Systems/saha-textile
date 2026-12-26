@@ -18,6 +18,7 @@ import {
 	priceRange,
 	productGallery,
 	quoteBundle,
+	endMoment,
 	type BundlePriceMethodRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
@@ -46,6 +47,8 @@ export interface ResolvedItem {
 	sku: string;
 	variantId: string | null;
 	variantLabel: string | null;
+	/** The own HSN of the variant its price is read from; most have none and are sold under their product's. */
+	variantHsn: string | null;
 	/** The sizes or colours a shopper may choose, when no variant is pinned. */
 	variants: Array<{ id: string; label: string; inStock: boolean; available: number | null }>;
 	mrpINR: number | null;
@@ -195,6 +198,7 @@ export class BundleReader {
 			sku: pinned?.sku ?? defaultRow?.sku ?? product.sku,
 			variantId: pinned?.id ?? null,
 			variantLabel: pinned ? termLabel(product, pinned.optionSelections) || null : null,
+			variantHsn: defaultRow?.taxProfile?.hsnCode ?? null,
 			variants: shopperChooses
 				? rows.map((row) => ({
 						id: row.id,
@@ -231,6 +235,8 @@ export class BundleReader {
 			priceInSetINR: item.priceInSetINR,
 			todayINR: item.todayINR,
 			onSale: item.saleINR !== null,
+			regularINR: item.sellingINR,
+			saleEventId: item.saleEventId,
 			perTenth: item.soldBy === 'metre',
 		});
 		return {
@@ -289,8 +295,7 @@ export class BundleReader {
 		const window = resolved.bundle.saleWindow;
 		const inWindow =
 			!window ||
-			((!window.from || Date.parse(window.from) <= now.getTime()) &&
-				(!window.to || now.getTime() < Date.parse(window.to)));
+			((!window.from || Date.parse(window.from) <= now.getTime()) && (!window.to || now < endMoment(window.to)));
 		return productLive && stock.setsPossible > 0 && inWindow && resolved.levels.length > 0;
 	}
 
@@ -322,6 +327,7 @@ export class BundleReader {
 						mrpINR: resolved.mrpINR,
 						sellingINR: resolved.sellingINR,
 						quantity: row.quantity,
+						...(resolved.soldBy === 'metre' ? { soldBy: resolved.soldBy } : {}),
 						inStock: resolved.capacity >= 1,
 						variantId: resolved.variantId,
 						variantLabel: resolved.variantLabel,
@@ -369,6 +375,7 @@ export class BundleReader {
 			saleINR: item.saleINR,
 			priceInSetINR: item.priceInSetINR,
 			todayINR: item.todayINR,
+			...(item.saleEventId ? { saleEventId: item.saleEventId } : {}),
 			quantity: item.quantity,
 			soldBy: item.soldBy,
 			inStock: item.live && item.capacity >= 1,

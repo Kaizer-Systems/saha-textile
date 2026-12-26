@@ -9,6 +9,7 @@ import {
 	lineFrom,
 	type LocationRepository,
 	orderLineKey,
+	placeOfSupplyCode,
 	type RoutingLine,
 	type RoutingResult,
 	travelGroup,
@@ -18,25 +19,32 @@ import {
 	StockMovementRefusedError,
 	type InventoryCostLayerRepository,
 	type ProductVariantRepository,
+	type ShippingRuleRepository,
 	type StockMovementPort,
 	type TransactionContext,
 	websiteFreeToSell,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import {
-	BUNDLE_STOCK,
 	COMPANY_REPOSITORY,
 	GEO_DATA_PORT,
 	INVENTORY_COST_LAYER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	STOCK_MOVEMENT,
 } from '../infra/tokens';
 import { OrderRoutingService } from '../routing/order-routing.service';
+import { homeCountryOf } from '../shipping/home-country';
 
 type Move = 'reserve' | 'release' | 'sell';
+
+/** What a new hold on an order's pieces is checked against beside the item's own total (`OrderStock.reserve`). */
+export interface ReserveGuards {
+	guardLocation?: boolean;
+	guardWebsite?: boolean;
+}
 
 const SOURCE: Record<Move, string> = {
 	reserve: 'reservation',
@@ -80,7 +88,8 @@ export function takeKept(
  * pieces from the moment it is saved, paid or not, until a line is removed or the order cancelled).
  * Kept pieces leave free-to-sell at once, so a one-of-a-kind saree can't sell in the shop meanwhile;
  * at Shipped they leave on-hand, drawn from the oldest cost layers. Made-to-order lines have no stock
- * to keep. Every move is a stock ledger row with the order number, inside the caller's transaction.
+ * to keep. Every move is a stock ledger row with the order number, inside the caller's transaction, where the
+ * movement port also asks for the sets holding the piece to be worked out again (`FollowedStockMovement`).
  */
 @Injectable()
 export class OrderStock {
@@ -88,7 +97,6 @@ export class OrderStock {
 		@Inject(STOCK_MOVEMENT) private readonly stock: StockMovementPort,
 		@Inject(PRODUCT_VARIANT_REPOSITORY) private readonly variants: ProductVariantRepository,
 		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
 		// Named outright: a `| null` type is recorded as Object, which Nest can't resolve, so routing never ran (found
 		// 25 Nov 2026 by the accounts run for each kind of business).
 		@Optional() @Inject(OrderRoutingService) private readonly routing: OrderRoutingService | null = null,
@@ -99,6 +107,9 @@ export class OrderStock {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
 		@Optional() @Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'pin'> | null = null,
+		/** The company's own country. Not optional where the app wires it. */
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
 
 	/**
@@ -117,8 +128,8 @@ export class OrderStock {
 		if (!location?.gstRegistrationId) return;
 		const registration = await this.company.getRegistration(location.gstRegistrationId);
 		if (!registration) return;
-		const abroad = !!delivery.country && !['IN', 'India'].includes(delivery.country);
-		const placeOfSupply = abroad ? '96' : (delivery.gstStateCode ?? registration.stateCode);
+		const placeOfSupply =
+			placeOfSupplyCode(delivery, await homeCountryOf(this.shippingRules)) ?? registration.stateCode;
 		if (compositionRefuses(registration, day, placeOfSupply))
 			throw new ConflictException(
 				codedRefusal(
@@ -134,12 +145,24 @@ export class OrderStock {
 	 * Settings › Order routing's plan applied, its main place and, when it splits into two parcels, each line's own place;
 	 * Not assigned when the plan leaves it to a manager. Read before the order's stock is kept, so each piece is kept at
 	 * the place it goes from. Each place it goes from is checked against composition tax.
+	 *
+	 * Inside a transaction, give it its `context`: the free stock is then read there, at the moment `reserve` judges it.
+	 * Read outside, a sale that lands between the two sends the order to a place just emptied, and `reserve` turns the
+	 * buyer away although another place has the piece.
+	 *
+	 * `day` is the one whose tax scheme composition tax is judged by: the order's own, or today for an order keyed after
+	 * the day it was taken, whose tax invoice is made from today on.
 	 */
-	async route(order: Order): Promise<Order> {
+	async route(
+		order: Order,
+		context?: TransactionContext,
+		day = istDay(order.createdAt ?? new Date()),
+	): Promise<Order> {
 		if (!this.locations) return withPlan(order, null);
 		const locations = await this.locations.list();
-		const assign = this.routing ? (await this.plan(order, locations, await this.routing.get())).assign : null;
-		const day = istDay(order.createdAt ?? new Date());
+		const assign = this.routing
+			? (await this.plan(order, locations, await this.routing.get(), context)).assign
+			: null;
 		for (const place of assign?.places ?? [defaultStockLocation(locations)])
 			await this.refuseOutsideComposition(order, place, day, locations);
 		return withPlan(order, assign);
@@ -207,13 +230,19 @@ export class OrderStock {
 		order: Pick<Order, 'lines' | 'addresses'>,
 		locations: Awaited<ReturnType<Pick<LocationRepository, 'list'>['list']>>,
 		settings: Pick<OrderRoutingSettings, 'mode'>,
+		context?: TransactionContext,
 	): Promise<RoutingResult> {
 		const lines = await this.routingLines(order);
 		const shipping = locations.filter((l) => l.active && l.warehouse && l.shipsOnline);
 		return routeOrder(
 			{
 				lines,
-				stock: lines.length ? await this.stock.locationStock(lines.map((line) => line.variantId)) : [],
+				stock: lines.length
+					? await this.stock.locationStock(
+							lines.map((line) => line.variantId),
+							context,
+						)
+					: [],
 				shippingLocationIds: shipping.map((l) => l.id),
 				defaultLocationId: defaultStockLocation(locations),
 				nearLocationIds: await this.nearOf(order, shipping),
@@ -225,7 +254,11 @@ export class OrderStock {
 	/**
 	 * `guardLocation` (part 7, locations brief §8, approved 7 Dec 2026): a counter sale, and an admin order with a
 	 * ships-from location, keep their pieces only where that location itself holds them free, so two orders can't take
-	 * the same last piece there. Without a ships-from location the default stock location keeps them, as before.
+	 * the same last piece there. A piece with no place yet (Not assigned: a manager decides) is kept at the default stock
+	 * location, and has to be free among the pieces the website may sell, as Create order counts them.
+	 *
+	 * `guardWebsite`: a shop order. Every piece has to be the website's to sell as well as free at its own place, so a
+	 * piece a store keeps for its counter is never sold online, and the last online piece is sold once.
 	 */
 	reserve(
 		order: Order,
@@ -233,9 +266,48 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		options: { guardLocation?: boolean } = {},
+		options: ReserveGuards = {},
 	) {
-		return this.move('reserve', order, lines, actorId, context, at, !!options.guardLocation);
+		return this.move('reserve', order, lines, actorId, context, at, options);
+	}
+
+	/**
+	 * A shop order whose hold had ended keeps its pieces again (Pay pressed again, or a payment that landed late), and is
+	 * answered as it goes from now. It stays where it was routed, or where a manager sent it, while those places still
+	 * have its pieces. When one of them has run out, routing decides again, as for a new order: another place that ships
+	 * may have them, and a paid order is not refunded for want of a piece the shop has. Refused when the website has too
+	 * few in all.
+	 */
+	async keepAgain(order: Order, actorId: string | null, context: TransactionContext, at: string): Promise<Order> {
+		const placed = (await this.placesHaveThem(order, context)) ? order : await this.route(order, context);
+		await this.reserve(placed, placed.lines, actorId, context, at, { guardLocation: true, guardWebsite: true });
+		return placed;
+	}
+
+	/** Whether each place the order goes from has its pieces free now; pieces with no place yet ask nothing of one. */
+	private async placesHaveThem(order: Order, context: TransactionContext): Promise<boolean> {
+		const wanted = new Map<string, { variantId: string; locationId: string; quantity: number }>();
+		for (const line of order.lines) {
+			const locationId = lineFrom(order, line);
+			if (line.madeToOrder || line.role === 'bundle' || !locationId) continue;
+			const variantId = await this.variantIdOf(line);
+			const key = `${variantId}:${locationId}`;
+			const before = wanted.get(key)?.quantity ?? 0;
+			wanted.set(key, { variantId, locationId, quantity: before + line.quantity });
+		}
+		const rows = [...wanted.values()];
+		const free = new Map(
+			(rows.length
+				? await this.stock.locationStock([...new Set(rows.map((row) => row.variantId))], context)
+				: []
+			).map((row) => [`${row.variantId}:${row.locationId}`, row.onHand - row.held - row.reserved]),
+		);
+		for (const [key, { variantId, quantity }] of wanted) {
+			if ((free.get(key) ?? 0) >= quantity) continue;
+			// Stock that isn't tracked has no limit anywhere.
+			if ((await this.variants.findById(variantId, 'admin'))?.stock.tracked !== false) return false;
+		}
+		return true;
 	}
 
 	release(
@@ -260,7 +332,7 @@ export class OrderStock {
 		at: string,
 		on?: string,
 	) {
-		await this.move('sell', order, lines, actorId, context, at, false, on);
+		await this.move('sell', order, lines, actorId, context, at, {}, on);
 		const costs = new Map<string, number>();
 		for (const line of lines) {
 			if (!line.held || line.madeToOrder || line.role === 'bundle') continue;
@@ -328,14 +400,9 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		guardLocation = false,
+		guards: ReserveGuards = {},
 		on?: string,
 	): Promise<void> {
-		// Bundles holding these pieces work out their stock again once the order's transaction has settled (V3).
-		if (this.bundleStock && lines.length) {
-			const ids = lines.map((line) => line.productId);
-			setTimeout(() => void this.bundleStock?.refreshContaining(ids), 1500).unref();
-		}
 		// Released and sold where the order's own ledger rows kept them, never at whichever location is the default by
 		// then (relayed by the droplet scaling chat, 19 Dec 2026): a cancel after the default changed must not leave the
 		// old warehouse holding pieces the new one shows as reserved below nought.
@@ -352,7 +419,7 @@ export class OrderStock {
 				? takeKept(kept, variantId, line.quantity, from)
 				: [{ locationId: from, quantity: line.quantity }];
 			for (const part of parts)
-				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guardLocation, on);
+				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guards, on);
 		}
 	}
 
@@ -377,7 +444,7 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
-		guardLocation: boolean,
+		guards: ReserveGuards,
 		on: string | undefined,
 	): Promise<void> {
 		const delta = kind === 'reserve' ? part.quantity : -part.quantity;
@@ -405,7 +472,11 @@ export class OrderStock {
 					// Only a shop checkout sets a hold time: letting go of it while the order still waits for
 					// payment never starts Back in stock (owner, 2026-12-05).
 					checkoutHoldEnded: kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
-					...(guardLocation && order.shipsFromLocationId ? { guardLocation: true } : {}),
+					// The guard is each line's own: at its place on an order that goes from several, else the order's.
+					...(guards.guardLocation && part.locationId ? { guardLocation: true } : {}),
+					...(guards.guardWebsite || (guards.guardLocation && !part.locationId)
+						? { guardWebsite: true }
+						: {}),
 				},
 				context,
 			);
@@ -427,7 +498,9 @@ export class OrderStock {
 		const rows = await this.variants.listForProduct(line.productId, 'admin');
 		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
 		if (!base) {
-			throw new ConflictException(codedRefusal('variant_missing', `No stock record for ${line.sku}`, 'lines'));
+			throw new ConflictException(
+				codedRefusal('variant_missing', `No stock record for ${line.sku}`, 'lines', { sku: line.sku }),
+			);
 		}
 		return base.id;
 	}

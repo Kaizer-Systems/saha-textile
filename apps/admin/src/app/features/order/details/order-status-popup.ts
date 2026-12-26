@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
@@ -7,7 +7,6 @@ import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { giftCardBound, type RefundRowChoice, rupeeChosen } from '@core/accounts/refund-choice';
 import {
@@ -20,18 +19,22 @@ import {
 	type HappenedRow,
 } from '@core/accounts/refund-result';
 import { promoHappened, refundTableOf, tableWays } from '@core/accounts/refund-table';
-import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderProblem, orderRefusal } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { mayChangeFeatures } from '@core/orders/tax-invoices-off';
+import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { OrderShipEarly } from './order-ship-early';
+import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
@@ -70,24 +73,32 @@ export const parcelShort = (number: string): string => number.slice(number.lastI
 export const parcelStatusOf = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): NonNullable<Shipment['status']> =>
 	parcel.status ?? (parcel.deliveredOn ? 'delivered' : 'shipped');
 
+/** Still with the courier: neither delivered, nor come back, nor lost. */
+export const parcelOnWay = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): boolean => {
+	const at = parcelStatusOf(parcel);
+	return at === 'shipped' || at === 'out_for_delivery';
+};
+
+/** The theme's pill for a parcel's status: Delivered its own, come back or lost as Cancelled, on its way as Shipped. */
+export const parcelPill = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): string => {
+	const at = parcelStatusOf(parcel);
+	return at === 'delivered' ? 'delivered' : at === 'returned' || at === 'lost' ? 'cancelled' : 'completed';
+};
+
 /** Today in India, as the date fields take it. */
 export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** The status step refuses a cancel once the tax invoice is made; Cancel and refund does it with the credit note. */
 const CREDIT_NOTE = 'cancelNeedsCreditNote';
-/** Refusals of a status step the pop-up words itself (`ord_problem_…`), besides the parcels' own. */
-const STEP_PROBLEMS: readonly string[] = [
-	'shipped_on_after_today',
-	'shipped_on_before_order',
-	'status_step_not_allowed',
-	'gift_card_kept_on_cancel',
-];
 /** The server's two refusals of a step asked from a status the order, or the parcel, has left (owner, 23 Dec 2026). */
 const MOVED_ON: readonly string[] = ['order_status_changed', 'parcel_status_changed'];
 /** The order was saved by someone else while its status stayed: read again, the pick kept. */
 const CHANGED = 'stale_revision';
 /** A greyed step's row takes no pointer (Bootstrap's own utility), so the theme never paints it as the one under it. */
 const GREYED_ROW = 'pe-none';
+
+/** The parcel's courier boxes, by the parcel's own field names. */
+const COURIER_BOXES = ['courierName', 'trackingNumber', 'trackingUrl'] as const;
 
 /** What a dropdown row carries beside its name: the small second line, and whether the step is greyed. */
 interface StepNote {
@@ -113,6 +124,8 @@ interface StepNote {
 		FormsModule,
 		TranslocoModule,
 		Select2,
+		DateBox,
+		OrderShipEarly,
 		NumberDirective,
 		SetOffChoice,
 		TitleCaseDirective,
@@ -170,8 +183,11 @@ export class OrderStatusPopup {
 	readonly courierName = signal('');
 	readonly trackingNumber = signal('');
 	readonly trackingUrl = signal('');
-	readonly shippedOn = signal(indiaToday());
-	readonly deliveredOn = signal(indiaToday());
+	/** The parcel's own days: each box starts on today by the API's clock and keeps to the days that work (Q0). */
+	readonly shippedOn = signal('');
+	readonly deliveredOn = signal('');
+	/** The day boxes on the screen: Shipped on, with the shipping bill's day for goods going abroad, or Delivered on. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly receivedBy = signal('');
 	readonly podReference = signal('');
 	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
@@ -185,6 +201,8 @@ export class OrderStatusPopup {
 	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
 	readonly cashLedgers = signal<Ledger[]>([]);
 	readonly bankLedgers = signal<Ledger[]>([]);
+	/** Why a way back has no account to pay from, once they were read. */
+	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly today = indiaToday();
@@ -250,7 +268,7 @@ export class OrderStatusPopup {
 	 */
 	readonly exporting = computed(() => this.shipping() && !!this.detail()?.exportShipment);
 	readonly billNumber = signal('');
-	readonly billDate = signal(indiaToday());
+	readonly billDate = signal('');
 	readonly portCode = signal('');
 	/** The pieces table: shipping a parcel, or cancelling pieces still at the shop (Q2). */
 	readonly choosingPieces = computed(() => this.shipping() || this.mode() === 'cancelPieces');
@@ -328,6 +346,17 @@ export class OrderStatusPopup {
 	private noteOf(option: AllowedNextStatus): StepNote {
 		if (this.reachable(option) && !this.mayTake(option))
 			return { blocked: true, note: this.t('ord_problem_status_step_not_allowed') };
+		// Owner, 23 Dec 2026: Tax invoices switched off. The words name Settings › Features for a person who may switch
+		// it on, and say to ask an Administrator for one who may not.
+		if (option.reason === 'taxInvoicesOff')
+			return {
+				blocked: true,
+				note: this.t(
+					mayChangeFeatures(this.auth.permissions())
+						? 'ord_block_taxInvoicesOff'
+						: 'ord_block_taxInvoicesOff_ask',
+				),
+			};
 		if (option.reason) return { blocked: !this.reachable(option), note: this.t(`ord_block_${option.reason}`) };
 		return { blocked: false, note: this.hintFor(option) };
 	}
@@ -390,12 +419,12 @@ export class OrderStatusPopup {
 		const at = parcelStatusOf(parcel);
 		return [
 			...(at === 'shipped' ? [{ to: 'out_for_delivery' as const, allowed: !this.outForDeliveryBlocked() }] : []),
-			...(at !== 'delivered' ? [{ to: 'delivered' as const, allowed: true }] : []),
+			...(parcelOnWay(parcel) ? [{ to: 'delivered' as const, allowed: true }] : []),
 		];
 	});
 	/** A7: Delivered for the whole order with one parcel still out marks that parcel delivered too. */
 	readonly deliversParcel = computed(() => {
-		const open = (this.detail()?.shipments ?? []).filter((s) => parcelStatusOf(s) !== 'delivered');
+		const open = (this.detail()?.shipments ?? []).filter((s) => parcelOnWay(s));
 		const [only, ...more] = open;
 		return only && !more.length ? parcelShort(only.number) : null;
 	});
@@ -835,10 +864,10 @@ export class OrderStatusPopup {
 
 	/** The ledgers money paid back by hand leaves from, read once when the popup has rupee money to give back. */
 	private async readLedgers(): Promise<void> {
-		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
-		const bank = bankLedgers(chart);
+		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
-		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
+		this.cashLedgers.set(cash);
+		this.noLedgers.set(why);
 	}
 
 	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [
@@ -890,33 +919,64 @@ export class OrderStatusPopup {
 			if (fresh.order.revision !== before) this.moved.set(true);
 			this.detail.set(fresh);
 			const parcel = fresh.shipments.find((row) => row.id === this.parcelId);
-			if (parcel) this.showParcel(parcel);
+			if (parcel) this.showParcelAgain(parcel);
 		}
 		this.reading.set(false);
 		return fresh;
 	}
 
+	/** The parcel's own courier details, as the boxes showed them before anyone typed. */
+	private courier: Record<(typeof COURIER_BOXES)[number], string> = {
+		courierName: '',
+		trackingNumber: '',
+		trackingUrl: '',
+	};
+
 	/** The parcel as read, with its own courier details in the boxes and no step picked. */
 	private showParcel(parcel: Shipment): void {
 		this.parcel.set(parcel);
-		this.courierName.set(parcel.courierName);
-		this.trackingNumber.set(parcel.trackingNumber);
-		this.trackingUrl.set(parcel.trackingUrl ?? '');
+		this.courier = {
+			courierName: parcel.courierName,
+			trackingNumber: parcel.trackingNumber,
+			trackingUrl: parcel.trackingUrl ?? '',
+		};
+		for (const box of COURIER_BOXES) this[box].set(this.courier[box]);
 		this.parcelTo.set(null);
 	}
 
 	/**
-	 * The server refused a step because the order is no longer as this pop-up shows it: the order is read again and its
-	 * steps shown anew. A status that moved on clears the pick; a save by someone else that left the status where it was
-	 * keeps a pick that can still be taken.
+	 * The parcel read again: a box nobody typed in shows what is saved now, one typed in keeps its words, and the step
+	 * picked stays while the parcel still offers it. A parcel no longer on its way takes no correction, so its own
+	 * details stand.
 	 */
-	private async readAgain(clearPick: boolean): Promise<void> {
+	private showParcelAgain(parcel: Shipment): void {
+		const typed = COURIER_BOXES.filter((box) => this[box]() !== this.courier[box]).map(
+			(box) => [box, this[box]()] as const,
+		);
+		const to = this.parcelTo();
+		this.showParcel(parcel);
+		if (!parcelOnWay(parcel)) return;
+		for (const [box, words] of typed) this[box].set(words);
+		if (this.parcelOptions().some((option) => option.allowed && option.to === to)) this.parcelTo.set(to);
+	}
+
+	/**
+	 * The server refused a step because the order is no longer as this pop-up shows it: the order is read again and its
+	 * steps shown anew, and `words` say why. A status that moved on clears the pick; a save by someone else that left the
+	 * status where it was keeps a pick that can still be taken. An order that can't be read again is said so instead, and
+	 * the pop-up stays as it was.
+	 */
+	private async readAgain(clearPick: boolean, words: string): Promise<void> {
 		this.moved.set(true);
-		if (clearPick) this.to.set(null);
-		await this.refresh();
+		if (!(await this.refresh())) {
+			this.error.set(this.t('ord_changed_unread'));
+			return;
+		}
 		// A pick the order no longer offers, or no longer allows, is cleared too.
 		const still = this.chosen();
-		if (!still || !this.choosable(still)) this.to.set(null);
+		if (clearPick || !still || !this.choosable(still)) this.to.set(null);
+		if (clearPick) this.parcelTo.set(null);
+		this.error.set(words);
 	}
 
 	/** W24: without the read, Cancel and refund offers the usual ways back only. */
@@ -980,8 +1040,15 @@ export class OrderStatusPopup {
 	private exportReady(): boolean {
 		return (
 			!this.exporting() ||
-			(!!this.billNumber().trim() && !!this.billDate() && /^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
+			(!!this.billNumber().trim() &&
+				this.dayReady(this.billDate()) &&
+				/^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
 		);
+	}
+
+	/** A day that is picked and, as far as its box knows the limits, may be saved; the API judges it again. */
+	private dayReady(day: string): boolean {
+		return !!day && !this.dayBoxes().some((box) => box.invalid());
 	}
 
 	canSave(): boolean {
@@ -989,7 +1056,7 @@ export class OrderStatusPopup {
 		if (this.mode() === 'parcel')
 			return (
 				this.courierReady() &&
-				!!this.shippedOn() &&
+				this.dayReady(this.shippedOn()) &&
 				this.piecesReady() &&
 				this.exportReady() &&
 				(!this.unpaidExtra() || this.sendAnyway())
@@ -997,7 +1064,7 @@ export class OrderStatusPopup {
 		if (this.mode() === 'updateParcel')
 			return (
 				this.courierReady() &&
-				(this.parcelTo() !== 'delivered' || !!this.deliveredOn()) &&
+				(this.parcelTo() !== 'delivered' || this.dayReady(this.deliveredOn())) &&
 				// A parcel found delivered when it was read again takes no step and no correction.
 				this.parcelOptions().length > 0 &&
 				// Nothing is picked when it opens, so Save waits for a step or a changed courier detail.
@@ -1007,8 +1074,8 @@ export class OrderStatusPopup {
 		const chosen = this.chosen();
 		if (!chosen || !this.choosable(chosen)) return false;
 		if (chosen.to === 'shipped')
-			return this.courierReady() && !!this.shippedOn() && this.piecesReady() && this.exportReady();
-		if (chosen.to === 'delivered') return !!this.deliveredOn();
+			return this.courierReady() && this.dayReady(this.shippedOn()) && this.piecesReady() && this.exportReady();
+		if (chosen.to === 'delivered') return this.dayReady(this.deliveredOn());
 		return this.refundReady();
 	}
 
@@ -1173,34 +1240,24 @@ export class OrderStatusPopup {
 		try {
 			await work();
 		} catch (error) {
-			const { code, params } = orderRefusal(error);
+			// A day that can't be: the sent day, why, and the days that work, as the calendar says it.
+			const day = dateRefusal(error, (key, values) => this.transloco.translate(key, values ?? {}));
+			if (day) {
+				this.error.set(day);
+				return;
+			}
+			const { code } = orderRefusal(error);
 			// Owner, 23 Dec 2026: the order (or the parcel) moved on since this pop-up read it: said by name, read again.
 			if (MOVED_ON.includes(code)) {
-				this.error.set(this.t(`ord_problem_${code}`, { status: this.t(`ord_status_${params['status']}`) }));
-				await this.readAgain(true);
+				await this.readAgain(true, orderProblem(error, this.transloco));
 				return;
 			}
 			// Someone else saved the order and left its status where it was: read again, the pick kept.
 			if (code === CHANGED) {
-				this.error.set(this.t('ships_from_changed'));
-				await this.readAgain(false);
+				await this.readAgain(false, this.t('ships_from_changed'));
 				return;
 			}
-			// OD11: a parcel refusal in the admin's own words.
-			if (code.startsWith('parcel_') || STEP_PROBLEMS.includes(code)) {
-				this.error.set(this.t(`ord_problem_${code}`, params));
-				return;
-			}
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = invoiceProblemKey(message);
-			const refusal = refundProblemKey(message);
-			this.error.set(
-				problem
-					? this.transloco.translate(problem.key, problem.params)
-					: refusal
-						? this.transloco.translate(refusal)
-						: message,
-			);
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

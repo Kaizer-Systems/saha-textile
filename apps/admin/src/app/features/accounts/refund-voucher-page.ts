@@ -9,9 +9,9 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { dayMonth } from '@core/gift-cards/gift-card-words';
-import { dateWords } from '@core/i18n/date-language';
+import { orderProblem } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, openPdf, rupees as wholeRupees } from '@core/purchasing/purchasing-format';
+import { openPdf, rupees as wholeRupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -141,13 +141,7 @@ export class RefundVoucherPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	private async run(work: () => Promise<void>, done: string | null = null): Promise<void> {
@@ -158,9 +152,7 @@ export class RefundVoucherPage {
 			await this.queryClient.invalidateQueries({ queryKey: REFUND_VOUCHER_KEYS.log(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const refusal = refundProblemKey(message);
-			this.notifier.showError(refusal ? this.transloco.translate(refusal) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

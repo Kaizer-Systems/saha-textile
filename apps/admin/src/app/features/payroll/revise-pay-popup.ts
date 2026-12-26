@@ -1,29 +1,28 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
-import { monthShortLabel } from './payroll-format';
+import { injectPayFrom } from './pay-from';
+import { monthShortLabel, payrollRefusal } from './payroll-format';
 
 import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
 
 type Structure = EmployeeView['structure'];
 export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
 
-/** The first day of next month in India: where a revision usually starts. */
-export function nextMonthStart(now = new Date()): string {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-}
+/** The first day of the month after today's: where a revision usually starts. */
+export const nextMonthStart = (today: string): string => dayAfter(monthEnd(today));
 
 /**
  * Revise pay (brief 26 SR2, approved 2026-11-26): four ways in (a %, an amount, a new CTC kept locked, or head by
@@ -32,7 +31,7 @@ export function nextMonthStart(now = new Date()): string {
  */
 @Component({
 	selector: 'app-revise-pay-popup',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox],
 	templateUrl: './revise-pay-popup.html',
 })
 export class RevisePayPopup {
@@ -56,7 +55,8 @@ export class RevisePayPopup {
 	/** Heads typed over after the figures appear. */
 	readonly typed = signal<Partial<Record<SalaryHead, number>>>({});
 	readonly lockCtc = signal(true);
-	readonly from = signal(nextMonthStart());
+	readonly from = injectPayFrom(nextMonthStart);
+	private readonly fromBox = viewChild<DateBox>('fromBox');
 	readonly reason = signal('');
 	readonly agreed = signal(false);
 	readonly busy = signal(false);
@@ -88,11 +88,12 @@ export class RevisePayPopup {
 		};
 	});
 
-	/** Whether what is typed can be worked out at all (a new CTC must be above nothing, the day a day). */
+	/** Whether what is typed can be worked out at all (a new CTC must be above nothing, the day one it may start on). */
 	readonly ready = computed(
 		() =>
 			!!this.employee() &&
-			/^\d{4}-\d{2}-\d{2}$/.test(this.from()) &&
+			!!this.from() &&
+			!this.fromBox()?.invalid() &&
 			(this.kind() !== 'ctc' || this.ctcYear() > 0),
 	);
 
@@ -151,11 +152,12 @@ export class RevisePayPopup {
 					...(arrearsOn ? { arrearsOn } : {}),
 				}),
 			);
-			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+			// Closed with its answer first: a success message dismisses every open pop-up.
 			this.active.close(true);
+			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

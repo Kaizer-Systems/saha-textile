@@ -3,12 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
+import { yearStartMonth } from '@core/accounts/company-year';
+import { REPORTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
+import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -21,11 +24,13 @@ export const EXPORT_FORMATS: readonly BooksExportFormat[] = [
 	'edit_log_csv',
 ];
 
-/** This financial year so far: 1 April to today (India). */
-export function yearToDate(now = new Date()): { from: string; to: string } {
-	const to = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-	const y = Number(to.slice(0, 4));
-	return { from: to.slice(5) >= '04-01' ? `${y}-04-01` : `${y - 1}-04-01`, to };
+/**
+ * This books year so far: its first day to today (India). The year starts in the company's own month (Settings ›
+ * Company, as `/me` sent it); no month is written here.
+ */
+export function yearToDate(now = new Date(), startMonth = yearStartMonth()): { from: string; to: string } {
+	const to = istDay(now);
+	return { from: financialYearOfDay(to, startMonth).from, to };
 }
 
 /**
@@ -69,7 +74,7 @@ export class BooksExportPage {
 			saveBlob(file.fileName, new Blob([file.text], { type: `${type};charset=utf-8` }));
 			this.notifier.showSuccess(this.transloco.translate('export_made'));
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`import_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(pageProblem(error, this.transloco, REPORTS_PAGES, 'import_problem_failed'));
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,10 +1,18 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
-import { EnteredINR, Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, FormKey, Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
 import { PaymentPlaceWrite } from './payment-methods';
-import { IsoDate, Supplier, SupplierWrite, supplierPlaceIssues } from './purchasing';
+import {
+	IsoDate,
+	PurchaseTaxType,
+	Supplier,
+	SupplierKind,
+	supplierPlaceIssues,
+	SupplierWrite,
+	TdsOnPayment,
+} from './purchasing';
 
 /**
  * Businesses: customers and suppliers as companies in one record (owner, 2026-11-20; brief bz01–bz06,
@@ -77,11 +85,33 @@ export const SetOffSetting = z.discriminatedUnion('mode', [
 ]);
 export type SetOffSetting = z.infer<typeof SetOffSetting>;
 
+/** The papers of ours to pay that a set-off can settle. */
+export const SetOffBillKind = z.enum(['purchaseEntry', 'expenseBill', 'selfInvoice', 'openingBill']);
+export type SetOffBillKind = z.infer<typeof SetOffBillKind>;
+
+/** What a business that sells to us carries for the purchases module (the supplier form's own fields). */
+export const BusinessSupplierSide = z.object({
+	paymentTermsDays: Supplier.shape.paymentTermsDays,
+	usesItemCodes: Supplier.shape.usesItemCodes,
+	/**
+	 * A preview only: a copy of (kind, the supplier's State, the shop's home State), written again at every save of
+	 * the party. A bill never reads it where its receiving location has a GST registration: the purchase entry works
+	 * the tax type out again from that registration's State.
+	 */
+	taxType: PurchaseTaxType,
+});
+export type BusinessSupplierSide = z.infer<typeof BusinessSupplierSide>;
+
 export const Business = z.object({
 	id: Id,
 	legalName: z.string(),
 	tradeName: z.string().default(''),
 	businessType: BusinessType.default('other'),
+	/**
+	 * The party's GST kind (regular, composition, unregistered), the same field the supplier form keeps. Null only on
+	 * a record saved before the business form stored it; no kind is assumed for it.
+	 */
+	kind: SupplierKind.nullable().default(null),
 	gstin: z.string().nullable(),
 	pan: z.string().nullable(),
 	stateCode: z.string(),
@@ -99,6 +129,12 @@ export const Business = z.object({
 		/** Buys from us. */
 		customer: BusinessCustomerRole.nullable(),
 	}),
+	/**
+	 * The supplier side's own fields, as the purchases module reads them from the same record: null while the business
+	 * does not sell to us, or while a record saved without them still waits to be completed (`roles.supplier` then
+	 * says which). Purchases, expense bills and payments refuse a supplier whose side is not complete.
+	 */
+	supplier: BusinessSupplierSide.nullable().default(null),
 	setOff: SetOffSetting.default({ mode: 'never' }),
 	active: z.boolean(),
 	notes: z.string().nullable(),
@@ -181,7 +217,20 @@ export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
 export const BusinessZoneWrite = z.object({ zoneId: Id });
 export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
 
-export const SetOffSettingWrite = SetOffSetting;
+const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
+const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
+const COPY_NEEDED = { message: 'setoff_copy_required' };
+/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
+export const SetOffSettingWrite = z.discriminatedUnion('mode', [
+	z.object({ mode: z.literal('never') }),
+	z.object({
+		mode: z.literal('agreement'),
+		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
+		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
+		validUntil: IsoDate.nullable().default(null),
+		mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
+	}),
+]);
 export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -211,14 +260,31 @@ export const LedgerEntryKind = z.enum([
 	 */
 	'tdsDeducted',
 	/**
+	 * A-31: a receipt taken back. `receiptBounced`: the cheque was returned (the money part only: TDS the customer
+	 * deducted stays). `receiptReversed`: the receipt never happened (its TDS row is turned round by its own
+	 * `reversal` row). `bounceCharge`: the bank's charge passed on to the customer. Each is a positive amount owed to
+	 * us again, on the receipt's own document.
+	 */
+	'receiptBounced',
+	'receiptReversed',
+	'bounceCharge',
+	/**
 	 * OS-09 (audit verdict, 23 Dec 2026; lead's decision): an order on account is charged from its tax invoices
 	 * (`invoice` rows, due from the invoice's day). The order's own row (`orderOnAccount`) is only a hold against the
 	 * credit limit; this row lets go of that hold as invoices are made, pieces are left out or the order is cancelled.
 	 * Always a negative amount on the order's own document.
 	 */
 	'orderHoldRelease',
+	/**
+	 * Money lying on the customer's account put on their orders and opening bills (`used` says which). It moves
+	 * nothing on the account, so its amount is always nought.
+	 */
+	'accountMoneyUsed',
 ]);
 export type LedgerEntryKind = z.infer<typeof LedgerEntryKind>;
+
+/** A set-off's or account money's part of one opening bill of a customer. */
+const OpeningShare = z.object({ id: Id, number: z.string(), amountINR: z.number().positive() });
 
 /**
  * One entry in a business's account. On the receivable side a positive amount is owed to us; on the
@@ -235,12 +301,58 @@ export const LedgerEntry = z.object({
 	documentType: z.string(),
 	documentId: Id,
 	documentNumber: z.string().nullable().default(null),
+	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
+	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
+	/**
+	 * A receipt marked against Settings › Payment methods: that row and the one picked inside it, which say the bank or
+	 * clearing its money landed in. Copied values, kept as recorded on purpose. Absent when it was marked against none.
+	 */
+	landsBy: z.object({ methodId: Id, instrumentId: Id.nullable() }).optional(),
+	/**
+	 * A returned cheque's charge: the ledger picked for it, the bank's return day and the day its entry takes, for books
+	 * that take it later. Copied values, kept as recorded on purpose: the ledger is the one picked that day, whatever is
+	 * done to it since, and the days are the bounce's own. Absent on a charge recorded before they were kept.
+	 */
+	charge: z.object({ ledgerId: Id, returnedOn: IsoDate, postOn: IsoDate }).optional(),
 	/** When it falls due (orders on account: the order date plus credit days). */
 	dueOn: IsoDate.nullable().default(null),
 	note: z.string().max(500).nullable().default(null),
 	reversalOf: Id.nullable().default(null),
 	/** A one-off set-off's own signed agreement (a standing one lives on the business). */
 	agreement: z.object({ reference: z.string(), signedOn: IsoDate, mediaId: Id }).nullable().default(null),
+	/**
+	 * A set-off entered in the books: its own record, kept as issued on purpose (its undo is the row that reverses this
+	 * one). The bills it settled with each one's part (TDS included), the orders with the payment each keeps, the TDS
+	 * deducted by us and by them, and its entry in the books. Absent on a set-off recorded before set-offs were entered there: that one
+	 * settled no bill or order, and has a row on the supplier account too.
+	 */
+	setOff: z
+		.object({
+			voucherId: Id,
+			on: IsoDate,
+			tdsINR: z.number().nonnegative().default(0),
+			/** TDS the customer deducted from what it owes us: it settled their orders beside the set-off. */
+			tdsDeducted: z.object({ amountINR: z.number().positive(), section: z.string() }).nullable().default(null),
+			bills: z.array(
+				z.object({ kind: SetOffBillKind, id: Id, number: z.string(), amountINR: z.number().positive() }),
+			),
+			orders: z.array(
+				z.object({ orderId: Id, orderNumber: z.string(), paymentId: Id, amountINR: z.number().positive() }),
+			),
+			/** The customer's opening bills it settled. */
+			openings: z.array(OpeningShare).default([]),
+		})
+		.optional(),
+	/** Account money put on orders and opening bills: its own record, kept as issued on purpose. */
+	used: z
+		.object({
+			on: IsoDate,
+			orders: z.array(
+				z.object({ orderId: Id, orderNumber: z.string(), paymentId: Id, amountINR: z.number().positive() }),
+			),
+			openings: z.array(OpeningShare),
+		})
+		.optional(),
 	at: IsoDateTime,
 	by: z.string(),
 });
@@ -267,6 +379,12 @@ export const LedgerStatement = z.object({
 });
 export type LedgerStatement = z.infer<typeof LedgerStatement>;
 
+/** TDS a customer deducted from what it owes us, as its certificate will name it: the tax is ours to claim. */
+const TdsDeductedByCustomer = z.object({
+	amountINR: EnteredINR.positive().max(100_000_000),
+	section: z.string().trim().min(2).max(20),
+});
+
 /** A receipt on account (bz06): it settles the oldest open orders first unless split by hand. */
 export const BusinessReceiptWrite = z.object({
 	/** Revision 9 adds a card machine's payment (F4). */
@@ -274,6 +392,12 @@ export const BusinessReceiptWrite = z.object({
 	amountINR: EnteredINR.positive().max(100_000_000),
 	reference: z.string().trim().min(1).max(80),
 	receivedOn: IsoDate,
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the day the money was received
+	 * lies in a month shut for receipts. The receipt keeps its own day; only its entry in the books takes this one.
+	 * Left out, a receipt in a shut month is refused with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	note: z.string().trim().max(500).nullable().default(null),
 	/** Revision 9 (F4): the row of Settings › Payment methods and the instrument picked. */
 	methodId: Id.nullable().optional(),
@@ -284,13 +408,7 @@ export const BusinessReceiptWrite = z.object({
 	 * Revision 10, H7: TDS the customer deducted: the orders are settled by the amount and this, the bank got the
 	 * amount, and this is TDS receivable.
 	 */
-	tdsDeducted: z
-		.object({
-			amountINR: EnteredINR.positive().max(100_000_000),
-			section: z.string().trim().min(2).max(20),
-		})
-		.nullable()
-		.optional(),
+	tdsDeducted: TdsDeductedByCustomer.nullable().optional(),
 	/** Empty: oldest first. Otherwise the amount set against each order. */
 	allocations: z
 		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
@@ -306,11 +424,21 @@ export const BusinessOpenOrder = z.object({
 	placedAt: IsoDateTime,
 	dueOn: IsoDate.nullable(),
 	dueINR: PriceINR,
+	/** Not an order: a bill still unpaid when the books started, under its own id and number. */
+	opening: z.literal(true).optional(),
 });
 export type BusinessOpenOrder = z.infer<typeof BusinessOpenOrder>;
 
-/** A set-off entry (so02, so03): at most the smaller balance; shown in both accounts as one journal. */
+/** The most papers one set-off names on a side: they are all written in one transaction. */
+export const SET_OFF_PAPERS_MAX = 50;
+
+/**
+ * A set-off entry (so02, so03): what the business owes us on its tax invoices against what we owe it on its bills, at
+ * most the smaller of the two. One journal in the books, one more payment on every bill and order it settles.
+ */
 export const SetOffWrite = z.object({
+	/** Made by the form when it opens and sent with every press, so one set-off is recorded once. */
+	requestKey: FormKey,
 	amountINR: EnteredINR.positive(),
 	/** Under the standing agreement, or a one-off with its own signed copy. */
 	basis: z.discriminatedUnion('kind', [
@@ -325,11 +453,81 @@ export const SetOffWrite = z.object({
 	note: z.string().trim().min(3).max(500),
 	/** The day of the entry (so02); today when left out. */
 	on: IsoDate.nullable().default(null),
+	/** The bills it settles, each with its part; they add up to the amount and the TDS. Left empty: the oldest first. */
+	bills: z
+		.array(z.object({ kind: SetOffBillKind, id: Id, amountINR: EnteredINR.positive() }))
+		.max(SET_OFF_PAPERS_MAX)
+		.default([]),
+	/**
+	 * The orders whose tax invoices it settles, adding up to the amount and the TDS they deducted. Left empty: the
+	 * oldest first.
+	 */
+	orders: z
+		.array(z.object({ orderId: Id, amountINR: EnteredINR.positive() }))
+		.max(SET_OFF_PAPERS_MAX)
+		.default([]),
+	/** TDS deducted from what we owe with this set-off, as with any payment: it settles the bills beside the amount. */
+	tds: TdsOnPayment.nullable().default(null),
+	/** TDS the customer deducted from what it owes us, as with a receipt: it settles their orders beside the amount. */
+	tdsDeducted: TdsDeductedByCustomer.nullable().default(null),
 });
 export type SetOffWrite = z.infer<typeof SetOffWrite>;
 
-export const SetOffReverseWrite = z.object({ reason: z.string().trim().min(3).max(500) });
+export const SetOffReverseWrite = z.object({
+	reason: z.string().trim().min(3).max(500),
+	/** The day the undo is dated in the books; today when left out. */
+	on: IsoDate.nullable().default(null),
+});
 export type SetOffReverseWrite = z.infer<typeof SetOffReverseWrite>;
+
+/** Why a bill or an order of the business is not offered for a set-off. */
+export const SetOffLeftOut = z.enum(['currency', 'after_day']);
+export type SetOffLeftOut = z.infer<typeof SetOffLeftOut>;
+
+/** The day a set-off would be dated; today when left out. */
+export const SetOffChoicesQuery = z.object({ on: IsoDate.optional() });
+export type SetOffChoicesQuery = z.infer<typeof SetOffChoicesQuery>;
+
+/** What a set-off on one day could settle, both sides, oldest first (the pop-up's own reading). */
+export const SetOffChoices = z.object({
+	on: IsoDate,
+	bills: z.array(
+		z.object({
+			kind: SetOffBillKind,
+			id: Id,
+			number: z.string(),
+			/** The supplier's own number of it. */
+			billNumber: z.string(),
+			date: IsoDate,
+			dueOn: IsoDate,
+			leftINR: z.number().positive(),
+			/** The part of `leftINR` before GST that had no TDS worked on it yet: what TDS is worked on. */
+			leftBeforeGstINR: z.number().nonnegative(),
+		}),
+	),
+	orders: z.array(
+		z.object({
+			orderId: Id,
+			orderNumber: z.string(),
+			invoiceNumbers: z.array(z.string()),
+			/** Its oldest unpaid tax invoice's day, and the day that falls due. */
+			date: IsoDate,
+			dueOn: IsoDate.nullable(),
+			leftINR: z.number().positive(),
+			/** Not an order: a bill still unpaid when the books started, under its own id and number. */
+			opening: z.literal(true).optional(),
+		}),
+	),
+	/** Papers still unpaid that can't be set off, and why. */
+	leftOut: z.array(z.object({ id: Id, number: z.string(), why: SetOffLeftOut })),
+	/** What the business's tax invoices still owe us, what we owe it on bills, and the advance it holds of ours. */
+	owesUsINR: z.number().nonnegative(),
+	weOweINR: z.number().nonnegative(),
+	advanceINR: z.number().nonnegative(),
+	/** The most a set-off can come to: the smaller side. */
+	mostINR: z.number().nonnegative(),
+});
+export type SetOffChoices = z.infer<typeof SetOffChoices>;
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Lists                                                                                           */
@@ -352,6 +550,8 @@ export const BusinessListRow = z.object({
 	gstin: z.string().nullable(),
 	stateName: z.string(),
 	sellsToUs: z.boolean(),
+	/** Sells to us, but its GST kind or payment terms were never saved: no bill can be entered until they are. */
+	supplierIncomplete: z.boolean(),
 	buysFromUs: z.boolean(),
 	zone: z.object({ id: Id, code: z.string(), name: z.string() }).nullable(),
 	creditLimitINR: PriceINR.nullable(),

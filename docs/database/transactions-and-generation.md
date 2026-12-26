@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -114,7 +114,7 @@ Document numbers come from `DocumentNumbersService`, the one allocator. Nothing 
 - The scope is fixed by the document type, never chosen by the caller, in one table: core `PAPER_KINDS` (`packages/core-domain/src/orders/numbering.ts`). A GST paper (tax invoice, credit note, debit note, delivery challan, receipt voucher, refund voucher, payment voucher, self-invoice) is counted by each GST registration for itself, and the caller must name the registration. Every other series is counted for the company, among them the money receipt (`MR`), the supplier payment (`SP`) and the purchase return note (`PR`). A company with no GST registration counts a registration series for itself.
 - Moving a paper between "GST paper" and "ordinary" is a change of its one entry in that table, with a release step that raises the counters it moves to when the series has already issued in the year: the scope, the year, the 16-character check and the allocator's typed call all read the table. Whoever numbers a voucher (`VOUCHER_TYPES`) names its GST registration whichever way the table counts it, so a move changes no caller.
 - The year also follows the type, by the same table. GST papers follow GST's financial year, read from the rule set RS-YEARS (`gst_financial_year_start`). Every other paper follows the company's books year (Settings › Company, "Financial year starts in"). No month is written in code. A year that starts in January prints as two digits (`JV/26/000001`).
-- Business periods use India financial-year boundaries in IST. Stored timestamps are UTC.
+- Business periods use India financial-year boundaries in IST. Stored timestamps are UTC, so the day of a moment always comes from `istDay` (core `purchasing/fiscal-year.ts`), never from the first ten characters of its text: between midnight and 05:30 in India those still name the day before.
 - A location has no series of its own: a GST paper's series belongs to its GST registration.
 
 ### The date of a paper
@@ -122,7 +122,7 @@ Document numbers come from `DocumentNumbersService`, the one allocator. Nothing 
 - A paper has one date: the date it prints as its date is the date that decides the year of its number. Which day that is, is the paper's `date` entry in the same table (`PAPER_KINDS`): `own`, the document's own date (a tax invoice, a credit or debit note, a delivery challan, a self-invoice, a journal, a bill), or `issued`, the India day the paper is issued (a receipt voucher, a refund voucher, a payment voucher, a money receipt, a supplier payment; rules 50 to 52 ask for the date of issue).
 - Every caller hands the allocator the document's own date, for a money paper the day the money was received or paid as typed, and the allocator applies the table (`paperDay`), so changing a paper's date is a change of its one entry. A receipt or a payment entered later than the money moved prints the day it is issued, with "received on" or "paid on" beside it (`moneyMovedDay`).
 - A parcel's delivery challan is dated the day the parcel left, which the server keeps between the order's day and today, and never before the tax invoice whose pieces it carries; a supplementary invoice is dated the day it is made. A shipped day typed earlier than the invoice therefore cannot back-date either paper or its number's year.
-- A business set-off's journal is dated and numbered by the day typed for it, which is refused when it is after today (`setoff_on_after_today`).
+- A business set-off's journal is dated and numbered by the day picked for it, which is refused when it is after today (`setoff_on_after_today`).
 
 ### Counters and the register
 
@@ -175,8 +175,8 @@ Moving a kind of money to another paper is a change of its one entry in that tab
 
 ### Order numbers and other identifiers
 
-- Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month, then random digits. Random-group and sequenced formats exist too; a sequenced format takes its count and its register line as a series does, in the company's books year.
-- Uniqueness is the order's unique index. Under a random format, the shop's checkout and the admin's order creation save again with new digits when the index refuses a number, up to five tries.
+- Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month of the order's date, then random digits. Random-group and sequenced formats exist too; a sequenced format takes its count and its register line as a series does, in the company's books year of that date.
+- Uniqueness is the order's unique index, and for a sequenced format also the register of issued numbers. When either refuses a number (`isOrderNumberClash`), the shop's checkout, the admin's order creation and a counter sale save again under another number, up to five tries: a random format draws new digits, and a sequenced format first moves its counter past the refused count (`skipOrderNumber`, port method `skip`, outside the undone transaction) so the next try takes the following number. An order number is not a GST series, so it may skip one; no GST series is ever skipped. Two copies that skip the same clash move the counter one count.
 - Parcel, return and payment-request numbers are children of the order number.
 - Identifiers that are not series keep their own once-only rule, each listed in `once-per.ts`:
     - A parcel number and a payment request number (the order number with `/P1`, `/Q1`, a count of the order's own) are unique within their order (`order_parcel_number`, `order_request_number`). Release migration `0054-order-child-number-keys` builds these guarded indexes once no order holds a number twice.

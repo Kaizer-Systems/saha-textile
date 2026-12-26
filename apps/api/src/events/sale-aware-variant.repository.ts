@@ -7,7 +7,7 @@ import type {
 	VariantFilter,
 } from '@saha-textile/core-domain';
 
-import type { SalePriceBook } from './sale-price-book';
+import type { SalePriceBook, ShopPricedVariant } from './sale-price-book';
 
 /**
  * Product variants with running sale prices laid over them, for shop reads only.
@@ -21,7 +21,7 @@ export class SaleAwareVariantRepository implements ProductVariantRepository {
 		private readonly book: SalePriceBook,
 	) {}
 
-	private shop(row: ProductVariant, audience?: CatalogAudience): ProductVariant {
+	private shop(row: ProductVariant, audience?: CatalogAudience): ShopPricedVariant {
 		return audience === 'public' ? this.book.overlay(row) : row;
 	}
 

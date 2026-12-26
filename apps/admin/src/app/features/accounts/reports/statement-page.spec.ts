@@ -15,7 +15,7 @@ import { openPdf, saveBlob } from '@core/purchasing/purchasing-format';
 import { accountsRange } from '@features/accounts/accounts-period';
 
 import { PlByLocationPage } from './pl-by-location-page';
-import { StatementPage, longDate, periodText, statementAmount, wholeYear } from './statement-page';
+import { StatementPage, longDate, periodText, statementAmount } from './statement-page';
 
 import type { FinancialStatement, PlByLocation } from '@saha-textile/contracts';
 
@@ -277,11 +277,6 @@ describe('a statement’s words and figures', () => {
 		expect(periodText('2026-01-01', '2026-12-31', { from: '2026-01-01', to: '2026-12-31', label: '2026' })).toBe(
 			'FY 2026 · 1 Jan – 31 Dec 2026',
 		);
-		expect([
-			wholeYear('2025-04-01', '2026-03-31'),
-			wholeYear('2027-03-01', '2028-02-29'),
-			wholeYear('2026-04-01', '2026-05-02'),
-		]).toEqual([true, true, false]);
 	});
 });
 

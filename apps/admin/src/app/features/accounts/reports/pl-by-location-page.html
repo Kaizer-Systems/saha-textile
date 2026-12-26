@@ -78,17 +78,17 @@
 	} @if (report.data(); as r) {
 	<!-- The label column stays put while the locations scroll sideways (.table-sticky-first). -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table-sticky-first statement-table table">
+		<table class="all-package theme-table stays-table no-footer table-sticky-first statement-table table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'statement_particulars' | transloco }}</th>
+					<th class="holds-text text-start">{{ 'statement_particulars' | transloco }}</th>
 					@for (l of r.locations; track l.id) {
-					<th class="text-end">
+					<th class="holds-money text-end">
 						{{ l.shortCode || l.name }}
 						<small class="d-block text-muted fw-normal">{{ l.name }}</small>
 					</th>
 					}
-					<th class="text-end">{{ 'total' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'total' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -97,7 +97,14 @@
 					[class.statement-grand]="isResult(r, row.key)"
 					[class.fw-bold]="row.depth === 0"
 				>
-					<td [class]="'text-start text-nowrap ' + indent(row.depth)">{{ row.label }}</td>
+					<td [class]="'text-start text-nowrap ' + indent(row.depth)">
+						<span
+							class="name-lines"
+							[title]="row.label"
+						>
+							{{ row.label }}
+						</span>
+					</td>
 					@for (l of r.locations; track l.id) {
 					<td class="text-end text-nowrap">{{ amount(row.byLocation[l.id] ?? 0, true) }}</td>
 					}

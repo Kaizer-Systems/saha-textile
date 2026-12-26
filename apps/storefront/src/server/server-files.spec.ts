@@ -11,13 +11,16 @@ import { hiddenFromSearch } from './search-visibility';
 
 const h3 = vi.hoisted(() => ({
 	getCookie: vi.fn(() => undefined as string | undefined),
-	createError: vi.fn((input: { statusCode: number }) => Object.assign(new Error('h3'), input)),
-	getQuery: vi.fn((): Record<string, unknown> => ({})),
-	getRequestURL: vi.fn(() => ({ protocol: 'https:', origin: 'https://origin.test' })),
+	getRequestURL: vi.fn(() => ({
+		protocol: 'https:',
+		origin: 'https://origin.test',
+		href: 'https://origin.test/en/__preview/home',
+	})),
 	send: vi.fn(async () => undefined),
 	sendRedirect: vi.fn(async () => undefined),
 	setCookie: vi.fn(),
 	setResponseHeaders: vi.fn(),
+	setResponseStatus: vi.fn(),
 }));
 
 const address = vi.hoisted(() => ({
@@ -371,7 +374,6 @@ describe('web manifest middleware', () => {
 	});
 
 	it('serves the Brand Kit in the language asked for', async () => {
-		h3.getQuery.mockReturnValue({ lang: 'bn' });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => brand })),
@@ -390,13 +392,19 @@ describe('web manifest middleware', () => {
 	});
 
 	it('reads the path the visitor asked for, and refuses an unknown language', async () => {
-		h3.getQuery.mockReturnValue({ lang: 'de' });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => brand })),
 		);
-		const input = { ...event('/index.html', { originalUrl: '/manifest.webmanifest?lang=de' }), method: 'HEAD' };
-		expect(await run(input)).toBe(true);
+		// As on the development server: Vite's own middleware has rewritten the address, and the language is only here.
+		const asked = (lang: string) => ({
+			...event('/index.html', { originalUrl: `/manifest.webmanifest?lang=${lang}` }),
+			method: 'HEAD',
+		});
+		expect(await run(asked('bn'))).toBe(true);
+		expect(sent()).toMatchObject({ start_url: '/bn/' });
+		h3.send.mockClear();
+		expect(await run(asked('de'))).toBe(true);
 		expect(sent()).toMatchObject({ start_url: '/en/' });
 	});
 
@@ -430,13 +438,15 @@ describe('preview middleware (Page Builder step 6)', () => {
 	});
 
 	it('swaps a code for a session cookie on this language’s preview path, then drops the code', async () => {
-		h3.getQuery.mockReturnValue({ code });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: true, json: async () => ({ token: 't'.repeat(43) }) })),
 		);
 		expect(await run(event(`/bn/__preview/home?code=${code}`))).toBe(true);
-		expect(fetch).toHaveBeenCalledWith('https://api.test/storefront/preview/exchange', expect.anything());
+		expect(fetch).toHaveBeenCalledWith(
+			'https://api.test/storefront/preview/exchange',
+			expect.objectContaining({ body: JSON.stringify({ code }) }),
+		);
 		expect(h3.setCookie).toHaveBeenCalledWith(expect.anything(), 'st_preview', 't'.repeat(43), {
 			path: '/bn/__preview',
 			httpOnly: true,
@@ -457,15 +467,34 @@ describe('preview middleware (Page Builder step 6)', () => {
 	});
 
 	it('answers 404 to a refused code, and to a visit without a session', async () => {
-		h3.getQuery.mockReturnValue({ code });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => ({ ok: false })),
 		);
-		await expect(run(event('/en/__preview/home'))).rejects.toMatchObject({ statusCode: 404 });
-		h3.getQuery.mockReturnValue({});
-		await expect(run(event('/en/__preview/home'))).rejects.toMatchObject({ statusCode: 404 });
+		// Sent and handled, never thrown: the development server stops on what a middleware throws.
+		expect(await run(event(`/en/__preview/home?code=${code}`))).toBe(true);
+		expect(await run(event('/en/__preview/home'))).toBe(true);
+		expect(fetch).toHaveBeenCalledOnce();
 		expect(h3.setCookie).not.toHaveBeenCalled();
+		expect(h3.setResponseStatus.mock.calls.map((call) => call.slice(1))).toEqual([
+			[404, 'No such preview'],
+			[404, 'No such preview'],
+		]);
+		// The words of the built server's own 404, which nobody may frame.
+		const [, body, type] = h3.send.mock.lastCall as unknown as [unknown, string, string];
+		expect(type).toBe('application/json');
+		expect(JSON.parse(body)).toEqual({
+			error: true,
+			url: 'https://origin.test/en/__preview/home',
+			statusCode: 404,
+			statusMessage: 'No such preview',
+			message: 'No such preview',
+		});
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(expect.anything(), {
+			'X-Content-Type-Options': 'nosniff',
+			'X-Frame-Options': 'DENY',
+			'Content-Security-Policy': "script-src 'none'; frame-ancestors 'none';",
+		});
 	});
 
 	it('passes a visit with a session on to the page', async () => {

@@ -13,7 +13,7 @@
 		<select2
 			class="custom-select d-block"
 			id="reasonFilter"
-			[data]="reasons"
+			[data]="reasons()"
 			[value]="reasonFilter()"
 			(update)="setReason($any($event.value))"
 		/>

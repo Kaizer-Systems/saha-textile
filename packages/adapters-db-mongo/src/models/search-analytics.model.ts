@@ -42,17 +42,28 @@ export const SearchQueryAggregateModel: Model<SearchQueryAggregateDoc> =
 /**
  * Daily figures (`analyticsDailyAggregates`, catalog plan §7.38): one row per day, grain and
  * key, so reports never scan raw events. `product` rows carry `searchClicks`; `search_query` rows a
- * day's searches; Business Insights writes one `sales` row per sold order line and one `returns` row
- * per returned line, with `dims` to group and filter by. A row with `expiresAt` removes itself then.
+ * day's searches; Business Insights writes one `sales` row per sold order line, one `returns` row
+ * per returned line and one `credits` row per credit note line, with `dims` to group and filter by. A row with
+ * `expiresAt` removes itself then.
  */
 export interface AnalyticsDailyAggregateDoc {
 	/** `<date>:<grain>:<key>`. */
 	_id: string;
 	/** `YYYY-MM-DD`, India time. */
 	date: string;
-	grain: 'site' | 'product' | 'variant' | 'category' | 'search_query' | 'currency' | 'gateway' | 'sales' | 'returns';
+	grain:
+		| 'site'
+		| 'product'
+		| 'variant'
+		| 'category'
+		| 'search_query'
+		| 'currency'
+		| 'gateway'
+		| 'sales'
+		| 'returns'
+		| 'credits';
 	key: string;
-	/** `sales` and `returns` rows only (Business Insights): what a chart can group or filter by. */
+	/** `sales`, `returns` and `credits` rows only (Business Insights): what a chart can group or filter by. */
 	dims?: Record<string, unknown>;
 	metrics: Record<string, number>;
 	updatedAt: Date;
@@ -65,7 +76,18 @@ const AnalyticsDailyAggregateSchema = new Schema<AnalyticsDailyAggregateDoc>(
 		date: { type: String, required: true },
 		grain: {
 			type: String,
-			enum: ['site', 'product', 'variant', 'category', 'search_query', 'currency', 'gateway', 'sales', 'returns'],
+			enum: [
+				'site',
+				'product',
+				'variant',
+				'category',
+				'search_query',
+				'currency',
+				'gateway',
+				'sales',
+				'returns',
+				'credits',
+			],
 			required: true,
 		},
 		key: { type: String, required: true },

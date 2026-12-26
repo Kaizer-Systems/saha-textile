@@ -3,9 +3,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { TEST_DATABASE_NAME } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { keepChallansAndImportsOnce } from '../src/migrations/accounts-once-keys';
+import { keepOneOrderPerCheckout } from '../src/migrations/checkout-order-key';
+import { keepOneLoginPerEmployee } from '../src/migrations/employee-login-key';
+import { keepOrderChildNumbersOnce } from '../src/migrations/order-child-number-keys';
 import { missingOncePer, ONCE_PER, type IndexShape } from '../src/once-per';
 import { allModels, databaseIndexesStep } from '../src/release/database-steps';
 import { giftCardLineKeyStep } from '../src/release/gift-card-line-key';
+import { invoicedLineKeyStep } from '../src/release/invoiced-line-key';
+
 import { hasMongoEnv } from './mongo-test-env';
 
 /**
@@ -37,6 +43,12 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('every "once per" rule has its u
 	it('the release builds each one', async () => {
 		await databaseIndexesStep(models).run();
 		await giftCardLineKeyStep().run();
+		await invoicedLineKeyStep().run();
+		// The guarded keys the numbered steps build: parcels and requests, challans, employee logins, checkouts.
+		await keepOrderChildNumbersOnce();
+		await keepChallansAndImportsOnce();
+		await keepOneLoginPerEmployee();
+		await keepOneOrderPerCheckout();
 		const live = new Map<string, IndexShape[]>();
 		for (const model of models()) live.set(model.collection.collectionName, await model.collection.indexes());
 		expect(missingOncePer(ONCE_PER, (collection) => live.get(collection) ?? [])).toEqual([]);

@@ -96,7 +96,7 @@ describe('HttpStorefrontAuthGateway calls', () => {
 			{ provider: 'google' },
 		],
 		['loginWithPassword', () => gateway.loginWithPassword({ identifier: 'a' } as never), { identifier: 'a' }],
-		['requestLoginOtp', () => gateway.requestLoginOtp('a', 'register'), { identifier: 'a', purpose: 'register' }],
+		['requestLoginOtp', () => gateway.requestLoginOtp('a', 'login'), { identifier: 'a', purpose: 'login' }],
 		['verifyLoginOtp', () => gateway.verifyLoginOtp({ identifier: 'a' } as never), { identifier: 'a' }],
 		['requestPasswordReset', () => gateway.requestPasswordReset('a'), { identifier: 'a' }],
 		['resetPassword', () => gateway.resetPassword({ token: 't' } as never), { token: 't' }],

@@ -3,7 +3,7 @@ title: Accounts and tax
 description: The front door of the accounts section, with the books, money, sales and purchase documents, GST, TDS and e-invoices, and the page that documents each part.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: accounts books accounting ledger vouchers bank cash settlements invoices credit notes refunds expense bills GST TDS e-invoice e-way bill returns periods locks year close reports statements transfers commission overview map
 source_of_truth:
     - apps/admin/src/app/shared/data/menu.ts
@@ -16,7 +16,7 @@ source_of_truth:
 
 # Accounts and tax
 
-This section documents the books of the business: the chart of accounts and its vouchers, bank accounts and cash, the documents of every sale and purchase, GST and TDS, the month locks and the year close, and the reports read from them. In the admin these are mainly the **Accounts** and **Cash** groups of the menu, with a few screens under **Settings**. Documents post to the books by rule when they are issued, and legal rates, limits and dates are kept as dated rule data ([Tax rule sets](./tax-rule-sets.md)).
+This section documents the books of the business: the chart of accounts and its vouchers, bank accounts and cash, the documents of every sale and purchase, GST and TDS, the month locks and the year close, and the reports read from them. In the admin these are mainly the **Accounts** and **Cash** groups of the menu, with a few screens under **Purchases**, **Payroll** and **Settings**. Most Accounts pages show figures of the whole company, so the menu lists them only for a person whose locations are every location. Documents post to the books by rule when they are issued, and legal rates, limits and dates are kept as dated rule data ([Tax rule sets](./tax-rule-sets.md)).
 
 The section is for the people who keep and read the books (the accountant, the business owner, an outside auditor) and for developers who change a posting, a document, a return or a report.
 
@@ -55,12 +55,12 @@ The section is for the people who keep and read the books (the accountant, the b
 
 ### Purchases and assets
 
-| Page                                                                   | What it answers                                                                                            |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [Expense bills](./expense-bills.md)                                    | How bills for services and expenses are booked with their GST credit and paid                              |
-| [Self-invoices and payment vouchers](./self-invoices.md)               | How reverse-charge supplies from unregistered suppliers and every payment to a supplier are documented     |
-| [Delivery partners' bills and month-end shipping](./delivery-bills.md) | How a delivery partner's bill is linked to parcels, and how shipping charged compares with shipping billed |
-| [Fixed assets](./fixed-assets.md)                                      | How the asset register, the monthly book depreciation and the asset rules work                             |
+| Page                                                                   | What it answers                                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [Expense bills](./expense-bills.md)                                    | How bills for services and expenses are booked with their GST credit and paid                                       |
+| [Self-invoices and payment vouchers](./self-invoices.md)               | How reverse-charge supplies, from suppliers with or without a GSTIN, and every payment to a supplier are documented |
+| [Delivery partners' bills and month-end shipping](./delivery-bills.md) | How a delivery partner's bill is linked to parcels, and how shipping charged compares with shipping billed          |
+| [Fixed assets](./fixed-assets.md)                                      | How the asset register, the monthly book depreciation and the asset rules work                                      |
 
 ### GST and TDS
 

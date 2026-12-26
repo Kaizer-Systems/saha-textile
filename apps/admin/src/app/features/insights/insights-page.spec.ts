@@ -292,7 +292,7 @@ describe('Insights page', () => {
 		expect(source).toMatchObject({ fileName: 'insights-2026-11-01-2026-11-30', title: 'ins_title', area: 'other' });
 		expect(source?.header).toEqual(['ins_figure', 'ins_series_this_period', 'ins_compare_column']);
 		expect(source?.rows[0]).toEqual(['ins_tile_sales', 1000, 800]);
-		expect(source?.filters).toEqual([{ label: 'ins_dates', value: '2026-11-01 – 2026-11-30' }]);
+		expect(source?.filters).toEqual([{ label: 'ins_dates', period: { from: '2026-11-01', to: '2026-11-30' } }]);
 
 		client.setQueryData(INSIGHT_KEYS.read('overview', page.state.params()), { ...overview, compareTotals: null });
 		await vi.waitFor(() => expect(page.overview.data()?.compareTotals).toBeNull());

@@ -231,6 +231,8 @@ export class PinBoxes {
 	readonly autofocus = input(true);
 	/** A change's device check may use this device's passkey; the lock screen has its own passkey button instead. */
 	readonly passkey = input(true);
+	/** The passkey may ask as soon as the boxes appear; off where the form has boxes to fill first. */
+	readonly auto = input(true);
 	private readonly pinChosen = signal(false);
 	/** The phone's passkey is being asked for (the browser's QR window is open). */
 	protected readonly phoneAsking = signal(false);
@@ -310,8 +312,9 @@ export class PinBoxes {
 			if (label instanceof HTMLElement) label.hidden = passkey || this.phoneAsking();
 			if (!passkey) return;
 			void this.prefetch();
-			if ((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive)
-				void this.ask();
+			const tapped = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation
+				?.isActive;
+			if (tapped && this.auto()) void this.ask();
 		});
 	}
 

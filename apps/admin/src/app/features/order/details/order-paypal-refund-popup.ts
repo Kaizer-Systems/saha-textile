@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,13 +8,13 @@ import { firstValueFrom } from 'rxjs';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { money } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-
-import { indiaToday } from './order-status-popup';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	AdminOrderDetail,
@@ -41,7 +41,7 @@ export interface PaypalRefundChoice {
 @Component({
 	selector: 'app-order-paypal-refund-popup',
 	templateUrl: './order-paypal-refund-popup.html',
-	imports: [NumberDirective, FormsModule, TranslocoModule],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule],
 })
 export class OrderPaypalRefundPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -54,7 +54,9 @@ export class OrderPaypalRefundPopup {
 	readonly choices = signal<PaypalRefundChoice[]>([]);
 	readonly banks = signal<Ledger[]>([]);
 	readonly transactionId = signal('');
-	readonly date = signal(indiaToday());
+	readonly date = signal('');
+	/** A day that can't be used keeps the record from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly amount = signal('');
 	readonly rupeesDebited = signal('');
 	readonly fee = signal('0');
@@ -66,7 +68,6 @@ export class OrderPaypalRefundPopup {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
 
 	/** The order's PayPal payment's currency: what the buyer got back is typed in it. */
 	readonly currency = computed(
@@ -86,6 +87,8 @@ export class OrderPaypalRefundPopup {
 		() =>
 			!this.busy() &&
 			this.transactionId().trim().length >= 6 &&
+			!!this.date() &&
+			!this.dayBox()?.invalid() &&
 			!!this.rate() &&
 			!!this.chosen() &&
 			this.reason().trim().length >= 3 &&
@@ -174,12 +177,7 @@ export class OrderPaypalRefundPopup {
 			);
 			this.modal.close(record);
 		} catch (error) {
-			const code = apiIssues(error)[0]?.code ?? '';
-			this.error.set(
-				code.startsWith('paypal_refund_')
-					? this.transloco.translate(`ret_problem_${code}`)
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
-			);
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

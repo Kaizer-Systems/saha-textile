@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderRefusal, orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
 import { RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -26,7 +26,6 @@ type Choice = StockOutInvoiceWrite['moneyLeft'];
 
 /** The server's refusals the pop-up words itself besides the note's own (`NOTE_ERRORS`) and the invoice's reasons. */
 const ERRORS: Record<string, string> = {
-	stock_out_nothing_to_invoice: 'mi_nothing',
 	tax_invoices_off: 'mi_invoices_off',
 };
 
@@ -127,7 +126,7 @@ export class OrderMakeInvoice {
 	});
 
 	/** A refusal in words, with the page that puts it right when the server's reason names one. */
-	private refusal(code: string, params: Readonly<Record<string, string | number>>): InvoiceRefusal {
+	private refusal(code: string, error: unknown): InvoiceRefusal {
 		const problem = invoiceProblemKey(code);
 		if (problem) {
 			const sku = problem.params.sku;
@@ -146,17 +145,19 @@ export class OrderMakeInvoice {
 				message: this.t('mi_invoices_off'),
 				fix: { label: this.t('mi_fix_features'), link: '/setting/features' },
 			};
-		return { message: this.t(ERRORS[code] ?? NOTE_ERRORS[code] ?? 'mi_failed', params), fix: null };
+		const own = ERRORS[code] ?? NOTE_ERRORS[code];
+		return {
+			message: (own ? this.t(own) : orderWords(error, this.transloco)) ?? this.t('mi_failed'),
+			fix: null,
+		};
 	}
 
 	/**
-	 * The note or the order changed meanwhile: both are read again, and the pop-up goes on from what they now say. False
-	 * when the note can no longer become an invoice (already invoiced, closed, a piece unmarked again, nothing good).
+	 * The note or the order changed meanwhile: both are read again, and the pop-up goes on from what they now say.
+	 * `over`: the note can no longer become an invoice (already invoiced, closed, a piece unmarked again, nothing good).
+	 * `unread`: they could not be read, so nothing is known and the pop-up stays as it was.
 	 */
-	private async readAgain(): Promise<boolean> {
-		const note = this.note();
-		const detail = this.detail();
-		if (!note || !detail) return false;
+	private async readAgain(note: StockOutNoteView, detail: AdminOrderDetail): Promise<'ready' | 'over' | 'unread'> {
 		await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
 		const url = `${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(detail.order.id)}/stock-out-notes`;
 		try {
@@ -165,14 +166,14 @@ export class OrderMakeInvoice {
 				firstValueFrom(this.orders.detail(detail.order.id)),
 			]);
 			const fresh = notes.find((n) => n.id === note.id);
-			if (!fresh || fresh.status !== 'open' || !fresh.ready || fresh.nothingToInvoice) return false;
+			if (!fresh || fresh.status !== 'open' || !fresh.ready || fresh.nothingToInvoice) return 'over';
 			this.note.set(fresh);
 			this.detail.set(order);
 			// A choice the fresh order no longer offers falls back to holding the money.
 			if (!this.choices().includes(this.choice())) this.choice.set('hold');
-			return true;
+			return 'ready';
 		} catch {
-			return false;
+			return 'unread';
 		}
 	}
 
@@ -203,10 +204,12 @@ export class OrderMakeInvoice {
 			this.saving.set(false);
 			this.modal.close(write.moneyLeft);
 		} catch (error) {
-			const { code, params } = orderRefusal(error);
-			const refusal = this.refusal(code, params);
+			const { code } = orderRefusal(error);
+			let refusal = this.refusal(code, error);
 			if (NOTE_STALE.includes(code) || code === 'stock_out_nothing_to_invoice') {
-				if (!(await this.readAgain())) {
+				const now = await this.readAgain(note, detail);
+				if (now === 'unread') refusal = { message: this.t('ord_changed_unread'), fix: null };
+				if (now === 'over') {
 					// Nothing left to invoice from this note: the page, already read again, shows why.
 					this.notifier.showError(refusal.message);
 					this.saving.set(false);

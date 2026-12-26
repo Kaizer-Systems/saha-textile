@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Customer, GiftCard, GiftCardLot } from '@saha-textile/contracts';
+import type { Customer, GiftCard, GiftCardLot, GiftCardReminderStop } from '@saha-textile/contracts';
 import {
 	type NotificationMessage,
 	type NotificationPort,
+	type NotificationSendCheck,
 	formatCode,
 	greetingName,
-	isIndianMobile,
+	smsDestination,
 } from '@saha-textile/core-domain';
 
 import { noticeMoney } from '../admin-orders/order-notices.service';
@@ -45,9 +46,10 @@ export interface CardDelivery {
  * The gift card's messages (brief "What the recipient gets"), through the NotificationPort as transactional messages:
  * the recipient's email (the card in the design chosen in the admin, one big button that adds it, the code as text,
  * three facts); "give it yourself" sends the buyer the printable card; reminders 30 and 7 days before a lot lapses.
- * Owner, 23 Dec 2026 (templates brief question h): the email always goes; an SMS goes beside it when the number is an
- * Indian mobile (DLT templates gift_card_received and gift_card_reminder), and a number from abroad gets the email only,
- * for now. The SMS carries the card's link, never its code. The card's picture and PDF are served behind the card's own
+ * The email always goes, and an SMS beside it to a mobile in any country (owner, 24 Dec 2026: "Gift card, send the email
+ * and SMS to every number", ending the 23 Dec stopgap that kept the SMS to Indian mobiles; DLT templates
+ * gift_card_received and gift_card_reminder, sent abroad through MSG91's international route). The SMS carries the
+ * card's link, never its code. The card's picture and PDF are served behind the card's own
  * signed link, never at a public address.
  */
 @Injectable()
@@ -55,7 +57,7 @@ export class GiftCardNotices {
 	private readonly logger = new Logger('GiftCardNotices');
 
 	constructor(
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort & Partial<NotificationSendCheck>,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 	) {}
 
@@ -69,8 +71,8 @@ export class GiftCardNotices {
 	}
 
 	/**
-	 * Sends a card by email, and by SMS to an Indian mobile; true when the email went (or was knowingly held by a switch),
-	 * since the email carries the card and its code. No email address, nothing goes.
+	 * Sends a card by email, and by SMS to the recipient's mobile in any country; true when the email went (or was
+	 * knowingly held by a switch), since the email carries the card and its code. No email address, nothing goes.
 	 */
 	async sendCard(card: GiftCard, to: CardDelivery): Promise<boolean> {
 		const amount = noticeMoney(card.amountINR, 'INR');
@@ -106,14 +108,15 @@ export class GiftCardNotices {
 		// recipient with an email address. The sender is the From name, else the buyer's name; with neither in letters
 		// and digits, no SMS.
 		const fromName = smsName(card.fromName) || smsName(card.boughtBy?.name);
-		if (!to.self && isIndianMobile(to.mobile) && fromName)
+		const mobile = smsDestination(to.mobile);
+		if (!to.self && mobile && fromName)
 			await this.deliver(
 				[
 					{
 						channel: 'sms',
 						category: 'transactional',
 						templateKey: 'gift_card_received',
-						destination: to.mobile as string,
+						destination: mobile,
 						// SMS amounts are whole rupees (DLT's numeric variable); MSG91 shortens the link (question d).
 						variables: {
 							from_name: fromName,
@@ -129,10 +132,17 @@ export class GiftCardNotices {
 	}
 
 	/**
-	 * "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before, to the holder's email, and by SMS
-	 * to the account's mobile when it is Indian. True when either went.
+	 * "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before (`round`), to the holder's email,
+	 * and by SMS to the account's mobile in any country. `days` is how many are left on the day it goes, fewer than the
+	 * round's when that day was missed. `sent` when either went, else why neither did; a message that is switched off is
+	 * asked about first, so it is never tried or recorded as sent.
 	 */
-	async remind(card: GiftCard, lot: GiftCardLot, holder: Customer, days: number): Promise<boolean> {
+	async remind(
+		card: GiftCard,
+		lot: GiftCardLot,
+		holder: Customer,
+		{ round, days }: { round: number; days: number },
+	): Promise<'sent' | GiftCardReminderStop> {
 		const variables = {
 			name: holder.displayName ?? '',
 			amount: noticeMoney(lot.leftINR, 'INR'),
@@ -150,26 +160,31 @@ export class GiftCardNotices {
 				destination: holder.email,
 				variables,
 				userId: holder.id,
-				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:email`,
+				idempotencyKey: `giftCardLot:${lot.id}:remind:${round}:email`,
 			});
 		// DLT 1777179800802148133, re-submitted 23 Dec 2026: "Saha Textile: Rs {amount} of your gift card balance expires
 		// on {until}. See your balance: {link} You added this card to your account." The account's own mobile, not the
 		// numbers typed by the buyer.
-		if (isIndianMobile(holder.phone))
+		const phone = smsDestination(holder.phone);
+		if (phone)
 			messages.push({
 				channel: 'sms',
 				category: 'transactional',
 				templateKey: 'gift_card_reminder',
-				destination: holder.phone as string,
+				destination: phone,
 				variables: {
 					amount: String(Math.round(lot.leftINR)),
 					until: smsDay(lot.expiresOn),
 					link: variables.account_url,
 				},
 				userId: holder.id,
-				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:sms`,
+				idempotencyKey: `giftCardLot:${lot.id}:remind:${round}:sms`,
 			});
-		return this.deliver(messages, card.last4);
+		if (!messages.length) return 'no_address';
+		const open: NotificationMessage[] = [];
+		for (const message of messages) if (!(await this.notifications.stoppedNow?.(message))) open.push(message);
+		if (!open.length) return 'switched_off';
+		return (await this.deliver(open, card.last4)) ? 'sent' : 'not_sent';
 	}
 
 	private async deliver(messages: readonly NotificationMessage[], last4: string): Promise<boolean> {

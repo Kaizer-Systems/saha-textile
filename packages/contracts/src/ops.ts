@@ -59,6 +59,11 @@ export const OpsSwitches = z.object({
 			updatedAt: z.string().nullable(),
 		}),
 	),
+	/**
+	 * Saved settings that cannot be read, so what needs them waits: the setting's key and the names inside it, never a
+	 * value. Empty while every one reads.
+	 */
+	unreadableSettings: z.array(z.object({ setting: z.string(), names: z.array(z.string()) })),
 });
 export type OpsSwitches = z.infer<typeof OpsSwitches>;
 
@@ -272,7 +277,15 @@ export const OpsWatchRotation = z.object({
 });
 export type OpsWatchRotation = z.infer<typeof OpsWatchRotation>;
 
-/** `GET /ops/watch`: every watcher's last report (the last 2 minutes'), and the rotation, at the database's time. */
+/**
+ * How long a watcher's last report stays in `GET /ops/watch`. A server that froze or died reports nothing more, and its
+ * last report is what tells the other watchers where to look: a day, so that it is checked until it is out of the
+ * rotation, and again until it is well. A watcher's own word counts only while it is fresh (30 seconds, the scaler's
+ * REPORT_FRESH_MS), so an old report never votes. A server taken out of the layout is forgotten a day later.
+ */
+export const OPS_WATCH_KEPT_MS = 24 * 60 * 60_000;
+
+/** `GET /ops/watch`: every watcher's last report (the last day's), and the rotation, at the database's time. */
 export const OpsWatchState = z.object({
 	at: z.iso.datetime(),
 	watchers: z.array(OpsWatchReport.extend({ watcher: OpsWatchServer, at: z.iso.datetime() })).max(32),

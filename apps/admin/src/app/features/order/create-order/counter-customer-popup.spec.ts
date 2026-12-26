@@ -49,11 +49,26 @@ describe('Add customer at the counter (picture 12)', () => {
 		fixture.detectChanges();
 		popup.save();
 		fixture.detectChanges();
-		expect(el.textContent).toContain('phone_number_is_invalid');
+		expect(el.textContent).toContain('counter_problem_counter_phone_unreadable');
 		expect(modal.close).not.toHaveBeenCalled();
 		type(el, 'counter_customer_phone', '+91 98300 12345');
 		popup.save();
 		expect(modal.close).toHaveBeenCalledWith({ name: 'Ritu Agarwal', phone: '+91 98300 12345' });
+	});
+
+	it.each([
+		['98300 12345', true],
+		['৯৮৩০০ ১২৩৪৫', true],
+		['+44 7700 900123', true],
+		// Without its +, a number of another country can't be told from an Indian one with digits too many.
+		['44 7700 900123', false],
+		['98300 1234', false],
+	])('takes %s as the sale does: %s', (phone, taken) => {
+		const { popup, modal } = open();
+		popup.name.set('Ritu');
+		popup.phone.set(phone);
+		popup.save();
+		expect(modal.close).toHaveBeenCalledTimes(taken ? 1 : 0);
 	});
 
 	it('refuses letters in the phone, and closes without a buyer on Cancel or the cross', () => {

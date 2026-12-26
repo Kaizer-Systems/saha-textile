@@ -4,7 +4,7 @@ wide: true
 description: High-level architecture and dependency direction.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - AGENTS.md
     - apps/api/src/app.module.ts
@@ -73,7 +73,7 @@ Configuration is injected at runtime and is not compiled into builds.
 
 - The **API and worker** read secrets from their environment.
 - The **Angular applications** read a public `config.json` at startup. It holds non-secret values such as API and site URLs, locales and public client IDs.
-- The **local developer portal** reads one username and password from its gitignored `.env.local`. Only the portal server reads them, and child builds receive an environment without them.
+- The **developer portal** has its own logins, on a server and on a Mac alike. `pnpm portal:logins` makes them; a PIN is kept only as a one-way hash, in the portal program's own database and in Infisical (`PORTAL_LOGINS`).
 
 ## Where to go next
 

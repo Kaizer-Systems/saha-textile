@@ -47,6 +47,7 @@ import {
 	PasswordResetTokenModel,
 	PinCredentialModel,
 	pinCredentialId,
+	UNIQUENESS_HOLDING_STATUSES,
 	upsertPasswordCredential,
 } from '../models/index';
 
@@ -282,30 +283,43 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 	}
 
 	/**
-	 * Replaces any existing ACTIVE challenge for the same (identifier × purpose): the
-	 * partial unique index makes two live challenges impossible, so a resend must clear
-	 * the old one rather than race it.
+	 * Replaces any existing ACTIVE challenge for the same (identifier × purpose) with one upsert: the
+	 * partial unique index makes two live challenges impossible, so a resend writes over the old one
+	 * instead of deleting it and racing another resend to create the next.
+	 *
+	 * Two first requests at the same moment both find nothing and both insert; the index lets one in,
+	 * and the other runs once more, now finding a row to write over.
 	 */
 	async upsertActive(challenge: OtpChallenge): Promise<OtpChallenge> {
-		await OtpChallengeModel.deleteMany({
-			identifier: challenge.identifier,
-			purpose: challenge.purpose,
-			consumedAt: null,
-		}).exec();
-
 		const { id, createdAt, expiresAt, lastSentAt, consumedAt, blockedAt, ...rest } = challenge;
-		await OtpChallengeModel.create([
-			{
-				_id: id,
-				...rest,
-				createdAt: new Date(createdAt),
-				expiresAt: new Date(expiresAt),
-				lastSentAt: lastSentAt ? new Date(lastSentAt) : null,
-				consumedAt: consumedAt ? new Date(consumedAt) : null,
-				blockedAt: blockedAt ? new Date(blockedAt) : null,
-			},
-		]);
-		return challenge;
+		const write = async (): Promise<OtpChallenge> => {
+			const doc = await OtpChallengeModel.findOneAndUpdate(
+				{ identifier: challenge.identifier, purpose: challenge.purpose, consumedAt: null },
+				{
+					$set: {
+						...rest,
+						createdAt: new Date(createdAt),
+						expiresAt: new Date(expiresAt),
+						lastSentAt: lastSentAt ? new Date(lastSentAt) : null,
+						consumedAt: consumedAt ? new Date(consumedAt) : null,
+						blockedAt: blockedAt ? new Date(blockedAt) : null,
+					},
+					$setOnInsert: { _id: id },
+				},
+				// The row begins again with each code, so its creation time is written too (Mongoose keeps it otherwise).
+				{ upsert: true, returnDocument: 'after', timestamps: false, overwriteImmutable: true },
+			)
+				.select('+codeHash')
+				.lean<OtpChallengeDoc>()
+				.exec();
+			return toChallenge(doc as OtpChallengeDoc);
+		};
+		try {
+			return await write();
+		} catch (error) {
+			if ((error as { code?: number }).code !== 11000) throw error;
+			return write();
+		}
 	}
 
 	async incrementAttempts(challengeId: string): Promise<number> {
@@ -322,11 +336,12 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 	/**
 	 * Atomic single-use consumption. The `consumedAt: null` condition is what makes two
 	 * concurrent verifications of the same code impossible — the second matches nothing
-	 * and gets `false`.
+	 * and gets `false`. The code's hash is matched too, so an older code is never spent as the newer
+	 * one that replaced it.
 	 */
-	async consume(challengeId: string, at: string): Promise<boolean> {
+	async consume(challengeId: string, provenCodeHash: string, at: string): Promise<boolean> {
 		const result = await OtpChallengeModel.updateOne(
-			{ _id: challengeId, consumedAt: null },
+			{ _id: challengeId, codeHash: provenCodeHash, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
 		).exec();
 		return result.modifiedCount === 1;
@@ -342,6 +357,7 @@ export class MongoOtpChallengeRepository implements OtpChallengeRepository {
 		const result = await OtpChallengeModel.updateMany(
 			{ consumedAt: null, $or: [{ userId: input.userId }, { identifier: { $in: input.identifiers } }] },
 			{ $set: { consumedAt: when, blockedAt: when } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -416,6 +432,7 @@ type ResetTokenLean = {
 	consumedAt: Date | null;
 	purpose?: string | null;
 	channel?: string | null;
+	sentTo?: string | null;
 	usableUntil?: Date | null;
 };
 
@@ -432,6 +449,7 @@ const toResetToken = (doc: ResetTokenLean): PasswordResetToken => ({
 	// Rows written before 23 Dec 2026 have neither: they are reset links usable until their TTL.
 	purpose: (doc.purpose ?? 'password_reset') as PasswordResetToken['purpose'],
 	channel: (doc.channel ?? null) as PasswordResetToken['channel'],
+	sentTo: doc.sentTo ?? null,
 	usableUntil: iso(doc.usableUntil ?? null),
 });
 
@@ -527,6 +545,7 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 		const result = await PasswordResetTokenModel.updateMany(
 			{ userId, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -601,6 +620,7 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 		const result = await EmailVerificationTokenModel.updateMany(
 			{ userId, consumedAt: null },
 			{ $set: { consumedAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
@@ -818,8 +838,9 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 		const [scope = 'ip', action = 'login'] = key.split(':');
 		// The window in the row is over (the TTL sweep is about a minute behind), or there is no row yet.
 		const expired = { $lte: [{ $ifNull: ['$expiresAt', at] }, at] };
-		const attempt = () =>
-			AuthRateLimitModel.findOneAndUpdate(
+		// The row it wrote, always: an upsert that asks for the row after the write has one to give.
+		const attempt = async () => {
+			const written = await AuthRateLimitModel.findOneAndUpdate(
 				{ _id: key, $or: [{ count: { $lt: max } }, { expiresAt: { $lte: at } }] },
 				[
 					{
@@ -839,22 +860,33 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 			)
 				.lean<{ count: number }>()
 				.exec();
+			return (written as { count: number }).count;
+		};
 
 		try {
-			const doc = await attempt();
-			return { allowed: true, count: doc?.count ?? 1 };
+			return { allowed: true, count: await attempt() };
 		} catch (error) {
 			if (!isDuplicateKeyError(error)) throw error;
 		}
 		// Refused by the duplicate key. Either the budget is spent, or this call lost the race to insert the first row
 		// of the window: one more try tells the two apart, and it can only take if there is room.
 		try {
-			const doc = await attempt();
-			return { allowed: true, count: doc?.count ?? 1 };
+			return { allowed: true, count: await attempt() };
 		} catch (error) {
 			if (!isDuplicateKeyError(error)) throw error;
 			return { allowed: false, count: max };
 		}
+	}
+
+	/**
+	 * One conditional write: the row is matched only while its window is still running and it holds a count, and the
+	 * same write takes one off. A window that has run out is left for the next `take` to start again.
+	 */
+	async giveBack(key: string, now: string): Promise<void> {
+		await AuthRateLimitModel.updateOne(
+			{ _id: key, count: { $gt: 0 }, expiresAt: { $gt: new Date(now) } },
+			{ $inc: { count: -1 } },
+		).exec();
 	}
 }
 
@@ -953,9 +985,8 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 */
 	async findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null> {
 		const trimmed = identifier.trim();
-		const filter = trimmed.includes('@')
-			? { email: trimmed.toLowerCase(), status: { $ne: 'deleted' } }
-			: { phone: trimmed, status: { $ne: 'deleted' } };
+		const address = trimmed.includes('@') ? { email: trimmed.toLowerCase() } : { phone: trimmed };
+		const filter = { ...address, status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
 		const doc = await CustomerModel.findOne(filter).lean<CustomerAuthLean>().exec();
 		if (!doc) return null;
@@ -963,7 +994,10 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	}
 
 	async findAuthStateByEmail(emailNormalized: string): Promise<CustomerAuthState | null> {
-		const doc = await CustomerModel.findOne({ email: emailNormalized, status: { $ne: 'deleted' } })
+		const doc = await CustomerModel.findOne({
+			email: emailNormalized,
+			status: { $in: UNIQUENESS_HOLDING_STATUSES },
+		})
 			.lean<CustomerAuthLean>()
 			.exec();
 		if (!doc) return null;
@@ -978,6 +1012,25 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		).exec();
 	}
 
+	/** The proved address is part of the match, so an account that has moved on is left as it is. */
+	async markEmailVerified(customerId: string, provenEmail: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, email: provenEmail },
+			{ $set: { emailVerified: true } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
+	async markPhoneVerified(customerId: string, provenPhone: string): Promise<boolean> {
+		const result = await CustomerModel.updateOne(
+			{ _id: customerId, phone: provenPhone },
+			{ $set: { phoneVerified: true } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
 	/**
 	 * Joins an open transaction through the async context, and translates a lost race.
 	 *
@@ -986,36 +1039,29 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 * and the audit row that must commit WITH it, and `AsyncLocalStorage` carries the session
 	 * down. Adding a parameter nothing passes would be surface invented for symmetry — it can be
 	 * added without breaking anything the day a caller genuinely holds a context.
-	 *
-	 * Outside a transaction `sessionFrom()` is `undefined`, which is exactly the previous
-	 * behaviour.
 	 */
-	async markEmailVerified(customerId: string, emailNormalized: string): Promise<void> {
+	async moveToProvenEmail(customerId: string, move: { from: string | null; to: string }): Promise<boolean> {
 		try {
-			await CustomerModel.updateOne(
-				{ _id: customerId },
-				{ $set: { emailVerified: true, email: emailNormalized } },
+			const result = await CustomerModel.updateOne(
+				{ _id: customerId, email: move.from },
+				{ $set: { email: move.to, emailVerified: true } },
 				{ session: sessionFrom() },
 			).exec();
+			return result.matchedCount === 1;
 		} catch (error) {
 			throw asDuplicateIdentifier(error) ?? error;
 		}
 	}
 
-	/**
-	 * Value and flag in ONE update, like its email counterpart.
-	 *
-	 * Two statements would leave a window in which the account carried a number nobody had proven
-	 * — and a number on the account is a way in, so that window is a login.
-	 */
 	/** Transaction-joining and race-translating for the same reasons as its email counterpart. */
-	async markPhoneVerified(customerId: string, phone: string): Promise<void> {
+	async moveToProvenPhone(customerId: string, move: { from: string | null; to: string }): Promise<boolean> {
 		try {
-			await CustomerModel.updateOne(
-				{ _id: customerId },
-				{ $set: { phoneVerified: true, phone } },
+			const result = await CustomerModel.updateOne(
+				{ _id: customerId, phone: move.from },
+				{ $set: { phone: move.to, phoneVerified: true } },
 				{ session: sessionFrom() },
 			).exec();
+			return result.matchedCount === 1;
 		} catch (error) {
 			throw asDuplicateIdentifier(error) ?? error;
 		}
@@ -1274,11 +1320,12 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		return doc?.permissionsVersion ?? 0;
 	}
 
-	async recordSuccessfulLogin(adminUserId: string, at: string): Promise<void> {
+	async recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void> {
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
 		).exec();
+		if (by === 'pin') return;
 		// A successful password login is exactly the proof a post-reset PIN suspension waits for.
 		await PinCredentialModel.updateOne(
 			{ _id: pinCredentialId(adminUserId) },

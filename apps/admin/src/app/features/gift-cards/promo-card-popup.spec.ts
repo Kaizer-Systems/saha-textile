@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -6,11 +8,15 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
+import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 
 import { PromoCardPopup } from './promo-card-popup';
 
 /** Issue a promotional card: whole hundreds, a reason, a customer or a code, a last day; the code shows once. */
+
+const TODAY = '2026-12-26';
 
 function render() {
 	TestBed.resetTestingModule();
@@ -27,7 +33,7 @@ function render() {
 		imports: [
 			PromoCardPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { ...GIFT_CARD_REFUSALS.en, date_refused_before_now: '{{sent}} has already passed.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -36,6 +42,7 @@ function render() {
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: GiftCardsGateway, useValue: gateway },
 			{ provide: AdminCustomersGateway, useValue: customers },
+			dayLimits(TODAY, { first: { on: TODAY, why: 'before_now' }, last: null }).provider,
 		],
 	});
 	const fixture = TestBed.createComponent(PromoCardPopup);
@@ -77,11 +84,34 @@ describe('Issue a promotional card', () => {
 		popup.expiresOn.set('2026-12-31');
 		popup.busy.set(true);
 		expect(popup.ready()).toBe(false);
-		expect(popup.dayShown('2026-12-31')).toContain('2026');
 	});
 
-	it('finds customers from two letters, and finds none when the search fails', async () => {
-		const { popup, customers } = render();
+	it('takes a last day from the calendar only: today or later, never one written into the page', async () => {
+		const { popup, fixture, el } = render();
+		const box = el.querySelector('#gc_promo_last_day') as HTMLInputElement;
+		const settled = async () => (await fixture.whenStable(), fixture.detectChanges());
+		popup.reason.set('Puja offer');
+		popup.to.set('code');
+		await settled();
+		// Nothing is put in for the person: a card that ends today is no good guess.
+		expect([popup.expiresOn(), popup.ready()]).toEqual(['', false]);
+		box.click();
+		await settled();
+		writeInto(box, '2020-01-01');
+		await settled();
+		expect([popup.expiresOn(), popup.ready()]).toEqual(['', false]);
+		pickDay(box, TODAY);
+		await settled();
+		expect([popup.expiresOn(), popup.ready()]).toEqual([TODAY, true]);
+		pickDay(box, '2026-12-25');
+		await settled();
+		expect(popup.ready()).toBe(false);
+		expect(saidBy(box).why).toContain('25 Dec 2026 has already passed.');
+	});
+
+	it('finds customers from two letters, and says so when the search fails', async () => {
+		const { popup, customers, fixture, el } = render();
+		const said = () => (fixture.detectChanges(), el.querySelector('#gc_promo_unread')?.textContent?.trim());
 		popup.query.set(' m ');
 		await popup.find();
 		expect(customers.list).not.toHaveBeenCalled();
@@ -95,7 +125,14 @@ describe('Issue a promotional card', () => {
 		);
 		customers.list.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.find();
-		expect(popup.found()).toEqual([]);
+		expect([popup.found(), said()]).toEqual([[], 'list_unread']);
+		await popup.find();
+		expect([popup.found().length, said()]).toEqual([1, undefined]);
+		customers.list.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.find();
+		popup.query.set('m');
+		await popup.find();
+		expect(said()).toBeUndefined();
 	});
 
 	it('issues to a customer’s account, then shows the code once and closes with the card', async () => {
@@ -134,7 +171,10 @@ describe('Issue a promotional card', () => {
 		gateway.promotional.mockReturnValueOnce(throwError(() => new Error('refused')));
 		popup.issued.set(null);
 		await popup.issue();
-		expect(popup.problem()).not.toBe('');
+		expect(popup.problem()).toBe('gc_promo_failed');
+		gateway.promotional.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_expiry_past')));
+		await popup.issue();
+		expect(popup.problem()).toBe('That last day has passed. Pick today or a later day.');
 		expect(popup.busy()).toBe(false);
 		expect(popup.code()).toBe('');
 	});

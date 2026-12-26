@@ -1,4 +1,4 @@
-import type { HeldOfferSms } from '@saha-textile/contracts';
+import type { HeldOfferSms, SmsPlace } from '@saha-textile/contracts';
 import type { HeldOfferSmsEnd, HeldOfferSmsRepository, NewHeldOfferSms } from '@saha-textile/core-domain';
 
 import { HeldOfferSmsModel, type HeldOfferSmsDoc } from '../models/index';
@@ -9,6 +9,9 @@ const toHeld = (doc: HeldOfferSmsDoc): HeldOfferSms => ({
 	eventId: doc.eventId,
 	consentRecordId: doc.consentRecordId,
 	dueAt: doc.dueAt.toISOString(),
+	// A row written before 24 Dec 2026 has neither: its window is worked out from the number at the send.
+	country: doc.country ?? null,
+	timeZones: doc.timeZones ?? [],
 	status: doc.status as HeldOfferSms['status'],
 	outcome: doc.outcome as HeldOfferSms['outcome'],
 	outboxEntryId: doc.outboxEntryId,
@@ -17,8 +20,8 @@ const toHeld = (doc: HeldOfferSmsDoc): HeldOfferSms => ({
 });
 
 /**
- * Offer SMS held until the promotional hours open. Each row is held once (unique send key) and taken by one run at a
- * time (a conditional write); a row a stopped copy left `sending` is taken over on the database's clock.
+ * Offer SMS batched for each person's own sending window. Each row is held once (unique send key) and taken by one run
+ * at a time (a conditional write); a row a stopped copy left `sending` is taken over on the database's clock.
  */
 export class MongoHeldOfferSmsRepository implements HeldOfferSmsRepository {
 	async hold(rows: readonly NewHeldOfferSms[]): Promise<number> {
@@ -35,12 +38,15 @@ export class MongoHeldOfferSmsRepository implements HeldOfferSmsRepository {
 							eventId: row.eventId,
 							consentRecordId: row.consentRecordId,
 							dueAt: new Date(row.dueAt),
-							status: 'held',
-							outcome: null,
+							country: row.country,
+							timeZones: row.timeZones,
+							// A row with no window to wait for is recorded as dropped at once, with the reason.
+							status: row.dropped ? 'dropped' : 'held',
+							outcome: row.dropped ?? null,
 							outboxEntryId: null,
 							claimedAt: null,
 							createdAt: new Date(row.createdAt),
-							doneAt: null,
+							doneAt: row.dropped ? new Date(row.createdAt) : null,
 						},
 					},
 					upsert: true,
@@ -65,6 +71,21 @@ export class MongoHeldOfferSmsRepository implements HeldOfferSmsRepository {
 			.lean<HeldOfferSmsDoc>()
 			.exec();
 		return doc ? toHeld(doc) : null;
+	}
+
+	async defer(id: string, next: { dueAt: string } & SmsPlace): Promise<void> {
+		await HeldOfferSmsModel.updateOne(
+			{ _id: id, status: 'sending' },
+			{
+				$set: {
+					status: 'held',
+					dueAt: new Date(next.dueAt),
+					country: next.country,
+					timeZones: next.timeZones,
+					claimedAt: null,
+				},
+			},
+		).exec();
 	}
 
 	async finish(id: string, end: HeldOfferSmsEnd): Promise<void> {

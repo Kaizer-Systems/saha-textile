@@ -1,13 +1,22 @@
 import { DEFAULT_DOCUMENT_NUMBERING, type NumberSeriesKey } from '@saha-textile/contracts';
 import { counterId } from '@saha-textile/adapters-db-mongo';
-import { LAW_YEARS, StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	CreditNoteUsedMeanwhileError,
+	LAW_YEARS,
+	StaleVersionError,
+	StockMovementRefusedError,
+} from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { dayChecks } from './day-checks';
 import { AGARTALA, HOME, MAIN, purchasePlaces } from './purchase-places-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Purchase returns and debit notes (r01–r04), with the debit note and a supplier's refund in the books (Postings and
@@ -98,6 +107,18 @@ const returnOf = (o: Row = {}): Row => ({
 	...o,
 });
 
+/** The cost layer the entry made for one of its lines, as the stock reads return it. */
+const layerOf = (line: string, left: number, locationId: string | null = null): Row => ({
+	id: line.replace('l', 'lay_'),
+	sourceType: 'purchase_invoice',
+	purchaseInvoiceId: 'pe_1',
+	sourceLineId: line,
+	entryLineId: line,
+	quantityRemaining: left,
+	receivedAt: '2026-11-01T00:00:00.000Z',
+	locationId,
+});
+
 interface Options {
 	entries?: Row[];
 	returns?: Row[];
@@ -116,6 +137,18 @@ interface Options {
 	places?: PurchaseLocations;
 }
 
+/** The supplier's record on the day the return is sent, copied onto the note and the challan. */
+const SUPPLIER = {
+	id: 'sup_1',
+	legalName: 'Bose Textiles Pvt Ltd',
+	gstin: '19AAACB1234C1Z5',
+	stateCode: '19',
+	stateName: 'West Bengal',
+	address: { line: '4 Burrabazar', city: 'Kolkata', pin: '700007' },
+	phone: null,
+	email: 'bills@bose-textiles.test',
+};
+
 function setup(o: Options = {}) {
 	const entries = new Map((o.entries ?? [entryOf()]).map((row) => [row['id'] as string, row]));
 	const returns = new Map((o.returns ?? [returnOf()]).map((row) => [row['id'] as string, row]));
@@ -128,7 +161,11 @@ function setup(o: Options = {}) {
 	const outbox: unknown[] = [];
 	const listed: unknown[] = [];
 	let layerReads = 0;
-	const books = { purchaseReturnSent: vi.fn(async () => null), purchaseReturnSettled: vi.fn(async () => null) };
+	const books = {
+		purchaseReturnSent: vi.fn(async () => null),
+		purchaseReturnSettled: vi.fn(async () => null),
+		supplierBank: vi.fn(async (named?: string | null) => named ?? null),
+	};
 	// Every counter a number is taken from, with its period: the company's PR series for the return's own note, and
 	// the one DC series of the registration it is sent under (DC@<registration>).
 	const counters: string[] = [];
@@ -175,7 +212,7 @@ function setup(o: Options = {}) {
 		{
 			layersForEntry: async () => {
 				if (o.layersGoneLater && layerReads++ > 0) return [];
-				return o.layers ?? [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 }];
+				return o.layers ?? [layerOf('l1', 10)];
 			},
 			items: async () => new Map(Object.entries(o.facts ?? { v1: { onHand: 10, held: 0, reserved: 0 } })),
 		} as never,
@@ -218,6 +255,8 @@ function setup(o: Options = {}) {
 						outbox.push(ids);
 					},
 				} as never),
+		{ findById: async (id: string) => (id === SUPPLIER.id ? SUPPLIER : null) } as never,
+		dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 	);
 	return { service, books, audit, saves, entrySaves, holdSaves, moves, removed, outbox, listed, returns, counters };
 }
@@ -255,10 +294,10 @@ describe('reading returns', () => {
 			{ page: 1, today: TODAY, reach: ['loc_mad'] },
 		]);
 		expect(await service.get('pr_1')).toMatchObject({ id: 'pr_1' });
-		expect(await refusal(service.get('pr_x'))).toEqual(['Purchase return not found']);
+		expect(await refusal(service.get('pr_x'))).toEqual(['purchase_return_not_found']);
 		expect(await service.forEntry('pe_1')).toHaveLength(1);
 		// An entry that isn't there answers as one out of reach does (V-19).
-		expect(await refusal(service.forEntry('pe_x'))).toEqual(['Purchase entry not found']);
+		expect(await refusal(service.forEntry('pe_x'))).toEqual(['purchase_entry_not_found']);
 		expect(await service.activity('pr_1')).toEqual([{ type: 'purchase_return', ids: ['pr_1'] }]);
 	});
 });
@@ -266,7 +305,7 @@ describe('reading returns', () => {
 describe('Sent from (§1, 7 Dec 2026)', () => {
 	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>
 		purchasePlaces({ locations: [MAIN, AGARTALA], ...over });
-	const atMain = [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_main' }];
+	const atMain = [layerOf('l1', 10, 'loc_main')];
 
 	it('counts only what is at the location the return leaves from, and says where the rest is', async () => {
 		const { service } = setup({
@@ -293,7 +332,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 	it('starts from where the entry was received, and refuses a place outside the person’s reach', async () => {
 		const { service, saves } = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
-			layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_aga' }],
+			layers: [layerOf('l1', 10, 'loc_aga')],
 			places: places(),
 		});
 		const draft = {
@@ -308,7 +347,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		const fenced = setup({ places: places({ scope: { all: false, ids: ['loc_main'] } }) });
 		expect(
 			await refusal(fenced.service.create({ ...draft, locationId: 'loc_aga' } as never, 'adm_main', manager)),
-		).toEqual(['location_out_of_reach']);
+		).toEqual(['location_out_of_scope']);
 		// A draft keeps its Sent from when the form sends none.
 		const kept = await service.update('pr_1', { ...draft, locationId: null } as never, 'adm_a');
 		expect((kept as unknown as Row)['locationId']).toBe('loc_aga');
@@ -330,7 +369,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 					null,
 				),
 			),
-		).toEqual(['location_required']);
+		).toEqual(['sent_from_required']);
 	});
 
 	it('numbers the return on its own PR series, which the company counts, and the challan in the series of the GSTIN it is sent under', async () => {
@@ -340,7 +379,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 		const tripura = setup({
 			entries: [entryOf({ locationId: 'loc_aga' })],
 			returns: [returnOf({ locationId: 'loc_aga' })],
-			layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_aga' }],
+			layers: [layerOf('l1', 10, 'loc_aga')],
 			places: places(),
 		});
 		const sent = (await tripura.service.send('pr_1', send, null)) as unknown as Row;
@@ -396,7 +435,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 describe('what can go back', () => {
 	it('starts only from a posted entry, and from an open hold', async () => {
 		expect(await refusal(setup({ entries: [] }).service.returnable('pe_1', 'return_goods', null, null))).toEqual([
-			'Purchase entry not found',
+			'purchase_entry_not_found',
 		]);
 		expect(
 			await refusal(
@@ -517,10 +556,7 @@ describe('return drafts', () => {
 				}),
 			],
 			facts: { v1: { onHand: 10, held: 0, reserved: 0 }, v2: { onHand: 30, held: 0, reserved: 0 } },
-			layers: [
-				{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 },
-				{ id: 'lay_2', sourceLineId: 'l2', quantityRemaining: 30 },
-			],
+			layers: [layerOf('l1', 10), layerOf('l2', 30)],
 			holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
 			returns: [],
 		});
@@ -565,7 +601,7 @@ describe('return drafts', () => {
 			.create(write({ holdId: 'hold_1', lines: [{ entryLineId: 'l1', quantity: 3 }] }), null)
 			.catch((e: unknown) => e);
 		expect(issues(capped)[0]?.message).toBe('Only 2 of SAR-1 can go back.');
-		const sold = await setup({ layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 1 }] })
+		const sold = await setup({ layers: [layerOf('l1', 1)] })
 			.service.create(write(), null)
 			.catch((e: unknown) => e);
 		expect(issues(sold)[0]?.message).toBe(
@@ -576,16 +612,13 @@ describe('return drafts', () => {
 	it('changes only a draft, on its own entry, keeping its line ids and version', async () => {
 		expect(
 			await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.update('pr_1', write(), null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['return_change_draft_only']);
 		expect(await refusal(setup().service.update('pr_1', write({ purchaseEntryId: 'pe_2' }), null))).toEqual([
 			'entry_fixed',
 		]);
 		const { service } = setup({
 			facts: { v1: { onHand: 10, held: 0, reserved: 0 }, v2: { onHand: 30, held: 0, reserved: 0 } },
-			layers: [
-				{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10 },
-				{ id: 'lay_2', sourceLineId: 'l2', quantityRemaining: 30 },
-			],
+			layers: [layerOf('l1', 10), layerOf('l2', 30)],
 		});
 		const changed = (await service.update(
 			'pr_1',
@@ -601,6 +634,11 @@ describe('return drafts', () => {
 		expect(changed.lines[1]?.['lineId']).toMatch(/^prl_/);
 		expect(changed).toMatchObject({ version: 3, createdBy: 'adm_a', origin: 'manual' });
 		expect(await setup().service.update('pr_1', write({ version: 7 }), null)).toMatchObject({ version: 8 });
+		// Pieces the goods check kept out did arrive, so their draft can't become a claim for a short supply.
+		const checked = setup({ returns: [returnOf({ origin: 'goods_check' })] });
+		expect(await refusal(checked.service.update('pr_1', write({ reason: 'short_supplied' }), null))).toEqual([
+			'return_pieces_arrived',
+		]);
 		const stale = setup({
 			saveFails: new StaleVersionError('purchase_return', 'pr_1', { version: 9, updatedAt: at, updatedBy: null }),
 		});
@@ -609,7 +647,7 @@ describe('return drafts', () => {
 
 	it('deletes only a draft', async () => {
 		expect(await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.remove('pr_1', null))).toEqual([
-			'wrong_status',
+			'return_sent_stays',
 		]);
 		const { service, removed, audit } = setup();
 		await service.remove('pr_1', 'adm_a');
@@ -625,11 +663,11 @@ describe('sending a debit note', () => {
 		const sent = returnOf({ status: 'sent', sendRequestKey: 'send-key-0001' });
 		expect(await setup({ returns: [sent] }).service.send('pr_1', send(), null)).toMatchObject({ status: 'sent' });
 		expect(await refusal(setup({ returns: [sent] }).service.send('pr_1', send('other-key'), null))).toEqual([
-			'wrong_status',
+			'return_already_sent',
 		]);
 		expect(
 			await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.send('pr_1', send(), null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['return_already_sent']);
 	});
 
 	it('refuses closed books and a send already under way', async () => {
@@ -656,6 +694,8 @@ describe('sending a debit note', () => {
 			challanNumber: 'DC/26-27/000009',
 			courier: 'DTDC',
 			sentBy: 'adm_b',
+			// The supplier as their record stood that day, for every later print of the note and the challan.
+			supplierOnPaper: { legalName: 'Bose Textiles Pvt Ltd', gstin: '19AAACB1234C1Z5', copied: 'atIssue' },
 		});
 		expect(moves[1]).toMatchObject({ quantityDelta: -2, heldDelta: -2, referenceNumber: 'PR/26-27/000003' });
 		expect(holdSaves[0]).toMatchObject({ status: 'returned', closedBy: 'adm_b' });
@@ -696,7 +736,7 @@ describe('sending a debit note', () => {
 		expect(claim.moves).toEqual([]);
 		expect(claim.audit[0]?.text).toMatch(/No stock moved\.$/);
 		const checked = setup({ returns: [returnOf({ origin: 'goods_check' })], entries: [] });
-		expect(await refusal(checked.service.send('pr_1', send(), null))).toEqual(['Purchase entry not found']);
+		expect(await refusal(checked.service.send('pr_1', send(), null))).toEqual(['purchase_entry_not_found']);
 		const kept = setup({ returns: [returnOf({ origin: 'goods_check' })], outbox: 'fails' });
 		await kept.service.send('pr_1', send(), null);
 		expect(kept.moves).toEqual([]);
@@ -712,7 +752,7 @@ describe('sending a debit note', () => {
 		expect(moves[1]).toMatchObject({ heldDelta: -0 });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 310 });
 		const gone = setup({ layersGoneLater: true });
-		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['stock_moved_meanwhile']);
+		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
 	});
 
 	it('turns stock gone meanwhile into words, and passes other failures on', async () => {
@@ -720,7 +760,7 @@ describe('sending a debit note', () => {
 		const noLayer = setup({ returns: [returnOf({ origin: 'goods_check', kind: 'return_goods' })] });
 		Object.assign(noLayer.service, {});
 		const moved = setup({ moveFails: new StockMovementRefusedError('v1') });
-		expect(await refusal(moved.service.send('pr_1', send(), null))).toEqual(['stock_moved_meanwhile']);
+		expect(await refusal(moved.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
 		const down = setup({ moveFails: new Error('db down') });
 		expect(await refusal(down.service.send('pr_1', send(), null))).toEqual(['db down']);
 	});
@@ -750,8 +790,10 @@ describe('settling a debit note', () => {
 		expect((await words(sent({ status: 'cancelled' }), settle()))?.message).toBe('This return is cancelled.');
 		expect((await words(sent(), settle({ amountINR: 300 })))?.code).toBe('settle_too_much');
 		expect((await words(sent(), settle({ amountINR: 0 })))?.code).toBe('amount_positive');
-		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('date_in_future');
+		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('settled_in_future');
 		expect((await words(sent(), settle({ date: '2026-11-19' })))?.code).toBe('settled_before_sent');
+		const theirs = settle({ how: 'credit_note', reference: 'CN-7', noteDate: '2026-12-02' });
+		expect((await words(sent(), theirs))?.code).toBe('note_date_in_future');
 		expect(
 			await refusal(
 				setup({ returns: [sent()], settings: { booksClosedUpTo: '2026-11-23' } }).service.settle(
@@ -761,6 +803,23 @@ describe('settling a debit note', () => {
 				),
 			),
 		).toEqual(['books_closed']);
+	});
+
+	it('keeps the bank a refund arrived in, and asks for none on a credit note', async () => {
+		const { service, books } = setup({ returns: [sent()] });
+		const part = await service.settle('pr_1', settle({ receivedInLedgerId: 'led_sbi' }), 'adm_b');
+		expect(part.settlements[0]).toMatchObject({ how: 'refund', receivedInLedgerId: 'led_sbi' });
+		expect(books.purchaseReturnSettled).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ receivedInLedgerId: 'led_sbi' }),
+			{},
+			'adm_b',
+		);
+		books.supplierBank.mockClear();
+		const other = setup({ returns: [sent()] });
+		const written = await other.service.settle('pr_1', settle({ how: 'written_off', reference: null }), null);
+		expect(other.books.supplierBank).not.toHaveBeenCalled();
+		expect(written.settlements[0]).not.toHaveProperty('receivedInLedgerId');
 	});
 
 	it('settles part with a refund into the books, then the rest by credit note', async () => {
@@ -785,5 +844,125 @@ describe('settling a debit note', () => {
 		const gone = setup({ returns: [sent()], entries: [] });
 		expect(await gone.service.settle('pr_1', settle(), null)).toMatchObject({ settledINR: 100 });
 		expect(gone.entrySaves).toEqual([]);
+	});
+});
+
+describe('one supplier credit note for several returns (dd58b5c91)', () => {
+	const DAY = '2026-11-22';
+	const note = (o: Row = {}) =>
+		({ how: 'credit_note', reference: 'CN 5', date: DAY, amountINR: 100, attachmentAssetId: null, ...o }) as never;
+	/** The return settled with a note earlier: ₹60 of CN/5 of the same day, sent before returns had numbers of their own. */
+	const older = returnOf({
+		id: 'pr_0',
+		status: 'settled',
+		settlements: [
+			{ id: 'prs_0', how: 'credit_note', reference: 'cn/5', date: DAY, amountINR: 60 },
+			{ id: 'prs_1', how: 'refund', reference: 'NEFT', date: DAY, amountINR: 40 },
+		],
+	});
+	function bench(o: { kept?: Row | null; clashes?: number; others?: Row[] } = {}) {
+		const s = setup({ returns: [returnOf({ status: 'sent', number: 'PR/26-27/000003', sentAt: at })] });
+		let clashes = o.clashes ?? 0;
+		const saveCreditNote = vi.fn(async (_note: Row, _expected: number | null, _context: object) => {
+			if (clashes-- > 0) throw new CreditNoteUsedMeanwhileError('key');
+		});
+		Object.assign((s.service as unknown as { returns: object }).returns, {
+			forSupplier: async () => o.others ?? [older],
+			creditNote: async () => o.kept ?? null,
+			saveCreditNote,
+		});
+		return { ...s, saveCreditNote };
+	}
+
+	it('counts what earlier returns took of it, and keeps its total from the first share on', async () => {
+		const { service, saveCreditNote } = bench();
+		const settled = (await service.settle('pr_1', note({ noteTotalINR: 200 }), 'adm_b')) as unknown as Row;
+		expect([settled['status'], settled['settledINR']]).toEqual(['sent', 100]);
+		expect(saveCreditNote).toHaveBeenCalledWith(
+			expect.objectContaining({ number: 'CN 5', date: DAY, totalPaise: 200_00, usedPaise: 160_00 }),
+			null,
+			{},
+		);
+	});
+
+	it('refuses a total below what the note already settles, a share beyond it, and a note dated tomorrow', async () => {
+		const words = async (o: Row) => {
+			const { service, saves } = bench();
+			const error = await service.settle('pr_1', note(o), 'adm_b').catch((e: unknown) => e);
+			expect(saves).toEqual([]);
+			return [issues(error)[0]?.code, issues(error)[0]?.message];
+		};
+		expect(await words({ noteTotalINR: 50 })).toEqual([
+			'credit_note_below_used',
+			'Credit note CN 5 already settles ₹60. Its total cannot be less.',
+		]);
+		expect(await words({ noteTotalINR: 150 })).toEqual([
+			'credit_note_over_total',
+			'Credit note CN 5 is for ₹150 and ₹90 of it is left. Settle at most that much with it.',
+		]);
+		expect((await words({ noteDate: '2026-11-25' }))[0]).toBe('note_date_in_future');
+	});
+
+	it('reads the note anew when another return used it at the same moment, and gives up after four tries', async () => {
+		const once = bench({ clashes: 1 });
+		expect(await once.service.settle('pr_1', note(), 'adm_b')).toMatchObject({ settledINR: 100 });
+		expect(once.saveCreditNote).toHaveBeenCalledTimes(2);
+		const always = bench({ clashes: 9 });
+		await expect(always.service.settle('pr_1', note(), 'adm_b')).rejects.toBeInstanceOf(
+			CreditNoteUsedMeanwhileError,
+		);
+		expect(always.saveCreditNote).toHaveBeenCalledTimes(4);
+		expect(always.saves).toEqual([]);
+	});
+
+	it('says what a note settles so far: its total once kept, and nothing for one with no number to know it by', async () => {
+		const query = { number: 'cn-5', date: DAY };
+		expect(await bench().service.creditNoteUse('pr_1', query)).toEqual({
+			number: 'cn-5',
+			totalINR: null,
+			usedINR: 60,
+			leftINR: null,
+			returns: [{ id: 'pr_0', number: '', amountINR: 60 }],
+		});
+		const kept = { number: 'CN/5', date: DAY, totalPaise: 200_00, usedPaise: 60_00 };
+		expect(await bench({ kept }).service.creditNoteUse('pr_1', query)).toMatchObject({
+			number: 'CN/5',
+			totalINR: 200,
+			leftINR: 140,
+		});
+		expect(await bench().service.creditNoteUse('pr_1', { number: '-', date: DAY })).toEqual({
+			number: '-',
+			totalINR: null,
+			usedINR: 0,
+			leftINR: null,
+			returns: [],
+		});
+		// Settled with it all the same: such a note is counted nowhere.
+		const unnamed = bench();
+		await unnamed.service.settle('pr_1', note({ reference: '-' }), 'adm_b');
+		expect(unnamed.saveCreditNote).not.toHaveBeenCalled();
+	});
+});
+
+describe('the supplier and the reason a return keeps', () => {
+	const send = { courier: null, docket: null, requestKey: 'send-key-0007' } as never;
+
+	it('is not sent without the suppliers, and keeps none when the supplier’s record is gone', async () => {
+		const without = setup();
+		Object.assign(without.service, { supplierStore: null });
+		expect(await refusal(without.service.send('pr_1', send, 'adm_b'))).toEqual(['supplier_store_unavailable']);
+		expect(without.saves).toEqual([]);
+		const gone = setup({ returns: [returnOf({ supplierId: 'sup_gone' })] });
+		expect(await gone.service.send('pr_1', send, 'adm_b')).toMatchObject({ status: 'sent', supplierOnPaper: null });
+	});
+
+	it('stays short supplied on a draft the goods check made for pieces that never came', async () => {
+		const short = returnOf({ kind: 'short_supply', origin: 'goods_check', reason: 'short_supplied' });
+		const { service } = setup({ returns: [short] });
+		const changed = write({ kind: 'short_supply', reason: 'other', noteToSupplier: 'Two never came' });
+		expect(await service.update('pr_1', changed, 'adm_b')).toMatchObject({
+			reason: 'short_supplied',
+			noteToSupplier: 'Two never came',
+		});
 	});
 });

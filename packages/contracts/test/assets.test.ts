@@ -30,9 +30,9 @@ const write = {
 };
 
 describe('how an asset is depreciated and where it stands', () => {
-	it('is depreciated by straight line or written-down value, and is active or disposed', () => {
+	it('is depreciated by straight line or written-down value, and is active, disposed or taken out', () => {
 		expect(AssetMethod.options).toEqual(['slm', 'wdv']);
-		expect(AssetStatus.options).toEqual(['active', 'disposed']);
+		expect(AssetStatus.options).toEqual(['active', 'disposed', 'cancelled']);
 	});
 
 	it('reaches the books through a purchase already posted, or by posting against a ledger', () => {
@@ -136,6 +136,11 @@ describe('an asset in the register', () => {
 			disposalINR: null,
 			accumulatedPaise: 0,
 			depreciatedThrough: null,
+			charges: [],
+			disposal: null,
+			disposalRuns: 0,
+			salesTakenBack: [],
+			cancellation: null,
 			acquisitionVoucherId: null,
 		});
 	});
@@ -195,7 +200,14 @@ describe('an asset in the register', () => {
 describe('disposing of an asset and the month’s depreciation', () => {
 	it('disposes on a day for what it sold for, nothing when scrapped, at its version', () => {
 		const sold = { on: '2027-03-10', proceedsINR: 300_000, version: 3 };
-		expect(AssetDisposal.parse(sold)).toEqual(sold);
+		// No GST, no extra tax, nowhere the money went yet, and booked on its own day.
+		expect(AssetDisposal.parse(sold)).toEqual({
+			...sold,
+			receivedInLedgerId: null,
+			sale: null,
+			extraGst: null,
+			bookOn: null,
+		});
 		accepted(AssetDisposal.safeParse({ ...sold, proceedsINR: 0 }).success);
 		refused(AssetDisposal.safeParse({ ...sold, proceedsINR: -1 }).success);
 		refused(AssetDisposal.safeParse({ ...sold, on: '10/03/2027' }).success);
@@ -217,7 +229,8 @@ describe('disposing of an asset and the month’s depreciation', () => {
 		refused(DepreciationRow.safeParse({ ...row, thisMonthPaise: 277_083.33 }).success);
 		refused(DepreciationRow.safeParse({ ...row, method: 'units' }).success);
 		const run = { month: '2026-08', rows: [row], totalPaise: 277_083, voucherId: null };
-		expect(DepreciationRun.parse(run)).toEqual(run);
+		// No asset waits for a residual value or for what the earlier books charged.
+		expect(DepreciationRun.parse(run)).toEqual({ ...run, needResidual: [], needEarlier: [] });
 		expect(DepreciationRun.parse({ ...run, voucherId: 'vch_dep_2608' }).voucherId).toBe('vch_dep_2608');
 		refused(DepreciationRun.safeParse({ ...run, month: '2026-13' }).success);
 		refused(DepreciationRun.safeParse({ ...run, voucherId: undefined }).success);

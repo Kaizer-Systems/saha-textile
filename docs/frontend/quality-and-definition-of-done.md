@@ -4,7 +4,7 @@ wide: true
 description: Testing approach and completion checks for storefront and admin changes.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/storefront/vite.config.ts
     - apps/storefront/package.json
@@ -17,6 +17,9 @@ source_of_truth:
     - e2e/dark-mode.spec.ts
     - e2e/dark-mode.admin.spec.ts
     - e2e/colour-checks.ts
+    - e2e/phone-width.ts
+    - e2e/phone-width.spec.ts
+    - e2e/phone-width.admin.spec.ts
     - scripts/speed-gate.mjs
 ---
 
@@ -28,14 +31,15 @@ Both applications have unit tests beside their source (`vitest run`, run with `p
 
 ## Checks that run on every pull request
 
-| CI job                                | What it runs                                                                                                                                                               |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity, icon titles, law values and single-copy code), `pnpm test:scripts`, `pnpm typecheck:shop` |
-| Tests at 100% coverage                | `pnpm coverage`: every workspace's tests, with coverage measured                                                                                                           |
-| Production builds                     | Builds the apps                                                                                                                                                            |
-| Browser tests on production builds    | `pnpm e2e:stack`: the Playwright suite against built apps                                                                                                                  |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks |
-| Speed gate                            | Lighthouse on the shop's Home, in parts                                                                                                                                    |
+| CI job                                    | What it runs                                                                                                                                                                                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                          | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity, icon titles, law values and single-copy code), `pnpm test:scripts`, `pnpm typecheck:shop`                                     |
+| The test areas and Tests at 100% coverage | `pnpm coverage` split into six jobs by area, each skipped when its code did not change ([The test areas in CI](../backend/testing-and-coverage.md#the-test-areas-in-ci)); the last job answers for all of them |
+| Production builds                         | Builds the apps                                                                                                                                                                                                |
+| Developer portal                          | The portal's pages checked and the whole portal built                                                                                                                                                          |
+| Browser tests on production builds        | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only                                                        |
+| Business flows with two of every part     | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks                                     |
+| Speed gate                                | Lighthouse on the shop's Home, in parts                                                                                                                                                                        |
 
 ## Coverage
 
@@ -82,6 +86,14 @@ Use Playwright for a small number of business-critical paths rather than duplica
 A new shop screen passes both when it uses the shop's named colours (`--st-*`, see [Styles, dark mode and fonts](../storefront/styles-and-fonts.md)) instead of typed colour values.
 
 `e2e/dark-mode.admin.spec.ts` does the same for the admin: layout parity and contrast on every admin screen and on sign-in, contrast at phone size and in the menus and popups people open, plus checks that light pages never download the dark stylesheet, that the header's switch is remembered, and that a reload is dark before the app starts (see [Admin styles and dark mode](../admin/styles-and-dark-mode.md)). Both specs share their page functions from `e2e/colour-checks.ts`. A new admin screen passes when it uses the admin's named colours (`--theme-ink`, `--admin-muted` and the rest) instead of typed colour values.
+
+### Every page fits a phone
+
+`e2e/phone-width.admin.spec.ts` opens every page of the admin's menu (`shared/data/menu.ts`) at 390 pixels wide, and `e2e/phone-width.spec.ts` the shop's main pages. A page fails when it draws anything past the right edge of the screen, and the failure names each piece and where it ends (`pastTheScreen` in `e2e/phone-width.ts`). A wide table or a row of tabs that scrolls inside its own box is allowed. A page added to the admin's menu is covered without a change to the spec. The admin spec also checks the top bar at 360, 375 and 390 with every kind of location pill, in both languages and both modes, and the lists' filters with very long names.
+
+### Every admin table's columns fit what they hold
+
+`e2e/table-columns.admin.spec.ts` opens every page of the admin's menu at 820, 1440 and 390 pixels, first with the shop's records and then with a 90-letter product name, long business names and amounts of a crore, in English and in Bengali. The failure names the table, the cell and what is wrong with it (`tableFaults` in `e2e/table-columns.ts`). The column kinds are in [Forms, tables and CRUD](../admin/forms-tables-and-crud.md#column-widths).
 
 ## Definition of done
 

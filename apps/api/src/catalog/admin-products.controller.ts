@@ -4,6 +4,7 @@ import {
 	AdminProductListQuery,
 	DiscontinueProduct,
 	ProductBulkDiscontinueWrite,
+	ProductBulkTagsWrite,
 	ProductBulkWrite,
 	ProductBundleWrite,
 	ProductCreate,
@@ -17,6 +18,7 @@ import { API_TAGS } from '../openapi-tags';
 import { CatalogService } from './catalog.service';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductBulkService } from './product-bulk.service';
+import { ProductTagsService } from './product-tags.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 import { priceNotAllowed, productRightsOf } from './product-rights';
 
@@ -29,11 +31,14 @@ export class AdminProductsController {
 		private readonly catalog: CatalogService,
 		private readonly builder: ProductBuilderService,
 		private readonly bulk: ProductBulkService,
+		private readonly tags: ProductTagsService,
 	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('product.index')
+	// The product list is also what a commission rule's Product condition picks from: whoever may write commission
+	// rules (Edit payroll or Pay payroll, as the commission routes ask) may read it. Changing a product has its own codes.
+	@RequirePermissions(['product.index', 'payroll.edit', 'payroll.post'])
 	@ApiOperation({ operationId: 'listAdminProducts', summary: 'List products for the admin, every status' })
 	list(@Query(new ZodValidationPipe(AdminProductListQuery)) query: AdminProductListQuery) {
 		return this.catalog.adminList(query);
@@ -142,6 +147,22 @@ export class AdminProductsController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.bulk.delete(body, principal?.userId ?? null);
+	}
+
+	@Post('bulk/tags')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	// The tags on a product are part of the product: the same permission as saving them from its form.
+	@RequirePermissions('product.edit')
+	@ApiOperation({
+		operationId: 'bulkTagProducts',
+		summary: 'Put tags on many products and take others off; a dry run names the tags they have',
+	})
+	bulkTags(
+		@Body(new ZodValidationPipe(ProductBulkTagsWrite)) body: ProductBulkTagsWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.tags.change(body, principal?.userId ?? null);
 	}
 
 	@Post(':idOrSlug/go-live')

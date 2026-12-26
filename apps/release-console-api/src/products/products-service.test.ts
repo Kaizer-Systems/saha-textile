@@ -106,10 +106,7 @@ function make(options: { repo?: unknown; keys?: KeyRef[]; values?: Record<string
 	} as unknown as ProjectsService;
 	const store = {
 		audit: vi.fn(),
-		auditEntries: () => [
-			{ at: 't', projectId: 'p', action: 'a', detail: 'd' },
-			{ at: 't', projectId: 'p', action: 'b', detail: 'd' },
-		],
+		auditEntries: (projectId: string | null, limit: number, action: string) => [{ projectId, limit, action }],
 	} as unknown as ConsoleStore & { audit: ReturnType<typeof vi.fn> };
 	const keyFile = { get: (name: string) => (name === 'CONSOLE_X' ? 'x' : null) } as unknown as KeySourceService;
 	const requests = { view: () => ({ series: [[1, 2, 0, 3]] }) } as unknown as RequestLog;
@@ -197,7 +194,8 @@ describe('the products service: reading', () => {
 		expect(seen).toMatchObject({
 			consoleKey: 'x',
 			envTags: { 'do:droplet:1': 'staging' },
-			recent: [expect.objectContaining({ action: 'a' })],
+			recent: [{ projectId: 'p', limit: 500, action: 'a' }],
+			recentAll: [{ projectId: null, limit: 500, action: 'a' }],
 			localRequests: [[1, 2, 0, 3]],
 			helper: { ok: true },
 			zones: [],

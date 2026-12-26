@@ -257,6 +257,8 @@ export const ShopGiftCardPage = z.object({
 	validityMonths: GiftCardValidityMonths,
 	/** A card bought today is usable until this day. */
 	validUntil: IsoDate,
+	/** The last moment a card can be set to go: the end of the furthest day plans go to (Settings › Date rules). */
+	sendUntil: IsoDateTime,
 	buyerRefundDays: z.number().int(),
 	occasions: z.array(ShopGiftCardOccasion),
 });
@@ -265,9 +267,9 @@ export type ShopGiftCardPage = z.infer<typeof ShopGiftCardPage>;
 /* ------------------------------------------------------------------ buying: the bag line */
 
 /**
- * Send it to someone (by email, and by SMS to an Indian mobile, now or on a date), or give it yourself (a printable card
- * to you). Owner, 23 Dec 2026 (templates brief question h): the card always goes by email; the SMS with its link goes too
- * when the recipient's mobile is Indian, and a number from abroad gets the email only, for now.
+ * Send it to someone (by email and by SMS, now or on a date), or give it yourself (a printable card to you). The card
+ * always goes by email, and the SMS with its link goes too, to a mobile in any country (owner, 24 Dec 2026: "Gift card,
+ * send the email and SMS to every number").
  */
 export const GiftCardDelivery = z.enum(['send', 'self']);
 export type GiftCardDelivery = z.infer<typeof GiftCardDelivery>;
@@ -364,8 +366,8 @@ export const OrderGiftCard = z.object({
 	recipientName: z.string(),
 	recipientEmail: z.string().nullable(),
 	/**
-	 * The recipient's mobile, E.164 (`+919830012345`), for the card's SMS when it is Indian (owner, 23 Dec 2026, question
-	 * h). Null for Give it yourself, and on cards bought on 23 Dec 2026 before it came back.
+	 * The recipient's mobile, E.164 (`+919830012345`), for the card's SMS in any country (owner, 24 Dec 2026). Null for
+	 * Give it yourself, and on cards bought on 23 Dec 2026 before it came back.
 	 */
 	recipientMobile: z.string().nullable(),
 	message: z.string(),
@@ -461,6 +463,13 @@ export const GiftCardLotWhy = z.discriminatedUnion('rule', [
 ]);
 export type GiftCardLotWhy = z.infer<typeof GiftCardLotWhy>;
 
+/**
+ * Why a reminder did not go: its holder has no email address and no mobile; the message or its channels are switched
+ * off; or the provider did not take it.
+ */
+export const GiftCardReminderStop = z.enum(['no_address', 'switched_off', 'not_sent']);
+export type GiftCardReminderStop = z.infer<typeof GiftCardReminderStop>;
+
 export const GiftCardLot = z.object({
 	id: Id,
 	cardId: Id,
@@ -485,6 +494,8 @@ export const GiftCardLot = z.object({
 	lapsedOn: IsoDate.nullable().default(null),
 	/** The 30- and 7-day reminders sent, by days before. */
 	reminded: z.array(z.number().int()).default([]),
+	/** The reminder that could not go when it was last tried: the day, and why. Null once one goes, absent until then. */
+	reminderHeld: z.object({ days: z.number().int(), on: IsoDate, reason: GiftCardReminderStop }).nullish(),
 	createdAt: IsoDateTime,
 });
 export type GiftCardLot = z.infer<typeof GiftCardLot>;

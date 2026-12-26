@@ -1,4 +1,14 @@
-import type { MoneyLanding, PaymentMethod, PaymentMode } from '@saha-textile/contracts';
+import type {
+	ChartOfAccounts,
+	MoneyLanding,
+	PaymentMethod,
+	PaymentMode,
+	PurchaseReturnReason,
+} from '@saha-textile/contracts';
+
+import { reversesInputTax, stockAdjustmentPosting } from '../invoicing/stock-adjustment-rules';
+import { RETURN_REASON_AS_LOSS } from '../purchasing/kept-out-rules';
+import { ledgerClass } from './ledger-rules';
 
 /**
  * Receipts and purchases in the books (Postings and Convert brief P1, approved 24 Nov): the debits and credits of a
@@ -75,7 +85,24 @@ export function tdsDeductedPosting(tdsINR: number, tdsReceivableLedgerId: string
 	];
 }
 
-/** Where a payment to a supplier left from: cash, or the bank account set (refused when none is). */
+/** Why no bank can be said for money moved by transfer, UPI or cheque. */
+export type BankProblem = 'payment_needs_a_bank_ledger' | 'payment_choose_bank_ledger';
+
+/**
+ * The bank money left from or arrived in by transfer, UPI or cheque: the one named, when it is an active bank or
+ * overdraft ledger; with none named, the only one the books have. With several and none named it is never guessed.
+ */
+export function bankMoved(
+	chart: Pick<ChartOfAccounts, 'ledgers' | 'groups'>,
+	named: string | null | undefined,
+): { id: string } | { problem: BankProblem } {
+	const banks = chart.ledgers.filter((ledger) => ledger.active && ledgerClass(ledger, chart.groups) === 'bank');
+	const [first, second] = named ? banks.filter((ledger) => ledger.id === named) : banks;
+	if (!first) return { problem: 'payment_needs_a_bank_ledger' };
+	return second ? { problem: 'payment_choose_bank_ledger' } : { id: first.id };
+}
+
+/** Where a payment to a supplier that names no ledger left from: cash, or the bank account set (refused when none is). */
 export function supplierPaymentFrom(mode: PaymentMode, landing: MoneyLanding): LedgerRef {
 	if (mode === 'cash') return either(landing.paidInCash, 'cash');
 	if (!landing.paidByBank) throw new Error('money_lands_not_set:paid_by_bank');
@@ -137,6 +164,42 @@ export function purchaseEntryPosting(totals: BillTotals): MoneyRow[] {
 /** A purchase return sent: the supplier owes back its total, against the stock and input tax. */
 export function purchaseReturnPosting(totals: BillTotals): MoneyRow[] {
 	return reversed(purchaseEntryPosting(totals));
+}
+
+/**
+ * What the goods check kept out and the supplier will neither take back nor give credit for: written off as a stock
+ * adjustment is. `stock`: its cost, out of Stock in hand into Stock loss. `tax`: the input tax claimed on it, taken back
+ * from the heads the bill charged (s.17(5)(h) for goods lost or destroyed; goods that never came give no credit either),
+ * empty when none was claimed, that tax being in the cost.
+ */
+export function keptOutWriteOffPosting(
+	totals: BillTotals,
+	itcClaimable: boolean,
+	reason: PurchaseReturnReason,
+): { valueINR: number; inputTaxINR: number; stock: MoneyRow[]; tax: MoneyRow[] } {
+	const cost = billTotals(totals, itcClaimable);
+	const heads = reversesInputTax('remove', null, RETURN_REASON_AS_LOSS[reason])
+		? [
+				{ role: 'input_cgst', paise: paise(cost.cgstINR) },
+				{ role: 'input_sgst', paise: paise(cost.sgstINR) },
+				{ role: 'input_igst', paise: paise(cost.igstINR) },
+			].filter((head) => head.paise > 0)
+		: [];
+	const taxPaise = heads.reduce((sum, head) => sum + head.paise, 0);
+	return {
+		valueINR: paise(cost.taxableINR) / 100,
+		inputTaxINR: taxPaise / 100,
+		stock: stockAdjustmentPosting('remove', cost.taxableINR).map(({ role, ...amounts }) => ({
+			ledger: { role },
+			...amounts,
+		})),
+		tax: taxPaise
+			? [
+					{ ledger: { role: 'stock_loss' }, debitPaise: taxPaise },
+					...heads.map((head) => ({ ledger: { role: head.role }, creditPaise: head.paise })),
+				]
+			: [],
+	};
 }
 
 /** The same rows with debits and credits swapped (a void, a reversal, a cancel). */

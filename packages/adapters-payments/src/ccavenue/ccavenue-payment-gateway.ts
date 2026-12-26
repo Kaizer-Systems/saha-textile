@@ -2,11 +2,13 @@ import type {
 	CreatedPaymentRequest,
 	CreatePaymentInput,
 	CreatePaymentRequestInput,
+	FoundPaymentRequest,
 	PaymentAuditRecord,
 	PaymentGatewayPort,
 	PaymentIntent,
 	PaymentReport,
 	PaymentRequestPort,
+	PaymentRequestReach,
 	PaymentRequestStatusReport,
 	PaymentStatusQuery,
 	RefundInput,
@@ -19,7 +21,12 @@ import type { z } from 'zod';
 import { CcavenueCipher } from './ccavenue-cipher';
 import { type CcavenueGatewayOptions, parseCcavenueConfig } from './ccavenue-config';
 import { CcavenueMerchantApi } from './ccavenue-merchant-api';
-import { generateQuickInvoice, quickInvoiceStatus } from './ccavenue-quick-invoice';
+import {
+	findQuickInvoice,
+	generateQuickInvoice,
+	quickInvoiceReach,
+	quickInvoiceStatus,
+} from './ccavenue-quick-invoice';
 import {
 	AttemptId,
 	CallbackForm,
@@ -30,7 +37,7 @@ import {
 	RefundReference,
 	RefundResponse,
 } from './ccavenue-schemas';
-import { hostedState, merchantApiState, refundState } from './ccavenue-status-map';
+import { hostedState, merchantApiState, onlyOpened, refundState } from './ccavenue-status-map';
 import { formatAmount, joinPairs, parsePairs, presentOrNull } from './ccavenue-wire';
 import { ccavenueWayOfPaying } from './ccavenue-way-of-paying';
 
@@ -243,6 +250,7 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 			failureReason:
 				state === 'failed' || state === 'cancelled' ? presentOrNull(record.data.order_bank_response) : null,
 			auditRecord: pickAudit(result.body, STATUS_AUDIT_FIELDS),
+			...(onlyOpened(record.data.order_status, state) ? { onlyOpened: true as const } : {}),
 			...ccavenueWayOfPaying(result.body['order_option_type']),
 		};
 	}
@@ -293,6 +301,14 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 		}));
 	}
 
+	/** HDFC's document prints no call to cancel a quick invoice, so its link is payable until its validity ends. */
+	readonly stopsRequests = false;
+
+	/** CCAvenue emails its quick invoice, and texts it to an Indian mobile only. */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach {
+		return quickInvoiceReach(customer);
+	}
+
 	/** The gateway's own payment request (Quick Invoice): CCAvenue emails and texts the customer itself. */
 	async createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest> {
 		return generateQuickInvoice(this.#api, input);
@@ -300,6 +316,10 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 
 	async fetchPaymentRequestStatus(gatewayRequestId: string): Promise<PaymentRequestStatusReport> {
 		return quickInvoiceStatus(this.#api, gatewayRequestId);
+	}
+
+	async findPaymentRequest(asked: { reference: string }): Promise<FoundPaymentRequest | null> {
+		return findQuickInvoice(this.#api, asked.reference);
 	}
 
 	/** HDFC's document prints no cancel call: the request stops being forwarded to and runs out by its validity. */

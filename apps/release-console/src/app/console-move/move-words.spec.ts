@@ -16,15 +16,14 @@ import {
 	reachOf,
 	sidesOf,
 	stamp,
-	stampUtc,
 	versionWords,
 } from './move-words';
 
 import type { ConsoleMoveAddress, ConsoleMoveStatus, MoveCopy } from '@saha-textile/release-console-contracts';
 
-const SINCE = new Date(2026, 11, 6, 9, 31).toISOString();
-const LAST = new Date(2026, 11, 6, 10, 42, 7).toISOString();
-const TODAY = new Date(2026, 11, 6, 11, 0);
+const SINCE = new Date('2026-12-06T09:31:00+05:30').toISOString();
+const LAST = new Date('2026-12-06T10:42:07+05:30').toISOString();
+const TODAY = new Date('2026-12-06T11:00:00+05:30');
 const URL_ = 'https://console.sahatextile.com';
 const COPY: MoveCopy = {
 	id: 'copy-20261206-093012-abc123',
@@ -48,7 +47,7 @@ const status = (over: Partial<ConsoleMoveStatus> = {}): ConsoleMoveStatus => ({
 	agents: [
 		{ environment: 'staging', server: 'mac-test', lastAt: LAST },
 		{ environment: 'staging', server: 'b', lastAt: null },
-		{ environment: 'production', server: 'c', lastAt: new Date(2026, 11, 6, 9, 0).toISOString() },
+		{ environment: 'production', server: 'c', lastAt: new Date('2026-12-06T09:00:00+05:30').toISOString() },
 	],
 	...over,
 });
@@ -62,7 +61,6 @@ const address = (over: Partial<ConsoleMoveAddress> = {}): ConsoleMoveAddress => 
 describe('the move card’s words (move brief D1–D6)', () => {
 	it('writes moments, sizes and counts as the pictures do', () => {
 		expect(stamp(SINCE)).toBe('6 Dec 2026 09:31');
-		expect(stampUtc('2026-12-06T09:30:12.000Z')).toBe('6 Dec 2026 09:30 UTC');
 		expect(clock(LAST)).toBe('10:42:07');
 		expect(minute(LAST)).toBe('10:42');
 		expect(mb(212_000_000)).toBe('212 MB');
@@ -121,7 +119,11 @@ describe('the move card’s words (move brief D1–D6)', () => {
 		).toBe('1 send here · no frame yet');
 		expect(
 			rows(
-				{ agents: [{ environment: 's', server: 'a', lastAt: new Date(2026, 11, 1, 8, 5).toISOString() }] },
+				{
+					agents: [
+						{ environment: 's', server: 'a', lastAt: new Date('2026-12-01T08:05:00+05:30').toISOString() },
+					],
+				},
 				null,
 			)['The agents'],
 		).toBe('1 send here · last frame 1 Dec 2026 08:05');
@@ -130,7 +132,7 @@ describe('the move card’s words (move brief D1–D6)', () => {
 		expect(rows({ since: null }, null)['Holds the data']).toBe(
 			'since 6 Dec 2026 09:31 · brought in from the console on its server',
 		);
-		expect(rows({ since: new Date(2026, 11, 6, 9, 45).toISOString() }, null)['Holds the data']).toBe(
+		expect(rows({ since: new Date('2026-12-06T09:45:00+05:30').toISOString() }, null)['Holds the data']).toBe(
 			'since 6 Dec 2026 09:45',
 		);
 		// On the server, a copy brought in from the Mac.

@@ -25,15 +25,18 @@
 			<table class="theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'cu_col_document' | transloco }}</th>
-						<th>{{ 'cu_col_date' | transloco }}</th>
-						<th>{{ 'cu_col_why' | transloco }}</th>
+						<th class="holds-text">{{ 'cu_col_document' | transloco }}</th>
+						<th class="holds-date">{{ 'cu_col_date' | transloco }}</th>
+						<th class="holds-text">{{ 'cu_col_why' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (row of done.skipped; track $index) {
 					<tr>
-						<td class="text-start">{{ 'cu_kind_' + row.kind | transloco }} {{ row.number ?? '' }}</td>
+						<td class="text-start">
+							{{ 'cu_kind_' + row.kind | transloco }}
+							<span class="d-inline text-nowrap">{{ row.number ?? '' }}</span>
+						</td>
 						<td class="text-nowrap">{{ day(row.date) }}</td>
 						<td class="text-start">{{ reason(row.reason) }}</td>
 					</tr>

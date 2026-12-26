@@ -1,3 +1,4 @@
+import { EVERY_PLACE } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OpeningStockBooks } from '../src/purchasing/opening-stock-books';
@@ -19,7 +20,7 @@ const chart = {
 };
 
 function setup(o: { start?: string | null; balances?: Record<string, number>; loads?: number[] } = {}) {
-	const asked: string[] = [];
+	const asked: unknown[] = [];
 	const books = new OpeningStockBooks(
 		{
 			getProfile: async () =>
@@ -27,8 +28,8 @@ function setup(o: { start?: string | null; balances?: Record<string, number>; lo
 		} as never,
 		{
 			chart: async () => chart,
-			balancesAt: async (day: string, locations: readonly string[]) => {
-				asked.push(`${day}|${locations.length}`);
+			balancesAt: async (day: string, places: unknown) => {
+				asked.push([day, places]);
 				return o.balances ?? {};
 			},
 		} as never,
@@ -51,7 +52,7 @@ describe('opening stock in the books (audit F-05)', () => {
 			agrees: true,
 		});
 		// The opening balances are dated the day before the books start, every location together.
-		expect(asked).toEqual(['2025-03-31|0']);
+		expect(asked).toEqual([['2025-03-31', EVERY_PLACE]]);
 	});
 
 	it('shows the difference when the opening balances were not keyed, or keyed apart', async () => {

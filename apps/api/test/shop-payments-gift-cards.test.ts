@@ -74,7 +74,7 @@ describe('gift cards once their order is paid', () => {
 		Object.assign(h.service, { giftCards: cards });
 		h.cart.lines.push({ id: 'line_gc', productId: 'gift-card', variationId: 'gcd_1' as never });
 		h.payments.push(giftPayment({ amountINR: 20_000, amount: 20_000 }));
-		const placed = await h.service.placedByWallet(h.orders.get('ord_1') as Order, NOW);
+		const placed = await h.service.placeWhenNothingDue(h.orders.get('ord_1') as Order, NOW);
 		expect(placed.status).toBe('placed');
 		expect(h.cart.lines.map((line) => line.id)).toEqual(['c2']);
 		expect(cards.issueForOrder).toHaveBeenCalledWith('ord_1');
@@ -86,17 +86,19 @@ describe('gift cards once their order is paid', () => {
 		const warn = vi.fn();
 		Object.assign(failing.service, { giftCards: cards, logger: { warn, log: vi.fn(), error: vi.fn() } });
 		failing.payments.push(giftPayment({ amountINR: 20_000, amount: 20_000 }));
-		expect((await failing.service.placedByWallet(failing.orders.get('ord_1') as Order, NOW)).status).toBe('placed');
+		expect((await failing.service.placeWhenNothingDue(failing.orders.get('ord_1') as Order, NOW)).status).toBe(
+			'placed',
+		);
 		expect(warn).toHaveBeenCalledWith('Gift cards on ST-2611-482190 not issued yet: lots not written');
 		const bare = harness({ order: withCards() });
 		bare.payments.push(giftPayment({ amountINR: 20_000, amount: 20_000 }));
-		expect((await bare.service.placedByWallet(bare.orders.get('ord_1') as Order, NOW)).status).toBe('placed');
+		expect((await bare.service.placeWhenNothingDue(bare.orders.get('ord_1') as Order, NOW)).status).toBe('placed');
 		// An order with no gift cards never asks.
 		const plain = harness();
 		const unused = cardsService();
 		Object.assign(plain.service, { giftCards: unused });
 		plain.payments.push(giftPayment({ amountINR: 20_000, amount: 20_000 }));
-		await plain.service.placedByWallet(plain.orders.get('ord_1') as Order, NOW);
+		await plain.service.placeWhenNothingDue(plain.orders.get('ord_1') as Order, NOW);
 		expect(unused.issueForOrder).not.toHaveBeenCalled();
 	});
 });
@@ -140,7 +142,6 @@ describe('an order never paid, with gift card money on it', () => {
 					},
 				],
 			},
-			refundVouchers: { automatic: async () => ({ id: 'rf' }) },
 		});
 		late.payments.push(giftPayment({ state: 'void' }));
 		const attempt = await late.service.start(late.orders.get('ord_1') as Order, 'en', NOW);

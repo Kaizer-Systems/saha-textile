@@ -3,6 +3,7 @@ import type {
 	GiftCard,
 	GiftCardEntry,
 	GiftCardLot,
+	GiftCardReminderStop,
 	Order,
 	OrderGiftCard,
 	OrderPayment,
@@ -18,6 +19,7 @@ import { vi } from 'vitest';
 
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
+import { dateRulesOver } from './date-rules-memory';
 
 const toPaise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -65,6 +67,27 @@ export class MemoryGiftCards implements GiftCardRepository {
 		if (!row) throw new Error('gift_card_not_found');
 		row.card = card;
 		return this.read(card);
+	}
+	async stopCard(id: string, blocked: NonNullable<GiftCard['blocked']>): Promise<GiftCard | null> {
+		const card = this.cards.get(id)?.card;
+		if (!card || card.blocked || card.refundedAt) return null;
+		return this.saveCard({ ...card, blocked, updatedAt: blocked.at });
+	}
+	async markCardSent(id: string, at: string): Promise<void> {
+		const card = this.cards.get(id)?.card;
+		if (card && !card.sentAt) await this.saveCard({ ...card, sentAt: at, updatedAt: at });
+	}
+	async markCardRefunded(id: string, at: string): Promise<boolean> {
+		const card = this.cards.get(id)?.card;
+		if (!card || card.heldBy || card.refundedAt) return false;
+		await this.saveCard({ ...card, refundedAt: at, updatedAt: at });
+		return true;
+	}
+	async saveCardState(
+		id: string,
+		state: Pick<GiftCard, 'status' | 'nextExpiresOn' | 'updatedAt'>,
+	): Promise<GiftCard> {
+		return this.saveCard({ ...(this.cards.get(id)?.card as GiftCard), ...state });
 	}
 	async sealedCode(id: string): Promise<string | null> {
 		return this.cards.get(id)?.secret.codeSealed ?? null;
@@ -151,14 +174,34 @@ export class MemoryGiftCards implements GiftCardRepository {
 	async markReminded(lotId: string, days: number): Promise<void> {
 		const lot = this.lots.get(lotId) as GiftCardLot;
 		lot.reminded = [...new Set([...lot.reminded, days])];
+		lot.reminderHeld = null;
+	}
+	async holdReminder(lotId: string, held: NonNullable<GiftCardLot['reminderHeld']>): Promise<void> {
+		(this.lots.get(lotId) as GiftCardLot).reminderHeld = held;
 	}
 	async lapseDue(today: string): Promise<GiftCardLot[]> {
 		return [...this.lots.values()].filter((lot) => toPaise(lot.leftINR) > 0 && lot.expiresOn < today);
 	}
-	async remindable(fromDay: string, toDay: string): Promise<GiftCardLot[]> {
-		return [...this.lots.values()].filter(
-			(lot) => lot.customerId && toPaise(lot.leftINR) > 0 && lot.expiresOn >= fromDay && lot.expiresOn <= toDay,
-		);
+	async remindable(
+		round: { days: number; from: string; to: string },
+		today: string,
+		limit: number,
+		after: Pick<GiftCardLot, 'id' | 'expiresOn'> | null,
+	): Promise<GiftCardLot[]> {
+		const place = (lot: Pick<GiftCardLot, 'id' | 'expiresOn'>) => `${lot.expiresOn} ${lot.id}`;
+		return [...this.lots.values()]
+			.filter(
+				(lot) =>
+					lot.customerId &&
+					toPaise(lot.leftINR) > 0 &&
+					lot.expiresOn >= round.from &&
+					lot.expiresOn <= round.to &&
+					!lot.reminded.includes(round.days) &&
+					lot.reminderHeld?.on !== today &&
+					(!after || place(lot) > place(after)),
+			)
+			.sort((a, b) => place(a).localeCompare(place(b)))
+			.slice(0, limit);
 	}
 	async findEntryByKey(key: string): Promise<GiftCardEntry | null> {
 		return this.entries.find((entry) => entry.key === key) ?? null;
@@ -317,6 +360,13 @@ export function giftCardHarness(
 					listGiftCardsToIssue: vi.fn(async () =>
 						[...orders.values()].filter((o) => (o.giftCards ?? []).some((c) => !c.cardId && !c.refundedAt)),
 					),
+					listGiftCardOrdersPlaced: vi.fn(async (limit: number, after: string | null) =>
+						[...orders.values()]
+							.filter((o) => o.status === 'placed' && !o.lines.length && !!o.giftCards?.length)
+							.filter((o) => !after || o.id > after)
+							.sort((a, b) => a.id.localeCompare(b.id))
+							.slice(0, limit),
+					),
 				}),
 	};
 	const payments: OrderPayment[] = [];
@@ -392,7 +442,7 @@ export function giftCardHarness(
 	};
 	const notices = {
 		sendCard: vi.fn(async () => true),
-		remind: vi.fn(async () => true),
+		remind: vi.fn(async (): Promise<'sent' | GiftCardReminderStop> => 'sent'),
 	};
 	const queue = { schedule: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
 	const log = { append: vi.fn(async () => undefined), nameOf: vi.fn(async () => 'Owner Name') };
@@ -413,6 +463,8 @@ export function giftCardHarness(
 		journal as never,
 		options.notices === false ? null : (notices as never),
 		options.queue === false ? null : (queue as never),
+		null,
+		dateRulesOver(),
 	);
 	return {
 		service,

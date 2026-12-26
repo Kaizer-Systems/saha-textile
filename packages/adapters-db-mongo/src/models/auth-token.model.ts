@@ -19,6 +19,7 @@ export interface PasswordResetTokenDoc {
 	consumedAt: Date | null;
 	purpose: string;
 	channel: string | null;
+	sentTo: string | null;
 	usableUntil: Date | null;
 }
 
@@ -36,6 +37,8 @@ const PasswordResetTokenSchema = new Schema<PasswordResetTokenDoc>(
 		purpose: { type: String, enum: ResetTokenPurpose.options, default: 'password_reset' },
 		/** The channel an activation link went by: the one used proves only its own address. */
 		channel: { type: String, enum: ActivationLinkChannel.options, default: null },
+		/** The address the link was sent to, kept as issued: the link works only while the account holds it. */
+		sentTo: { type: String, default: null },
 		/** The link works until then; the row stays to `expiresAt` so a late tap reads "expired". */
 		usableUntil: { type: Date, default: null },
 	},

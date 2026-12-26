@@ -2,8 +2,11 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplica
 import type { JobLeasePort, JobRunOutcome, JobRunRepository } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
+import { maskPersonalData } from '../log-masking';
+
 import { type ClusterOptions, errorText, pause } from './cluster-config';
 import { CLUSTER_HOLDER, CLUSTER_OPTIONS, JOB_LEASES, JOB_RUNS } from './cluster-tokens';
+import { copyOf } from './copy-name';
 import { recordCutShort } from './cut-short';
 import { Draining } from './draining';
 import { keepLease } from './lease-keeper';
@@ -215,6 +218,15 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 			keeper.stop();
 		}
 		if (outcome === 'done' && !keeper.held()) outcome = 'lost';
+		// A round that ended after this copy was told to stop (a deploy's drain, a restart) may have ended early: a job
+		// that honours the stop signal returns what it did so far. Nobody but the job knows, so the round counts as cut
+		// short, never as done, and the job stays due: another copy runs it within its next poll, not an interval later
+		// (an hour, for the hourly jobs). Running a finished round again is harmless: every item is claimed or keyed.
+		const stoppedEarly = stop.signal.aborted;
+		if (stoppedEarly && outcome === 'done') {
+			outcome = 'lost';
+			detail = `${copyOf(this.holder)} was stopping and ended the round early; it stays due for another copy${detail ? ` (it had said: ${detail})` : ''}`;
+		}
 		// The run is recorded before the lease is given back, so its finish time is always before the next run's start.
 		try {
 			if (job.record !== 'work-only' || detail || outcome !== 'done')
@@ -224,13 +236,16 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 					token: lease.token,
 					startedAt: lease.acquiredAt,
 					outcome,
-					detail,
+					// Kept 14 days in the database: an error's text can carry an email, a phone number or a key.
+					detail: maskPersonalData(detail),
 				});
 		} catch (error) {
 			this.logger.warn(`${job.name}: the run was not recorded (${errorText(error)}).`);
 		}
 		try {
-			await this.leases.release(keeper.current(), { nextRunAt: this.nextRunAt(job, lease.acquiredAt) });
+			await this.leases.release(keeper.current(), {
+				nextRunAt: stoppedEarly ? lease.acquiredAt : this.nextRunAt(job, lease.acquiredAt),
+			});
 		} catch (error) {
 			this.logger.warn(`${job.name}: its lease was not given back (${errorText(error)}); it lapses on its own.`);
 		}

@@ -1,7 +1,7 @@
 # Release Console on its own server (Servers Anywhere brief C1). Dormant: nothing starts it until the owner
 # makes that server. The same image as on this Mac, in server mode, with two differences that matter:
 #   - no published port: the Cloudflare tunnel below is the only way in, and Cloudflare Access stands in
-#     front of it (people through WARP or Access sign-in, the server agents with their service token);
+#     front of it (people with a Cloudflare passkey, the server agents with their service token);
 #   - no Mac helper: the server agents send it each server's figures. Its keys come in a key file that Deploy
 #     tools writes from Infisical (saha-textile-tools · prod · /release-console), read at the same path as on the
 #     Mac; Infisical's Free plan allows the console no machine identity of its own (owner, 7 Dec 2026), so changing
@@ -22,7 +22,8 @@
 #                      /servers/saha-textile-tools/AGENT_KEY (owner, 7 Dec 2026, msg 53 decision 8); it keeps running
 #                      when the console stops, so this server's figures reach the console on the Mac too
 #
-# Sized for the $6 droplet (1 GB): the console capped at 512 MB with a 384 MB heap, cloudflared at 128 MB. On the
+# Sized for the $6 droplet (1 GB): the console capped at 512 MB with a 384 MB heap, cloudflared at 80 MB, so the
+# portal with its own program and tunnel fits beside them. On the
 # $12 droplet (2 GB) set CONSOLE_MEMORY=1g and CONSOLE_HEAP_MB=768, as on this Mac; Coverage needs that much to keep
 # three CI runs read at once.
 name: saha-textile-release-console
@@ -79,7 +80,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    mem_limit: 128m
+    mem_limit: 80m
     cpus: 0.5
     logging:
       driver: local

@@ -17,6 +17,11 @@ import { SEARCH_INDEX_VERSION, versionedIndex } from './search-index-version';
 /** A hung index must not hold a page open. */
 const REQUEST_TIMEOUT_MS = 2000;
 /**
+ * A copy's status is read for `/health/ready`, which the servers' watchers and each server's scaler wait 2 seconds for:
+ * a copy on a frozen server that used all of them made every healthy server look unwell too.
+ */
+const STATUS_TIMEOUT_MS = 1000;
+/**
  * Indexing runs in the background on Meilisearch. A wait ends on success, on a failed task, or
  * when the engine reports no progress for this long; never on a stopwatch, because a large
  * catalogue legitimately takes minutes.
@@ -88,7 +93,7 @@ class MeilisearchCopy {
 		private readonly apiKey: string | undefined,
 	) {}
 
-	async send<T>(path: string, method: string, body?: unknown): Promise<T> {
+	async send<T>(path: string, method: string, body?: unknown, withinMs = REQUEST_TIMEOUT_MS): Promise<T> {
 		let response: Response;
 		try {
 			response = await fetch(`${this.name}${path}`, {
@@ -98,7 +103,7 @@ class MeilisearchCopy {
 					...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
 				},
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+				signal: AbortSignal.timeout(withinMs),
 			});
 		} catch {
 			throw new SearchUnavailableError('Search is unavailable');
@@ -193,8 +198,9 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		locales: readonly string[] | (() => readonly string[]),
 		/**
 		 * The admin's search words as synonyms, read from MongoDB each time the settings are applied (N-10), so a copy
-		 * applying settings for a new language never sends an older list back. Absent (the worker): settings are
-		 * applied without synonyms, and the index keeps the ones it has.
+		 * applying settings for a new language never sends an older list back. The API, the worker and the
+		 * search release step all give it; without it, settings are applied without synonyms and the index keeps the
+		 * ones it has.
 		 */
 		private readonly synonymsNow?: () => Promise<Readonly<Record<string, readonly string[]>>>,
 		/** How far each copy is behind the queue, from MongoDB; absent where nothing searches (the worker). */
@@ -404,7 +410,7 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		if (!this.copies.length) return { up: false, detail: 'not configured' };
 		const answers = await Promise.all(
 			this.copies.map((copy) =>
-				copy.send(`/indexes/${this.index}`, 'GET').then(
+				copy.send(`/indexes/${this.index}`, 'GET', undefined, STATUS_TIMEOUT_MS).then(
 					() => true,
 					() => false,
 				),

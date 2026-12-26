@@ -256,7 +256,7 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 			const indexes = await ContactMessageModel.collection.indexes();
 			expect(indexes.find((index) => index.name === 'gmailMessageId_1')).toMatchObject({
 				unique: true,
-				partialFilterExpression: { gmailMessageId: { $type: 'string' } },
+				partialFilterExpression: { gmailMessageId: { $gte: '' } },
 			});
 		});
 	});

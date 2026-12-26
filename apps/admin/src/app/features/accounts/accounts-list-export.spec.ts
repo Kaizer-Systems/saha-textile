@@ -8,6 +8,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -57,6 +58,14 @@ function setup(list: string, pages: AccountsListRow[][], total: number) {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ActivatedRoute, useValue: { data: of({ list }) } },
 			{ provide: AccountsListsGateway, useValue: gateway },
+			{
+				provide: LedgerGateway,
+				useValue: {
+					vouchersBeforeBooks: vi.fn(() =>
+						of({ items: [], total: 0, page: 1, pageSize: 25, booksStartOn: null }),
+					),
+				},
+			},
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index']), user: signal(null) } },
@@ -77,17 +86,19 @@ describe('an accounts list for the Export menu (EX1)', () => {
 			fileName: `receipts-all-${from}-${to}`,
 			title: 'al_title_receipts',
 			header: [...CSV_HEAD],
-			filters: [{ label: 'al_period', value: `${from} – ${to}` }],
+			filters: [{ label: 'al_period', period: { from, to } }],
 			area: 'accounts',
 		});
 		expect(source.rows).toHaveLength(3);
 	});
 
-	it('stops at a page that comes back empty, even short of the total', async () => {
-		const { page, gateway } = setup('dayBook', [[row('1')], []], 5);
-		const source = await page.exportSource();
-		expect(gateway.dayBook).toHaveBeenCalledTimes(2);
-		expect(source.rows).toHaveLength(1);
+	it('reads the Day book the same way, and hands over nothing when fewer rows come than its total', async () => {
+		const whole = setup('dayBook', [[row('1')], [row('2')]], 2);
+		const source = await whole.page.exportSource();
+		expect(whole.gateway.dayBook).toHaveBeenCalledTimes(2);
+		expect(source.rows).toHaveLength(2);
 		expect(source.title).toBe('al_title_dayBook');
+		const short = setup('dayBook', [[row('1')], []], 5);
+		await expect(short.page.exportSource()).rejects.toThrow('list_changed');
 	});
 });

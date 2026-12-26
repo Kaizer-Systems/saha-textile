@@ -1,4 +1,12 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	AdminProductDetail,
 	AdminProductList,
@@ -13,6 +21,7 @@ import {
 	type MediaAsset,
 	type Product,
 	type ProductMerchandisingWrite,
+	type ProductTagChange,
 	type ProductVariant,
 	mainCategoryId,
 	type SeoRedirect,
@@ -28,7 +37,9 @@ import {
 	repointedRows,
 	mrpPriceINR,
 	resolveImage,
+	namedSkus,
 	sellingPriceINR,
+	skusWithoutPrice,
 	type AddonTemplateRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
@@ -36,6 +47,7 @@ import {
 	type SearchPort,
 	valueSearchWords,
 	type StockAlertRepository,
+	type StockMovedQueue,
 	type AuditLogRepository,
 	type CatalogAudience,
 	type CategoryPlacementRepository,
@@ -46,6 +58,7 @@ import {
 	type ProductFilter,
 	type ProductRelationRepository,
 	type ProductRepository,
+	type ProductTagRepository,
 	type ProductVariantRepository,
 	type MediaJobQueuePort,
 	type SeoRedirectRepository,
@@ -58,14 +71,13 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { productReadModel, skuView } from './catalog-read-model';
+import { HsnRateCheck } from './hsn-rate-check.service';
 import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
-import { applyProductContent, syncVariantRows } from './product-content';
+import { applyProductContent, syncVariantRows, tagsAfter } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
-import type { BundleStockService } from './bundles/bundle-stock.service';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import {
 	BUNDLE_READER,
-	BUNDLE_STOCK,
 	ADDON_TEMPLATE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
@@ -87,11 +99,16 @@ import {
 	ORDER_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 	PRODUCT_BUNDLE_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
+	SALE_PRICE_BOOK,
 } from '../infra/tokens';
+import type { SalePriceBook } from '../events/sale-price-book';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
+import { codedRefusal } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
+import { everyPage } from '../common/every-page';
 
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
 
@@ -130,20 +147,61 @@ export class CatalogService {
 		@Optional() @Inject(SearchVocabularyService) private readonly vocabulary: SearchVocabularyService | null = null,
 		@Optional() @Inject(FAQ_REPOSITORY) private readonly faqs: FaqRepository | null = null,
 		@Optional() @Inject(MEDIA_JOB_QUEUE) private readonly mediaJobs: MediaJobQueuePort | null = null,
-		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly searchOutbox:
+			(SearchOutboxRepository & Pick<StockMovedQueue, 'requestStockMoved'>) | null = null,
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
 		@Optional() @Inject(STOCK_READ_REPOSITORY) private readonly stockRead: StockReadRepository | null = null,
 		@Optional() @Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository | null = null,
-		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
 		@Optional() @Inject(BUNDLE_READER) private readonly bundleReader: BundleReader | null = null,
 		@Optional()
 		@Inject(PRODUCT_BUNDLE_REPOSITORY)
 		private readonly bundleRepo: ProductBundleRepository | null = null,
 		/** Every API copy starts its Trending lists afresh when a product comes onto or leaves the shop. */
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+		/** Whether a live product's HSN gives a GST rate today. Not optional where the app wires it. */
+		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'refuseUnratedSave'> | null = null,
+		/** Staff's tags, and the running sales' prices. Neither is optional where the app wires it. */
+		@Inject(PRODUCT_TAG_REPOSITORY)
+		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'changeOnProduct'> | null = null,
+		@Inject(SALE_PRICE_BOOK) private readonly sales: Pick<SalePriceBook, 'changed'> | null = null,
 	) {}
+
+	/**
+	 * Puts tags on a product and takes others off, in the caller's transaction; the rest of its tags stay as they are,
+	 * also one that was put on after the form was opened. Each new one is held first, so none can be deleted in the same
+	 * moment; one already gone is left out.
+	 */
+	async changeTags(productId: string, change: ProductTagChange): Promise<void> {
+		if (!this.tags) return;
+		const putOn = await this.tags.hold(change.putOn);
+		await this.tags.changeOnProduct(productId, { putOn, takeOff: change.takeOff });
+	}
+
+	/**
+	 * Products whose categories or tags changed may have joined or left a running sale: every API copy reads the sale
+	 * prices again, and search takes them from there.
+	 */
+	async pricesMoved(products: readonly Product[]): Promise<void> {
+		await this.sales?.changed();
+		await this.syncSearchMany(products);
+	}
+
+	/** Whether a save changed what a sale chooses its products by. */
+	private regrouped(before: Product, after: Product): boolean {
+		const groups = (product: Product) =>
+			JSON.stringify([[...product.categoryIds].sort(), [...product.tags].sort()]);
+		return groups(before) !== groups(after);
+	}
+
+	/** A saved product in search; its sale price is read again first when the save may have changed it. */
+	async syncSaved(before: Product, after: Product): Promise<void> {
+		if (this.regrouped(before, after)) await this.sales?.changed();
+		await this.syncSearch(after);
+	}
 
 	/** A product came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it. */
 	private async shopChanged(before: Product, after: Product): Promise<void> {
@@ -177,7 +235,8 @@ export class CatalogService {
 		};
 		await this.inTransaction(async () => {
 			await this.products.save(next);
-			await this.searchOutbox?.request([product.id], new Date());
+			// The sets holding it can no longer be made, so they are worked out again too.
+			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 		});
 		await this.syncSearch(next);
 		await this.record(actorUserId, 'catalog.product.take-off', product.id, { sku: product.sku });
@@ -379,8 +438,8 @@ export class CatalogService {
 			await this.upsertRedirect(redirect);
 			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
-			// In the same transaction, so a committed change is never missing from the queue.
-			await this.searchOutbox?.request([product.id], new Date());
+			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
+			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 		});
 		await this.syncSearch(next);
 		await this.shopChanged(product, next);
@@ -409,12 +468,15 @@ export class CatalogService {
 		const page = await this.products.list({
 			audience: 'admin',
 			search: query.search,
+			// The search box finds products by a tag's name too; the names live on the tags, not on the products.
+			...(query.search && this.tags ? { searchTagIds: await this.tags.idsNamed(query.search) } : {}),
+			...(query.tag ? { tagIds: [query.tag] } : {}),
 			status: query.status,
 			...(query.type ? { type: query.type } : {}),
 			...(query.shop ? { shop: query.shop } : {}),
 			page: query.page,
 			pageSize: query.pageSize,
-			...(await missingFilter(this.coverage, 'products', query.missing)),
+			...(await missingFilter(this.coverage, 'products', query.missing, query.ids)),
 		});
 		const bundleInfo = await this.bundleRows(page.items.filter((product) => product.type === 'bundle'));
 		const rows = await Promise.all(
@@ -491,6 +553,7 @@ export class CatalogService {
 			featured: product.featured,
 			showOnShop: product.showOnShop !== false,
 			freeWith: product.freeWith ?? null,
+			tags: product.tags,
 			madeToOrder: product.madeToOrder,
 			estimatedDeliveryText: product.estimatedDeliveryText?.en ?? null,
 			lowStockThreshold: product.lowStockThreshold,
@@ -578,11 +641,11 @@ export class CatalogService {
 	/** Live products and live collections, the only targets a replacement may name. */
 	async replacementTargets(): Promise<AdminReplacementTarget[]> {
 		const [products, paths] = await Promise.all([
-			this.products.list({ audience: 'public', page: 1, pageSize: 1000 }),
+			everyPage((page) => this.products.list({ audience: 'public', ...page })),
 			this.placements?.listLivePaths() ?? Promise.resolve([]),
 		]);
 		return [
-			...products.items.map((product) =>
+			...products.map((product) =>
 				AdminReplacementTarget.parse({
 					kind: 'product',
 					path: `/product/${product.slug}`,
@@ -713,6 +776,7 @@ export class CatalogService {
 			featured: body.featured,
 			showOnShop: body.showOnShop === undefined ? product.showOnShop : body.showOnShop,
 			freeWith: body.freeWith === undefined ? product.freeWith : body.freeWith,
+			tags: tagsAfter(product.tags, body.tagChange),
 			madeToOrder: body.madeToOrder,
 			estimatedDeliveryText: body.estimatedDeliveryText
 				? { ...(product.estimatedDeliveryText ?? {}), en: body.estimatedDeliveryText }
@@ -745,10 +809,51 @@ export class CatalogService {
 		if (renamed && (await this.products.findBySlug(next.slug, 'admin'))) {
 			throw new BadRequestException('That address is already taken');
 		}
+		// The rows the options add or switch off, worked out once: they are saved below, and their prices checked here.
+		const synced = body.content ? syncVariantRows(next, priced) : [];
+		if (next.status === 'live' && next.type !== 'bundle') {
+			const after = [...priced.filter((row) => !synced.some((other) => other.id === row.id)), ...synced];
+			// Someone without Change prices can't put right one that was left unpriced before: only what this save adds counts.
+			const before = rights && !rights.price ? skusWithoutPrice([...rows.values()]) : [];
+			const unpriced = skusWithoutPrice(after).filter((sku) => !before.includes(sku));
+			if (unpriced.length)
+				throw new BadRequestException(
+					codedRefusal('product_no_price', `No selling price: ${namedSkus(unpriced)}`, 'variants', {
+						sku: namedSkus(unpriced),
+					}),
+				);
+		}
+		// What is on sale must be able to go on a tax invoice: a code with no GST rate is refused here, not after a sale.
+		if (next.status === 'live')
+			await this.hsnRates?.refuseUnratedSave(
+				{
+					product,
+					variants: [...rows.values()],
+					categoryHsn: (await this.mainCategoryOf(product))?.hsnCode ?? null,
+				},
+				{
+					product: next,
+					variants: priced,
+					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
+				},
+			);
 		await this.inTransaction(async () => {
+			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
+			const template = next.addonTemplateCode;
+			if (
+				template &&
+				template !== product.addonTemplateCode &&
+				this.addons &&
+				!(await this.addons.claim(template))
+			)
+				throw new BadRequestException(
+					codedRefusal('addon_template_missing', 'That add-on template was deleted', 'addonTemplateCode'),
+				);
+			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
 			await this.products.save(next);
+			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
-			if (body.content) for (const row of syncVariantRows(next, priced)) await this.variants.save(row);
+			for (const row of synced) await this.variants.save(row);
 			if (renamed) {
 				// One locale-free row: the resolver gives /en/ and /fr/ their own target.
 				await this.upsertRedirect({
@@ -760,12 +865,17 @@ export class CatalogService {
 					entityId: product.id,
 				});
 			}
-			// In the same transaction, so a committed change is never missing from the queue.
-			await this.searchOutbox?.request([product.id], new Date());
+			// In the same transaction, so a committed change is never missing from the queue. The sets holding it are
+			// worked out again as well: its price or status may change what they can make (V3), and so may a category it
+			// entered or left, for the sets filled from one.
+			await this.askForSets(
+				product.id,
+				filedUnder.filter((id) => !next.categoryIds.includes(id)),
+			);
 		});
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
-		await this.syncSearch(next);
+		await this.syncSaved(product, next);
 		await this.shopChanged(product, next);
 		await this.record(
 			actorUserId,
@@ -786,8 +896,6 @@ export class CatalogService {
 		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
 		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(next));
-		// Its stock, price or status may change what the bundles holding it can make (V3).
-		await this.bundleStock?.refreshContaining([product.id]);
 		return { id: product.id, slug: next.slug };
 	}
 
@@ -874,6 +982,21 @@ export class CatalogService {
 				searchTerms: vocabulary?.wordsFor(product) ?? [],
 				showFirst: vocabulary?.showsFirst(product) ?? false,
 			})),
+		);
+	}
+
+	/**
+	 * Asks for the sets this product reaches (itself, when it is a set) to be worked out again: its price, status or
+	 * make-up changed what they can make. Call it inside the transaction of the change (`inTransaction`).
+	 *
+	 * The worker finds the sets by the product as it is then, so the sets filled from a category the product has just
+	 * left (`leftCategoryIds`) are asked for by their own ids here.
+	 */
+	async askForSets(productId: string, leftCategoryIds: readonly string[] = []): Promise<void> {
+		const left = leftCategoryIds.length ? ((await this.bundleRepo?.listFilledFrom(leftCategoryIds)) ?? []) : [];
+		await this.searchOutbox?.requestStockMoved(
+			[...new Set([productId, ...left.map((set) => set.productId)])],
+			new Date(),
 		);
 	}
 
@@ -1026,9 +1149,31 @@ export class CatalogService {
 		return saved;
 	}
 
+	/** Whether an add-on template is still there: a product whose template is gone can't go live. */
+	async hasAddonTemplate(code: string): Promise<boolean> {
+		return !this.addons || !!(await this.addons.findByCode(code));
+	}
+
 	async removeAddonTemplate(code: string, actorUserId: string | null = null): Promise<void> {
-		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
-		await this.addons.remove(code);
+		const addons = this.addons;
+		if (!addons) throw new NotFoundException('Add-on templates are unavailable');
+		// Counted and deleted in one transaction, so a product saved with it at the same moment is seen (`claim`).
+		await this.inTransaction(async () => {
+			const using = await this.products.usingAddonTemplate(code);
+			if (using.count)
+				throw new ConflictException(
+					codedRefusal(
+						'addon_template_in_use',
+						`${using.count} products use it: ${namedSkus(using.skus)}`,
+						'code',
+						{
+							count: using.count,
+							sku: using.skus.slice(0, 3).join(', '),
+						},
+					),
+				);
+			await addons.remove(code);
+		});
 		await this.record(actorUserId, 'catalog.addon-template.remove', code, { code });
 	}
 

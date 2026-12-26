@@ -1,5 +1,6 @@
 import type { BiometricPreview } from '@saha-textile/contracts';
 
+import { isRealDay } from '../days/days';
 import { lateMinutes, markedStatus, type Shift } from './attendance-days';
 
 /**
@@ -30,8 +31,8 @@ export function readDay(value: unknown, order: 'dmy' | 'ymd' | 'mdy'): string | 
 	const [a, b, c] = parts as [number, number, number];
 	const [y, m, d] = order === 'ymd' ? [a, b, c] : order === 'mdy' ? [c, a, b] : [c, b, a];
 	const year = y < 100 ? 2000 + y : y;
-	if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-	return `${year}-${two(m)}-${two(d)}`;
+	const day = `${year}-${two(m)}-${two(d)}`;
+	return isRealDay(day) ? day : null;
 }
 
 /** A report cell as a clock time (`HH:MM`): Excel's own time, or text such as "9:58", "09:58:12" or "6:05 PM". */

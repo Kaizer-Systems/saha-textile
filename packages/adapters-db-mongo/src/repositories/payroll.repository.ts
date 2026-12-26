@@ -13,6 +13,7 @@ import {
 	IncrementPlan,
 	SalaryTemplate,
 } from '@saha-textile/contracts';
+import type { SealedNumber } from '@saha-textile/contracts';
 import type {
 	AttendanceDayRepository,
 	AttendanceRepository,
@@ -70,7 +71,8 @@ const open = (key: Buffer, sealed: Sealed): string | null => {
 
 /**
  * Employees in MongoDB (`employees`). Aadhaar and the bank account are sealed with `PAYROLL_PII_KEY` (AES-256-GCM, a
- * fresh IV per write, decision D29); without the key they can't be saved, and read back empty.
+ * fresh IV per write, decision D29); without the key they can't be saved, and read back empty. A save never replaces
+ * a stored number its key cannot open with that empty value.
  */
 export class MongoEmployeeRepository implements EmployeeRepository {
 	private readonly key: Buffer | null;
@@ -81,7 +83,7 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 	}
 
 	private toDoc(employee: Employee) {
-		const { id, aadhaar, bankAccount, ...rest } = employee;
+		const { id, aadhaar, bankAccount, unreadable: _said, ...rest } = employee;
 		if ((aadhaar || bankAccount) && !this.key) throw new Error('payroll_pii_key_missing');
 		const key = this.key as Buffer;
 		return {
@@ -98,7 +100,8 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 			bankSealed?: Sealed | null;
 		};
 		const read = (sealed: Sealed | null | undefined) => (sealed && this.key ? (open(this.key, sealed) ?? '') : '');
-		return Employee.parse({ ...rest, id: _id, aadhaar: read(aadhaarSealed), bankAccount: read(bankSealed) });
+		const personal = { aadhaar: read(aadhaarSealed), bankAccount: read(bankSealed) };
+		return Employee.parse({ ...rest, id: _id, ...personal, ...this.unreadable({ aadhaarSealed, bankSealed }) });
 	}
 
 	async list(): Promise<Employee[]> {
@@ -111,20 +114,73 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		return doc ? this.fromDoc(doc) : null;
 	}
 
-	async insert(employee: Employee): Promise<void> {
-		await EmployeeModel.create(this.toDoc(employee));
+	/**
+	 * The login is already linked to another employee: the unique key on the login refused the write (`once-per.ts`),
+	 * which is how two saves at the same moment end with one link.
+	 */
+	private static loginTaken(error: unknown): never {
+		const refused = error as { code?: number; keyPattern?: Record<string, unknown> };
+		if (refused.code === 11000 && refused.keyPattern && 'userId' in refused.keyPattern)
+			throw new Error('employee_login_taken', { cause: error });
+		throw error;
 	}
 
+	async insert(employee: Employee): Promise<void> {
+		await EmployeeModel.create(this.toDoc(employee)).catch(MongoEmployeeRepository.loginTaken);
+	}
+
+	/**
+	 * Which stored numbers this key does not open (there is no key, or they were sealed with another), as the employee
+	 * says it: they read back empty. Nothing when each one opens.
+	 */
+	private unreadable(stored: {
+		aadhaarSealed?: Sealed | null | undefined;
+		bankSealed?: Sealed | null | undefined;
+	}): Pick<Employee, 'unreadable'> {
+		const shut = (sealed: Sealed | null | undefined) => !!sealed && (!this.key || open(this.key, sealed) === null);
+		const numbers: SealedNumber[] = [
+			...(shut(stored.aadhaarSealed) ? (['aadhaar'] as const) : []),
+			...(shut(stored.bankSealed) ? (['bankAccount'] as const) : []),
+		];
+		return numbers.length ? { unreadable: numbers } : {};
+	}
+
+	/**
+	 * Saves over the version read. A number this key does not open read back empty without anyone emptying it, so it
+	 * stays as it is stored and opens again with its own key; one that opens and comes back empty was cleared by a person.
+	 */
 	async save(employee: Employee, expectedVersion: number, context?: TransactionContext): Promise<Employee> {
-		const { _id, ...rest } = this.toDoc(employee);
+		const { _id, aadhaarSealed, bankSealed, ...rest } = this.toDoc(employee);
+		const session = sessionFrom(context) ?? null;
+		// Read at the version saved over: a number sealed since then moved the version, and the write below is refused.
+		const stored = await EmployeeModel.findOne(
+			{ _id, version: expectedVersion },
+			{ aadhaarSealed: 1, bankSealed: 1 },
+		)
+			.session(session)
+			.lean<{ aadhaarSealed?: Sealed | null; bankSealed?: Sealed | null }>()
+			.exec();
+		const kept = this.unreadable({
+			aadhaarSealed: aadhaarSealed ? null : stored?.aadhaarSealed,
+			bankSealed: bankSealed ? null : stored?.bankSealed,
+		});
 		const result = await EmployeeModel.updateOne(
 			{ _id, version: expectedVersion },
-			{ $set: { ...rest, version: expectedVersion + 1 } },
+			{
+				$set: {
+					...rest,
+					...(kept.unreadable?.includes('aadhaar') ? {} : { aadhaarSealed }),
+					...(kept.unreadable?.includes('bankAccount') ? {} : { bankSealed }),
+					version: expectedVersion + 1,
+				},
+			},
 		)
-			.session(sessionFrom(context) ?? null)
-			.exec();
+			.session(session)
+			.exec()
+			.catch(MongoEmployeeRepository.loginTaken);
 		if (!result.matchedCount) throw new Error('employee_changed');
-		return { ...employee, version: expectedVersion + 1 };
+		const { unreadable: _said, ...saved } = employee;
+		return { ...saved, ...kept, version: expectedVersion + 1 };
 	}
 }
 
@@ -302,10 +358,23 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 		return Attendance.parse({ ...rest, month: _id });
 	}
 
-	async save(attendance: Attendance, expectedVersion: number | null): Promise<Attendance> {
+	async lockedMonths(): Promise<string[]> {
+		const locked = await PayrollAttendanceModel.find({ lockedAt: { $ne: null } }, { _id: 1 })
+			.sort({ _id: 1 })
+			.lean<{ _id: string }[]>()
+			.exec();
+		return locked.map((doc) => doc._id);
+	}
+
+	async save(
+		attendance: Attendance,
+		expectedVersion: number | null,
+		context?: TransactionContext,
+	): Promise<Attendance> {
 		const { month, ...rest } = attendance;
+		const session = sessionFrom(context) ?? null;
 		if (expectedVersion === null) {
-			await PayrollAttendanceModel.create({ _id: month, ...rest, version: 0 }).catch(
+			await PayrollAttendanceModel.create([{ _id: month, ...rest, version: 0 }], { session }).catch(
 				(error: { code?: number }) => {
 					throw error.code === 11000 ? new Error('attendance_changed', { cause: error }) : error;
 				},
@@ -315,7 +384,9 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 		const result = await PayrollAttendanceModel.updateOne(
 			{ _id: month, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
-		).exec();
+		)
+			.session(session)
+			.exec();
 		if (!result.matchedCount) throw new Error('attendance_changed');
 		return { ...attendance, version: expectedVersion + 1 };
 	}
@@ -329,6 +400,10 @@ export class MongoPayrollRunRepository implements PayrollRunRepository {
 			const { _id, ...rest } = doc;
 			return PayrollRun.parse({ ...rest, id: _id });
 		});
+	}
+
+	async months(): Promise<string[]> {
+		return (await PayrollRunModel.distinct('month').exec()).map(String);
 	}
 
 	async get(month: string): Promise<PayrollRun | null> {
@@ -442,7 +517,39 @@ export class MongoStatutoryFilingRepository implements StatutoryFilingRepository
 	}
 
 	async payments(): Promise<StatutoryPaymentRecord[]> {
-		return StatutoryPaymentModel.find({}, { _id: 0 }).sort({ period: -1 }).lean<StatutoryPaymentRecord[]>().exec();
+		// NB-01: a payment that was undone is kept, and pays nothing.
+		return StatutoryPaymentModel.find({ undone: { $exists: false } }, { _id: 0 })
+			.sort({ period: -1 })
+			.lean<StatutoryPaymentRecord[]>()
+			.exec();
+	}
+
+	async undoPayment(
+		payment: Pick<StatutoryPaymentRecord, 'kind' | 'period' | 'stateCode' | 'reference' | 'paidAt'>,
+		undone: NonNullable<StatutoryPaymentRecord['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const session = sessionFrom(context);
+		const id = [payment.kind, payment.period, payment.stateCode, payment.reference].filter(Boolean).join(':');
+		// The claim: the standing payment is taken out by its id; of two undos at once only one finds it.
+		const taken = await StatutoryPaymentModel.findOneAndDelete({ _id: id, undone: { $exists: false } }, { session })
+			.lean<AggregateDoc>()
+			.exec();
+		if (!taken) return false;
+		const { _id, ...kept } = taken;
+		await StatutoryPaymentModel.create([{ ...kept, _id: `${String(_id)}:undone:${undone.at}`, undone }], {
+			session: session ?? null,
+		});
+		// The filing this payment made by being recorded (paying is filing) goes back with it; one marked filed by
+		// hand before the payment stays.
+		const filing = payment.stateCode
+			? `${payment.kind}:${payment.period}:${payment.stateCode}`
+			: `${payment.kind}:${payment.period}`;
+		await StatutoryFilingModel.deleteOne(
+			{ _id: filing, reference: payment.reference, filedAt: payment.paidAt },
+			{ session },
+		).exec();
+		return true;
 	}
 
 	async insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void> {
@@ -464,8 +571,28 @@ export class MongoPayrollAdvanceRepository implements PayrollAdvanceRepository {
 		return docs.map(({ _id, ...rest }) => PayrollAdvance.parse({ ...rest, id: _id }));
 	}
 
+	async onVoucher(voucherId: string): Promise<PayrollAdvance | null> {
+		const doc = await PayrollAdvanceModel.findOne({ voucherId }).lean<AggregateDoc>().exec();
+		if (!doc) return null;
+		const { _id, ...rest } = doc;
+		return PayrollAdvance.parse({ ...rest, id: _id });
+	}
+
 	async insert(advance: PayrollAdvance, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = advance;
 		await PayrollAdvanceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) ?? null });
+	}
+
+	async markUndone(
+		id: string,
+		undone: NonNullable<PayrollAdvance['undone']>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const { modifiedCount } = await PayrollAdvanceModel.updateOne(
+			{ _id: id, undone: null },
+			{ $set: { undone } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return modifiedCount === 1;
 	}
 }

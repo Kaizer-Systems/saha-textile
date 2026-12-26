@@ -3,7 +3,7 @@ title: Change the home page with Page Builder
 description: Make a new layout of the shop's home page, arrange its sections and pictures, preview it at every screen size, pass the Go Live checks, put it live at once or on a schedule, and put the earlier layout back.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: page builder home page layout new layout template section banner arrangement promo banners product row recently viewed youtube videos blog posts newsletter outline add section slider pictures alt text link word colour backing preview screen size go live schedule ask for review put back cancel switch safe mode history bring back saved blocks page settings search title main heading
 source_of_truth:
     - apps/admin/src/app/features/page-builder
@@ -133,11 +133,12 @@ Go Live waits until the three word fields are filled in every language.
     | Pictures                      | Every picture is ready, and the pictures of one piece have one shape, so slides never move the page. |
     | Phone pictures                | Every wide picture with words in it has a phone picture.                                             |
     | Words over pictures           | Every line of words reads clearly on its picture, on every screen size.                              |
+    | Saved blocks                  | No section comes from a saved block that was deleted.                                                |
     | **Speed budget**              | The page stays within its limits for size and for what loads first. Nobody can override a budget.    |
     | **Search engines and access** | Page settings are complete, and every link opens a page that is on the shop.                         |
 
 4. Under **Goes live**, choose **Now**, or **At** with a date and time in India time.
-5. Under **Ends**, choose **When another layout goes live**, or **At** with a time and the layout to go back to. An end time needs another layout that has been live, to hand back to.
+5. Under **Ends**, choose **When another layout goes live**, or **At** with a time and the layout to go back to. An end at 11:59 pm runs to midnight. An end time needs another layout that has been live, to hand back to.
 6. Read the sentence at the bottom, which says what the shop will do and when.
 7. Press **Go Live**, or **Schedule** when you chose a time.
 
@@ -170,19 +171,21 @@ On the Home page of the builder, **What shoppers see, and when** lists the live 
 
 ## What can go wrong
 
-| The screen says                                                                                               | What it means                                             | What to do                                               |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------- |
-| "… is editing this layout. You can look and preview; editing waits until they close it."                      | Another person has the layout open.                       | Wait, or ask them to close it.                           |
-| "… saved this layout after you opened it. Your changes are kept in this tab; open the newer one to carry on." | The draft moved on in another tab or by another person.   | Press **Open the newer one** and make your change there. |
-| "Not saved, retrying. Your changes are kept in this tab until they save."                                     | The connection dropped.                                   | Keep the tab open until it saves.                        |
-| "The preview could not open. Save, then try again."                                                           | The shop could not open the draft for the preview.        | Wait for the draft to save, then reload the builder.     |
-| "Not saved. Every language the shop shows needs its search title, search description and main heading:"       | Page settings are incomplete in a language.               | Fill the fields the message lists.                       |
-| "An end time needs another layout that has been live, to hand back to."                                       | **Ends › At** was chosen with nothing to go back to.      | Choose **When another layout goes live**.                |
-| A speed line reads "…over the limit of…. Remove or simplify a section."                                       | The page is too heavy.                                    | Remove a section, or use fewer slider pictures.          |
-| "This photo has no version, so it can't be measured. Choose it again from Media to check its words."          | The picture was stored without its sized versions.        | Choose the picture again from Media.                     |
-| "That file could not be imported. Use a layout file exported from Page Builder for this page."                | The file is not a layout, or is a layout of another page. | Export the layout again from the other site.             |
-| **Go Live** is greyed, and the footer counts what is left                                                     | A check holds it.                                         | Press **Go to it** on each red line.                     |
-| The home page still shows the old layout after going live                                                     | Safe mode is on, or the switch is scheduled for later.    | Read **What shoppers see, and when**.                    |
+| The screen says                                                                                               | What it means                                                                                                                                      | What to do                                                                    |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| "… is editing this layout. You can look and preview; editing waits until they close it."                      | Another person has the layout open.                                                                                                                | Wait, or ask them to close it.                                                |
+| "… saved this layout after you opened it. Your changes are kept in this tab; open the newer one to carry on." | The draft moved on in another tab or by another person.                                                                                            | Press **Open the newer one** and make your change there.                      |
+| "Not saved, retrying. Your changes are kept in this tab until they save."                                     | The connection dropped.                                                                                                                            | Keep the tab open until it saves.                                             |
+| "The preview could not open. Save, then try again."                                                           | The shop could not open the draft for the preview.                                                                                                 | Wait for the draft to save, then reload the builder.                          |
+| "Not saved. Every language the shop shows needs its search title, search description and main heading:"       | Page settings are incomplete in a language.                                                                                                        | Fill the fields the message lists.                                            |
+| "… comes from a saved block that was deleted. Remove this section, then add it again from another block"      | The section is linked to a block that is gone, so no later change could reach it.                                                                  | Delete the section and add it again.                                          |
+| "Not live yet: …"                                                                                             | The start time has passed, the end is before the start, the layout to go back to can't take over, or something changed since the checks were made. | Read the rest of the line, correct what it names and press **Go Live** again. |
+| "An end time needs another layout that has been live, to hand back to."                                       | **Ends › At** was chosen with nothing to go back to.                                                                                               | Choose **When another layout goes live**.                                     |
+| A speed line reads "…over the limit of…. Remove or simplify a section."                                       | The page is too heavy.                                                                                                                             | Remove a section, or use fewer slider pictures.                               |
+| "This photo has no version, so it can't be measured. Choose it again from Media to check its words."          | The picture was stored without its sized versions.                                                                                                 | Choose the picture again from Media.                                          |
+| "That file could not be imported. Use a layout file exported from Page Builder for this page."                | The file is not a layout, or is a layout of another page.                                                                                          | Export the layout again from the other site.                                  |
+| **Go Live** is greyed, and the footer counts what is left                                                     | A check holds it.                                                                                                                                  | Press **Go to it** on each red line.                                          |
+| The home page still shows the old layout after going live                                                     | Safe mode is on, or the switch is scheduled for later.                                                                                             | Read **What shoppers see, and when**.                                         |
 
 ## Limitations
 

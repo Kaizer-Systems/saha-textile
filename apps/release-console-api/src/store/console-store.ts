@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { type AuditEntry, auditEntrySchema } from '@saha-textile/release-console-contracts';
 
-import { type ConsoleFile, consoleFileSchema, emptyConsoleFile } from './console-file.js';
+import { type ConsoleFile, consoleFileSchema, emptyConsoleFile, oldLockSchema } from './console-file.js';
+import { type Who, THE_CONSOLE, whoNow } from './who.js';
 
 /** Where the console keeps its database: `CONSOLE_DATA_DIR`, or the Mac's Application Support folder. */
 export function dataDir(): string {
@@ -37,11 +39,27 @@ const MIGRATIONS = [
 	`CREATE TABLE agents (environment TEXT NOT NULL, server TEXT NOT NULL, public_key TEXT NOT NULL, enrolled_at TEXT NOT NULL, last_at TEXT, last_seq INTEGER, PRIMARY KEY (environment, server));
 	 CREATE TABLE fleet_samples (tier INTEGER NOT NULL, ts INTEGER NOT NULL, agent TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL);
 	 CREATE INDEX fleet_samples_lookup ON fleet_samples (agent, tier, source, name, ts);`,
+	// Accounts (brief "Console Sign-in and Access", 25 Dec 2026), the codes that let people in, and who did each thing.
+	`CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, login TEXT NOT NULL, pin TEXT, password TEXT, preferred TEXT NOT NULL DEFAULT 'pin', failures INTEGER NOT NULL DEFAULT 0, locked_until TEXT, photo BLOB, photo_version TEXT, created_at TEXT NOT NULL, last_sign_in TEXT);
+	 CREATE UNIQUE INDEX accounts_email ON accounts (email COLLATE NOCASE);
+	 CREATE UNIQUE INDEX accounts_login ON accounts (login COLLATE NOCASE);
+	 CREATE TABLE account_codes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, code_hash TEXT NOT NULL, token_hash TEXT NOT NULL, account_id TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, login TEXT NOT NULL, asked_by TEXT, until INTEGER NOT NULL, opened_at INTEGER, used_at INTEGER);
+	 CREATE TABLE removed (id TEXT PRIMARY KEY, at TEXT NOT NULL);
+	 ALTER TABLE audit ADD COLUMN account_id TEXT;
+	 ALTER TABLE audit ADD COLUMN who TEXT;`,
 ];
+
+/** Notes an account or a device as removed, so a copy of the console made before that does not bring it back. */
+export const noteRemoved = (db: DatabaseSync, id: string): void => {
+	db.prepare('INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)').run(id, new Date().toISOString());
+};
+
+/** An id nobody can guess: an account's, a device's, a code's. */
+export const newId = (): string => randomBytes(16).toString('base64url');
 
 /**
  * The console's own database: one SQLite file (`console.db`) in the data folder, readable by the
- * owner only. It holds projects, key links (never key values), the PIN hash, the lock state, the
+ * owner only. It holds projects, key links (never key values), the accounts with their PINs' hashes, the
  * audit trail, stats history and run history. A first start imports an older `console.json` and
  * `audit.jsonl`, then renames them.
  */
@@ -68,6 +86,7 @@ export class ConsoleStore implements OnModuleDestroy {
 		}
 		this.handle = db;
 		this.importLegacy(db);
+		this.adoptOldLock(db);
 		return db;
 	}
 
@@ -97,31 +116,48 @@ export class ConsoleStore implements OnModuleDestroy {
 		return this.read();
 	}
 
-	audit(projectId: string | null, action: string, detail: string): void {
+	/**
+	 * Writes one line of the audit. Who did it is the person whose request is running (who.ts), or the console itself for
+	 * its own timers and its servers' agents; `null` names nobody (the first account before it has a name). The name is
+	 * kept as it was that day, on purpose: a person renamed or removed later stays in the audit as they were.
+	 */
+	audit(projectId: string | null, action: string, detail: string, who: Who | null = whoNow() ?? THE_CONSOLE): void {
 		this.db()
-			.prepare('INSERT INTO audit (at, project_id, action, detail) VALUES (?, ?, ?, ?)')
-			.run(new Date().toISOString(), projectId, action, detail);
+			.prepare('INSERT INTO audit (at, project_id, action, detail, account_id, who) VALUES (?, ?, ?, ?, ?, ?)')
+			.run(new Date().toISOString(), projectId, action, detail, who?.id ?? null, who?.name ?? null);
 	}
 
-	/** Newest first; one project's entries, or every entry when `projectId` is null. */
-	auditEntries(projectId: string | null, limit = 500): AuditEntry[] {
-		const rows = (
-			projectId === null
-				? this.db()
-						.prepare('SELECT at, project_id, action, detail FROM audit ORDER BY id DESC LIMIT ?')
-						.all(limit)
-				: this.db()
-						.prepare(
-							'SELECT at, project_id, action, detail FROM audit WHERE project_id = ? ORDER BY id DESC LIMIT ?',
-						)
-						.all(projectId, limit)
-		) as { at: string; project_id: string | null; action: string; detail: string }[];
+	/**
+	 * Newest first; one project's entries, or every entry when `projectId` is null. With an `action`, the newest of that
+	 * action alone, however many other lines came after them.
+	 */
+	auditEntries(projectId: string | null, limit = 500, action: string | null = null): AuditEntry[] {
+		const asked = [
+			['a.project_id = ?', projectId],
+			['a.action = ?', action],
+		].filter((one): one is [string, string] => one[1] !== null);
+		const rows = this.db()
+			.prepare(
+				`SELECT a.at, a.project_id, a.action, a.detail, a.account_id, a.who, p.photo_version
+				 FROM audit a LEFT JOIN accounts p ON p.id = a.account_id
+				 ${asked.length ? `WHERE ${asked.map(([is]) => is).join(' AND ')}` : ''} ORDER BY a.id DESC LIMIT ?`,
+			)
+			.all(...asked.map(([, value]) => value), limit) as {
+			at: string;
+			project_id: string | null;
+			action: string;
+			detail: string;
+			account_id: string | null;
+			who: string | null;
+			photo_version: string | null;
+		}[];
 		return rows.flatMap((r) => {
 			const parsed = auditEntrySchema.safeParse({
 				at: r.at,
 				projectId: r.project_id,
 				action: r.action,
 				detail: r.detail,
+				who: r.who === null ? null : { id: r.account_id, name: r.who, photo: r.photo_version },
 			});
 			return parsed.success ? [parsed.data] : [];
 		});
@@ -133,9 +169,10 @@ export class ConsoleStore implements OnModuleDestroy {
 		const auditFile = join(this.dir, 'audit.jsonl');
 		const hasState = db.prepare('SELECT 1 FROM state WHERE id = 1').get() !== undefined;
 		if (!hasState && existsSync(jsonFile)) {
-			const parsed = consoleFileSchema.safeParse(JSON.parse(readFileSync(jsonFile, 'utf8')));
-			if (parsed.success) {
-				db.prepare('INSERT INTO state (id, json) VALUES (1, ?)').run(JSON.stringify(parsed.data));
+			const json = readFileSync(jsonFile, 'utf8');
+			if (consoleFileSchema.safeParse(JSON.parse(json)).success) {
+				// As it is: its PIN is still in it, for adoptOldLock.
+				db.prepare('INSERT INTO state (id, json) VALUES (1, ?)').run(json);
 				renameSync(jsonFile, `${jsonFile}.imported`);
 			}
 		}
@@ -151,5 +188,33 @@ export class ConsoleStore implements OnModuleDestroy {
 			}
 			renameSync(auditFile, `${auditFile}.imported`);
 		}
+	}
+	/**
+	 * Before accounts the console had one PIN for everybody, kept in its state. Once, that PIN, its password and its lock
+	 * become the console's first account, still without a name: the lock screen asks for it after the PIN ("One more
+	 * step: make this PIN yours."). They leave the state in the same transaction, so nothing keeps a second copy.
+	 */
+	private adoptOldLock(db: DatabaseSync): void {
+		const row = db.prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
+		if (!row) return;
+		const state: unknown = JSON.parse(row.json);
+		const old = oldLockSchema.parse(state);
+		if (!old.pin) return;
+		db.exec('BEGIN');
+		if (!db.prepare('SELECT 1 FROM accounts').get())
+			db.prepare(
+				`INSERT INTO accounts (id, name, email, login, pin, password, preferred, failures, locked_until, created_at)
+				 VALUES (?, '', '', '', ?, ?, ?, ?, ?, ?)`,
+			).run(
+				newId(),
+				JSON.stringify(old.pin),
+				old.password && JSON.stringify(old.password),
+				old.preferred,
+				old.lock.failures,
+				old.lock.lockedUntil,
+				new Date().toISOString(),
+			);
+		db.prepare('UPDATE state SET json = ? WHERE id = 1').run(JSON.stringify(consoleFileSchema.parse(state)));
+		db.exec('COMMIT');
 	}
 }

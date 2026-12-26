@@ -1,7 +1,9 @@
 import type {
 	CreatePaymentRequestInput,
 	CreatedPaymentRequest,
+	FoundPaymentRequest,
 	PaymentRequestPort,
+	PaymentRequestReach,
 	PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
 
@@ -14,7 +16,13 @@ import type {
  */
 export class PayPalTestRequests implements PaymentRequestPort {
 	readonly gateway = 'paypal' as const;
+	readonly stopsRequests = true;
 	private readonly made = new Map<string, CreatePaymentRequestInput>();
+
+	/** As PayPal: its invoice goes by email only. */
+	requestReach(customer: Pick<CreatePaymentRequestInput['customer'], 'email' | 'mobile'>): PaymentRequestReach {
+		return { email: !!customer.email, sms: false, needs: 'email' };
+	}
 
 	async createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest> {
 		const gatewayRequestId = `TEST-INV2-${input.reference.replace(/[^A-Za-z0-9]/g, '')}`;
@@ -43,6 +51,11 @@ export class PayPalTestRequests implements PaymentRequestPort {
 			],
 			auditRecord: { mode: 'test', status: 'PAID' },
 		};
+	}
+
+	/** Every request is answered as it is made, so none is ever looked up later. */
+	async findPaymentRequest(): Promise<FoundPaymentRequest | null> {
+		return null;
 	}
 
 	async cancelPaymentRequest(gatewayRequestId: string): Promise<void> {

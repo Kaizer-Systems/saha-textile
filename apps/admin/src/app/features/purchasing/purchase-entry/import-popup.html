@@ -89,12 +89,32 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 60px">{{ 'row' | transloco }}</th>
-					<th style="width: 150px">{{ 'their_code_head' | transloco }}</th>
-					<th style="width: 320px">{{ 'matched_to' | transloco }}</th>
-					<th class="text-end">{{ 'qty' | transloco }}</th>
-					<th class="text-end">{{ 'unit_price' | transloco }}</th>
-					<th style="width: 220px">{{ 'result' | transloco }}</th>
+					<th
+						class="holds-count"
+						style="width: 60px"
+					>
+						{{ 'row' | transloco }}
+					</th>
+					<th
+						class="holds-number"
+						style="width: 150px"
+					>
+						{{ 'their_code_head' | transloco }}
+					</th>
+					<th
+						class="holds-name"
+						style="width: 320px"
+					>
+						{{ 'matched_to' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'qty' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'unit_price' | transloco }}</th>
+					<th
+						class="holds-pill"
+						style="width: 220px"
+					>
+						{{ 'result' | transloco }}
+					</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -106,8 +126,17 @@
 					<td>{{ row.row }}</td>
 					<td>{{ row.code }}</td>
 					<td>
-						@if (row.picked ?? row.match; as item) { {{ item.sku }} · {{ item.title }}@if
-						(item.optionsLabel) {, {{ item.optionsLabel }} } } @else if (picking() === i) {
+						@if (row.picked ?? row.match; as item) {
+						<span
+							class="name-lines"
+							[title]="item.sku + ' · ' + item.title"
+						>
+							<span class="d-inline text-nowrap">{{ item.sku }}</span>
+							· {{ item.title }}
+						</span>
+						@if (item.optionsLabel) {
+						<small class="d-block text-muted">{{ item.optionsLabel }}</small>
+						} } @else if (picking() === i) {
 						<app-line-search
 							[supplierId]="supplierId()"
 							[placeholder]="'import_pick_exact_sku'"

@@ -102,6 +102,8 @@ interface Options {
 	records?: AttendanceDay[];
 	scope?: { worksAt: string[]; maySeeAll?: boolean };
 	approvers?: boolean;
+	/** People who hold Approve attendance as an extra permission, with no role that gives it. */
+	byExtra?: string[];
 	locked?: string[];
 }
 
@@ -134,6 +136,8 @@ function build(options: Options = {}) {
 			{ userId: 'adm_gone', worksAt: [], maySeeAll: true },
 			{ userId: 'adm_blank', worksAt: [], maySeeAll: true },
 			{ userId: 'adm_nowhere', worksAt: [], maySeeAll: true },
+			{ userId: 'adm_extra', worksAt: ['loc_gariahat'], maySeeAll: false },
+			{ userId: 'adm_all', worksAt: ['loc_siliguri'], everyPlace: 'work' },
 		],
 		list: async () => LOCATIONS,
 	};
@@ -196,6 +200,18 @@ function build(options: Options = {}) {
 		],
 	};
 	const assignments = { listActiveForRole: async (roleId: string) => holders[roleId] ?? [] };
+	// Who holds Approve attendance in effect, as `AccessService` answers: each person once, by the first role that lets
+	// them; the last one by an extra permission alone.
+	const holdersOf = vi.fn(async (_code: string) => {
+		const named = new Map<string, { userId: string; administrator: boolean; roleLabel: string | null }>();
+		for (const role of (await roles.listAll()).filter((r) => r.permissions.includes('attendance.approve')))
+			for (const { userId } of holders[role.id] ?? [])
+				if (!named.has(userId))
+					named.set(userId, { userId, administrator: role.key === 'administrator', roleLabel: role.label });
+		for (const userId of options.byExtra ?? [])
+			named.set(userId, { userId, administrator: false, roleLabel: null });
+		return [...named.values()];
+	});
 	const USERS: Record<string, unknown> = {
 		adm_manager: { status: 'active', displayName: 'Subhajit Mondal' },
 		adm_pradip: { status: 'active', displayName: 'Pradip Roy' },
@@ -203,6 +219,8 @@ function build(options: Options = {}) {
 		adm_gone: { status: 'disabled', displayName: 'Old manager' },
 		adm_blank: { status: 'active', displayName: '' },
 		adm_deputy: { status: 'active', displayName: 'Ananya Chatterjee' },
+		adm_extra: { status: 'active', displayName: 'Ishita Pal' },
+		adm_all: { status: 'active', displayName: 'Koushik Sen' },
 	};
 	const users = { findById: async (id: string) => USERS[id] ?? null };
 	const off = options.approvers === false;
@@ -215,8 +233,9 @@ function build(options: Options = {}) {
 		off ? null : (roles as never),
 		off ? null : (assignments as never),
 		off ? null : (users as never),
+		options.approvers === false ? null : ({ holdersOf } as never),
 	);
-	return { service, store, audit, attendance };
+	return { service, store, audit, attendance, holdersOf };
 }
 const rina = { userId: 'adm_rina', permissions: ['attendance.use'] } as never;
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
@@ -319,8 +338,26 @@ describe('the leave form (L A)', () => {
 		});
 	});
 
+	it('names someone who may answer by an extra permission alone, and one who works everywhere where nobody is local', async () => {
+		const { service, holdersOf } = build({
+			scope: { worksAt: [], maySeeAll: true },
+			byExtra: ['adm_extra', 'adm_all'],
+		});
+		expect((await service.form(rina, null, NOW)).approvers).toEqual([
+			{ name: 'Ananya Chatterjee', role: 'Store manager' },
+			{ name: 'Ishita Pal', role: '' },
+			{ name: 'Subhajit Mondal', role: 'Store manager' },
+		]);
+		expect(holdersOf).toHaveBeenCalledWith('attendance.approve');
+		const far = await service.form(owner, 'far', NOW);
+		expect(far.approvers.map((a) => a.name)).toEqual(['Arindam Basu', 'Koushik Sen']);
+	});
+
 	it('names nobody without the roles to read, and refuses someone gone, unknown or at another store', async () => {
 		expect((await build({ approvers: false }).service.form(rina, null, NOW)).approvers).toEqual([]);
+		const noNames = build();
+		Object.assign(noNames.service, { users: null });
+		expect((await noNames.service.form(rina, null, NOW)).approvers).toEqual([]);
 		const { service } = build();
 		for (const id of ['gone', 'nobody'])
 			await expect(service.form(manager, id, NOW)).rejects.toSatisfy(

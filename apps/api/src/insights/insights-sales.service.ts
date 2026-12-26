@@ -43,7 +43,6 @@ import {
 	bucketStart,
 	bucketStarts,
 	cohortTable,
-	type DeliveryZone,
 	deliveryZone,
 	demandScores,
 	emptySums,
@@ -51,9 +50,7 @@ import {
 	financialYearOfDay,
 	granularityFor,
 	growthRate,
-	type InsightGroup,
-	type InsightSlice,
-	type InsightSums,
+	insightProfit,
 	lastYear,
 	lift,
 	measureValue,
@@ -64,15 +61,21 @@ import {
 	rfmSegments,
 	seasonalEstimate,
 	seasonsWithin,
-	type ShippingRuleRepository,
+	stockDays,
 	tidy,
 	weekStart,
+	monthPlus,
+	type DeliveryZone,
+	type InsightGroup,
+	type InsightSlice,
+	type InsightSums,
+	type ShippingRuleRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { SHIPPING_RULE_REPOSITORY } from '../infra/tokens';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
-import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
+import { InsightsContext, type InsightsContextApi, type InsightViewer, picksPart } from './insights-context';
 
 const TIME_DIMENSIONS: readonly InsightDimension[] = ['day', 'week', 'month', 'quarter', 'fy', 'weekday', 'hour'];
 const DAY_MS = 86_400_000;
@@ -101,6 +104,28 @@ function clampedBuckets(map: Map<string, InsightSums>, range: InsightRange): Map
 		const clamped = start < range.from ? range.from : start;
 		if (clamped > range.to) continue;
 		out.set(clamped, addSums(out.get(clamped) ?? emptySums(), sums));
+	}
+	return out;
+}
+
+/**
+ * Different customers in each bucket. A customer who bought on two days of a week is one customer of that week, so this
+ * count can't be added up from the days.
+ */
+export function customersPerBucket(
+	customers: ReadonlyArray<{ orders: ReadonlyArray<{ day: string }> }>,
+	granularity: InsightGranularity,
+	range: InsightRange,
+	shift = 0,
+): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const customer of customers) {
+		const starts = new Set<string>();
+		for (const { day } of customer.orders) {
+			const start = bucketStart(addDays(day, shift), granularity);
+			starts.add(start < range.from ? range.from : start);
+		}
+		for (const start of starts) out.set(start, (out.get(start) ?? 0) + 1);
 	}
 	return out;
 }
@@ -178,6 +203,9 @@ export function totalsOf(sums: InsightSums, returns: number, cost: boolean): Ins
 	};
 }
 
+/** The expense heads couriers are paid from: their bills, and parcels paid for from petty cash. */
+export const COURIER_HEADS = ['courier_charges', 'courier_postage'];
+
 /** Figures for the Overview, Sales, Customers and Money tabs, and the Deep dive groups A, D, E, F and G. */
 @Injectable()
 export class InsightsSalesService {
@@ -212,13 +240,14 @@ export class InsightsSalesService {
 		const slice = this.ctx.slice(range, query);
 		const cost = viewer.permissions.has('stock.cost');
 		const granularity = granularityFor(range);
-		const [days, returns, compareSums, compareReturns] = await Promise.all([
+		// The totals are asked for whole: a customer who bought on two days is one customer, not one of each day.
+		const [sums, days, returns, compareSums, compareReturns] = await Promise.all([
+			this.total(slice),
 			this.repo.grouped(slice, 'day', null),
 			this.repo.returnsByDay(slice),
 			compareRange ? this.total({ ...slice, range: compareRange }) : null,
 			compareRange ? this.repo.returnsByDay({ ...slice, range: compareRange }) : [],
 		]);
-		const sums = days.reduce((total, row) => addSums(total, row.sums), emptySums());
 		const buckets = clampedBuckets(bucketSums(days, granularity), range);
 		const returnBuckets = new Map<string, number>();
 		for (const row of returns) {
@@ -279,22 +308,27 @@ export class InsightsSalesService {
 		const shift = compareRange ? daysFrom(compareRange.from, range.from) : 0;
 		const compare = clampedBuckets(bucketSums(compareDays, granularity, shift), range);
 		const starts = bucketStarts(range, granularity);
+		const people = query.measure === 'customers';
+		const [buyers, compareBuyers] = await Promise.all([
+			people ? this.repo.customerOrders(slice) : [],
+			people && compareRange ? this.repo.customerOrders({ ...slice, range: compareRange }) : [],
+		]);
+		const buyersIn = customersPerBucket(buyers, granularity, range);
+		const compareBuyersIn = customersPerBucket(compareBuyers, granularity, range, shift);
+		const point = (start: string, sums: Map<string, InsightSums>, counted: Map<string, number>) => ({
+			start,
+			value: people
+				? (counted.get(start) ?? 0)
+				: tidy(measureValue(query.measure, sums.get(start) ?? emptySums())),
+		});
 		return {
 			range,
 			compareRange,
 			refreshedAt,
 			measure: query.measure,
 			granularity,
-			points: starts.map((start) => ({
-				start,
-				value: tidy(measureValue(query.measure, current.get(start) ?? emptySums())),
-			})),
-			comparePoints: compareRange
-				? starts.map((start) => ({
-						start,
-						value: tidy(measureValue(query.measure, compare.get(start) ?? emptySums())),
-					}))
-				: [],
+			points: starts.map((start) => point(start, current, buyersIn)),
+			comparePoints: compareRange ? starts.map((start) => point(start, compare, compareBuyersIn)) : [],
 			seasons: seasonsWithin(range, viewer.settings.seasons),
 			notes: notes.map(({ createdById, ...note }) => ({ ...note, mine: createdById === viewer.userId })),
 		};
@@ -387,7 +421,7 @@ export class InsightsSalesService {
 			this.repo.grouped({ ...slice, range: before }, 'product', null),
 		]);
 		const items = (rows: InsightGroup[]) =>
-			rows.map((row) => ({ key: String(row.key), pieces: row.sums.pieces, sales: row.sums.sales }));
+			rows.map((row) => ({ key: String(row.key), pieces: row.sums.measured, sales: row.sums.sales }));
 		const bridge = priceVolumeMix(items(then), items(now));
 		return {
 			range,
@@ -426,7 +460,7 @@ export class InsightsSalesService {
 			years: [fy - 2, fy - 1, fy].map((year) => ({
 				fy: year,
 				months: Array.from({ length: 12 }, (_, index) => {
-					const month = new Date(Date.UTC(year, startMonth - 1 + index, 1)).toISOString().slice(0, 7);
+					const month = monthPlus(`${year}-01`, startMonth - 1 + index);
 					return month > today.slice(0, 7) ? null : tidy(byMonth.get(month) ?? 0);
 				}),
 			})),
@@ -581,9 +615,7 @@ export class InsightsSalesService {
 		await this.ctx.fresh();
 		const today = this.ctx.today();
 		const customers = await this.allCustomers(today);
-		const firstMonth = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 12, 1))
-			.toISOString()
-			.slice(0, 7);
+		const firstMonth = monthPlus(today, -11);
 		const table = cohortTable(
 			customers.map((customer) => ({ months: customer.orders.map((order) => order.day.slice(0, 7)) })),
 			today.slice(0, 7),
@@ -657,11 +689,12 @@ export class InsightsSalesService {
 			lines
 				.filter((line) => line.systemKey !== null && keys.includes(line.systemKey))
 				.reduce((total, line) => total + line.amount, 0);
-		const named = ['cost_of_goods_sold', 'courier_charges', 'gateway_charges', 'bank_charges'];
+		const named = ['cost_of_goods_sold', ...COURIER_HEADS, 'gateway_charges', 'bank_charges'];
 		return {
 			lines,
-			courier: sum(['courier_charges']),
+			courier: sum(COURIER_HEADS),
 			fees: sum(['gateway_charges', 'bank_charges']),
+			gateway: sum(['gateway_charges']),
 			running: lines
 				.filter((line) => line.systemKey === null || !named.includes(line.systemKey))
 				.reduce((total, line) => total + line.amount, 0),
@@ -676,17 +709,28 @@ export class InsightsSalesService {
 		this.ctx.need(viewer, 'stock.cost');
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const [market, all, books] = await Promise.all([
-			this.total({ range, filters: { market: query.market } }),
+		const slice: InsightSlice = { range, filters: { market: query.market } };
+		const seesBooks = viewer.permissions.has('accounts.index');
+		const [market, all, books, parcels] = await Promise.all([
+			this.total(slice),
 			this.total({ range, filters: {} }),
 			this.books(range, viewer),
+			seesBooks ? this.repo.courierBilled(slice) : { orders: 0, amount: 0 },
 		]);
 		const per = (value: number) => (market.orders ? value / market.orders : 0);
-		const courier = all.orders ? books.courier / all.orders : 0;
+		// India and abroad cost very different amounts to send to, so each takes its own parcels' bills, over the orders
+		// those bills name. Bills that name no parcel say only what all orders cost together.
+		const average = all.orders ? books.courier / all.orders : 0;
+		const courier = parcels.orders ? parcels.amount / parcels.orders : average;
+		const courierFrom = !seesBooks ? 'hidden' : parcels.orders ? 'parcels' : average ? 'average' : 'none';
+		const delivery = per(market.shipping - market.shippingGst);
 		const bill = per(market.sales);
 		const gst = per(market.gst);
 		const cost = per(market.cost);
-		const fees = per(market.fees);
+		// PayPal's fees are read from each payment. The other gateways' charges stand in the books alone, one figure for a
+		// payout: what those hold beyond PayPal's is what the orders from India cost to be paid.
+		const gateway = query.market === 'india' ? Math.max(0, books.gateway - all.fees) : 0;
+		const fees = per(market.fees + gateway);
 		const markup = per(market.markup);
 		const packing = viewer.settings.packingPerOrder;
 		return {
@@ -698,11 +742,13 @@ export class InsightsSalesService {
 			bill: tidy(bill),
 			gst: tidy(gst),
 			cost: tidy(cost),
+			delivery: tidy(delivery),
 			courier: tidy(courier),
+			courierFrom,
 			fees: tidy(fees),
 			packing: tidy(packing),
 			markup: tidy(markup),
-			left: tidy(bill - gst - cost - courier - fees - packing + markup),
+			left: tidy(bill - gst - cost + delivery - courier - fees - packing + markup),
 		};
 	}
 
@@ -713,27 +759,43 @@ export class InsightsSalesService {
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
-		const [sums, returns, books] = await Promise.all([
+		const [sums, credits, books] = await Promise.all([
 			this.total(slice),
-			this.repo.returnsByDay(slice),
+			this.repo.creditsByPart(slice),
 			this.books(range, viewer),
 		]);
-		const returned = returns.reduce((total, row) => total + row.amount, 0);
-		const fees = books.fees || sums.fees;
-		const packing = viewer.settings.packingPerOrder * sums.orders;
+		// Couriers and running costs are booked for the whole shop: taken off a part of it they would show a loss that is
+		// not there, so a filtered answer leaves them out and says so (`filtered`).
+		const filtered = picksPart(slice);
+		// One rule works the steps out (`insightProfit`): every credit note once, with its GST and the cost that came back.
+		const steps = insightProfit({
+			sales: sums.sales,
+			gst: sums.gst,
+			cost: sums.cost,
+			credits,
+			delivery: sums.shipping - sums.shippingGst,
+			couriers: filtered ? 0 : books.courier,
+			fees: (filtered ? 0 : books.fees) || sums.fees,
+			packing: viewer.settings.packingPerOrder * sums.orders,
+			running: filtered ? 0 : books.running,
+		});
 		return {
 			range,
 			compareRange,
 			refreshedAt,
-			paid: tidy(sums.sales),
-			returns: tidy(returned),
-			gst: tidy(sums.gst),
-			cost: tidy(sums.cost),
-			couriers: tidy(books.courier),
-			fees: tidy(fees),
-			packing: tidy(packing),
-			running: tidy(books.running),
-			profit: tidy(sums.sales - returned - sums.gst - sums.cost - books.courier - fees - packing - books.running),
+			filtered,
+			paid: tidy(steps.paid),
+			returns: tidy(steps.returns),
+			priceCuts: tidy(steps.priceCuts),
+			undelivered: tidy(steps.undelivered),
+			gst: tidy(steps.gst),
+			cost: tidy(steps.cost),
+			delivery: tidy(steps.delivery),
+			couriers: tidy(steps.couriers),
+			fees: tidy(steps.fees),
+			packing: tidy(steps.packing),
+			running: tidy(steps.running),
+			profit: tidy(steps.profit),
 		};
 	}
 
@@ -843,7 +905,7 @@ export class InsightsSalesService {
 		const [sold, returned, lost] = await Promise.all([
 			this.repo.grouped(slice, 'state', null),
 			this.repo.returnsGrouped(slice, 'state'),
-			this.repo.undeliveredByState(range),
+			this.repo.undeliveredByState(slice),
 		]);
 		const states = sold
 			.filter((row) => row.key !== null)
@@ -865,7 +927,7 @@ export class InsightsSalesService {
 					label: labels[state] ?? state,
 					orders: row.sums.orders,
 					pieces: row.sums.pieces,
-					returned: returnedOf.get(state) ?? 0,
+					returned: tidy(returnedOf.get(state) ?? 0),
 					undelivered: lost.get(state) ?? 0,
 				};
 			}),
@@ -879,7 +941,7 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const rows = await this.repo.returnReasons(range);
+		const rows = await this.repo.returnReasons(this.ctx.slice(range, query));
 		const all = rows.reduce((total, row) => total + row.count, 0);
 		return {
 			range,
@@ -920,15 +982,15 @@ export class InsightsSalesService {
 		]);
 		const latePieces = new Map(lateRows.map((row) => [String(row.key), row.sums.pieces]));
 		// Days sold out: each live variant's days at zero in the range, for the products asked about.
-		const variants = stock.filter((item) => ids.has(item.productId)).slice(0, 200);
+		const variants = stock.filter((item) => item.onSale && ids.has(item.productId));
 		const balances = await this.repo.balances(
 			variants.map((item) => item.variantId),
 			range,
 		);
 		const outDays = new Map<string, number>();
 		for (const item of variants) {
-			const days = (balances.get(item.variantId) as number[]).filter((balance) => balance <= 0).length;
-			outDays.set(item.productId, (outDays.get(item.productId) ?? 0) + days);
+			const { soldOut } = stockDays(balances.get(item.variantId) as Array<number | null>);
+			outDays.set(item.productId, (outDays.get(item.productId) ?? 0) + soldOut);
 		}
 		const candidates = [...ids].map((productId) => ({
 			productId,

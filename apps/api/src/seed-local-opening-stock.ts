@@ -30,9 +30,10 @@ import {
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
 import type { OpeningStockRow } from '@saha-textile/contracts';
-import { LAW_YEARS } from '@saha-textile/core-domain';
+import { istDay, LAW_YEARS } from '@saha-textile/core-domain';
 
 import { GstLocations } from './gst/gst-locations';
+import { FollowedStockMovement } from './infra/followed-stock-movement';
 import { DocumentNumbersService } from './orders-setup/document-numbers.service';
 import { OpeningStockService } from './purchasing/opening-stock.service';
 import { PurchasingSupport } from './purchasing/purchasing-support';
@@ -114,7 +115,7 @@ async function main() {
 			);
 			return;
 		}
-		const today = new Date().toISOString().slice(0, 10);
+		const today = istDay(new Date());
 		const rows: OpeningStockRow[] = typed
 			.filter((row) => products.get(row.productId)?.type !== 'bundle')
 			.map((row, index) => {
@@ -122,7 +123,7 @@ async function main() {
 				const metre = product?.soldBy === 'metre';
 				const units = Math.round(row.stock?.quantity ?? 0);
 				const selling = row.salePriceINR ?? row.priceINR;
-				const created = product?.createdAt ? new Date(product.createdAt).toISOString().slice(0, 10) : today;
+				const created = product?.createdAt ? istDay(product.createdAt) : today;
 				return {
 					row: index + 2,
 					sku: row.sku,
@@ -144,7 +145,11 @@ async function main() {
 		const typedBySku = new Map(moving.map((row) => [row.sku, row]));
 
 		const read = new MongoStockReadRepository();
-		const movement = new MongoStockMovement();
+		const movement = new FollowedStockMovement(
+			new MongoStockMovement(),
+			new MongoSearchOutboxRepository(),
+			new MongoTransactionManager(),
+		);
 		const layers = new MongoInventoryCostLayerRepository();
 		const support = new PurchasingSupport(
 			new MongoInventorySettingsRepository(),
@@ -157,13 +162,7 @@ async function main() {
 			new MongoRoleRepository(),
 			new MongoAdminUserRoleAssignmentRepository(),
 		);
-		const writer = new StockWriter(
-			read,
-			movement,
-			layers,
-			new MongoStockHoldRepository(),
-			new MongoSearchOutboxRepository(),
-		);
+		const writer = new StockWriter(read, movement, layers, new MongoStockHoldRepository());
 		const opening = new OpeningStockService(
 			read,
 			new MongoOpeningStockRepository(),

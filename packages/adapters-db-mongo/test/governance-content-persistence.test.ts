@@ -135,7 +135,9 @@ describe.skipIf(!hasMongoEnv())('governance and content persistence (integration
 				usedThisPeriod: 0,
 				warnThresholdPct: 80,
 				autoDisableAtLimit: false,
+				planPeriod: 'month' as const,
 				periodResetAt: null,
+				stoppedAtLimitAt: null,
 			};
 			const first = await settings.upsertSettings(base);
 			const second = await settings.upsertSettings({
@@ -165,7 +167,9 @@ describe.skipIf(!hasMongoEnv())('governance and content persistence (integration
 				usedThisPeriod: 0,
 				warnThresholdPct: 80,
 				autoDisableAtLimit: false,
+				planPeriod: 'month' as const,
 				periodResetAt: null,
+				stoppedAtLimitAt: null,
 			});
 
 			const results = await Promise.all(

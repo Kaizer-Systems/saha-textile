@@ -517,7 +517,7 @@ describe('Run › Layout', () => {
 			// db-1's agent measured no Redis volume.
 			expect.objectContaining({ part: 'redis', from: 'db-1', sizeGb: null }),
 		]);
-		expect(a.data.quiet).toEqual({ label: 'Tue 03:00', at: '2026-12-08T03:00:00.000Z' });
+		expect(a.data.quiet).toEqual({ label: 'Tue 08:00', at: '2026-12-08T02:30:00.000Z' });
 		// Each data part's size where it runs, else its largest copy; the shop answers, the API is unhealthy.
 		expect(a.data.dataGb).toEqual({ mongo: 5.5, search: 3 });
 		expect(a.data.shop).toEqual({ shop: true, checkout: false });
@@ -646,6 +646,11 @@ describe('Run › Layout', () => {
 		expect(store.auditEntries('saha-textile')[0]?.detail).toMatch(
 			/ · accepted copies-one: “One copy of the API instead of two\.”, accepted by owner on 2026-12-07: One copy for a test day\.$/,
 		);
+		// Half past one at night in India is already the next day there, though not yet in UTC.
+		const night = service(LIVE);
+		night.s.now = () => Date.parse('2026-12-07T20:00:00Z');
+		await night.s.save('s1', 'saha-textile', 'saha-textile', 'production', { pin: PIN, layout: accepted });
+		expect(night.store.auditEntries('saha-textile')[0]?.detail).toContain('accepted by owner on 2026-12-08:');
 		// Saving again with that acceptance in the file keeps it as it was.
 		const kept = service({
 			...LIVE,
@@ -870,10 +875,10 @@ describe('Run › Layout', () => {
 			to: 'db-1',
 			when: 'quiet',
 		});
-		expect(done).toEqual({ message: 'redis moves to db-1 at Tue 03:00 (UTC).', url: null });
+		expect(done).toEqual({ message: 'redis moves to db-1 at Tue 08:00 (India time).', url: null });
 		const v = await quiet.s.view('saha-textile', 'saha-textile', 'production');
 		expect(v.state === 'ok' && v.data.scheduled).toEqual([
-			{ part: 'redis', to: 'db-1', at: '2026-12-08T03:00:00.000Z' },
+			{ part: 'redis', to: 'db-1', at: '2026-12-08T02:30:00.000Z' },
 		]);
 		await vi.advanceTimersByTimeAsync(17 * 3_600_000 + 1000);
 		expect(quiet.gh.sent.at(-1)).toBe(
@@ -1275,6 +1280,13 @@ describe('Run › Layout', () => {
 		});
 		await expect(copy(recent.s, 'search', true)).rejects.toThrow(
 			'The old search copy can be removed from 2026-12-12.',
+		);
+		const night = service({
+			...w,
+			runs: [run(11, 'Move production · search · main', { created_at: '2026-12-05T20:00:00Z' })],
+		});
+		await expect(copy(night.s, 'search', true)).rejects.toThrow(
+			'The old search copy can be removed from 2026-12-13.',
 		);
 	});
 

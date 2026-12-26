@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -9,14 +10,19 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
+import { FEATURES_PAGE, mayChangeFeatures } from '@core/orders/tax-invoices-off';
 import { apiIssues, openPdf, RupeesPipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { askConfirm } from '@features/purchasing/shared/popups';
 
+import { OrderShipEarly } from './order-ship-early';
+
 import type {
+	AdminOrderDetail,
 	StockOutCloseWrite,
 	StockOutNote,
 	StockOutNoteView,
@@ -52,7 +58,9 @@ export const NOTE_ERRORS: Readonly<Record<string, string>> = {
 	stock_out_row_not_found: 'sn_problem_stock_out_row_not_found',
 	stock_out_note_not_checked: 'sn_problem_stock_out_note_not_checked',
 	stock_out_note_has_good_pieces: 'sn_problem_stock_out_note_has_good_pieces',
+	stock_out_nothing_to_invoice: 'mi_nothing',
 	stock_out_order_not_open: 'sn_problem_stock_out_order_not_open',
+	order_held_by_dispute: 'ord_problem_order_held_by_dispute',
 	stock_out_swap_no_spare: 'sn_problem_stock_out_swap_no_spare',
 	stock_out_swap_made_to_order: 'sn_problem_stock_out_swap_made_to_order',
 	order_not_found: 'sn_problem_order_not_found',
@@ -98,7 +106,15 @@ const waitsForNote = (mark: PieceMark): boolean =>
  */
 @Component({
 	selector: 'app-order-stock-out-notes',
-	imports: [TranslocoModule, RupeesPipe, StockQuantityPipe, NgTemplateOutlet, AdminDatePipe],
+	imports: [
+		TranslocoModule,
+		RupeesPipe,
+		StockQuantityPipe,
+		NgTemplateOutlet,
+		AdminDatePipe,
+		RouterLink,
+		OrderShipEarly,
+	],
 	templateUrl: './order-stock-out-notes.html',
 })
 export class OrderStockOutNotes {
@@ -110,8 +126,18 @@ export class OrderStockOutNotes {
 	private readonly auth = inject(AuthStore);
 
 	readonly orderId = input.required<string>();
+	/** The order as the page read it, for the day its customer asked to wait for. */
+	readonly order = input<AdminOrderDetail | null>(null);
 	/** The order is being packed, so a note is expected: the card says so while it is read (OA-21). */
 	readonly expected = input(false);
+	/**
+	 * Settings › Features › Tax invoices is off (the order page's read says so): the pieces can still be checked, but
+	 * no tax invoice can be made, so each open note says where to switch it on and "Make the tax invoice" waits.
+	 */
+	readonly invoicesOff = input(false);
+	/** The person may switch a feature on, so the note offers the way to the Features page. */
+	readonly mayFeatures = computed(() => mayChangeFeatures(this.auth.permissions()));
+	readonly FEATURES_PAGE = FEATURES_PAGE;
 	/** "Make the tax invoice" on a note every piece of which is marked. */
 	readonly makeInvoice = output<StockOutNoteView>();
 	readonly REASONS = REASONS;
@@ -153,13 +179,17 @@ export class OrderStockOutNotes {
 	}
 
 	/** A refusal in words; one that means the screen's copy is old reads the notes again first. */
-	private async refused(error: unknown, noteId: string | null, fallback: string): Promise<void> {
+	private async refused(error: unknown, noteId: string, fallback: string): Promise<void> {
 		const code = apiIssues(error)[0]?.code ?? '';
 		if (NOTE_STALE.includes(code)) {
-			if (noteId) this.revisions.delete(noteId);
+			this.revisions.delete(noteId);
 			await this.refresh();
 		}
-		this.notifier.showError(this.transloco.translate(NOTE_ERRORS[code] ?? fallback));
+		const own = NOTE_ERRORS[code];
+		this.notifier.showError(
+			(own ? this.transloco.translate(own) : orderWords(error, this.transloco)) ??
+				this.transloco.translate(fallback),
+		);
 	}
 
 	private noteOf(noteId: string): StockOutNoteView | undefined {

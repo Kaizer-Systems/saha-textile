@@ -10,7 +10,13 @@ import {
 	type TdsStatementRow,
 } from '../src/ledger/tds-statement';
 
+import { TDS_DUE_DATES } from '../src/templates/starter-packs';
+import { tdsReturnPeriod } from '../src/ledger/tds-due-rules';
+
 import type { TdsReceivable } from '@saha-textile/contracts';
+
+/** The return period a day falls in, by the TDS due-date rules as shipped (RS-TDS-DUE): its last month. */
+const periodOf = (day: string) => tdsReturnPeriod(TDS_DUE_DATES.entries, day.slice(0, 7))?.to ?? null;
 
 /**
  * Brief 26 revision 10, H7: Form 26AS (TRACES' text export, laid out as TRACES' own e-tutorial shows it) and the AIS
@@ -225,11 +231,11 @@ describe('matching a statement to what customers deducted', () => {
 
 	it('ticks a deduction of the same quarter, party, section and tax within ₹1, once each way', () => {
 		const ours = [receivable('tr_1'), receivable('tr_2', { date: '2026-12-01' })];
-		const result = matchTdsStatement(ours, [
-			row({ taxINR: 50.6 }),
-			row({ date: '2026-10-01' }),
-			row({ date: '2026-12-31' }),
-		]);
+		const result = matchTdsStatement(
+			ours,
+			[row({ taxINR: 50.6 }), row({ date: '2026-10-01' }), row({ date: '2026-12-31' })],
+			periodOf,
+		);
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2']);
 		expect(result.missed.map((m) => m.reason)).toEqual(['not_ours']);
 	});
@@ -240,13 +246,17 @@ describe('matching a statement to what customers deducted', () => {
 			receivable('tr_reversed', { reversed: true, date: '2026-12-05' }),
 			receivable('tr_other', { date: '2026-12-06', section: '194C' }),
 		];
-		const result = matchTdsStatement(ours, [
-			row(),
-			row({ status: 'U' }),
-			row({ date: '2026-12-05' }),
-			row({ date: '2026-12-06' }),
-			row({ deductor: 'Someone else', date: '2026-12-06', section: '194C' }),
-		]);
+		const result = matchTdsStatement(
+			ours,
+			[
+				row(),
+				row({ status: 'U' }),
+				row({ date: '2026-12-05' }),
+				row({ date: '2026-12-06' }),
+				row({ deductor: 'Someone else', date: '2026-12-06', section: '194C' }),
+			],
+			periodOf,
+		);
 		expect(result.ticked).toEqual([]);
 		expect(result.missed.map((m) => m.reason)).toEqual([
 			'already_ticked',
@@ -261,30 +271,38 @@ describe('matching a statement to what customers deducted', () => {
 		const result = matchTdsStatement(
 			[receivable('tr_1'), receivable('tr_2'), receivable('tr_3', { section: '' })],
 			[row({ section: '393(1)' }), row({ section: '', status: 'P' }), row({ section: '194C', status: null })],
+			periodOf,
 		);
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
 	});
 
 	it('takes a 2025 Act payment code (1001–1099) as section 393 too, bare or as the AIS writes it, and nothing else of four digits', () => {
 		const ours = ['tr_1', 'tr_2', 'tr_3', 'tr_4'].map((id) => receivable(id, { section: '194J' }));
-		const result = matchTdsStatement(ours, [
-			row({ section: '1023' }),
-			row({ section: 'TDS-1099' }),
-			row({ section: '1001' }),
-			row({ section: '1000' }),
-			row({ section: '1100' }),
-			row({ section: '10234' }),
-		]);
+		const result = matchTdsStatement(
+			ours,
+			[
+				row({ section: '1023' }),
+				row({ section: 'TDS-1099' }),
+				row({ section: '1001' }),
+				row({ section: '1000' }),
+				row({ section: '1100' }),
+				row({ section: '10234' }),
+			],
+			periodOf,
+		);
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
 		expect(result.missed.map((m) => m.reason)).toEqual(['not_ours', 'not_ours', 'not_ours']);
 		// Either side: a deduction we recorded under a payment code matches the old section on the statement.
-		expect(matchTdsStatement([receivable('tr_new', { section: '1023' })], [row()]).ticked).toHaveLength(1);
+		expect(matchTdsStatement([receivable('tr_new', { section: '1023' })], [row()], periodOf).ticked).toHaveLength(
+			1,
+		);
 	});
 
 	it('counts January to March in the financial year’s last quarter', () => {
 		const result = matchTdsStatement(
 			[receivable('tr_jan', { date: '2027-01-10' })],
 			[row({ date: '2027-03-31' }), row({ date: '2027-04-01' })],
+			periodOf,
 		);
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_jan']);
 		expect(result.missed.map((m) => m.reason)).toEqual(['not_ours']);

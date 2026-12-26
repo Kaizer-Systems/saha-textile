@@ -1,12 +1,16 @@
-import type { OrderLine, ParcelPiece, Shipment, ShipmentStatus } from '@saha-textile/contracts';
+import type { Order, OrderLine, OrderStatus, ParcelPiece, Shipment, ShipmentStatus } from '@saha-textile/contracts';
 
 import { roundMoney } from '../pricing/money';
 
 /**
  * Split shipments (owner OD11, 27 Nov). An order ships as one parcel by default; staff may split it into several,
- * each with its own status. The order keeps one status as a whole; it becomes Delivered only when every piece has
- * shipped and every parcel is delivered. Staff and a connected courier move a parcel through the same rule, so the
- * manual path and the courier path converge.
+ * each with its own status. Staff and a connected courier move a parcel through the same rule, so the manual path
+ * and the courier path converge.
+ *
+ * A parcel ends in one of three ways: delivered (with the buyer), returned (it came back to us undelivered) or lost
+ * (the courier lost it, or damaged it on the way). The order keeps one status as a whole, worked out from its parcels
+ * (`orderStatusFromParcels`): once every piece has left and no parcel is still on its way, the order is Delivered when
+ * at least one parcel reached the buyer, and Not delivered when none did.
  */
 
 /** A line as the parcels count it: sets' own lines carry nothing (their pieces are lines of their own). */
@@ -23,6 +27,19 @@ type ParcelShipment = Pick<Shipment, 'lineIds' | 'status' | 'deliveredOn'> & { p
 /** A parcel's status; parcels saved before OD11 have none and read from their delivery day. */
 export function shipmentStatusOf(shipment: Pick<Shipment, 'status' | 'deliveredOn'>): ShipmentStatus {
 	return shipment.status ?? (shipment.deliveredOn ? 'delivered' : 'shipped');
+}
+
+/** The ways a parcel ends without reaching the buyer. */
+export type ParcelEndState = Extract<ShipmentStatus, 'returned' | 'lost'>;
+
+/** The parcel came back to us or was lost: it never reached the buyer and goes no further. */
+export function parcelEnded(status: ShipmentStatus): status is ParcelEndState {
+	return status === 'returned' || status === 'lost';
+}
+
+/** The parcel is still with the courier: neither delivered, nor come back, nor lost. */
+export function parcelOnTheWay(status: ShipmentStatus): status is 'shipped' | 'out_for_delivery' {
+	return status === 'shipped' || status === 'out_for_delivery';
 }
 
 /** The order's lines a parcel can hold, each counted without its left-out pieces (a line left out whole holds none). */
@@ -60,10 +77,15 @@ export interface ShipmentProgress {
 	unshippedLineIds: string[];
 	/** Pieces of each line still waiting for a parcel. */
 	leftByLine: Record<string, number>;
-	/** Parcels not delivered yet. */
+	/** Parcels still on their way: not delivered, not come back, not lost. */
 	undeliveredShipments: number;
+	/** Parcels that came back or were lost. */
+	endedShipments: number;
 	allShipped: boolean;
+	/** Every piece has left, no parcel is still on its way, and at least one parcel reached the buyer. */
 	allDelivered: boolean;
+	/** Every piece has left, no parcel is still on its way, and none reached the buyer (each came back or was lost). */
+	noneDelivered: boolean;
 }
 
 /** How far the order's parcels have gone: "2 of 5 items shipped". */
@@ -91,7 +113,10 @@ export function shipmentProgress(lines: readonly ParcelLine[], shipments: readon
 		leftByLine[line.lineId] = line.quantity - sent;
 		if (sent < line.quantity) unshippedLineIds.push(line.lineId);
 	}
-	const undeliveredShipments = shipments.filter((s) => shipmentStatusOf(s) !== 'delivered').length;
+	const statuses = shipments.map((s) => shipmentStatusOf(s));
+	const undeliveredShipments = statuses.filter(parcelOnTheWay).length;
+	const endedShipments = statuses.filter(parcelEnded).length;
+	const closed = unshippedLineIds.length === 0 && undeliveredShipments === 0 && shipments.length > 0;
 	return {
 		orderItems,
 		shippedItems,
@@ -99,8 +124,51 @@ export function shipmentProgress(lines: readonly ParcelLine[], shipments: readon
 		unshippedLineIds,
 		leftByLine,
 		undeliveredShipments,
+		endedShipments,
 		allShipped: unshippedLineIds.length === 0,
-		allDelivered: unshippedLineIds.length === 0 && undeliveredShipments === 0 && shipments.length > 0,
+		allDelivered: closed && endedShipments < shipments.length,
+		noneDelivered: closed && endedShipments === shipments.length,
+	};
+}
+
+/**
+ * The order's status as its parcels make it. Only an order that has shipped is touched (an order with no parcel, or
+ * one not yet shipped or cancelled, keeps its status):
+ *
+ * - every piece has left and no parcel is on its way: Delivered when at least one parcel reached the buyer (a parcel
+ *   that came back or was lost beside it does not hold the order open), Not delivered when none did;
+ * - otherwise something is still to come, so an order that read Delivered or Not delivered is Shipped again (a parcel
+ *   set back to "on the way"), and an order on its way stays as it is.
+ */
+export function orderStatusFromParcels(
+	status: OrderStatus,
+	lines: readonly ParcelLine[],
+	shipments: readonly ParcelShipment[],
+): OrderStatus {
+	const shipped =
+		status === 'shipped' || status === 'out_for_delivery' || status === 'delivered' || status === 'not_delivered';
+	if (!shipped || !shipments.length) return status;
+	const progress = shipmentProgress(lines, shipments);
+	if (progress.allDelivered) return 'delivered';
+	if (progress.noneDelivered) return 'not_delivered';
+	return status === 'delivered' || status === 'not_delivered' ? 'shipped' : status;
+}
+
+/**
+ * What an order's parcels change on it once one of them moved, ended or was set back: its status as they now make it,
+ * the step in its timeline, and the day it closed (none once it is open again). Null when its status stays.
+ */
+export function orderMovedByParcels(
+	order: Pick<Order, 'status' | 'statusTimeline'> & { lines: readonly ParcelLine[] },
+	shipments: readonly ParcelShipment[],
+	at: string,
+): Pick<Order, 'status' | 'statusTimeline' | 'closedAt'> | null {
+	const status = orderStatusFromParcels(order.status, order.lines, shipments);
+	if (status === order.status) return null;
+	return {
+		status,
+		closedAt: status === 'delivered' || status === 'not_delivered' ? at : null,
+		statusTimeline: [...order.statusTimeline, { status, at }],
 	};
 }
 
@@ -160,11 +228,89 @@ export function parcelProblem(
 	return tooMany ? 'lineAlreadyShipped' : null;
 }
 
-const PARCEL_RANK: Readonly<Record<ShipmentStatus, number>> = { shipped: 0, out_for_delivery: 1, delivered: 2 };
+const PARCEL_RANK: Readonly<Record<'shipped' | 'out_for_delivery' | 'delivered', number>> = {
+	shipped: 0,
+	out_for_delivery: 1,
+	delivered: 2,
+};
 
-/** A parcel only moves forward: Shipped → Out for delivery → Delivered (Out for delivery may be skipped). */
+/**
+ * A parcel only moves forward: Shipped → Out for delivery → Delivered (Out for delivery may be skipped), and from
+ * either step on the way it may end as come back or lost. A parcel that has ended (delivered, come back, lost) moves
+ * nowhere: a wrong mark is put right by `parcelBackOnWay`, with a reason.
+ */
 export function parcelCanMove(from: ShipmentStatus, to: ShipmentStatus): boolean {
-	return PARCEL_RANK[to] > PARCEL_RANK[from];
+	if (!parcelOnTheWay(from)) return false;
+	return parcelEnded(to) || PARCEL_RANK[to] > PARCEL_RANK[from];
+}
+
+/** What marks a parcel as come back or lost: the status, the day, and the line in its own history. */
+export function parcelEndedAs(
+	shipment: Shipment,
+	to: ParcelEndState,
+	on: { day: string; at: string; note: string | null },
+): Shipment {
+	return {
+		...shipment,
+		status: to,
+		endedOn: on.day,
+		events: [...shipment.events, { at: on.at, status: to, note: on.note }],
+	};
+}
+
+/**
+ * A parcel marked delivered, come back or lost by mistake goes back to "on the way": it reads Shipped again, its
+ * delivery day and proof are taken off, and what it was marked as is kept on it with the reason. Null for a parcel
+ * that is on its way already (nothing to put right).
+ */
+export function parcelBackOnWay(
+	shipment: Shipment,
+	why: { at: string; by: string | null; reason: string },
+): Shipment | null {
+	const from = shipmentStatusOf(shipment);
+	if (parcelOnTheWay(from)) return null;
+	return {
+		...shipment,
+		status: 'shipped',
+		deliveredOn: null,
+		endedOn: null,
+		pod: null,
+		corrections: [
+			...shipment.corrections,
+			{
+				at: why.at,
+				by: why.by,
+				from,
+				reason: why.reason,
+				deliveredOn: shipment.deliveredOn,
+				endedOn: shipment.endedOn,
+				pod: shipment.pod,
+			},
+		],
+		events: [...shipment.events, { at: why.at, status: 'shipped', note: why.reason }],
+	};
+}
+
+/**
+ * Why a parcel can't be set back to "on the way" yet: a credit note made for the parcel still stands (it gave the
+ * buyer's money back, or will), or the buyer's return of pieces from it does. Each is undone first, on its own page.
+ * A return made before returns named their parcel counts when it holds a line of this parcel.
+ */
+export function parcelBackOnWayProblem(
+	shipment: Pick<Shipment, 'id' | 'lineIds'> & { pieces?: readonly ParcelPiece[] },
+	standing: {
+		/** The order's credit notes that still stand (`creditNoteStands`). */
+		notes: ReadonlyArray<{ shipmentId: string | null }>;
+		/** The order's returns that are not cancelled. */
+		returns: ReadonlyArray<{ shipmentId: string | null; lines: ReadonlyArray<{ lineId: string }> }>;
+	},
+): 'parcel_has_credit_note' | 'parcel_has_return' | null {
+	if (standing.notes.some((note) => note.shipmentId === shipment.id)) return 'parcel_has_credit_note';
+	const held = new Set(shipment.pieces?.length ? shipment.pieces.map((piece) => piece.lineId) : shipment.lineIds);
+	const returned = standing.returns.some((entry) =>
+		entry.shipmentId ? entry.shipmentId === shipment.id : entry.lines.some((line) => held.has(line.lineId)),
+	);
+	return returned ? 'parcel_has_return' : null;
 }
 
 /** A share of an amount, to the paisa, half away from zero (owner's money rule, 19 Dec 2026). */

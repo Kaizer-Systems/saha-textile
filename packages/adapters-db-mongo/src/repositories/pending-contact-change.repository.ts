@@ -20,7 +20,7 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 		const doc = await PendingContactChangeModel.findOneAndUpdate(
 			{ customerId: pending.customerId },
 			{ $set: mutable, $setOnInsert: { _id } },
-			{ upsert: true, new: true, setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
 		)
 			.lean<PendingContactChangeDoc>()
 			.exec();
@@ -32,11 +32,21 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 		return doc ? toDomain(doc) : null;
 	}
 
-	async recordSend(id: string, sentAt: string, expiresAt: string): Promise<PendingContactChange | null> {
+	/** The count seen before is part of the match, so of several presses that read the same count one gets the send. */
+	async claimSend(
+		id: string,
+		claim: { newValue: string; sendsBefore: number; sentAt: string; expiresAt: string },
+	): Promise<PendingContactChange | null> {
 		const doc = await PendingContactChangeModel.findOneAndUpdate(
-			{ _id: id },
-			{ $inc: { sends: 1 }, $set: { lastSentAt: new Date(sentAt), expiresAt: new Date(expiresAt) } },
-			{ new: true },
+			{ _id: id, newValue: claim.newValue, sends: claim.sendsBefore },
+			{
+				$set: {
+					sends: claim.sendsBefore + 1,
+					lastSentAt: new Date(claim.sentAt),
+					expiresAt: new Date(claim.expiresAt),
+				},
+			},
+			{ returnDocument: 'after' },
 		)
 			.lean<PendingContactChangeDoc>()
 			.exec();
@@ -48,13 +58,20 @@ export class MongoPendingContactChangeRepository implements PendingContactChange
 	 *
 	 * The single-use guarantee: two confirmations racing the same proof would otherwise both read
 	 * a live record and both swap. The loser gets `null` and is told the change expired, which is
-	 * true from where it is standing.
+	 * true from where it is standing. The proved field and value are part of the match, so a change
+	 * started again for another address is never confirmed by the older address's code.
 	 */
-	async consume(id: string): Promise<PendingContactChange | null> {
+	async consume(
+		id: string,
+		proven: { field: PendingContactChange['field']; newValue: string },
+	): Promise<PendingContactChange | null> {
 		// Joins the confirmation's transaction through the async context, so that spending the
 		// proof, moving the value and writing the audit row are one commit: a later failure puts
 		// the record back rather than leaving somebody with no proof and no change.
-		const doc = await PendingContactChangeModel.findOneAndDelete({ _id: id }, { session: sessionFrom() })
+		const doc = await PendingContactChangeModel.findOneAndDelete(
+			{ _id: id, field: proven.field, newValue: proven.newValue },
+			{ session: sessionFrom() },
+		)
 			.lean<PendingContactChangeDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;

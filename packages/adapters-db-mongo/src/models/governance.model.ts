@@ -4,10 +4,13 @@ import {
 	AuditSeverity,
 	MessageOutboxStatus,
 	NotificationCategory,
+	NotificationPlanPeriod,
 	NotificationChannel,
 	NotificationTemplateStatus,
 } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
+
+import { IS_TEXT } from './is-text';
 
 /**
  * Audit trail (`auditLogs`) — append-only at the application level.
@@ -54,10 +57,14 @@ const AuditLogSchema = new Schema<AuditLogDoc>(
 	{ collection: 'auditLogs', timestamps: { createdAt: true, updatedAt: false } },
 );
 
-/** "What did this admin do" and "what happened to this record" are the two audit reads. */
-AuditLogSchema.index({ actorUserId: 1, createdAt: -1 });
-AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
-AuditLogSchema.index({ action: 1, createdAt: -1 });
+/**
+ * The whole trail, "what did this admin do", "what happened to this record" and "who did this". Each holds the list's own
+ * order to the end, the entry's id for entries of one moment included, so no page of it is sorted in memory.
+ */
+AuditLogSchema.index({ createdAt: -1, _id: -1 });
+AuditLogSchema.index({ actorUserId: 1, createdAt: -1, _id: -1 });
+AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1, _id: -1 });
+AuditLogSchema.index({ action: 1, createdAt: -1, _id: -1 });
 /** The retention job sweeps one tier at a time; no TTL, because the window differs by tier. */
 AuditLogSchema.index({ retentionTier: 1, createdAt: 1 });
 
@@ -74,7 +81,9 @@ export interface NotificationChannelSettingsDoc {
 	usedThisPeriod: number;
 	warnThresholdPct: number;
 	autoDisableAtLimit: boolean;
+	planPeriod: string;
 	periodResetAt: Date | null;
+	stoppedAtLimitAt: Date | null;
 	updatedAt?: Date;
 }
 
@@ -88,7 +97,9 @@ const NotificationChannelSettingsSchema = new Schema<NotificationChannelSettings
 		usedThisPeriod: { type: Number, default: 0 },
 		warnThresholdPct: { type: Number, default: 80 },
 		autoDisableAtLimit: { type: Boolean, default: false },
+		planPeriod: { type: String, enum: NotificationPlanPeriod.options, default: 'month' },
 		periodResetAt: { type: Date, default: null },
+		stoppedAtLimitAt: { type: Date, default: null },
 	},
 	{ collection: 'notificationChannelSettings', timestamps: { createdAt: false, updatedAt: true } },
 );
@@ -176,6 +187,8 @@ export interface MessageOutboxDoc {
 	claimedAt?: Date;
 	createdAt: Date;
 	sentAt: Date | null;
+	/** When the provider's delivery report that set `delivered` or `undelivered` arrived (database clock). */
+	deliveryReportedAt?: Date | null;
 }
 
 const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
@@ -197,6 +210,7 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 		idempotencyKey: { type: String, default: null },
 		claimedAt: { type: Date },
 		sentAt: { type: Date, default: null },
+		deliveryReportedAt: { type: Date, default: null },
 	},
 	{ collection: 'messageOutbox', timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -204,11 +218,18 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 /** Retry safety: one row per idempotency key. Partial, because most sends have none. */
 MessageOutboxSchema.index(
 	{ idempotencyKey: 1 },
-	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } },
 );
-MessageOutboxSchema.index({ channel: 1, category: 1, createdAt: -1 });
-MessageOutboxSchema.index({ userId: 1, createdAt: -1 });
-MessageOutboxSchema.index({ status: 1, createdAt: -1 });
+/** The message log, whole and by what it is filtered by: its own order to its end, so no page is sorted in memory. */
+MessageOutboxSchema.index({ createdAt: -1, _id: -1 });
+MessageOutboxSchema.index({ channel: 1, category: 1, createdAt: -1, _id: -1 });
+MessageOutboxSchema.index({ userId: 1, createdAt: -1, _id: -1 });
+MessageOutboxSchema.index({ status: 1, createdAt: -1, _id: -1 });
+/** A delivery report finds its message by the provider's id on its channel (`recordDelivery`). Most rows have none. */
+MessageOutboxSchema.index(
+	{ providerMessageId: 1, channel: 1 },
+	{ partialFilterExpression: { providerMessageId: IS_TEXT } },
+);
 
 export const MessageOutboxModel: Model<MessageOutboxDoc> =
 	(models.MessageOutbox as Model<MessageOutboxDoc>) ?? model<MessageOutboxDoc>('MessageOutbox', MessageOutboxSchema);

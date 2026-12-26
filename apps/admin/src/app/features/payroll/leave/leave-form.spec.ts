@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { PAYROLL_REFUSALS } from '../payroll-refusals.testing';
 import { LeaveForm } from './leave-form';
 
 import type { AttendanceDay, LeaveFormType, LeaveFormView, LeavePick, PersonCalendar } from '@saha-textile/contracts';
@@ -43,6 +44,7 @@ const type = (key: string, over: Partial<LeaveFormType> = {}): LeaveFormType => 
 const FORM: LeaveFormView = {
 	employee: { id: 'rina', name: 'Rina Das', code: 'ST-002', locationId: 'g', locationName: 'Gariahat store' },
 	today: '2026-12-02',
+	open: { first: null, last: null },
 	outcome: 'self',
 	approvers: [{ name: 'Subhajit Mondal', role: 'Store manager' }],
 	types: [
@@ -181,7 +183,7 @@ async function make(options: Options = {}) {
 		imports: [
 			LeaveForm,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {}, bn: {} },
+				langs: { en: PAYROLL_REFUSALS, bn: {} },
 				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -316,6 +318,19 @@ describe('the leave form (L A)', { timeout: 20_000 }, () => {
 		expect(f.rows().map((r) => r.day)).not.toContain('2026-12-20');
 	});
 
+	it('greys the days leave can’t reach: too far back and too far ahead (date rules)', async () => {
+		const { f, press } = await make({ form: { open: { first: '2026-12-14', last: '2026-12-16' } } });
+		for (const day of ['2026-12-12', '2026-12-14', '2026-12-16', '2026-12-17']) await press(day);
+		expect(f.picks().map((p) => p.day)).toEqual(['2026-12-14', '2026-12-16']);
+		// Days handed in from a calendar are said to be outside, never silently kept.
+		const sent = await make({
+			form: { open: { first: '2026-12-14', last: null } },
+			start: [{ day: '2026-12-11', part: 'full' }],
+		});
+		expect(text(sent.find('#lv_total'))).toBe('lv_why_too_far_back');
+		expect(sent.find<HTMLButtonElement>('#lv_save')?.disabled).toBe(true);
+	});
+
 	it('turns halves into whole days when a type taken in whole days is picked, and says why', async () => {
 		const { f, press, find, fixture } = await make();
 		await press('2026-12-14');
@@ -366,7 +381,7 @@ describe('the leave form (L A)', { timeout: 20_000 }, () => {
 		const bad = await make({ saveFails: true });
 		await bad.press('2026-12-14');
 		await bad.f.save();
-		expect(bad.notifier.showError).toHaveBeenCalledWith('payroll_problem_leave_not_enough');
+		expect(bad.notifier.showError).toHaveBeenCalledWith('Not enough leave left of this type.');
 		expect(bad.f.busy()).toBe(false);
 	});
 
@@ -378,12 +393,14 @@ describe('the leave form (L A)', { timeout: 20_000 }, () => {
 		expect(ok.notifier.showSuccess).toHaveBeenCalledWith('cal_withdrawn');
 		const bad = await make({ withdrawFails: true });
 		await bad.f.withdraw('2026-12-09');
-		expect(bad.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_nothing_waiting');
+		expect(bad.notifier.showError).toHaveBeenCalledWith('Nothing waits on that day any more.');
 	});
 
 	it('shows one line in words when the form can’t be read, and ticks the clock each minute', async () => {
 		const { find, f, fixture } = await make({ form: 'fails' });
-		expect(text(find('#lv_problem'))).toBe('payroll_problem_attendance_no_employee');
+		expect(text(find('#lv_problem'))).toBe(
+			"Your login isn't linked to an employee. Ask the accountant to link it on your employee record.",
+		);
 		const before = f.now();
 		vi.advanceTimersByTime(60_000);
 		expect(f.now()).not.toBe(before);

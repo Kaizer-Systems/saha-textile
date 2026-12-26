@@ -62,6 +62,7 @@ const harness = (lines: CartLine[] = []) => {
 		new CartService(carts as never, config),
 		{ cartRead: vi.fn() } as never,
 		giftCards as never,
+		{ listKeepingPieces: async () => [] },
 	);
 	return { service, carts, giftCards };
 };

@@ -121,28 +121,26 @@ export class CartService {
 	 * Requires the raw `st_guest` cookie — a guessed cart id alone is not enough.
 	 * Stolen cookies that already belong to another user are ignored (no leak, no merge).
 	 * Duplicate lines (same product/variation/addons) have quantities summed. A merged line
-	 * that no longer fits the stock stays in the cart and reads as `limited`.
+	 * that no longer fits the stock stays in the cart and reads as `limited`. The merge happens once
+	 * however many requests ask for it (`CartRepository.adoptGuestCart`).
 	 */
 	async mergeGuestCartForUser(userId: string, guestTokenRaw: string | null | undefined): Promise<Cart | null> {
 		if (!guestTokenRaw) return this.carts.findByUserId(userId);
 
 		const guest = await this.findGuestCart(guestTokenRaw);
-		if (!guest || guest.userId) {
+		if (!guest || guest.userId || !guest.guestToken) {
 			// Missing, already adopted, or bound to someone else — never leak which.
 			return this.carts.findByUserId(userId);
 		}
 
-		const owned = await this.carts.findByUserId(userId);
-		if (!owned) {
-			guest.userId = userId;
-			guest.guestToken = null;
-			return this.carts.save(guest);
-		}
-
-		owned.lines = mergeCartLines(owned.lines, guest.lines);
-		await this.carts.save(owned);
-		await this.carts.deleteById(guest.id);
-		return owned;
+		// The guest bag is claimed before its lines are added, and both are one step in the store: two tabs signing in
+		// together, a double submit, two API copies or a retry after a stop add the guest's lines once.
+		return this.carts.adoptGuestCart({
+			guestCartId: guest.id,
+			guestTokenHash: guest.guestToken,
+			userId,
+			merge: mergeCartLines,
+		});
 	}
 }
 

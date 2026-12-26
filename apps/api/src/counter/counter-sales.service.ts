@@ -8,16 +8,21 @@ import {
 	Injectable,
 	Optional,
 } from '@nestjs/common';
-import type {
-	AdminCartLine,
-	CounterSale,
-	CounterSaleWrite,
-	Order,
-	OrderAddress,
-	OrderLine,
-	OrderPayment,
+import {
+	type AdminCartLine,
+	type CounterSale,
+	type CounterSaleWrite,
+	type Customer,
+	normalisePhone,
+	type Order,
+	type OrderAddress,
+	type OrderLine,
+	type OrderPayment,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	buyerPhoneFrom,
+	cashBuyerOf,
 	GST_LAW_SET,
 	istDay,
 	orderBalance,
@@ -28,6 +33,7 @@ import {
 	type LocationRepository,
 	type OrderPaymentRepository,
 	roundMoney,
+	type TransactionContext,
 	type TransactionManagerPort,
 	wholeRupees,
 } from '@saha-textile/core-domain';
@@ -38,6 +44,7 @@ import { AdminCartService } from '../admin-orders/admin-cart.service';
 import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { CashService } from '../cash/cash.service';
 import { CommissionEntriesService } from '../commission/commission-entries.service';
 import { paidByOf } from '../commission/commission-sale';
@@ -53,9 +60,12 @@ import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
-import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
+import { ReturnableAtSale } from '../orders/returnable-at-sale';
+import { saleOnLine } from '../orders/sale-on-line';
+import { counterSaleKey, isSameSale } from './counter-repeat';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -92,6 +102,7 @@ function treeLine(line: AdminCartLine): TreeLine {
 		quantity: line.quantity,
 		soldBy: line.soldBy,
 		unitPriceINR: line.unitPriceINR,
+		sale: line.sale,
 		mrpINR: line.mrpINR,
 		setHeading: line.setHeading,
 		children: line.children,
@@ -116,10 +127,8 @@ export function counterLines(lines: readonly AdminCartLine[], at: string, actorI
 			lineTotalINR: line.lineTotalINR,
 			lineTotalPaid: line.lineTotalINR,
 			pricing: {
-				regularUnitINR: line.unitPriceINR,
+				...saleOnLine(line.sale, line.unitPriceINR),
 				mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
-				saleUnitINR: null,
-				saleEventId: null,
 				zoneRule: null,
 				discounted: false,
 				addOnsZonePriced: line.addOnsZonePriced,
@@ -172,6 +181,9 @@ interface CounterPick {
  * payment lands where it was taken: cash in the store's day-sheet box (its sheet must be open), UPI and card in the
  * clearing ledger. All of it in one transaction; the cash line arrives on the sheet by itself.
  */
+/** How many order numbers a counter sale tries when each is already given. */
+const ORDER_NUMBER_TRIES = 5;
+
 @Injectable()
 export class CounterSalesService {
 	constructor(
@@ -183,9 +195,11 @@ export class CounterSalesService {
 		private readonly numbers: DocumentNumbersService,
 		private readonly templates: AccountsTemplatesService,
 		private readonly cash: CashService,
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'create'>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'save'>,
-		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findByPhone'>,
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orders: Pick<AdminOrderRepository, 'create' | 'findById' | 'findByIdempotencyKey'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'save' | 'listByOrder'>,
+		@Inject(CUSTOMER_REPOSITORY) private readonly customers: Pick<CustomerRepository, 'findByPhone' | 'findById'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(CASH_REPOSITORY) private readonly cashRepo: Pick<CashRepository, 'boxes' | 'openSheet'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
@@ -206,6 +220,15 @@ export class CounterSalesService {
 			CommissionEntriesService,
 			'salesmanAt' | 'withCategories' | 'ready' | 'decide' | 'earn'
 		> | null = null,
+		/**
+		 * A-65: the buyer's cash of the day, at every place, against the income-tax limit. The app always wires it (a
+		 * missing provider stops the start); a service built by hand judges this bill's own cash alone.
+		 */
+		@Inject(CashReceiptLimit)
+		private readonly cashReceipts: Pick<CashReceiptLimit, 'refuseOver'> | null = null,
+		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
+		@Inject(ReturnableAtSale)
+		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
 	) {}
 
 	/**
@@ -236,16 +259,94 @@ export class CounterSalesService {
 		return out;
 	}
 
+	/** A counter bill as its sale answered: the order, its tax invoice and its payments. */
+	private answerOf(
+		order: Order,
+		invoice: Pick<TaxInvoice, 'id' | 'number'>,
+		payments: readonly OrderPayment[],
+		at: Pick<CounterSaleWrite, 'cashHandedINR' | 'print'>,
+	): CounterSale {
+		const cashINR = round2(payments.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amountINR, 0));
+		return {
+			orderId: order.id,
+			orderNumber: order.orderNumber,
+			invoiceId: invoice.id,
+			invoiceNumber: invoice.number,
+			totalINR: order.totalINR,
+			changeINR: cashINR > 0 ? Math.max(0, round2(at.cashHandedINR - cashINR)) : 0,
+			receiptNumbers: payments.flatMap((p) => (p.receiptNumber ? [p.receiptNumber] : [])),
+			print: at.print,
+		};
+	}
+
+	/** The bill an exchange already made, read again for a repeat of the exchange. */
+	async saleOf(orderId: string): Promise<CounterSale> {
+		const order = (await this.orders.findById(orderId)) as Order;
+		const [invoice] = await this.invoices.listForOrder(orderId);
+		// The credit note's own cash paid the bill, so nothing was handed over and there is no change.
+		return this.answerOf(order, invoice as TaxInvoice, await this.payments.listByOrder(orderId), {
+			cashHandedINR: 0,
+			print: 'roll80',
+		});
+	}
+
+	/**
+	 * The bill already made under this write's key, as its first press answered; null when there is none. A bill made
+	 * with other items, payments or buyer is refused, naming it: the screen changed after an answer that never came.
+	 */
+	private async madeBefore(write: CounterSaleWrite): Promise<CounterSale | null> {
+		const order = await this.orders.findByIdempotencyKey(counterSaleKey(write.requestKey));
+		if (!order) return null;
+		// One after the other: a counter sale inside an exchange runs in the exchange's transaction.
+		const payments = await this.payments.listByOrder(order.id);
+		const invoice = (await this.invoices.listForOrder(order.id))[0] as TaxInvoice;
+		if (!isSameSale(write, order, payments))
+			throw new ConflictException(
+				accountsRefusal('counter_sale_already_made', { number: order.orderNumber, invoice: invoice.number }),
+			);
+		return this.answerOf(order, invoice, payments, write);
+	}
+
+	/**
+	 * Sells, invoices and takes payment, once for each bill: the key the counter made for the bill is the order's own
+	 * (`ONCE_PER`: one order per key), so a second press is answered with the first one's bill before anything is
+	 * priced. A press that lost to another at the same moment, for whatever reason (the key, the last piece in the
+	 * shop), finds the bill that was made and answers with it.
+	 */
 	async sell(
 		write: CounterSaleWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 		/** The credit note of an exchange this sale is the "going out" half of (P3, P4). */
 		exchangeOf: string | null = null,
+		/** The part of an exchange's cash that is its credit note's money: it goes round the till, and nobody hands it over. */
+		fromCreditINR = 0,
+		/** The buyer of an exchange's first bill, whose account the new bill keeps. */
+		firstBuyer: Order['buyer'] | null = null,
 	): Promise<CounterSale> {
 		const access = await this.cash.access(principal);
 		if (!access.all && !access.locationIds.includes(write.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const made = await this.madeBefore(write);
+		if (made) return made;
+		try {
+			return await this.make(write, access.userId, now, exchangeOf, fromCreditINR, firstBuyer);
+		} catch (error) {
+			// An exchange's bill is undone with the exchange, which answers its own repeat.
+			const first = exchangeOf ? null : await this.madeBefore(write);
+			if (first) return first;
+			throw error;
+		}
+	}
+
+	private async make(
+		write: CounterSaleWrite,
+		actorId: string | null,
+		now: Date,
+		exchangeOf: string | null,
+		fromCreditINR: number,
+		firstBuyer: Order['buyer'] | null,
+	): Promise<CounterSale> {
 		const store = (await this.locations.list()).find((l) => l.id === write.locationId);
 		if (!store?.active) throw refuse('location_unknown');
 		// Sold by (S4, the owner's note on R3-2): required on every counter sale, commission on or off, and only one of
@@ -259,8 +360,8 @@ export class CounterSalesService {
 			now,
 			write.locationId,
 		);
-		const blocked = priced.lines.find((line) => line.problem && line.problem !== 'limited');
-		if (blocked) throw refuse(`counter_line_problem:${blocked.problem}:${blocked.sku}`);
+		for (const { problem, sku } of priced.lines)
+			if (problem && problem !== 'limited') throw refuse(`counter_line_problem:${problem}:${sku}`);
 		// The whole-rupee rule (owner, 19 Dec 2026): what the counter takes is a whole rupee, half up; the paise are
 		// the tax invoice's own Round off, posted to Rounding off with it.
 		const goodsINR = round2(priced.subtotalINR);
@@ -270,25 +371,40 @@ export class CounterSalesService {
 		const paidINR = round2(write.payments.reduce((sum, p) => sum + p.amountINR, 0));
 		if (Math.abs(paidINR - totalINR) > 0.005) throw refuse('counter_payments_dont_add_up');
 		const addressLimit = await this.buyerAddressLimit(istDay(now));
+		// The refusal carries the limit in force (rule data), so the screen's words never spell a figure of their own;
+		// none is sent when no limit is in force and only the GSTIN asks for the address.
 		if (buyerAddressNeeded(write.buyer.gstin, totalINR, addressLimit) && !write.buyer.address)
-			throw refuse('counter_address_needed');
+			throw new BadRequestException(
+				accountsRefusal(
+					'counter_address_needed',
+					addressLimit === null ? undefined : { limitINR: addressLimit },
+				),
+			);
+		const phone = buyerPhoneFrom(write.buyer.phone, normalisePhone);
+		// A phone typed at the till is a number or it is refused. One that was not typed here stops no sale and is kept as
+		// it stands: a business's, from its own record, and an exchange's, from the first bill.
+		if (phone.mobileAsTyped && !write.buyer.gstin && !exchangeOf)
+			throw new BadRequestException(accountsRefusal('counter_phone_unreadable', { phone: write.buyer.phone }));
 		const cashINR = round2(
 			write.payments.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amountINR, 0),
 		);
+		/** A-65: cash the buyer hands over now, which is what the income-tax limit is about. */
+		const receivedINR = Math.max(0, round2(cashINR - fromCreditINR));
 		const cashLimit = await this.templates.limitOn('cash_receipt_one_person', istDay(now));
-		if (cashLimit !== null && cashINR >= cashLimit) throw refuse('cash_receipt_over_limit');
+		if (cashLimit !== null && receivedINR >= cashLimit)
+			throw new BadRequestException(accountsRefusal('cash_receipt_over_limit', { limitINR: cashLimit }));
 		if (cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
 		const tillLedger = cashINR > 0 ? await this.openTill(write.locationId) : null;
-		const picks = await this.picks(write, access.userId);
+		const picks = await this.picks(write, actorId);
 		const chart = await this.ledger.chart();
 		const clearing = chart.ledgers.find((l) => l.active && rolesOf(l).includes('upi_card_clearing'))?.id ?? null;
 		// The shared UPI and card clearing is needed only by a payment whose method row holds no clearing of its own.
 		if (write.payments.some((p, i) => p.method !== 'cash' && !picks[i]?.ledgerId) && !clearing)
 			throw refuse('voucher_problem:role_not_mapped:upi_card_clearing');
-		const customer = write.buyer.phone ? await this.customers.findByPhone(write.buyer.phone) : null;
+		const customer = await this.accountOf(write.buyer.phone, firstBuyer);
 		const at = now.toISOString();
-		const actorId = access.userId;
-		const lines = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		const sold = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		// The commission ledgers are made at first use, before the sale's transaction.
 		const commissionLedgers = await commission.ready(actorId);
 		const address = counterAddress(write.buyer.name, write.buyer.address, store);
@@ -321,16 +437,18 @@ export class CounterSalesService {
 				customerId: customer?.id ?? null,
 				businessId: null,
 				name: write.buyer.name || customer?.displayName || 'Counter sale',
+				businessName: null,
 				email: customer?.email ?? null,
-				mobile: write.buyer.phone || null,
+				...phone,
 				gstin: write.buyer.gstin || null,
+				taxId: null,
 			},
 			addresses: {
 				billing: address,
 				delivery: address,
 				billingSameAsDelivery: true,
 				addressInIndia: null,
-				invoice: { source: 'none', address: null, needed: false, addedBy: null, confirmedHow: null },
+				invoice: { source: 'none', address: null, needed: false, addedBy: null, confirmedHow: null, at: null },
 			},
 			currencyRecord: {
 				code: 'INR',
@@ -369,12 +487,17 @@ export class CounterSalesService {
 			createdAt: at,
 			updatedAt: at,
 			shipsFromLocationId: write.locationId,
-		} as unknown as Omit<Order, 'id' | 'orderNumber'>;
-		return this.tx.withTransaction(async (context) => {
+		};
+		const sell = async (context: TransactionContext) => {
+			// A-65: this bill's cash beside the same buyer's other cash today, added up in the sale's own transaction.
+			await this.cashReceipts?.refuseOver(
+				{ day: istDay(now), buyer: cashBuyerOf(base), cashINR: receivedINR },
+				context,
+			);
 			const orderNumber = await this.numbers.orderNumber(context, now);
 			// Whether commission is worked out for this bill is read inside the transaction, never before it.
 			const decision = await commission.decide(salesman, write.locationId, context);
-			let order = {
+			let order: Order = {
 				...base,
 				id: `ord_${randomUUID()}`,
 				orderNumber,
@@ -386,7 +509,7 @@ export class CounterSalesService {
 					code: salesman.code,
 					commissionOn: decision.on,
 				},
-			} as Order;
+			};
 			// §8: the pieces are taken at the store, and only while the store itself holds them free.
 			await this.stock.reserve(order, order.lines, actorId, context, at, { guardLocation: true });
 			order = { ...order, lines: order.lines.map((line) => ({ ...line, held: line.role !== 'bundle' })) };
@@ -401,7 +524,7 @@ export class CounterSalesService {
 					unitCostINR: (line.lineId ? costs.get(line.lineId) : undefined) ?? line.unitCostINR ?? null,
 				})),
 			};
-			const saved = await this.orders.create(order, `counter:${order.id}`, context, metaOf(order));
+			const saved = await this.orders.create(order, counterSaleKey(write.requestKey), context, metaOf(order));
 			const invoice = await this.invoices.issueAtCounter(saved, actorId, at, context);
 			// S6: commission is earned on the bill, in the sale's own transaction (nothing while it is off).
 			await commission.earn(
@@ -417,7 +540,7 @@ export class CounterSalesService {
 				},
 				context,
 			);
-			const receiptNumbers: string[] = [];
+			const taken: OrderPayment[] = [];
 			for (const [i, pay] of write.payments.entries()) {
 				const picked = picks[i];
 				const paymentId = `pay_${randomUUID()}`;
@@ -433,7 +556,6 @@ export class CounterSalesService {
 					},
 					context,
 				);
-				receiptNumbers.push(receiptNumber);
 				const payment = {
 					id: paymentId,
 					orderId: saved.id,
@@ -467,21 +589,34 @@ export class CounterSalesService {
 					recordedAt: at,
 				} as OrderPayment;
 				await this.payments.save(payment, context);
+				taken.push(payment);
 				if (picked)
 					await this.paymentMethods?.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 				await this.books.paymentReceived(payment, saved, context, actorId, { keepCustomerPayment: false });
 			}
-			return {
-				orderId: saved.id,
-				orderNumber: saved.orderNumber,
-				invoiceId: invoice.id,
-				invoiceNumber: invoice.number,
-				totalINR,
-				changeINR: cashINR > 0 ? round2(write.cashHandedINR - cashINR) : 0,
-				receiptNumbers,
-				print: write.print,
-			};
-		});
+			return this.answerOf(saved, invoice, taken, write);
+		};
+		// B-24: an order number that is already given does not stop the sale. The whole sale was undone with its
+		// transaction, so the number is skipped and the sale made again with the next one (an order number is not a
+		// GST series, so it may skip); every paper of the sale is numbered in the try that is kept.
+		for (let attempt = 1; ; attempt += 1) {
+			try {
+				return await this.tx.withTransaction(sell);
+			} catch (error) {
+				if (!isOrderNumberClash(error) || attempt === ORDER_NUMBER_TRIES) throw error;
+				await this.numbers.skipOrderNumber(now);
+			}
+		}
+	}
+
+	/**
+	 * The account a bill is linked to: the one whose phone is exactly what the counter sent, or, for an exchange, the
+	 * first bill's own, while it is still there.
+	 */
+	private async accountOf(phone: string, firstBuyer: Order['buyer'] | null): Promise<Customer | null> {
+		if (!firstBuyer) return phone ? this.customers.findByPhone(phone) : null;
+		const account = firstBuyer.customerId ? await this.customers.findById(firstBuyer.customerId) : null;
+		return account?.status === 'deleted' ? null : account;
 	}
 
 	/** The store's day-sheet box with its sheet open: where counter cash lands. */

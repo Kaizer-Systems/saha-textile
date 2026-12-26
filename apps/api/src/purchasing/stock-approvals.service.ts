@@ -6,12 +6,21 @@ import {
 	adjustmentRefusal,
 	formatQuantity,
 	formatRupees,
+	freeToSell,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { ADJUSTMENT_REQUEST_REPOSITORY } from '../infra/tokens';
-import { PurchasingSupport, actorOf, canSeeCost, missing, refuse } from './purchasing-support';
+import {
+	PurchasingSupport,
+	actorOf,
+	canSeeCost,
+	missing,
+	refuse,
+	refuseProblem,
+	stockShortHere,
+} from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockCountsService } from './stock-counts.service';
 import { REASON_WORDS } from './stock.service';
@@ -91,16 +100,21 @@ export class StockApprovalsService {
 		if (!request.variantId || !request.action) throw refuse('request_incomplete', 'This request names no item.');
 		const fact = await this.writer.facts(request.variantId);
 		const hold = request.holdId ? await this.writer.holdById(request.holdId) : null;
-		// Stock may have moved since it was asked for: the same rules apply now.
+		// Stock may have moved since it was asked for: the same rules apply now, on the stock of the place the change
+		// happens at (§1: where it was asked for; one asked before then, the default stock location), as asking judged it.
+		const place = await this.writer.placeOf(request.locationId);
+		const here = await this.writer.stockAt(fact, place);
+		if (request.action === 'remove' && !hold && fact.tracked && request.quantity > freeToSell(here))
+			throw stockShortHere({ ...fact, place: await this.writer.placeName(place), here });
 		const refusal = adjustmentRefusal({
 			action: request.action,
 			quantity: request.quantity,
-			facts: { onHand: fact.onHand, held: fact.held, reserved: fact.reserved },
+			facts: here,
 			soldBy: fact.soldBy,
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		if (refusal) throw refuse('adjustment_refused', refusal);
+		if (refusal) throw refuseProblem(refusal);
 		const requester = request.requestedByName ?? (await this.support.nameOf(request.requestedBy));
 		const decided = await this.support
 			.inTransaction(async (context) => {
@@ -129,8 +143,7 @@ export class StockApprovalsService {
 						actor: request.requestedBy,
 						approver: actor,
 						source: 'manual_adjustment',
-						// §1: at the place it was asked for (one asked before then: the default stock location).
-						locationId: request.locationId ?? null,
+						locationId: place,
 					},
 					context,
 				);
@@ -175,13 +188,13 @@ export class StockApprovalsService {
 				);
 				return next;
 			})
-			.catch((error: unknown) => {
+			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					throw refuse('stock_moved_meanwhile', 'Stock changed meanwhile. Reload and decide again.');
+					const short = await this.writer.shortHere(error, fact);
+					throw short ?? refuse('stock_moved_meanwhile', 'Stock changed meanwhile. Reload and decide again.');
 				}
 				throw error;
 			});
-		await this.writer.refreshShop([fact.productId]);
 		return decided;
 	}
 
@@ -193,7 +206,7 @@ export class StockApprovalsService {
 		const actor = actorOf(principal);
 		const text = reason.trim();
 		if (text.length < 3)
-			throw refuse('reason_required', 'Say why, so the requester knows what to do next.', 'reason');
+			throw refuse('reject_reason_required', 'Say why, so the requester knows what to do next.', 'reason');
 		const request = await this.pending(id, actor);
 		const name = await this.support.nameOf(actor);
 		const requester = request.requestedByName ?? (await this.support.nameOf(request.requestedBy));

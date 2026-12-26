@@ -16,6 +16,11 @@ export interface IMenu {
 	level?: number;
 	acl_permission?: string[];
 	permission?: string[];
+	/**
+	 * The page's own read covers the whole company, so the server opens it only for someone whose locations are
+	 * every location: the menu lists it only for them (a rule about locations, beside the permission).
+	 */
+	every_location?: boolean;
 }
 
 export interface IBadges {

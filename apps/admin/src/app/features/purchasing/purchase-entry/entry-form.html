@@ -59,6 +59,9 @@
 					<p class="help-text">
 						{{ (purchaseOrderId() ? 'pe_order_help_chosen' : 'pe_order_help') | transloco }}
 					</p>
+					@if (fieldErrors()['purchaseOrderId']; as problem) {
+					<div class="invalid-feedback d-block">{{ problem }}</div>
+					}
 				</app-form-fields>
 				<app-form-fields
 					[label]="'supplier'"
@@ -90,6 +93,8 @@
 					</p>
 					} @else if (touched() && !supplierId()) {
 					<div class="invalid-feedback d-block">{{ 'pe_supplier_required' | transloco }}</div>
+					} @if (fieldErrors()['supplierId']; as problem) {
+					<div class="invalid-feedback d-block">{{ problem }}</div>
 					}
 				</app-form-fields>
 				<app-form-fields
@@ -141,16 +146,20 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="pe_bill_date"
-						type="date"
-						[class.is-invalid]="!!dates().refusal"
-						[ngModel]="billDate()"
-						(ngModelChange)="billDate.set($event); changed()"
+					<app-date-box
+						boxId="pe_bill_date"
+						field="purchase.billDate"
+						[refused]="!!dates().refusal || !!fieldErrors()['billDate']"
+						[record]="entry()?.id"
+						[required]="true"
+						[filled]="isNew"
+						[value]="billDate()"
+						(valueChange)="billDate.set($event); changed()"
 					/>
 					@if (dates().refusal; as refusal) {
 					<div class="invalid-feedback d-block">{{ refusal.key | transloco: refusal.params }}</div>
+					} @if (fieldErrors()['billDate']; as problem) {
+					<div class="invalid-feedback d-block">{{ problem }}</div>
 					} @for (warning of dates().warnings; track warning) {
 					<p class="help-text text-warning">
 						<i class="ri-error-warning-line"></i>
@@ -165,15 +174,20 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
-						id="pe_received"
-						type="date"
-						[max]="today"
-						[ngModel]="goodsReceivedOn()"
-						(ngModelChange)="goodsReceivedOn.set($event); changed()"
+					<app-date-box
+						boxId="pe_received"
+						field="purchase.goodsReceivedOn"
+						[refused]="!!fieldErrors()['goodsReceivedOn']"
+						[record]="entry()?.id"
+						[required]="true"
+						[filled]="isNew"
+						[value]="goodsReceivedOn()"
+						(valueChange)="goodsReceivedOn.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'pe_received_help' | transloco }}</p>
+					@if (fieldErrors()['goodsReceivedOn']; as problem) {
+					<div class="invalid-feedback d-block">{{ problem }}</div>
+					}
 				</app-form-fields>
 				<app-form-fields
 					[label]="'received_at'"
@@ -196,6 +210,8 @@
 					<p class="help-text">{{ 'pe_received_at_help' | transloco }}</p>
 					@if (touched() && !locationId()) {
 					<div class="invalid-feedback d-block">{{ 'pe_received_at_required' | transloco }}</div>
+					} @if (fieldErrors()['locationId']; as problem) {
+					<div class="invalid-feedback d-block">{{ problem }}</div>
 					}
 				</app-form-fields>
 			</div>
@@ -315,34 +331,49 @@
 		(makeDraft)="makeDraft($event)"
 	/>
 	<div class="mt-3"></div>
-	@if (lines().length) {
+	@if (fieldErrors()['lines']; as problem) {
+	<div class="invalid-feedback d-block">{{ problem }}</div>
+	} @if (lines().length) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 300px">{{ 'item' | transloco }}</th>
-					<th style="width: 120px">{{ 'hsn_and_gst_on_bill' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 300px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th
+						class="holds-choice"
+						style="width: 120px"
+					>
+						{{ 'hsn_and_gst_on_bill' | transloco }}
+					</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 130px"
 					>
 						{{ 'qty' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-entry text-end"
 						style="width: 150px"
 					>
 						{{ 'unit_price_bill' | transloco }}
 					</th>
-					<th class="text-end">{{ 'line_total' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'line_total' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'into_stock_at' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'into_stock_at' | transloco }}</th>
 					}
-					<th class="text-end">{{ 'selling_price' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'selling_price' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'margin' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'margin' | transloco }}</th>
 					}
-					<th style="width: 60px"></th>
+					<th
+						class="holds-actions"
+						style="width: 60px"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -361,12 +392,18 @@
 							/>
 							}
 							<div>
-								<h6 class="mb-0">{{ line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="line.title"
+								>
+									{{ line.title }}
+								</h6>
 								<small class="text-muted">
-									{{ line.sku }}@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if
-									(line.ordered !== null) { · {{ 'pe_ordered_received' | transloco: { ordered:
-									(line.ordered | stockQty: line.soldBy), received: (line.alreadyReceived ?? 0 |
-									stockQty: line.soldBy) } }} } @if (line.notOrdered) { ·
+									<span class="d-inline text-nowrap">{{ line.sku }}</span>
+									@if (line.optionsLabel) { · {{ line.optionsLabel }} } @if (line.ordered !== null) {
+									· {{ 'pe_ordered_received' | transloco: { ordered: (line.ordered | stockQty:
+									line.soldBy), received: (line.alreadyReceived ?? 0 | stockQty: line.soldBy) } }} }
+									@if (line.notOrdered) { ·
 									<span class="text-warning">{{ 'not_ordered' | transloco }}</span>
 									}
 								</small>
@@ -376,6 +413,11 @@
 						<div class="small text-danger mt-1 text-start">
 							<i class="ri-alert-line"></i>
 							{{ problem | transloco }}
+						</div>
+						} @if (fieldErrors()[i]; as problem) {
+						<div class="small text-danger mt-1 text-start">
+							<i class="ri-alert-line"></i>
+							{{ problem }}
 						</div>
 						} @for (warning of warningsByLine().get(line.key) ?? []; track warning.code) { @if (warning.code
 						!== 'not_ordered') {

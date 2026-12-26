@@ -9,12 +9,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { currentMonth } from './attendance-page';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRunPage } from './payroll-run-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -63,7 +65,18 @@ async function opened(gateway: Record<string, unknown> = {}) {
 		run: vi.fn(() => of(run([row('e1'), row('e2')]))),
 		attendance: vi.fn(() => of({ lockedAt: '2026-12-01T05:30:00.000Z' })),
 		bonusYear: vi.fn(() =>
-			of({ year: '2026-27', ratePct: 8.33, rows: [], providedPaise: 0, duePaise: 0, paidVoucherId: null }),
+			of({
+				year: '2026-27',
+				ratePct: 8.33,
+				rows: [],
+				providedPaise: 0,
+				duePaise: 0,
+				paidPaise: 0,
+				restPaise: 0,
+				lastMonthOpen: '2027-03',
+				toPay: false,
+				payments: [],
+			}),
 		),
 		payslipsPdf: vi.fn(() => of(PDF)),
 		...gateway,
@@ -72,7 +85,7 @@ async function opened(gateway: Record<string, unknown> = {}) {
 		imports: [
 			PayrollRunPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -81,10 +94,11 @@ async function opened(gateway: Record<string, unknown> = {}) {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index']) } },
 		],
 	});
 	const fixture = TestBed.createComponent(PayrollRunPage);
@@ -110,20 +124,20 @@ describe('printing a run’s payslips (PS4)', () => {
 	it('names a refusal to make them, or says it simply failed, and saves nothing', async () => {
 		const payslipsPdf = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('payroll_no_run')))
+			.mockReturnValueOnce(throwError(() => refusal('payroll_run_not_found')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened({ payslipsPdf });
 		await page.printPayslips();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_payroll_no_run');
+		expect(notifier.showError).toHaveBeenLastCalledWith("There's no payroll for this month yet.");
 		await page.printPayslips();
-		expect(notifier.showError).toHaveBeenLastCalledWith('payroll_problem_failed');
+		expect(notifier.showError).toHaveBeenLastCalledWith("That didn't go through. Try again.");
 		expect(saveBlob).not.toHaveBeenCalled();
 	});
 
 	it('has nothing to print for a run with nobody on it, nor before one is prepared', async () => {
 		const empty = await opened({ run: vi.fn(() => of(run([]))) });
 		expect(payslips(empty.fixture)).toBeNull();
-		const none = await opened({ run: vi.fn(() => throwError(() => refusal('payroll_no_run'))) });
+		const none = await opened({ run: vi.fn(() => throwError(() => refusal('payroll_run_not_found'))) });
 		expect(payslips(none.fixture)).toBeNull();
 	});
 });

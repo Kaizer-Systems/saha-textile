@@ -1,8 +1,10 @@
-import type {
-	ConsoleModeName,
-	ConsoleMoveAddress,
-	ConsoleMoveStatus,
-	MoveCopyFacts,
+import {
+	indiaClock,
+	indiaDay,
+	type ConsoleModeName,
+	type ConsoleMoveAddress,
+	type ConsoleMoveStatus,
+	type MoveCopyFacts,
 } from '@saha-textile/release-console-contracts';
 
 /**
@@ -11,25 +13,18 @@ import type {
  */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const two = (n: number) => String(n).padStart(2, '0');
 
-/** A moment in local time: "6 Dec 2026 09:31". */
+/** A moment in India's time: "6 Dec 2026 09:31". */
 export function stamp(iso: string): string {
-	const d = new Date(iso);
-	return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+	const [year, month, day] = indiaDay(iso).split('-').map(Number) as [number, number, number];
+	return `${day} ${MONTHS[month - 1]} ${year} ${indiaClock(iso)}`;
 }
 
-/** A moment in UTC: "6 Dec 2026 09:30 UTC". */
-export function stampUtc(iso: string): string {
-	const d = new Date(iso);
-	return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
-}
+/** India's clock at a moment, to the second: "10:42:07". */
+export const clock = (iso: string): string => indiaClock(iso, true);
 
-/** A moment's local time to the second: "10:42:07". */
-export const clock = (iso: string): string => new Date(iso).toTimeString().slice(0, 8);
-
-/** A moment's local time to the minute: "10:02". */
-export const minute = (iso: string): string => clock(iso).slice(0, 5);
+/** India's clock at a moment, to the minute: "10:02". */
+export const minute = (iso: string): string => indiaClock(iso);
 
 /** Bytes as whole megabytes: "212 MB". */
 export const mb = (bytes: number): string => `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
@@ -151,7 +146,7 @@ export function cardRows(
 	if (url) rows.push(['Its address', `${hostOf(url)} · ${reachWords(reachOf(address, page), sides)}`]);
 	const last = lastFrame(status);
 	const n = status.agents.length;
-	const when = (iso: string) => (new Date(iso).toDateString() === today.toDateString() ? clock(iso) : stamp(iso));
+	const when = (iso: string) => (indiaDay(iso) === indiaDay(today) ? clock(iso) : stamp(iso));
 	rows.push([
 		'The agents',
 		status.readsFleetFromServer

@@ -171,28 +171,39 @@
 									/>
 									<div>
 										<h6>{{ product.lastSoldAt | date: 'dd MMM yyyy' }}</h6>
-										<h5>{{ localized(product.title) }}</h5>
+										<h5
+											class="name-lines"
+											[title]="localized(product.title)"
+										>
+											{{ localized(product.title) }}
+										</h5>
 									</div>
 								</div>
 							</td>
-							<td>
+							<td class="text-nowrap">
 								<h6>{{ 'dash_avg_price' | transloco }}</h6>
-								<h5>{{ averagePrice(product.averagePriceINR) }}</h5>
+								<h5>
+									{{ averagePrice(product.averagePriceINR) }} @if (product.soldBy === 'metre') {
+									<small class="text-muted fw-normal">{{ 'per_m' | transloco }}</small>
+									}
+								</h5>
 							</td>
 							<td>
 								<h6>{{ 'dash_pieces' | transloco }}</h6>
 								<h5>
 									{{ product.quantitySold }}
 									<small class="text-muted fw-normal">
-										{{ 'dash_in_n_orders' | transloco: { count: product.orders } }}
+										@if (product.metresSold !== null) { {{ 'unit_metres' | transloco: { value:
+										product.metresSold } }} · } {{ 'dash_in_n_orders' | transloco: { count:
+										product.orders } }}
 									</small>
 								</h5>
 							</td>
-							<td>
+							<td class="text-nowrap">
 								<h6>{{ 'stock' | transloco }}</h6>
-								<h5>{{ product.stock }}</h5>
+								<h5>{{ product.stock | stockQty: product.soldBy }}</h5>
 							</td>
-							<td>
+							<td class="text-nowrap">
 								<h6>{{ 'amount' | transloco }}</h6>
 								<h5>{{ product.revenueINR | currencySymbol }}</h5>
 							</td>

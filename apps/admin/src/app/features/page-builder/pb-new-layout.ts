@@ -3,9 +3,9 @@ import { Component, inject, signal } from '@angular/core';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { PAGE_BUILDER_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import {
 	type AdminBuilderPage,
 	type AdminLayoutRow,
@@ -80,7 +80,7 @@ export class PbNewLayout {
 			this.modal.close(made);
 			this.toastr.success(this.transloco.translate('pb_layout_created'));
 		} catch (error) {
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('pb_action_failed'));
+			this.error.set(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));
 		} finally {
 			this.creating.set(false);
 		}

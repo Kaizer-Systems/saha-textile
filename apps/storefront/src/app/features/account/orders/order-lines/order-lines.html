@@ -25,8 +25,9 @@
 				<h6 class="st-order-line-name">{{ line.title }}</h6>
 				@if (part.left) {
 				<small class="d-block text-danger fw-normal">
-					{{ notSentKey(part) | transloco: { count: part.quantity, of: part.ofOrdered, why: part.reason ?
-					('my_order_why_' + part.reason | transloco) : '' } }}
+					{{ notSentKey(part, line.soldBy) | transloco: { count: quantityIn(part.quantity, line.soldBy), of:
+					quantityIn(part.ofOrdered ?? 0, line.soldBy), why: part.reason ? ('my_order_why_' + part.reason |
+					transloco) : '' } }}
 				</small>
 				@for (other of replacedBy(); track other) {
 				<small class="d-block fw-normal">
@@ -78,7 +79,10 @@
 			</div>
 		</div>
 		<div class="st-order-line-money">
-			<span>{{ money(line.unitPrice, o.currency) }} × {{ part.quantity }}</span>
+			<span>
+				{{ money(line.unitPrice, o.currency) }} × {{ quantityText(part.quantity, line.soldBy, 'unit_m' |
+				transloco) }}
+			</span>
 			@if (part.left) {
 			<b><s class="text-muted">{{ money(part.total, o.currency) }}</s></b>
 			} @else {
@@ -115,7 +119,8 @@
 					}
 					<span class="st-order-kid-name">{{ kid.title }}</span>
 					<span class="st-order-kid-sub">
-						@if (kid.details.length) { {{ kid.details.join(' · ') }} · } × {{ kid.quantity }}
+						@if (kid.details.length) { {{ kid.details.join(' · ') }} · } × {{ quantityText(kid.quantity,
+						kid.soldBy, 'unit_m' | transloco) }}
 					</span>
 				</span>
 				<span class="st-order-kid-price">

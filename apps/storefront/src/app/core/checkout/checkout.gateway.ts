@@ -28,8 +28,8 @@ export interface CheckoutCartLine {
 	unitPriceINR: number;
 	mrpINR: number | null;
 	image: { roles: Record<string, Array<{ url: string }>> } | null;
-	/** Why the line can't be bought as it is (the cart page's words); `limited` doesn't stop Pay. */
-	problem?: 'unavailable' | 'out_of_stock' | 'limited' | 'below_shortest_cut' | null;
+	/** Fabric by the metre: what is left of it reads as a length. */
+	soldBy?: 'piece' | 'metre';
 	shortestCutTenths?: number | null;
 }
 

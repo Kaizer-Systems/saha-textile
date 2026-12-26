@@ -1,12 +1,10 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { BusinessRepository, LedgerRepository } from '@saha-textile/core-domain';
+import { type BusinessRepository, type LedgerRepository, payableSetOffRows } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { businessReceiptData, journalData } from '../documents/record-prints';
 import { BUSINESS_REPOSITORY, LEDGER_REPOSITORY } from '../infra/tokens';
-
-const PAGE = 1000;
 
 /** A business account's receipts (RC) and journal vouchers (JV), printed on their document formats (owner, 23 Nov). */
 @Injectable()
@@ -19,13 +17,19 @@ export class BusinessDocuments {
 
 	async pdf(businessId: string, documentId: string): Promise<{ fileName: string; data: Uint8Array }> {
 		const business = await this.businesses.findById(businessId);
-		if (!business) throw new NotFoundException('That business does not exist');
-		const sides = await Promise.all(
-			(['receivable', 'payable'] as const).map((side) =>
-				this.ledger.list(businessId, side, { page: 1, pageSize: PAGE }).then((page) => page.rows),
-			),
-		);
-		const entries = sides.flat().filter((row) => row.documentId === documentId);
+		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
+		// The document's own rows, however long the account is: the customer side first, then the supplier side.
+		const [rows, setOffs] = await Promise.all([
+			this.ledger.forDocument(documentId),
+			this.ledger.setOffsOf([businessId]),
+		]);
+		const ours = rows.filter((row) => row.businessId === businessId);
+		const entries = [
+			...ours.filter((row) => row.side === 'receivable'),
+			...ours.filter((row) => row.side === 'payable'),
+			// A set-off entered in the books keeps one row, on the customer account: its other side is read from it.
+			...payableSetOffRows(setOffs).filter((row) => row.documentId === documentId),
+		];
 		// F-15: a receipt's TDS row shares its document; the receipt prints from the money received.
 		const first = entries.find((row) => row.kind !== 'tdsDeducted');
 		if (!first) throw new NotFoundException(codedRefusal('document_missing', 'No such document', 'documentId'));
@@ -37,7 +41,7 @@ export class BusinessDocuments {
 				id: first.documentId,
 				locationId: null,
 			});
-			const issued = await this.formats.issuedReceipt(first.documentNumber, first.documentId ?? undefined);
+			const issued = await this.formats.issuedReceipt(first.documentNumber, documentId);
 			const data = businessReceiptData(business, first, seller, issued);
 			return { fileName: `receipt-${number}.pdf`, data: await this.formats.renderActive('receipt', data) };
 		}
@@ -47,7 +51,8 @@ export class BusinessDocuments {
 				id: first.documentId,
 				locationId: null,
 			});
-			const data = journalData(business, entries, seller);
+			const record = setOffs.find((row) => row.id === (first.reversalOf ?? first.id))?.setOff;
+			const data = journalData(business, entries, seller, record);
 			return { fileName: `journal-${number}.pdf`, data: await this.formats.renderActive('journal', data) };
 		}
 		throw new ConflictException(

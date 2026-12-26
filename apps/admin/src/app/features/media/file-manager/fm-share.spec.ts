@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
+import { AuthStore } from '@core/state/auth.store';
 
 import { FmShare, shareAddress } from './fm-share';
 import { FmStorageDetails, STORAGE_ROWS } from './fm-storage-details';
@@ -31,7 +33,7 @@ const link = (state: string, extra: object = {}) => ({
 	...extra,
 });
 
-const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
+const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes', permissions = ['attachment.share']) => {
 	const modals = {
 		open: vi.fn(() => ({ result: stopAnswer === 'yes' ? Promise.resolve('yes') : Promise.reject('cancel') })),
 	};
@@ -46,9 +48,11 @@ const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: MediaLibraryGateway, useValue: gateway },
+			{ provide: AuthStore, useValue: { permissions: () => ['attachment.share'] } },
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{
 				provide: TranslocoService,
 				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
@@ -97,8 +101,17 @@ describe('Share (A35–A35D)', () => {
 		expect(gateway.createLink).toHaveBeenCalledWith('med_pdf', {
 			expiry: 'date',
 			who: 'admins',
-			expiresAt: new Date('2026-12-31T23:59:59').toISOString(),
+			// To the end of that day in India, wherever the admin's computer is.
+			expiresAt: '2026-12-31T18:29:59.999Z',
 		});
+	});
+
+	it('making, changing and stopping a link ask Make share links, not Edit files (23 Dec 2026)', () => {
+		const may = (permission: string) => {
+			setup({ links: [] }, 'yes', [permission]);
+			return TestBed.createComponent(FmShare).componentInstance.canShare();
+		};
+		expect([may('attachment.share'), may('attachment.edit')]).toEqual([true, false]);
 	});
 
 	it('asks before stopping a link, and a no keeps it', async () => {

@@ -2,6 +2,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockApprovalsService } from '../src/purchasing/stock-approvals.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * The approvals queue (i05, i05b) with numbered adjustments (accounts brief D5, E3): every path, and an approved
@@ -48,6 +51,15 @@ function setup(
 	const writer = {
 		facts: vi.fn(async () => facts),
 		holdById: vi.fn(async () => options.hold ?? null),
+		// One place holds everything here; the places apart are in the real-database test (stock-own-place).
+		placeOf: vi.fn(async (id: string | null | undefined) => id ?? null),
+		stockAt: vi.fn(async (f: { onHand: number; held: number; reserved: number }) => ({
+			onHand: f.onHand,
+			held: f.held,
+			reserved: f.reserved,
+		})),
+		placeName: vi.fn(async () => 'Main store'),
+		shortHere: vi.fn(async () => null),
 		apply: vi.fn(async (change: { action: string; quantity: number }) => {
 			if (options.applyFails) throw options.applyFails;
 			return {
@@ -60,7 +72,6 @@ function setup(
 				holdId: null,
 			};
 		}),
-		refreshShop: vi.fn(async () => undefined),
 	};
 	const counts = {
 		apply: vi.fn(
@@ -144,7 +155,7 @@ describe('the approvals queue (i05)', () => {
 
 describe('approving (D5: numbered and posted)', () => {
 	it('approves a write-off: applied, numbered SA, its voucher and input tax kept, the shop refreshed', async () => {
-		const { service, saved, records, adjustmentBooks, writer } = setup();
+		const { service, saved, records, adjustmentBooks } = setup();
 		const decided = await service.approve('adj_1', owner);
 		expect(adjustmentBooks.posted).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -167,7 +178,6 @@ describe('approving (D5: numbered and posted)', () => {
 		});
 		expect(saved).toHaveLength(1);
 		expect(records[0]?.text).toContain("approved Store manager's write-off of 2 × PTC-CRM-M (Damaged, ₹620)");
-		expect(writer.refreshShop).toHaveBeenCalledWith(['prd_1']);
 	});
 
 	it('approves an addition and a request with its own outcome, a held write-off and an unnamed requester', async () => {
@@ -211,9 +221,16 @@ describe('approving (D5: numbered and posted)', () => {
 		);
 		await expect(setup({ found: request({ quantity: 99 }) }).service.approve('adj_1', owner)).rejects.toMatchObject(
 			{
-				response: { issues: [{ code: 'adjustment_refused' }] },
+				response: { issues: [{ code: 'stock_short_here', params: { place: 'Main store', freeQty: 12 } }] },
 			},
 		);
+		// Asked on a hold that was taken back meanwhile: judged again by the hold as it stands.
+		await expect(
+			setup({
+				found: request({ action: 'release', holdId: 'hold_1', quantity: 5 }),
+				hold: { id: 'hold_1', quantity: 2, status: 'open' },
+			}).service.approve('adj_1', owner),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'adjust_over_hold' }] } });
 		await expect(
 			setup({ applyFails: new StockMovementRefusedError('moved') as never }).service.approve('adj_1', owner),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'stock_moved_meanwhile' }] } });
@@ -226,7 +243,7 @@ describe('approving (D5: numbered and posted)', () => {
 describe('rejecting (i05)', () => {
 	it('wants a reason, and tells the requester why for a write-off, an addition or a count', async () => {
 		await expect(setup().service.reject('adj_1', ' no ', owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'reason_required' }] },
+			response: { issues: [{ code: 'reject_reason_required' }] },
 		});
 		const off = setup();
 		expect(await off.service.reject('adj_1', 'No photo of the stain', owner)).toMatchObject({

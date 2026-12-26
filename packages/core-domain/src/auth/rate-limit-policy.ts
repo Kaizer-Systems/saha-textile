@@ -24,10 +24,28 @@
  * Actions that spend a real resource on success — sending an email, creating an account —
  * cannot use failure counting, because the cost is incurred whether or not the caller was
  * honest. Those count attempts, and lean on the identifier scope to stay fair.
+ *
+ * ## Codes are paid for, so three limits stand behind each other
+ *
+ * Anyone may ask for a sign-up code: the address has no account yet, so nothing about it can be
+ * checked first. The address is limited (one phone is not messaged again and again), the caller is
+ * limited (one network does not work through a list of numbers), and the shop as a whole is limited
+ * (many networks together still have an end). None of the three is kept in the browser's cookie, so
+ * a new cookie never gives a new budget.
+ *
+ * ## A device that has signed in before has a budget of its own
+ *
+ * One budget per operator, shared by everybody who types their name, would let a stranger use it up
+ * and keep the operator out. So a browser that has signed in as that operator before (the server's own
+ * mark in its cookie proves it) is counted apart, by the same numbers. A stranger's budget is exactly
+ * what it was, and nothing a stranger does touches the other one.
  */
 
-/** Which key a limit is counted against. */
-export type RateLimitScope = 'identifier' | 'ip';
+/**
+ * Which key a limit is counted against. `shop` is one count for everybody together: the ceiling on
+ * what the shop will spend, not a limit on any person.
+ */
+export type RateLimitScope = 'identifier' | 'ip' | 'shop';
 
 /**
  * `failures` — only unsuccessful attempts count, and a success clears the identifier's
@@ -48,6 +66,7 @@ export interface RateLimitActionPolicy {
 	/** Absent means the action is not limited on that scope. */
 	identifier?: RateLimitRule;
 	ip?: RateLimitRule;
+	shop?: RateLimitRule;
 }
 
 /**
@@ -60,8 +79,14 @@ export interface RateLimitActionPolicy {
 export type AuthRateLimitAction =
 	| 'storefront_login'
 	| 'storefront_register'
+	| 'signup_code'
 	| 'admin_login'
+	| 'admin_known_device'
 	| 'admin_pin_login'
+	| 'admin_known_device_pin'
+	| 'admin_known_device_pin_lock'
+	| 'step_up'
+	| 'refusal_record'
 	| 'otp_request'
 	| 'otp_verify'
 	| 'password_reset'
@@ -102,6 +127,14 @@ export const AUTH_RATE_LIMIT_POLICY: Readonly<Record<AuthRateLimitAction, RateLi
 		ip: { max: 50, windowSeconds: 15 * MINUTES },
 	},
 	/**
+	 * Password tries by one browser that has signed in as this operator before, signing in, on the lock
+	 * screen and wherever the current password is asked for. The same numbers as a stranger's.
+	 */
+	admin_known_device: {
+		counting: 'failures',
+		identifier: { max: 10, windowSeconds: 15 * MINUTES },
+	},
+	/**
 	 * The owner-locked control is five failed PIN attempts locking PIN use for fifteen
 	 * minutes, and that is enforced per ACCOUNT through `pinLockedUntil` — not here. This
 	 * IP ceiling exists only to make distributed guessing expensive, and it is deliberately
@@ -112,6 +145,32 @@ export const AUTH_RATE_LIMIT_POLICY: Readonly<Record<AuthRateLimitAction, RateLi
 		counting: 'failures',
 		ip: { max: 200, windowSeconds: 15 * MINUTES },
 	},
+	/** The same five for one browser that has signed in as this operator before; the fifth starts the lock below. */
+	admin_known_device_pin: {
+		counting: 'failures',
+		identifier: { max: 5, windowSeconds: 15 * MINUTES },
+	},
+	/** PIN use locked in that browser: fifteen minutes from the fifth wrong try, as the shared lock is. */
+	admin_known_device_pin_lock: {
+		counting: 'attempts',
+		identifier: { max: 1, windowSeconds: 15 * MINUTES },
+	},
+	/**
+	 * A signed-in shopper proving it is them, by password or by code, before their sign-in details change.
+	 * Counted per account; only somebody signed in to that account can use it up.
+	 */
+	step_up: {
+		counting: 'failures',
+		identifier: { max: 10, windowSeconds: 15 * MINUTES },
+	},
+	/**
+	 * Audit rows for tries refused past a limit: one per person (or network) and window, so a stranger
+	 * who keeps trying cannot fill a log that is kept for years.
+	 */
+	refusal_record: {
+		counting: 'attempts',
+		identifier: { max: 1, windowSeconds: 15 * MINUTES },
+	},
 	otp_verify: {
 		counting: 'failures',
 		// The sharp per-challenge cap is the OTP challenge's own five-attempt limit; this is
@@ -119,12 +178,23 @@ export const AUTH_RATE_LIMIT_POLICY: Readonly<Record<AuthRateLimitAction, RateLi
 		identifier: { max: 10, windowSeconds: 15 * MINUTES },
 		ip: { max: 100, windowSeconds: 15 * MINUTES },
 	},
+	/**
+	 * Starting a sign-up. Per caller only: whoever starts one has proved nothing about the address,
+	 * so a limit on the address would let a stranger use up somebody else's.
+	 */
 	storefront_register: {
 		counting: 'attempts',
-		// Per submitted address, so a household sharing an address is not punished for one
-		// person signing up.
-		identifier: { max: 3, windowSeconds: 1 * HOURS },
 		ip: { max: 30, windowSeconds: 1 * HOURS },
+	},
+	/**
+	 * Every code sent by a sign-up, counted for the whole shop, one count for email and one for SMS.
+	 * It stands behind `otp_request`, which limits the address and the caller first. It covers every
+	 * address, also one that has an account, so reaching it says nothing about an address. Codes for
+	 * signing in are not counted here: a customer always gets their code.
+	 */
+	signup_code: {
+		counting: 'attempts',
+		shop: { max: 200, windowSeconds: 1 * HOURS },
 	},
 	otp_request: {
 		counting: 'attempts',
@@ -212,6 +282,15 @@ export const AUTH_RATE_LIMIT_POLICY: Readonly<Record<AuthRateLimitAction, RateLi
 		ip: { max: 30, windowSeconds: 15 * MINUTES },
 	},
 };
+
+/**
+ * The one name an address or number is counted under, however it is typed. An email ignores case and
+ * spaces around it; a number is its digits, because that is all a message is sent to: spaces, dashes
+ * and stray letters would otherwise each give the same phone another budget.
+ */
+export function codeDestinationKey(destination: string): string {
+	return destination.includes('@') ? destination.trim().toLowerCase() : destination.replace(/\D/g, '');
+}
 
 export interface RateLimitCounts {
 	/** Current count in the window, or `undefined` when the scope is not being counted. */

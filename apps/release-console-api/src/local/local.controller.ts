@@ -46,6 +46,8 @@ import { z } from 'zod';
 import { LocalAlerts } from './local-alerts.js';
 import { RequestLog } from './request-log.js';
 import { StatsCollector } from './stats-collector.js';
+import { AgentRegistry } from '../agents/agent-registry.js';
+import { withClockNote } from '../agents/fleet-rules.js';
 import { parseBody } from '../common/parse.js';
 import { DevicesStore } from '../devices/devices-store.js';
 import { LockService } from '../lock/lock.service.js';
@@ -95,6 +97,8 @@ export class LocalController {
 		private readonly projects: ProjectsService,
 		// The devices, to name where an alert was acknowledged (optional: the console runs without them in tests).
 		@Optional() @Inject(DevicesStore) private readonly devices?: DevicesStore,
+		// The servers' agents, to name the ones too old to report their clock (optional, as above).
+		@Optional() @Inject(AgentRegistry) private readonly agents?: AgentRegistry,
 	) {}
 
 	/**
@@ -256,7 +260,7 @@ export class LocalController {
 	/** Local alert rules, what fires now and what ended in the last 7 days. */
 	@Get('alerts')
 	alertsView(): AlertsView {
-		return this.alerts.view();
+		return withClockNote(this.alerts.view(), this.agents?.frames() ?? []);
 	}
 
 	/**

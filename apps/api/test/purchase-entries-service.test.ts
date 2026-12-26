@@ -9,6 +9,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+import { OPEN_REGISTER } from './bill-register-memory';
+import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { payingCash } from './cash-memory';
+import { NO_OPENINGS } from './no-openings';
+import { refusalsInWords } from './refusals-in-words';
+import { dayChecks } from './day-checks';
+
+refusalsInWords('pur_problem_');
 
 /** The GST financial year, April to March. */
 const gstYear = (day: string) => financialYearOfDay(day, 4);
@@ -129,6 +137,8 @@ interface Options {
 	layers?: Row[];
 	returns?: Row[];
 	payments?: Row[];
+	/** The payment vouchers issued with the payments. */
+	vouchers?: Row[];
 	orders?: Row[];
 	products?: Record<string, Row | null>;
 	variants?: Record<string, Row[]>;
@@ -136,11 +146,22 @@ interface Options {
 	emptyBefore?: boolean;
 	moveFails?: unknown;
 	payables?: Row[];
+	expenseBills?: Row[];
+	selfInvoices?: Row[];
 	monthly?: Row[];
 	counts?: Record<string, number>;
 	outbox?: 'none' | 'fails';
 }
 
+const SUPPLIER = {
+	legalName: 'Bose Textiles Pvt Ltd',
+	gstin: null,
+	stateCode: '19',
+	stateName: 'West Bengal',
+	address: { line: '4 College Street', city: 'Kolkata', pin: '700073' },
+	phone: '',
+	email: '',
+};
 const owner = { userId: 'adm_b', permissions: ['stock.cost'] } as never;
 const viewer = { userId: 'adm_c', permissions: [] } as never;
 
@@ -170,8 +191,13 @@ function setupEntries(o: Options = {}) {
 		purchaseEntryVoided: vi.fn(async () => null),
 		supplierPaid: vi.fn(async () => null),
 		supplierPaymentReversed: vi.fn(async () => null),
+		supplierBank: vi.fn(async (named?: string | null) => named ?? null),
 	};
 	const payments = o.payments ?? [];
+	const vouchers = {
+		forDocument: vi.fn(async () => o.vouchers ?? []),
+		cancel: vi.fn(async (_voucher: Row, _context: unknown) => undefined),
+	};
 	const entryRepo = {
 		findById: async (id: string) => store.get(id) ?? null,
 		// The store sorts the supplier's same number by GST year (April to March) as the Mongo adapter does.
@@ -196,95 +222,117 @@ function setupEntries(o: Options = {}) {
 	};
 	// MC-03: the real check over the stored entries.
 	const bills = new SupplierBills(entryRepo as never);
-	const service = new PurchaseEntriesService(
-		entryRepo as never,
-		{
-			findById: async (id: string) => (o.orders ?? []).find((row) => row['id'] === id) ?? null,
-			save: async (order: Row) => void orderSaves.push(order),
-		} as never,
-		{
-			forEntry: async () => o.returns ?? [],
-			save: async (doc: Row) => void returnSaves.push(doc),
-			remove: async (id: string) => void removedReturns.push(id),
-		} as never,
-		{
-			forEntry: async () => payments,
-			findById: async (id: string) => payments.find((row) => row['id'] === id) ?? null,
-			save: async (payment: Row) => void paymentSaves.push(payment),
-		} as never,
-		{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
-		{
-			variantsOfProduct: async (productId: string) => {
-				if (o.emptyBefore && !readBefore.has(productId)) {
-					readBefore.add(productId);
-					return [];
-				}
-				return (o.variants ?? {})[productId] ?? [];
-			},
-			layersForEntry: async () => o.layers ?? [],
-		} as never,
-		{
-			move: async (move: Row) => {
-				if (o.moveFails) throw o.moveFails;
-				moves.push(move);
-			},
-			consumeLayer: async (...args: unknown[]) => void moves.push({ consumed: args }),
-		} as never,
-		{
-			// Audit V-11: the day the books take the layer in by rides along as `booksDay`.
-			createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
-				void layers.push({ ...layer, booksDay: on }),
-		} as never,
-		// The number allocator's answers: the entry's own number, and the one the next entry would get.
-		{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
-		{
-			findById: async (id: string) =>
-				o.products && id in o.products ? o.products[id] : { id, lifetimeUnitsReceived: 0, backInStockAt: null },
-			save: async (product: Row) => void productSaves.push(product),
-		} as never,
-		{
-			build: async (write: unknown, existing: Row | null) => {
-				const entry = o.built ? o.built(write, existing) : { ...(existing ?? entryOf()) };
-				return {
-					entry,
-					math: { lines: [{ lineId: 'l1', unitCostPerStockUnitINR: 100 }] },
-					settings,
-					order: (entry['__order'] as Row | undefined) ?? null,
-				};
-			},
-		} as never,
-		{
-			record: async (input: { action: string; text: string }) => void audit.push(input),
-			nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
-			settings: async () => settings,
-			stepRoleProblem: async (_actor: string | null, step: string) =>
-				o.stepProblem === step ? { code: 'step_role', detail: 'Not your step' } : null,
-			staleConflict: async () => new ConflictException('stale'),
-			guardStale: async <T>(work: () => Promise<T>) => {
-				try {
-					return await work();
-				} catch (error) {
-					if (error instanceof StaleVersionError) throw new ConflictException('stale');
-					throw error;
-				}
-			},
-			inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
-			today: () => TODAY,
-			activity: async (type: string, ids: string[]) => [{ type, ids }],
-		} as never,
-		books as never,
-		bills,
-		o.outbox === 'none'
-			? null
-			: ({
-					request: async (ids: unknown) => {
-						if (o.outbox === 'fails') throw new Error('queue down');
-						outbox.push(ids);
-					},
-				} as never),
+	const service = payingCash(
+		new PurchaseEntriesService(
+			entryRepo as never,
+			{
+				findById: async (id: string) => (o.orders ?? []).find((row) => row['id'] === id) ?? null,
+				save: async (order: Row) => void orderSaves.push(order),
+			} as never,
+			{
+				forEntry: async () => o.returns ?? [],
+				save: async (doc: Row) => void returnSaves.push(doc),
+				remove: async (id: string) => void removedReturns.push(id),
+			} as never,
+			{
+				forEntry: async () => payments,
+				findById: async (id: string) => payments.find((row) => row['id'] === id) ?? null,
+				save: async (payment: Row) => void paymentSaves.push(payment),
+			} as never,
+			{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
+			{
+				variantsOfProduct: async (productId: string) => {
+					if (o.emptyBefore && !readBefore.has(productId)) {
+						readBefore.add(productId);
+						return [];
+					}
+					return (o.variants ?? {})[productId] ?? [];
+				},
+				layersForEntry: async () => o.layers ?? [],
+			} as never,
+			{
+				move: async (move: Row) => {
+					if (o.moveFails) throw o.moveFails;
+					moves.push(move);
+				},
+				consumeLayer: async (...args: unknown[]) => void moves.push({ consumed: args }),
+			} as never,
+			{
+				// Audit V-11: the day the books take the layer in by rides along as `booksDay`.
+				createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
+					void layers.push({ ...layer, booksDay: on }),
+			} as never,
+			// The number allocator's answers: the entry's own number, and the one the next entry would get.
+			{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
+			{
+				findById: async (id: string) =>
+					o.products && id in o.products
+						? o.products[id]
+						: { id, lifetimeUnitsReceived: 0, backInStockAt: null },
+				save: async (product: Row) => void productSaves.push(product),
+			} as never,
+			{
+				build: async (write: unknown, existing: Row | null) => {
+					const entry = o.built ? o.built(write, existing) : { ...(existing ?? entryOf()) };
+					return {
+						entry,
+						math: { lines: [{ lineId: 'l1', unitCostPerStockUnitINR: 100 }] },
+						settings,
+						order: (entry['__order'] as Row | undefined) ?? null,
+					};
+				},
+			} as never,
+			{
+				record: async (input: { action: string; text: string }) => void audit.push(input),
+				nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
+				settings: async () => settings,
+				stepRoleProblem: async (_actor: string | null, step: string) =>
+					o.stepProblem === step
+						? { code: `step_role_${step}`, detail: 'Not your step', values: { role: 'Store keeper' } }
+						: null,
+				staleConflict: async () => new ConflictException('stale'),
+				guardStale: async <T>(work: () => Promise<T>) => {
+					try {
+						return await work();
+					} catch (error) {
+						if (error instanceof StaleVersionError) throw new ConflictException('stale');
+						throw error;
+					}
+				},
+				inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+				today: () => TODAY,
+				activity: async (type: string, ids: string[]) => [{ type, ids }],
+			} as never,
+			books as never,
+			bills,
+			o.outbox === 'none'
+				? null
+				: ({
+						request: async (ids: unknown) => {
+							if (o.outbox === 'fails') throw new Error('queue down');
+							outbox.push(ids);
+						},
+					} as never),
+		),
 	);
+	const supplierDues = new SupplierDues(
+		entryRepo as never,
+		{ list: async () => (o.expenseBills ?? []) as never },
+		{ openPayables: async () => (o.selfInvoices ?? []) as never } as never,
+		{ balances: async () => new Map([['sup_back', -500]]) } as never,
+		NO_OPENINGS,
+	);
+	Object.assign(service, {
+		paymentVouchers: vouchers,
+		supplierDues,
+		billRegister: OPEN_REGISTER,
+		// The supplier as posting reads it, to keep on the goods receipt.
+		supplierStore: { findById: async () => SUPPLIER },
+		dates: dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
+	});
 	return {
 		service,
+		vouchers,
 		store,
 		audit,
 		saved,
@@ -340,7 +388,7 @@ describe('drafts', () => {
 	it('opens an entry, and says when there is none', async () => {
 		const { service } = setupEntries();
 		expect(await service.get('pe_1', viewer)).toMatchObject({ id: 'pe_1' });
-		expect(await refusal(service.get('pe_x', owner))).toEqual(['Purchase entry not found']);
+		expect(await refusal(service.get('pe_x', owner))).toEqual(['purchase_entry_not_found']);
 	});
 
 	it('makes a draft, empty or with lines, and refuses a step not theirs or a bill entered before', async () => {
@@ -351,12 +399,39 @@ describe('drafts', () => {
 		expect(audit[0]?.text).toBe('Asha made a draft for Bose Textiles, bill B-77.');
 		expect(withLines.audit[0]?.text).toContain('Someone made a draft for Bose Textiles, bill B-77: 1 lines, ');
 		expect(await refusal(setupEntries({ stepProblem: 'draft' }).service.create({} as never, owner))).toEqual([
-			'step_role',
+			'step_role_draft',
 		]);
+		// The role chosen for the step was deleted since: nobody is let through, and the reason says so.
+		const gone = setupEntries();
+		Object.assign(Reflect.get(gone.service, 'support') as object, {
+			stepRoleProblem: async () => ({ code: 'step_role_gone', detail: 'Choose the role again.' }),
+		});
+		expect(await refusal(gone.service.create({} as never, owner))).toEqual(['step_role_gone']);
 		const twice = setupEntries({
 			duplicate: { id: 'pe_0', billNumber: 'B77', number: 'PE/26-27/000001', billDate: '2026-11-02' },
 		});
-		expect(await refusal(twice.service.create({} as never, owner))).toEqual(['duplicate_bill']);
+		const again = await twice.service.create({} as never, owner).catch((e: unknown) => e);
+		expect(issues(again)).toMatchObject([
+			{
+				path: ['duplicate_bill', 'pe_0'],
+				params: { supplier: 'Bose Textiles', bill: 'B77', number: 'PE/26-27/000001' },
+			},
+		]);
+		// The other one is a draft, so there is no number to name.
+		const draft = setupEntries({
+			duplicate: { id: 'pe_0', billNumber: 'B77', number: null, billDate: '2026-11-02' },
+		});
+		const drafted = await draft.service.create({} as never, owner).catch((e: unknown) => e);
+		expect(issues(drafted)).toMatchObject([
+			{ code: 'duplicate_bill_draft', params: { supplier: 'Bose Textiles', bill: 'B77' } },
+		]);
+	});
+
+	it('is refused where the register of supplier papers cannot say whether the bill is held already', async () => {
+		const without = setupEntries();
+		Object.assign(without.service, { billRegister: null });
+		expect(await refusal(without.service.create({} as never, owner))).toEqual(['bill_register_unavailable']);
+		expect(without.audit).toEqual([]);
 	});
 
 	it('takes the same bill number from the supplier in another financial year (MC-03, rule 46(b))', async () => {
@@ -397,7 +472,7 @@ describe('drafts', () => {
 
 	it('changes a draft: locked once posted, stale versions refused, the goods check undone when lines change', async () => {
 		const posted = setupEntries({ entries: [entryOf({ status: 'posted' })] });
-		expect(await refusal(posted.service.update('pe_1', {} as never, owner))).toEqual(['wrong_status']);
+		expect(await refusal(posted.service.update('pe_1', {} as never, owner))).toEqual(['entry_locked']);
 		const stale = setupEntries({ entries: [entryOf({ version: 3, updatedBy: 'adm_z' })] });
 		await expect(stale.service.update('pe_1', { version: 2 } as never, owner)).rejects.toBeInstanceOf(
 			ConflictException,
@@ -410,7 +485,7 @@ describe('drafts', () => {
 			await refusal(
 				setupEntries({ stepProblem: 'draft' }).service.update('pe_1', { version: 1 } as never, owner),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_draft']);
 
 		const checked = entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })] });
 		const keep = setupEntries({ entries: [checked], built: (_w, existing) => ({ ...existing }) });
@@ -438,7 +513,7 @@ describe('drafts', () => {
 	it('deletes only a draft or checked entry', async () => {
 		expect(
 			await refusal(setupEntries({ entries: [entryOf({ status: 'posted' })] }).service.remove('pe_1', null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['entry_delete_draft_only']);
 		const { service, store, audit } = setupEntries({ entries: [entryOf({ status: 'checked' })] });
 		await service.remove('pe_1', 'adm_a');
 		expect(store.has('pe_1')).toBe(false);
@@ -451,8 +526,8 @@ describe('the goods check', () => {
 
 	it('refuses an entry posted, stale, empty, without the printed total or not matching it', async () => {
 		const cases: [Row, string][] = [
-			[entryOf({ status: 'posted' }), 'wrong_status'],
-			[entryOf({ lines: [] }), 'no_lines'],
+			[entryOf({ status: 'posted' }), 'entry_already_posted'],
+			[entryOf({ lines: [] }), 'entry_no_lines'],
 			[entryOf({ totals: { ...(entryOf()['totals'] as Row), printedTotalINR: null } }), 'printed_total_missing'],
 			[
 				entryOf({
@@ -470,14 +545,14 @@ describe('the goods check', () => {
 		);
 		expect(
 			await refusal(setupEntries({ stepProblem: 'check' }).service.checkGoods('pe_1', body([]), owner)),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_check']);
 	});
 
 	it('wants someone other than the draft’s maker when the rule says so, and every line counted right', async () => {
 		const strict = setupEntries({ settings: { stepRules: { checkByDifferentPerson: true } } });
 		expect(
 			await refusal(strict.service.checkGoods('pe_1', body([]), { userId: 'adm_a', permissions: [] } as never)),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_check']);
 		const wrong = await refusal(
 			setupEntries().service.checkGoods(
 				'pe_1',
@@ -485,7 +560,24 @@ describe('the goods check', () => {
 				owner,
 			),
 		);
-		expect(wrong.length).toBeGreaterThan(0);
+		expect(wrong).toEqual(['goods_check_sum']);
+		const none = await setupEntries({
+			entries: [entryOf({ lines: [lineOf({ soldBy: 'metre' }), lineOf({ lineId: 'l2' })] })],
+		})
+			.service.checkGoods(
+				'pe_1',
+				body([
+					{ lineId: 'l1', accepted: 0, damaged: 8, missing: 0 },
+					{ lineId: 'l2', accepted: 0, damaged: 0, missing: 10 },
+				]),
+				owner,
+			)
+			.catch((e: unknown) => e);
+		expect(issues(none)).toMatchObject([
+			{ path: ['goods_check_sum', 'l1'], params: { countedQty: 8, billedQty: 10, soldBy: 'metre' } },
+			{ path: ['goods_check_reason', 'l1'] },
+			{ path: ['nothing_into_stock'] },
+		]);
 	});
 
 	it('saves good, damaged and missing per line and tells the story', async () => {
@@ -596,7 +688,7 @@ describe('posting', () => {
 		expect(await again.service.post('pe_1', post(), owner)).toMatchObject({ status: 'posted' });
 		const otherKey = setupEntries({ entries: [entryOf({ status: 'posted', postRequestKey: 'other-key' })] });
 		expect(issues(await otherKey.service.post('pe_1', post(), owner).catch((e: unknown) => e))[0]?.message).toBe(
-			'This entry is already posted.',
+			'This entry is already posted or voided.',
 		);
 		expect(
 			issues(
@@ -612,11 +704,11 @@ describe('posting', () => {
 			await refusal(
 				setupEntries({ entries: [checked()], stepProblem: 'post' }).service.post('pe_1', post(), owner),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_post']);
 		const strict = setupEntries({ entries: [checked()], settings: { stepRules: { postByDifferentPerson: true } } });
 		expect(
 			await refusal(strict.service.post('pe_1', post(), { userId: 'adm_a', permissions: [] } as never)),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_post']);
 	});
 
 	it('wants every current warning seen, and every line counted', async () => {
@@ -688,6 +780,8 @@ describe('posting', () => {
 			setupEntries({
 				entries: [entry],
 				built: () => ({ ...entry, __order: order }),
+				// Posting reads the order again, as it stands now.
+				orders: [order],
 				variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
 				products: {
 					p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
@@ -700,7 +794,12 @@ describe('posting', () => {
 			{ requestKey: 'post-key-0001', acceptWarningCodes: keys } as never,
 			owner,
 		)) as unknown as Row & { lines: Row[] };
-		expect(posted).toMatchObject({ status: 'posted', number: 'PE/26-27/000007', version: 2 });
+		expect(posted).toMatchObject({
+			status: 'posted',
+			number: 'PE/26-27/000007',
+			version: 2,
+			supplierOnPaper: { ...SUPPLIER, copied: 'atIssue' },
+		});
 		expect(layers).toHaveLength(3);
 		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringContaining('2026') });
 		expect(moves).toHaveLength(3);
@@ -720,6 +819,8 @@ describe('posting', () => {
 			expect.objectContaining({ status: 'posted' }),
 			{},
 			'adm_b',
+			// Nobody who may post into a month closed for staff, and no later day asked for.
+			{ mayPostWhenClosed: false, bookOn: undefined },
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');
@@ -806,6 +907,62 @@ describe('posting', () => {
 	});
 });
 
+describe('what a posting meets meanwhile', () => {
+	const press = { requestKey: 'post-key-0021', acceptWarningCodes: [] } as never;
+	const checked = (o: Row = {}) => entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })], ...o });
+
+	it('an order cancelled or closed short since the draft was made waits for no goods (A-51)', async () => {
+		const order = { id: 'po_1', number: 'PO/26-27/000002', status: 'sent', lines: [], linkedEntryIds: [] };
+		for (const status of ['cancelled', 'closed_short', null]) {
+			const s = setupEntries({
+				entries: [checked({ purchaseOrderId: 'po_1' })],
+				orders: status ? [{ ...order, status }] : [],
+				built: () => checked({ purchaseOrderId: 'po_1', __order: order }),
+			});
+			const error = await s.service.post('pe_1', press, owner).catch((e: unknown) => e);
+			expect(issues(error)[0]).toMatchObject({
+				code: 'order_not_open',
+				message:
+					'PO/26-27/000002 is not waiting for goods: it was cancelled or closed short. Take it off this entry, then post.',
+			});
+			expect([s.orderSaves, s.saved]).toEqual([[], []]);
+		}
+	});
+
+	it('is refused without the suppliers, and keeps none on the paper when the supplier’s record is gone', async () => {
+		const without = setupEntries({ entries: [checked()] });
+		Object.assign(without.service, { supplierStore: null });
+		expect(await refusal(without.service.post('pe_1', press, owner))).toEqual(['supplier_store_unavailable']);
+		const gone = setupEntries({ entries: [checked()] });
+		Object.assign(gone.service, { supplierStore: { findById: async () => null } });
+		expect(await gone.service.post('pe_1', press, owner)).toMatchObject({
+			status: 'posted',
+			supplierOnPaper: null,
+		});
+	});
+});
+
+describe('an entry booked late (A-21)', () => {
+	const booked = async (vouchers: Record<string, Row>, o: Row = {}) => {
+		const { service } = setupEntries({ entries: [entryOf({ status: 'posted', ...o })] });
+		Object.assign(service, { ledger: { voucherByKey: async (key: string) => vouchers[key] ?? null } });
+		return (await service.get('pe_1', owner)).booked;
+	};
+	const [own, claim] = ['purchaseEntry:pe_1', 'purchaseEntry:pe_1:claim'];
+
+	it('says the day it is in the books, and the day its input tax was claimed while that claim stands', async () => {
+		const later = { date: '2026-12-01', reversedById: null };
+		expect(await booked({ [own]: { date: '2026-11-20' } })).toBeNull();
+		expect(await booked({ [own]: later })).toEqual({ on: '2026-12-01', inputTaxClaimedOn: null });
+		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: later })).toEqual({
+			on: '2026-11-20',
+			inputTaxClaimedOn: '2026-12-01',
+		});
+		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: { ...later, reversedById: 'jv_9' } })).toBeNull();
+		expect(await booked({ [own]: later }, { status: 'draft' })).toBeNull();
+	});
+});
+
 describe('voiding', () => {
 	const posted = (o: Row = {}) =>
 		entryOf({
@@ -817,7 +974,9 @@ describe('voiding', () => {
 	const layer = (o: Row = {}) => ({
 		id: 'lay_1',
 		variantId: 'v1',
+		sourceType: 'purchase_invoice',
 		sourceLineId: 'l1',
+		entryLineId: 'l1',
 		quantityReceived: 10,
 		quantityRemaining: 10,
 		...o,
@@ -825,7 +984,7 @@ describe('voiding', () => {
 	const reason = { reason: 'Wrong supplier' } as never;
 
 	it('refuses an entry not posted, in closed books, or with stock, returns or payments moved', async () => {
-		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['wrong_status']);
+		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['void_posted_only']);
 		expect(
 			await refusal(
 				setupEntries({ entries: [posted()], settings: { booksClosedUpTo: '2026-11-30' } }).service.void(
@@ -834,10 +993,13 @@ describe('voiding', () => {
 					null,
 				),
 			),
-		).toEqual(['books_closed']);
+		).toEqual(['void_books_closed']);
 		const sold = await setupEntries({
 			entries: [posted()],
-			layers: [layer({ quantityRemaining: 4 }), layer({ id: 'lay_2', sourceLineId: null, variantId: 'v9' })],
+			layers: [
+				layer({ quantityRemaining: 4 }),
+				layer({ id: 'lay_2', sourceLineId: null, entryLineId: null, variantId: 'v9' }),
+			],
 			returns: [
 				{ status: 'sent', kind: 'return_goods', origin: 'manual', lines: [{ entryLineId: 'l1', quantity: 2 }] },
 				{ status: 'sent', kind: 'return_goods', origin: 'manual', lines: [{ entryLineId: 'l1', quantity: 1 }] },
@@ -856,7 +1018,12 @@ describe('voiding', () => {
 			.service.void('pe_1', reason, null)
 			.catch((e: unknown) => e);
 		expect(issues(sold)).toEqual([
-			{ path: ['void_stock_moved', 'SAR-1'], code: 'void_stock_moved', message: 'sold 3, returned 3' },
+			{
+				path: ['void_stock_moved', 'SAR-1'],
+				code: 'void_stock_moved',
+				message: 'sold 3, returned 3',
+				params: { soldBy: 'piece', soldQty: 3, reservedQty: 0, returnedQty: 3, elsewhereQty: 0 },
+			},
 		]);
 		const odd = setupEntries({ entries: [posted()], layers: [layer({ quantityRemaining: 12 })] });
 		expect(await refusal(odd.service.void('pe_1', reason, null))).toEqual(['void_stock_moved']);
@@ -896,8 +1063,22 @@ describe('voiding', () => {
 			orders,
 			layers: [
 				layer(),
-				layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2', quantityRemaining: 0, quantityReceived: 0 }),
-				layer({ id: 'lay_3', variantId: 'v3', sourceLineId: null, quantityRemaining: 2, quantityReceived: 2 }),
+				layer({
+					id: 'lay_2',
+					variantId: 'v2',
+					sourceLineId: 'l2',
+					entryLineId: 'l2',
+					quantityRemaining: 0,
+					quantityReceived: 0,
+				}),
+				layer({
+					id: 'lay_3',
+					variantId: 'v3',
+					sourceLineId: null,
+					entryLineId: null,
+					quantityRemaining: 2,
+					quantityReceived: 2,
+				}),
 			],
 			returns: [
 				{ id: 'pr_d', status: 'draft', kind: 'return_goods', origin: 'goods_check', lines: [] },
@@ -933,7 +1114,10 @@ describe('voiding', () => {
 	it('takes the pieces out where they sit: the layer’s location, else where the entry was received (§1)', async () => {
 		const { service, moves } = setupEntries({
 			entries: [posted({ locationId: 'loc_aga' })],
-			layers: [layer({ locationId: 'loc_main' }), layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2' })],
+			layers: [
+				layer({ locationId: 'loc_main' }),
+				layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2', entryLineId: 'l2' }),
+			],
 		});
 		await service.void('pe_1', reason, 'adm_b');
 		expect(moves.filter((m) => 'quantityDelta' in m).map((m) => m['locationId'])).toEqual(['loc_main', 'loc_aga']);
@@ -982,13 +1166,41 @@ describe('paying a bill', () => {
 	const write = (o: Row = {}) =>
 		({ amountINR: 500, paidOn: '2026-11-24', mode: 'upi', reference: 'UTR 1', proofAssetId: null, ...o }) as never;
 
+	it('says which part of the server is not set up when a payment needs one', async () => {
+		const without = (part: string) => {
+			const { service } = setupEntries({
+				entries: [posted()],
+				payments: [{ id: 'pay_1', purchaseEntryId: 'pe_1' }],
+			});
+			return Object.assign(service, { [part]: null });
+		};
+		const tds = { key: '194C', baseINR: 1_000 };
+		const unsupplied = setupEntries({
+			entries: [entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })] })],
+		});
+		Object.assign(unsupplied.service, { supplierStore: null });
+		expect([
+			await refusal(without('tds').recordPayment('pe_1', write({ tds }), null)),
+			await refusal(without('cashPayments').recordPayment('pe_1', write({ mode: 'cash' }), null)),
+			await refusal(without('paymentVouchers').reversePayment('pe_1', 'pay_1', 'Wrong bill', null)),
+			await refusal(
+				unsupplied.service.post('pe_1', { requestKey: 'post-key-1', acceptWarningCodes: [] } as never, owner),
+			),
+		]).toEqual([
+			['tds_unavailable'],
+			['cash_limit_unavailable'],
+			['payment_vouchers_unavailable'],
+			['supplier_store_unavailable'],
+		]);
+	});
+
 	it('lists a bill’s payments', async () => {
 		const { service } = setupEntries({ payments: [{ id: 'pay_1' }] });
 		expect(await service.paymentsFor('pe_1')).toEqual([{ id: 'pay_1' }]);
 	});
 
 	it('refuses a draft, more than is left, a future day, closed books, a step not theirs or the same person', async () => {
-		expect(await refusal(setupEntries().service.recordPayment('pe_1', write(), null))).toEqual(['wrong_status']);
+		expect(await refusal(setupEntries().service.recordPayment('pe_1', write(), null))).toEqual(['pay_posted_only']);
 		const e = [posted()];
 		expect(
 			await refusal(
@@ -1017,7 +1229,7 @@ describe('paying a bill', () => {
 			await refusal(
 				setupEntries({ entries: e, stepProblem: 'payment' }).service.recordPayment('pe_1', write(), null),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_payment']);
 		expect(
 			await refusal(
 				setupEntries({
@@ -1025,7 +1237,7 @@ describe('paying a bill', () => {
 					settings: { stepRules: { paymentByDifferentPerson: true } },
 				}).service.recordPayment('pe_1', write(), 'adm_a'),
 			),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_payment']);
 	});
 
 	it('records a payment with its posting, by each way of paying', async () => {
@@ -1047,9 +1259,95 @@ describe('paying a bill', () => {
 				expect.objectContaining({ id: 'pe_1' }),
 				{},
 				'adm_b',
+				{ bookOn: null, mayPostWhenClosed: false },
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('keeps the bank a payment left from, the box for cash, and saves nothing when the bank is refused', async () => {
+		const bank = setupEntries({ entries: [posted()] });
+		await bank.service.recordPayment('pe_1', write({ mode: 'upi', paidFromLedgerId: 'led_sbi' }), 'adm_b');
+		expect(bank.books.supplierBank).toHaveBeenCalledWith('led_sbi');
+		expect(bank.paymentSaves[0]).toMatchObject({ mode: 'upi', paidFromLedgerId: 'led_sbi' });
+		const cash = setupEntries({ entries: [posted()] });
+		await cash.service.recordPayment('pe_1', write({ mode: 'cash' }), 'adm_b');
+		expect(cash.books.supplierBank).not.toHaveBeenCalled();
+		expect(cash.paymentSaves[0]).not.toHaveProperty('paidFromLedgerId');
+		const box = setupEntries({ entries: [posted()] });
+		await box.service.recordPayment('pe_1', write({ mode: 'cash', paidFromLedgerId: 'led_box' }), 'adm_b');
+		expect(box.paymentSaves[0]).toMatchObject({ mode: 'cash', paidFromLedgerId: 'led_box' });
+		const refused = setupEntries({ entries: [posted()] });
+		refused.books.supplierBank.mockRejectedValueOnce(new Error('payment_choose_bank_ledger'));
+		await expect(refused.service.recordPayment('pe_1', write(), 'adm_b')).rejects.toThrow(
+			'payment_choose_bank_ledger',
+		);
+		expect(refused.paymentSaves).toEqual([]);
+	});
+
+	it('keeps the answer given for cash above the day’s limit, and takes no cash where that cannot be asked', async () => {
+		const s = setupEntries({ entries: [posted()] });
+		const answer = { exception: null, limitINR: 10_000, paidBeforeINR: 9_800, at, by: 'adm_b' };
+		const answerFor = vi.fn(async (_asked: Row, _context: object) => answer);
+		Object.assign(s.service, { cashPayments: { leaves: async () => ({ role: 'cash' }), answerFor } });
+		await s.service.recordPayment('pe_1', write({ mode: 'cash', amountINR: 500 }), 'adm_b');
+		expect(answerFor.mock.calls[0]?.[0]).toMatchObject({
+			cashINR: 500,
+			to: { supplierId: 'sup_1', name: 'Bose Textiles' },
+		});
+		expect(s.paymentSaves[0]).toMatchObject({ mode: 'cash', cashOverLimit: answer });
+		const without = setupEntries({ entries: [posted()] });
+		Object.assign(without.service, { cashPayments: null });
+		expect(await refusal(without.service.recordPayment('pe_1', write({ mode: 'cash' }), 'adm_b'))).toEqual([
+			'cash_limit_unavailable',
+		]);
+		expect(without.paymentSaves).toEqual([]);
+	});
+
+	it('cancels the payment’s own voucher with the reversal, in the reversal’s transaction', async () => {
+		const pay = {
+			id: 'pay_1',
+			purchaseEntryId: 'pe_1',
+			amountINR: 500,
+			paidOn: '2026-11-22',
+			reversedAt: null,
+			tdsINR: 0,
+		};
+		const { service, books, vouchers } = setupEntries({
+			entries: [posted({ paidINR: 500 })],
+			payments: [pay],
+			vouchers: [
+				{ id: 'pv_other', supplierPaymentId: 'pay_0', status: 'paid' },
+				{ id: 'pv_1', number: 'SP/26-27/000001', supplierPaymentId: 'pay_1', status: 'paid' },
+			],
+		});
+		books.supplierPaymentReversed.mockResolvedValueOnce({ id: 'jv_9' } as never);
+		await service.reversePayment('pe_1', 'pay_1', 'Paid twice', 'adm_b');
+		expect(vouchers.cancel.mock.calls).toEqual([
+			[
+				{
+					id: 'pv_1',
+					number: 'SP/26-27/000001',
+					supplierPaymentId: 'pay_1',
+					status: 'cancelled',
+					cancelledAt: expect.any(String),
+					cancelledBy: 'adm_b',
+					cancelReason: 'Paid twice',
+					reversalVoucherId: 'jv_9',
+				},
+				{},
+			],
+		]);
+	});
+
+	it('is not reversed where its voucher could not be cancelled with it', async () => {
+		const payment = { id: 'pay_1', purchaseEntryId: 'pe_1', amountINR: 100, tdsINR: 0, paidOn: '2026-11-21' };
+		const s = setupEntries({ entries: [posted({ paidINR: 100 })], payments: [payment] });
+		Object.assign(s.service, { paymentVouchers: null });
+		expect(await refusal(s.service.reversePayment('pe_1', 'pay_1', 'Bounced', 'adm_b'))).toEqual([
+			'payment_vouchers_unavailable',
+		]);
+		expect(s.saved).toEqual([]);
 	});
 
 	it('reverses a payment with its posting, and refuses one gone, of another bill, reversed or in closed books', async () => {
@@ -1063,7 +1361,7 @@ describe('paying a bill', () => {
 		};
 		const e = [posted({ paidINR: 500 })];
 		expect(await refusal(setupEntries({ entries: e }).service.reversePayment('pe_1', 'pay_x', 'x', null))).toEqual([
-			'Payment not found',
+			'supplier_payment_not_found',
 		]);
 		expect(
 			await refusal(
@@ -1074,7 +1372,7 @@ describe('paying a bill', () => {
 					null,
 				),
 			),
-		).toEqual(['Payment not found']);
+		).toEqual(['supplier_payment_not_found']);
 		expect(
 			await refusal(
 				setupEntries({ entries: e, payments: [{ ...pay, reversedAt: at }] }).service.reversePayment(
@@ -1121,6 +1419,30 @@ describe('the list and the story', () => {
 				due({ id: 'pe_5', dueOn: '2026-12-25' }),
 				due({ id: 'pe_6', paidINR: 1_050 }),
 			],
+			// The supplier's other papers: work billed at ₹590, due tomorrow, and rent of ₹2,000 under reverse charge.
+			expenseBills: [
+				{
+					id: 'eb_1',
+					status: 'posted',
+					supplierId: 'sup_x',
+					supplierName: 'Work',
+					billDate: '2026-11-20',
+					dueOn: '2026-11-26',
+					totalINR: 590,
+					paidINR: 0,
+				},
+			],
+			selfInvoices: [
+				{
+					id: 'si_1',
+					status: 'issued',
+					supplierId: 'sup_x',
+					supplierName: 'Rent',
+					date: '2026-11-21',
+					taxableINR: 2_000,
+					paidINR: 0,
+				},
+			],
 			monthly: [due({ totals: { ...(entryOf()['totals'] as Row), totalINR: 1_050.5, pieces: 4 } })],
 		});
 		const listed = (await service.list({ filter: 'open', page: 1, pageSize: 25 } as never)) as unknown as {
@@ -1131,14 +1453,18 @@ describe('the list and the story', () => {
 			[10, 0],
 			[10, 1_000],
 		]);
+		// Before GST, for the TDS of a payment made from the supplier's page.
+		const before = (entryOf()['totals'] as Row)['taxableINR'];
+		expect(listed.items.map((row) => row['taxableINR'])).toEqual([before, before]);
 		expect(listed.tiles).toMatchObject({
 			boughtThisMonthINR: 1_050.5,
 			postedThisMonth: 1,
 			piecesThisMonth: 4,
-			owedINR: 3_150,
-			owedBills: 3,
-			dueIn7DaysINR: 2_100,
-			dueIn7DaysNext: { supplierName: 'Soon', dueOn: '2026-11-25' },
+			// 3 × 1,050 + 590 + 2,000. The 500 another supplier owes us is not taken off it.
+			owedINR: 5_740,
+			owedBills: 5,
+			dueIn7DaysINR: 4_690,
+			dueIn7DaysNext: { supplierName: 'Rent', dueOn: '2026-11-21' },
 			drafts: 3,
 		});
 		const empty = setupEntries({ counts: {} });
@@ -1156,6 +1482,9 @@ describe('the list and the story', () => {
 		});
 		const listed = (await service.list({ filter: 'all' } as never, ['loc_mad'])) as unknown as { tiles: Row };
 		expect(listed.tiles).toMatchObject({ owedBills: 2, postedThisMonth: 1 });
+		const bare = setupEntries();
+		Object.assign(bare.service, { supplierDues: null });
+		expect(await refusal(bare.service.list({ filter: 'all' } as never))).toEqual(['supplier_dues_unavailable']);
 	});
 
 	it('reads an entry’s story', async () => {

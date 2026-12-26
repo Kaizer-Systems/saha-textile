@@ -1,10 +1,10 @@
 import {
 	SEARCH_ANALYTICS_RETENTION_DAYS,
-	indiaDay,
 	type DailyProductClicks,
 	type SearchAnalyticsRepository,
 	type SearchClickRecord,
 	type SearchQueryRecord,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import {
@@ -22,7 +22,7 @@ export class MongoSearchAnalyticsRepository implements SearchAnalyticsRepository
 	async recordQuery({ normalizedQuery, locale, resultCount, at }: SearchQueryRecord): Promise<void> {
 		const count = { $ifNull: ['$count', 0] };
 		const average = { $ifNull: ['$resultCountAvg', 0] };
-		const date = indiaDay(at);
+		const date = istDay(at);
 		// The day's own row (Business Insights D32): searches and searches that found nothing, per day.
 		const daily = AnalyticsDailyAggregateModel.updateOne(
 			{ _id: `${date}:search_query:${queryId(locale, normalizedQuery)}` },
@@ -65,7 +65,7 @@ export class MongoSearchAnalyticsRepository implements SearchAnalyticsRepository
 	}
 
 	async recordResultClick({ normalizedQuery, locale, productId, at }: SearchClickRecord): Promise<void> {
-		const date = indiaDay(at);
+		const date = istDay(at);
 		await Promise.all([
 			AnalyticsDailyAggregateModel.updateOne(
 				{ _id: `${date}:product:${productId}` },

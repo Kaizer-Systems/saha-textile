@@ -1,5 +1,11 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { CommissionEntry, Employee, PayrollRun } from '@saha-textile/contracts';
+import type {
+	CommissionEntry,
+	Employee,
+	PayrollRowCommission,
+	PayrollRun,
+	PayslipCommissionSales,
+} from '@saha-textile/contracts';
 import {
 	commissionRunPlan,
 	roundMoney,
@@ -7,6 +13,7 @@ import {
 	type CommissionRepository,
 	type CommissionRunPlan,
 	type TransactionContext,
+	daysBetween,
 } from '@saha-textile/core-domain';
 
 import { COMMISSION_REPOSITORY } from '../infra/tokens';
@@ -52,6 +59,35 @@ export class CommissionPayrollService {
 			if (own.length) plans.set(person.id, commissionRunPlan(own, month, person.leftOn?.slice(0, 7) === month));
 		}
 		return plans;
+	}
+
+	/**
+	 * The sales behind the commission a run's row pays, for the payslip's small line (picture d3): each sale day once,
+	 * oldest first, how many days after its sale each fell due, each number once in that order, and why what was taken
+	 * back from the month's commission was taken back. Read from the entries the row names when the payslip is shown:
+	 * an entry's sale day, pay date and reason never change once a run has paid or recovered it, so a reprint reads
+	 * the same.
+	 */
+	async salesBehind(
+		employeeId: string,
+		commission: Pick<PayrollRowCommission, 'entries' | 'takeBacks' | 'takenBackPaise'>,
+	): Promise<PayslipCommissionSales> {
+		const paid = new Set(commission.entries.map((entry) => entry.entryId));
+		// The take-backs netted from the month's commission (one deducted from salary is its own payslip line).
+		const netted = new Set(commission.takeBacks.filter((back) => !back.deducted).map((back) => back.entryId));
+		const own = paid.size || netted.size ? await this.repo.entriesFor([employeeId]) : [];
+		const entries = own
+			.filter((entry) => paid.has(entry.id))
+			.sort((a, b) => a.saleDate.localeCompare(b.saleDate) || a.payDate.localeCompare(b.payDate));
+		const waits = entries.map((entry) => daysBetween(entry.saleDate, entry.payDate)).filter((days) => days > 0);
+		const backs = own.filter((entry) => netted.has(entry.id));
+		const changes = backs.filter((entry) => entry.takesBack?.reason === 'salesmanChanged').length;
+		return {
+			saleDays: [...new Set(entries.map((entry) => entry.saleDate))],
+			waitDays: [...new Set(waits)],
+			takenBackPaise: commission.takenBackPaise,
+			takenBackFor: { returns: backs.length - changes, salesmanChanges: changes },
+		};
 	}
 
 	/**

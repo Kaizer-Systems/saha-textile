@@ -1,15 +1,20 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -20,6 +25,8 @@ import { payoutDifference } from './payout-difference';
 import { SettlementImportPopup } from './settlement-import-popup';
 import { SettlementView } from './settlement-view';
 import { SETTLEMENT_TABS, SettlementsPage } from './settlements-page';
+
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 
 /** Settlements (accounts brief Q10): the page, a payout's view and importing a payout file. */
 
@@ -86,6 +93,24 @@ const LIST = {
 	],
 };
 const EMPTY = { items: [], total: 0, counts: {}, unsettled: [] };
+/** A refusal as the API sends it: the code, and the values its words name. */
+const refusedWith = (code: string, params: Record<string, string> = {}) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code, params }] } },
+});
+/** The providers a gateway's file can come from: the gateways' own rows, then a UPI provider. */
+const provider = (id: string, name: string, gateway?: string) => ({
+	id,
+	path: [name],
+	merchantId: null,
+	bankAccountId: null,
+	machines: [],
+	...(gateway ? { gateway } : {}),
+});
+const GATEWAYS = [
+	provider('pm_cca', 'CCAvenue', 'ccavenue'),
+	provider('pm_paypal', 'PayPal', 'paypal'),
+	provider('pm_phonepe', 'PhonePe'),
+];
 
 function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 	TestBed.resetTestingModule();
@@ -99,12 +124,18 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: {
+					en: {
+						stl_problem_settlement_net_negative: 'Payout {{payoutReference}} takes off more than it held.',
+						stl_problem_bank_account_not_found: 'That bank account is gone.',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: SettlementsGateway, useValue: settlements },
@@ -139,6 +170,10 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 						]),
 					),
 				},
+			},
+			{
+				provide: PaymentMethodsGateway,
+				useValue: { providers: (kind: string) => of({ providers: kind === 'gateway' ? GATEWAYS : [] }) },
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
@@ -369,9 +404,9 @@ describe('importing a payout file', () => {
 		await page.readFile(undefined);
 		expect(page.fileName()).toBe('');
 		await page.readFile(csv('payout.pdf', 'x'));
-		expect([page.fileName(), page.problem(), page.table()]).toEqual(['payout.pdf', 'import_csv_only', []]);
+		expect([page.fileName(), page.problem()?.key, page.table()]).toEqual(['payout.pdf', 'import_csv_only', []]);
 		await page.readFile(csv('empty.csv', ''));
-		expect(page.problem()).toBe('bank_import_empty');
+		expect(page.problem()?.key).toBe('bank_import_empty');
 	});
 
 	it('reads a CCAvenue file: the heading, each column, the date format and the rows it cannot read', async () => {
@@ -433,21 +468,31 @@ describe('importing a payout file', () => {
 		await page.check();
 		expect(preview).not.toHaveBeenCalled();
 		page.bankAccountId.set('bank_1');
-		page.provider.set(' C ');
+		// The gateway is picked, so its name can't be written two ways; one that isn't on the list is typed.
+		expect([page.methodRowId(), page.provider(), page.typesName(), page.ready()]).toEqual([
+			'pm_cca',
+			'CCAvenue',
+			false,
+			true,
+		]);
+		page.pickProvider('');
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_provider')).not.toBeNull();
 		expect(page.ready()).toBe(false);
-		page.provider.set('  CCAvenue  ');
+		page.typedName.set('  Cashfree  ');
 		expect(page.ready()).toBe(true);
 		fixture.detectChanges();
 		(element(fixture, '#stl_check') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect(preview).toHaveBeenCalledWith({
 			kind: 'gateway',
-			provider: 'CCAvenue',
+			provider: 'Cashfree',
 			bankAccountId: 'bank_1',
 			fileName: 'ccavenue.csv',
 			rows: page.read().rows,
 			locationId: null,
 			methodRowId: null,
+			acceptedPayouts: [],
 		});
 		expect(page.step()).toBe('check');
 		expect(page.preview()).toEqual(PREVIEW);
@@ -460,26 +505,26 @@ describe('importing a payout file', () => {
 		expect(page.step()).toBe('map');
 	});
 
-	it('names the API’s refusal by its code, or says it failed', async () => {
+	it('names the API’s refusal by its code and payout, or says it failed', async () => {
 		const preview = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => ({ error: { message: 'settlement_net_negative:UTR1' } })))
+			.mockReturnValueOnce(throwError(() => refusedWith('settlement_net_negative', { payoutReference: 'UTR1' })))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page } = mount(SettlementImportPopup, { preview });
 		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
 		page.bankAccountId.set('bank_1');
 		await page.check();
 		expect([page.problem(), page.step(), page.busy()]).toEqual([
-			'stl_problem_settlement_net_negative',
+			{ key: 'stl_problem_settlement_net_negative', params: { payoutReference: 'UTR1' } },
 			'map',
 			false,
 		]);
 		await page.check();
-		expect(page.problem()).toBe('stl_problem_failed');
+		expect(page.problem()?.key).toBe('stl_problem_failed');
 	});
 
 	it('saves the new payouts, says how many, and closes', async () => {
-		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [] }));
+		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [], paidBefore: [] }));
 		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
 		await settle(harness.fixture);
 		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
@@ -494,12 +539,16 @@ describe('importing a payout file', () => {
 		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('stl_saved');
 		expect(harness.notifier.showError).not.toHaveBeenCalled();
 		expect(harness.active.close).toHaveBeenCalledWith(true);
+		// The message dismisses every open pop-up, so the page hears `true` only when the pop-up is closed before it.
+		const [closed] = harness.active.close.mock.invocationCallOrder;
+		const [said] = harness.notifier.showSuccess.mock.invocationCallOrder;
+		expect(closed).toBeLessThan(said ?? 0);
 	});
 
 	it('keeps the popup open with the reason when saving is refused, and offers no save when every payout is in', async () => {
 		const harness = mount(SettlementImportPopup, {
 			preview: vi.fn(() => of({ payouts: [{ ...settlement(), already: true }] })),
-			import: vi.fn(() => throwError(() => ({ error: { message: 'settlement_bank_missing' } }))),
+			import: vi.fn(() => throwError(() => refusedWith('bank_account_not_found'))),
 		});
 		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
 		harness.page.bankAccountId.set('bank_1');
@@ -508,7 +557,7 @@ describe('importing a payout file', () => {
 		expect(harness.page.fresh()).toBe(0);
 		expect((element(harness.fixture, '#stl_save') as HTMLButtonElement).disabled).toBe(true);
 		await harness.page.save();
-		expect(harness.page.problem()).toBe('stl_problem_settlement_bank_missing');
+		expect(harness.page.problem()?.key).toBe('stl_problem_bank_account_not_found');
 		expect(harness.active.close).not.toHaveBeenCalled();
 		expect(harness.page.rupees(50_000)).toContain('500');
 		expect(harness.page.day('2026-11-24')).toBeTruthy();
@@ -520,6 +569,98 @@ describe('importing a payout file', () => {
 		expect(page.heading()).toEqual([]);
 		// The stores aren't read yet, so there is none to choose.
 		expect(page.storeChoices()).toEqual([]);
+	});
+});
+
+describe('a payment paid out again, and a payout undone (C-13)', () => {
+	const beyond = {
+		currency: 'USD',
+		amount: 20,
+		paid: 20,
+		left: 0,
+		pays: 12.5,
+		by: [{ provider: 'PayPal', payoutReference: 'UTR0', date: '2026-11-12' }],
+	};
+	const again = { ...settlement({ rows: [payoutRow({ beyond })] }), already: false, accept: 'a1' };
+
+	it('shows what is paid, what is left and what the row pays, and books the payout only when ticked', async () => {
+		const imported = vi.fn((_write: { acceptedPayouts: string[] }) =>
+			of({ saved: [], skipped: [], unmatched: [], paidBefore: ['UTR1'] }),
+		);
+		const preview = vi.fn(() => of({ payouts: [again] }));
+		const harness = mount(SettlementImportPopup, { preview, import: imported });
+		await settle(harness.fixture);
+		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		harness.fixture.detectChanges();
+		expect(harness.fixture.nativeElement.textContent).toContain('stl_row_beyond');
+		// In the payment's own currency, with the payouts that paid it before.
+		const words = harness.page.beyondWords(beyond);
+		expect(words.params).toMatchObject({ amount: '$20.00', paid: '$20.00', left: '$0.00', pays: '$12.50' });
+		expect([words.key, words.params['by']]).toEqual(['stl_row_beyond', expect.stringContaining('PayPal UTR0, ')]);
+		// Never paid out before: the row alone is more than the payment.
+		expect(harness.page.beyondWords({ ...beyond, by: [] }).key).toBe('stl_row_beyond_first');
+
+		const save = () => element(harness.fixture, '#stl_save') as HTMLButtonElement;
+		const tick = () => element(harness.fixture, '#stl_accept_0') as HTMLInputElement;
+		expect([harness.page.fresh(), save().disabled]).toEqual([0, true]);
+		tick().click();
+		harness.fixture.detectChanges();
+		expect([harness.page.fresh(), save().disabled]).toEqual([1, false]);
+		tick().click();
+		tick().click();
+		await harness.page.save();
+		expect(imported.mock.calls[0]?.[0].acceptedPayouts).toEqual(['a1']);
+		// Another file paid it meanwhile: named, not booked.
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_paid_before_left');
+		// Checked again: nothing stays ticked from an earlier check.
+		await harness.page.check();
+		expect(harness.page.accepted()).toEqual([]);
+	});
+
+	it('undoes a payout from its own view with a reason, and says when and why it was', async () => {
+		const undo = vi.fn((_id: string, _reason: string) => of(settlement()));
+		const harness = mount(SettlementView, { undo });
+		harness.page.start(settlement() as never, false);
+		harness.fixture.detectChanges();
+		expect(element(harness.fixture, '#stl_view_undone')).toBeNull();
+		(element(harness.fixture, '#stl_view_undo') as HTMLButtonElement).click();
+		const asked = harness.opened[0]?.componentInstance.start.mock.calls[0]?.[0] as {
+			act: (reason: string) => Promise<unknown>;
+		};
+		await settle(harness.fixture);
+		expect(harness.active.close).toHaveBeenCalledWith(true);
+		await asked.act('the wrong file');
+		expect(undo).toHaveBeenCalledWith('stl_1', 'the wrong file');
+
+		// Closed without undoing: the view stays.
+		harness.active.close.mockClear();
+		harness.closeWith(Promise.resolve(false));
+		await harness.page.undo(settlement() as never);
+		expect(harness.active.close).not.toHaveBeenCalled();
+
+		const undone = { on: '2026-11-28', reason: 'the wrong file', at: '', by: null, voucherId: null };
+		harness.page.start(settlement({ undone }) as never, false);
+		harness.fixture.detectChanges();
+		expect(element(harness.fixture, '#stl_view_undone')).not.toBeNull();
+		expect(element(harness.fixture, '#stl_view_undo')).toBeNull();
+	});
+
+	it('marks an undone payout in the list, says what is paid of a payment, and reads the list again after an undo', async () => {
+		const items = [settlement({ undone: { on: '2026-11-28', reason: 'x' } })];
+		const unsettled = [{ ...LIST.unsettled[0], paidINR: 600 }];
+		const harness = mount(SettlementsPage, { list: vi.fn(() => of({ ...LIST, items, unsettled })) });
+		await settle(harness.fixture);
+		expect(element(harness.fixture, '.status-danger')?.textContent).toContain('stl_undone');
+		expect(element(harness.fixture, '#stl_unsettled')?.textContent).toContain('stl_unsettled_part');
+		harness.closeWith(Promise.reject(new Error('closed')));
+		await harness.page.open(items[0] as never);
+		expect(harness.invalidate).not.toHaveBeenCalled();
+		harness.closeWith(Promise.resolve(true));
+		await harness.page.open(items[0] as never);
+		expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: ['settlements'] });
+		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('undo_done');
 	});
 });
 
@@ -586,7 +727,7 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 	it('says which payouts were left out, with no card sales on their day', async () => {
 		const harness = mount(SettlementImportPopup, {
 			preview: vi.fn(() => of(CARD_PREVIEW)),
-			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'] })),
+			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'], paidBefore: [] })),
 		});
 		harness.page.start('card_machine');
 		harness.page.locationId.set('loc_gar');
@@ -674,28 +815,33 @@ describe('payouts checked against what their payments should have brought (brief
 		const { fixture, page } = mount(SettlementImportPopup, {});
 		await settle(fixture);
 		expect(page.bankAccountId()).toBe('bank_9');
-		page.provider.set('PayPal');
+		page.pickProvider('pm_paypal');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_7');
-		page.provider.set('Razorpay');
+		page.pickProvider('pm_phonepe');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('');
-		page.provider.set('CCAvenue');
+		page.pickProvider('pm_cca');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_9');
 		page.bankAccountId.set('bank_1');
-		page.provider.set('PayPal');
+		page.pickProvider('pm_paypal');
 		fixture.detectChanges();
 		expect(page.bankAccountId()).toBe('bank_1');
 	});
 
-	it('starts Paid into at no bank for a courier or a gateway it doesn’t know', async () => {
-		const { page } = mount(SettlementImportPopup, {});
+	it('starts Paid into at no bank for a courier, a UPI provider or a gateway that isn’t on the list', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
 		page.setKind('cod');
+		await settle(fixture);
 		expect(page.gatewayBank()).toBe('');
 		page.setKind('gateway');
-		page.provider.set('Razorpay');
-		expect(page.gatewayBank()).toBe('');
+		await settle(fixture);
+		expect(page.gatewayBank()).toBe('bank_9');
+		page.pickProvider('pm_phonepe');
+		expect([page.gatewayBank(), page.provider()]).toEqual(['', 'PhonePe']);
+		page.pickProvider('');
+		expect([page.gatewayBank(), page.provider()]).toEqual(['', '']);
 	});
 });
 
@@ -767,6 +913,7 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 			of([fee(), fee({ id: 'fi_2', status: 'matched', expenseBillId: 'eb_1', supplierGstin: null })]),
 		),
 		matchFeeInvoice: vi.fn(match),
+		unmatchFeeInvoice: vi.fn(() => of(fee())),
 	});
 
 	it('shows a month’s fee invoices beside what the payouts booked, and matches one', async () => {
@@ -791,9 +938,7 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 	});
 
 	it('says why a match was refused, by its code when the API names one', async () => {
-		const coded = gateway(() =>
-			throwError(() => ({ error: { error: { issues: [{ code: 'period_locked', message: 'x' }] } } })),
-		);
+		const coded = gateway(() => throwError(() => refusedWith('voucher_problem:period_locked')));
 		const first = mount(SettlementsPage, coded);
 		await first.page.matchFee(fee() as never);
 		expect(first.notifier.showError).toHaveBeenCalledWith(
@@ -804,8 +949,38 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 			gateway(() => throwError(() => new Error('down'))),
 		);
 		await plain.page.matchFee(fee() as never);
-		expect(plain.notifier.showError).toHaveBeenCalledWith('failed');
+		expect(plain.notifier.showError).toHaveBeenCalledWith(expect.stringContaining('ord_action_failed'));
 		expect(plain.page.busy()).toBe(false);
+	});
+
+	it('undoes a match made wrongly with a reason, and reads the invoices again only once it is undone (NB-01)', async () => {
+		const settlements = gateway();
+		const { fixture, opened, invalidate, notifier, closeWith } = mount(SettlementsPage, settlements);
+		await settle(fixture);
+		element(fixture, '#stl_tab_fees')?.click();
+		await settle(fixture);
+		// Only a matched invoice can be undone.
+		expect(element(fixture, '#fee_unmatch_fi_1')).toBeNull();
+		closeWith(Promise.resolve(null));
+		element(fixture, '#fee_unmatch_fi_2')?.click();
+		await settle(fixture);
+		const ask = opened.at(-1)?.componentInstance.start.mock.calls[0]?.[0] as ReasonAsk;
+		expect(ask).toMatchObject({
+			title: 'undo_fee_match_title',
+			body: 'undo_fee_match_body',
+			params: { number: 'PL/11/2026' },
+		});
+		expect(settlements.unmatchFeeInvoice).not.toHaveBeenCalled();
+		expect(invalidate).not.toHaveBeenCalled();
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+
+		await ask.act('Matched to the wrong month');
+		expect(settlements.unmatchFeeInvoice).toHaveBeenCalledWith('fi_2', 'Matched to the wrong month');
+		closeWith(Promise.resolve(true));
+		element(fixture, '#fee_unmatch_fi_2')?.click();
+		await settle(fixture);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('undo_done');
 	});
 
 	it('adds a fee invoice and shows its month, and changes nothing when the pop-up is closed', async () => {

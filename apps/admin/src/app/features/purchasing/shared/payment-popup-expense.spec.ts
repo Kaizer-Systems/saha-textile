@@ -1,15 +1,29 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
+import { PayByLawNotice } from './pay-by-law';
 import { PaymentPopup, type PayableBill } from './payment-popup';
+
+/** The words the admin ships for a refusal; every other key comes back as itself. */
+const REFUSED = shippedWords('en', /^(eb|pur|accounts)_problem_|^bill_seen_/);
 
 /** Record a payment from the supplier page against an expense bill (brief 25 EB2), beside purchase entries. */
 
@@ -55,6 +69,7 @@ function setup(
 		chart?: ReturnType<typeof vi.fn>;
 		pay?: ReturnType<typeof vi.fn>;
 		payEntry?: ReturnType<typeof vi.fn>;
+		payOpening?: ReturnType<typeof vi.fn>;
 	} = {},
 ) {
 	const close = vi.fn();
@@ -64,23 +79,32 @@ function setup(
 		vi.fn(() => of({ bill: { id: 'eb_1', paidINR: 59_000 }, voucher: { number: 'PV/26-27/000012' } }));
 	const payPurchaseEntry =
 		options.payEntry ?? vi.fn(() => of({ entry: { id: 'pe_1' }, voucher: { number: 'PV/26-27/000013' } }));
+	const payOpening =
+		options.payOpening ?? vi.fn(() => of({ opening: { id: 'open_1' }, voucher: { number: 'PV/26-27/000014' } }));
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
 			PaymentPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: REFUSED },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: SelfInvoicesGateway, useValue: { payPurchaseEntry } },
 			{ provide: ExpenseBillsGateway, useValue: { pay } },
 			{ provide: LedgerGateway, useValue: { chart } },
+			{ provide: PartyOpeningsGateway, useValue: { pay: payOpening } },
 		],
+	});
+	// The last legal day has its own spec; what the pop-up asks it about is read below.
+	TestBed.overrideComponent(PaymentPopup, {
+		remove: { imports: [PayByLawNotice] },
+		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(PaymentPopup);
 	fixture.detectChanges();
@@ -90,7 +114,7 @@ function setup(
 		await flush();
 		fixture.detectChanges();
 	};
-	return { fixture, popup: fixture.componentInstance, close, chart, pay, payPurchaseEntry, redraw };
+	return { fixture, popup: fixture.componentInstance, close, chart, pay, payPurchaseEntry, payOpening, redraw };
 }
 
 const el = <T extends HTMLElement = HTMLElement>(fixture: { nativeElement: HTMLElement }, selector: string) =>
@@ -102,20 +126,29 @@ const enter = async (redraw: () => Promise<void>, box: Element | null, value: st
 };
 
 describe('paying an expense bill from the payment pop-up (EB2)', () => {
-	it('reads the banks only when an expense bill is among the bills, and asks which bank when there are several', async () => {
+	it('asks which bank on a purchase entry and an expense bill alike when there are several', async () => {
 		const entries = setup();
 		entries.popup.start([ENTRY]);
 		await entries.redraw();
-		expect(entries.chart).not.toHaveBeenCalled();
-		expect([entries.popup.isExpenseBill(), entries.popup.choosesBank()]).toEqual([false, false]);
-		expect(el(entries.fixture, '#payment_paid_from')).toBeNull();
+		expect(entries.chart).toHaveBeenCalledTimes(1);
+		expect([entries.popup.takesProof(), entries.popup.choosesFrom()]).toEqual([true, true]);
 		expect(entries.fixture.nativeElement.textContent).toContain('payment_proof');
+		// ₹48,400 can't be saved until the bank is named; it then goes with the payment, for a transfer, UPI or a cheque.
+		expect(entries.popup.canSave()).toBe(false);
+		await enter(entries.redraw, el(entries.fixture, '#payment_paid_from'), 'sbi');
+		await enter(entries.redraw, el(entries.fixture, '#payment_mode'), 'cheque');
+		expect(entries.popup.canSave()).toBe(true);
+		await entries.popup.save();
+		expect(entries.payPurchaseEntry).toHaveBeenCalledWith(
+			'pe_1',
+			expect.objectContaining({ amountINR: 48_400, mode: 'cheque', paidFromLedgerId: 'sbi' }),
+		);
 
 		const { fixture, popup, chart, redraw } = setup();
 		popup.start([ENTRY, EXPENSE], 'eb_1');
 		await redraw();
 		expect(chart).toHaveBeenCalledTimes(1);
-		expect([popup.isExpenseBill(), popup.choosesBank(), popup.amount()]).toEqual([true, true, '50000']);
+		expect([popup.takesProof(), popup.choosesFrom(), popup.amount()]).toEqual([false, true, '50000']);
 		expect(
 			[...(el<HTMLSelectElement>(fixture, '#payment_paid_from')?.options ?? [])].map((o) => o.value),
 		).toContain('sbi');
@@ -124,7 +157,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');
 		expect(popup.canSave()).toBe(true);
 		await enter(redraw, el(fixture, '#payment_mode'), 'cash');
-		expect([popup.choosesBank(), el(fixture, '#payment_paid_from')]).toEqual([false, null]);
+		expect([popup.choosesFrom(), el(fixture, '#payment_paid_from')]).toEqual([false, null]);
 	});
 
 	it('pays an expense bill through its own route with the bank picked and its version, and closes with the bill', async () => {
@@ -132,7 +165,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		popup.start([EXPENSE]);
 		await redraw();
 		await enter(redraw, el(fixture, '#payment_amount'), '20000');
-		await enter(redraw, el(fixture, '#payment_paid_on'), '2026-11-24');
+		pickDay(el(fixture, '#payment_paid_on'), '2026-11-24');
 		await enter(redraw, el(fixture, '#payment_reference'), '  NEFT 77 ');
 		await enter(redraw, el(fixture, '#payment_paid_from'), 'hdfc');
 		(el(fixture, '#payment_save') as HTMLButtonElement).click();
@@ -145,6 +178,8 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 			paidFromLedgerId: 'hdfc',
 			version: 4,
 			tds: null,
+			cashOverLimit: null,
+			bookOn: null,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'eb_1', paidINR: 59_000 });
 	});
@@ -153,7 +188,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		const one = setup({ chart: vi.fn(() => of(chartWith(['hdfc']))) });
 		one.popup.start([EXPENSE]);
 		await one.redraw();
-		expect(one.popup.choosesBank()).toBe(false);
+		expect(one.popup.choosesFrom()).toBe(false);
 		await one.popup.save();
 		expect(one.pay).toHaveBeenCalledWith(
 			'eb_1',
@@ -175,25 +210,80 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 		await redraw();
 		await popup.save();
 		await redraw();
-		expect(popup.error()).toBe('eb_problem_payment_choose_bank_ledger');
-		expect(fixture.nativeElement.textContent).toContain('eb_problem_payment_choose_bank_ledger');
+		expect(popup.error()).toBe(REFUSED['eb_problem_payment_choose_bank_ledger']);
+		expect(fixture.nativeElement.textContent).toContain(REFUSED['eb_problem_payment_choose_bank_ledger']);
 		await popup.save();
 		expect(popup.error()).toBe('Supplier on hold');
 		expect([close.mock.calls.length, popup.saving()]).toEqual([0, false]);
 	});
 
-	it('pays a purchase entry the old way, with its proof, and shows its refusal as it came, even a known code', async () => {
+	it('pays a purchase entry from the only bank, with its proof, and says its refusal with what is left', async () => {
 		const payEntry = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('overpayment')))
+			.mockReturnValueOnce(throwError(() => refusedStep('overpayment', { leftINR: 4_200 })))
 			.mockReturnValueOnce(of({ entry: { id: 'pe_1' }, voucher: { number: 'PV/26-27/000013' } }));
-		const { popup, close, payPurchaseEntry } = setup({ payEntry });
+		const { popup, close, payPurchaseEntry, redraw } = setup({
+			payEntry,
+			chart: vi.fn(() => of(chartWith(['hdfc']))),
+		});
 		popup.start([ENTRY, EXPENSE]);
+		await redraw();
 		popup.proof.set({ assetId: 'asset_9', name: 'neft.png' } as never);
 		await popup.save();
-		expect(popup.error()).toBe('overpayment');
+		expect(popup.error()).toBe('Only ₹4,200 is left to pay on this bill.');
 		await popup.save();
 		expect(payPurchaseEntry).toHaveBeenLastCalledWith('pe_1', expect.objectContaining({ proofAssetId: 'asset_9' }));
 		expect(close).toHaveBeenCalledWith({ id: 'pe_1' });
+	});
+
+	it('pays a bill from before the books started through its own route, with no proof and no TDS', async () => {
+		const payOpening = vi
+			.fn()
+			.mockReturnValueOnce(
+				throwError(() => ({
+					error: {
+						error: {
+							issues: [{ code: 'overpayment', message: 'overpayment', path: [], params: { leftINR: 9 } }],
+						},
+					},
+				})),
+			)
+			.mockReturnValueOnce(of({ opening: { id: 'open_1' }, voucher: { number: 'PV/26-27/000014' } }));
+		const { fixture, popup, close, pay, payPurchaseEntry, redraw } = setup({ payOpening });
+		popup.start([
+			{
+				id: 'open_1',
+				number: 'NT/118',
+				billNumber: 'NT/118',
+				totalINR: 47_200,
+				paidINR: 0,
+				leftINR: 47_200,
+				opening: { businessId: 'biz_1', version: 3 },
+			},
+		]);
+		await redraw();
+		expect(popup.takesProof()).toBe(false);
+		expect(fixture.nativeElement.textContent).not.toContain('payment_proof');
+		// The last legal day of this bill is asked of the party it is owed to.
+		const notice = () => fixture.debugElement.query(By.css('app-pay-by-law'));
+		expect(notice().properties).toMatchObject({ supplierId: 'biz_1', paperId: 'open_1' });
+		await enter(redraw, el(fixture, '#payment_amount'), '20000');
+		pickDay(el(fixture, '#payment_paid_on'), '2026-11-24');
+		await enter(redraw, el(fixture, '#payment_paid_from'), 'sbi');
+		await popup.save();
+		expect(popup.error()).toBe('purchasing_action_failed');
+		await popup.save();
+		expect(payOpening).toHaveBeenLastCalledWith('biz_1', 'open_1', {
+			amountINR: 20_000,
+			paidOn: '2026-11-24',
+			mode: 'bank_transfer',
+			reference: null,
+			paidFromLedgerId: 'sbi',
+			version: 3,
+			cashOverLimit: null,
+			bookOn: null,
+		});
+		expect(close).toHaveBeenCalledWith({ id: 'open_1' });
+		expect([pay.mock.calls.length, payPurchaseEntry.mock.calls.length]).toEqual([0, 0]);
 	});
 });

@@ -35,8 +35,6 @@ const CONTROL_TAB: Readonly<Record<string, string>> = {
 	categories: 'setup',
 	cross_sell_products: 'setup',
 	discount: 'inventory',
-	encourage_order: 'status',
-	encourage_view: 'status',
 	height_cm: 'inventory',
 	hidden_badges: 'inventory',
 	hsn_code: 'setup',
@@ -51,15 +49,10 @@ const CONTROL_TAB: Readonly<Record<string, string>> = {
 	quantity: 'inventory',
 	related_products: 'setup',
 	replacement_path: 'status',
-	return_policy_text: 'shipping',
-	safe_checkout: 'status',
 	saree_length_m: 'inventory',
-	secure_checkout: 'status',
 	sku: 'inventory',
 	slug: 'seo',
-	social_share: 'status',
 	status: 'status',
-	stock_status: 'inventory',
 	tags: 'setup',
 	tax_id: 'shipping',
 	type: 'inventory',
@@ -103,9 +96,13 @@ export function draftTab(path: string): string {
 	return CONTROL_TAB[name] ?? 'general';
 }
 
-/** One JSON text per value, with object keys in order, so equal values compare equal. */
+/**
+ * One JSON text per value, with object keys in order, so equal values compare equal. An empty list is the same as
+ * no value: a list nobody touched is empty on one snapshot and not there on another.
+ */
 export function stable(value: unknown): string {
 	if (value === undefined || value === null || value === '') return 'null';
+	if (Array.isArray(value) && value.length === 0) return 'null';
 	if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
 	if (typeof value === 'object') {
 		const entries = Object.entries(value as Record<string, unknown>)

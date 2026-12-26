@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, type Type } from '@angular/core';
@@ -5,20 +7,31 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, dayBefore, istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
+import { refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { AssetFormPage, monthlySlm, payingLedgers } from './asset-form';
+import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './asset-form';
 import { AssetsRegisterPage, bookValue } from './assets-register';
-import { DepreciationPage, thisMonth } from './depreciation-page';
+import { DepreciationPage } from './depreciation-page';
+import { firstMonthOn } from './first-month-policy';
+
+import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 
 /** Fixed assets (accounts brief R1–R4): the register, adding and changing an asset, and the month's depreciation. */
 
@@ -53,6 +66,10 @@ const asset = (over: Record<string, unknown> = {}) => ({
 	disposalINR: null,
 	accumulatedPaise: 300_000,
 	depreciatedThrough: '2026-10',
+	charges: [],
+	disposal: null,
+	disposalRuns: 0,
+	cancellation: null,
 	assetLedgerId: 'led_fa',
 	acquisitionVoucherId: null,
 	createdBy: 'u1',
@@ -88,6 +105,9 @@ const ledger = (id: string, groupId: string, active = true) => ({
 	name: `Ledger ${id}`,
 	groupId,
 	active,
+	handPosting: true,
+	roles: [],
+	systemKey: null,
 	nature: 'asset',
 	createdAt: at,
 	updatedAt: at,
@@ -100,6 +120,8 @@ const CHART = {
 		group('g_od', 'bank_od'),
 		group('g_cred', 'sundry_creditors'),
 		group('g_exp', 'indirect_expenses'),
+		group('g_fixed', 'fixed_assets'),
+		group('g_office', null, 'g_fixed'),
 		group('g_loose', null),
 	],
 	ledgers: [
@@ -111,13 +133,26 @@ const CHART = {
 		ledger('rent', 'g_exp'),
 		ledger('orphan', 'g_missing'),
 		ledger('loose', 'g_loose'),
+		ledger('led_fa', 'g_fixed'),
+		ledger('led_pc', 'g_office'),
+		{ ...ledger('led_dep', 'g_fixed'), roles: ['accumulated_depreciation'] },
 	],
 };
+const COMPANY = { booksStartOn: '2026-04-01', updatedAt: at };
+const TIE = { on: '2026-11-20', ledgers: [], accumulated: null };
 
 function mount<T>(
 	component: Type<T>,
 	assets: Record<string, unknown>,
-	options: { id?: string | null; permissions?: string[]; categories?: unknown; locations?: unknown[] } = {},
+	options: {
+		id?: string | null;
+		month?: string;
+		permissions?: string[];
+		categories?: unknown;
+		locations?: unknown[];
+		company?: unknown;
+		older?: number;
+	} = {},
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -130,37 +165,121 @@ function mount<T>(
 		create: vi.fn(() => of(asset())),
 		update: vi.fn(() => of(asset())),
 		dispose: vi.fn(() => of(asset({ status: 'disposed' }))),
-		preview: vi.fn(() => of({ month: '2026-11', rows: [], totalPaise: 0, voucherId: null })),
+		disposalFigures: vi.fn(() =>
+			of({
+				depreciationPaise: 28_000,
+				accumulatedPaise: 328_000,
+				bookValuePaise: 4_672_000,
+				pricePaise: 0,
+				cgstPaise: 0,
+				sgstPaise: 0,
+				igstPaise: 0,
+				roundOffPaise: 0,
+				receivedPaise: 0,
+				extraGstPaise: 0,
+				resultPaise: -4_672_000,
+			}),
+		),
+		methodCheck: vi.fn(() => of({ rows: [] })),
+		ledgerTie: vi.fn(() => of(TIE)),
+		preview: vi.fn(() =>
+			of({ month: '2026-11', rows: [], totalPaise: 0, voucherId: null, needResidual: [], needEarlier: [] }),
+		),
 		post: vi.fn(() => of({})),
+		undoMonth: vi.fn(() => of({})),
+		undoPurchase: vi.fn(() => of(asset({ status: 'cancelled' }))),
 		...assets,
+	};
+	const saveAssetFirstMonth = vi.fn(() => of([]));
+	// The reason pop-up, answered at once: what it asked is kept, and its answer runs as the pop-up runs it.
+	const asked: ReasonAsk[] = [];
+	const said: string[] = [];
+	const open = () => {
+		let answer: Promise<unknown> = Promise.resolve(null);
+		return {
+			componentInstance: {
+				start: (ask: ReasonAsk) => {
+					asked.push(ask);
+					answer = Promise.resolve(ask.act('Entered twice')).catch((error) => {
+						said.push((error as { error: { message: string } }).error.message);
+						throw error;
+					});
+				},
+			},
+			get result() {
+				return answer;
+			},
+		};
 	};
 	TestBed.configureTestingModule({
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: {
+					en: {
+						assets_problem_depreciation_posted: 'Posted already',
+						assets_problem_asset_location_unknown: 'No such location',
+						assets_problem_asset_earlier_depreciation_needed: 'Needs {{tag}}',
+						undo_problem_depreciation_undo_latest_first: 'Latest first',
+						undo_problem_asset_purchase_sold: 'Sold since',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: AssetsGateway, useValue: calls },
-			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)) } },
+			{
+				provide: LedgerGateway,
+				useValue: {
+					chart: vi.fn(() => of(CHART)),
+					vouchersBeforeBooks: vi.fn(() =>
+						of({
+							items: [],
+							total: options.older ?? 0,
+							page: 1,
+							pageSize: 25,
+							booksStartOn: COMPANY.booksStartOn,
+						}),
+					),
+				},
+			},
+			{
+				provide: CompanyGateway,
+				useValue: { profile: vi.fn(() => of(options.company ?? COMPANY)), saveAssetFirstMonth },
+			},
+			{ provide: NgbModal, useValue: { open } },
+			{ provide: ExpenseBillsGateway, useValue: { gstRates: vi.fn(() => of({ rates: [0, 5, 18] })) } },
 			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of(options.locations ?? LOCATIONS)) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
 			{
 				provide: ActivatedRoute,
-				useValue: { paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})) },
+				useValue: {
+					paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})),
+					snapshot: { paramMap: convertToParamMap(options.month ? { month: options.month } : {}) },
+				},
 			},
 		],
 	});
 	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 	const fixture = TestBed.createComponent(component);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, notifier, invalidate, navigate, calls };
+	return {
+		fixture,
+		page: fixture.componentInstance,
+		notifier,
+		invalidate,
+		navigate,
+		calls,
+		asked,
+		said,
+		saveAssetFirstMonth,
+	};
 }
 
 const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
@@ -173,6 +292,9 @@ const enter = (control: HTMLElement | null, value: string) => {
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };
 
+/** Whatever language a case spoke, the next one reads dates in English. */
+afterEach(() => setDateLanguage('en'));
+
 describe('the assets gateway', () => {
 	it('names its keys and calls each route', () => {
 		expect([ASSET_KEYS.all, ASSET_KEYS.list, ASSET_KEYS.categories]).toEqual([
@@ -183,7 +305,9 @@ describe('the assets gateway', () => {
 		expect(ASSET_KEYS.one('as1')).toEqual(['assets', 'one', 'as1']);
 		expect(ASSET_KEYS.run('2026-11')).toEqual(['assets', 'depreciation', '2026-11']);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(AssetsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/assets`;
@@ -196,6 +320,9 @@ describe('the assets gateway', () => {
 			[() => gateway.dispose('a/1', {} as never), 'POST', '/a%2F1/dispose'],
 			[() => gateway.preview('2026-11'), 'GET', '/depreciation/2026-11'],
 			[() => gateway.post('2026-11'), 'POST', '/depreciation/2026-11'],
+			[() => gateway.undoMonth('2026-11', {} as never), 'POST', '/depreciation/2026-11/undo'],
+			[() => gateway.undoPurchase('a/1', {} as never), 'POST', '/a%2F1/purchase/undo'],
+			[() => gateway.ledgerTie('2026-03-31'), 'GET', '/ledger-tie?on=2026-03-31'],
 		];
 		for (const [call, method, path] of calls) {
 			(call() as { subscribe: () => void }).subscribe();
@@ -215,13 +342,16 @@ describe('the fixed assets register (R1)', () => {
 		await settle(fixture);
 		expect(bookValue(asset() as never)).toBe(4_700_000);
 		expect(bookValue({ costINR: 1_234.56, accumulatedPaise: 23_456 })).toBe(100_000);
-		expect(page.counts()).toEqual({ active: 2, disposed: 1 });
+		expect(page.chips()).toEqual([
+			{ key: 'active', count: 2 },
+			{ key: 'disposed', count: 1 },
+		]);
 		const chips = all(fixture, 'button').filter((b) => b.textContent?.includes('assets_chip_'));
 		expect(chips.map((c) => c.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
 			'assets_chip_active 2',
 			'assets_chip_disposed 1',
 		]);
-		const rows = all(fixture, 'tbody tr');
+		const rows = [...(el(fixture, 'table')?.querySelectorAll('tbody tr') ?? [])] as HTMLElement[];
 		expect(rows).toHaveLength(2);
 		expect(rows[0]?.textContent).toContain('₹47,000.00');
 		expect(rows[0]?.querySelector('a[title="view"]')?.getAttribute('href')).toBe('/accounts/assets/as1');
@@ -237,6 +367,44 @@ describe('the fixed assets register (R1)', () => {
 		const { fixture } = mount(AssetsRegisterPage, { list: vi.fn(() => of([])) });
 		await settle(fixture);
 		expect(fixture.nativeElement.textContent).toContain('assets_none');
+	});
+
+	it('sets the register beside the books ledger by ledger, on today and on the books’ eve', async () => {
+		const row = (ledgerId: string, booksPaise: number) => ({
+			ledgerId,
+			name: `Ledger ${ledgerId}`,
+			assets: 1,
+			registerPaise: 5_000_000,
+			booksPaise,
+			differencePaise: booksPaise - 5_000_000,
+		});
+		const ledgerTie = vi.fn(() =>
+			of({
+				on: '2026-11-20',
+				ledgers: [row('led_fa', 5_000_000), row('led_pc', 0)],
+				accumulated: { ledgerId: 'led_dep', registerPaise: 0, booksPaise: 0, differencePaise: 0 },
+			}),
+		);
+		const { fixture } = mount(AssetsRegisterPage, { ledgerTie }, { older: 3 });
+		await settle(fixture);
+		const rows = [...(all(fixture, 'table')[1]?.querySelectorAll('tbody tr') ?? [])] as HTMLElement[];
+		expect(rows).toHaveLength(3);
+		expect(rows[0]?.querySelector('a')?.getAttribute('href')).toBe('/accounts/ledgers/led_fa');
+		expect(rows[0]?.querySelector('.ri-check-line')).not.toBeNull();
+		expect(rows[1]?.querySelector('.text-warning')?.textContent).toContain('50,000.00');
+		expect(rows[2]?.querySelector('a')?.getAttribute('href')).toBe('/accounts/ledgers/led_dep');
+		expect(el(fixture, '#tie_older')?.getAttribute('href')).toBe('/accounts/vouchers/before-books');
+		(el(fixture, '#tie_eve') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(ledgerTie).toHaveBeenLastCalledWith('2026-03-31');
+		expect(dayBefore('2026-03-01')).toBe('2026-02-28');
+	});
+
+	it('says why the depreciation is not compared on a day between, and names no older entry when none stands', async () => {
+		const { fixture } = mount(AssetsRegisterPage, {});
+		await settle(fixture);
+		expect(fixture.nativeElement.textContent).toContain('assets_tie_unknown');
+		expect(el(fixture, '#tie_older')).toBeNull();
 	});
 });
 
@@ -255,22 +423,22 @@ const RUN = {
 		},
 	],
 	totalPaise: 39_583,
+	needResidual: [],
+	needEarlier: [] as string[],
 	voucherId: null,
 };
 
-describe('the month’s depreciation (R3)', () => {
-	it('takes this month in India, so the small hours of the 1st are already the new month', () => {
-		expect(thisMonth(new Date('2026-11-30T19:00:00.000Z'))).toBe('2026-12');
-		expect(thisMonth(new Date('2026-11-30T18:00:00.000Z'))).toBe('2026-11');
-		expect(thisMonth()).toMatch(/^\d{4}-\d{2}$/);
-	});
+/** The latest month that is over, or this one on its last day: the month the page opens on. */
+const LATEST = monthPlus(dayAfter(istDay(new Date())).slice(0, 7), -1);
 
+describe('the month’s depreciation (R3)', () => {
 	it('previews each asset’s amount and book value after, totals them, and posts the month once', async () => {
 		const preview = vi.fn(() => of(RUN));
 		const harness = mount(DepreciationPage, { preview });
 		const { fixture, page } = harness;
 		await settle(fixture);
-		expect(preview).toHaveBeenCalledWith(thisMonth());
+		// It opens on the month its box fills in, and asks for nothing before.
+		expect(preview.mock.calls).toEqual([[LATEST]]);
 		const rows = all(fixture, 'tbody tr');
 		expect(rows[0]?.textContent).toContain('FA-0001 · Billing counter');
 		expect(rows[0]?.textContent).toContain('assets_method_short');
@@ -279,15 +447,15 @@ describe('the month’s depreciation (R3)', () => {
 		expect(rows[1]?.textContent).toContain('₹395.83');
 		(el(fixture, '#dep_post') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(harness.calls.post).toHaveBeenCalledWith(thisMonth());
+		expect(harness.calls.post).toHaveBeenCalledWith(LATEST);
 		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('assets_depreciation_posted');
 		expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] });
 		expect(page.busy()).toBe(false);
-		enter(el(fixture, '#dep_month'), '2026-10');
+		pickDay(el(fixture, '#dep_month'), '2026-10');
 		await settle(fixture);
 		expect(preview).toHaveBeenLastCalledWith('2026-10');
 		const calls = preview.mock.calls.length;
-		enter(el(fixture, '#dep_month'), '');
+		page.month.set('');
 		await settle(fixture);
 		expect(preview).toHaveBeenCalledTimes(calls);
 	});
@@ -309,6 +477,28 @@ describe('the month’s depreciation (R3)', () => {
 		expect(el(reader.fixture, '#dep_post')).toBeNull();
 	});
 
+	it.each(['en', 'bn'] as const)('says why a month still running is refused, in %s', async (lang) => {
+		const post = vi.fn(() =>
+			throwError(() =>
+				refused('date_not_ended', {
+					field: 'depreciation.month',
+					sent: '2026-11',
+					boundary: '2026-10',
+					last: '2026-10',
+				}),
+			),
+		);
+		const { page, notifier } = mount(DepreciationPage, { post });
+		speak(lang);
+		await page.post();
+		expect(notifier.showError).toHaveBeenLastCalledWith(
+			{
+				en: 'Depreciation of November 2026: that month or year is not over yet. Choose a month up to October 2026.',
+				bn: 'অবচয়ের মাস নভেম্বর 2026: ওই মাস বা বছর এখনও শেষ হয়নি। অক্টোবর 2026 বা তার আগের একটি মাস বেছে নিন।',
+			}[lang],
+		);
+	});
+
 	it('names a refused post, or says it failed', async () => {
 		const post = vi
 			.fn()
@@ -316,14 +506,99 @@ describe('the month’s depreciation (R3)', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = mount(DepreciationPage, { post });
 		await page.post();
-		expect(notifier.showError).toHaveBeenLastCalledWith('assets_problem_depreciation_posted');
+		expect(notifier.showError).toHaveBeenLastCalledWith('Posted already');
 		await page.post();
 		expect(notifier.showError).toHaveBeenLastCalledWith('assets_problem_failed');
 		expect(page.busy()).toBe(false);
 	});
+
+	it('opens on the month a voucher names, and takes that month back with a reason', async () => {
+		const preview = vi.fn(() => of({ ...RUN, month: '2026-10', voucherId: 'jv9' }));
+		const { fixture, calls, asked, notifier, invalidate } = mount(
+			DepreciationPage,
+			{ preview },
+			{ month: '2026-10' },
+		);
+		await settle(fixture);
+		expect(preview).toHaveBeenCalledWith('2026-10');
+		(el(fixture, '#dep_undo') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(asked[0]).toMatchObject({ title: 'assets_dep_undo_title', params: { month: '2026-10' } });
+		expect(calls.undoMonth).toHaveBeenCalledWith('2026-10', { reason: 'Entered twice' });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_dep_undone');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['assets'] });
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['accounts'] });
+		const reader = mount(DepreciationPage, { preview }, { permissions: ['accounts.index'] });
+		await settle(reader.fixture);
+		expect(el(reader.fixture, '#dep_undo')).toBeNull();
+	});
+
+	it('keeps a refused undo in its pop-up, in words', async () => {
+		const undoMonth = vi.fn(() => throwError(() => refusal('depreciation_undo_latest_first')));
+		const { page, said, notifier } = mount(DepreciationPage, { undoMonth });
+		await page.undo();
+		expect(said).toEqual(['Latest first']);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+	});
+
+	it('names the assets that wait for the earlier books’ depreciation', async () => {
+		const { fixture } = mount(DepreciationPage, {
+			preview: vi.fn(() => of({ ...RUN, needEarlier: ['FA-0004', 'FA-0005'] })),
+		});
+		await settle(fixture);
+		expect(el(fixture, '#dep_need_earlier')?.textContent?.trim()).toBe('Needs FA-0004, FA-0005');
+	});
+});
+
+describe('the first month of use (V-14)', () => {
+	const choice = (from: string, basis: 'full_month' | 'by_days') => ({ from, basis, by: 'u1', at });
+
+	it('charges the whole month until a choice says otherwise, each asset by its own day', () => {
+		const choices = [choice('2026-06-01', 'by_days'), choice('2026-09-01', 'full_month')] as const;
+		expect(firstMonthOn([], '2026-11-20')).toBe('full_month');
+		expect(firstMonthOn(choices, '2026-05-31')).toBe('full_month');
+		expect(firstMonthOn(choices, '2026-06-01')).toBe('by_days');
+		expect(firstMonthOn(choices, '2026-09-01')).toBe('full_month');
+	});
+
+	it('saves a choice from a day on, only for someone who may change the company', async () => {
+		const permissions = [...ALL, 'company.edit'];
+		const { fixture, saveAssetFirstMonth, notifier, invalidate } = mount(
+			DepreciationPage,
+			{},
+			{ permissions, company: { ...COMPANY, assetFirstMonth: [choice('2026-06-01', 'by_days')] } },
+		);
+		await settle(fixture);
+		expect(el(fixture, '#first_month_now')).not.toBeNull();
+		pickDay(el(fixture, '#first_month_from'), '2099-04-01');
+		await settle(fixture);
+		(el(fixture, '#first_month_save') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(saveAssetFirstMonth).toHaveBeenCalledWith({
+			from: '2099-04-01',
+			basis: 'by_days',
+			expectedUpdatedAt: at,
+		});
+		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_first_month_saved');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['company', 'profile'] });
+		pickDay(el(fixture, '#first_month_from'), '2020-01-01');
+		await settle(fixture);
+		expect((el(fixture, '#first_month_save') as HTMLButtonElement).disabled).toBe(true);
+		const reader = mount(DepreciationPage, {});
+		await settle(reader.fixture);
+		expect(el(reader.fixture, '#first_month_now')).not.toBeNull();
+		expect(el(reader.fixture, '#first_month_save')).toBeNull();
+	});
 });
 
 describe('what an asset can be paid from, and its monthly charge', () => {
+	it('offers the ledgers under Fixed assets for its cost, never the depreciation taken', () => {
+		expect(assetCostLedgers(CHART as never)).toEqual([
+			{ value: 'led_fa', label: 'Ledger led_fa' },
+			{ value: 'led_pc', label: 'Ledger led_pc' },
+		]);
+	});
+
 	it('keeps active ledgers under cash, bank, overdraft or suppliers, however deep', () => {
 		expect(payingLedgers(CHART as never)).toEqual([
 			{ id: 'cash', name: 'Ledger cash' },
@@ -378,14 +653,11 @@ describe('adding an asset (R2)', () => {
 		expect((el(harness.fixture, '#asset_save') as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('takes 5% for the residual when the presets name none or are not read yet', async () => {
-		const unnamed = await blank({}, { categories: { categories: CATEGORIES.categories } });
-		unnamed.page.setCost(10_000);
-		unnamed.page.pickCategory('furniture');
-		expect(unnamed.page.residual()).toBe(500);
+	it('suggests no residual of its own while the asset rules are not read yet', async () => {
 		const unread = await blank({ categories: vi.fn(() => NEVER) });
+		unread.page.residual.set(700);
 		unread.page.setCost(20_000);
-		expect(unread.page.residual()).toBe(1_000);
+		expect(unread.page.residual()).toBe(700);
 	});
 
 	it('needs a name, a location and a cost, and saves an asset already in the books', async () => {
@@ -410,6 +682,7 @@ describe('adding an asset (R2)', () => {
 			taxRatePct: 10,
 			inputGst: 'claimed',
 			reference: 'Bill 77',
+			requestKey: expect.stringMatching(/^fixed-asset-[\w-]{36}$/),
 			costINR: 50_000,
 			putToUseOn: page.putToUseOn(),
 			acquisition: { kind: 'books' },
@@ -447,16 +720,55 @@ describe('adding an asset (R2)', () => {
 		expect(page.acquisition()).toBe('books');
 	});
 
+	it('asks one used before the books start for its cost ledger and what the earlier books charged', async () => {
+		const { fixture, page, calls } = await blank();
+		page.name.set('Old computer');
+		page.setCost(100_000);
+		await settle(fixture);
+		expect(el(fixture, '#asset_cost_ledger')).not.toBeNull();
+		expect(el(fixture, '#asset_earlier')).toBeNull();
+		pickDay(el(fixture, '#asset_in_use'), '2023-06-15');
+		await settle(fixture);
+		expect(page.handover()).toEqual({ eve: '31 Mar 2026', month: '2026-04' });
+		// Silence is not nil: nothing typed is sent as nothing, and the server asks.
+		await page.save();
+		const sent = () => calls.create.mock.lastCall as unknown as [Record<string, unknown>];
+		expect(sent()[0]).not.toHaveProperty('depreciationBeforeBooksINR');
+		expect(sent()[0]).toMatchObject({ acquisition: { kind: 'books' } });
+		page.pickCostLedger({ value: null } as never);
+		expect(page.costLedgerId()).toBe('');
+		page.pickCostLedger({ value: 'led_pc' } as never);
+		enter(el(fixture, '#asset_earlier'), '42000.5');
+		await page.save();
+		expect(sent()[0]).toMatchObject({
+			depreciationBeforeBooksINR: 42_000.5,
+			acquisition: { kind: 'books', ledgerId: 'led_pc' },
+		});
+		page.setEarlier('0');
+		await page.save();
+		expect(sent()[0]).toMatchObject({ depreciationBeforeBooksINR: 0 });
+		page.setEarlier('');
+		expect(page.earlier()).toBeNull();
+		// Used from a later day it came into these books new, so nothing earlier is sent.
+		page.setEarlier(500);
+		pickDay(el(fixture, '#asset_in_use'), '2026-04-01');
+		await settle(fixture);
+		expect(el(fixture, '#asset_earlier')).toBeNull();
+		await page.save();
+		expect(sent()[0]).not.toHaveProperty('depreciationBeforeBooksINR');
+		page.acquisition.set('post');
+		await settle(fixture);
+		expect(el(fixture, '#asset_cost_ledger')).toBeNull();
+	});
+
 	it('names a refusal and stays, and needs accounts.post to add', async () => {
 		const refused = await blank({ create: vi.fn(() => throwError(() => refusal('asset_location_unknown'))) });
 		await refused.page.save();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('assets_problem_asset_location_unknown');
+		expect(refused.notifier.showError).toHaveBeenCalledWith('No such location');
 		expect(refused.navigate).not.toHaveBeenCalled();
 		expect(refused.page.busy()).toBe(false);
 		const accountant = await blank({}, { permissions: ['accounts.index', 'accounts.edit'] });
 		expect(el(accountant.fixture, '#asset_save')).toBeNull();
-		await accountant.page.dispose();
-		expect(accountant.calls.dispose).not.toHaveBeenCalled();
 	});
 });
 
@@ -496,20 +808,59 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(navigate).toHaveBeenCalledWith(['/accounts/assets']);
 	});
 
-	it('disposes of an active asset on a day with its proceeds', async () => {
-		const { fixture, page, calls, notifier } = await saved();
+	it('disposes of an active asset on a day, the figures shown first', async () => {
+		const { fixture, calls, notifier } = await saved();
 		expect(el(fixture, '#asset_dispose')).not.toBeNull();
-		enter(el(fixture, '#asset_dispose_on'), '2026-11-20');
-		enter(el(fixture, '#asset_proceeds'), '12000');
+		pickDay(el(fixture, '#asset_dispose_on'), '2026-11-20');
+		await settle(fixture);
+		expect(el(fixture, '#asset_disposal_figures')?.textContent).toContain('assets_fig_loss');
 		(el(fixture, '#asset_dispose') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(calls.dispose).toHaveBeenCalledWith('as1', { on: '2026-11-20', proceedsINR: 12_000, version: 4 });
+		expect(calls.dispose).toHaveBeenCalledWith('as1', {
+			on: '2026-11-20',
+			proceedsINR: 0,
+			receivedInLedgerId: null,
+			sale: null,
+			extraGst: null,
+			bookOn: null,
+			version: 4,
+		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_disposed');
-		expect(page.busy()).toBe(false);
+		// A price needs the place its money went to first.
+		enter(el(fixture, '#asset_proceeds'), '12000');
+		await settle(fixture);
+		expect((el(fixture, '#asset_dispose') as HTMLButtonElement).disabled).toBe(true);
+		expect(el(fixture, '#asset_received_in')).not.toBeNull();
+	});
+
+	it('takes a sale back with a credit note from the day of the sale on', async () => {
+		const sold = asset({
+			status: 'disposed',
+			disposedOn: '2026-11-10',
+			disposalINR: 11_800,
+			disposal: {
+				voucherId: 'jv_9',
+				journalNumber: 'JV/26-27/000009',
+				sale: { buyerName: 'Rina Das', invoiceNumber: 'AS/1' },
+				figures: null,
+			},
+		});
+		const { fixture } = await saved({ one: vi.fn(() => of(sold)) });
+		enter(el(fixture, '#asset_note_no'), 'ACN/1');
+		enter(el(fixture, '#asset_note_why'), 'Came back');
+		const give = async (day: string) => {
+			pickDay(el(fixture, '#asset_note_on'), day);
+			await settle(fixture);
+			return (el(fixture, '#asset_note') as HTMLButtonElement).disabled;
+		};
+		expect([await give('2026-11-09'), await give('2026-11-10')]).toEqual([true, false]);
 	});
 
 	it('shows when a disposed asset went, and lets only accounts.edit change and accounts.post dispose', async () => {
-		const gone = await saved({ one: vi.fn(() => of(asset({ status: 'disposed', disposedOn: '2026-11-20' }))) });
+		const disposal = { voucherId: 'jv_1', journalNumber: null, bookedOn: '2026-11-20', figures: null, sale: null };
+		const gone = await saved({
+			one: vi.fn(() => of(asset({ status: 'disposed', disposedOn: '2026-11-20', disposal }))),
+		});
 		expect(el(gone.fixture, '#asset_dispose')).toBeNull();
 		expect(el(gone.fixture, '.alert-info')?.textContent).toContain('assets_disposed_on');
 		const editor = await saved({}, { permissions: ['accounts.index', 'accounts.edit'] });
@@ -517,11 +868,52 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(el(editor.fixture, '#asset_dispose')).toBeNull();
 	});
 
+	it('asks an older asset for the earlier books’ depreciation until these books have charged it', async () => {
+		const older = { putToUseOn: '2023-06-15', accumulatedPaise: 0, depreciatedThrough: null };
+		const silent = await saved({ one: vi.fn(() => of(asset(older))) });
+		expect((el(silent.fixture, '#asset_earlier') as HTMLInputElement).disabled).toBe(false);
+		silent.page.setEarlier(12_000);
+		silent.page.pickCostLedger({ value: 'led_pc' } as never);
+		await silent.page.save();
+		expect(silent.calls.update).toHaveBeenCalledWith(
+			'as1',
+			expect.objectContaining({ depreciationBeforeBooksINR: 12_000, assetLedgerId: 'led_pc' }),
+		);
+		const used = await saved({
+			one: vi.fn(() =>
+				of(asset({ ...older, depreciationBeforeBooksINR: 12_000, depreciatedThrough: '2026-04' })),
+			),
+		});
+		expect((el(used.fixture, '#asset_earlier') as HTMLInputElement).disabled).toBe(true);
+		expect(used.page.earlier()).toBe(12_000);
+		await used.page.save();
+		const [, edit] = used.calls.update.mock.lastCall as unknown as [string, Record<string, unknown>];
+		expect(edit).not.toHaveProperty('depreciationBeforeBooksINR');
+	});
+
+	it('takes back a purchase posted here, with a reason; a refusal stays in the pop-up in its own words', async () => {
+		const posted = vi.fn(() => of(asset({ acquisitionVoucherId: 'jv_7' })));
+		const { fixture, calls, notifier, navigate } = await saved({ one: posted });
+		expect(el(fixture, '#asset_cost_ledger')).toBeNull();
+		(el(fixture, '#asset_undo_purchase') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(calls.undoPurchase).toHaveBeenCalledWith('as1', { reason: 'Entered twice', version: 4 });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('assets_purchase_undone');
+		expect(navigate).toHaveBeenCalledWith(['/accounts/assets']);
+		const refused = await saved({
+			one: posted,
+			undoPurchase: vi.fn(() => throwError(() => refusal('asset_purchase_sold'))),
+		});
+		await refused.page.undoPurchase(asset({ acquisitionVoucherId: 'jv_7' }) as never);
+		expect(refused.said).toEqual(['Sold since']);
+		expect(refused.notifier.showSuccess).not.toHaveBeenCalled();
+		const booked = await saved();
+		expect(el(booked.fixture, '#asset_undo_purchase')).toBeNull();
+	});
+
 	it('sends version 0 for an asset that could not be read', async () => {
 		const { page, calls } = await saved({ one: vi.fn(() => throwError(() => new Error('gone'))) });
 		await page.save();
 		expect(calls.update).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
-		await page.dispose();
-		expect(calls.dispose).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
 	});
 });

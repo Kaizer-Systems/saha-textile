@@ -1,5 +1,6 @@
 import type { PageSection, PiecePicture, SpotLuminance } from '@saha-textile/contracts';
 
+import type { DateProblem } from '../date-rules/check';
 import { sectionAllowed, type PageTypeRules } from './registry';
 import type { WordsProblem } from './words';
 
@@ -18,6 +19,18 @@ export type LayoutProblem =
 	| { kind: 'phone_picture'; sectionId: string; piece: string; picture: number }
 	| { kind: 'shape'; sectionId: string; piece: string; picture: number; band: 'desktop' | 'phone' }
 	| { kind: 'link_gone'; sectionId: string; piece: string; picture: number; href: string }
+	/** Drawn from a saved block that was deleted: it would go live as it was last drawn, and no change reaches it. */
+	| { kind: 'block_gone'; sectionId: string; type: PageSection['type'] }
+	/** A day a section or a picture shows from or until that can't be used now, as the date rules say it. */
+	| {
+			kind: 'show_days';
+			sectionId: string;
+			type: PageSection['type'];
+			piece?: string;
+			picture?: number;
+			field: 'from' | 'until';
+			day: DateProblem & { today: string };
+	  }
 	| { kind: 'page_settings'; locale: string; field: string }
 	| { kind: 'budget'; measure: string; value: number; limit: number }
 	| WordsProblem;

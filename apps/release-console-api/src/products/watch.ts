@@ -16,6 +16,7 @@ import {
 	field,
 	form,
 	formTab,
+	india,
 	note,
 	option,
 	pick,
@@ -1178,7 +1179,8 @@ export const auditScreen: ProductScreen = {
 					stat('Entries', log.length),
 					stat(
 						'With the PIN, today',
-						log.filter((e) => e.at.slice(0, 10) === new Date().toISOString().slice(0, 10)).length,
+						log.filter((e) => india(e.at).slice(0, 10) === india(new Date().toISOString()).slice(0, 10))
+							.length,
 					),
 				],
 				tables: [

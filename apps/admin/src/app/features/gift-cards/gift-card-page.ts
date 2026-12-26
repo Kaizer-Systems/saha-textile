@@ -8,9 +8,10 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { dayMonth, entryText, lotLabel, signedAmount, tableAmount, whyText } from '@core/gift-cards/gift-card-words';
 import { GIFT_CARD_KEYS, GiftCardsGateway, injectGiftCard } from '@core/gift-cards/gift-cards.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -83,21 +84,24 @@ export class GiftCardPage {
 		return first && second ? this.t('gc_reminders_on', { first: dayMonth(first), second: dayMonth(second) }) : '';
 	}
 
-	private async act(run: () => Promise<unknown>, done: string): Promise<void> {
+	/** True once it is done; a refusal is said in words, and the pop-up it was pressed in stays with what was typed. */
+	private async act(run: () => Promise<unknown>, done: string): Promise<boolean> {
 		this.busy.set(true);
 		try {
 			await run();
 			this.notifier.showSuccess(this.t(done));
 			await this.queryClient.invalidateQueries({ queryKey: GIFT_CARD_KEYS.all });
+			return true;
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.t('gc_action_failed')));
+			this.notifier.showError(giftCardRefusal(error, this.transloco) ?? this.t('gc_action_failed'));
+			return false;
 		} finally {
 			this.busy.set(false);
 		}
 	}
 
-	resend(): Promise<void> {
-		return this.act(() => firstValueFrom(this.gateway.resend(this.id())), 'gc_resent');
+	async resend(): Promise<void> {
+		await this.act(() => firstValueFrom(this.gateway.resend(this.id())), 'gc_resent');
 	}
 
 	openBlock(template: TemplateRef<unknown>): void {
@@ -106,8 +110,11 @@ export class GiftCardPage {
 	}
 
 	async block(): Promise<void> {
-		await this.act(() => firstValueFrom(this.gateway.block(this.id(), this.reason().trim())), 'gc_blocked');
-		this.modal?.close();
+		const blocked = await this.act(
+			() => firstValueFrom(this.gateway.block(this.id(), this.reason().trim())),
+			'gc_blocked',
+		);
+		if (blocked) this.modal?.close();
 	}
 
 	openRefund(template: TemplateRef<unknown>): void {
@@ -115,7 +122,7 @@ export class GiftCardPage {
 	}
 
 	async refund(): Promise<void> {
-		await this.act(() => firstValueFrom(this.gateway.refundToBuyer(this.id())), 'gc_refunded');
-		this.modal?.close();
+		const refunded = await this.act(() => firstValueFrom(this.gateway.refundToBuyer(this.id())), 'gc_refunded');
+		if (refunded) this.modal?.close();
 	}
 }

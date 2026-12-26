@@ -16,13 +16,14 @@ name: Deploy tools
 #
 # With part: portal, the developer portal instead (brief B: "each merge to dev can deploy the portal through the tools
 # environment"; publish-images.yml publishes its image on every merge to dev):
-#   start   this commit's portal image and the live CA questionnaire's answers program image (each built here when
+#   start   this commit's portal image and the portal service's image (each built here when
 #           GHCR has none for its code), docker/developer-portal/compose.yaml, the portal tunnel's token and the
-#           answers program's settings (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_ANSWERS_PEOPLE) from /tools,
-#           shipped the same way (scripts/portal/
+#           program's settings (PORTAL_ACCESS_TEAM, PORTAL_ACCESS_AUD, PORTAL_LOGINS and
+#           PORTAL_LINK_CHECK_CLIENT_ID) from /tools, shipped the same way (scripts/portal/
 #           portal-release.mjs, receive-console.sh `portal start`); then the release check, `pnpm portal:gate`
 #           (scripts/portal/access-gate.mjs) with its four /tools names: anonymous reads get Access's sign-in, a
-#           made-up token nothing, the link checker's token the portal and nothing else, and no port answers on the
+#           made-up token nothing, the link checker's token the portal's own sign-in and then the portal, but nothing
+#           else, and no port answers on the
 #           server's own address. A release counts only when every check passes; when one fails, the portal is
 #           stopped (it never stays up unchecked) and the job fails.
 #   stop    the portal and its connector stop; the guides stay on their volume. The portal moved to the Mac
@@ -78,7 +79,7 @@ jobs:
       ref: ${{ steps.pinned.outputs.ref }}
       # The tools server's own agent image, pinned; empty when there is none (the agent is then left out).
       agent: ${{ steps.agent.outputs.ref }}
-      # With the portal: the answers program's image, pinned (apps/portal-answers).
+      # With the portal: the portal service's image, pinned (apps/portal-service).
       answers: ${{ steps.answers.outputs.ref }}
     env:
       # The part's image, as publish-images.yml names and builds it.
@@ -173,25 +174,25 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'WARNING: no agent image, so the tools server runs no agent.' >&2; exit 1; }
           echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
 
-      # With the portal, the live CA questionnaire's answers program: this commit's image, found in GHCR or built here
-      # from docker/developer-portal/answers.Dockerfile with the same tags publish-images.yml gives it. Unlike the
+      # With the portal, its own service (sign-in and live CA questionnaire): this commit's image, found in GHCR or built here
+      # from docker/developer-portal/service.Dockerfile with the same tags publish-images.yml gives it. Unlike the
       # agent it is required: the portal's page reaches it at /live/, so a portal release without it fails here.
-      - name: The answers program's image
+      - name: The portal service's image
         id: answers
         if: inputs.part == 'portal'
         env:
-          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-answers
+          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-portal-service
           TREE: ${{ steps.tree.outputs.hash }}
         run: |
           digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}' 2>/dev/null || true)"
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            docker buildx build --file docker/developer-portal/answers.Dockerfile --target portal-answers --push --quiet \
+            docker buildx build --file docker/developer-portal/service.Dockerfile --target portal-service --push --quiet \
               --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:tree-$TREE" \
               --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" . >/dev/null
             digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}')"
           fi
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'FAILED: the answers program image is not in GHCR.' >&2; exit 1; }
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'FAILED: the portal service image is not in GHCR.' >&2; exit 1; }
           echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
 
   deploy:

@@ -115,10 +115,10 @@ export class DevicesController {
 		return { code: this.devices.check(session(req), ticket, credential) };
 	}
 
-	/** Whether a listed phone has a passkey at this address (devices brief 2 · C: the line under the PIN boxes). */
+	/** Whether one of the person's phones has a passkey at this address (devices brief 2 · C: the line under the PIN boxes). */
 	@Get('phone-passkey')
 	phonePasskey(@Req() req: Req): PhonePasskey {
-		return this.devices.phonePasskey(pageOrigin(req));
+		return this.devices.phonePasskey(session(req), pageOrigin(req));
 	}
 
 	@Post('passkey/phone-check-options')

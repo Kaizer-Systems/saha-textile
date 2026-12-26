@@ -1,10 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -18,13 +19,21 @@ interface Options {
 	queryKey: unknown[];
 }
 const quoteData = signal<unknown>(undefined);
-const refetchQuote = vi.fn(async () => undefined);
+/** The quote read again: as it is on screen, unless a case answers otherwise. */
+const refetchQuote = vi.fn(async () => ({ isError: false, data: quoteData() }));
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => Options) => {
 		const name = String(options().queryKey[1]);
-		if (name === 'quote') return { data: quoteData, refetch: refetchQuote };
+		if (name === 'quote')
+			return {
+				data: quoteData,
+				isError: () => false,
+				error: () => null,
+				isPlaceholderData: () => false,
+				refetch: refetchQuote,
+			};
 		return { data: signal(undefined), refetch: vi.fn() };
 	},
 }));
@@ -34,7 +43,7 @@ vi.mock('@core/checkout/checkout.gateway', async (original) => ({
 	followHandoff: vi.fn(),
 }));
 
-const cartFacade = { deleteCart: vi.fn(), getCartItems: vi.fn() };
+const cartFacade = { cartItems$: NEVER, deleteCart: vi.fn(), getCartItems: vi.fn() };
 
 const t = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key}(${Object.values(params).join(',')})` : key;
@@ -62,6 +71,13 @@ const render = ({ template = '', place = vi.fn(() => of({ handoff: { kind: 'redi
 	return { page: fixture.componentInstance, place, open };
 };
 
+/** A refusal as the API answers it: the domain code and its figures in the envelope's issues. */
+const refusal = (code: string, params: Record<string, unknown> = {}) =>
+	new HttpErrorResponse({
+		status: 409,
+		error: { error: { code: 'conflict', message: '', issues: [{ path: 'request', message: '', code, params }] } },
+	});
+
 /** £320.75 order; the wallet's ₹5,000 takes £47.17 off at ₹106 a pound. */
 const quote = (over: Record<string, unknown> = {}) => ({
 	currency: 'GBP',
@@ -70,6 +86,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
 	coupons: [],
 	totals: { total: 320.75, totalINR: 34_000 },
 	payBlocked: null,
+	seen: 'seen_1',
 	wallet: { balanceINR: 5_000, takesINR: 5_000, takes: 47.17, inrPerUnit: 106, toPay: 273.58, heldINR: 0, holds: [] },
 	...over,
 });
@@ -148,7 +165,9 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 		place.mockClear();
 		quoteData.set(quote({ currency: 'INR', wallet: null, totals: { total: 1_000, totalINR: 1_000 } }));
 		await page.pay();
-		expect(place).toHaveBeenCalledWith(expect.objectContaining({ useWallet: false, expected: null }));
+		expect(place).toHaveBeenCalledWith(
+			expect.objectContaining({ useWallet: false, expected: { total: 1_000, walletTakes: 0 }, seen: 'seen_1' }),
+		);
 		place.mockClear();
 		quoteData.set(quote({ wallet: null }));
 		await page.pay();
@@ -158,27 +177,19 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 	});
 
 	it('when our rate moved, charges nothing, takes the new figures and opens the popup (W5)', async () => {
-		const refusal = {
-			error: {
-				error: {
-					issues: [
-						{
-							code: 'checkout_amount_changed',
-							params: { inrPerUnitAfter: 107.1, walletTakesBefore: 47.17, walletTakesAfter: 46.69 },
-						},
-					],
-				},
-			},
-		};
-		const place = vi.fn(() => throwError(() => refusal));
+		const figures = { inrPerUnitAfter: 107.1, walletTakesBefore: 47.17, walletTakesAfter: 46.69 };
+		const place = vi.fn(() => throwError(() => refusal('checkout_amount_changed', figures)));
 		const { page, open } = render({ template: '<ng-template #rateChanged></ng-template>', place });
 		quoteData.set(quote());
 		// The re-read answers the new figures before the page's own ones change: the popup takes the re-read's.
 		const after = { balanceINR: 5_000, takesINR: 5_000, takes: 46.69, inrPerUnit: 107.1, toPay: 274.06 };
-		refetchQuote.mockResolvedValueOnce({ data: quote({ wallet: { ...after, heldINR: 0, holds: [] } }) } as never);
+		// The same rupees, and another amount in pounds: only our rate moved.
+		const moved = { totals: { total: 317.46, totalINR: 34_000 }, wallet: { ...after, heldINR: 0, holds: [] } };
+		refetchQuote.mockResolvedValueOnce({ isError: false, data: quote(moved) });
 		await page.pay();
 		expect(refetchQuote).toHaveBeenCalled();
 		expect(page.rateChange()).toEqual({
+			rateOnly: true,
 			rateBefore: 106,
 			rateAfter: 107.1,
 			takesBefore: 47.17,
@@ -190,19 +201,21 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 		expect(page.error()).toBeNull();
 		// Unticked, the new total is what is left to pay.
 		page.useWallet.set(false);
-		refetchQuote.mockResolvedValueOnce({ data: quote({ totals: { total: 321.4, totalINR: 34_000 } }) } as never);
+		refetchQuote.mockResolvedValueOnce({
+			isError: false,
+			data: quote({ totals: { total: 321.4, totalINR: 34_000 } }),
+		});
 		await page.pay();
 		expect(page.rateChange()?.toPay).toBe(321.4);
 	});
 
 	it('fills a rate change with zeros when the refusal or the quote lacks a figure, and opens nothing without its popup', async () => {
-		const place = vi.fn(() =>
-			throwError(() => ({ error: { error: { issues: [{ code: 'checkout_amount_changed' }] } } })),
-		);
+		const place = vi.fn(() => throwError(() => refusal('checkout_amount_changed')));
 		const { page, open } = render({ place });
 		quoteData.set(quote({ wallet: null }));
 		await page.pay();
 		expect(page.rateChange()).toEqual({
+			rateOnly: false,
 			rateBefore: 0,
 			rateAfter: 0,
 			takesBefore: 0,

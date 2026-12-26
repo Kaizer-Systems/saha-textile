@@ -3,7 +3,7 @@ title: Beginner path
 description: First-day orientation for the repository, architecture, and contribution workflow.
 status: implemented
 audience: [beginner]
-last_verified: '2026-12-23'
+last_verified: '2026-12-25'
 source_of_truth:
     - AGENTS.md
     - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx

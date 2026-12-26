@@ -47,6 +47,13 @@ export const ConsentUpdateRequest = z.object({
 });
 export type ConsentUpdateRequest = z.infer<typeof ConsentUpdateRequest>;
 
+/**
+ * `GET /privacy/consent` query. A guest names the same random id their decisions were recorded under
+ * (`ConsentUpdateRequest.consentId`), so the read finds what the write stored. Ignored for a signed-in caller.
+ */
+export const ConsentReadQuery = z.object({ consentId: z.uuid().optional() });
+export type ConsentReadQuery = z.infer<typeof ConsentReadQuery>;
+
 /** `GET /privacy/consent` response — current effective consent (or defaults when none recorded). */
 export const ConsentStateResponse = z.object({
 	categories: ConsentCategories,

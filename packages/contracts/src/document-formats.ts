@@ -42,6 +42,11 @@ export const DocumentKind = z.enum([
 	/** Revision 6, C6: Form 16 Part B, a person's salary and the tax deducted from it over a year. */
 	'form16',
 	/**
+	 * Salesman and commission brief, pictures d1 and d2 (owner, 23 Dec 2026): one person's sales commission for a payroll
+	 * month, sale by sale, with what is on hold, due, paid and taken back.
+	 */
+	'commissionStatement',
+	/**
 	 * Locations brief §9 (9.1, approved 7 Dec 2026): the financial statements, made in the builder like every other
 	 * document, each with one active PDF format and one active Excel format.
 	 */

@@ -6,8 +6,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { quantityText } from '@features/transfers/transfer-format';
@@ -82,11 +82,11 @@ export interface StockPlaceRow {
 					<table class="all-package theme-table no-footer table">
 						<thead>
 							<tr>
-								<th class="text-start">{{ 'location' | transloco }}</th>
-								<th class="ord-num">{{ 'ord_stock_free' | transloco }}</th>
-								<th class="ord-num">{{ 'held' | transloco }}</th>
-								<th class="ord-num">{{ 'in_orders' | transloco }}</th>
-								<th>{{ 'ord_stock_ask_for' | transloco }}</th>
+								<th class="holds-name text-start">{{ 'location' | transloco }}</th>
+								<th class="ord-num holds-count">{{ 'ord_stock_free' | transloco }}</th>
+								<th class="ord-num holds-count">{{ 'held' | transloco }}</th>
+								<th class="ord-num holds-count">{{ 'in_orders' | transloco }}</th>
+								<th class="holds-entry">{{ 'ord_stock_ask_for' | transloco }}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -94,10 +94,11 @@ export interface StockPlaceRow {
 								<tr [class.table-active]="row.here">
 									<td class="text-start">
 										<a
-											class="txt-primary"
+											class="name-lines txt-primary"
 											[routerLink]="['/stock']"
 											[queryParams]="{ location: row.id }"
 											(click)="modal.dismiss()"
+											[title]="row.name"
 										>
 											{{ row.name }}
 										</a>
@@ -301,7 +302,7 @@ export class OrderStockPopup {
 			);
 			this.stock.set(stock);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		}
 	}
 

@@ -68,6 +68,8 @@ export const CustomerOrdersResponse = paginated(
 		status: z.string(),
 		totalAmount: z.number(),
 		createdAt: IsoDateTime,
+		/** The day of an order keyed later (`Order.orderedOn`): shown without a time. */
+		orderedOn: z.string().optional(),
 	}),
 );
 export type CustomerOrdersResponse = z.infer<typeof CustomerOrdersResponse>;

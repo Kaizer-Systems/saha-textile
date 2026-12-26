@@ -29,7 +29,7 @@ describe.skipIf(!hasMongoEnv())('payment vouchers for expense bills (integration
 			mode: 'bank_transfer',
 			reference: `NEFT ${name}`,
 			paidFromLedgerId: 'led_hdfc',
-			reverseChargeTaxINR: 0,
+			reverseChargeTaxINR: null,
 			supplierPaymentId: null,
 			journalVoucherId: id(`jv_${name}`),
 			locationId: 'loc_kolkata',
@@ -47,7 +47,12 @@ describe.skipIf(!hasMongoEnv())('payment vouchers for expense bills (integration
 	beforeAll(async () => {
 		await connectMongo();
 		await vouchers.insert(
-			voucher('rcm', '2098-11-05', { kind: 'selfInvoice', id: id('si'), number: 'SI/98-99/1', detail: '' }),
+			voucher(
+				'rcm',
+				'2098-11-05',
+				{ kind: 'selfInvoice', id: id('si'), number: 'SI/98-99/1', detail: '' },
+				{ reverseChargeTaxINR: 10_620 },
+			),
 		);
 		await vouchers.insert(
 			voucher('purchase', '2098-11-10', {

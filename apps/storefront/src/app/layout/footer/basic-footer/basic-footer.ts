@@ -5,6 +5,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { ISiteConfig } from '@data-access/interfaces/site-config.interface';
 import { IFooter } from '@data-access/interfaces/theme.interface';
 import { injectBrandQuery } from '@data-access/queries/brand.queries';
+import { PaymentLogos } from '@shared/ui/payment-logos/payment-logos';
 
 import { About } from '../widgets/about/about';
 import { FooterCategories } from '../widgets/categories/categories';
@@ -12,7 +13,6 @@ import { Contact } from '../widgets/contact/contact';
 import { Copyright } from '../widgets/copyright/copyright';
 import { Links } from '../widgets/links/links';
 import { FooterLogo } from '../widgets/logo/logo';
-import { PaymentOptions } from '../widgets/payment-options/payment-options';
 import { SocialLinks } from '../widgets/social-links/social-links';
 
 @Component({
@@ -26,7 +26,7 @@ import { SocialLinks } from '../widgets/social-links/social-links';
 		Links,
 		Contact,
 		Copyright,
-		PaymentOptions,
+		PaymentLogos,
 		SocialLinks,
 		TranslocoModule,
 	],

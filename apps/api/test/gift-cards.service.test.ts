@@ -1,6 +1,8 @@
+import { Logger } from '@nestjs/common';
 import type { GiftCard, GiftCardLot, GiftCardPromoBack, Order, OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedDay } from './date-rules-memory';
 import { giftCardHarness, giftOrder, orderCard } from './gift-card-store';
 
 /** Gift cards (brief "Gift cards", approved 7 Dec 2026): issuing, adding, checkout, refunds, lapses, reminders. */
@@ -88,6 +90,108 @@ describe('issuing the cards a paid order bought', () => {
 		expect(await made.service.issueForOrder('ord_1', NOW)).toEqual([]);
 	});
 
+	it('delivers an order of gift cards alone only when its last card has gone (NA-21)', async () => {
+		const later = orderCard({ lineId: 'b', sendAt: LATER(600).toISOString() });
+		const made = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), later] })] });
+		const status = () => made.orders.get('ord_1')?.status;
+		const [, second] = (await made.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		expect(status()).toBe('placed');
+		await made.service.sweep(LATER(60));
+		expect(status()).toBe('placed');
+		// Its day comes, but its email doesn't go: the order still waits.
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		await made.service.sweep(LATER(600));
+		expect(status()).toBe('placed');
+		expect(await made.service.sendScheduled(second.id, LATER(605))).toBe(true);
+		const order = made.orders.get('ord_1') as Order;
+		expect(order).toMatchObject({ status: 'delivered', closedAt: LATER(605).toISOString() });
+		expect(order.statusTimeline.at(-1)).toEqual({ status: 'delivered', at: LATER(605).toISOString() });
+		expect(order.history.at(-1)).toMatchObject({ from: 'placed', to: 'delivered', byName: 'Gift cards' });
+	});
+
+	it('delivers at once an order of cards its buyer gives, sent or not; the round closes one left open', async () => {
+		const byHand = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ delivery: 'self', recipientEmail: null })] })],
+		});
+		byHand.notices.sendCard.mockResolvedValueOnce(false);
+		await byHand.service.issueForOrder('ord_1', NOW);
+		expect(byHand.orders.get('ord_1')?.status).toBe('delivered');
+		// The server stopped between the card going and the order closing.
+		const made = giftCardHarness();
+		await issued(made);
+		made.orders.set('ord_1', { ...(made.orders.get('ord_1') as Order), status: 'placed' });
+		await made.service.sweep(LATER(5));
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+	});
+
+	it('ends an order when the buyer’s money goes back: cancelled if no card stands, delivered if one went', async () => {
+		const day = LATER(60 * 24 * 90).toISOString();
+		const alone = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ sendAt: day })] })] });
+		const { card } = await issued(alone);
+		// 60 days after it was bought and still not gone: the money may go back.
+		await alone.service.undoSale(card.id, { id: null, name: null }, tx, LATER(60 * 24 * 60));
+		expect(alone.orders.get('ord_1')).toMatchObject({ status: 'cancelled', giftCards: [{ cardId: card.id }] });
+		const pair = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), orderCard({ lineId: 'b', sendAt: day })] })],
+		});
+		const [, waiting] = (await pair.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		await pair.service.undoSale(waiting.id, { id: null, name: null }, tx, LATER(60));
+		expect(pair.orders.get('ord_1')?.status).toBe('delivered');
+		// The order's own cancel sets its status itself.
+		const cancelled = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ sendAt: day })] })] });
+		const { card: third } = await issued(cancelled);
+		await cancelled.service.undoSale(third.id, { id: null, name: null }, tx, LATER(60), 'order_cancelled');
+		expect(cancelled.orders.get('ord_1')?.status).toBe('placed');
+	});
+
+	it('keeps a card someone has added when its order is cancelled', async () => {
+		const { made, card } = await holding();
+		await expect(
+			made.service.undoSale(card.id, { id: 'adm_1', name: null }, tx, NOW, 'order_cancelled'),
+		).rejects.toMatchObject(refusal('gift_card_kept_on_cancel'));
+		expect((await made.store.getCard(card.id))?.refundedAt).toBeNull();
+		expect(made.books.giftCardSaleUndone).not.toHaveBeenCalled();
+	});
+
+	it('tries again next round when an order could not be closed, and closes nothing for an order gone meanwhile', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const made = giftCardHarness();
+		await issued(made);
+		made.orders.set('ord_1', { ...(made.orders.get('ord_1') as Order), status: 'placed' });
+		made.orderRepo.update.mockClear();
+		made.orderRepo.findById.mockResolvedValueOnce(null);
+		await made.service.sweep(LATER(5));
+		expect(made.orderRepo.update).not.toHaveBeenCalled();
+		made.orderRepo.update.mockRejectedValueOnce(new Error('order_changed'));
+		await made.service.sweep(LATER(10));
+		expect(made.orders.get('ord_1')?.status).toBe('placed');
+		expect(warn).toHaveBeenCalledWith('Order ord_1 not closed after its gift cards went: Error: order_changed');
+		await made.service.sweep(LATER(15));
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+		warn.mockRestore();
+	});
+
+	it('looks through every placed order of gift cards, however many wait before the one to close', async () => {
+		const made = giftCardHarness();
+		await issued(made);
+		const done = made.orders.get('ord_1') as Order;
+		made.orders.clear();
+		// 200 paid orders whose cards are not made yet (a round makes some of them), all before the one whose card went.
+		made.orderRepo.listGiftCardsToIssue?.mockResolvedValue([]);
+		for (let n = 0; n < 200; n += 1) {
+			const id = `ord_0${String(n).padStart(3, '0')}`;
+			made.orders.set(id, giftOrder({ id }));
+		}
+		made.orders.set('ord_1', { ...done, status: 'placed' });
+		await made.service.sweep(LATER(5));
+		expect(made.orderRepo.listGiftCardOrdersPlaced?.mock.calls).toEqual([
+			[200, null],
+			[200, 'ord_0199'],
+		]);
+		expect(made.orders.get('ord_1')?.status).toBe('delivered');
+		expect(made.orders.get('ord_0000')?.status).toBe('placed');
+	});
+
 	it('reuses a card already made for a line, keeps an order with goods as it was, and books with no voucher', async () => {
 		const made = giftCardHarness({
 			orders: [
@@ -137,7 +241,7 @@ describe('issuing the cards a paid order bought', () => {
 		const made = giftCardHarness();
 		made.orderRepo.update.mockRejectedValueOnce(new Error('order_changed'));
 		await made.service.issueForOrder('ord_1', NOW);
-		expect(made.orderRepo.update).toHaveBeenCalledTimes(2);
+		expect(made.orderRepo.update).toHaveBeenCalledTimes(3);
 		const stuck = giftCardHarness();
 		stuck.orderRepo.update.mockRejectedValue(new Error('order_changed'));
 		await expect(stuck.service.issueForOrder('ord_1', NOW)).rejects.toThrow('order_changed');
@@ -385,7 +489,14 @@ async function holding() {
 describe('the gift card balance at checkout', () => {
 	it('offers nothing without a balance, and switches off with a gift card in the bag', async () => {
 		const made = giftCardHarness();
-		const plan = { duePaise: 500_000, goodsPaise: 500_000, giftCardInBag: false, use: true, inrPerUnit: null };
+		const plan = {
+			duePaise: 500_000,
+			goodsPaise: 500_000,
+			giftCardInBag: false,
+			use: true,
+			inrPerUnit: null,
+			waiting: [],
+		};
 		expect(await made.service.plan('cus_9', plan, (n) => n, NOW)).toEqual({ view: null, draws: [], promoPaise: 0 });
 		const { made: held } = await holding();
 		const off = await held.service.plan('cus_1', { ...plan, giftCardInBag: true }, (n) => n, NOW);
@@ -398,7 +509,7 @@ describe('the gift card balance at checkout', () => {
 		const { made, card } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: 0.0118 },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: 0.0118, waiting: [] },
 			(n) => n * 0.0118,
 			NOW,
 		);
@@ -439,7 +550,7 @@ describe('the gift card balance at checkout', () => {
 			(
 				await made.service.plan(
 					'cus_1',
-					{ duePaise: 1, goodsPaise: 1, giftCardInBag: false, use: true, inrPerUnit: null },
+					{ duePaise: 1, goodsPaise: 1, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 					(n) => n,
 					NOW,
 				)
@@ -453,7 +564,7 @@ describe('the gift card balance at checkout', () => {
 		);
 		const orphan = await drift.made.service.plan(
 			'cus_1',
-			{ duePaise: 1_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 1_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -464,7 +575,7 @@ describe('the gift card balance at checkout', () => {
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -506,7 +617,7 @@ describe('the gift card balance at checkout', () => {
 		).toEqual({ payment: null, discounts: [] });
 		const promoOnly = await made.service.plan(
 			'cus_1',
-			{ duePaise: 10_000, goodsPaise: 10_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 10_000, goodsPaise: 10_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			new Date('2027-01-11T05:00:00.000Z'),
 		);
@@ -520,7 +631,7 @@ describe('the gift card balance at checkout', () => {
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -550,7 +661,7 @@ describe('the gift card balance at checkout', () => {
 		const anonymous = await holding();
 		const plan2 = await anonymous.made.service.plan(
 			'cus_1',
-			{ duePaise: 100, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 100, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -727,7 +838,7 @@ describe('a credit note’s refund reversed: its gift card lots taken back (B7-E
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 		// A card nobody holds: the account's balance reads nothing.
 		const unheld = giftCardHarness();
 		const { card: loose } = await issued(unheld);
@@ -840,7 +951,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives an order’s promotional discount back on a cancel: a lot until its date, or ended; once per key', async () => {
@@ -1002,7 +1113,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 				tx,
 				NOW,
 			),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives promotional money back to a card nobody holds, with no account balance', async () => {
@@ -1031,7 +1142,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		const { made } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -1063,7 +1174,7 @@ describe('the shopper’s account', () => {
 		const { made, card, promo } = await holding();
 		const plan = await made.service.plan(
 			'cus_1',
-			{ duePaise: 270_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			{ duePaise: 270_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null, waiting: [] },
 			(n) => n,
 			NOW,
 		);
@@ -1316,6 +1427,29 @@ describe('the admin', () => {
 		expect(bare.orders.get('ord_1')?.giftCards).toEqual([]);
 	});
 
+	it('ends a promotional card today or later, by India’s day, and never on a day gone by', async () => {
+		const { service, store } = giftCardHarness();
+		const issue = (expiresOn: string, now: string) =>
+			refusedDay(
+				service.issuePromotional(
+					{ amountINR: 500, reason: 'Puja offer', customerId: null, recipientName: '', expiresOn },
+					{ id: null, name: null },
+					new Date(now),
+				),
+			);
+		// Half past midnight on 2 December in India, still the evening before in UTC.
+		expect(await issue('2026-12-01', '2026-12-01T19:00:00.000Z')).toEqual({
+			code: 'gift_card_expiry_past',
+			path: 'expiresOn',
+			field: 'giftCard.expiresOn',
+			sent: '2026-12-01',
+			first: '2026-12-02',
+			last: undefined,
+		});
+		expect(store.cards.size).toBe(0);
+		expect(await issue('2026-12-02', '2026-12-01T19:00:00.000Z')).toBe('taken');
+	});
+
 	it('issues a promotional card with its reason, to an account or as a code to hand out', async () => {
 		const made = giftCardHarness();
 		await expect(
@@ -1426,12 +1560,12 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 			expect.objectContaining({ id: card.id }),
 			expect.objectContaining({ expiresOn: '2027-01-10' }),
 			expect.objectContaining({ id: 'cus_1' }),
-			30,
+			{ round: 30, days: 30 },
 		);
 		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
-		// Not today's day; a stopped card; a holder the shop no longer knows; a lot of a card gone; no one to send.
+		// Before its day; a stopped card; a holder the shop no longer knows; a lot of a card gone; no one to send.
 		const quiet = await holding();
-		expect((await quiet.made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(0);
+		expect((await quiet.made.service.sweep(new Date('2026-12-10T00:00:00.000Z'))).reminded).toBe(0);
 		await quiet.made.store.saveCard({
 			...((await quiet.made.store.getCard(quiet.card.id)) as GiftCard),
 			blocked: { at: 'x', by: null, reason: 'r' },
@@ -1448,6 +1582,48 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 		await mute.store.insertCard({ ...(card as GiftCard), id: 'gc_m' }, { codeHash: 'hm', codeSealed: 's' });
 		await mute.store.insertLot(lot({ id: 'lot_m', cardId: 'gc_m', expiresOn: '2027-01-10' }));
 		expect((await mute.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+	});
+
+	it('sends a reminder whose day was missed, and says how many days are left', async () => {
+		const { made } = await holding();
+		// The round did not run on 11 Dec: the 30-day reminder goes on the 14th.
+		expect((await made.service.sweep(new Date('2026-12-14T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 30, days: 27 });
+		expect((await made.service.sweep(new Date('2026-12-15T00:00:00.000Z'))).reminded).toBe(0);
+		expect((await made.service.sweep(new Date('2027-01-05T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 7, days: 5 });
+	});
+
+	it('marks a reminder only when it went; one that could not go keeps why and is tried once a day', async () => {
+		const { made } = await holding();
+		const [first] = [...made.store.lots.values()];
+		made.notices.remind.mockResolvedValueOnce('switched_off');
+		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		expect(first).toMatchObject({
+			reminded: [],
+			reminderHeld: { days: 30, on: '2026-12-11', reason: 'switched_off' },
+		});
+		await made.service.sweep(new Date('2026-12-11T06:00:00.000Z'));
+		expect(made.notices.remind).toHaveBeenCalledTimes(1);
+		expect((await made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(1);
+		expect(first).toMatchObject({ reminded: [30], reminderHeld: null });
+	});
+
+	it('leaves out the 30-day reminder of money added after its day; the 7-day one still goes', async () => {
+		const made = giftCardHarness();
+		const { card } = await issued(made);
+		await made.store.insertLot(lot({ cardId: card.id, addedOn: '2026-12-13', expiresOn: '2027-01-10' }));
+		expect((await made.service.sweep(new Date('2026-12-14T00:00:00.000Z'))).reminded).toBe(0);
+		expect(made.notices.remind).not.toHaveBeenCalled();
+		expect((await made.service.sweep(new Date('2027-01-03T00:00:00.000Z'))).reminded).toBe(1);
+		expect(made.notices.remind.mock.calls.at(-1)?.at(-1)).toEqual({ round: 7, days: 7 });
+	});
+
+	it('reminds every lot due, however many there are', async () => {
+		const { made, card } = await holding();
+		for (let n = 0; n < 450; n += 1)
+			made.store.lots.set(`lot_${n}`, lot({ id: `lot_${n}`, cardId: card.id, expiresOn: '2027-01-10' }));
+		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(451);
 	});
 
 	it('issues cards for orders paid elsewhere and brings stale chips up to date; works without the issue query', async () => {

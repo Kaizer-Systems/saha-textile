@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -8,11 +10,13 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 
 import { RefundUndoPopup } from './refund-undo-popup';
 
-import type { CreditNote, Ledger } from '@saha-textile/contracts';
+import type { CreditNoteView, DateBoundsQuery, DateBoundsView, Ledger } from '@saha-textile/contracts';
 
 /** B7-ED5 (brief "Refunds, fees and draft entries", round 7): Reverse this refund, as drawn on CN/25-26/000002. */
 
@@ -29,6 +33,8 @@ const note = (patch: Record<string, unknown> = {}) =>
 		sgstINR: 59.53,
 		igstINR: 0,
 		totalINR: 2_500,
+		refundableINR: 0,
+		refundedINR: 2_500,
 		refund: {
 			status: 'paid',
 			paidAt: '2025-06-18T05:30:00.000Z',
@@ -37,7 +43,7 @@ const note = (patch: Record<string, unknown> = {}) =>
 			voucherId: 'jv_62',
 		},
 		...patch,
-	}) as unknown as CreditNote;
+	}) as unknown as CreditNoteView;
 const checks = (patch: Record<string, unknown> = {}) => ({
 	on: '2026-12-22',
 	paid: true,
@@ -54,6 +60,44 @@ const checks = (patch: Record<string, unknown> = {}) => ({
 	amountINR: 2_500,
 	...patch,
 });
+/** The money came back on or after the refund, up to today (22 December 2026 in India). */
+const limits = ({ field }: DateBoundsQuery): DateBoundsView => ({
+	field,
+	meaning: 'event',
+	grain: 'day',
+	first: { on: '2026-12-01', why: 'before_event', event: 'refund' },
+	last: { on: '2026-12-22', why: 'after_today' },
+	shut: [],
+	posts: [],
+	asOf: '2026-12-22T05:00:00.000Z',
+	today: '2026-12-22',
+	horizonMonths: 12,
+	staffBackDays: null,
+	opensOn: '2026-12-22',
+});
+/** The API's own refusal of a day, however it was sent. */
+const AFTER_TODAY = {
+	error: {
+		error: {
+			code: 'BAD_REQUEST',
+			message: 'Validation failed',
+			issues: [
+				{
+					path: 'on',
+					code: 'date_after_today',
+					message: 'said in English by the API',
+					params: {
+						field: 'refundUndo.cameBackOn',
+						sent: '2026-12-23',
+						boundary: '2026-12-22',
+						first: '2026-12-01',
+						last: '2026-12-22',
+					},
+				},
+			],
+		},
+	},
+};
 const HDFC = { id: 'led_hdfc', name: 'HDFC current' } as Ledger;
 const CASH = { id: 'led_cash', name: 'Cash' } as Ledger;
 
@@ -64,13 +108,14 @@ function mount(gateway: Record<string, unknown>) {
 		imports: [
 			RefundUndoPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^(cn_undo_problem|date)_/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
 			{ provide: ReturnsGateway, useValue: gateway },
+			{ provide: DateRulesGateway, useValue: { bounds: (query: DateBoundsQuery) => of(limits(query)) } },
 			{ provide: NgbActiveModal, useValue: active },
 		],
 	});
@@ -133,7 +178,18 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(active.close).toHaveBeenCalled();
 	});
 
-	it('"The buyer returned the money" asks the day on the theme’s picker, the ledger and the UTR', async () => {
+	it('counts what the note gave back until the checks have their own figure, and nothing before a note', async () => {
+		const down = { refundUndoChecks: vi.fn(() => throwError(() => new Error('down'))), undoRefund: vi.fn() };
+		const { page } = mount(down);
+		expect(page.movedINR()).toBe(0);
+		await page.start(note({ refundedINR: 2_100 }), '', [CASH]).catch(() => undefined);
+		expect(page.movedINR()).toBe(2_100);
+		const read = mount({ refundUndoChecks: vi.fn(() => of(checks({ amountINR: 1_900 }))), undoRefund: vi.fn() });
+		await read.page.start(note({ refundedINR: 2_100 }), '', [CASH]);
+		expect(read.page.movedINR()).toBe(1_900);
+	});
+
+	it('"The buyer returned the money" asks the day on the calendar, the ledger and the UTR', async () => {
 		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn(() => of(note())) };
 		const { fixture, page } = mount(gateway);
 		// Round 10: Into opens on the ledger the refund was paid from (HDFC current), not the first in the list (Cash).
@@ -146,9 +202,17 @@ describe('Reverse this refund (B7-ED5)', () => {
 		await fixture.whenStable();
 		fixture.detectChanges();
 		expect(page.how()).toBe('came_back');
-		expect(fixture.nativeElement.querySelector('app-period-picker#cn_undo_on')).not.toBeNull();
-		await page.pickDay({ from: '2026-12-20', to: '2026-12-20' } as never);
-		await page.pickDay({ from: null } as never);
+		// The box starts on today by the API's clock, and the checks are read for that day; then the day it came is picked.
+		expect([page.cameOn(), gateway.refundUndoChecks.mock.lastCall]).toEqual(['2026-12-22', ['cn_2', '2026-12-22']]);
+		fixture.nativeElement.querySelector('#cn_undo_on').click();
+		fixture.detectChanges();
+		// The calendar opens over the whole page, outside the pop-up.
+		const day = [...document.querySelectorAll('.ngb-dp-day')].find((cell) =>
+			cell.getAttribute('aria-label')?.startsWith('Sun, 20 Dec 2026'),
+		) as HTMLElement;
+		(day.querySelector('.custom-day') as HTMLElement).click();
+		await fixture.whenStable();
+		expect(gateway.refundUndoChecks).toHaveBeenLastCalledWith('cn_2', '2026-12-20');
 		page.reference.set(' N352261234567890 ');
 		page.reason.set('The buyer’s bank sent the transfer back: account closed.');
 		fixture.detectChanges();
@@ -204,7 +268,7 @@ describe('Reverse this refund (B7-ED5)', () => {
 				.mockReturnValueOnce(
 					throwError(() => ({ error: { message: 'credit_note_refund_undo_refused:bank_matched' } })),
 				)
-				.mockReturnValueOnce(throwError(() => ({ error: { message: 'credit_note_refund_undo_date_range' } })))
+				.mockReturnValueOnce(throwError(() => AFTER_TODAY))
 				.mockReturnValueOnce(throwError(() => new Error('down'))),
 		};
 		const { fixture, page } = mount(gateway);
@@ -230,9 +294,13 @@ describe('Reverse this refund (B7-ED5)', () => {
 		page.into.set('led_hdfc');
 		page.reason.set('A good reason');
 		await page.confirm();
-		expect(page.problem()).toBe('cn_undo_problem_bank_matched');
+		expect(page.problem()).toBe(
+			'A bank statement line shows it left, so it did go out: record the money coming back instead.',
+		);
 		await page.confirm();
-		expect(page.problem()).toBe('cn_undo_problem_credit_note_refund_undo_date_range');
+		expect(page.problem()).toBe(
+			'Date it came back 23 Dec 2026 is after today. Choose a day from 1 Dec 2026 to 22 Dec 2026.',
+		);
 		await page.confirm();
 		expect(page.problem()).toBe('cn_undo_failed');
 		// A set-off row in place of the gift card's; nothing offered keeps the answer picked.

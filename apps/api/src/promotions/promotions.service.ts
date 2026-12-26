@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Promotion } from '@saha-textile/contracts';
-import type { PromotionRepository } from '@saha-textile/core-domain';
+import { endMoment, type PromotionRepository } from '@saha-textile/core-domain';
 
 import { PROMOTION_REPOSITORY } from '../infra/tokens';
 
@@ -18,7 +18,7 @@ export class PromotionsService {
 
 		const now = Date.now();
 		const startsOk = !promo.startsAt || Date.parse(promo.startsAt) <= now;
-		const endsOk = !promo.endsAt || Date.parse(promo.endsAt) >= now;
+		const endsOk = !promo.endsAt || now < endMoment(promo.endsAt).getTime();
 		if (!startsOk || !endsOk) throw new NotFoundException(`Coupon is not currently active: ${code}`);
 
 		return promo;

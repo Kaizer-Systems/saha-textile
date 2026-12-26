@@ -1,17 +1,9 @@
-import { ConflictException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
-import {
-	AssignmentAlreadyActiveError,
-	DuplicateIdentifierError,
-	OAuthProviderUnavailableError,
-} from '@saha-textile/core-domain';
+import { DuplicateIdentifierError, OAuthProviderUnavailableError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AccessService } from '../src/access/access.service';
-import { AdminUsersService } from '../src/admin/admin-users.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
-import { RolesService } from '../src/admin/roles.service';
-import { AdminInviteService } from '../src/auth/admin-invite.service';
 import { OAuthService } from '../src/auth/oauth.service';
 import { Principal } from '../src/auth/ownership';
 import { SessionService } from '../src/auth/session.service';
@@ -24,202 +16,116 @@ import { ResilientListing } from '../src/catalog/resilient-listing';
 import { PersistenceModule } from '../src/infra/persistence.module';
 import { AUTH_PORT, LISTING_PORT, SEARCH_PORT } from '../src/infra/tokens';
 import { ContactChangeService } from '../src/storefront/contact-change.service';
+import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
+import { invitations, office } from './office-memory';
 
 const secrets = { JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
 
-const role = (overrides: Record<string, unknown> = {}) => ({
-	id: 'role_1',
-	key: 'editor',
-	label: 'Editor',
-	baseRole: 'staff',
-	permissions: [],
-	isSystem: false,
-	...overrides,
-});
-const operator = (overrides: Record<string, unknown> = {}) => ({
-	id: 'u1',
-	status: 'active',
-	role: 'admin',
-	permissions: [],
-	...overrides,
-});
-
 describe('AdminUsersService edges', () => {
-	const build = () => {
-		const roles = { findById: vi.fn(async (_id: string) => role() as unknown), listAll: vi.fn(async () => []) };
-		const assignments = {
-			listActiveForUser: vi.fn(async () => [] as unknown[]),
-			listActiveForRole: vi.fn(async () => [] as unknown[]),
-			assign: vi.fn(async () => ({})),
-			revoke: vi.fn(async () => true as unknown),
-		};
-		const users = {
-			findAuthStateById: vi.fn(async () => operator() as unknown),
-			bumpPermissionsVersion: vi.fn(async () => 1),
-			bumpTokenVersion: vi.fn(async () => 1),
-			setStatus: vi.fn(async () => undefined),
-		};
-		const adminUsers = { list: vi.fn(async () => 'page') };
-		const service = new AdminUsersService(
-			roles as never,
-			assignments as never,
-			users as never,
-			adminUsers as never,
-			{ revokeAllForUser: vi.fn(async () => 0) } as never,
-			{ append: vi.fn(async () => ({})) } as never,
-			{ listLiveForUser: async () => [], listLiveForUsers: async () => [] } as never,
-			{} as never,
-			{} as never,
-			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				users as never,
-				{} as never,
-			),
-			{} as never,
-		);
-		return { service, roles, assignments, users, adminUsers };
-	};
-
 	it('lists the directory', async () => {
-		const { service } = build();
-		await expect(service.list({} as never)).resolves.toBe('page');
+		const o = office();
+		const page = await o.users.list({ page: 1, pageSize: 20 } as never);
+		expect([page.items.map((person) => person.id), page.meta.total]).toEqual([['boss', 'keeper', 'packer'], 3]);
 	});
 
 	it('leaves out an assignment whose role is gone', async () => {
-		const { service, roles, assignments } = build();
-		assignments.listActiveForUser.mockResolvedValue([{ roleId: 'gone', assignedAt: 'now' }]);
-		roles.findById.mockResolvedValue(null);
-		const authority = await service.authority('u1');
-		expect(authority.roles).toEqual([]);
+		const o = office();
+		o.roles.delete('r_packer');
+		const authority = await o.users.authority('packer');
+		expect([authority.roles, authority.effectivePermissions]).toEqual([[], []]);
 	});
 
 	it('refuses to assign for a missing actor, target or role', async () => {
-		const { service, users, roles } = build();
-		users.findAuthStateById.mockResolvedValueOnce(null);
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('Actor not found');
-		users.findAuthStateById.mockResolvedValueOnce(operator()).mockResolvedValueOnce(null);
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('User not found');
-		roles.findById.mockResolvedValueOnce(null);
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('Role not found');
+		const o = office();
+		await expect(o.users.setRole('nobody', 'packer', 'r_store', null)).rejects.toThrow(
+			'Your account is not active',
+		);
+		await expect(o.users.setRole('boss', 'nobody', 'r_store', null)).rejects.toThrow('User not found');
+		await expect(o.users.setRole('boss', 'packer', 'gone', null)).rejects.toThrow('Role not found');
 	});
 
-	it('explains a repeat grant and passes on anything else', async () => {
-		const { service, assignments } = build();
-		assignments.assign.mockRejectedValueOnce(new AssignmentAlreadyActiveError('u1', 'r'));
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toBeInstanceOf(ConflictException);
+	it('answers a repeat grant with what is there, and passes on anything else', async () => {
+		const o = office();
+		const before = await o.users.authority('packer');
+		await expect(o.users.setRole('boss', 'packer', 'r_packer', null)).resolves.toEqual(before);
 		const failure = new Error('database');
-		assignments.assign.mockRejectedValueOnce(failure);
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toBe(failure);
+		o.assignmentsRepo.assign.mockRejectedValueOnce(failure);
+		await expect(o.users.setRole('boss', 'packer', 'r_store', null)).rejects.toBe(failure);
 	});
 
-	it('treats a vanished actor as holding nothing', async () => {
-		const { service, users, roles } = build();
-		roles.findById.mockResolvedValue(role({ permissions: ['product.index'] }));
-		users.findAuthStateById
-			.mockResolvedValueOnce(operator())
-			.mockResolvedValueOnce(operator())
-			.mockResolvedValueOnce(null);
-		await expect(service.setRole('a', 't', 'r', null)).rejects.toThrow('You cannot grant permissions');
+	it('treats an actor switched off meanwhile as holding nothing', async () => {
+		const o = office();
+		(o.people.get('keeper') as { status: string }).status = 'disabled';
+		await expect(o.users.setRole('keeper', 'packer', 'r_store', null)).rejects.toThrow(
+			'Your account is not active',
+		);
 	});
 
 	it('counts roles from assignments, skipping one that was removed', async () => {
-		const { service, users, roles, assignments } = build();
-		const wanted = role();
-		roles.findById.mockImplementation(async (id: string) => (id === 'gone' ? null : wanted));
-		assignments.listActiveForUser.mockResolvedValue([{ roleId: 'gone' }, { roleId: 'r' }]);
-		users.findAuthStateById.mockResolvedValue(operator({ role: 'admin' }));
-		await expect(service.setRole('a', 't', 'r', null)).resolves.toBeDefined();
+		const o = office();
+		o.give('keeper', 'gone');
+		await expect(o.users.setRole('keeper', 'packer', 'r_store', null)).resolves.toMatchObject({
+			roles: [{ key: 'store-manager' }],
+		});
 	});
 
 	it('refuses to revoke a missing role or an unassigned one', async () => {
-		const { service, roles, assignments } = build();
-		roles.findById.mockResolvedValueOnce(null);
-		await expect(service.revokeRole('a', 't', 'r', null)).rejects.toBeInstanceOf(NotFoundException);
-		assignments.revoke.mockResolvedValueOnce(false);
-		await expect(service.revokeRole('a', 't', 'r', null)).rejects.toThrow('not assigned');
+		const o = office();
+		await expect(o.users.revokeRole('boss', 'packer', 'gone', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(o.users.revokeRole('boss', 'packer', 'r_store', null)).rejects.toThrow('not assigned');
 	});
 
 	it('refuses a status change for a missing user', async () => {
-		const { service, users } = build();
-		users.findAuthStateById.mockResolvedValueOnce(null);
-		await expect(service.setStatus('a', 't', 'active', null, null)).rejects.toThrow('User not found');
+		await expect(office().users.setStatus('boss', 'nobody', 'active', null, null)).rejects.toThrow(
+			'User not found',
+		);
 	});
 
-	it('logs a failed bump of any kind without failing the grant', async () => {
-		const { service, users } = build();
-		const logged = vi.spyOn((service as unknown as { logger: { error: () => void } }).logger, 'error');
-		logged.mockImplementation(() => undefined);
-		users.bumpPermissionsVersion.mockRejectedValueOnce(new Error('down'));
-		await service.revokeRole('a', 't', 'r', null);
-		users.bumpPermissionsVersion.mockRejectedValueOnce('text');
-		await service.revokeRole('a', 't', 'r', null);
-		expect(logged).toHaveBeenCalledTimes(2);
-		expect(logged).toHaveBeenLastCalledWith(expect.any(String), 'text');
+	/** Since 23 Dec 2026 the role and the holder's version change together, so nobody keeps a role taken from them. */
+	it('fails the whole change when the holder’s version cannot be written', async () => {
+		const o = office();
+		const down = new Error('down');
+		o.usersRepo.bumpPermissionsVersion.mockRejectedValueOnce(down);
+		await expect(o.users.revokeRole('boss', 'packer', 'r_packer', null)).rejects.toBe(down);
+		expect(o.rows).toEqual([]);
 	});
 });
 
 describe('RolesService edges', () => {
-	const build = () => {
-		const roles = {
-			findById: vi.fn(async () => role() as unknown),
-			listAll: vi.fn(async () => ['all']),
-			update: vi.fn(async () => role() as unknown),
-			deleteById: vi.fn(async () => true),
-		};
-		const assignments = { listActiveForRole: vi.fn(async () => [] as unknown[]) };
-		const users = { bumpPermissionsVersion: vi.fn(async () => 1) };
-		const service = new RolesService(
-			roles as never,
-			assignments as never,
-			users as never,
-			{ append: vi.fn(async () => ({})) } as never,
-			{ withTransaction: async (work: (context: object) => unknown) => work({}) } as never,
-			new AccessService(
-				roles as never,
-				assignments as never,
-				{ listLiveForUser: async () => [] } as never,
-				users as never,
-				{} as never,
-			),
-		);
-		return { service, roles, assignments, users };
-	};
-
 	it('lists and reads', async () => {
-		const { service, roles } = build();
-		await expect(service.list()).resolves.toEqual(['all']);
-		await expect(service.get('r')).resolves.toMatchObject({ id: 'role_1' });
-		roles.findById.mockResolvedValue(null);
-		await expect(service.get('r')).rejects.toBeInstanceOf(NotFoundException);
+		const o = office();
+		await expect(o.rolesService.list()).resolves.toHaveLength(3);
+		await expect(o.rolesService.get('r_packer')).resolves.toMatchObject({ id: 'r_packer' });
+		await expect(o.rolesService.get('gone')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('sends a changed description, and notices a role that vanished mid-edit', async () => {
-		const { service, roles } = build();
-		await service.update('a', 'r', { description: 'New' } as never, null);
-		expect(roles.update).toHaveBeenCalledWith('r', { description: 'New' });
-		roles.update.mockResolvedValue(null);
-		await expect(service.update('a', 'r', {} as never, null)).rejects.toBeInstanceOf(NotFoundException);
+		const o = office();
+		await o.rolesService.update('boss', 'r_packer', { description: 'New' } as never, null);
+		expect(o.rolesRepo.update).toHaveBeenCalledWith('r_packer', { description: 'New' }, expect.anything());
+		o.rolesRepo.update.mockResolvedValueOnce(null);
+		await expect(o.rolesService.update('boss', 'r_packer', {} as never, null)).rejects.toBeInstanceOf(
+			NotFoundException,
+		);
 	});
 
 	it('notices a role that vanished mid-delete', async () => {
-		const { service, roles } = build();
-		roles.deleteById.mockResolvedValue(false);
-		await expect(service.remove('a', 'r', null)).rejects.toBeInstanceOf(NotFoundException);
+		const o = office();
+		o.held.splice(0, o.held.length, ...o.held.filter((row) => row.roleId !== 'r_packer'));
+		o.rolesRepo.deleteById.mockResolvedValueOnce(false);
+		await expect(o.rolesService.remove('boss', 'r_packer', null)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
-	it('logs a failed bump given as text', async () => {
-		const { service, assignments, users } = build();
-		const logged = vi.spyOn((service as unknown as { logger: { error: () => void } }).logger, 'error');
-		logged.mockImplementation(() => undefined);
-		assignments.listActiveForRole.mockResolvedValue([{ userId: 'u1' }]);
-		users.bumpPermissionsVersion.mockRejectedValueOnce('text');
-		await service.remove('a', 'r', null);
-		expect(logged).toHaveBeenCalledWith(expect.any(String), 'text');
+	/** Since 23 Dec 2026 a role's people are reached in the change's own transaction, so none is left behind. */
+	it('fails the whole edit when its people cannot be reached', async () => {
+		const o = office();
+		o.assignmentsRepo.pageActiveForRole.mockRejectedValueOnce(new Error('down'));
+		await expect(
+			o.rolesService.update('boss', 'r_packer', { permissions: ['product.index'] }, null),
+		).rejects.toThrow('down');
+		expect(o.rows).toEqual([]);
 	});
 });
 
@@ -272,60 +178,17 @@ describe('CustomerLifecycleService edges', () => {
 });
 
 describe('AdminInviteService edges', () => {
-	const build = () => {
-		const authUsers = {
-			findAuthStateByIdentifier: vi.fn(async () => null),
-			setPasswordHash: vi.fn(async () => undefined),
-			setPinHash: vi.fn(async () => undefined),
-			setPreferredLoginMethod: vi.fn(async () => undefined),
-		};
-		const invites = {
-			consume: vi.fn(async () => ({
-				id: 'i1',
-				email: 'a@b.co',
-				role: 'staff',
-				invitedByUserId: 'u',
-				permissions: [],
-			})),
-			listPending: vi.fn(async () => ['pending']),
-		};
-		const service = new AdminInviteService(
-			{
-				normalizeEmail: (value: string) => value,
-				hash: (value: string) => value,
-				findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(value),
-				hashMatches: (value: string, stored: string | null) => value === stored,
-				hashPassword: async (value: string) => value,
-			} as never,
-			invites as never,
-			authUsers as never,
-			{ save: async (user: unknown) => ({ ...(user as object), id: 'u9' }) } as never,
-			{ append: async (entry: unknown) => entry } as never,
-			{ send: async () => ({}) } as never,
-			{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never,
-			{} as never,
-			{} as never,
-			{} as never,
-			{} as never,
-			{} as never,
-			{} as never,
-		);
-		return { service, authUsers };
-	};
-
 	it('lists what is pending', async () => {
-		await expect(build().service.listPending()).resolves.toEqual(['pending']);
+		const h = invitations();
+		await h.create();
+		await expect(h.service.listPending()).resolves.toMatchObject([{ emailNormalized: 'new.person@example.test' }]);
 	});
 
 	it('stores a chosen login method', async () => {
-		const { service, authUsers } = build();
-		await service.accept({
-			token: 't',
-			password: 'long-enough-password',
-			preferredLoginMethod: 'pin',
-			pin: '482916',
-		} as never);
-		expect(authUsers.setPreferredLoginMethod).toHaveBeenCalledWith('u9', 'pin');
+		const h = invitations();
+		await h.create();
+		const user = await h.accept({ preferredLoginMethod: 'pin', pin: '482916' });
+		expect(h.usersRepo.setPreferredLoginMethod).toHaveBeenCalledWith(user.id, 'pin', expect.anything());
 	});
 });
 
@@ -394,11 +257,13 @@ describe('ContactChangeService edges', () => {
 	const build = (held: unknown = record()) => {
 		const pending = {
 			findByCustomerId: vi.fn(async () => held),
-			recordSend: vi.fn(async () => null as unknown),
+			claimSend: vi.fn(async () => null as unknown),
 			consume: vi.fn(async () => null as unknown),
 			deleteByCustomerId: vi.fn(async () => true),
 		};
 		const notifications = { send: vi.fn(async () => ({})) };
+		const issueOtp = vi.fn(async () => 'sent');
+		const giveBack = vi.fn(async () => {});
 		const service = new ContactChangeService(
 			pending as never,
 			{ findByEmail: async () => null, findByPhone: async () => null } as never,
@@ -409,12 +274,14 @@ describe('ContactChangeService edges', () => {
 			{
 				normalizeEmail: (value: string) => value,
 				publicCustomer: async () => ({ id: 'c1', email: 'old@example.test', phone: null }),
-				issueOtp: async () => undefined,
-				verifyOtp: async () => ({ userId: 'c1' }),
+				reserveCodeSend: async () => ({ decision: { allowed: true }, giveBack }),
+				issueOtp,
+				canSend: async () => true,
+				tryOtp: async () => ({ userId: 'c1' }),
 				assertStepUp: async () => undefined,
 			} as never,
 		);
-		return { service, pending, notifications };
+		return { service, pending, notifications, issueOtp, giveBack };
 	};
 	const notify = (service: ContactChangeService) =>
 		(service as unknown as { notifyPrevious: (...args: unknown[]) => Promise<void> }).notifyPrevious.bind(service);
@@ -442,16 +309,18 @@ describe('ContactChangeService edges', () => {
 		expect(pending.deleteByCustomerId).toHaveBeenCalledWith('c1');
 	});
 
-	it('keeps its record when the resend is not stored', async () => {
-		const { service } = build();
-		const internals = service as unknown as { send: (held: unknown) => Promise<unknown> };
-		const held = record({ lastSentAt: null, sends: 0 });
-		await expect(internals.send(held)).resolves.toBe(held);
+	it('sends nothing when another press claimed the send, and gives its limits back', async () => {
+		const { service, issueOtp, giveBack } = build(record({ lastSentAt: null, sends: 0 }));
+		await expect(service.resend('c1', '203.0.113.9')).rejects.toMatchObject({
+			response: { issues: [{ code: 'otp_just_sent' }] },
+		});
+		expect(issueOtp).not.toHaveBeenCalled();
+		expect(giveBack).toHaveBeenCalledTimes(1);
 	});
 
 	it('refuses when somebody else finished the change first', async () => {
 		const { service } = build();
-		await expect(service.confirm('c1', '123456')).rejects.toMatchObject({
+		await expect(service.confirm('c1', '123456', '203.0.113.9')).rejects.toMatchObject({
 			response: { issues: [{ code: 'contact_change_expired' }] },
 		});
 	});
@@ -494,10 +363,36 @@ describe('storefront controllers', () => {
 	const principal = { userId: 'c1' } as never;
 
 	it('refuses addresses for an account that is gone', async () => {
-		const customers = { findById: vi.fn(async () => null), addAddress: vi.fn(async () => null) };
-		const controller = new StorefrontAddressesController(customers as never);
+		const customers = {
+			findById: vi.fn(async () => null),
+			addAddress: vi.fn(async () => null),
+			deleteAddress: vi.fn(async () => null),
+		};
+		const geo = {
+			country: async () => ({ code: 'GB', hasSubdivisions: false, postalCodeRequired: true }),
+			mobileLengths: async () => [10],
+		};
+		const controller = new StorefrontAddressesController(
+			customers as never,
+			new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+		);
+		const address = {
+			label: 'Home',
+			isDefault: false,
+			fullName: 'Test Person',
+			line1: '1 Test Street',
+			city: 'London',
+			postalCode: 'SW1A 1AA',
+			countryCode: 'GB',
+			mobile: { countryCallingCode: '44', number: '7000000000' },
+		};
 		await expect(controller.list(principal)).rejects.toBeInstanceOf(UnauthorizedException);
-		await expect(controller.add({} as never, principal)).rejects.toBeInstanceOf(UnauthorizedException);
+		await expect(controller.add(address as never, principal)).rejects.toThrow('Customer not found');
+		await expect(controller.update('adr_1', { city: 'Leeds' } as never, principal)).rejects.toThrow(
+			'Address not found',
+		);
+		await expect(controller.remove('adr_1', principal)).rejects.toThrow('Address not found');
+		await expect(controller.list(undefined)).rejects.toThrow('Authentication required');
 	});
 
 	it('refuses a profile change for an account that is gone', async () => {

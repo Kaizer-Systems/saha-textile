@@ -6,7 +6,6 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import {
-	NgbCalendar,
 	NgbDate,
 	NgbDateParserFormatter,
 	NgbDateStruct,
@@ -30,6 +29,7 @@ import { IValues } from '@data-access/interfaces/setting.interface';
 import { injectProductsQuery } from '@data-access/queries/product.queries';
 import { CouponService } from '@data-access/services/coupon.service';
 import { Button } from '@shared/ui/button/button';
+import { dayShown } from '@shared/ui/date-box/date-box-i18n';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 function convertToNgbDate(date: NgbDateStruct): NgbDate {
@@ -62,8 +62,8 @@ export class FormCoupon {
 	private route = inject(ActivatedRoute);
 	private router = inject(Router);
 	private formBuilder = inject(FormBuilder);
-	private calendar = inject(NgbCalendar);
 	formatter = inject(NgbDateParserFormatter);
+	protected readonly dayShown = dayShown;
 	private renderer = inject(Renderer2);
 	private document = inject<Document>(DOCUMENT);
 
@@ -297,11 +297,6 @@ export class FormCoupon {
 			this.isInside(date) ||
 			this.isHovered(date)
 		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	submit() {

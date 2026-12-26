@@ -11,6 +11,7 @@ import type {
 	WalletEntryKind,
 } from '@saha-textile/contracts';
 
+import { FAULT_RETURN_REASONS } from '../invoicing/credit-note-rules';
 import { balanceTake } from '../orders/whole-rupees';
 
 /**
@@ -96,18 +97,17 @@ export const PAYPAL_MARKUP_LEDGER_NAME = 'PayPal mark-up refunded';
 /**
  * Owner, 30 Nov (CA A2.10): the 6% PayPal mark-up in a PayPal order's price goes back with a credit note's refund only
  * when the customer didn't choose it: a return for damage on arrival, the wrong item or not as described, or a parcel
- * the courier lost or damaged (wallet brief version 4, Q19 A). A return for size or fit, a change of mind or another
- * reason, a price agreed lower and a parcel refused at the door keep it.
+ * the courier lost or damaged (wallet brief version 4, Q19 A). So does a price adjustment made because the fault was
+ * ours: a faulty or wrong piece delivered abroad stays with the buyer, who gets back all they paid for it (Q8). A return
+ * for size or fit, a change of mind or another reason, a price agreed lower and a parcel refused at the door keep it.
+ * `reason`: the return's own, or the fault the price adjustment names; null when there is none.
  */
-export const MARKUP_BACK_RETURN_REASONS: readonly ReturnReason[] = [
-	'damaged_on_arrival',
-	'wrong_item',
-	'not_as_described',
-];
+export const MARKUP_BACK_RETURN_REASONS: readonly ReturnReason[] = FAULT_RETURN_REASONS;
 
 export function markupBackOnCreditNote(kind: CreditNoteKind, reason: ReturnReason | null): boolean {
 	if (kind === 'lost_in_transit') return true;
-	return kind === 'goods_returned' && reason !== null && MARKUP_BACK_RETURN_REASONS.includes(reason);
+	if (kind !== 'goods_returned' && kind !== 'price_adjustment') return false;
+	return reason !== null && MARKUP_BACK_RETURN_REASONS.includes(reason);
 }
 
 /** The PayPal mark-up on a rupee amount, in paise: the amount × the order's mark-up percent, to the paisa. */

@@ -9,21 +9,25 @@ import {
 	LawUpdateSettings,
 	Ledger,
 	PeriodLock,
+	InvoiceReminder,
 	TaxInvoice,
 	TemplateInstall,
 	VoucherDraft,
 	type VoucherKind,
 } from '@saha-textile/contracts';
 import {
+	FIRST_SEND_KEY,
 	type AccountsTemplateRepository,
 	type DocumentLockClaim,
 	type MoneyLandingRepository,
+	type OnCreditQuery,
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
 	type LawUpdatesRepository,
 	type PeriodLockRepository,
 	type PlaceSet,
+	type PostedDays,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -47,6 +51,7 @@ import {
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
+import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -150,6 +155,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 				...(voucher.source?.type === 'yearClose' ? { closing: true } : {}),
 				// E1: an edit's reversal of the version it replaces stays out of the statements, as that version does.
 				...(voucher.replaced ? { replaced: true } : {}),
+				...(voucher.ownDate ? { ownDate: voucher.ownDate } : {}),
 				...line,
 			})),
 			{ session, ordered: true },
@@ -201,6 +207,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		search: string;
 		page: number;
 		pageSize: number;
+		standingBefore?: string;
 	}): Promise<{ items: JournalVoucher[]; total: number }> {
 		// E1: one row per voucher, at its latest version.
 		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to }, replaced: { $ne: true } };
@@ -209,9 +216,19 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			const re = new RegExp(escapeRegex(query.search.trim()), 'i');
 			filter['$or'] = [{ number: re }, { narration: re }, { 'source.number': re }];
 		}
+		if (query.standingBefore) {
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			filter['reversedById'] = null;
+			filter['reversalOfId'] = null;
+			// The opening balances (core `beforeBooksStart`): an opening entry, or an import, on the books' eve.
+			filter['$nor'] = [
+				{ date: query.standingBefore, kind: 'opening' },
+				{ date: query.standingBefore, 'source.type': 'import' },
+			];
+		}
 		const [docs, total] = await Promise.all([
 			JournalVoucherModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
@@ -219,6 +236,38 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			JournalVoucherModel.countDocuments(filter).exec(),
 		]);
 		return { items: docs.map(voucherOf), total };
+	}
+
+	async postedDays(): Promise<PostedDays[]> {
+		type Row = { _id: { kind: string; sourceType?: string | null }; first: string; last: string };
+		const byKind = { kind: '$kind', sourceType: '$source.type' };
+		const standing = await JournalVoucherModel.aggregate<Row>([
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			{ $match: { replaced: { $ne: true }, reversedById: null, reversalOfId: null } },
+			{ $group: { _id: byKind, first: { $min: '$date' }, last: { $max: '$date' } } },
+		]).exec();
+		// Undone on another day: the earlier of the two days stays a day the books hold.
+		const undoneLater = await JournalVoucherModel.aggregate<Row>([
+			{ $match: { replaced: { $ne: true }, reversedById: { $type: 'string' } } },
+			{
+				$lookup: {
+					from: JournalVoucherModel.collection.name,
+					localField: 'reversedById',
+					foreignField: '_id',
+					pipeline: [{ $project: { date: 1 } }],
+					as: 'undoing',
+				},
+			},
+			{ $set: { undoneOn: { $first: '$undoing.date' } } },
+			{ $match: { $expr: { $ne: ['$date', '$undoneOn'] } } },
+			{ $group: { _id: byKind, first: { $min: { $min: ['$date', '$undoneOn'] } }, last: { $max: '$date' } } },
+		]).exec();
+		return [...standing, ...undoneLater].map((row) => ({
+			kind: row._id.kind,
+			sourceType: row._id.sourceType ?? null,
+			first: row.first,
+			last: row.last,
+		}));
 	}
 
 	async balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number> {
@@ -274,8 +323,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	async listDrafts(): Promise<VoucherDraft[]> {
 		// B-21: a draft that was posted is kept as the record of what it became, and is no draft any more.
 		const docs = await VoucherDraftModel.find({ postedVoucherId: null })
-			.sort({ updatedAt: -1 })
-			.limit(500)
+			.sort({ updatedAt: -1, _id: -1 })
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => VoucherDraft.parse({ ...strip(doc), id: doc._id }));
@@ -337,6 +385,20 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		const docs = await JournalVoucherModel.find({ 'source.type': type, 'source.id': id })
 			.session(sessionFrom(context) ?? null)
 			.sort({ createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
+
+	async standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]> {
+		const docs = await JournalVoucherModel.find({
+			date: { $gte: from, $lte: to },
+			'source.type': { $in: [...types] },
+			reversedById: null,
+			reversalOfId: null,
+			replaced: { $ne: true },
+		})
+			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(voucherOf);
@@ -462,16 +524,28 @@ export class MongoGstReturnRepository implements GstReturnRepository {
 		return docs.map((doc) => GstReturnFiling.parse(strip(doc)));
 	}
 
-	async insert(filing: GstReturnFiling): Promise<void> {
+	async insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void> {
 		try {
-			await GstReturnModel.create({
-				_id: `${filing.gstRegistrationId}:${filing.returnType}:${filing.month}`,
-				...filing,
-			});
+			await GstReturnModel.create(
+				[{ _id: `${filing.gstRegistrationId}:${filing.returnType}:${filing.month}`, ...filing }],
+				{ session: sessionFrom(context) },
+			);
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000) throw new Error('duplicate_gst_filing', { cause: error });
 			throw error;
 		}
+	}
+
+	async remove(
+		filing: Pick<GstReturnFiling, 'gstRegistrationId' | 'returnType' | 'month' | 'at'>,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const { gstRegistrationId, returnType, month, at } = filing;
+		const removed = await GstReturnModel.deleteOne(
+			{ _id: `${gstRegistrationId}:${returnType}:${month}`, at },
+			{ session: sessionFrom(context) },
+		).exec();
+		return removed.deletedCount === 1;
 	}
 }
 
@@ -479,10 +553,14 @@ const invoiceOf = (doc: AggregateDoc): TaxInvoice => TaxInvoice.parse({ ...strip
 
 /** Tax invoices (accounts brief D1). */
 export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
+	/** Lists the order for the Insights refresh in the same write: a sale's GST is what its issued invoice charges. */
 	async insert(invoice: TaxInvoice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = invoice;
 		try {
-			await TaxInvoiceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+			await withOrderListed(context, async (session) => {
+				await TaxInvoiceModel.create([{ _id: id, ...rest }], { session });
+				return { answer: undefined, orderId: invoice.orderId };
+			});
 		} catch (error) {
 			const duplicate = error as { code?: number; keyPattern?: Record<string, unknown> };
 			// OS-05: the key "one issued invoice per order line" answers differently from a taken number or parcel.
@@ -543,7 +621,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		}
 		const [docs, total] = await Promise.all([
 			TaxInvoiceModel.find(filter)
-				.sort({ date: -1, number: -1 })
+				.sort({ date: -1, number: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
@@ -553,13 +631,91 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return { items: docs.map(invoiceOf), total };
 	}
 
-	async cancel(id: string, cancellation: NonNullable<TaxInvoice['cancellation']>, context?: TransactionContext) {
+	async listOnCredit(query: OnCreditQuery): Promise<TaxInvoice[]> {
+		const after = query.after ?? null;
+		const docs = await TaxInvoiceModel.find({
+			status: 'issued',
+			'credit.dueOn': { $type: 'string' },
+			'credit.settledOn': { $exists: false },
+			// The first send is the message the reminders follow (core's FIRST_SEND_KEY).
+			'reminders.key': query.sent ? FIRST_SEND_KEY : { $ne: FIRST_SEND_KEY },
+			...(query.locationIds ? { locationId: { $in: [...query.locationIds] } } : {}),
+			// The page after the last invoice read: a row that left the list since then moves nothing.
+			...(after
+				? {
+						$or: [
+							{ 'credit.dueOn': { $gt: after.dueOn } },
+							{ 'credit.dueOn': after.dueOn, _id: { $gt: after.id } },
+						],
+					}
+				: {}),
+		})
+			.sort({ 'credit.dueOn': 1, _id: 1 })
+			.limit(query.limit)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(invoiceOf);
+	}
+
+	/**
+	 * One guarded write: the message is pushed only while none with its key is on the invoice and none went for the
+	 * invoice on the same day, so of two API copies (or two runs, or two presses) asking at once exactly one is
+	 * answered true, and an invoice gets one message a day.
+	 */
+	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
 		const result = await TaxInvoiceModel.updateOne(
-			{ _id: id, status: 'issued' },
-			{ $set: { status: 'cancelled', cancellation } },
-			{ session: sessionFrom(context) },
-		).exec();
-		if (result.matchedCount !== 1) throw new Error('invoice_not_cancellable');
+			{
+				_id: id,
+				status: 'issued',
+				'reminders.key': { $ne: reminder.key },
+				...(reminder.sentOn ? { 'reminders.sentOn': { $ne: reminder.sentOn } } : {}),
+			},
+			{ $push: { reminders: reminder } },
+			{ strict: false },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+		return result.modifiedCount === 1;
+	}
+
+	async reopenCredit(orderId: string, context?: TransactionContext): Promise<void> {
+		await TaxInvoiceModel.updateMany(
+			{ orderId, 'credit.settledOn': { $exists: true } },
+			{ $unset: { 'credit.settledOn': 1 } },
+			{ strict: false, session: sessionFrom(context) },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
+	async markCreditSettled(id: string, day: string): Promise<void> {
+		await TaxInvoiceModel.updateOne(
+			{ _id: id, 'credit.dueOn': { $type: 'string' }, 'credit.settledOn': { $exists: false } },
+			{ $set: { 'credit.settledOn': day } },
+			{ strict: false },
+		)
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
+	async releaseReminder(id: string, key: string): Promise<void> {
+		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key } } }, { strict: false })
+			.setOptions({ strictQuery: false })
+			.exec();
+	}
+
+	async cancel(id: string, cancellation: NonNullable<TaxInvoice['cancellation']>, context?: TransactionContext) {
+		await withOrderListed(context, async (session) => {
+			const cancelled = await TaxInvoiceModel.findOneAndUpdate(
+				{ _id: id, status: 'issued' },
+				{ $set: { status: 'cancelled', cancellation } },
+				{ session, projection: { orderId: 1 } },
+			)
+				.lean<{ orderId?: string }>()
+				.exec();
+			if (!cancelled) throw new Error('invoice_not_cancellable');
+			return { answer: undefined, orderId: cancelled.orderId };
+		});
 	}
 }
 

@@ -1,4 +1,12 @@
-import type { AgentsView, LayoutDataPart, Series } from '@saha-textile/release-console-contracts';
+import {
+	indiaClock,
+	indiaDay,
+	indiaDayStart,
+	indiaWords,
+	type AgentsView,
+	type LayoutDataPart,
+	type Series,
+} from '@saha-textile/release-console-contracts';
 
 /**
  * What Run › Layout learns from the servers' agents (Servers Anywhere brief D1): each server's CPU, memory and free
@@ -103,15 +111,18 @@ export function peak(lines: Series[]): number | null {
 	return values.length ? Math.max(...values) : null;
 }
 
+const HOUR_MS = 3_600_000;
+/** The hour of India's week a moment is in: 0 is Sunday's first. */
+const slotOf = (at: number): number => new Date(indiaDay(at)).getUTCDay() * 24 + Number(indiaClock(at).slice(0, 2));
+
 /**
  * Last week's quietest hour, from the edge's traffic in 5-minute points: the weekday and hour with the least
- * traffic, and when it next comes (at least an hour from now).
+ * traffic, and when it next comes (at least an hour from now). Hours are India's, where the shop's visitors sleep.
  */
 export function quietestHour(points: [number, number][], now = Date.now()): { label: string; at: string } | null {
 	const sums = new Map<number, { sum: number; n: number }>();
 	for (const [ts, value] of points) {
-		const d = new Date(ts);
-		const slot = d.getUTCDay() * 24 + d.getUTCHours();
+		const slot = slotOf(ts);
 		const s = sums.get(slot) ?? { sum: 0, n: 0 };
 		s.sum += value;
 		s.n += 1;
@@ -124,12 +135,8 @@ export function quietestHour(points: [number, number][], now = Date.now()): { la
 		if (!best || mean < best.mean) best = { slot, mean };
 	}
 	if (!best) return null;
-	const start = new Date(now);
-	start.setUTCMinutes(0, 0, 0);
-	let next = start.getTime();
-	while (new Date(next).getUTCDay() * 24 + new Date(next).getUTCHours() !== best.slot || next < now + 3_600_000)
-		next += 3_600_000;
-	const at = new Date(next);
-	const label = `${at.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${String(at.getUTCHours()).padStart(2, '0')}:00`;
-	return { label, at: at.toISOString() };
+	// The start of this hour in India, then hour by hour to the slot.
+	let next = Date.parse(indiaDayStart(indiaDay(now))) + Number(indiaClock(now).slice(0, 2)) * HOUR_MS;
+	while (slotOf(next) !== best.slot || next < now + HOUR_MS) next += HOUR_MS;
+	return { label: `${indiaWords(next, { weekday: 'short' })} ${indiaClock(next)}`, at: new Date(next).toISOString() };
 }

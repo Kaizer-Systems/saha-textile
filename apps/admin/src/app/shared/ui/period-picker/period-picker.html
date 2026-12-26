@@ -24,7 +24,7 @@
 		>
 			{{ short(monthValue()) }}
 		</span>
-		} @else { {{ label() || (labelPrefix() + selected() | transloco) }} }
+		} @else { {{ label() || (noEnd() ? hintOfDays() : (labelPrefix() + selected() | transloco)) }} }
 	</a>
 	<div
 		ngbDropdownMenu
@@ -59,31 +59,65 @@
 			(.custom-dp-dropdown .dropdown-menu) without floating; it is drawn afresh each time the menu opens.
 		-->
 		<div class="px-3 pt-2 pb-2">
+			@if (line(); as limits) {
+			<p class="help-text mb-2">
+				<b>{{ limits.strong }}</b>
+				{{ limits.rest }}
+			</p>
+			}
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
-					[placeholder]="single() ? 'yyyy-mm-dd' : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
-					[attr.aria-label]="single() ? ('start_date' | transloco) : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[placeholder]="single() ? ('date_pick_day' | transloco) : hintOfDays()"
+					[attr.aria-label]="single() ? ('start_date' | transloco) : hintOfDays()"
 					[value]="picking()"
 					readonly
 				/>
 			</div>
-			@if (dropdown.isOpen()) {
+			@if (noEnd()) {
+			<button
+				type="button"
+				ngbDropdownItem
+				class="d-flex justify-content-between mb-2 gap-3"
+				[class.active]="endless()"
+				[disabled]="!fromDate()"
+				[attr.aria-disabled]="fromDate() ? null : true"
+				(click)="chooseNoEnd(dropdown)"
+			>
+				{{ 'date_no_end' | transloco }}
+				<small class="text-muted">{{ endlessNote() }}</small>
+			</button>
+			} @if (dropdown.isOpen()) {
 			<div class="custom-dp-dropdown">
 				<ngb-datepicker
 					class="dropdown-menu show position-static w-100 shadow-none"
 					(dateSelect)="onDateSelection($event, dropdown)"
 					[displayMonths]="displayMonths()"
 					[dayTemplate]="day"
-					[markDisabled]="isDateDisabled"
-					[startDate]="fromDate() ?? today"
+					[markDisabled]="shut()"
+					[startDate]="fromDate() ?? today()!"
 					outsideDays="hidden"
 				/>
 				<ng-template
 					#day
 					let-date
 					let-focused="focused"
+					let-disabled="disabled"
 				>
+					@if (disabled) {
+					<!-- The calendar lets no pointer onto a shut day; its reason needs one. -->
+					<span
+						class="pe-auto"
+						[title]="why(dayOf(date)) ?? ''"
+					>
+						<span
+							class="custom-day pe-none text-muted opacity-50"
+							[class.focused]="focused"
+						>
+							{{ date.day }}
+						</span>
+					</span>
+					} @else {
 					<span
 						class="custom-day"
 						[class.focused]="focused"
@@ -94,6 +128,7 @@
 					>
 						{{ date.day }}
 					</span>
+					}
 				</ng-template>
 			</div>
 			}

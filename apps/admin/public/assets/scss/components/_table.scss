@@ -102,9 +102,155 @@
 	}
 }
 
+// Tables: every column is as wide as what it holds, between a least and a most (owner, 23 Dec 2026). Each heading names
+// what its column holds with one `holds-*` class, and the cells below follow it: a figure, a date, a document number, a
+// pill or a button never breaks, a name and a sentence wrap at their words, and a heading wraps between its words.
+//
+//   kind      what it holds                                   least   most          on one line
+//   pick      a tick box                                       44     its content   yes
+//   picture   a photo or a logo by itself                      64     its content   yes
+//   actions   a row's icons or buttons                         60     its content   yes
+//   count     pieces, days, a percentage                       44     its content   yes
+//   entry     a box for a figure, a time or a day             112     180
+//   date      a day, a month                                   72     its content   yes
+//   moment    a day with its time                             112     200           the time may go under its day
+//   money     rupees                                           64     its content   yes
+//   number    a document number, SKU, GSTIN, PAN, phone        72     its content   yes
+//   pill      a status or a switch, words may stand under it   72     260           each pill
+//   label     a few fixed words (a method, a kind, a State)    64     200
+//   name      a product, a business, an account, a thing      150     360
+//   person    a customer, an employee, who did something      110     260
+//   text      a sentence: a reason, a note, a list            100     320
+//   choice    a dropdown or a box for words                   160     340
+$column-least: (
+	pick: 44px,
+	picture: 64px,
+	actions: 60px,
+	count: 44px,
+	entry: 112px,
+	date: 72px,
+	moment: 112px,
+	money: 64px,
+	number: 72px,
+	pill: 72px,
+	label: 64px,
+	name: 150px,
+	person: 110px,
+	text: 100px,
+	choice: 160px,
+);
+$column-most: (
+	entry: 180px,
+	moment: 200px,
+	pill: 260px,
+	label: 200px,
+	name: 360px,
+	person: 260px,
+	text: 320px,
+	choice: 340px,
+);
+// The widest table (a payroll run) has sixteen columns.
+$column-places: 20;
+
+// A name in its cell or on its card: two lines at most, the rest behind an ellipsis, and the whole of it on hover (its title).
+table .name-lines,
+#table_cards .name-lines {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+// A pill on a card stays whole, as in its column; one wider than its share of the card has a line to itself.
+#table_cards :is([class*='status-'], .badge, .btn) {
+	white-space: nowrap;
+}
+
+#table_cards .row > .col {
+	min-width: min-content;
+}
+
+// A word stays whole in every table: the page's own rule may break one that is a hair wider than its column.
+.table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
 .theme-table {
-	table-layout: fixed;
+	table-layout: auto;
 	border: none;
+
+	// A figure's box shows the whole of its figure: the small box's padding, and room for four digits at least.
+	> tbody > tr > td .form-control:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
+		min-width: 56px;
+		padding-left: 8px;
+		padding-right: 8px;
+	}
+
+	> thead > tr > th {
+		@each $kind, $least in $column-least {
+			&.holds-#{$kind} {
+				min-width: $least;
+			}
+		}
+	}
+
+	@for $place from 1 through $column-places {
+		// A row with a cell across several columns (a group's heading, a total) is not in step with the headings.
+		// The headings are looked for from the `thead`, never from the table (`.theme-table:has(> thead …)`): the browser
+		// then looks through every row again for each cell, and a table of 400 rows takes seconds to draw.
+		> thead:has(
+				> tr
+					> th:nth-child(#{$place}):is(
+						.holds-pick,
+						.holds-picture,
+						.holds-actions,
+						.holds-count,
+						.holds-date,
+						.holds-money,
+						.holds-number
+					)
+			)
+			~ tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place}) {
+			white-space: nowrap;
+		}
+
+		> thead:has(> tr > th:nth-child(#{$place}).holds-pill)
+			~ tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place})
+			:is([class*='status-'], .badge, .btn) {
+			white-space: nowrap;
+		}
+
+		// Eight digits, beside their ₹ too.
+		> thead:has(> tr > th:nth-child(#{$place}).holds-entry)
+			~ tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place})
+			.form-control:is([type='number'], [inputmode='decimal'], [inputmode='numeric']) {
+			min-width: 92px;
+		}
+
+		// Broken evenly, "9:57 pm" goes under its day whole, and "ref RCPT-77" under its method.
+		> thead:has(> tr > th:nth-child(#{$place}):is(.holds-moment, .holds-pill))
+			~ tbody
+			> tr:not(:has(> [colspan]))
+			> :nth-child(#{$place}) {
+			text-wrap: balance;
+		}
+
+		@each $kind, $most in $column-most {
+			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind})
+				~ tbody
+				> tr:not(:has(> [colspan]))
+				> :nth-child(#{$place}) {
+				max-width: $most;
+			}
+		}
+	}
 
 	thead {
 		tr {
@@ -166,7 +312,6 @@
 			th,
 			td {
 				&:first-child {
-					max-width: none !important;
 					border-top-left-radius: 9px;
 					border-bottom-left-radius: 9px;
 
@@ -189,7 +334,7 @@
 						border-bottom-left-radius: 9px;
 					}
 
-					ul {
+					ul:not(.select2-results__options) {
 						display: flex;
 						align-items: center;
 						justify-content: center;
@@ -260,6 +405,16 @@
 		label {
 			display: inline-block;
 			white-space: nowrap;
+		}
+
+		// A page's own filters keep to the card: a dropdown with a long name shrinks to it instead of widening the page.
+		> div {
+			min-width: 0;
+			max-width: 100%;
+
+			.form-select {
+				max-width: 100%;
+			}
 		}
 	}
 
@@ -383,19 +538,188 @@ th {
 	}
 }
 
-// Payfix (owner, REQUEST-24): a theme table that sizes each column to what it holds, with its headers on one line,
-// and scrolls sideways inside its .table-responsive wrapper instead of squeezing the columns until words break and
-// row actions stack (the theme table's fixed layout shares the width out equally). `table-fit` asks for it on any
-// theme table; a pinned-first-column table always needs it, or the pinned names are squeezed under the day columns.
-.theme-table.table-fit,
-.theme-table.table-sticky-first {
-	table-layout: auto;
+// A month of day columns beside a pinned name: the day numbers stay on one line, and the table scrolls sideways inside
+// its .table-responsive wrapper.
+.theme-table.table-sticky-first > thead > tr > th {
+	white-space: nowrap;
+}
 
-	// The list tables' 170px column minimum (.all-package) would make a month of day columns five screens wide.
-	> thead > tr > th {
-		white-space: nowrap;
-		min-width: 0;
-		width: auto;
+// Narrower gaps between the columns, so that a table of many short columns fits a desktop screen without scrolling
+// sideways: a table of nine columns or more, and one that asks for it with Bootstrap's compact class (`table-sm`).
+.theme-table.table-sm > thead > tr > th,
+.theme-table.table-sm > tbody > tr > td,
+.theme-table > thead:has(> tr > th:nth-child(9)) > tr > th,
+.theme-table > thead:has(> tr > th:nth-child(9)) ~ tbody > tr > td {
+	padding-left: 9px !important;
+	padding-right: 9px !important;
+	letter-spacing: 0;
+}
+
+// Ten columns or more (a purchase register), a set's products beside their live preview and a credit note's lines beside
+// its totals, and an order's parcels with their delivery challans: closer still.
+@mixin closest-columns {
+	padding-left: 5px !important;
+	padding-right: 5px !important;
+	letter-spacing: 0;
+}
+
+.theme-table > thead:has(> tr > th:nth-child(10)) > tr > th,
+.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td {
+	@include closest-columns;
+}
+
+.theme-table.table-sm:has(app-order-parcel-challans),
+app-bundle-builder .theme-table.table,
+app-credit-note-page .theme-table.table-sm {
+	> thead > tr > th,
+	> tbody > tr > td {
+		@include closest-columns;
+	}
+}
+
+:is(app-bundle-builder, app-credit-note-page) .theme-table > thead > tr > th {
+	&.holds-name {
+		min-width: 130px;
+	}
+
+	&.holds-actions {
+		min-width: 44px;
+	}
+}
+
+// Eleven columns or more (the day book, a payroll run): the words are a size smaller too, as on the home page.
+.theme-table > thead:has(> tr > th:nth-child(11)) {
+	> tr > th,
+	~ tbody > tr > td {
+		padding-left: 4px !important;
+		padding-right: 4px !important;
+		font-size: 13px;
+	}
+
+	> tr > th.holds-name {
+		min-width: 130px;
+	}
+}
+
+// A table wider than its place on a tablet or a phone (`RowCards`): each row is a card as the shared list draws them,
+// the row's name on top and every other column under its own heading.
+.theme-table.row-cards {
+	display: block;
+	min-width: 0 !important;
+
+	> thead,
+	> tbody,
+	> tfoot {
+		display: block;
+	}
+
+	> thead {
+		// The headings stand in the cards; a tick box or a sorting link among them stays above.
+		&:not(:has(input, button, a)),
+		> tr > th:not(:has(input, button, a)) {
+			display: none;
+		}
+
+		> tr {
+			display: flex;
+		}
+	}
+
+	> tbody {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+		gap: 8px;
+		padding: 8px;
+	}
+
+	> tfoot {
+		padding: 0 8px 8px;
+	}
+
+	> :is(tbody, tfoot) > tr {
+		// Two to a line; a cell that needs more than half a card has a line to itself.
+		display: flex;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		gap: 8px;
+		padding: 8px;
+		position: relative;
+		border: 1px solid var(--bs-border-color);
+		border-radius: 6px;
+		background-color: transparent;
+
+		// A tick box stands before the row's name, as on the shared list's cards.
+		> [data-holds='pick'] {
+			position: absolute;
+			top: 8px;
+			left: 8px;
+		}
+
+		&:has(> [data-holds='pick']) > [data-holds='lead'] {
+			padding-left: 28px !important;
+		}
+
+		&:has(> [colspan]) {
+			grid-column: 1 / -1;
+		}
+
+		> :is(th, td) {
+			display: block;
+			flex: 1 1 calc(50% - 4px);
+			width: auto !important;
+			max-width: 100% !important;
+			padding: 0 !important;
+			text-align: start !important;
+
+			&[data-label]:not([data-label=''])::before {
+				content: attr(data-label);
+				display: block;
+				color: var(--bs-secondary-color);
+				font-size: 0.875em;
+				font-weight: 400;
+				white-space: normal;
+			}
+
+			&:is([colspan], [data-holds='lead'], [data-holds='actions']) {
+				flex-basis: 100%;
+			}
+
+			&:not([data-holds='money'], [data-holds='number'], [data-holds='date'], [data-holds='count']) {
+				white-space: normal !important;
+			}
+
+			&[data-holds='lead'] {
+				font-weight: 600;
+			}
+
+			&:is([data-holds='lead'], [data-holds='actions'], [data-holds='pick'])[data-label]::before {
+				display: none;
+			}
+
+			&:is([data-holds='actions'], :empty) {
+				order: 1;
+			}
+
+			&:empty {
+				display: none;
+			}
+
+			> ul {
+				justify-content: flex-start !important;
+			}
+
+			:is(select, input, .select2-container) {
+				max-width: 100%;
+			}
+		}
+	}
+}
+
+// A sheet of names and figures (no headings) on a phone stands closer.
+@media (max-width: 575.98px) {
+	.theme-table:not(:has(> thead)) > tbody > tr > :is(th, td) {
+		padding-left: 6px !important;
+		padding-right: 6px !important;
 	}
 }
 
@@ -567,17 +891,12 @@ table {
 				font-size: calc(14px + (16 - 14) * ((100vw - 320px) / (1920 - 320)));
 				background-color: #f9f9f6;
 				text-align: center;
-				min-width: 170px;
 				padding: 15px !important;
 				user-select: none;
 				position: relative;
 
 				&:last-child {
 					text-align: center;
-				}
-
-				@media (max-width: 1400px) {
-					width: 150px;
 				}
 			}
 		}
@@ -655,12 +974,8 @@ table {
 					}
 				}
 
-				&:first-child {
-					max-width: 160px;
-				}
-
 				&:last-child {
-					ul {
+					ul:not(.select2-results__options) {
 						display: flex;
 						align-items: center;
 						justify-content: center;

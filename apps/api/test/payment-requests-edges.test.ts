@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const NOW = new Date('2026-11-20T06:00:00.000Z');
 const balance = {
@@ -30,40 +33,63 @@ const order = (over: Record<string, unknown> = {}) =>
 		balance,
 		...over,
 	});
+/** An order in pounds, with the rate and mark-up it keeps. */
+const inPounds = (over: Record<string, unknown> = {}) =>
+	order({
+		currency: 'GBP',
+		currencyRecord: {
+			code: 'GBP',
+			rateFromINR: 0.0095,
+			inrPerUnit: 105.26,
+			source: 'fetch',
+			rateSetAt: null,
+			markupPercent: 6,
+			pricedAt: '2026-11-01T06:00:00.000Z',
+		},
+		...over,
+	});
 const allMethods = { paymentLink: true, upi: true, bankTransfer: true, cashOnDelivery: true, onAccount: true };
 
 interface Options {
 	order?: Order;
 	paymentLink?: boolean;
-	enabled?: Array<{ code: string; symbol: string }>;
 	shopOrigin?: string | null;
 	requests?: PaymentRequest[];
+	/** Bind a PayPal port too (its invoice goes by email only). */
+	paypal?: boolean;
 }
+
+type Contact = { email: string | null; mobile: { countryCallingCode: string } | null };
 
 function harness(options: Options = {}) {
 	const saved: PaymentRequest[] = [];
+	const rows = [...(options.requests ?? [])];
+	// As the adapters say (`requestReach`): CCAvenue emails, and texts an Indian mobile only; PayPal emails only.
 	const ccavenue = {
 		gateway: 'ccavenue',
+		stopsRequests: true,
+		requestReach: (contact: Contact) => ({
+			email: !!contact.email,
+			sms: contact.mobile?.countryCallingCode === '91',
+			needs: 'emailOrIndianMobile',
+		}),
 		createPaymentRequest: async () => ({ gatewayRequestId: 'qi_1', url: 'https://payit.cc/1', auditRecord: {} }),
+	};
+	const paypal = {
+		gateway: 'paypal',
+		requestReach: (contact: Contact) => ({ email: !!contact.email, sms: false, needs: 'email' }),
 	};
 	const svc = new PaymentRequestsService(
 		{ get: async () => options.order ?? order(), settle: async () => options.order ?? order() } as never,
 		{ childNumber: async (_k: string, number: string, n: number) => `${number}/Q${n}` } as never,
 		{
-			listEnabled: async () => options.enabled ?? [{ code: 'INR', symbol: '₹' }],
-			convert: async (amountINR: number, code: string) => ({
-				currency: code,
-				amount: amountINR,
-				rateFromINR: 1,
-				markupPercent: 0,
-				amountINR,
-			}),
-		} as never,
-		{
-			listByOrder: async () => options.requests ?? [],
-			findById: async (id: string) => (options.requests ?? []).find((row) => row.id === id) ?? null,
-			...cancelClaims(() => options.requests ?? []),
-			save: async (request: PaymentRequest) => void saved.push(request),
+			listByOrder: async () => rows,
+			findById: async (id: string) => rows.find((row) => row.id === id) ?? null,
+			...cancelClaims(() => rows),
+			save: async (request: PaymentRequest) => {
+				saved.push(request);
+				rows.push(request);
+			},
 		} as never,
 		{} as never,
 		{
@@ -73,51 +99,30 @@ function harness(options: Options = {}) {
 				}),
 		} as never,
 		{ get: async () => null } as never,
-		new Map([['ccavenue', ccavenue]]) as never,
+		new Map<string, unknown>([
+			['ccavenue', ccavenue],
+			...(options.paypal ? [['paypal', paypal] as const] : []),
+		]) as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{
 			media: { shopOrigin: options.shopOrigin === undefined ? 'https://shop.example/' : options.shopOrigin },
+			cookies: { csrfSecret: 'unit-test-token-key' },
+			jwt: { refreshSecret: 'unit-test-refresh-key' },
 		} as never,
 		null as never,
 	);
-	return { svc, saved };
+	return { svc, saved, rows };
 }
 
-const preview = (options: Options, query: Record<string, unknown> = {}) =>
-	harness(options).svc.preview('ord_1', { currency: 'INR', ...query } as never);
+const preview = (options: Options, query: Record<string, unknown> = {}) => harness(options).svc.preview('ord_1', query);
 
 describe('payment request preview: the problems, in order', () => {
-	it('lists rupees first, then the other currencies by code', async () => {
-		const result = await preview({
-			enabled: [
-				{ code: 'USD', symbol: '$' },
-				{ code: 'INR', symbol: '₹' },
-				{ code: 'EUR', symbol: '€' },
-			],
-		});
-		expect(result.currencies.map((row) => row.code)).toEqual(['INR', 'EUR', 'USD']);
-		expect(result.problem).toBeNull();
-	});
-
-	it('says links are off, nothing is due, the currency is unknown, the gateway is missing, or nobody can be reached', async () => {
+	it('says links are off, nothing is due, the gateway is missing, or nobody can be reached', async () => {
 		expect((await preview({ paymentLink: false })).problem).toBe('method_off');
 		expect((await preview({ order: { ...order(), balance: undefined } as unknown as Order })).problem).toBe(
 			'nothing_due',
 		);
-		expect((await preview({}, { currency: 'jpy' })).problem).toBe('currency_unknown');
-		expect(
-			(
-				await preview(
-					{
-						enabled: [
-							{ code: 'INR', symbol: '₹' },
-							{ code: 'EUR', symbol: '€' },
-						],
-					},
-					{ currency: 'EUR' },
-				)
-			).problem,
-		).toBe('gateway_not_configured');
+		expect((await preview({ order: inPounds() })).problem).toBe('gateway_not_configured');
 		const unreachable = order({ buyer: { kind: 'person', name: 'Ananya Das' } });
 		const result = await preview({ order: unreachable });
 		expect(result).toMatchObject({
@@ -127,20 +132,61 @@ describe('payment request preview: the problems, in order', () => {
 		});
 	});
 
-	it('shows a mobile from the buyer when the billing address has none, and SMS only for an Indian one', async () => {
+	it('shows a mobile from the buyer when the billing address has none, and our SMS goes abroad too', async () => {
 		const abroad = order({
 			buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '44', number: '7700900123' } },
 		});
 		expect(await preview({ order: abroad })).toMatchObject({
 			sendTo: { email: null, mobile: '+44 7700900123' },
-			smsReachable: false,
+			smsReachable: true,
 		});
+	});
+});
+
+describe('a request the gateway can deliver to nobody (owner, 24 Dec 2026)', () => {
+	const abroadOnly = order({
+		buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '44', number: '7700900123' } },
+	});
+	const indianOnly = order({
+		buyer: { kind: 'person', name: 'Ananya', mobile: { countryCallingCode: '91', number: '9830012345' } },
+	});
+	const write = (over: Record<string, unknown> = {}) =>
+		({ amountINR: 1000, revision: 0, validDays: null, ...over }) as never;
+	const actor = { id: null, name: null };
+
+	it('names what the gateway needs before Send, while our own SMS still reaches the mobile abroad', async () => {
+		// Rupees: CCAvenue texts an Indian mobile only, so a foreign mobile with no email reaches nobody.
+		expect(await preview({ order: abroadOnly })).toMatchObject({
+			problem: 'needs_email_or_indian_mobile',
+			smsReachable: true,
+			gatewaySms: false,
+		});
+		// An Indian mobile alone will do for CCAvenue, which texts it its request.
+		expect(await preview({ order: indianOnly })).toMatchObject({ problem: null, gatewaySms: true });
+		// Pounds: PayPal emails only, so a mobile of any country is not enough.
+		const poundsToMobile = inPounds({ buyer: indianOnly.buyer });
+		expect((await preview({ paypal: true, order: poundsToMobile })).problem).toBe('needs_email');
+		expect(await preview({ paypal: true, order: inPounds() })).toMatchObject({ problem: null, gatewaySms: false });
+	});
+
+	it('refuses to make it, before the gateway is asked', async () => {
+		await expect(harness({ order: abroadOnly }).svc.create('ord_1', write(), actor, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'needs_email_or_indian_mobile' }] },
+		});
+		await expect(
+			harness({ paypal: true, order: inPounds({ buyer: indianOnly.buyer }) }).svc.create(
+				'ord_1',
+				write(),
+				actor,
+				NOW,
+			),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'needs_email' }] } });
 	});
 });
 
 describe('creating a payment request: the refusals and missing parts', () => {
 	const write = (over: Record<string, unknown> = {}) =>
-		({ currency: 'INR', amountINR: 1000, revision: 0, validDays: null, ...over }) as never;
+		({ amountINR: 1000, revision: 0, validDays: null, ...over }) as never;
 	const actor = { id: null, name: null };
 
 	it('refuses when links are off, nothing is due, the amount is wrong, the gateway is missing or nobody can be reached', async () => {
@@ -162,9 +208,9 @@ describe('creating a payment request: the refusals and missing parts', () => {
 		await expect(harness().svc.create('ord_1', write({ amountINR: 99_000 }), actor, NOW)).rejects.toMatchObject({
 			response: { issues: [{ code: 'more_than_due' }] },
 		});
-		await expect(harness().svc.create('ord_1', write({ currency: 'usd' }), actor, NOW)).rejects.toBeInstanceOf(
-			ConflictException,
-		);
+		await expect(harness({ order: inPounds() }).svc.create('ord_1', write(), actor, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'gateway_not_configured', params: { gateway: 'paypal' } }] },
+		});
 		const unreachable = order({ buyer: { kind: 'person', name: 'Ananya Das' } });
 		await expect(harness({ order: unreachable }).svc.create('ord_1', write(), actor, NOW)).rejects.toBeInstanceOf(
 			ConflictException,
@@ -215,7 +261,7 @@ describe('a request never asks more than is due (delivery charges brief SC6)', (
 		const owesLess = order({ balance: { ...balance, paidINR: 29_850, dueINR: 150 } });
 		const asksMore = harness({ order: owesLess, requests: [live(300)] });
 		expect(await asksMore.svc.cancelBeyondDue('ord_1', actor, NOW)).toMatchObject({ id: 'req_1' });
-		expect(asksMore.saved).toMatchObject([{ id: 'req_1', status: 'cancelled' }]);
+		expect(asksMore.rows).toMatchObject([{ id: 'req_1', status: 'cancelled' }]);
 		const within = harness({ order: owesLess, requests: [live(150)] });
 		expect(await within.svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();
 		expect(await harness().svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();

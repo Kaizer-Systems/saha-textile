@@ -249,6 +249,24 @@ describe.skipIf(!hasMongoEnv())('payroll setup stores (integration, rs0)', () =>
 			const all = (await repo.list()).filter((a) => a.id.startsWith('adv_dbtest_'));
 			expect(all.map((a) => a.givenOn)).toEqual(['2099-09-03', '2099-10-01', '2099-11-03']);
 			expect(all[0]).toEqual(advance('a', 'emp_dbtest_priya', '2099-09-03'));
+			expect(await repo.onVoucher('jv_a')).toEqual(all[0]);
+			expect(await repo.onVoucher('jv_none_dbtest')).toBeNull();
+		});
+
+		it('marks one undone once: whoever comes second changes nothing', async () => {
+			await repo.insert(advance('undo', 'emp_dbtest_undo', '2099-11-03'));
+			const undone = { on: '2099-11-05', reason: 'Entered twice', at, by: 'adm_a', voucherId: 'jv_undo' };
+			const answers = await Promise.all([
+				repo.markUndone('adv_dbtest_undo', undone),
+				repo.markUndone('adv_dbtest_undo', undone),
+			]);
+			expect(answers.sort()).toEqual([false, true]);
+			const later = { ...undone, reason: 'Again' };
+			expect(await tx.withTransaction((context) => repo.markUndone('adv_dbtest_undo', later, context))).toBe(
+				false,
+			);
+			expect(await repo.markUndone('adv_dbtest_none', undone)).toBe(false);
+			expect((await repo.list('emp_dbtest_undo'))[0]?.undone).toEqual(undone);
 		});
 	});
 });

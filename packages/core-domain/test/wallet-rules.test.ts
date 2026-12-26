@@ -108,7 +108,7 @@ describe('customer wallet rules', () => {
 });
 
 describe('the PayPal mark-up given back with a credit note (owner, 30 Nov; CA A2.10)', () => {
-	it('goes back for a return that wasn’t the customer’s choice or a lost parcel, never otherwise', () => {
+	it('goes back when the fault was ours or the courier’s, and never otherwise', () => {
 		expect(
 			(
 				[
@@ -123,8 +123,12 @@ describe('the PayPal mark-up given back with a credit note (owner, 30 Nov; CA A2
 		).toEqual([true, true, true, false, false, false]);
 		expect(markupBackOnCreditNote('lost_in_transit', null)).toBe(true);
 		expect(markupBackOnCreditNote('goods_returned', null)).toBe(false);
-		expect(markupBackOnCreditNote('price_adjustment', 'damaged_on_arrival')).toBe(false);
+		// Q8: a faulty or wrong piece the buyer keeps is a price adjustment that names the fault; any other names none.
+		expect(markupBackOnCreditNote('price_adjustment', 'damaged_on_arrival')).toBe(true);
+		expect(markupBackOnCreditNote('price_adjustment', 'wrong_item')).toBe(true);
+		expect(markupBackOnCreditNote('price_adjustment', null)).toBe(false);
 		expect(markupBackOnCreditNote('undelivered', null)).toBe(false);
+		expect(markupBackOnCreditNote('undelivered', 'wrong_item')).toBe(false);
 	});
 
 	it('is the amount × the order’s mark-up, to the paisa, and never below nothing', () => {

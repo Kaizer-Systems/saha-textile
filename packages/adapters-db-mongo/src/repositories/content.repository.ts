@@ -61,7 +61,7 @@ export class MongoFaqRepository implements FaqRepository {
 
 		const [docs, total] = await Promise.all([
 			FaqEntryModel.find(query)
-				.sort({ displayOrder: 1 })
+				.sort({ displayOrder: 1, _id: 1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<FaqEntryDoc[]>()
@@ -153,7 +153,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 
 		const [docs, total] = await Promise.all([
 			ProductQuestionModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((pageNumber - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ProductQuestionDoc[]>()
@@ -183,7 +183,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 		const [docs, total] = await Promise.all([
 			ProductQuestionModel.find(query)
 				.select('+askerEmail')
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ProductQuestionDoc[]>()
@@ -283,7 +283,7 @@ export class MongoReviewRepository implements ReviewRepository {
 
 		const [docs, total] = await Promise.all([
 			ReviewModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((pageNumber - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ReviewDoc[]>()
@@ -306,7 +306,7 @@ export class MongoReviewRepository implements ReviewRepository {
 
 		const [docs, total] = await Promise.all([
 			ReviewModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((page - 1) * pageSize)
 				.limit(pageSize)
 				.lean<ReviewDoc[]>()

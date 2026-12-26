@@ -265,6 +265,7 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 			}
 			if (now - this.certsAt >= CERTS_MS) this.certsAt = now;
 			this.backups(now);
+			this.boots(now);
 			await this.weekly(now).catch(() => undefined);
 			await this.flush(now);
 		} finally {
@@ -436,6 +437,17 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
+	/** What a push about an environment's server calls the environment, and the Fleet it opens. */
+	private placeOf(environment: string): { where: string; url: string } {
+		const place = this.repositories().flatMap(({ project, repo }) =>
+			repo.environments.filter((e) => e.name === environment).map((env) => ({ project, repo, env })),
+		)[0];
+		return {
+			where: capital(place?.env.label ?? environment),
+			url: place ? `/p/${place.project.id}/r/${place.repo.id}/fleet` : '/',
+		};
+	}
+
 	/**
 	 * A server's nightly backup that failed (first-boot part backup writes status/last-backup-failed, which its agent
 	 * sends): "backup failed", once per failure (by the time it failed), while that failure is under a day old.
@@ -444,20 +456,44 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		for (const frame of this.agents?.frames() ?? []) {
 			const backup = frame.backup;
 			if (!backup?.failedAt || now - Date.parse(backup.failedAt) > DAY_MS) continue;
-			const place = this.repositories().flatMap(({ project, repo }) =>
-				repo.environments.filter((e) => e.name === frame.environment).map((env) => ({ project, repo, env })),
-			)[0];
+			const place = this.placeOf(frame.environment);
 			this.note(
 				{
 					id: `backup-${frame.environment}-${frame.server}-${backup.failedAt}`,
 					kind: 'backup-failed',
-					where: capital(place?.env.label ?? frame.environment),
+					where: place.where,
 					body: 'A server’s nightly backup failed.',
 					named: `The nightly backup on ${frame.server} failed${backup.reason ? `: ${backup.reason}` : '.'}`.slice(
 						0,
 						240,
 					),
-					url: place ? `/p/${place.project.id}/r/${place.repo.id}/fleet` : '/',
+					url: place.url,
+				},
+				now,
+			);
+		}
+	}
+
+	/**
+	 * Parts that did not come back after a server started (bin/boot.sh writes status/last-boot-failed, which its agent
+	 * sends): "container down", once per failure (by the time it was found), while it is under a day old.
+	 */
+	private boots(now: number): void {
+		for (const frame of this.agents?.frames() ?? []) {
+			const boot = frame.boot;
+			if (!boot || now - Date.parse(boot.failedAt) > DAY_MS) continue;
+			const place = this.placeOf(frame.environment);
+			this.note(
+				{
+					id: `boot-${frame.environment}-${frame.server}-${boot.failedAt}`,
+					kind: 'container-down',
+					where: place.where,
+					body: 'A part did not come back after a server restarted.',
+					named: `${frame.server}: ${boot.reason ?? 'a part did not come back after a restart.'}`.slice(
+						0,
+						240,
+					),
+					url: place.url,
 				},
 				now,
 			);

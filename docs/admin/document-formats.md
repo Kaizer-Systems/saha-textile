@@ -4,7 +4,7 @@ wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/document-formats.ts
     - packages/core-domain/src/documents/specs.ts
@@ -25,7 +25,7 @@ A **document format** is the layout one kind of document prints with: its blocks
 
 ## Documents
 
-There are twenty-five documents, in six groups:
+There are twenty-six documents, in six groups:
 
 | Group               | Documents                                                                                                            |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -33,7 +33,7 @@ There are twenty-five documents, in six groups:
 | Orders and parcels  | Stock-out note, Packing slip, Return note                                                                            |
 | Purchases           | Purchase order, Goods receipt (purchase entry), Purchase return note, Self-invoice (reverse charge), Payment voucher |
 | Stock and accounts  | Stock adjustment, Stock count sheet, Opening stock, Journal voucher                                                  |
-| Payroll             | Payslip, Salary revision letter, Form 16 Part B                                                                      |
+| Payroll             | Payslip, Salary revision letter, Form 16 Part B, Sales commission statement                                          |
 | Accounts statements | Profit and loss, Balance sheet, P&L by location (each with a PDF format and an Excel format)                         |
 
 `DOCUMENT_SPECS` in core lists, for each document, the blocks it may hold and each block's fields. **Locked fields** are the ones the law needs (GSTIN, HSN, the tax split, place of supply, the document number and date); they stay ticked. **Required blocks** (seller, details, lines, totals, signature on GST documents) can't be hidden. A block type appears once per format, except text blocks.
@@ -77,9 +77,10 @@ Which location a document takes:
 | Transfer challan and branch invoice                                           | the sender (the receiver prints in the address box)       |
 | Payslip, salary revision letter                                               | the person's work location                                |
 | Form 16 Part B                                                                | the company (under the TAN)                               |
+| Sales commission statement                                                    | the person's work location, as it is on the day of print  |
 | Business receipts and journals, anything that records no location             | the default stock location                                |
 
-**Kept as issued.** Each save of a location keeps a version (`locationVersions`). The first time a document prints, its details are taken as its location was when the document was issued and kept in `documentIssuers` (key `<document>:<id>`). Later prints use that copy, so changing a location's address never changes an issued document. A document never issued (a draft purchase order, a builder preview) prints the details of the day it prints. The builder's **Preview as** picks the location whose details fill the preview (empty: the default stock location).
+**Kept as issued.** Each save of a location keeps a version (`locationVersions`). The first time a document prints, its details are taken as its location was when the document was issued and kept in `documentIssuers` (key `<document>:<id>`). Later prints use that copy, so changing a location's address never changes an issued document. A purchase entry's goods receipt and a purchase return's papers are issued when the entry is posted and the return sent. A purchase paper also keeps the supplier as it was issued to them ([Purchases and stock](./purchases-and-stock.md#purchase-papers-keep-their-parties-as-issued)). A document never issued (a draft purchase order, a builder preview) prints the details of the day it prints. The builder's **Preview as** picks the location whose details fill the preview (empty: the default stock location).
 
 The location form (Settings › Locations › a location, Address and contact) holds **Email on its documents** (blank: the company's), **Jurisdiction** (printed "Subject to Kolkata jurisdiction"), **Signs its documents** (a saved signature, or the company's) and **Name on its documents**.
 
@@ -107,6 +108,10 @@ Exactly one format per document and output is active: one PDF format for every d
 The release step `0016-document-formats` seeds **Saha Textile standard** for every document (switched on) and, for the tax invoice, **Compact** (A5) and **Counter receipt** (80 mm roll), and for the payslip **Compact** (A5), all switched off. It never overwrites a stored format and never takes "active" from a document that has an active format.
 
 Every document has a saved format: no format prints from code alone. When a document type has no format on a set of books, **Saha Textile standard** is saved and switched on, made from its type as the release step makes the others, the first time Settings › Document formats is opened or the document is printed. Two requests doing this at the same moment save it once. A document left with no format to print from is refused as `document_format_missing` (503).
+
+### How a refusal is said
+
+Every refusal of the formats and their signatures travels as a code in the answer's `issues`, and the admin says it once, in the reader's language (`DOCUMENT_FORMATS_PAGES` in `core/accounts/page-refusals.ts`, words `docf_problem_<code>`). A layout refused by its own check answers one issue per mistake, each with its field, and the builder lists them above the page; any other refusal of a save, a copy, a signature or a PDF is said in the notice. A page that prints a document says `documents_unavailable` and `document_format_missing` in the same words. `pnpm check:refusal-words` fails when a code has no words.
 
 ## The page (`/setting/document-formats`)
 
@@ -142,47 +147,51 @@ Each statement has two starter formats, `dfm_<statement>_standard` for the PDF a
 `apps/api/src/documents/document-html.ts` turns a format and a document's data (`DocumentData`: values, address boxes, rows, totals, signatures) into one HTML page:
 
 - the paper as a CSS `@page` rule; page numbers ("Page 1 of 2") and, on pages after the first, a running header with the document, its number and the shop;
+- number columns (quantity, rate, taxable value, tax, amount) with their headings and their figures both on the right;
 - a set as a heading row with no amount or tax and its price in words, its pieces indented with their own HSN and tax ("share of set"), free items in green italics at ₹0 with the printed price struck, extras tagged;
 - totals closing with the total, round off just above it;
 - every value escaped; the running header escapes quotes, backslashes and `<` for CSS.
 
-PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts as in-memory files. The seller's details come from the document's own location (see above).
+PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts (`document-fonts.ts`) as in-memory files. The seller's details come from the document's own location (see above).
 
 ## What prints on it
 
 Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`, or `renderEachActive` for documents of more than one kind in one file) for the document's active format.
 
-| Document                                            | Where                                                                        | Endpoint                                                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Tax invoice                                         | The order's invoice card, the invoice page and the counter                   | `GET /admin/orders/:id/invoices/:invoiceId/pdf`                          |
-| Credit note, return note                            | The Accounts lists, and the return's own page                                | `GET /admin/accounts/credit-notes/:id/pdf`, `GET /admin/returns/:id/pdf` |
-| Refund voucher                                      | Accounts › Vouchers, refund vouchers tab                                     | `GET /admin/accounts/refund-vouchers/:id/pdf`                            |
-| Self-invoice                                        | Accounts › Vouchers                                                          | `GET /admin/accounts/self-invoices/:id/pdf`                              |
-| Payment voucher                                     | Accounts › Vouchers                                                          | `GET /admin/accounts/payment-vouchers/:id/pdf`                           |
-| Stock-out note                                      | Orders › Order › Stock-out note › **Print**                                  | `GET /admin/orders/:id/stock-out-notes/:noteId/pdf`                      |
-| Packing slip                                        | The Documents card of an order with parcels and no stock-out note            | `GET /admin/orders/:id/packing-slip`                                     |
-| Purchase order                                      | Purchases › Purchase order PDF                                               | `GET /admin/purchase-orders/:id/pdf`                                     |
-| Goods receipt                                       | Purchase entry PDF                                                           | purchasing prints                                                        |
-| Debit note, delivery challan                        | Purchase return PDFs, and a debit note on the Accounts lists                 | purchasing prints, `GET /admin/accounts/debit-notes/:id/pdf`             |
-| Supplementary invoice                               | An extra charge's debit note: the order's Documents card, the Accounts lists | `GET /admin/accounts/debit-notes/:id/pdf`                                |
-| Receipt voucher (order)                             | Orders › Order › Payments, the printer beside the receipt number             | `GET /admin/orders/:id/payments/:paymentId/receipt`                      |
-| Receipt voucher, journal voucher (business account) | Businesses › Business › Customer account, the printer beside an RC or JV row | `GET /admin/businesses/:id/documents/:documentId/pdf`                    |
-| Stock adjustment                                    | Stock adjustment page                                                        | `GET /admin/stock/adjustments/:id/pdf`                                   |
-| Stock count sheet                                   | Stock › Counts › Count, the printer beside the count number                  | `GET /admin/stock-counts/:id/sheet-pdf`                                  |
-| Opening stock                                       | Stock › Opening stock › Posted loads, the printer beside each number         | `GET /admin/opening-stock/:id/pdf`                                       |
-| Payslip                                             | Payroll › Runs                                                               | `GET /admin/payroll/runs/:month/payslips.pdf`                            |
-| Salary revision letter                              | The employee's revisions                                                     | `GET /admin/payroll/employees/:id/revision/letter/:from`                 |
-| Form 16 Part B                                      | The employee's Form 16 for a year                                            | `GET /admin/payroll/employees/:id/form16/:year`                          |
+| Document                                            | Where                                                                                                | Endpoint                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Tax invoice                                         | The order's invoice card, the invoice page and the counter                                           | `GET /admin/orders/:id/invoices/:invoiceId/pdf`                                                       |
+| Credit note, return note                            | The Accounts lists, and the return's own page                                                        | `GET /admin/accounts/credit-notes/:id/pdf`, `GET /admin/returns/:id/pdf`                              |
+| Refund voucher                                      | Accounts › Vouchers, refund vouchers tab                                                             | `GET /admin/accounts/refund-vouchers/:id/pdf`                                                         |
+| Self-invoice                                        | Accounts › Vouchers                                                                                  | `GET /admin/accounts/self-invoices/:id/pdf`                                                           |
+| Payment voucher                                     | Accounts › Vouchers                                                                                  | `GET /admin/accounts/payment-vouchers/:id/pdf`                                                        |
+| Stock-out note                                      | Orders › Order › Stock-out note › **Print**                                                          | `GET /admin/orders/:id/stock-out-notes/:noteId/pdf`                                                   |
+| Packing slip                                        | The Documents card of an order with parcels and no stock-out note                                    | `GET /admin/orders/:id/packing-slip`                                                                  |
+| Purchase order                                      | Purchases › Purchase order PDF                                                                       | `GET /admin/purchase-orders/:id/pdf`                                                                  |
+| Goods receipt                                       | Purchase entry PDF                                                                                   | purchasing prints                                                                                     |
+| Debit note, delivery challan                        | Purchase return PDFs, and a debit note on the Accounts lists                                         | purchasing prints, `GET /admin/accounts/debit-notes/:id/pdf`                                          |
+| Supplementary invoice                               | An extra charge's debit note: the order's Documents card, the Accounts lists                         | `GET /admin/accounts/debit-notes/:id/pdf`                                                             |
+| Receipt voucher (order)                             | Orders › Order › Payments, the printer beside the receipt number                                     | `GET /admin/orders/:id/payments/:paymentId/receipt`                                                   |
+| Receipt voucher, journal voucher (business account) | Businesses › Business › Customer account, the printer beside an RC or JV row                         | `GET /admin/businesses/:id/documents/:documentId/pdf`                                                 |
+| Stock adjustment                                    | Stock adjustment page                                                                                | `GET /admin/stock/adjustments/:id/pdf`                                                                |
+| Stock count sheet                                   | Stock › Counts › Count, the printer beside the count number                                          | `GET /admin/stock-counts/:id/sheet-pdf`                                                               |
+| Opening stock                                       | Stock › Opening stock › Posted loads, the printer beside each number                                 | `GET /admin/opening-stock/:id/pdf`                                                                    |
+| Payslip                                             | Payroll › Runs                                                                                       | `GET /admin/payroll/runs/:month/payslips.pdf`                                                         |
+| Salary revision letter                              | The employee's revisions                                                                             | `GET /admin/payroll/employees/:id/revision/letter/:from`                                              |
+| Form 16 Part B                                      | The employee's Form 16 for a year                                                                    | `GET /admin/payroll/employees/:id/form16/:year`                                                       |
+| Sales commission statement                          | Payroll › Sales commission › **Print**; a person's statement and My commission › **Print statement** | `GET /admin/payroll/commission/statements.pdf`, `…/:employeeId/statement.pdf`, `…/mine/statement.pdf` |
 
 The accounts lists' picks bar prints the picked documents of one tab in one PDF, each from a new page on its own document's format: on the debit notes tab an extra charge prints on the Supplementary invoice format and the other notes on the Debit note format. A page whose format is on other paper than the first page's gets a named CSS page of its own size and margins (`documentHtmlPages`). A salary revision letter is kept as issued: it prints on the format it was issued with, which `activeFormat` and `renderWith` keep with the letter.
 
 The supplementary invoice (Sales group) is the paper of a debit note that bills an extra charge on an issued tax invoice, such as a later parcel's extra delivery: it keeps the debit note's DN number (its "numbers like" example is the debit note's) and books. Its starter format holds the tax invoice's blocks that apply: seller lines, the title with the copy label, Invoice no., Invoice date, Order, **For tax invoice** (that invoice's number and date, locked, CGST rule 53(1A)), Place of supply and Reverse charge, Billed to and Shipped to, the lines, the HSN summary, the totals, the amount in words, payment, the declaration (offered, switched off in the starter format) and the signature, and the footer. See [Returns and credit notes](../accounts/returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice).
 
+The sales commission statement (Payroll group) is one person's commission for a payroll month. Its starter format holds the seller lines, the title with the payroll month and the day of print, the person (name, code, designation, location, the shop's commission rule set), a line per sale (Sale, Bill, Item, Taxable value, Rule, Amount, Pay date, Payroll, Status; Bill and Amount are locked), the figures closing with what is due in the month, and the computer-made line. It has no number of its own and is not kept as issued: each print shows what the books hold that day. See [Sales commission](../accounts/sales-commission.md#statements).
+
 The stock-out note (Orders and parcels group) prints a place's pieces one per row, with a Good box, a Can't go box and a line to write what is wrong; its header prints that place's name, address and GSTIN, and "Take from" names it. A note printed after pieces were marked on screen shows those marks.
 
 The packing slip prints the Pack list flat: every piece with a tick box and where it came from ("Peacock Blue set, piece 1", "Free with piece 1 of …", "Line 2"), and no prices.
 
-A receipt voucher prints the place of supply from the delivery State (outside India: 96) and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for someone holding `stock.cost`.
+A receipt voucher prints the place of supply from the delivery State, or "Outside India (96)" for a delivery outside the company's own country (`homeCountry` of the shipping settings; an address with no country is at home), and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for someone holding `stock.cost`.
 
 ## Limitations
 

@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { DOCUMENT_FORMATS_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -167,8 +168,8 @@ export class SignaturePanel {
 				}),
 			);
 			await this.stamp(saved.id);
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_sig_failed'));
+		} catch (error) {
+			this.refused(error);
 		}
 	}
 
@@ -186,8 +187,8 @@ export class SignaturePanel {
 		try {
 			await this.stamp(picked.id);
 			this.changed.emit({ signatoryName: picked.name, signatoryTitle: picked.title });
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_sig_failed'));
+		} catch (error) {
+			this.refused(error);
 		}
 	}
 
@@ -195,9 +196,13 @@ export class SignaturePanel {
 	async remove(): Promise<void> {
 		try {
 			await this.stamp(null);
-		} catch {
-			this.notifier.showError(this.transloco.translate('docf_sig_failed'));
+		} catch (error) {
+			this.refused(error);
 		}
+	}
+
+	private refused(error: unknown): void {
+		this.notifier.showError(pageProblem(error, this.transloco, DOCUMENT_FORMATS_PAGES, 'docf_sig_failed'));
 	}
 
 	private async stamp(signatureId: string | null): Promise<void> {

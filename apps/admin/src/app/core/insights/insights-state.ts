@@ -72,6 +72,11 @@ export const START_DATES: InsightDates = {
 
 type Query = Record<string, string | null>;
 
+/** Whether what a chart is asked for is narrowed: a filter, or something left out. The dates are not a filter. */
+export function isFiltered(params: InsightParams): boolean {
+	return FILTER_KEYS.some((key) => !!params[key]) || !!(params['exclude'] as readonly string[] | undefined)?.length;
+}
+
 /**
  * What every chart on an Insights page reads (brief "The filter bar"): the dates, the compare choice,
  * the filters and what is left out. The page address holds all of it, so a copied link opens the same

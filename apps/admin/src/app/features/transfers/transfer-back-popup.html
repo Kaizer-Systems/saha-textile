@@ -71,21 +71,21 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th class="text-start">{{ 'counter_item' | transloco }}</th>
+					<th class="holds-name text-start">{{ 'counter_item' | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-count text-end"
 						style="width: 150px"
 					>
 						{{ 'tr_back_received' | transloco }}
 					</th>
 					<th
-						class="text-end"
+						class="holds-count text-end"
 						style="width: 150px"
 					>
 						{{ 'tr_back_free' | transloco }}
 					</th>
 					<th
-						class="text-start"
+						class="holds-entry text-start"
 						style="width: 180px"
 					>
 						{{ 'tr_back_send' | transloco }}
@@ -96,8 +96,13 @@
 				@for (row of rows(); track row.line.lineId) {
 				<tr>
 					<td class="text-start">
-						{{ row.line.title }}
-						<small class="d-block text-muted">{{ row.line.sku }}</small>
+						<span
+							class="name-lines"
+							[title]="row.line.title"
+						>
+							{{ row.line.title }}
+						</span>
+						<small class="d-block text-muted text-nowrap">{{ row.line.sku }}</small>
 					</td>
 					<td class="text-end text-nowrap">{{ text(row.offer.received, row.line.soldBy) }}</td>
 					<td class="text-end text-nowrap">{{ text(row.offer.free, row.line.soldBy) }}</td>

@@ -42,5 +42,7 @@ describe('refund vouchers gateway (C1, C2)', () => {
 		expect(refundProblemKey('refund_needs_cash_or_bank')).toBe('rf_problem_refund_needs_cash_or_bank');
 		expect(refundProblemKey('set_off_paypal_off')).toBe('rf_problem_set_off_paypal_off');
 		expect(refundProblemKey('Someone else changed the order')).toBeNull();
+		// The books' own refusal: `cashShortWords` names the box, the day and the amount.
+		expect(refundProblemKey('cash_box_below_zero')).toBeNull();
 	});
 });

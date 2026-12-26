@@ -14,6 +14,7 @@ import type {
 	CreditNoteRefundUndoChecks,
 	CreditNoteRefundUndoWrite,
 	CreditNoteRefundWrite,
+	CreditNoteView,
 	DebitNote,
 	EditLogEntry,
 	OrderReturn,
@@ -70,8 +71,8 @@ export class ReturnsGateway {
 	creditNoteFromReturn(id: string): Observable<CreditNote> {
 		return this.http.post<CreditNote>(this.admin(`/returns/${encodeURIComponent(id)}/credit-note`), {});
 	}
-	creditNote(id: string): Observable<CreditNote> {
-		return this.http.get<CreditNote>(this.note(id));
+	creditNote(id: string): Observable<CreditNoteView> {
+		return this.http.get<CreditNoteView>(this.note(id));
 	}
 	saveDraft(id: string, write: CreditNoteDraftWrite): Observable<CreditNote> {
 		return this.http.put<CreditNote>(this.note(id), write);
@@ -89,8 +90,8 @@ export class ReturnsGateway {
 		return this.http.post<CreditNote>(this.note(id, '/cancel'), { reason });
 	}
 	/** B7-ED5: what Reverse this refund checks, for the day the books would date it. */
-	refundUndoChecks(id: string, on: string): Observable<CreditNoteRefundUndoChecks> {
-		return this.http.get<CreditNoteRefundUndoChecks>(this.note(id, '/refund-undo'), { params: { on } });
+	refundUndoChecks(id: string, on?: string): Observable<CreditNoteRefundUndoChecks> {
+		return this.http.get<CreditNoteRefundUndoChecks>(this.note(id, '/refund-undo'), { params: on ? { on } : {} });
 	}
 	/** B7-ED5: reverse a paid refund; the pop-up words its own refusals. */
 	undoRefund(id: string, write: CreditNoteRefundUndoWrite): Observable<CreditNote> {
@@ -138,10 +139,13 @@ export const REFUND_DESTINATIONS = {
 /** The API's refusal codes for returns and notes as word keys: `return_too_many:BAN-3` → ret_problem_return_too_many. */
 export function returnProblemKey(message: string): { key: string; params: { sku: string } } | null {
 	const [code = '', first = '', second = ''] = message.split(':');
-	// W24: a set-off refused on Refund now reads as Cancel and refund's does; so does a wallet refusal (7 Dec 2026).
+	// W24: a set-off refused on Refund now reads as Cancel and refund's does; so does a wallet refusal (7 Dec 2026). A
+	// cash box that doesn't hold what is to be given back is named by `cashShortWords`, which the pages ask next.
 	if (code.startsWith('set_off_') || code.startsWith('refund_wallet_'))
 		return { key: `rf_problem_${code}`, params: { sku: first } };
 	if (!code.startsWith('return_') && !code.startsWith('credit_note_')) return null;
 	if (code === 'credit_note_problem') return { key: `ret_problem_${first}`, params: { sku: second } };
+	// Reversing a refund: why the way picked isn't offered, in the pop-up's own words.
+	if (code === 'credit_note_refund_undo_refused') return { key: `cn_undo_problem_${first}`, params: { sku: '' } };
 	return { key: `ret_problem_${code}`, params: { sku: first } };
 }

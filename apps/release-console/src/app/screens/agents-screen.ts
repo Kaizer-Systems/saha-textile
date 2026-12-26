@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { TOOLS_ENVIRONMENT } from '@saha-textile/release-console-contracts';
+import { indiaClock, indiaWords, TOOLS_ENVIRONMENT } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AgentLink, AgentPin, AgentRevoke, defaultServer, takePinOffer } from './agent-link';
@@ -34,13 +34,13 @@ export interface AgentRow {
 	phoneSub: string;
 }
 
-/** A moment's local time to the second ("13:52:07"). */
+/** India's clock at a moment, to the second ("13:52:07"). */
 function clock(iso: string): string {
-	return new Date(iso).toTimeString().slice(0, 8);
+	return indiaClock(iso, true);
 }
 /** A day as the brief writes it ("5 Dec"). */
 function day(iso: string): string {
-	return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+	return indiaWords(iso, { day: 'numeric', month: 'short' });
 }
 
 /** A linked agent's row: live, waiting for its first frame, or silent. */

@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -83,9 +83,9 @@ Every purchased line freezes enough information to stay correct after product ed
 - Chosen variation attributes.
 - Named add-ons and captured measurements.
 - Image reference.
-- Unit and line totals in INR and the paid currency.
+- Unit and line totals in INR and the paid currency, at the exchange rate and mark-up the order keeps (`currencyRecord`). A piece added to an open order later uses that kept rate too, never the rate of the day.
 - Resolved promotion and tax lines.
-- Return and refund eligibility facts.
+- Whether it can be returned, by the product's own answer or its main category's that day.
 - Product status at purchase.
 
 Order history renders from the snapshot, not from the current product.
@@ -94,13 +94,24 @@ Order history renders from the snapshot, not from the current product.
 
 ### Order
 
-`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
+`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered`, `not_delivered` (never chosen: every parcel came back or was lost) and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment. A step asked from a page left open sends the status it was opened on (`from`); when the order has moved on meanwhile, the step is refused with 409 `order_status_changed` (a parcel's step with `parcel_status_changed`), naming the status reached.
 
 When an order is placed, Settings › Order routing chooses the place it goes from, or splits it between two places, before its pieces are kept there. A paid order's pieces are then checked on one stock-out note per place, and each note becomes that place's tax invoice; see [Order fulfilment](/business-flows/order-fulfilment#step-2-the-stock-out-note).
 
-A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
+A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). A waiting shop order is also cancelled straight away when the shopper changes their checkout and pays again for the pieces or with the coupon it holds, as long as no money is on it or on its way. Each order's history then names the other, and the shopper reads that the newer order took this one's place ([Checkout](/business-flows/checkout#a-changed-checkout-takes-the-first-orders-place)). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
 
-The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change.
+An order with money on it, or on its way, is never cancelled as unpaid. The sweep and a changed checkout ask one question about it, core's `MoneyOn`, and ask the part held in the database again inside the transaction that cancels:
+
+| Money on the order                                                                                | The sweep, 24 hours after Pay                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A payment is recorded: received, or a bank transfer still expected                                | Waits for staff. The money stands on **Customer money we hold**, an expected transfer under **Needs attention**                                                                                     |
+| A payment link staff sent can still be paid                                                       | Waits until the link ends, then asks again                                                                                                                                                          |
+| A gateway has the payment, or the bank is still deciding, or the attempt's gateway can't be asked | Waits, and the order goes under **Needs attention** with the reason `paymentNotFinal`. The mark comes off by itself with the attempt's final answer: paid places the order, not paid lets it cancel |
+| The gateway gives no answer just now                                                              | Asked again next round                                                                                                                                                                              |
+| Only what the shopper's own wallet or gift card balance paid                                      | Cancelled; the share goes back to its balance in the same step                                                                                                                                      |
+| Nothing, or a payment that bounced, failed or was given back in full                              | Cancelled                                                                                                                                                                                           |
+
+The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change. An order whose money went back and is owed again, because a debit note undid its credit note or the bank took the payment in a lost dispute, reads as not paid, part paid or on account, never as refunded.
 
 ### Payment attempt
 
@@ -132,8 +143,8 @@ parcel's pieces were invoiced before. The order page names it on the Shipping ch
 or paid) and adds it to the Summary's total. Sending the parcel it is for while it is unpaid needs one tick in Send
 another parcel; it stays due.
 
-- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
-  `pieces` (`{ lineId, quantity }`). A parcel saved without quantities holds its lines whole
+- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, then one of the
+  three ends `delivered`, `returned` or `lost`) and `pieces` (`{ lineId, quantity }`). A parcel saved without quantities holds its lines whole
   (`piecesOf` in `core-domain/orders/shipments.ts`). Pieces invoiced from a checked stock-out note left stock when
   that invoice was made, before any parcel; a parcel with no invoice yet has its invoice issued in its own Shipped
   transaction and takes only its own pieces out of stock, at their recorded cost. When the pieces of one tax invoice
@@ -142,10 +153,14 @@ another parcel; it stays due.
 - **Status.** The order keeps one status: Shipped once the first parcel leaves. Delivered for the whole order is
   refused while pieces wait for a parcel (`piecesNotShipped`) or while two or more parcels are out
   (`parcelsNotDelivered`); with one parcel left it delivers that parcel too. The last parcel delivered makes the
-  order Delivered by itself.
+  order Delivered by itself. A parcel that came back or was lost is closed, not on its way: beside a delivered
+  parcel it leaves the order Delivered, and when no parcel reached the buyer the order reads Not delivered
+  ([How a parcel ends](./order-fulfilment.md#how-a-parcel-ends)).
 - **Routes.** `POST admin/orders/:id/parcels` sends another parcel; `POST admin/orders/:id/parcels/:shipmentId/status`
-  moves one parcel forward and/or corrects its courier, number and link (refused once delivered). A connected
-  courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+  moves one parcel forward and/or corrects its courier, number and link (refused once the parcel has ended). A
+  connected courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+  `POST admin/orders/:id/parcels/:shipmentId/back-on-way` sets a parcel marked by mistake back to Shipped, with a
+  reason.
 - **Pieces still at the shop.** Once a parcel has left, `POST admin/orders/:id/cancel-waiting-pieces` cancels pieces
   in no parcel: they go back on sale, their line shrinks or goes, and their money comes back on refund vouchers
   (a credit note draft for pieces already on a tax invoice). Refund vouchers refund part of a payment; a later
@@ -232,6 +247,10 @@ case (`paymentDisputes`). The record's fields, routes and permissions are in
   gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
   fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. Money from the order that went to the
   customer's wallet is held meanwhile and can't be spent.
+- **The order waits.** While the case is a draft or open, nothing of its order is checked on a stock-out note, invoiced, packed
+  or sent, whichever gateway took the payment. Won ends that; lost keeps it until the order is paid again, or the amount is
+  paid back or written off. Staff can let the order go on with a reason (`POST /admin/disputes/:id/let-go`,
+  `accounts.post`).
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
 - **Closing (stage 3, `POST /admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap
   goes to Exchange gain or loss, a refunded fee is reversed, and the wallet hold is let go. Lost: the hold becomes the
@@ -357,7 +376,7 @@ Customers can read only their own orders. A mismatch returns not-found. The shop
 
 `packages/core-domain/src/orders/numbering.ts` renders and checks every number and says which counter a paper takes; counters and the register of issued numbers live behind `NumberAllocatorPort`.
 
-- **Order number:** `ST-YYMM-NNNNNN`, the year and month followed by six random digits (`ST-2611-482190`). It never restarts and reveals nothing about volume, and a unique index on the order number refuses a repeat. Its SMS form drops the hyphens (`ST2611482190`).
+- **Order number:** `ST-YYMM-NNNNNN`, the year and month of the order's date followed by six random digits (`ST-2611-482190`). It never restarts and reveals nothing about volume, and a unique index on the order number refuses a repeat: the order is then saved again under another number, up to five tries (new digits for this format; the next count for a format that counts, whose counter is first moved past the refused one). Its SMS form drops the hyphens (`ST2611482190`).
 - **Numbers hung off the order:** shipments `/P1`, returns `/R1`, payment requests `/Q1` (`ST-2611-482190/P1`).
 - **GST papers** (tax invoice, credit and debit note, receipt voucher, refund voucher, payment voucher, delivery challan, self-invoice): one series per document type, counted by each GST registration for itself, at most 16 characters, restarting each GST financial year (`RC/26-27/000457`). Whoever numbers one names the registration that issues it.
 - **Ordinary papers** (the stock-out note `SN`, the money receipt `MR`, the supplier payment `SP`, journals, purchase and stock papers, payslips): one series each, counted for the company in its books year. The table `PAPER_KINDS` says which kind each paper is and which day is its one date: its own date, or the India day it is issued.
@@ -368,17 +387,19 @@ Customers can read only their own orders. A mismatch returns not-found. The shop
 
 ## Failure matrix
 
-| Situation                       | Order                               | Payment                        | Customer experience                    |
-| ------------------------------- | ----------------------------------- | ------------------------------ | -------------------------------------- |
-| Provider handoff fails          | Stays pending or abandoned          | Attempt failed or not started  | Retry safely without a duplicate order |
-| Browser closes                  | Pending state remains               | Await callback or status check | Resume from account or order status    |
-| Callback delayed                | Not marked paid from browser return | Pending                        | Explain processing and poll safely     |
-| Return lost while API is down   | Pending state remains               | Settled by status enquiry      | "Confirming your payment" page         |
-| Amount mismatch                 | Not fulfilled                       | Flagged or failed              | Safe generic message; operator alert   |
-| Duplicate callback              | No duplicate transition             | Existing result returned       | Stable confirmation                    |
-| Stock changed before initiation | Not initiated                       | None                           | Return to corrected checkout           |
-| Never paid                      | Cancelled 24 hours after Pay        | Asked once more, none taken    | No message; order page says "not paid" |
-| Paid after the not-paid cancel  | Placed if every piece is still free | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
+| Situation                               | Order                                      | Payment                        | Customer experience                    |
+| --------------------------------------- | ------------------------------------------ | ------------------------------ | -------------------------------------- |
+| Provider handoff fails                  | Stays pending or abandoned                 | Attempt failed or not started  | Retry safely without a duplicate order |
+| Browser closes                          | Pending state remains                      | Await callback or status check | Resume from account or order status    |
+| Callback delayed                        | Not marked paid from browser return        | Pending                        | Explain processing and poll safely     |
+| Return lost while API is down           | Pending state remains                      | Settled by status enquiry      | "Confirming your payment" page         |
+| Amount mismatch                         | Not fulfilled                              | Flagged or failed              | Safe generic message; operator alert   |
+| Duplicate callback                      | No duplicate transition                    | Existing result returned       | Stable confirmation                    |
+| Stock changed before initiation         | Not initiated                              | None                           | Return to corrected checkout           |
+| Never paid                              | Cancelled 24 hours after Pay               | Asked once more, none taken    | No message; order page says "not paid" |
+| Paid after the not-paid cancel          | Placed if every piece is still free        | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
+| Checkout changed and paid again         | Cancelled; the newer order takes its place | Asked once more, none taken    | Order page names the newer order       |
+| Paid after a newer order took its place | Stays cancelled                            | Refunded in full               | Refund; the newer order stands         |
 
 ## Limitations
 

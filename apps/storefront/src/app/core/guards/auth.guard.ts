@@ -17,8 +17,9 @@ import { AuthService } from '@data-access/services/auth.service';
  * a side effect ran it again on every navigation.
  *
  * An unresolved status (`unknown`) counts as not-signed-in: the app initializer resolves the
- * session before routing in the browser, so `unknown` here means server-side rendering,
- * where the anonymous view is the correct and safe output.
+ * session before routing in the browser, so `unknown` here means server-side rendering. The
+ * server is never sent the session cookie, so it cannot say who is asking: the sign-in page
+ * then draws a loader, not its form (`Login.asking`), and the browser shows the right page.
  */
 @Injectable({
 	providedIn: 'root',

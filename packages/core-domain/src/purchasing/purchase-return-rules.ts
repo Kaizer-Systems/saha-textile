@@ -21,13 +21,18 @@ export interface ReturnableFacts {
 	onHand: number;
 	held: number;
 	reserved: number;
-	/** What is still in this entry line's own cost layer, at the location the return is sent from. */
+	/** What is left of this entry line's pieces, in every cost layer they are in, at the location the return is sent from. */
 	layerRemaining: number;
 	/**
-	 * What of the line's own cost layer sits at other locations (brief "Locations, refunds and money from abroad" §1,
+	 * What of the line's pieces sits at other locations (brief "Locations, refunds and money from abroad" §1,
 	 * 2026-12-07): a return can't send pieces that are elsewhere. Left out: none.
 	 */
 	layerElsewhere?: number;
+	/**
+	 * The place it would be sent from is under another GSTIN than the one the goods were bought under. The supplier's
+	 * credit note is made out to the GSTIN on their bill, so the pieces go back to a location of that GSTIN first.
+	 */
+	otherGstin?: boolean;
 	soldBy: SoldBy;
 }
 
@@ -35,7 +40,8 @@ export interface ReturnableFacts {
 export function freeToReturn(
 	facts: ReturnableFacts,
 	kind: 'return_goods' | 'short_supply',
-	hold: { quantity: number } | null = null,
+	/** `elsewhere`: the hold is at another location than the one the return is sent from. */
+	hold: { quantity: number; elsewhere?: boolean } | null = null,
 ): { max: number; capReason: string | null } {
 	if (kind === 'short_supply') {
 		const max = Math.max(0, facts.missing - facts.claimedShortBefore);
@@ -48,6 +54,14 @@ export function freeToReturn(
 	}
 	const fromEntry = Math.max(0, facts.accepted - facts.returnedBefore);
 	const inLayer = Math.max(0, facts.layerRemaining);
+	if (facts.otherGstin && inLayer > 0)
+		return {
+			max: 0,
+			capReason:
+				'This entry was bought under another GSTIN. Transfer the pieces to a location of that GSTIN, then return them from there.',
+		};
+	if (hold?.elsewhere)
+		return { max: 0, capReason: 'These pieces are held at another location: send the return from there.' };
 	if (hold) {
 		const max = Math.min(fromEntry, inLayer, hold.quantity);
 		return {

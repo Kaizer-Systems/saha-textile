@@ -318,6 +318,11 @@ export class Account {
 			this.securityError.set(issue);
 			return;
 		}
+		// The password proof is counted: past the limit it is not looked at until the wait is over.
+		if (error.status === 429) {
+			this.securityError.set(this.transloco.translate('too_many_tries_wait'));
+			return;
+		}
 		this.securityError.set(
 			error.status === 403
 				? this.transloco.translate('current_password_is_incorrect')

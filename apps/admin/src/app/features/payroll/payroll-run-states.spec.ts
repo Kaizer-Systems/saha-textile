@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -65,6 +66,7 @@ function mount(current: ReturnType<typeof run>) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-12-20').provider,
 			{
 				provide: PayrollGateway,
 				useValue: {
@@ -83,7 +85,7 @@ function mount(current: ReturnType<typeof run>) {
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: signal(['accounts.index', 'accounts.edit', 'accounts.lock', 'accounts.post']),
+					permissions: signal(['payroll.index', 'payroll.edit', 'payroll.approve', 'payroll.post']),
 				},
 			},
 		],
@@ -130,6 +132,26 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
 	});
 
+	it('holds a run that pays days before joining or after leaving, naming who, and marks part-month people', async () => {
+		const wrong = run({
+			rows: [
+				row('e1', { employed: { joinedOn: '2026-11-23', leftOn: null } }),
+				row('e2', { name: 'Rafiq Ali', employed: { joinedOn: null, leftOn: '2026-11-15' } }),
+			],
+			paidBeyondEmployment: ['e2', 'e_gone'],
+		});
+		const { fixture, page } = await opened(wrong);
+		expect(el(fixture, '#run_paid_beyond')?.textContent).toContain('payroll_run_paid_beyond');
+		expect(page.paidBeyond(wrong as unknown as PayrollRun)).toBe('Rafiq Ali');
+		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
+		expect(el<HTMLButtonElement>(fixture, '#run_publish')?.disabled).toBe(true);
+		const [joined, left] = bodyRows(fixture).map((r) => r.querySelector('small')?.textContent?.trim());
+		expect([joined, left]).toEqual(['payroll_joined_on', 'payroll_left_on']);
+		const right = await opened(run({ paidBeyondEmployment: [] }));
+		expect(el(right.fixture, '#run_paid_beyond')).toBeNull();
+		expect(bodyRows(right.fixture)[0]?.querySelector('small')).toBeNull();
+	});
+
 	it('names the schemes the law applies but Features has switched off, and still lets the run approve', async () => {
 		const off = run({ schemesOff: ['pf', 'lwf'] });
 		const { fixture, page } = await opened(off);
@@ -144,11 +166,12 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el(one.fixture, '#run_schemes_off')?.textContent).toContain('payroll_schemes_off_one');
 	});
 
-	it('has no warning for an empty list, and spans the new column when there are no rows', async () => {
+	it('has no warning for an empty list, and says under the table when there are no rows', async () => {
 		const { fixture } = await opened(run({ rows: [], statesMissing: [], schemesOff: [] }));
 		expect(el(fixture, '#run_states_missing')).toBeNull();
 		expect(el(fixture, '#run_schemes_off')).toBeNull();
-		expect(el(fixture, 'tbody td[colspan]')?.getAttribute('colspan')).toBe('14');
+		expect(el(fixture, 'tbody tr')).toBeNull();
+		expect(el(fixture, '.table-responsive + p')?.textContent).toContain('payroll_run_none');
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
 	});
 });

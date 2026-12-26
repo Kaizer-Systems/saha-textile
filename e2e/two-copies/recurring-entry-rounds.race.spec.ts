@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { todayInIndia } from '../../packages/core-domain/src/days/days';
 import { withDatabase } from '../database';
 import { adminOnEveryCopy, expectOnce, needTwoCopies, type CopyApi } from './copies';
 
@@ -8,9 +9,6 @@ import { adminOnEveryCopy, expectOnce, needTwoCopies, type CopyApi } from './cop
  * b908d3a7e the draft and the entry's move are one transaction and the draft is keyed `recurring:<entry>:<day>`; since
  * 57ac5a1c9 the round is a leased timed job. With JOB_SPEED=60 both copies' hourly rounds come due every minute.
  */
-
-/** Today in India, the day recurring entries are made on. */
-const indianToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 test.describe('recurring entries across two API copies', () => {
 	test.beforeEach(needTwoCopies);
@@ -24,7 +22,8 @@ test.describe('recurring entries across two API copies', () => {
 
 	test('an entry due today gets one draft while both copies run the round', async () => {
 		test.setTimeout(300_000);
-		const today = indianToday();
+		// The day recurring entries are made on.
+		const today = todayInIndia();
 		const day = Number(today.slice(8, 10));
 		test.skip(day > 28, 'a day-of-month entry runs on days 1 to 28; today is later');
 		const entry = await (copies[0] as CopyApi).ok<{ id: string }>('POST', '/admin/accounts/assets/recurring', {

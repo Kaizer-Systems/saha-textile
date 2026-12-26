@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
  * loads the controllers with those services missing, as a module cycle would leave them, to show
  * the metadata falls back to Object instead of failing.
  */
+vi.mock('./accounts/accounts-store.js', async (load) => ({ ...(await load<object>()), AccountsStore: undefined }));
 vi.mock('./lock/lock.service.js', async (load) => ({ ...(await load<object>()), LockService: undefined }));
 vi.mock('./projects/projects.service.js', async (load) => ({ ...(await load<object>()), ProjectsService: undefined }));
 vi.mock('./servers/droplet-jobs.js', async (load) => ({ ...(await load<object>()), DropletJobs: undefined }));

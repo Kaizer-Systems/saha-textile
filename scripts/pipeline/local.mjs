@@ -351,8 +351,8 @@ const stages = {
 		report.step('record', 'Readiness through the edge');
 		const ready = JSON.parse(fetch(`${addresses.api}/health/ready`));
 		for (const dependency of ready.dependencies ?? []) {
-			const fine = dependency.name === 'search' ? ['up', 'degraded'] : ['up'];
-			if (!fine.includes(dependency.status)) {
+			// "degraded" is a part the stack works without (search, a provider that refuses our sign-in); a needed one is "down".
+			if (!['up', 'degraded'].includes(dependency.status)) {
 				throw new SecretsError(`${dependency.name} is ${dependency.status} on the stack.`);
 			}
 		}

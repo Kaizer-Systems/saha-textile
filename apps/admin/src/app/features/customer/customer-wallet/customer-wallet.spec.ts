@@ -2,8 +2,10 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
@@ -46,9 +48,16 @@ const entry = (patch: Partial<WalletViewEntry>): WalletViewEntry =>
 		...patch,
 	}) as WalletViewEntry;
 
+const wallet = vi.fn();
+
 function setup() {
 	TestBed.resetTestingModule();
-	TestBed.configureTestingModule({ providers: [{ provide: TranslocoService, useValue: { translate: t } }] });
+	TestBed.configureTestingModule({
+		providers: [
+			{ provide: TranslocoService, useValue: { translate: t } },
+			{ provide: OrdersGateway, useValue: { wallet } },
+		],
+	});
 	TestBed.overrideComponent(CustomerWallet, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(CustomerWallet);
 	fixture.componentRef.setInput('owner', { kind: 'customer', id: 'cus_1' });
@@ -112,9 +121,9 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 		]);
 	});
 
-	it('makes a business account’s tab a statement for the financial year so far, and exports what it shows (W21)', () => {
+	it('makes a business account’s tab a statement for the financial year so far, and exports every entry of it (W21)', async () => {
 		const card = setup();
-		expect([card.period(), card.exportSource()]).toEqual([null, null]);
+		expect([card.period(), await card.exportSource()]).toEqual([null, null]);
 		const fixture = TestBed.createComponent(CustomerWallet);
 		fixture.componentRef.setInput('owner', { kind: 'business', id: 'biz_1' });
 		fixture.componentRef.setInput('embedded', true);
@@ -123,23 +132,27 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 		const today = indiaToday();
 		expect(tab.period()).toEqual({ from: yearStart(today), to: today });
 		expect(asked.at(-1)?.[2]()).toEqual(tab.period());
-		data.set(undefined);
-		expect(tab.exportSource()).toBeNull();
-		data.set({
-			customerId: 'biz_1',
-			balanceINR: 2_350,
-			heldINR: 0,
-			holds: [],
-			openingINR: 0,
-			entries: [
-				entry({ reason: 'cancelled', amountINR: 2_350, balanceAfterINR: 2_350 }),
-				entry({ document: { type: 'payment', id: 'p', number: null }, kind: 'spent', amountINR: -100 }),
-			],
-			total: 2,
-			page: 1,
-			pageSize: 100,
-		});
-		expect(tab.exportSource()).toEqual({
+		// Two pages of entries; the last of them is on the second.
+		const entries = [
+			// 01:30 on the 26th in India, still the 25th in UTC.
+			entry({
+				id: 'wal_102',
+				reason: 'cancelled',
+				amountINR: 2_350,
+				balanceAfterINR: 2_350,
+				at: '2026-11-25T20:00:00.000Z',
+			}),
+			entry({
+				id: 'wal_101',
+				document: { type: 'payment', id: 'p', number: null },
+				kind: 'spent',
+				amountINR: -100,
+			}),
+		];
+		wallet.mockImplementation((_owner: unknown, n: number) =>
+			of({ openingINR: 0, entries: entries.slice(n - 1, n), total: 2 }),
+		);
+		expect(await tab.exportSource()).toEqual({
 			fileName: `Bose Boutique-wallet_${yearStart(today)}_${today}`,
 			title: 'Bose Boutique · cwal_title',
 			header: ['ord_col_date', 'what', 'ord_col_order', 'document', 'ord_col_amount', 'balance'],
@@ -151,8 +164,9 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 			kinds: { 4: 'money', 5: 'money' },
 			area: 'accounts',
 		});
+		expect(wallet.mock.calls).toEqual([1, 2].map((n) => [{ kind: 'business', id: 'biz_1' }, n, tab.period()]));
 		fixture.componentRef.setInput('title', '');
-		expect(tab.exportSource()?.fileName).toBe(`wallet-wallet_${yearStart(today)}_${today}`);
+		expect((await tab.exportSource())?.fileName).toBe(`wallet-wallet_${yearStart(today)}_${today}`);
 		// A person's card, embedded or not, reads no period.
 		fixture.componentRef.setInput('owner', { kind: 'customer', id: 'cus_1' });
 		expect(tab.period()).toBeNull();

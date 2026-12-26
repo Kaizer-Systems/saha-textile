@@ -9,6 +9,8 @@ import type {
 	SectionType,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
+
 import type { LayoutProblem } from './checks';
 import type { PageTypeRules } from './registry';
 
@@ -365,36 +367,17 @@ export function layoutChanges(live: readonly PageSection[] | null, draft: readon
 
 const at = (iso: string): number => Date.parse(iso);
 
-/** A start time this far in the past still counts as "now" (the admin's clock, a slow request). */
-export const GO_LIVE_PAST_GRACE_MS = 60_000;
-
-export type ScheduleRefusal = 'starts_in_past' | 'ends_before_start';
-
 /**
- * The page's schedule after a Go Live: the new entry, plus (E2 "then back to") an entry from its end for the layout
- * chosen to show next, when that is not what would show by itself. Refused when it would start in the past or end
- * before it starts.
+ * E2 "then back to": from the first moment after a switch's end, the layout chosen to show next. Null for a switch with
+ * no end, and where nothing was chosen: what started before it shows again by itself.
  */
-export function scheduleWithGoLive(input: {
-	schedule: readonly ScheduleEntry[];
-	entry: ScheduleEntry;
-	handBack: { revisionId: string; layoutId: string } | null;
-	now: Date;
-}): ScheduleEntry[] | ScheduleRefusal {
-	const { entry, now } = input;
-	if (at(entry.from) < now.getTime() - GO_LIVE_PAST_GRACE_MS) return 'starts_in_past';
-	if (entry.until !== null && at(entry.until) <= at(entry.from)) return 'ends_before_start';
-	const next: ScheduleEntry[] = [...input.schedule, entry];
-	if (entry.until !== null && input.handBack) {
-		next.push({
-			revisionId: input.handBack.revisionId,
-			layoutId: input.handBack.layoutId,
-			from: entry.until,
-			until: null,
-			by: entry.by,
-		});
-	}
-	return next;
+export function handBackEntry(
+	entry: ScheduleEntry,
+	handBack: { revisionId: string; layoutId: string } | null,
+): ScheduleEntry | null {
+	if (entry.until === null || !handBack) return null;
+	const { revisionId, layoutId } = handBack;
+	return { revisionId, layoutId, from: endMoment(entry.until).toISOString(), until: null, by: entry.by };
 }
 
 /**

@@ -68,11 +68,54 @@ describe('priceCartLine', () => {
 		expect(line(made).available).toBeNull();
 	});
 
+	it('keeps the running sale that set the row’s price beside it, add-ons or not, and names none for another row', () => {
+		// A ₹2,000 saree at ₹1,600 in the Puja sale.
+		const sale = { eventId: 'evt_puja', regularINR: 2000, saleINR: 1600 };
+		const selected = { sku: 'BASE', sellingINR: 1600, sale, mrpINR: 2000, quantity: 3, buyable: true };
+		expect(line(priceCartLine(page({ selected }), { variationId: null, addons: [] }))).toMatchObject({
+			basePriceINR: 1600,
+			sale,
+		});
+		const optionGroups = [group('stitching', 'named_add_on', [term('blouse', { priceDeltaINR: 450 })])];
+		expect(line(priceCartLine(page({ selected, optionGroups }), { variationId: null, addons: [] }))).toMatchObject({
+			basePriceINR: 1600,
+			unitPriceINR: 2050,
+			sale,
+		});
+		// Two colours, one of them in the sale.
+		const variants = page({ variants: [variant('v_red', { sellingINR: 1600, sale }), variant('v_teal')] });
+		expect(line(priceCartLine(variants, { variationId: 'v_red', addons: [] })).sale).toEqual(sale);
+		expect(line(priceCartLine(variants, { variationId: 'v_teal', addons: [] }))).not.toHaveProperty('sale');
+		expect(line(priceCartLine(page(), { variationId: null, addons: [] }))).not.toHaveProperty('sale');
+	});
+
 	it('refuses a product with nothing to sell', () => {
 		expect(priceCartLine(page({ selected: null }), { variationId: null, addons: [] })).toEqual({
 			ok: false,
 			reason: 'unknown_variant',
 		});
+	});
+
+	it('never prices a product or a variation left without a selling price, with or without paid add-ons', () => {
+		const noPrice = { ok: false, reason: 'no_price' };
+		// A plain product whose selling price is nothing.
+		const plain = page({ selected: { sku: 'BASE', sellingINR: 0, mrpINR: null, quantity: 3, buyable: true } });
+		expect(priceCartLine(plain, { variationId: null, addons: [] })).toEqual(noPrice);
+		// One colour left at nothing beside a priced one: only the priced one can be bought.
+		const variants = page({ variants: [variant('v_priced'), variant('v_free', { sellingINR: 0 })] });
+		expect(priceCartLine(variants, { variationId: 'v_free', addons: [] })).toEqual(noPrice);
+		expect(line(priceCartLine(variants, { variationId: 'v_priced', addons: [] })).unitPriceINR).toBe(1000);
+		// A paid add-on never gives the line a price of its own: the piece itself has none.
+		const stitched = page({
+			selected: { sku: 'BASE', sellingINR: 0, mrpINR: null, quantity: 3, buyable: true },
+			optionGroups: [group('stitching', 'named_add_on', [term('blouse', { priceDeltaINR: 450 })])],
+		});
+		expect(priceCartLine(stitched, { variationId: null, addons: [] })).toEqual(noPrice);
+		// A free add-on on a priced piece is a part of the line, not the line: it is priced as before.
+		const freeAddOn = page({
+			optionGroups: [group('fall', 'named_add_on', [term('none', { priceDeltaINR: 0 })])],
+		});
+		expect(line(priceCartLine(freeAddOn, { variationId: null, addons: [] })).unitPriceINR).toBe(800);
 	});
 
 	it('prices the chosen variant and names it in axis order', () => {

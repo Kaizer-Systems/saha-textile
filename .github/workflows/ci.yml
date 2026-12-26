@@ -46,8 +46,97 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck:shop
 
-  coverage:
-    name: Tests at 100% coverage
+  # The unit tests, a job for each area of the code (developer, 2026-12-26). This first job says which areas a change
+  # touches (scripts/test-report/areas.mjs: an area's own code, the shared packages it is built from, the files elsewhere
+  # its tests read and the shared set-up); the others are skipped.
+  changed:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      areas: ${{ steps.areas.outputs.areas }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      # Plain Node with no package: no install and no package cache, as in the Layouts job.
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Which test areas changed?
+        id: areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/test-report/changed-areas.mjs >> "$GITHUB_OUTPUT"
+
+  test-shop:
+    name: Shop tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'shop')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: shop
+
+  test-admin:
+    name: Admin tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'admin')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: admin
+
+  # The suites on a real Redis and a real search server run here too: the shared request limits, the media queue, and the
+  # listing that must read the same from the search server as from the database.
+  test-api:
+    name: API, worker, Redis and search tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'api')
+    runs-on: ubuntu-latest
+    env:
+      MONGODB_PORT: 27017
+      RUN_REDIS_IT: '1'
+      RUN_SEARCH_IT: '1'
+      MEILISEARCH_HOST: http://127.0.0.1:7700
+      MEILISEARCH_API_KEY: ci-only-search-key
+    services:
+      meilisearch:
+        image: getmeili/meilisearch:v1.16.0
+        ports:
+          - 7700:7700
+        env:
+          MEILI_MASTER_KEY: ci-only-search-key
+          MEILI_ENV: development
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: api
+          mongo: 'true'
+          redis: 'true'
+
+  test-database:
+    name: Database tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'database')
     runs-on: ubuntu-latest
     env:
       MONGODB_PORT: 27017
@@ -55,29 +144,68 @@ jobs:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: database
+          mongo: 'true'
+
+  test-console:
+    name: Release Console tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'console')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: console
+
+  test-shared:
+    name: Shared rules and small services tests
+    needs: changed
+    if: contains(fromJSON(needs.changed.outputs.areas), 'shared')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tests and coverage
+        uses: ./.github/actions/test-area
+        with:
+          area: shared
+
+  # Answers for all the areas, and keeps their reports together as the Release Console's Coverage screen reads them for
+  # this commit: every measured workspace's line data, each test's outcome and the run's description.
+  coverage:
+    name: Tests at 100% coverage
+    needs: [changed, test-shop, test-admin, test-api, test-database, test-console, test-shared]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Setup Node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          package-manager-cache: false
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: The areas' reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage-areas
 
-      - name: Build workspace packages
-        run: pnpm turbo run build --filter="./packages/*"
+      - name: Every area passed or did not change
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/test-report/join-areas.mjs "$RUNNER_TEMP/coverage-areas" coverage
 
-      - name: Start MongoDB
-        run: pnpm mongo:up
-
-      - name: Tests and coverage
-        run: pnpm coverage
-
-      # What the Release Console's Coverage screen reads for this commit: every workspace's line data,
-      # each test's outcome and the run's description. Kept when tests fail too, since that is when it helps.
       - name: Keep the coverage reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,6 +240,39 @@ jobs:
 
       - name: Build the apps
         run: pnpm build:product-apps
+
+  portal:
+    name: Developer portal
+    runs-on: ubuntu-latest
+    env:
+      # The pages' dates are the owner's own (India), as in the portal's image.
+      TZ: Asia/Kolkata
+    steps:
+      # The pages' check compares each page's date with its sources' last commits, so it needs the whole history.
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # What docker/developer-portal/Dockerfile runs, without the image: the packages the portal's parts read, then the
+      # pages' check, Storybook, TypeDoc, the API reference, the database catalogue and Docusaurus.
+      - name: Build workspace packages
+        run: pnpm turbo run build --filter="./packages/*"
+
+      - name: Build the developer portal
+        run: node scripts/portal/build-site.mjs --out "$RUNNER_TEMP/developer-portal"
 
   browser:
     name: Browser tests on production builds
@@ -207,6 +368,13 @@ jobs:
 
       - name: Browser tests
         run: pnpm e2e:stack
+
+      # The suite above walks production builds; this opens the pages that can stay blank on a development server only,
+      # and a live and an ended preview link. The stack step built the packages it reads, so it runs even when that step
+      # failed on a test.
+      - name: The admin and the shop on their development servers
+        if: ${{ !cancelled() }}
+        run: node e2e/stack/dev-servers.mjs
 
   two-copies:
     name: Business flows with two of every part

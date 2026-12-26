@@ -1,15 +1,16 @@
 import { isPlatformBrowser, AsyncPipe } from '@angular/common';
-import { Component, DOCUMENT, computed, inject, PLATFORM_ID, Renderer2, viewChild } from '@angular/core';
+import { Component, DOCUMENT, inject, PLATFORM_ID, Renderer2, signal, viewChild } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { Select2Data, Select2 } from 'ng-select2-component';
+import { Select2Data, Select2, Select2SearchEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITransactionsData } from '@data-access/interfaces/point.interface';
-import { injectAdminCustomersQuery } from '@data-access/queries/admin-customers.queries';
+import { ITableConfig } from '@data-access/interfaces/table.interface';
+import { injectCustomerChoices } from '@data-access/queries/customer-choices';
 import { PointService } from '@data-access/services/point.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -49,16 +50,9 @@ export class Point {
 	 * the last caller of the mock service, and with it the second thing in this app named for
 	 * customers that was not the customer API.
 	 */
-	private readonly customersQuery = injectAdminCustomersQuery(() => ({ page: 1, pageSize: 100 }));
-	users$: Observable<Select2Data> = toObservable(
-		computed(
-			() =>
-				this.customersQuery.data()?.items.map((customer) => ({
-					label: customer.displayName ?? customer.email ?? customer.id,
-					value: customer.id,
-				})) ?? [],
-		),
-	);
+	private readonly customerId = signal<string | null>(null);
+	private readonly customers = injectCustomerChoices(this.customerId);
+	users$: Observable<Select2Data> = toObservable(this.customers.choices);
 
 	readonly ConfirmationModal = viewChild<ConfirmationModal>('confirmationModal');
 
@@ -69,15 +63,15 @@ export class Point {
 
 	public tableConfig = {
 		columns: [
-			{ title: 'No.', dataField: 'no', type: 'no' },
-			{ title: 'points', dataField: 'amount' },
-			{ title: 'type', dataField: 'type_status' },
-			{ title: 'remark', dataField: 'detail' },
-			{ title: 'created_at', dataField: 'created_at', type: 'date' },
+			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
+			{ title: 'points', dataField: 'amount', holds: 'count' },
+			{ title: 'type', dataField: 'type_status', holds: 'pill' },
+			{ title: 'remark', dataField: 'detail', holds: 'text' },
+			{ title: 'created_at', dataField: 'created_at', holds: 'date', type: 'date' },
 		],
 		data: [] as ITransactionsData[],
 		total: 0,
-	};
+	} satisfies ITableConfig<ITransactionsData>;
 
 	constructor() {
 		const platformID = inject(PLATFORM_ID);
@@ -89,6 +83,7 @@ export class Point {
 		});
 
 		this.form.controls['consumer_id'].valueChanges.subscribe((value) => {
+			this.customerId.set(value || null);
 			if (value) {
 				this.paginateInitialData['consumer_id'] = value;
 				this.loadTransactions(this.paginateInitialData);
@@ -114,6 +109,17 @@ export class Point {
 			this.tableConfig.data = point ? transactions : [];
 			this.tableConfig.total = point ? point.transactions.total : 0;
 		});
+	}
+
+	searchCustomers(event: Select2SearchEvent) {
+		// The list being searched stays in sight: the page's loader would cover it at every key.
+		this.renderer.addClass(this.document.body, 'loader-none');
+		this.customers.search(event.search);
+	}
+
+	/** Closed with something typed: the next opening starts from the whole list. */
+	customersClosed(event: Select2) {
+		if (event['innerSearchText']) this.customers.search('');
 	}
 
 	onTableChange(data?: Params) {

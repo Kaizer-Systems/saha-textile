@@ -173,7 +173,7 @@ describe('what the agents say about a server', () => {
 		).toBe(9);
 		expect(peak([])).toBeNull();
 		expect(quietestHour([], NOW)).toBeNull();
-		// Tuesday 03:00 UTC is the quietest (Monday's ties go to the earlier hour); it next comes on 8 Dec.
+		// Tuesday 08:00 to 09:00 in India is the quietest (03:00 UTC is in it); it next comes on 8 Dec.
 		const hour = (day: number, h: number) =>
 			Date.parse(`2026-11-${String(30 + day).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00Z`);
 		const points: [number, number][] = [
@@ -183,9 +183,14 @@ describe('what the agents say about a server', () => {
 			[Date.parse('2026-12-01T03:00:00Z'), 1],
 			[Date.parse('2026-12-02T05:00:00Z'), 2],
 		];
-		expect(quietestHour(points, NOW)).toEqual({ label: 'Tue 03:00', at: '2026-12-08T03:00:00.000Z' });
+		expect(quietestHour(points, NOW)).toEqual({ label: 'Tue 08:00', at: '2026-12-08T02:30:00.000Z' });
 		// Within the hour ahead it waits a week.
-		expect(quietestHour([[Date.parse('2026-11-30T10:00:00Z'), 1]], NOW)?.at).toBe('2026-12-14T10:00:00.000Z');
+		expect(quietestHour([[Date.parse('2026-11-30T10:00:00Z'), 1]], NOW)?.at).toBe('2026-12-14T09:30:00.000Z');
+		// Half past midnight on Monday in India is still Sunday in UTC.
+		expect(quietestHour([[Date.parse('2026-11-29T19:00:00Z'), 1]], NOW)).toEqual({
+			label: 'Mon 00:00',
+			at: '2026-12-13T18:30:00.000Z',
+		});
 	});
 });
 

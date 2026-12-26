@@ -9,6 +9,8 @@ import type {
 	CashMoveReceiveWrite,
 	CashMoveRequest,
 	CashMoveWrite,
+	CashOverLimitChoices,
+	CashOverLimitChoicesQuery,
 	CashSettingsView,
 	CashSettingsWrite,
 	CashSettleWrite,
@@ -101,10 +103,21 @@ export class CashGateway {
 		return this.http.post<CashSheetView>(this.api(`sheets/${this.id(id)}/settle`), write);
 	}
 
-	pettyCheck(boxId: string, paidTo: string, amountPaise: number): Observable<PettyCheck> {
+	/** `of`: the head and the bill's date a GST bill is asked about. */
+	pettyCheck(
+		boxId: string,
+		paidTo: string,
+		amountPaise: number,
+		of: { headLedgerId?: string; billDate?: string } = {},
+	): Observable<PettyCheck> {
 		return this.http.get<PettyCheck>(this.api('petty/check'), {
-			params: { boxId, paidTo, amountPaise: String(amountPaise) },
+			params: { boxId, paidTo, amountPaise: String(amountPaise), ...of },
 		});
+	}
+
+	/** What a payment in cash above the limit of its day may be answered with. */
+	overLimitChoices(query: CashOverLimitChoicesQuery): Observable<CashOverLimitChoices> {
+		return this.http.get<CashOverLimitChoices>(this.api('over-limit'), { params: { ...query } });
 	}
 
 	pay(write: PettyExpenseWrite): Observable<PettyExpense> {
@@ -138,68 +151,4 @@ export class CashGateway {
 	decide(id: string, write: ClaimDecisionWrite): Observable<ExpenseClaim> {
 		return this.http.post<ExpenseClaim>(this.api(`claims/${this.id(id)}/decide`), write);
 	}
-}
-
-/** The cash refusals the admin puts in words (accounts brief O); anything else says it failed, with its code. */
-const CASH_CODES = new Set([
-	'bank_required',
-	'bill_not_found',
-	'bill_photo_required',
-	'cash_box_has_open_sheet',
-	'cash_box_none_here',
-	'cash_box_not_found',
-	'cash_box_switched_off',
-	'cash_close_another',
-	'cash_count_matches',
-	'cash_count_twice_first',
-	'cash_difference_unsettled',
-	'cash_limit_exceeded',
-	'cash_move_needs_bank',
-	'cash_no_bank_linked',
-	'cash_bank_not_linked_here',
-	'cash_move_needs_approval',
-	'cash_move_not_on_its_way',
-	'cash_move_changed',
-	'cash_move_more_than_sent',
-	'cash_move_not_found',
-	'cash_move_same_box',
-	'cash_no_denomination_on',
-	'cash_nothing_to_settle',
-	'cash_owner_settles',
-	'cash_sheet_changed',
-	'cash_sheet_exists',
-	'cash_sheet_not_found',
-	'cash_sheet_not_open',
-	'cash_sheet_still_open',
-	'claim_for_another',
-	'claim_needs_a_box',
-	'claim_own_approval',
-	'consent_required',
-	'count_repeats_a_denomination',
-	'count_unknown_denomination',
-	'deposit_date_required',
-	'expense_claim_changed',
-	'expense_claim_decided',
-	'expense_claim_not_found',
-	'ledger_required',
-	'location_out_of_scope',
-	'location_unknown',
-	'not_a_fixed_float',
-	'not_a_petty_head',
-	'nothing_to_settle',
-	'petty_gst_needs_our_gstin',
-	'police_report_required',
-	'recount_doesnt_match',
-	'recount_required',
-	'repay_by_required',
-	'settlement_wrong_direction',
-	'staff_required',
-	'staff_unknown',
-]);
-
-export function cashProblemKey(message: string): { key: string; params: Record<string, string> } {
-	if (CASH_CODES.has(message)) return { key: `cash_problem_${message}`, params: {} };
-	if (message.startsWith('voucher_problem:role_not_mapped:'))
-		return { key: 'cash_problem_role', params: { role: message.slice('voucher_problem:role_not_mapped:'.length) } };
-	return { key: 'cash_failed', params: { code: message } };
 }

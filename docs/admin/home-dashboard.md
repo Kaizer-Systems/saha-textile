@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -71,15 +71,15 @@ The category filter on Product Stock Report reads categories, so it shows only w
 
 ### Revenue and orders
 
-- Revenue is the amount paid: the sum of `totalINR` of purchased orders, including shipping and after discounts.
+- Revenue is the amount paid: the sum of `totalINR` of purchased orders, including shipping and after discounts, less what a stock-out note left out of an order.
 - A purchased order has a status in `PURCHASED_ORDER_STATUSES`: `paid`, `processing`, `shipped` or `delivered`. Revenue, order counts and top sellers leave out pending, cancelled and refunded orders.
 - Recent Orders lists orders in any status, newest first, so the operator also sees pending and cancelled orders. A row opens `/order/details/:order_number`.
 - Monthly Revenue groups orders by calendar month in India time (`Asia/Kolkata`), so an order placed late at night lands in the right month. A month without sales shows zero.
 - The chart draws four lines, each with a legend entry that turns it off and on: **Revenue**; **Same month last year** (dashed grey), the whole of each month a year earlier, which reads zero where the shop had no sales a year earlier; **Orders (right-hand scale)**, the number of purchased orders, on its own scale on the right; and **Returns and refunds**, the total of issued credit notes (returns, undelivered and lost parcels, price adjustments) by the month of their own date. Cancelled and draft credit notes are left out. Each legend mark is a short piece of the line it names, in the same colour and thickness, dashed for the same month last year. On a tablet or phone the legend sits under the chart, and a phone draws the chart taller so the legend's rows leave the lines their room.
 - The chart has its own period picker (`?period=` on `revenue/monthly`): **Last 12 months**, **This financial year** (from its first month to now), **Last financial year** (all twelve months) and **Custom range** (every month the range touches). The financial year starts in the month set in Settings › Company ("Financial year starts"); the API reads it through `yearStartMonthOf` and `resolveDashboardMonths` (`packages/core-domain/src/dashboard/period.ts`), so no month is assumed in code.
 - **Sales by store** sits to the right of the chart. It adds up the last 12 months' purchased orders by the location they ship from (`shipsFromLocationId`); an order with no location counts for the default stock location (`defaultStockLocation`), and when the business has no warehouse, those orders show apart as "No location yet". Every active store and warehouse is listed, the best first, each with a bar against the best one, its amount and its order count, and the card links to Insights › Sales.
-- **Top Selling Products** ranks products by pieces sold. **Avg. price** is the amount divided by the pieces, in whole rupees; **Pieces** says how many were sold and in how many orders, each order counted once however many of its lines carry the product; **Amount** adds up every line.
-- From 1200 px wide, Top Selling Products and Recent Orders share the row half and half, and the home page's table columns take only the room they need, so neither card scrolls sideways. Recent Orders heads its status column **Status**.
+- **Top Selling Products** ranks products by pieces sold. A cut of fabric is one piece, a set's own line is none, and a piece left out of its order is not sold. **Avg. price** is the amount divided by the pieces, or by the metres of fabric, in whole rupees; **Pieces** says how many were sold, the metres for fabric, and in how many orders, each order counted once however many of its lines carry the product; **Amount** adds up every line after its coupon.
+- From 1200 px wide, Top Selling Products and Recent Orders share the row half and half, and the home page's table columns take only the room they need, with words one pixel smaller than elsewhere, so neither card scrolls sideways. Recent Orders gives the day and the month of an order ("25 Dec") and heads its status column **Status**.
 
 ### Periods
 
@@ -126,7 +126,7 @@ Custom range shows one box and the calendar inside the menu. The first click set
 2. Otherwise the threshold is the variant's `lowStockThreshold`, else the product's, else `SHOP_LOW_STOCK_THRESHOLD` (2).
 3. A quantity at or below the threshold is **Low stock**. Above it is **In stock**.
 
-Only live variants of live products with tracked stock appear, sorted by quantity, lowest first.
+Only live variants of live products with tracked stock appear, sorted by what is left, lowest first. Fabric is written and sorted in metres (4 m comes before 5 pieces), while its threshold is compared in the tenths of a metre that stock keeps.
 
 ### Row limits and indexes
 
@@ -134,11 +134,11 @@ Only live variants of live products with tracked stock appear, sorted by quantit
 
 | Collection        | Index                                                            | Serves                                             |
 | ----------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
-| `orders`          | `{ createdAt: -1 }`                                              | Recent Orders                                      |
-| `orders`          | `{ status: 1, createdAt: -1 }`                                   | Revenue, order counts, top sellers, sales by store |
-| `creditNotes`     | `{ date: -1 }`                                                   | Returns and refunds on the chart                   |
+| `orders`          | `{ createdAt: -1, _id: -1 }`                                     | Recent Orders                                      |
+| `orders`          | `{ status: 1, createdAt: -1, _id: -1 }`                          | Revenue, order counts, top sellers, sales by store |
+| `creditNotes`     | `{ date: -1, createdAt: -1, _id: -1 }`                           | Returns and refunds on the chart                   |
 | `productVariants` | `{ status: 1, 'stock.tracked': 1, 'stock.quantity': 1, _id: 1 }` | Product Stock Report                               |
-| `reviews`         | `{ createdAt: -1 }`                                              | Latest reviews                                     |
+| `reviews`         | `{ createdAt: -1, _id: -1 }`                                     | Latest reviews                                     |
 
 ## Procedures
 
@@ -160,7 +160,7 @@ Until the seed runs, the widgets behind those codes stay hidden from the adminis
 
 ### Add a widget
 
-1. Add a code to the registry in `packages/contracts/src/permission.ts`, with a server-only reason when no navigation entry uses it.
+1. Add a code to `PERMISSION_CODES` in `packages/contracts/src/permission-codes.ts`, with a server-only reason in `permission.ts` when no navigation entry uses it.
 2. Add the response schema to `packages/contracts/src/dashboard.ts` and a method to the `DashboardRepository` port.
 3. Implement the method in `MongoDashboardRepository` with a period or a row limit, and add an index for its sort.
 4. Add the route to `AdminDashboardController` with `@RequirePermissions`, then run `pnpm check:route-authorization` and `pnpm check:route-contracts`.

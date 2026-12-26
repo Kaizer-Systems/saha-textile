@@ -1,6 +1,7 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Purchases and stock (purchases and stock brief, revision 2).
@@ -40,14 +41,27 @@ const SupplierSchema = new Schema<AggregateDoc>(
 		contacts: { type: Schema.Types.Mixed },
 		setOff: { type: Schema.Types.Mixed },
 		businessRevision: { type: Number },
+		/** Counted up by every step that uses the supplier's money paid ahead, so two at once are taken in turn. */
+		prepaymentsRevision: { type: Number },
+		/** The registered address (line, city, PIN); declared so the Suppliers search can match the city. */
+		address: { type: Schema.Types.Mixed },
+		/* The supplier's own fields: declared because the Suppliers list and the "to complete" list filter on their
+		   being there (a party saved without them is not offered as a supplier). */
+		paymentTermsDays: { type: Number },
+		usesItemCodes: { type: Boolean },
+		taxType: { type: String },
+		/** Their Udyam registration: null for none; absent while nobody has asked them. */
+		msme: { type: Schema.Types.Mixed },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Supplier },
 );
 /** One supplier per GSTIN (a branch in another State has its own GSTIN, so is its own supplier). */
-SupplierSchema.index(
-	{ gstin: 1 },
-	{ unique: true, partialFilterExpression: { gstin: { $type: 'string' }, deletedAt: null } },
-);
+SupplierSchema.index({ gstin: 1 }, { unique: true, partialFilterExpression: { gstin: IS_TEXT, deletedAt: null } });
+/** Mongo's duplicate-key answer on that index: a second party saved with a GSTIN another one holds. */
+export const isGstinClash = (error: unknown): boolean => {
+	const clash = error as { code?: number; keyPattern?: Record<string, unknown> };
+	return clash?.code === 11000 && 'gstin' in (clash.keyPattern ?? {});
+};
 SupplierSchema.index({ pan: 1 });
 SupplierSchema.index({ deletedAt: 1, active: 1, legalName: 1 });
 
@@ -96,11 +110,27 @@ const PurchaseOrderSchema = new Schema<AggregateDoc>(
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseOrder },
 );
 PurchaseOrderSchema.index({ number: 1 }, { unique: true });
-PurchaseOrderSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseOrderSchema.index({ createdAt: -1, _id: -1 });
+PurchaseOrderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseOrderSchema.index({ supplierId: 1, status: 1 });
 
 export const PurchaseOrderModel: Model<AggregateDoc> =
 	(models.PurchaseOrder as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseOrder', PurchaseOrderSchema);
+
+/** The parts of a bill line that are asked for in queries; the rest is stored as its contract has it. */
+const PurchaseInvoiceLineSchema = new Schema(
+	{
+		variantId: { type: String },
+		/** What the list of bills is searched by, beside the bill's own numbers and the supplier's name. */
+		sku: { type: String },
+		freeOnBill: { type: Boolean },
+		/** The price before GST for one piece or metre: what the next purchase reads as the last price. */
+		unitPriceExGstINR: { type: Number },
+	},
+	// The bill's own `strictQuery: false` does not reach its lines: Mongoose casts `lines.…` with this schema's setting.
+	{ ...loose, strictQuery: false, _id: false },
+);
 
 /**
  * A supplier's bill taken into stock (`purchaseInvoices`; staff call it a purchase entry). Its
@@ -122,15 +152,18 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 		 */
 		billYearFrom: { type: String, default: null },
 		dueOn: { type: String, required: true },
+		/** The purchase order the entry was received against (A-51: an order is not closed under a waiting entry). */
+		purchaseOrderId: { type: String, default: null },
+		lines: { type: [PurchaseInvoiceLineSchema], default: undefined },
 		postRequestKey: { type: String, default: null },
 		version: { type: Number, required: true },
 		createdAt: { type: String, required: true },
 		postedAt: { type: String, default: null },
 	},
-	// Filters name fields this loose schema doesn't declare (totals, lines, decisions, search): keep them.
+	// Filters name fields this loose schema doesn't declare (totals, decisions, search): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseInvoice },
 );
-PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
+PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 /** Every status but void: the entries the duplicate-bill guard counts. */
 export const LIVE_PURCHASE_ENTRY_STATUSES = ['draft', 'checked', 'posted'] as const;
 /**
@@ -143,12 +176,19 @@ PurchaseInvoiceSchema.index(
 );
 PurchaseInvoiceSchema.index(
 	{ postRequestKey: 1 },
-	{ unique: true, partialFilterExpression: { postRequestKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { postRequestKey: IS_TEXT } },
 );
-PurchaseInvoiceSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseInvoiceSchema.index({ createdAt: -1, _id: -1 });
+PurchaseInvoiceSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
 PurchaseInvoiceSchema.index({ 'lines.variantId': 1, postedAt: -1 });
 PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
+/** A-51: the entries still waiting on an order, asked before it is cancelled or closed short. */
+PurchaseInvoiceSchema.index(
+	{ purchaseOrderId: 1, status: 1 },
+	{ partialFilterExpression: { purchaseOrderId: IS_TEXT } },
+);
 
 export const PurchaseInvoiceModel: Model<AggregateDoc> =
 	(models.PurchaseInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseInvoice', PurchaseInvoiceSchema);
@@ -160,12 +200,15 @@ const SupplierPaymentSchema = new Schema<AggregateDoc>(
 		purchaseEntryId: { type: String, required: true },
 		amountINR: { type: Number, required: true },
 		paidOn: { type: String, required: true },
+		mode: { type: String },
 		reversedAt: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.SupplierPayment },
 );
 SupplierPaymentSchema.index({ purchaseEntryId: 1 });
 SupplierPaymentSchema.index({ supplierId: 1, paidOn: 1 });
+// The cash paid on a day, for the limit on cash to one person (A-70).
+SupplierPaymentSchema.index({ mode: 1, paidOn: 1 });
 
 export const SupplierPaymentModel: Model<AggregateDoc> =
 	(models.SupplierPayment as Model<AggregateDoc>) ?? model<AggregateDoc>('SupplierPayment', SupplierPaymentSchema);
@@ -185,17 +228,95 @@ const PurchaseReturnSchema = new Schema<AggregateDoc>(
 	// Filters name fields this loose schema doesn't declare (search, the sent-from location): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseReturn },
 );
-PurchaseReturnSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
+PurchaseReturnSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: IS_TEXT } });
 PurchaseReturnSchema.index(
 	{ sendRequestKey: 1 },
-	{ unique: true, partialFilterExpression: { sendRequestKey: { $type: 'string' } } },
+	{ unique: true, partialFilterExpression: { sendRequestKey: IS_TEXT } },
 );
 PurchaseReturnSchema.index({ purchaseEntryId: 1 });
 PurchaseReturnSchema.index({ supplierId: 1, createdAt: -1 });
-PurchaseReturnSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseReturnSchema.index({ createdAt: -1, _id: -1 });
+PurchaseReturnSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
+
+/** What one supplier credit note settles across purchase returns (core `return-credit-note.ts`). */
+export interface SupplierReturnNoteDoc {
+	_id: string;
+	key: string;
+	supplierId: string;
+	number: string;
+	date: string;
+	totalPaise: number;
+	usedPaise: number;
+}
+
+/** One record per supplier credit note that settles purchase returns. Listed in `once-per.ts`. */
+export const SUPPLIER_RETURN_NOTE_KEY = { key: { key: 1 } } as const;
+
+/**
+ * `usedPaise` is a sum of the shares kept on the returns: it is written in the same transaction as each settlement, and a
+ * settlement is never changed or taken back, so the two never differ.
+ */
+const SupplierReturnNoteSchema = new Schema<SupplierReturnNoteDoc>(
+	{
+		_id: { type: String, required: true },
+		key: { type: String, required: true },
+		supplierId: { type: String, required: true },
+		number: { type: String, required: true },
+		date: { type: String, required: true },
+		totalPaise: { type: Number, required: true },
+		usedPaise: { type: Number, required: true },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.SupplierReturnNote },
+);
+SupplierReturnNoteSchema.index(SUPPLIER_RETURN_NOTE_KEY.key, { unique: true });
+
+export const SupplierReturnNoteModel: Model<SupplierReturnNoteDoc> =
+	(models.SupplierReturnNote as Model<SupplierReturnNoteDoc>) ??
+	model<SupplierReturnNoteDoc>('SupplierReturnNote', SupplierReturnNoteSchema);
+
+/* ------------------------------------------------------------------ the register of supplier papers */
+
+/** One key of the register: which document holds it. The holder's fields are a copy, written with the claim. */
+export interface SupplierBillKeyDoc {
+	_id: string;
+	key: string;
+	holderKind: string;
+	holderId: string;
+	holderParentId: string | null;
+	holderNumber: string | null;
+	paperNumber: string;
+	claimedAt: string;
+}
+
+/**
+ * "A supplier paper is in the books once" (core `bill-register.ts`): a key is held by one document, whichever kind
+ * of document it is. Listed in `once-per.ts`.
+ */
+export const SUPPLIER_BILL_KEY = { key: { key: 1 } } as const;
+
+const SupplierBillKeySchema = new Schema<SupplierBillKeyDoc>(
+	{
+		_id: { type: String, required: true },
+		key: { type: String, required: true },
+		holderKind: { type: String, required: true },
+		holderId: { type: String, required: true },
+		holderParentId: { type: String, default: null },
+		holderNumber: { type: String, default: null },
+		paperNumber: { type: String, default: '' },
+		claimedAt: { type: String, required: true },
+	},
+	{ versionKey: false, timestamps: false, collection: COLLECTION_NAMES.SupplierBillKey },
+);
+SupplierBillKeySchema.index(SUPPLIER_BILL_KEY.key, { unique: true });
+SupplierBillKeySchema.index({ holderKind: 1, holderId: 1 });
+
+export const SupplierBillKeyModel: Model<SupplierBillKeyDoc> =
+	(models.SupplierBillKey as Model<SupplierBillKeyDoc>) ??
+	model<SupplierBillKeyDoc>('SupplierBillKey', SupplierBillKeySchema);
 
 /* ------------------------------------------------------------------ stock */
 
@@ -233,11 +354,8 @@ const StockAdjustmentSchema = new Schema<AggregateDoc>(
 	// Filters name fields this loose schema doesn't declare (totals, lines, decisions, search): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.StockAdjustment },
 );
-StockAdjustmentSchema.index({ status: 1, requestedAt: -1 });
-StockAdjustmentSchema.index(
-	{ requestKey: 1 },
-	{ unique: true, partialFilterExpression: { requestKey: { $type: 'string' } } },
-);
+StockAdjustmentSchema.index({ status: 1, requestedAt: -1, _id: -1 });
+StockAdjustmentSchema.index({ requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: IS_TEXT } });
 StockAdjustmentSchema.index({ variantId: 1, requestedAt: -1 });
 
 export const StockAdjustmentModel: Model<AggregateDoc> =
@@ -278,7 +396,8 @@ export const OpeningStockModel: Model<AggregateDoc> =
 
 /** The purchases-and-stock settings: one document, `_id: 'inventory'`. */
 const InventorySettingsSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true } },
+	// `updatedAt` is declared so the stale-save filter keeps it (strict queries drop undeclared paths).
+	{ _id: { type: String, required: true }, updatedAt: { type: String, default: null } },
 	{ ...loose, collection: COLLECTION_NAMES.InventorySettings },
 );
 

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -12,6 +13,7 @@ import { apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
@@ -20,7 +22,6 @@ import { newKey } from './template-builder';
 import type { BusinessKind, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
 
 const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Accounts templates › a tax rule set (accounts templates plan AT5): its entries as the drawn table
@@ -30,7 +31,7 @@ const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString()
  */
 @Component({
 	selector: 'app-rule-set-builder',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './rule-set-builder.html',
 })
 export class RuleSetBuilderPage {
@@ -66,10 +67,14 @@ export class RuleSetBuilderPage {
 	}));
 
 	readonly content = signal<TaxRuleSetContent | null>(null);
-	readonly validFrom = signal(today());
+	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
-	readonly selected = signal<string | null>(null);
+	/**
+	 * The open entry, by its place in the list. Never by its key: a key may repeat with other dates (F-01: a rule's law
+	 * dates each have an entry of their own), and a change to one period must leave the others as they are.
+	 */
+	readonly selected = signal<number | null>(null);
 	readonly comparing = signal(false);
 	readonly dirty = signal(false);
 	readonly busy = signal(false);
@@ -78,7 +83,7 @@ export class RuleSetBuilderPage {
 	/** The newest version (Compare with it) and the one Publish makes. */
 	readonly latest = computed(() => this.template.data()?.versions.length ?? 0);
 	readonly nextVersion = computed(() => this.latest() + 1);
-	readonly entry = computed(() => this.content()?.entries.find((row) => row.key === this.selected()));
+	readonly entry = computed(() => this.content()?.entries.find((_, at) => at === this.selected()));
 	/** What the set lists (AT5-D1): the reverse-charge list as drawn, TDS sections (AT5b) or limits (AT5c). */
 	readonly list = computed<TaxRuleList>(() => this.content()?.list ?? 'reverseCharge');
 	/** The first column's and the code column's names for the list. */
@@ -87,11 +92,22 @@ export class RuleSetBuilderPage {
 	);
 	readonly codeKey = computed(() => (this.list() === 'tds' ? 'rs_section' : 'rs_sac'));
 	readonly pers: readonly NonNullable<TaxRuleEntry['limitPer']>[] = ['payment', 'month', 'year'];
-	/** Keys the newest version already has: they stay as they are (self-invoices keep the rule by key). */
+	/** The keys of the newest version's entries, one for each entry: a key with two periods is there twice. */
 	private readonly published = computed(() => {
 		const versions = this.template.data()?.versions ?? [];
 		const latest = versions[versions.length - 1]?.content;
-		return new Set(latest?.kind === 'taxRules' ? latest.entries.map((row) => row.key) : []);
+		return latest?.kind === 'taxRules' ? latest.entries.map((row) => row.key) : [];
+	});
+	/**
+	 * Whether the open entry is one the newest version does not have. A published entry keeps its key and is never removed
+	 * (self-invoices keep the rule by key). New entries stand after the published ones, so of the entries with this key
+	 * the first ones are the published ones, as many as the newest version has.
+	 */
+	readonly isNew = computed(() => {
+		const key = this.entry()?.key;
+		const above = (this.content()?.entries ?? []).slice(0, this.selected() ?? 0);
+		const same = above.filter((row) => row.key === key).length;
+		return same >= this.published().filter((each) => each === key).length;
 	});
 
 	constructor() {
@@ -101,8 +117,11 @@ export class RuleSetBuilderPage {
 			untracked(() => {
 				const versions = template.versions;
 				const start = template.draft?.content ?? versions[versions.length - 1]?.content ?? null;
+				const open = this.place();
 				this.content.set(start?.kind === 'taxRules' ? start : null);
-				this.validFrom.set(template.draft?.validFrom ?? today());
+				// A save made elsewhere may have moved the rows: the form stays open only on the entry it was on.
+				if (this.place() !== open) this.selected.set(null);
+				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);
@@ -110,8 +129,10 @@ export class RuleSetBuilderPage {
 		});
 	}
 
-	isNew(key: string): boolean {
-		return !this.published().has(key);
+	/** The open entry's key and first day: what tells it from the other periods of its key. */
+	private place(): string {
+		const entry = this.entry();
+		return entry ? `${entry.key} ${entry.from}` : '';
 	}
 
 	/** "All" or the kinds an entry is for. */
@@ -125,9 +146,17 @@ export class RuleSetBuilderPage {
 		this.dirty.set(true);
 	}
 
-	/** A due-date rule in words: "day 20, 1 month after", the States it covers, and the month an extension is for. */
+	/**
+	 * A due-date rule in words: "day 20, 1 month after" or "30 days after the period ends", the States it covers, and the
+	 * month an extension is for.
+	 */
 	dueText(entry: TaxRuleEntry): string {
 		const due = entry.due as NonNullable<TaxRuleEntry['due']>;
+		if (due.daysAfter != null)
+			return this.transloco.translate(due.period ? 'rs_due_extension_days' : 'rs_due_rule_days', {
+				days: due.daysAfter,
+				period: due.period ?? '',
+			});
 		return this.transloco.translate(due.period ? 'rs_due_extension' : 'rs_due_rule', {
 			day: due.day,
 			months: due.monthsAfter,
@@ -138,7 +167,8 @@ export class RuleSetBuilderPage {
 
 	addEntry(): void {
 		const name = this.transloco.translate('rs_new_entry');
-		const key = newKey(name, new Set(this.content()?.entries.map((row) => row.key)));
+		const rows = this.content()?.entries ?? [];
+		const key = newKey(name, new Set(rows.map((row) => row.key)));
 		this.edit((entries) => [
 			...entries,
 			{
@@ -161,18 +191,18 @@ export class RuleSetBuilderPage {
 						: null,
 			},
 		]);
-		this.choose(key);
+		this.choose(rows.length);
 	}
 
 	/** A row picked or added: its editor opens below the whole table, in view with the cursor in it (ib-off). */
-	choose(key: string): void {
-		this.selected.set(key);
+	choose(at: number): void {
+		this.selected.set(at);
 		revealOpened(document, 'rs_name');
 	}
 
-	/** One field of a due-date rule changed. */
-	patchDue(entry: TaxRuleEntry, change: Partial<NonNullable<TaxRuleEntry['due']>>): void {
-		this.patch(entry.key, { due: { ...(entry.due as NonNullable<TaxRuleEntry['due']>), ...change } });
+	/** One field of the open due-date rule changed. */
+	patchDue(change: Partial<NonNullable<TaxRuleEntry['due']>>): void {
+		this.patch({ due: { ...(this.entry()?.due as NonNullable<TaxRuleEntry['due']>), ...change } });
 	}
 
 	/** "19, 27 ,x" → the two-digit State codes in it. */
@@ -183,9 +213,9 @@ export class RuleSetBuilderPage {
 			.filter((part) => /^\d{2}$/.test(part));
 	}
 
-	patch(key: string, change: Partial<TaxRuleEntry>): void {
-		this.edit((entries) => entries.map((row) => (row.key === key ? { ...row, ...change } : row)));
-		this.selected.set(change.key ?? key);
+	/** The open entry changed: that one alone, whatever other entries have its key. */
+	patch(change: Partial<TaxRuleEntry>): void {
+		this.edit((entries) => entries.map((row, at) => (at === this.selected() ? { ...row, ...change } : row)));
 	}
 
 	/** "₹30,000 a payment", "₹25,00,000", or a dash when the limit isn't set. */
@@ -196,30 +226,40 @@ export class RuleSetBuilderPage {
 	}
 
 	/** A limit typed in rupees; an empty box clears it. */
-	limit(key: string, value: number | string | null): void {
-		this.patch(key, { limitINR: value === '' || value === null ? null : Math.max(0, Number(value)) });
+	limit(value: number | string | null): void {
+		this.patch({ limitINR: value === '' || value === null ? null : Math.max(0, Number(value)) });
 	}
 
-	/** An expense role typed as a key ("legal_fees"); anything else clears it. */
-	role(key: string, text: string): void {
-		const role = text.trim();
-		this.patch(key, { expenseRole: ROLE.test(role) ? role : null });
+	/** An entry's expense roles as they are typed: the one it posts to, then the others that are asked about. */
+	rolesText(entry: TaxRuleEntry): string {
+		return [entry.expenseRole, ...(entry.alsoRoles ?? [])].filter(Boolean).join(', ');
+	}
+
+	/**
+	 * The expense roles typed as keys ("freight_inward, courier_charges"): the first is the one a self-invoice posts to, and
+	 * a bill's line on any of them is asked about. What isn't a key is left out; none clears them.
+	 */
+	role(text: string): void {
+		const roles = [...new Set(text.split(',').map((part) => part.trim()))].filter((role) => ROLE.test(role));
+		const [expenseRole = null, ...alsoRoles] = roles;
+		this.patch({ expenseRole, alsoRoles: alsoRoles.length ? alsoRoles : undefined });
 	}
 
 	/** "All kinds", or each kind ticked on its own (starting from every kind when "All" is unticked). */
-	allKinds(key: string, all: boolean): void {
-		this.patch(key, { kinds: all ? null : [...this.kinds] });
+	allKinds(all: boolean): void {
+		this.patch({ kinds: all ? null : [...this.kinds] });
 	}
 
-	toggleKind(entry: TaxRuleEntry, kind: BusinessKind, on: boolean): void {
-		const kinds = (entry.kinds ?? []).filter((each) => each !== kind);
-		this.patch(entry.key, {
+	toggleKind(kind: BusinessKind, on: boolean): void {
+		const kinds = (this.entry()?.kinds ?? []).filter((each) => each !== kind);
+		this.patch({
 			kinds: on ? this.kinds.filter((each) => each === kind || kinds.includes(each)) : kinds,
 		});
 	}
 
-	remove(key: string): void {
-		this.edit((entries) => entries.filter((row) => row.key !== key));
+	/** The open entry taken out: that one alone, whatever other entries have its key. */
+	remove(): void {
+		this.edit((entries) => entries.filter((_, at) => at !== this.selected()));
 		this.selected.set(null);
 	}
 

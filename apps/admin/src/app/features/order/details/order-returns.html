@@ -11,8 +11,11 @@
 					type="button"
 					class="btn btn-theme btn-sm"
 					id="ret_start_open"
-					[disabled]="!v.windowOpen"
-					[title]="(v.windowOpen ? 'ret_start' : 'ret_window_closed_short') | transloco"
+					[disabled]="!v.windowOpen || !!fromAbroad()"
+					[title]="
+						(fromAbroad() ? 'ret_abroad_short' : v.windowOpen ? 'ret_start' : 'ret_window_closed_short')
+							| transloco: { home: fromAbroad()?.home }
+					"
 					(click)="open(startModal)"
 				>
 					<i class="ri-arrow-go-back-line"></i>
@@ -36,8 +39,9 @@
 		<div class="alert alert-info d-flex gap-2 py-2">
 			<i class="ri-time-line mt-1"></i>
 			<div>
-				@if (split() && parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} }
-				@else if (!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
+				@if (fromAbroad(); as abroad) { {{ 'ret_abroad' | transloco: abroad }} } @else if (split() &&
+				parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} } @else if
+				(!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
 				'ret_window_open' | transloco: { date: day(v.windowEnds) } }} } @else { {{ 'ret_window_closed' |
 				transloco: { date: day(v.windowEnds) } }} } {{ 'ret_deadline' | transloco: { invoice: v.invoiceNumber,
 				date: day(v.deadline) } }}
@@ -52,7 +56,8 @@
 				<small class="text-muted ms-1">
 					{{ parcel.courier.split(' · ')[0] }} · {{ (parcelItems(parcel) === 1 ? 'ret_parcel_items_one' :
 					'ret_parcel_items') | transloco: { count: parcelItems(parcel) } }} · {{ (parcel.delivered ?
-					'ret_parcel_delivered' : 'ret_parcel_shipped') | transloco }}
+					'ret_parcel_delivered' : parcel.status === 'returned' ? 'ret_parcel_returned' : parcel.status ===
+					'lost' ? 'ret_parcel_lost' : 'ret_parcel_shipped') | transloco }}
 				</small>
 			</span>
 			@if (v.invoiceId) { @if (parcel.delivered) { @if (canReturn()) {
@@ -60,7 +65,15 @@
 				appActsAt
 				type="button"
 				class="btn btn-outline btn-sm"
-				[disabled]="!parcel.windowOpen"
+				[disabled]="!parcel.windowOpen || !!fromAbroad()"
+				[title]="
+					(fromAbroad()
+						? 'ret_abroad_short'
+						: parcel.windowOpen
+							? 'ret_start'
+							: 'ret_window_closed_short'
+					) | transloco: { home: fromAbroad()?.home }
+				"
 				(click)="open(startModal, parcel)"
 			>
 				{{ 'ret_start' | transloco }}
@@ -121,10 +134,10 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'ret_document' | transloco }}</th>
-						<th>{{ 'ret_number' | transloco }}</th>
-						<th>{{ 'status' | transloco }}</th>
-						<th class="text-end">{{ 'ret_amount' | transloco }}</th>
+						<th class="holds-label">{{ 'ret_document' | transloco }}</th>
+						<th class="holds-number">{{ 'ret_number' | transloco }}</th>
+						<th class="holds-label">{{ 'status' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_amount' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -207,7 +220,7 @@
 					</div>
 					<div>
 						<span class="d-block text-muted">{{ 'ret_price' | transloco }}</span>
-						<b>{{ rupees(row.unitPriceINR * perShown(row)) }}</b>
+						<b>{{ rupees(priceOf(row)) }}</b>
 					</div>
 					<div>
 						<label
@@ -224,7 +237,7 @@
 							[id]="'ret_now_card_' + row.lineId"
 							[max]="(row.bought - row.returnedBefore) / perShown(row)"
 							[step]="1 / perShown(row)"
-							[disabled]="!row.returnable || row.bought <= row.returnedBefore"
+							[disabled]="!canPick(row)"
 							[class.is-invalid]="!!nowProblem(row)"
 							[ngModel]="nowShown(row)"
 							(ngModelChange)="setQuantity(row.lineId, $event, row.unit)"
@@ -241,18 +254,25 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'inv_item' | transloco }}</th>
-						<th>{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}</th>
-						<th>{{ 'ret_returned_before' | transloco }}</th>
-						<th>{{ 'ret_return_now' | transloco }}</th>
-						<th class="text-end">{{ 'ret_price' | transloco }}</th>
+						<th class="holds-name">{{ 'inv_item' | transloco }}</th>
+						<th class="holds-count">
+							{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}
+						</th>
+						<th class="holds-count">{{ 'ret_returned_before' | transloco }}</th>
+						<th class="holds-entry">{{ 'ret_return_now' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_price' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (row of returnRows(); track row.lineId) {
 					<tr>
 						<td>
-							{{ row.title }}
+							<span
+								class="name-lines"
+								[title]="row.title"
+							>
+								{{ row.title }}
+							</span>
 							<small class="text-muted d-block">
 								{{ (row.returnable ? 'ret_can_return' : 'ret_cannot_return') | transloco }}
 							</small>
@@ -267,7 +287,7 @@
 								min="0"
 								[max]="(row.bought - row.returnedBefore) / perShown(row)"
 								[step]="1 / perShown(row)"
-								[disabled]="!row.returnable || row.bought <= row.returnedBefore"
+								[disabled]="!canPick(row)"
 								[attr.aria-label]="('ret_return_now' | transloco) + ': ' + row.title"
 								[class.is-invalid]="!!nowProblem(row)"
 								[ngModel]="nowShown(row)"
@@ -278,7 +298,7 @@
 							<div class="invalid-feedback">{{ problem.key | transloco: problem.params }}</div>
 							}
 						</td>
-						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * perShown(row)) }}</td>
+						<td class="text-end text-nowrap">{{ rupees(priceOf(row)) }}</td>
 					</tr>
 					}
 				</tbody>
@@ -296,7 +316,7 @@
 					class="form-select"
 					id="ret_reason"
 					[ngModel]="reason()"
-					(ngModelChange)="reason.set($event)"
+					(ngModelChange)="setReason($event)"
 				>
 					@for (r of reasons; track r) {
 					<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>
@@ -419,17 +439,24 @@
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>
-						<th>{{ 'inv_item' | transloco }}</th>
-						<th class="text-end">{{ 'ret_paid' | transloco }}</th>
-						<th>{{ 'ret_lower_by' | transloco }}</th>
-						<th class="text-end">{{ 'ret_new_price' | transloco }}</th>
+						<th class="holds-name">{{ 'inv_item' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_paid' | transloco }}</th>
+						<th class="holds-entry">{{ 'ret_lower_by' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'ret_new_price' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
 					@for (row of v.returnable; track row.lineId) {
 					<tr>
-						<td>{{ row.title }}</td>
-						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * row.bought) }}</td>
+						<td>
+							<span
+								class="name-lines"
+								[title]="row.title"
+							>
+								{{ row.title }}
+							</span>
+						</td>
+						<td class="text-end text-nowrap">{{ rupees(worth(row, row.bought)) }}</td>
 						<td>
 							<div class="input-group input-group-sm">
 								<span class="input-group-text">₹</span>
@@ -445,7 +472,7 @@
 							</div>
 						</td>
 						<td class="text-end text-nowrap">
-							{{ rupees(row.unitPriceINR * row.bought - (lowerBy()[row.lineId] ?? 0)) }}
+							{{ rupees(worth(row, row.bought) - (lowerBy()[row.lineId] ?? 0)) }}
 						</td>
 					</tr>
 					}

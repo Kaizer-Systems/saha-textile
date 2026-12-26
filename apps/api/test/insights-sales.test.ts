@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { bucketSums, InsightsSalesService, titleOf, totalsOf } from '../src/insights/insights-sales.service';
 
 import { context, fakeRepo, NOW, principal, SETTINGS, sums } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
 
 /** Business Insights: Overview, Sales, Customers, Money, and the Deep dive groups A, D, E, F and G. */
 
@@ -60,10 +63,13 @@ describe('overview and series', () => {
 			grouped: vi.fn(async (slice: { range: { from: string } }, dim: string | null) =>
 				dim === 'day'
 					? [
-							day('2026-11-02', { sales: 1000, orders: 2, pieces: 3, newCustomers: 1 }),
-							day('2026-11-03', { sales: 500, orders: 1 }),
+							day('2026-11-02', { sales: 1000, orders: 2, pieces: 3, newCustomers: 1, customers: 2 }),
+							day('2026-11-03', { sales: 500, orders: 1, customers: 1 }),
 						]
-					: [day(null, { sales: 800, orders: 2 })],
+					: slice.range.from.startsWith('2026')
+						? // One of the first day's two customers bought again on the second: two customers, not three.
+							[day(null, { sales: 1500, orders: 3, pieces: 3, newCustomers: 1, customers: 2 })]
+						: [day(null, { sales: 800, orders: 2, customers: 2 })],
 			),
 			returnsByDay: vi.fn(async (slice: { range: { from: string } }) =>
 				slice.range.from === '2026-11-01'
@@ -73,8 +79,9 @@ describe('overview and series', () => {
 		});
 		const { sales } = service(repo);
 		const out = await sales.overview(OWNER, q());
-		expect(out.totals).toMatchObject({ sales: 1500, orders: 3, returns: 100, margin: 0 });
-		expect(out.compareTotals).toMatchObject({ sales: 800, returns: 50 });
+		expect(out.totals).toMatchObject({ sales: 1500, orders: 3, customers: 2, newCustomers: 1, returns: 100 });
+		expect(out.totals.margin).toBe(0);
+		expect(out.compareTotals).toMatchObject({ sales: 800, customers: 2, returns: 50 });
 		expect(out.granularity).toBe('day');
 		expect(out.spark.find((point) => point.start === '2026-11-03')).toMatchObject({ sales: 500, returns: 100 });
 		expect(out.spark.find((point) => point.start === '2026-11-10')).toMatchObject({ sales: 0, returns: 0 });
@@ -130,6 +137,46 @@ describe('overview and series', () => {
 		);
 		expect(plain.comparePoints).toEqual([]);
 		expect(plain.granularity).toBe('month');
+	});
+
+	it('counts a customer once in each week, however many days they bought on', async () => {
+		const repo = fakeRepo({
+			// Both days of the week of 7 September hold the same customer: the days add up to three.
+			grouped: vi.fn(async () => [
+				day('2026-09-08', { sales: 10, orders: 1, customers: 1 }),
+				day('2026-09-10', { sales: 20, orders: 2, customers: 2 }),
+			]),
+			customerOrders: vi.fn(async (slice: { range: { from: string } }) =>
+				slice.range.from.startsWith('2026')
+					? [
+							{
+								customerId: 'c1',
+								orders: [
+									{ day: '2026-09-08', sales: 10 },
+									{ day: '2026-09-10', sales: 15 },
+								],
+							},
+							{ customerId: 'c2', orders: [{ day: '2026-09-10', sales: 5 }] },
+						]
+					: [{ customerId: 'c1', orders: [{ day: '2025-09-02', sales: 5 }] }],
+			),
+		});
+		const out = await service(repo).sales.series(
+			OWNER,
+			q({ preset: 'custom', from: '2026-09-02', to: '2026-11-28', measure: 'customers', granularity: 'week' }),
+		);
+		expect(out.points.slice(0, 3)).toEqual([
+			{ start: '2026-09-02', value: 0 },
+			{ start: '2026-09-07', value: 2 },
+			{ start: '2026-09-14', value: 0 },
+		]);
+		// Last year's days sit on this year's dates; one before the first full week stays in the first bucket.
+		expect(out.comparePoints[0]).toEqual({ start: '2026-09-02', value: 1 });
+		const alone = await service(repo).sales.series(
+			OWNER,
+			q({ preset: 'last_30_days', compare: 'none', measure: 'customers' }),
+		);
+		expect(alone.comparePoints).toEqual([]);
 	});
 
 	it('refuses a cost figure without stock.cost', async () => {
@@ -355,8 +402,8 @@ describe('A, why sales moved', () => {
 		const repo = fakeRepo({
 			grouped: vi.fn(async (slice: { range: { from: string } }) =>
 				slice.range.from.startsWith('2026')
-					? [day('p1', { pieces: 12, sales: 1320 })]
-					: [day('p1', { pieces: 10, sales: 1000 })],
+					? [day('p1', { measured: 12, sales: 1320 })]
+					: [day('p1', { measured: 10, sales: 1000 })],
 			),
 		});
 		const out = await service(repo).sales.bridge(OWNER, q({ compare: 'none' }));
@@ -573,7 +620,16 @@ describe('E, money', () => {
 				day(
 					null,
 					slice.filters.market
-						? { sales: 2000, gst: 100, cost: 800, fees: 20, markup: 60, orders: 2 }
+						? {
+								sales: 2000,
+								gst: 100,
+								cost: 800,
+								shipping: 2100,
+								shippingGst: 100,
+								fees: 20,
+								markup: 60,
+								orders: 2,
+							}
 						: { orders: 4 },
 				),
 			]),
@@ -584,23 +640,64 @@ describe('E, money', () => {
 			compare: 'none',
 			market: 'abroad',
 		} as never);
+		// No bill names a parcel: ₹200 of courier bills over all four orders, and the answer says it is that average.
+		// 1,000 − 50 − 400 + (2,100 − 100) ÷ 2 of delivery − 50 − 10 − 20 + 30
 		expect(out).toMatchObject({
 			orders: 2,
 			bill: 1000,
 			gst: 50,
 			cost: 400,
+			delivery: 1000,
 			courier: 50,
+			courierFrom: 'average',
 			fees: 10,
 			packing: 20,
 			markup: 30,
-			left: 500,
+			left: 1500,
 		});
+		// The bills name the parcels of one of the two orders abroad, ₹3,000: that is what sending one abroad costs.
+		const billed = vi.fn(async () => ({ orders: 1, amount: 3000 }));
+		const own = await service(fakeRepo({ ...repo, courierBilled: billed })).sales.unitEconomics(OWNER, {
+			preset: 'this_month',
+			compare: 'none',
+			market: 'abroad',
+		} as never);
+		expect(own).toMatchObject({ courier: 3000, courierFrom: 'parcels', left: -1450 });
+		expect(billed).toHaveBeenCalledWith({ range: out.range, filters: { market: 'abroad' } });
+		// The books hold ₹500 of gateway charges, ₹30 of it PayPal's: the rest is what India's two orders cost to be paid.
+		const india = await service(
+			fakeRepo({
+				grouped: vi.fn(async (slice: { filters: { market?: string } }) => [
+					day(null, slice.filters.market ? { sales: 2000, orders: 2 } : { orders: 4, fees: 30 }),
+				]),
+				expenses: vi.fn(async () => [
+					{
+						groupId: 'g2',
+						groupName: 'Indirect',
+						ledgerId: 'l9',
+						ledgerName: 'Gateway charges',
+						systemKey: 'gateway_charges',
+						amount: 500,
+					},
+				]),
+			}),
+		).sales.unitEconomics(OWNER, { preset: 'this_month', compare: 'none', market: 'india' } as never);
+		// 1,000 − (500 − 30) ÷ 2 − 20 of packing
+		expect(india).toMatchObject({ bill: 1000, fees: 235, left: 745 });
 		const empty = await service(fakeRepo()).sales.unitEconomics(principal(['insights.index', 'stock.cost']), {
 			preset: 'this_month',
 			compare: 'none',
 			market: 'india',
 		} as never);
-		expect(empty).toMatchObject({ orders: 0, bill: 0, courier: 0 });
+		// Without Accounts the courier's cost is not worked out, and the answer says so.
+		expect(empty).toMatchObject({ orders: 0, bill: 0, courier: 0, courierFrom: 'hidden' });
+		expect(
+			await service(fakeRepo()).sales.unitEconomics(OWNER, {
+				preset: 'this_month',
+				compare: 'none',
+				market: 'india',
+			} as never),
+		).toMatchObject({ courier: 0, courierFrom: 'none' });
 		await expect(
 			service().sales.unitEconomics(NO_COST, { preset: 'this_month', compare: 'none', market: 'india' } as never),
 		).rejects.toBeInstanceOf(ForbiddenException);
@@ -608,21 +705,53 @@ describe('E, money', () => {
 
 	it('walks from what was paid down to profit, using the books', async () => {
 		const repo = fakeRepo({
-			grouped: vi.fn(async () => [day(null, { sales: 10000, gst: 500, cost: 4000, fees: 77, orders: 10 })]),
-			returnsByDay: vi.fn(async () => [{ day: '2026-11-03', amount: 400, pieces: 1 }]),
+			grouped: vi.fn(async () => [
+				day(null, {
+					sales: 10000,
+					gst: 500,
+					cost: 4000,
+					shipping: 315,
+					shippingGst: 15,
+					fees: 77,
+					orders: 10,
+				}),
+			]),
+			// Credit notes of the dates: a saree back on the shelf, a price cut, and a lost parcel the courier paid 100 for.
+			creditsByPart: vi.fn(async () => [
+				{ part: 'returned', credited: 420, gst: 20, cost: 150, claims: 0, delivery: 0 },
+				{ part: 'price_cut', credited: 105, gst: 5, cost: 0, claims: 0, delivery: 0 },
+				{ part: 'undelivered', credited: 315, gst: 15, cost: 0, claims: 100, delivery: 50 },
+			]),
 			expenses: vi.fn(async () => books),
 		});
 		const out = await service(repo).sales.profit(OWNER, q());
 		expect(out).toMatchObject({
 			paid: 10000,
-			returns: 400,
-			gst: 500,
-			cost: 4000,
+			returns: 420,
+			priceCuts: 105,
+			undelivered: 215,
+			// 500 less the 40 of GST given back; 4,000 less the 150 of cost back on the shelf.
+			gst: 460,
+			cost: 3850,
+			// ₹300 of delivery before GST, less the 50 given back with the lost parcel.
+			delivery: 250,
 			couriers: 200,
 			fees: 50,
 			packing: 200,
 			running: 1025,
-			profit: 3625,
+			// 10,000 − 420 − 105 − 215 − 460 − 3,850 + 250 − 200 − 50 − 200 − 1,025
+			profit: 3725,
+			filtered: false,
+		});
+		// One filter: the shop's couriers (200) and running costs (1,025) stay out, and the charges are the payments' own 77.
+		// 10,000 − 420 − 105 − 215 − 460 − 3,850 + 250 − 77 − 200
+		expect(await service(repo).sales.profit(OWNER, q({ market: 'abroad' }))).toMatchObject({
+			filtered: true,
+			couriers: 0,
+			running: 0,
+			fees: 77,
+			packing: 200,
+			profit: 4923,
 		});
 		const noBooks = await service(
 			fakeRepo({ grouped: vi.fn(async () => [day(null, { sales: 100, fees: 7 })]) }),
@@ -777,8 +906,9 @@ describe('G, demand', () => {
 			alerts: vi.fn(async () => new Map([['p1', 2]])),
 			searchClicks: vi.fn(async () => new Map([['p2', 9]])),
 			stock: vi.fn(async () => [
-				{ productId: 'p1', variantId: 'v1' },
-				{ productId: 'p9', variantId: 'v9' },
+				{ productId: 'p1', variantId: 'v1', onSale: true },
+				{ productId: 'p1', variantId: 'v2', onSale: false },
+				{ productId: 'p9', variantId: 'v9', onSale: true },
 			]),
 			balances: vi.fn(async () => new Map([['v1', [0, 0, 3]]])),
 		});

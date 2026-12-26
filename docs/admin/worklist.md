@@ -4,18 +4,22 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
     - apps/api/src/payroll/worklist.ts
+    - apps/api/src/catalog/hsn-rate-check.service.ts
+    - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/payroll/setup-checks.ts
     - apps/api/src/cash/cash-moves.service.ts
+    - apps/api/src/cash/cash.service.ts
     - apps/api/src/disputes/payment-disputes.service.ts
     - apps/api/src/disputes/refund-reask.ts
     - apps/api/src/admin-orders/money-held.service.ts
     - apps/api/src/accounts-templates/template-installs.service.ts
     - apps/api/src/page-builder/page-go-live.service.ts
+    - packages/adapters-db-mongo/src/repositories/location-use.repository.ts
     - packages/contracts/src/worklist.ts
 ---
 
@@ -35,7 +39,7 @@ Filters:
 - **All** and one tab per area with its count: **Attendance and leave**, **Payroll**, **Stock**, **Orders**, **Purchases and cash**, **Accounts**, **Pages and content**, **Access** and **Setup to finish**.
 - **Approve**, **Fix** and **Check**, the three things a row can need.
 
-The table shows **Needs** (a coloured pill), **From** (the area), **What**, **Asked by** (the person's name) and **Since**, newest first; its columns size to what they hold and the table scrolls sideways on a narrow screen. Dates in **What** read in words ("Thu, 19 Nov 2026", "18–19 Dec 2026") and a change to a day names both statuses (a day nobody marked reads "Not marked", as in "Not marked → Present"). A leave asked over several days is one row, with its first and last day and how many days; a half day says so. Each row's actions are icons in one row, each named on hover: **Open** (an eye), which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once, for every day a leave request asked for. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
+The table shows **Needs** (a coloured pill), **From** (the area), **What**, **Asked by** (the person's name) and **Since**, newest first; its columns size to what they hold, and on a tablet or a phone each row is a card (see [Column widths](./forms-tables-and-crud.md#column-widths)). Dates in **What** read in words ("Thu, 19 Nov 2026", "18–19 Dec 2026") and a change to a day names both statuses (a day nobody marked reads "Not marked", as in "Not marked → Present"). A leave asked over several days is one row, with its first and last day and how many days; a half day says so. Each row's actions are icons in one row, each named on hover: **Open** (an eye), which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once, for every day a leave request asked for. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
 
 When nothing waits, the page reads **Nothing waits on you.**
 
@@ -52,9 +56,12 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `opening_leave_over_cap`                                       | Payroll    | Check   | `payroll.edit`                              | Tick accepts as it is; the cross opens the employee form to correct it |
 | `stock_approval`                                               | Stock      | Approve | `stock.approve`                             | No (opens the approvals page)                                          |
 | `transfer_request`                                             | Stock      | Approve | `transfer.manage`                           | Yes                                                                    |
-| `money_held`                                                   | Orders     | Check   | `order.edit` and `refund.action`            | No (opens the order)                                                   |
+| `stock_below_zero`                                             | Stock      | Check   | `stock.adjust`                              | No (opens the stock item)                                              |
+| `money_held`                                                   | Orders     | Check   | `order.index` and `refund.action`           | No (opens the order)                                                   |
 | `order_waiting`                                                | Orders     | Approve | `order.edit`                                | No (opens the order)                                                   |
+| `invoice_not_sent`                                             | Orders     | Check   | `order.index` and `order.send`              | No (opens the order)                                                   |
 | `expense_claim`                                                | Purchases  | Approve | `cash.manage`                               | No (decided on its own page)                                           |
+| `pay_by_law`                                                   | Purchases  | Fix     | `purchase.payment`                          | No (opens the bill)                                                    |
 | `cash_over_limit`, `cash_deposit`, `cash_move`, `cash_receive` | Purchases  | per row | `cash.count` or `cash.manage`               | Deposits and moves answer in the row                                   |
 | `layout_review`                                                | Content    | Approve | The go-live permission of the layout's page | No                                                                     |
 | `layout_waiting`                                               | Content    | Check   | The go-live permission of the layout's page | No                                                                     |
@@ -65,12 +72,28 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `dispute_to_confirm`                                           | Accounts   | Check   | `accounts.post`                             | No                                                                     |
 | `write_off_to_approve`                                         | Accounts   | Approve | A super admin                               | Yes                                                                    |
 | `refund_waiting`                                               | Accounts   | Check   | `refund.action`                             | No (opens the refund voucher)                                          |
+| `bank_below_zero`                                              | Accounts   | Check   | `accounts.post`                             | No (opens the bank account)                                            |
+| `reversal_waiting`                                             | Accounts   | Fix     | `accounts.post`                             | No (opens the voucher)                                                 |
+| `hsn_no_rate`                                                  | Accounts   | Fix     | `product.edit`                              | No (opens the product)                                                 |
+| `addon_template_gone`                                          | Content    | Fix     | `product.edit`                              | No (opens the product)                                                 |
 
-A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, missing PF and ESI numbers on the last payroll, or the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)).
+A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, people whose pay from before the books start is not brought in ([Employees and pay](../payroll/employees-and-pay.md#pay-from-before-the-books-start)), missing payment gateway keys for the environment, MSG91 not set up, messages that can't go on a channel because their template isn't approved or has no MSG91 ID (one row for each channel, naming the messages; it opens Settings › Notification settings), missing PF and ESI numbers on the last payroll, the go-live question on document numbers left unanswered (it opens [Settings › Document numbering](./document-numbering.md)), the day the books start not set, or set and waiting for a person to confirm it (it opens Settings › Company), Tax invoices switched off in a shop that has an active GST registration (it opens Settings › Features; until it is on, no order can be invoiced or packed and the counter cannot sell), or saved order settings that cannot be read, by name (what needs them waits: [Order settings](../business-flows/admin-ordering-and-zones.md#a-setting-that-cannot-be-read)).
 
-The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin. A refund row is a refund whose gateway has given no answer for `refundWaitingWorklistAfterDays` days, at the locations the person works at. The Orders rows are money held on an order for its buyer, waiting to be given back or used, and an order waiting for a manager to choose where it goes from. The template rows are a law update a release left for a person, a newer chart or report version to install, and a template the company's kind opens that was never installed.
+The `stock_below_zero` rows are the 50 items short for longest, one row for each item and location: the location has fewer pieces than are kept for orders or held there, so someone counts it, moves stock there or sends an order from elsewhere. They are worked out from the stock at each read. Items whose stock is not tracked are never listed.
 
-A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order and template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
+A `pay_by_law` row is a bill of a micro or small supplier in the last seven days the law gives to pay it, or past them ([Paying small suppliers in time](./purchases-and-stock.md#paying-small-suppliers-in-time)). The 50 first due are listed, at the locations the person works at, with the supplier, the bill, what is left on it and its last day. A row leaves when its bill is paid. A bill from before the books started opens the supplier's page.
+
+The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin. A refund row is a refund whose gateway has given no answer for `refundWaitingWorklistAfterDays` days, at the locations the person works at. The Orders rows are money held on an order for its buyer, waiting to be given back or used, an order waiting for a manager to choose where it goes from, and a tax invoice on credit that nobody has sent to its buyer, at the locations the person works at (the 50 due soonest): its payment reminders start with that first send ([Tax invoices](../accounts/tax-invoices.md#send-tax-invoice)). The row goes once the invoice is sent, or within the hour once it is paid. The template rows are a law update a release left for a person, a newer chart or report version to install, and a template the company's kind opens that was never installed.
+
+A `bank_below_zero` row is an active bank account the books show below zero, or an overdraft, cash credit or company card past its limit, with the day it went there and by how much now ([Cash](../accounts/cash.md#what-a-box-can-give)). It goes when the money that came in is recorded.
+
+A `reversal_waiting` row is a voucher whose **Reverse on** day has gone by and whose reversal the books have not taken ([General ledger](../accounts/general-ledger.md#vouchers)): no month up to today's takes it, or a ledger or location on it is switched off, or the cash box does not hold the money. It is shown to someone who may see every location on the voucher, and goes once the reversal is posted, by itself or by hand.
+
+An `hsn_no_rate` row is a live product with a variant sold under an HSN code that has no GST rate today, so its tax invoice can't be made: the code was changed on its category, or its rate ended. It names the code and the variant and opens the tab the code is on ([HSN and GST](./products.md#hsn-and-gst)). It goes when the code has a rate or the product is off the shop.
+
+An `addon_template_gone` row is a live product with an option made to measure whose add-on template has been deleted. The shop leaves those options off the page, because there are no limits to check a measurement against. The row opens the Inventory tab, where another template is chosen, and goes once the product names one that exists.
+
+A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute, order, stock, bank, reversal, HSN, measurement template and message template rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 
 ## API
 

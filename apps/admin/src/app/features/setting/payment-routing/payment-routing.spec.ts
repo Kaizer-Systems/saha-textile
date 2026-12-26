@@ -7,12 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { FxGateway } from '@core/fx/fx.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { PaymentRouting, nextBanks } from './payment-routing';
 
-import type { AdminPaymentRouting, PaymentRoutingWrite } from '@saha-textile/contracts';
+import type { AdminPaymentRouting, LocationChip, PaymentRoutingWrite } from '@saha-textile/contracts';
 
 const ROUTING: AdminPaymentRouting = {
 	settings: {
@@ -50,7 +51,12 @@ const ROUTING: AdminPaymentRouting = {
 const translate = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key}:${JSON.stringify(params)}` : key;
 
-async function setup(options: { routing?: 'never'; permissions?: string[]; opening?: string } = {}) {
+const BARASAT = { id: 'loc_b', name: 'Barasat', shortCode: 'BST' };
+const HOWRAH = { id: 'loc_h', name: 'Howrah', shortCode: 'HWH' };
+
+async function setup(
+	options: { routing?: 'never'; permissions?: string[]; opening?: string; chip?: Partial<LocationChip> } = {},
+) {
 	const gateway = {
 		routing: vi.fn(() => (options.routing === 'never' ? NEVER : of(ROUTING))),
 		saveRouting: vi.fn((write: PaymentRoutingWrite) =>
@@ -65,7 +71,14 @@ async function setup(options: { routing?: 'never'; permissions?: string[]; openi
 			{ provide: FxGateway, useValue: gateway },
 			{
 				provide: BanksGateway,
-				useValue: { list: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+				useValue: { choices: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+			},
+			{
+				provide: LocationsGateway,
+				useValue: {
+					chip: () =>
+						of({ current: null, choices: [BARASAT, HOWRAH], lookOnly: [], elsewhere: [], ...options.chip }),
+				},
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } },
@@ -98,6 +111,16 @@ describe('Settings › Payment method: the last cases', () => {
 		expect(page.changed()).toBe(false);
 		await page.save();
 		expect(gateway.saveRouting).not.toHaveBeenCalled();
+	});
+
+	it('is changed only by someone who may edit settings and works at every location', async () => {
+		expect((await setup()).page.canEdit()).toBe(true);
+		expect((await setup({ permissions: ['setting.index'] })).page.canEdit()).toBe(false);
+		// Can only look at Howrah, or has no access to it: the API refuses their change of the company's gateway.
+		expect((await setup({ chip: { choices: [BARASAT], lookOnly: [HOWRAH] } })).page.canEdit()).toBe(false);
+		expect((await setup({ chip: { choices: [BARASAT], elsewhere: [HOWRAH] } })).page.canEdit()).toBe(false);
+		// "Works at every location" holds in a shop whose locations are all switched off too.
+		expect((await setup({ chip: { choices: [], maySeeAll: true } })).page.canEdit()).toBe(true);
 	});
 
 	it('reads PayPal’s own switch, and turning off a gateway that is not the active one changes nothing', async () => {
@@ -185,6 +208,10 @@ describe('Settings › Payment method: each gateway’s bank and charges (brief 
 		page.setCharge('ccavenue', 'card', 'percent', 1.75);
 		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 1.75, flatINR: 0, gstPercent: 18 });
 		expect(page.changed()).toBe(true);
+		// An emptied box is no charge; an emptied GST box is the law's rate again, never 0%.
+		page.setCharge('ccavenue', 'card', 'percent', null);
+		page.setCharge('ccavenue', 'card', 'gstPercent', null);
+		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 	});
 
 	it('opens on the gateway a worklist row names, CCAvenue otherwise, and still changes tab', async () => {

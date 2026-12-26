@@ -10,7 +10,7 @@ import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { roundOffWords } from '@core/orders/round-off';
-import { openPdf } from '@core/purchasing/purchasing-format';
+import { openPdf, requestKey } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -152,6 +152,12 @@ export class CounterDesk {
 	readonly billBuyer = signal<CounterBillBuyer | null>(null);
 	readonly business = signal<BusinessBuyerOption | null>(null);
 	readonly address = signal('');
+	/**
+	 * The bill's own key: made with the first Take payment, sent with every press, and kept while the bill is on the
+	 * counter, the pop-up closed and opened again included. A press whose answer never came is then answered with the
+	 * bill it made. The next bill gets a key of its own.
+	 */
+	private billKey: string | null = null;
 	/** Who sold this bill, with the shop they were chosen at. */
 	private readonly soldBy = signal<{ locationId: string; salesman: CounterSalesman } | null>(null);
 	/** The bill's salesman; nobody while the counter is at another shop than the one they were chosen at. */
@@ -391,11 +397,15 @@ export class CounterDesk {
 				buyer: this.buyer(),
 				expectedTotalINR: quote.totalINR,
 				salesmanEmployeeId: salesman.employeeId,
+				requestKey: (this.billKey ??= requestKey('counter')),
 			},
 			methods,
 		};
-		(popup.componentInstance as CounterPayment).start(start);
+		const payment = popup.componentInstance as CounterPayment;
+		payment.start(start);
 		const sold = (await popup.result.catch(() => null)) as CounterSaleDone | null;
+		// Sold, or told that this bill is already made with other things on it: what is taken next is another bill.
+		if (sold || payment.alreadyMade()) this.billKey = null;
 		if (!sold) return;
 		this.lines.set([]);
 		this.setKind('person');

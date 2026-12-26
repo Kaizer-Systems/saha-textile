@@ -1,14 +1,14 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal, type TemplateRef, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	CODE_ON_WAGES_FROM,
 	CODE_WAGE_HEADS,
 	HEALTH_126_2026,
-	PT_YEAR_CAP_PAISE,
 	RENT_CITIES_2026,
 	ptStartingSetsFor,
 	ptYearMost,
@@ -24,15 +24,19 @@ import {
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalCode } from '@core/accounts/books-refusal';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
-import { dateWords } from '@core/i18n/date-language';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
-import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
+
+import { payrollRefusal } from './payroll-format';
 
 import type {
 	BonusRules,
@@ -45,6 +49,7 @@ import type {
 	StatePayrollRules,
 	StoreShift,
 } from '@saha-textile/contracts';
+import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 const inr = (paise: number) => paise / 100;
 const paise = (rupees: number) => Math.round(rupees * 100);
@@ -98,17 +103,6 @@ export interface StateForm {
 	lwfEmployer: number;
 	lwfMonths: string;
 	lwfDueDay: number;
-}
-
-/** Payfix (REQUEST-24): a holiday in the admin's dates with its weekday ("Fri, 2 Oct 2026"). */
-export function holidayDay(day: string): string {
-	const weekday = dateWords(
-		new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-			timeZone: 'Asia/Kolkata',
-			weekday: 'short',
-		}),
-	);
-	return `${weekday}, ${shortDate(day)}`;
 }
 
 /** "6, 12" → [6, 12]; anything not a month left out. */
@@ -724,15 +718,13 @@ export function ruleRows(
 	];
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Settings › Payroll rules (accounts brief S1): each rule as a dated version, the one in force today shown in words; a
  * law change is added as a new version from the day it applies, and earlier months keep the old one.
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, PeriodPicker],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, TimeBox],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {
@@ -748,12 +740,14 @@ export class PayrollRulesPage {
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
 	/** Today in India, the date a new holiday starts on. */
-	readonly today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly versions = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
-	readonly current = computed(() => inForce(this.versions.data() ?? [], istToday()));
+	readonly current = computed(() => inForce(this.versions.data() ?? [], todayInIndia()));
 	readonly rows = computed(() => {
 		const v = this.current();
 		return v ? ruleRows(v) : [];
@@ -761,18 +755,40 @@ export class PayrollRulesPage {
 	readonly form = signal<RulesForm | null>(null);
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** The version and each wage notice have their first day, each holiday its own, and none is refused: its box says why. */
+	readonly daysReady = computed(() => {
+		const f = this.form();
+		return (
+			!!f?.from &&
+			f.states.every(
+				({ minimumWages, holidays }) =>
+					minimumWages.every(({ from }) => from) && holidays.every(({ day }) => day),
+			) &&
+			!this.dateBoxes().some((box) => box.invalid())
+		);
+	});
 
 	day(date: string | null): string {
 		return shortDate(date);
 	}
 
-	/** Payfix (REQUEST-24): how a holiday's picker writes its day. */
-	readonly holidayDay = holidayDay;
+	/** A holiday is of the time the version is in force. */
+	readonly holidayFollows = computed((): DateThing[] => [{ event: 'rulesStart', on: this.form()?.from }]);
+	/** The States' holidays in the version this one is copied from. */
+	private copied = new Set<string>();
+	held(stateCode: string, day: string): boolean {
+		return this.copied.has(`${stateCode} ${day}`);
+	}
 
 	open(template: TemplateRef<unknown>): void {
 		const v = this.current();
 		if (!v) return;
-		this.form.set(toForm(v, istToday()));
+		// The box puts in today, or the first day that works when a month already approved is not over yet.
+		this.form.set(toForm(v, ''));
+		this.copied = new Set(
+			statesOf(v).flatMap(({ stateCode, holidays }) => (holidays ?? []).map(({ day }) => `${stateCode} ${day}`)),
+		);
 		this.stateAt.set(0);
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
 	}
@@ -805,13 +821,24 @@ export class PayrollRulesPage {
 	/** PT4: the sets the State being added can start from, and the one picked ('' for blank). */
 	readonly startingSets = computed<PtStartingSet[]>(() => ptStartingSetsFor(this.stateToAdd()));
 	readonly startFrom = signal('');
-	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes ₹2,500. */
+	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes the year's cap. */
 	readonly yearMost = computed(() => {
 		const st = this.picked();
 		return st ? yearMostOf(st) : 0;
 	});
-	readonly overYearCap = computed(() => this.yearMost() > PT_YEAR_CAP_PAISE);
+	/** The yearly most the limits rule set holds on the version's first day; until it is known, or with none, nothing is said. */
+	readonly yearCap = injectQuery(() => {
+		const from = this.form()?.from ?? '';
+		return {
+			queryKey: PAYROLL_KEYS.ptYearCap(from),
+			queryFn: () => firstValueFrom(this.gateway.ptYearCap(from)),
+			enabled: from !== '',
+		};
+	});
+	private readonly yearCapINR = computed(() => this.yearCap.data()?.capINR ?? Infinity);
+	readonly overYearCap = computed(() => inr(this.yearMost()) > this.yearCapINR());
 	readonly yearMostText = computed(() => num(inr(this.yearMost())));
+	readonly yearCapText = computed(() => num(this.yearCapINR()));
 
 	/** TX2: the income-tax slab tables and surcharge tiers in the form. */
 	readonly slabGroups = SLAB_GROUPS;
@@ -1047,12 +1074,12 @@ export class PayrollRulesPage {
 	);
 	readonly skillLevels = SKILL_LEVELS;
 
-	/** SR4: a new set of minimum wages, from today until its notification's date is typed. */
+	/** SR4: a new set of minimum wages; its box puts in today until the notification's date is picked. */
 	addWageSet(): void {
 		const st = this.picked();
 		const levels = Object.fromEntries(SKILL_LEVELS.map((l) => [l, null])) as WageSetForm['levels'];
 		if (!st) return;
-		this.patchState({ minimumWages: [...st.minimumWages, { from: this.today, levels }] });
+		this.patchState({ minimumWages: [...st.minimumWages, { from: '', levels }] });
 		// The row goes to the end of the list (ib-off).
 		revealOpened(document, `pr_wages_from_${st.minimumWages.length}`);
 	}
@@ -1086,7 +1113,7 @@ export class PayrollRulesPage {
 	readonly leaveOpen = signal('');
 	readonly leaveRuleAt = signal(0);
 	/** LV2's Try it: a joining date and the days worked so far. */
-	readonly tryJoined = signal('2026-08-12');
+	readonly tryJoined = signal('');
 	readonly tryWorked = signal(96);
 
 	private patchLeaveTypes(change: (types: StateForm['leaveTypes']) => StateForm['leaveTypes']): void {
@@ -1142,11 +1169,11 @@ export class PayrollRulesPage {
 		if (this.leaveOpen() === key) this.leaveOpen.set('');
 	}
 
-	/** LV1, AT2: a holiday of the State, today's date and every store until changed. */
+	/** LV1, AT2: a holiday of the State, for every store until changed; its box puts in today when that works. */
 	addHoliday(): void {
 		const st = this.picked();
 		if (!st) return;
-		this.patchState({ holidays: [...st.holidays, { day: this.today, name: '', locationId: null }] });
+		this.patchState({ holidays: [...st.holidays, { day: '', name: '', locationId: null }] });
 		// The row goes to the end of a long list (ib-off).
 		revealOpened(document, `pr_holiday_day_${st.holidays.length}`);
 	}
@@ -1359,7 +1386,7 @@ export class PayrollRulesPage {
 	readonly tryCredit = computed(() => {
 		const rule = this.openRule();
 		if (!rule || !this.tryJoined()) return 0;
-		return creditSoFar(rule, { joinedOn: this.tryJoined(), asOf: istToday(), daysWorked: this.tryWorked() });
+		return creditSoFar(rule, { joinedOn: this.tryJoined(), asOf: todayInIndia(), daysWorked: this.tryWorked() });
 	});
 
 	/** BN-D3: a head in or out of the wages. */
@@ -1530,7 +1557,7 @@ export class PayrollRulesPage {
 
 	async save(): Promise<void> {
 		const f = this.form();
-		if (!f) return;
+		if (!f || !this.daysReady()) return;
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.addRules(toWrite(f)));
@@ -1538,7 +1565,10 @@ export class PayrollRulesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.rules });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.problemText(apiProblem(error, 'failed')));
+			this.notifier.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
+					this.problemText(refusalCode(error)),
+			);
 		} finally {
 			this.busy.set(false);
 		}
@@ -1553,7 +1583,7 @@ export class PayrollRulesPage {
 		const [what, key = '', rest = ''] = code.split(':');
 		if (what === 'penalty_set_in_use')
 			return t('payroll_problem_penalty_set_in_use', { key, people: rest.split(';').join(', ') });
-		if (what !== 'leave_type_in_use') return t(`payroll_problem_${code}`);
+		if (what !== 'leave_type_in_use') return payrollRefusal(code, this.transloco);
 		const [rules = '', extra = '0', opening = '0'] = rest.split('|');
 		const uses = [
 			...(rules ? [t('payroll_leave_used_by_rules', { rules: rules.split(';').join(', ') })] : []),

@@ -518,6 +518,9 @@
 										} @else { @if (balancesUsed() && toPay() === 0) {
 										<!-- W2, gift cards S3: the balances cover the whole order, so there is no gateway step. -->
 										<p class="text-content mb-0">{{ 'chk_gc_nothing_more' | transloco }}</p>
+										} @else { @if (toPay() === 0) {
+										<!-- The discounts take the whole price: nothing is left to pay, so there is no gateway step. -->
+										<p class="text-content mb-0">{{ 'chk_pay_nothing_due' | transloco }}</p>
 										} @else { @if (balancesUsed()) {
 										<p class="text-content mb-0">
 											{{ 'chk_pay_rest_lead' | transloco }}
@@ -533,8 +536,8 @@
 											<b>{{ money(quote.totals.total) }}</b>
 											{{ 'chk_pay_paypal_help_rest' | transloco }}
 										</p>
-										} } }
-										<!-- Wallet brief W4 (version 4): our £ and $ prices include the PayPal mark-up, kept on a cancel by choice. -->
+										} } } }
+										<!-- Wallet brief W4: until when an order can be cancelled. The mark-up is not named here (owner, 26 Dec 2026). -->
 										@if (quote.currency !== 'INR') {
 										<p class="small text-content mt-1 mb-0">
 											{{ 'chk_pay_paypal_cancel_note' | transloco }}
@@ -630,11 +633,11 @@
 											<app-gift-card-bag-line [card]="line.giftCard" />
 											} @else { {{ line.title }} }
 										</h4>
-										<h5 class="text-theme">{{ money(line.unitPrice) }} X {{ line.quantity }}</h5>
+										<h5 class="text-theme">{{ money(line.unitPrice) }} X {{ qtyText(line) }}</h5>
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (lineSub(line); as sub) {
 										<p class="small text-muted mb-0">{{ sub }}</p>
-										} @if (problemWords(line.lineId); as problem) {
+										} @if (problemWords(line); as problem) {
 										<p class="text-danger small mt-1 mb-0">
 											<i class="ri-error-warning-line"></i>
 											{{ problem }}
@@ -781,19 +784,19 @@
 							</p>
 							}
 						</div>
-						@if (error(); as problem) {
+						@if (payProblem(); as problem) {
 						<p class="small text-danger mt-2 mb-0">{{ problem }}</p>
 						}
 						<button
 							type="button"
 							class="btn btn-animation proceed-btn mt-3 w-100"
-							[disabled]="!!quote.payBlocked || businessProblem() !== null || busy()"
+							[disabled]="payOff() !== null || businessProblem() !== null || payWaits()"
 							(click)="pay()"
 						>
 							{{ payWords() }}
 						</button>
 						} @else if (quote.isError()) {
-						<p class="small text-danger mb-0">{{ 'chk_quote_failed' | transloco }}</p>
+						<p class="small text-danger mb-0">{{ quoteProblem() | transloco: quoteWords() }}</p>
 						} @else {
 						<app-no-data
 							[class]="'no-data-added'"
@@ -815,7 +818,10 @@
 		</div>
 	</div>
 </section>
-<!-- Wallet brief W5: the shop's own confirmation popup (icon, title, text, one button) when Pay found our rate moved. -->
+<!--
+	The shop's own confirmation popup (icon, title, text, one button) when Pay found the checkout changed while the page
+	was open. Wallet brief W5: our rate moved. Otherwise the order itself changed (a price, an offer, the cart, an address).
+-->
 <ng-template
 	#rateChanged
 	let-modal
@@ -827,9 +833,11 @@
 			class="modal-title"
 			id="rate-changed-title"
 		>
-			{{ 'chk_rate_changed_title' | transloco }}
+			{{ (change.rateOnly ? 'chk_rate_changed_title' : 'chk_order_changed_title') | transloco }}
 		</h5>
-		@if (change.takesINR > 0) {
+		@if (!change.rateOnly) {
+		<p>{{ 'chk_order_changed_text' | transloco: { toPay: money(change.toPay) } }}</p>
+		} @else if (change.takesINR > 0) {
 		<p>
 			{{ 'chk_rate_changed_text' | transloco: { one: oneUnit(), before: rateWords(change.rateBefore), after:
 			rateWords(change.rateAfter), rupees: rupees(change.takesINR), takesAfter: money(change.takesAfter),

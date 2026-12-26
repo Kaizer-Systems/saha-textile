@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
 	ALERT_RULES,
+	indiaClock,
 	type Alert,
 	type AlertRule,
 	type AlertRuleState,
@@ -11,6 +12,7 @@ import {
 	type Project,
 } from '@saha-textile/release-console-contracts';
 
+import { india } from '../products/kit.js';
 import { Deliveries, type Told } from '../push/deliveries.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -115,7 +117,8 @@ export const RULES: Record<AlertRule, Omit<AlertRuleState, 'state' | 'note'>> = 
 		rule: 'server-clock',
 		label: 'Server clock off',
 		watches: 'each server’s agent',
-		firesWhen: 'chrony finds its clock over 500 ms slow or fast',
+		firesWhen:
+			'chrony finds its clock over 500 ms slow or fast, or for 3 minutes nothing vouches for it: no report, no answer from chrony, or no time server',
 		sendsTo: 'Attention and this screen',
 	},
 	'server-out': {
@@ -223,7 +226,7 @@ export function findings(r: Readings): { found: Finding[]; judged: Set<AlertRule
 				subject: last.id,
 				level: 'amber',
 				title: 'The latest local run failed',
-				detail: `${last.label}${last.finishedAt ? `, ended ${last.finishedAt.slice(11, 16)}` : ''}.`,
+				detail: `${last.label}${last.finishedAt ? `, ended ${indiaClock(last.finishedAt)}` : ''}.`,
 			});
 	}
 
@@ -248,7 +251,7 @@ export function findings(r: Readings): { found: Finding[]; judged: Set<AlertRule
 				subject: `${p.id}:${k.id}`,
 				level: k.state === 'expiring' ? 'amber' : 'red',
 				title: `${p.name} · ${k.label} ${k.state === 'failed' ? 'fails its check' : k.state === 'expired' ? 'has expired' : 'expires soon'}`,
-				detail: k.expiresAt ? `Expiry ${k.expiresAt.slice(0, 10)}.` : k.note || 'See Connections.',
+				detail: k.expiresAt ? `Expiry ${india(k.expiresAt).slice(0, 10)}.` : k.note || 'See Connections.',
 			});
 		}
 	return { found, judged };

@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -9,8 +9,16 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
-import { BUSINESSES_KEY, BusinessesGateway, injectZoneChoicesQuery } from '@core/business/businesses.gateway';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { refusalCode } from '@core/accounts/books-refusal';
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import {
+	BUSINESSES_KEY,
+	BusinessesGateway,
+	injectSetOffSwitchQuery,
+	injectZoneChoicesQuery,
+} from '@core/business/businesses.gateway';
+import { orderProblem } from '@core/orders/order-refusal';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -29,7 +37,10 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+
+import { setOffProblem } from './business-setoff-words';
 
 import type {
 	SavedAddressWrite,
@@ -70,6 +81,7 @@ const RETAIL_ZONE = 'zone_retail';
 	selector: 'app-business-form',
 	templateUrl: './business-form.html',
 	imports: [
+		DateBox,
 		NumberDirective,
 		FormFields,
 		HasPermissionDirective,
@@ -107,7 +119,8 @@ export class BusinessForm {
 	/** MC-05: the company's home State (the shop GSTIN's) a new business starts in; none until that is saved. */
 	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 	readonly mayAssignZone = computed(() => this.auth.permissions().includes('business.assign'));
-	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.approve'));
+	/** As the API saves them: with `business.credit` (`business.approve` lets one order over the limit, nothing more). */
+	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.credit'));
 	readonly zones = injectZoneChoicesQuery(() => this.mayAssignZone());
 	readonly zoneRows = computed(() =>
 		[...(this.zones.data() ?? [])].sort((a, b) => (a.system ? -1 : b.system ? 1 : a.name.localeCompare(b.name))),
@@ -199,17 +212,8 @@ export class BusinessForm {
 	private async load(id: string): Promise<void> {
 		try {
 			this.fill(await firstValueFrom(this.gateway.get(id)));
-			// The supplier fields (GST kind, terms, item codes) live on the same record, read as a supplier.
-			const supplier = await firstValueFrom(this.purchasing.supplier(id)).catch(() => null);
-			if (supplier) {
-				this.form.patchValue({
-					kind: supplier.kind,
-					paymentTermsDays: supplier.paymentTermsDays,
-					usesItemCodes: supplier.usesItemCodes,
-				});
-			}
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -244,10 +248,20 @@ export class BusinessForm {
 			notes: business.notes ?? '',
 			active: business.active,
 		});
+		// The GST kind and the supplier's own fields come with the business itself. A record saved before they were
+		// kept has none: the form's own starting values show, and saving writes what the person confirms.
+		if (business.kind) this.form.patchValue({ kind: business.kind });
+		if (business.supplier)
+			this.form.patchValue({
+				paymentTermsDays: business.supplier.paymentTermsDays,
+				usesItemCodes: business.supplier.usesItemCodes,
+			});
 		this.loaded = business;
 		const setOff = business.setOff;
 		this.setOffMode.set(setOff.mode);
+		this.setOffKept.set(setOff.mode === 'agreement');
 		if (setOff.mode === 'agreement') {
+			this.setOffDays.set(setOff);
 			this.setOffReference.set(setOff.reference);
 			this.setOffSignedOn.set(setOff.signedOn);
 			this.setOffValidUntil.set(setOff.validUntil ?? '');
@@ -260,11 +274,35 @@ export class BusinessForm {
 	/* ------------------------------------------------------------------ set-off (so01) */
 
 	readonly setOffModes = ['never', 'agreement'] as const;
+	/** Settings › Features: an agreement can be saved only while the company's set-off switch is on. */
+	private readonly setOffSwitch = injectSetOffSwitchQuery(() => this.auth.permissions().includes('business.settle'));
+	readonly setOffOn = computed(() => this.setOffSwitch.data()?.on === true);
+	/** The business has an agreement from when the switch was on: it shows, and can still be turned off. */
+	readonly setOffKept = signal(false);
 	readonly setOffMode = signal<'never' | 'agreement'>('never');
 	readonly setOffReference = signal('');
 	readonly setOffSignedOn = signal('');
 	readonly setOffValidUntil = signal('');
 	readonly setOffCopy = signal<{ assetId: string; name: string } | null>(null);
+	/** The agreement's days as saved: they may stay, the last one only while the day it was signed does too. */
+	readonly setOffDays = signal<{ signedOn: string; validUntil: string | null } | null>(null);
+	readonly setOffEndSaved = computed(() => {
+		const saved = this.setOffDays();
+		return saved?.signedOn === this.setOffSignedOn() ? saved.validUntil : null;
+	});
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** What the agreement still lacks. Each part says so under its box once Save was pressed. */
+	readonly setOffLacks = computed(() => ({
+		reference: !this.setOffReference().trim(),
+		signedOn: !this.setOffSignedOn(),
+		copy: !this.setOffCopy(),
+	}));
+	readonly setOffTried = signal(false);
+	/** Whether the form shows the setting: with both sides on, for whoever may record a set-off. */
+	private setOffAsked(): boolean {
+		const { buysFromUs, sellsToUs } = this.form.getRawValue();
+		return buysFromUs && sellsToUs && this.auth.permissions().includes('business.settle');
+	}
 
 	/** The setting as the API takes it, or null while an agreement is missing a part. */
 	setOffSetting(): SetOffSettingWrite | null {
@@ -361,7 +399,7 @@ export class BusinessForm {
 			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
 			this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -386,7 +424,7 @@ export class BusinessForm {
 			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
 			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -449,6 +487,7 @@ export class BusinessForm {
 		if (this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (!value.buysFromUs && !value.sellsToUs) return false;
+		if (this.dateBoxes().some((box) => box.invalid())) return false;
 		return this.form.valid || this.form.disabled;
 	}
 
@@ -498,6 +537,9 @@ export class BusinessForm {
 	async save(): Promise<void> {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
+		const setOff = this.setOffAsked() ? this.setOffSetting() : undefined;
+		this.setOffTried.set(setOff === null);
+		if (setOff === null) return;
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
@@ -518,14 +560,7 @@ export class BusinessForm {
 		try {
 			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body()));
 			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
-			const setOff = this.setOffSetting();
-			if (
-				setOff &&
-				this.form.controls.buysFromUs.value &&
-				this.form.controls.sellsToUs.value &&
-				this.auth.permissions().includes('business.settle') &&
-				this.setOffChanged(setOff)
-			) {
+			if (setOff && this.setOffChanged(setOff)) {
 				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).
@@ -543,10 +578,19 @@ export class BusinessForm {
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
 				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);
-				errors[field] = issue.message;
+				errors[field] = pageProblem(
+					{ error: { issues: [{ ...issue, path: [issue.code] }] } },
+					this.transloco,
+					SETUP_PAGES,
+				);
 			}
 			this.serverErrors.set(errors);
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			// The set-off setting is saved after the business: its refusal has words of its own.
+			this.notifier.showError(
+				refusalCode(error).startsWith('setoff_')
+					? setOffProblem(this.transloco, error)
+					: pageProblem(error, this.transloco, SETUP_PAGES),
+			);
 		} finally {
 			this.saving.set(false);
 		}

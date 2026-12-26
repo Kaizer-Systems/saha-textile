@@ -3,7 +3,7 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table refund refused refund still due gateway's answer what happened amber toast paid so far refunded
 source_of_truth:
     - packages/contracts/src/refund-ways.ts
@@ -237,8 +237,9 @@ A voucher that can't be made (no location to keep it at, or the books refuse the
 A business account that buys on account can have a refund set off against what it still owes, instead of being paid out. Both refund popups offer it: **Refund now** on a credit note, and **Cancel and refund** on an order with no tax invoice. Cancelling pieces after a parcel has left never offers it (`set_off_not_for_pieces`).
 
 - **What it can settle.** The account's orders on account that have an issued tax invoice and something left to pay, the oldest invoice first (`GET /admin/orders/:id/set-off`). An order with no tax invoice has posted nothing to Sundry debtors, so it is never listed. A shopper never buys on account, so the choice never shows for one.
-- **The choice.** "Set it off against what they owe" is preselected. For money paid through PayPal it stays greyed, with the reason in red, until a super admin turns on **Set-off of PayPal refunds** on Settings › Features. The switch needs PayPal and Business accounts on, and every change to it is written to the audit log (`company.features.save`: who, the switch, before and after).
+- **The choice.** "Set it off against what they owe" is preselected. For money paid through PayPal it stays greyed, with the reason in red, until someone who may change the company's settings (`company.edit`) turns on **Set-off of PayPal refunds** on Settings › Features. The switch needs PayPal and Business accounts on, and every change to it is written to the audit log (`company.features.save`: who, the switch, before and after).
 - **Each share.** The money settles the invoices oldest first, as a business receipt would. Each share is an order payment with method `setOff`, no receipt number and the credit note's or cancelled order's number as its reference. Receipts, the payments report, settlements and Insights never count it as money received, and a later refund never pays a `setOff` share out.
+- **Only money that was received.** A credit note first lowers what its own order owes, so a set-off takes at most what the note can give back, and is refused when nothing was received above the order's worth ([Returns and credit notes](./returns-and-credit-notes.md)). A second set-off of the same note adds to the first.
 - **Re-checked at save.** The unpaid invoices and the PayPal switch are read again when the refund is saved. If the account owes less and no way back was given for the rest, the save is refused (`set_off_rest_needed`).
 - **Anything over what is owed** goes back the usual way: the gateway, by hand, or the wallet for PayPal money.
 - **Credit note.** The note is already on the customer's account, so nothing new is posted. All of it set off leaves the note's refund **Kept** (method `set_off`); part of it records `setOffINR` and refunds the rest.
@@ -259,6 +260,8 @@ A business account that buys on account can have a refund set off against what i
 | POST   | `/admin/accounts/refund-vouchers/:id/by-hand` | `refund.action`                    | Pay a refund the gateway did not make by bank transfer                      |
 
 Every route that sends money back asks `refund.action` (Give money back). Cancelling also asks `order.cancel`; giving back held money asks only that the person can see the order. A voucher, its log and its PDF open with either the books (`accounts.index`) or the orders (`order.index`), so the person who made a refund from the order page can read its voucher.
+
+Every pop-up that gives money back by hand (Cancel and refund, Cancel pieces, Give back held money, a credit note's Refund now, Pay by bank transfer) lists the accounts it is paid from through one reader, `readPayingLedgers`. `refund.action` is enough to read them: someone without `accounts.index` is given the cash, bank and overdraft ledgers alone ([the chart](./general-ledger.md#api)). Where a way has no account to pay from, the pop-up says why in place of an empty list: the person may not read them, the read failed, or the books have none of that kind. A counter exchange pays from the till and a gift card's refund goes back through its own voucher, so neither lists accounts.
 
 Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 

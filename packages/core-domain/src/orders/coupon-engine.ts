@@ -6,6 +6,7 @@ import type {
 	CouponRefusal,
 } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
 
 /**
@@ -30,6 +31,8 @@ export interface CouponLine {
 	productId: string;
 	/** The product's categories with their parents. */
 	categoryIds: readonly string[];
+	/** The product's tags when the order is priced. */
+	tagIds: readonly string[];
 	/** Line total in rupees after the sale price, before coupons (pieces and stitching). */
 	amountINR: number;
 	onSale: boolean;
@@ -92,7 +95,7 @@ function offersRefusal(coupon: CouponDefinition, ctx: CouponContext): CouponRefu
 export function welcomeCouponOnOffer(coupon: (CouponDefinition & { usedCount?: number }) | null, now: string): boolean {
 	if (!coupon?.newsletterWelcome || !coupon.enabled) return false;
 	if (coupon.validFrom && now < coupon.validFrom) return false;
-	if (coupon.validUntil && now > coupon.validUntil) return false;
+	if (coupon.validUntil && new Date(now) >= endMoment(coupon.validUntil)) return false;
 	return coupon.totalUses === null || (coupon.usedCount ?? 0) < coupon.totalUses;
 }
 
@@ -100,7 +103,7 @@ export function welcomeCouponOnOffer(coupon: (CouponDefinition & { usedCount?: n
 export function couponRefusal(coupon: CouponDefinition, ctx: CouponContext): CouponRefusal | null {
 	if (!coupon.enabled) return 'off';
 	if (coupon.validFrom && ctx.now < coupon.validFrom) return 'notStarted';
-	if (coupon.validUntil && ctx.now > coupon.validUntil) return 'expired';
+	if (coupon.validUntil && new Date(ctx.now) >= endMoment(coupon.validUntil)) return 'expired';
 	if (!coupon.channels[ctx.channel]) return 'wrongChannel';
 	const audience = coupon.audience;
 	if (audience.kind === 'firstOrder') {
@@ -134,6 +137,7 @@ export function couponLineReason(coupon: CouponDefinition, line: CouponLine): Co
 	if (scope.kind === 'products' && !scope.productIds.includes(line.productId)) return 'notInScope';
 	if (scope.kind === 'categories' && !line.categoryIds.some((id) => scope.categoryIds.includes(id)))
 		return 'notInScope';
+	if (scope.kind === 'tags' && !line.tagIds.some((id) => scope.tagIds.includes(id))) return 'notInScope';
 	if (line.onSale && !coupon.includeSaleItems) return 'onSale';
 	if (line.zonePriced && !coupon.usableOnZonePrices) return 'zoneLineNotAllowed';
 	return 'applied';

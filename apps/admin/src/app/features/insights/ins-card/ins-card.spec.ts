@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { refusedDay } from '@core/date-rules/day-limits.testing';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsState } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
@@ -234,6 +235,7 @@ const registry = vi.hoisted(() => {
 			kind: 'chart',
 			height: 280,
 			ready: 'ready',
+			filtered: 'ins_whole_shop',
 			subtitle: (_ctx: DrawContext, d: { variant: { title: string } | null }) =>
 				d.variant ? d.variant.title : null,
 			table: () => ({ columns: [{ label: 'Week', kind: 'text' }], rows: [] }),
@@ -314,6 +316,7 @@ const EN = {
 	ins_menu_add_board: 'Add to a board',
 	ins_load_failed: 'Could not load',
 	ins_save_failed: 'Could not save',
+	date_refused_before_books: '{{sent}} is before the books start ({{day}}).',
 	ins_order_failed: 'Could not order',
 	ins_not_allowed: 'Not allowed',
 	ins_nothing_to_show: 'Nothing to show for these dates',
@@ -369,6 +372,7 @@ const restockRow = (index: number, over: Partial<InsightRestockRow> = {}): Insig
 	variantId: `v${index}`,
 	title: { en: `Saree ${index}` },
 	sku: `SKU-${index}`,
+	soldBy: 'piece',
 	inStock: 2,
 	perWeek: 1,
 	daysLeft: index % 2 ? null : 9,
@@ -708,10 +712,10 @@ describe('InsCard', () => {
 			const waiting = await card({ widget: 'E6', answers: { 'stock/restock': () => NEVER } });
 			expect(waiting.card.restockMore()).toBe(false);
 			expect(waiting.card.restock()).toEqual([]);
-			expect(waiting.text('tbody .ins-blank')).toBe('Loading…');
+			expect(waiting.text('.table-responsive + .ins-blank')).toBe('Loading…');
 			TestBed.resetTestingModule();
 			const none = await card({ widget: 'E6', answers: { 'stock/restock': { rows: [], refreshedAt: null } } });
-			expect(none.text('tbody .ins-blank')).toBe('ins_e6_none');
+			expect(none.text('.table-responsive + .ins-blank')).toBe('ins_e6_none');
 		});
 
 		it('raises a draft purchase order with the supplier and the suggested quantity, and opens it', async () => {
@@ -727,6 +731,9 @@ describe('InsCard', () => {
 			// No supplier yet, and nothing suggested: one piece, the supplier picked on the order.
 			await component.order(restockRow(3, { supplier: null, suggestQty: 0 }));
 			expect(stock.reorderToOrders).toHaveBeenLastCalledWith([{ variantId: 'v3', quantity: 1 }]);
+			// 460 m of fabric is 4,600 tenths on the order, as stock counts it.
+			await component.order(restockRow(4, { supplier: null, soldBy: 'metre', suggestQty: 460 }));
+			expect(stock.reorderToOrders).toHaveBeenLastCalledWith([{ variantId: 'v4', quantity: 4600 }]);
 		});
 
 		it('opens nothing when no draft comes back, and says so when the order fails', async () => {
@@ -916,6 +923,12 @@ describe('InsCard', () => {
 			await settle();
 			expect(notifier.showError).toHaveBeenCalledWith('Could not save');
 			expect(component.noteDay()).toBe('2026-11-01');
+			// A day the API refuses is said with its reason.
+			const early = refusedDay('insightNote.day', '2026-11-01', 'before_books', { first: '2026-11-15' });
+			gateway.addNote.mockReturnValueOnce(throwError(() => early));
+			component.saveNote('Diwali');
+			await settle();
+			expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('is before the books start'));
 			const cancel = [...el.querySelectorAll('.ins-note-form button')].at(-1) as HTMLButtonElement;
 			cancel.click();
 			await settle();
@@ -1526,6 +1539,22 @@ describe('InsCard', () => {
 			]);
 		});
 
+		it('names the picture and the table’s file by the day in India', async () => {
+			const names: string[] = [];
+			vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+				names.push(this.download);
+			});
+			const { card: component, click } = await card({ widget: 'E2', access: access() });
+			// 01:30 on 1 April, still 31 March in UTC.
+			vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+			component.download();
+			vi.useRealTimers();
+			await click('#ins_table_toggle');
+			vi.useFakeTimers({ now: new Date('2027-03-31T20:00:00.000Z'), toFake: ['Date'] });
+			expect([...names, component.exportSource()?.fileName]).toEqual(['e2-2027-04-01.png', 'e2-2027-04-01']);
+			vi.useRealTimers();
+		});
+
 		it('downloads nothing while the table shows, or before a picture is drawn', async () => {
 			const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 			const table = await card({ widget: 'E2' });
@@ -1590,6 +1619,22 @@ describe('InsCard', () => {
 			const set = await card({ widget: 'E13', access: access({}, 'colour') });
 			expect(set.card.blank()).toBeNull();
 			expect(set.card.option()).not.toBeNull();
+		});
+
+		it('says beside the title when a filter does not narrow the card', async () => {
+			const lines = (el: HTMLElement) =>
+				[...el.querySelectorAll('.ins-card-head .ins-mini')].map((line) => line.textContent.trim());
+			const plain = await card({ widget: 'D16', params: { preset: 'last_30_days', exclude: [] } });
+			expect(plain.card.filterNote()).toBeNull();
+			TestBed.resetTestingModule();
+			const whole = await card({ widget: 'D16', params: { state: 'IN-WB', exclude: [] } });
+			expect(lines(whole.el)).toEqual(['Red Katan Silk', 'ins_whole_shop']);
+			TestBed.resetTestingModule();
+			const without = await card({ widget: 'D16', params: { exclude: ['kind:banarasi'] } });
+			expect(without.card.filterNote()).toBe('ins_whole_shop');
+			TestBed.resetTestingModule();
+			const follows = await card({ widget: 'E3', params: { state: 'IN-WB' } });
+			expect(follows.card.filterNote()).toBeNull();
 		});
 
 		it('names the saree a one-saree chart follows beside the title', async () => {

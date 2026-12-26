@@ -5,7 +5,7 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import {
 	AdminRolesGateway,
@@ -19,6 +19,7 @@ import {
 const ROUTES = {
 	roles: '/admin/roles',
 	role: (roleId: string) => `/admin/roles/${roleId}`,
+	seeKept: (roleId: string) => `/admin/roles/${roleId}/see-kept`,
 	permissions: '/admin/permissions',
 } as const;
 
@@ -58,6 +59,12 @@ export class HttpAdminRolesGateway extends AdminRolesGateway {
 		return this.http
 			.patch<AdminRole>(this.url(ROUTES.role(roleId)), input, QUIET)
 			.pipe(map((role) => this.normalizeRole(role)));
+	}
+
+	override seeKept(roleId: string, without: readonly string[]): Observable<{ people: number }> {
+		return this.http.get<{ people: number }>(this.url(ROUTES.seeKept(roleId)), {
+			params: { without: without.join(',') },
+		});
 	}
 
 	override remove(roleId: string): Observable<void> {

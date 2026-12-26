@@ -7,7 +7,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { injectBrandQuery } from '@core/brand/brand.gateway';
 import { injectInboxSummaryQuery } from '@core/mailboxes/mailbox.gateway';
-import { apiIssues, apiProblem, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { translateCount } from '@shared/pipes/language.pipes';
 
@@ -147,10 +148,8 @@ export class OrderSend {
 			);
 			this.modal.close(sent);
 		} catch (error) {
-			const fields: Record<string, string> = {};
-			for (const issue of apiIssues(error)) if (issue.target) fields[issue.target] = issue.message;
-			this.fieldErrors.set(fields);
-			this.error.set(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
+			this.fieldErrors.set(fieldRefusals(error, this.transloco));
+			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { ROOT } from './plan-layout.mjs';
+import { holdServer } from './stand-in-docker.mjs';
 
 const BIN = join(ROOT, 'docker/production/bin');
 const ID = '20261216-120000-0123abcd';
@@ -276,7 +277,7 @@ test('scale down: the highest-numbered copies leave the edge’s traffic, then s
 	assert.equal(s.status().history.length, 1);
 });
 
-test('the request is checked on the server, and a scale never runs while something else changes it', () => {
+test('the request is checked on the server, and a scale never runs while something else changes it', async () => {
 	const s = server({ copies: { storefront: 2 } });
 	const refusals = [
 		[['scale Shop 3', 'owner', 'why not', ''], 'Name a part that runs in copies: shop, api, admin or worker.'],
@@ -299,13 +300,12 @@ test('the request is checked on the server, and a scale never runs while somethi
 		/A release is being deployed to this server: scale once it is live/,
 	);
 	rmSync(join(s.root, 'deploying'));
-	mkdirSync(join(s.root, 'change.lock'));
-	writeFileSync(join(s.root, 'change.lock', 'pid'), `${process.pid}\n`);
+	const holder = await holdServer(join(BIN, 'lib.sh'), s.root);
 	assert.match(
 		s.receive(['scale shop 3', 'owner', 'why not', '']).stderr,
 		/A deploy, a move, a restart or another change is running on this server: scale once it has finished/,
 	);
-	rmSync(join(s.root, 'change.lock'), { recursive: true });
+	await holder.kill();
 	// A release from before scaling, and a server with nothing live.
 	rmSync(join(s.release, 'bin', 'scale.sh'));
 	assert.match(

@@ -414,15 +414,18 @@
 		}
 	}
 
-	// Theme-coloured fills use the deeper `tc-fill` shade so white text reaches AA (R6-3).
+	// Theme-coloured fills use the deeper `tc-fill` shade so white text reaches AA (R6-3). The red ones use the red of
+	// the bell's count (4.8 : 1 with white, as fill and as text on white); the theme's own red gives 3.9 : 1.
+	$btn-fill: if($btn-name == danger, var(--admin-alert), tc-fill($btn-color));
+	$btn-ink: if($btn-name == danger, var(--admin-alert), tc-ink($btn-color));
 	.btn-#{$btn-name} {
-		background-color: tc-fill($btn-color);
-		border: 1px solid tc-fill($btn-color);
+		background-color: $btn-fill;
+		border: 1px solid $btn-fill;
 		color: $white;
 		&:hover {
 			background-color: $white;
-			border: 1px solid tc-fill($btn-color);
-			color: tc-ink($btn-color);
+			border: 1px solid $btn-fill;
+			color: $btn-ink;
 		}
 	}
 

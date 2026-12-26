@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { IS_TEXT } from './is-text';
 
 /** Bank accounts (accounts brief BA): one per bank ledger; an IFSC and number only once. */
 const BankAccountSchema = new Schema<AggregateDoc>(
@@ -43,6 +44,8 @@ const BankLineSchema = new Schema<AggregateDoc>(
 );
 BankLineSchema.index({ bankAccountId: 1, key: 1 }, { unique: true });
 BankLineSchema.index({ bankAccountId: 1, date: -1, status: 1 });
+// A statement's page in its own order; the one above counts its lines by status.
+BankLineSchema.index({ bankAccountId: 1, date: -1, _id: -1 });
 export const BankLineModel = reuse('BankLine', BankLineSchema);
 
 /** Each statement import. */
@@ -63,13 +66,36 @@ export const BankMatchRuleModel = reuse(
 	),
 );
 
-/** Q10: gateway payouts and courier COD remittances, each payout once per provider. */
+/**
+ * Q10: gateway payouts and courier COD remittances. `holds` is what a payout keeps for itself while it stands (core
+ * `payoutHolds`): its reference at its bank account, and from its gateway or provider's row, never by the provider's
+ * name. Written with the payout, by the repository, from the payout's own fields, which don't change afterwards.
+ */
 const SettlementSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, kind: String, provider: String, payoutReference: String },
+	{
+		_id: { type: String, required: true },
+		kind: String,
+		provider: String,
+		payoutReference: String,
+		gateway: String,
+		methodRowId: String,
+		bankAccountId: String,
+		holds: { type: [String], default: undefined },
+		/** C-13: the mark of an import taken back; every read of what payouts paid leaves such a payout out. */
+		undone: { type: Schema.Types.Mixed },
+	},
 	{ ...loose, collection: COLLECTION_NAMES.Settlement },
 );
-SettlementSchema.index({ kind: 1, provider: 1, payoutReference: 1 }, { unique: true });
-SettlementSchema.index({ kind: 1, date: -1 });
+/** One standing payout per reference held. */
+export const PAYOUT_HOLD_KEY = {
+	key: { holds: 1 },
+	partialFilterExpression: { holds: IS_TEXT },
+} as const;
+SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
+	unique: true,
+	partialFilterExpression: PAYOUT_HOLD_KEY.partialFilterExpression,
+});
+SettlementSchema.index({ kind: 1, date: -1, _id: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
 export const SettlementModel = reuse('Settlement', SettlementSchema);
 
@@ -117,7 +143,14 @@ export const ReportDefinitionModel = reuse('ReportDefinition', ReportDefinitionS
 
 /** R1: fixed assets, one per tag. */
 const FixedAssetSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, tag: String },
+	{
+		_id: { type: String, required: true },
+		tag: String,
+		status: String,
+		method: String,
+		residualINR: Number,
+		version: Number,
+	},
 	{ ...loose, collection: COLLECTION_NAMES.FixedAsset },
 );
 FixedAssetSchema.index({ tag: 1 }, { unique: true });
@@ -208,5 +241,22 @@ export const StatutoryFilingModel = payrollModel('StatutoryFiling', COLLECTION_N
 export const StatutoryPaymentModel = payrollModel('StatutoryPayment', COLLECTION_NAMES.StatutoryPayment);
 export const PayrollAdvanceModel = payrollModel('PayrollAdvance', COLLECTION_NAMES.PayrollAdvance);
 export const YearCloseModel = payrollModel('YearClose', COLLECTION_NAMES.YearClose);
-export const BooksImportModel = payrollModel('BooksImport', COLLECTION_NAMES.BooksImport);
+/**
+ * The same opening balances are brought in once: one standing import per `balancesKey` (what was brought in, the day
+ * the books start and the location, as the API names it). An undone import no longer counts, and an import saved
+ * before the key was kept carries none, so it is never in the index.
+ */
+export const BOOKS_IMPORT_KEY = {
+	key: { balancesKey: 1 },
+	partialFilterExpression: { balancesKey: IS_TEXT, undoneAt: null },
+} as const;
+const BooksImportSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.BooksImport },
+);
+BooksImportSchema.index(BOOKS_IMPORT_KEY.key, {
+	unique: true,
+	partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
+});
+export const BooksImportModel = reuse('BooksImport', BooksImportSchema);
 export const ExpenseBillModel = payrollModel('ExpenseBill', COLLECTION_NAMES.ExpenseBill);

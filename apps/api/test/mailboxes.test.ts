@@ -331,6 +331,8 @@ describe('MailboxesAdminService', () => {
 			w.signInStates as never,
 			config,
 			books(w),
+			// The one answer to "is this person an Administrator".
+			{ isAdministrator: async (userId: string | null) => w.superAdmins.has(userId ?? '') },
 		);
 	const callbackState = async () =>
 		new URL((await service.connectUrl('admin_1')).url).searchParams.get('state') ?? '';
@@ -376,7 +378,7 @@ describe('MailboxesAdminService', () => {
 
 	it('says it is not set up without a key or an admin address', async () => {
 		expect(make(mailConfig({ tokenKey: undefined })).configured).toBe(false);
-		await expect(make(mailConfig({ adminUrl: undefined })).connectUrl('a')).rejects.toThrow('not set up');
+		await expect(make(mailConfig({ adminUrl: undefined })).connectUrl('a')).rejects.toThrow('gmail_not_set_up');
 		expect(service.configured).toBe(true);
 	});
 

@@ -1,4 +1,4 @@
-import type { DocumentRenderRequest, DocumentRendererPort } from '@saha-textile/core-domain';
+import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererPort } from '@saha-textile/core-domain';
 import { type Job, Queue, QueueEvents, Worker } from 'bullmq';
 
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
@@ -36,6 +36,21 @@ const JOB_OPTIONS = {
 	removeOnFail: { age: 86_400 },
 } as const;
 
+/** BullMQ's own words for the two. */
+const STALLED = /stalled more than/;
+const TIMED_OUT = /timed out before finishing/;
+
+/**
+ * What went wrong in the worker, by its name again: BullMQ carries a failure over as its message alone. A job is "stalled"
+ * when the worker that drew it is gone, and the wait "timed out" when none has taken or ended it.
+ */
+const failure = (error: unknown): unknown => {
+	const said = error instanceof Error ? error.message : '';
+	if (said === 'document_too_large' || STALLED.test(said)) return new DocumentRenderError('document_too_large');
+	if (said === 'document_too_slow' || TIMED_OUT.test(said)) return new DocumentRenderError('document_too_slow');
+	return error;
+};
+
 /** The API side: hands a document to the worker and waits for its PDF. */
 export class BullMqDocumentRenderer implements DocumentRendererPort {
 	private queue: Queue<RenderJobData, RenderJobResult> | null = null;
@@ -72,8 +87,15 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 			page: request.page,
 			...(request.footerHtml ? { footerHtml: request.footerHtml } : {}),
 		});
-		const result = (await job.waitUntilFinished(events, this.waitMs)) as RenderJobResult;
-		return new Uint8Array(Buffer.from(result.pdf, 'base64'));
+		try {
+			const result = (await job.waitUntilFinished(events, this.waitMs)) as RenderJobResult;
+			return new Uint8Array(Buffer.from(result.pdf, 'base64'));
+		} catch (error) {
+			// Nobody waits for it any more: one still in the queue is taken out (one being drawn ends by itself, and a
+			// failed one stays for its day).
+			if (error instanceof Error && TIMED_OUT.test(error.message)) await job.remove().catch(() => undefined);
+			throw failure(error);
+		}
 	}
 
 	async close(): Promise<void> {
@@ -104,6 +126,12 @@ export function startDocumentWorker(
 			});
 			return { pdf: Buffer.from(pdf).toString('base64') };
 		},
-		{ connection: redisConnectionOptions(config), concurrency, telemetry: queueTelemetry },
+		{
+			connection: redisConnectionOptions(config),
+			concurrency,
+			telemetry: queueTelemetry,
+			// A document that took its worker down with it is not given to the next one.
+			maxStalledCount: 0,
+		},
 	);
 }

@@ -5,7 +5,7 @@ import { ADMIN } from './support';
 
 /**
  * The words map in a picture's fields (Page Builder P5, SG-1) on the real builder. A photo version is laid in the
- * database already measured (the e2e stack runs no image worker): its middle-left ninth is near white and the rest
+ * database already measured, so what it shows is known: its middle-left ninth is near white and the rest
  * near black. White words sit middle left, so they fail there; the map shades the hard boxes, rings the words' box,
  * lists the colours that read, and a click applies one.
  */

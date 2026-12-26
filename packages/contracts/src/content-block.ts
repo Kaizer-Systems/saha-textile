@@ -164,7 +164,7 @@ const refineBlock = (block: z.infer<typeof ContentBlockFields>, ctx: z.Refinemen
 			}
 		}
 	}
-	if (block.startsAt && block.endsAt && block.startsAt >= block.endsAt) {
+	if (block.startsAt && block.endsAt && Date.parse(block.startsAt) >= Date.parse(block.endsAt)) {
 		ctx.addIssue({ code: 'custom', message: 'the schedule must end after it starts', path: ['endsAt'] });
 	}
 };

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { ROOT } from './plan-layout.mjs';
+import { holdServer, serverLock } from './stand-in-docker.mjs';
 
 const MARK = 'zzmadeup';
 const BIN = join(ROOT, 'docker/production/bin');
@@ -20,7 +22,7 @@ function runner({ layout } = {}) {
 	const repo = join(dir, 'repo');
 	for (const part of ['scripts/deploy', 'scripts/secrets', 'scripts/server', 'docker/production', 'docker/infisical'])
 		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
-	cpSync(join(ROOT, 'package.json'), join(repo, 'package.json'));
+	for (const file of ['package.json', 'scripts/india-time.mjs']) cpSync(join(ROOT, file), join(repo, file));
 	if (layout)
 		writeFileSync(
 			join(repo, 'docker/production/layouts/production.yaml'),
@@ -270,7 +272,7 @@ function layoutRelease(s, id) {
 	return Buffer.concat([Buffer.from(`release ${id}\nbot\ntoken-not-real\n`), tar]);
 }
 
-test('R1 #6: a restart never runs while a release is deployed or another change holds the server', () => {
+test('R1 #6: a restart never runs while a release is deployed or another change holds the server', async () => {
 	const s = server();
 	spawnSync('ln', ['-s', s.release, join(s.root, 'current')]);
 	// The Mac's tar lacks GNU's --no-overwrite-dir, which the server's has: a stand-in leaves it out.
@@ -302,26 +304,33 @@ test('R1 #6: a restart never runs while a release is deployed or another change 
 	writeFileSync(join(s.root, 'deploying'), `${next}\n`);
 	spawnSync('touch', ['-t', '202001010000', join(s.root, 'deploying')]);
 	assert.equal(s.receive('restart worker').status, 0);
-	// Another change holds the server: a restart is refused at once, and a change of a process gone is taken over.
-	mkdirSync(join(s.root, 'change.lock'));
-	writeFileSync(join(s.root, 'change.lock', 'pid'), `${process.pid}\n`);
+	// Another change holds the server: a restart is refused at once. Killed, it leaves nothing that has to be cleared.
+	const holder = await holdServer(join(BIN, 'lib.sh'), s.root);
 	assert.match(
 		s.receive('restart worker').stderr,
 		/A deploy, a move or another restart is changing this server: restart once it has finished/,
 	);
-	writeFileSync(join(s.root, 'change.lock', 'pid'), '999999\n');
+	await holder.kill();
+	assert.notEqual(serverLock(s.root), '', 'the killed run left its number');
 	assert.equal(s.receive('restart worker').status, 0);
-	assert.ok(!existsSync(join(s.root, 'change.lock')), 'the lock goes with the restart');
-	// A change waits for the lock while its holder runs (here a process that ends in 3 seconds), then runs.
-	// Started from a shell that ends at once, so the system reaps it when it ends (this test's own child would stay a
-	// zombie while the test waits, and a zombie still answers kill -0).
-	const holder = spawnSync('bash', ['-c', 'sleep 3 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout.trim();
-	mkdirSync(join(s.root, 'change.lock'));
-	writeFileSync(join(s.root, 'change.lock', 'pid'), `${holder}\n`);
-	const started = Date.now();
+	assert.equal(serverLock(s.root), '', 'the lock goes with the restart');
+	// A change waits for the lock while its holder runs, then runs. What takes the lock is Python's flock: a stand-in
+	// in front of it says when the request has begun to wait.
+	const second = await holdServer(join(BIN, 'lib.sh'), s.root);
+	const python = spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout.trim();
+	const asked = join(s.dir, 'asked');
+	writeFileSync(join(s.dir, 'bin', 'python3'), `#!/bin/sh\n: >"${asked}"\nexec "${python}" "$@"\n`);
+	chmodSync(join(s.dir, 'bin', 'python3'), 0o755);
+	const waiting = spawn('bash', [join(BIN, 'receive-release.sh')], { env, stdio: ['pipe', 'ignore', 'pipe'] });
+	let said = '';
+	waiting.stderr.on('data', (part) => (said += part));
+	waiting.stdin.end('retire\n');
+	const ended = once(waiting, 'close');
+	while (!existsSync(asked)) await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(waiting.exitCode, null, 'it waits');
+	await second.kill();
+	await ended;
 	// The live release here is a one-server one, which its own deploy-wave.sh refuses to retire: that it answered at
 	// all shows the request ran once the lock was free.
-	const retired = s.receive('retire');
-	assert.match(retired.stderr, /not a layout release/);
-	assert.ok(Date.now() - started >= 2000, 'it waited for the holder');
+	assert.match(said, /not a layout release/);
 });

@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { documentUnitPrice, partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -16,9 +17,10 @@ import {
 	wayPlan,
 } from '@core/accounts/refund-choice';
 import { refundTableOf, tableWays } from '@core/accounts/refund-table';
-import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
+import { countryName } from '@core/orders/order-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
@@ -124,14 +126,32 @@ export class OrderReturnsCard {
 		queryFn: () => firstValueFrom(this.gateway.view(this.orderId())),
 		enabled: !!this.orderId(),
 	}));
-	/** Parcels sent but not delivered, without a credit note yet: the courier may bring one back (B11). */
+	/**
+	 * Parcels sent but not delivered, without a credit note yet: the courier may bring one back (B11). A parcel the
+	 * courier lost is not coming back.
+	 */
 	readonly openParcels = computed(() => {
 		const v = this.view.data();
 		if (!v) return [];
 		return v.parcels.filter(
 			(p) =>
-				!p.delivered && !v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
+				!p.delivered &&
+				p.status !== 'lost' &&
+				!v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled' && !n.debitNoteId),
 		);
+	});
+	/**
+	 * Set when the order was delivered outside the company's own country and returns from abroad are not taken: the two
+	 * countries by name, for the words on the card and on the button that can't be used.
+	 */
+	readonly fromAbroad = computed(() => {
+		const abroad = this.view.data()?.noReturnFromAbroad;
+		if (!abroad) return null;
+		const locale = this.transloco.getActiveLang();
+		return {
+			country: countryName(abroad.deliveryCountry, locale),
+			home: countryName(abroad.homeCountry, locale),
+		};
 	});
 	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */
 	readonly split = computed(() => (this.view.data()?.parcels.length ?? 0) > 1 || !!this.waitingPieces());
@@ -236,15 +256,7 @@ export class OrderReturnsCard {
 	private modal: NgbModalRef | null = null;
 
 	day(iso: string | null): string {
-		return iso
-			? dateWords(
-					new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-						day: 'numeric',
-						month: 'short',
-						year: 'numeric',
-					}),
-				)
-			: '';
+		return iso ? shortDate(iso) : '';
 	}
 
 	rupees(value: number): string {
@@ -291,6 +303,31 @@ export class OrderReturnsCard {
 		this.lowerBy.update((all) => ({ ...all, [lineId]: Math.max(0, Number(value) || 0) }));
 	}
 
+	/** The price as the invoice shows it: for one piece, or one metre of fabric. */
+	priceOf(row: OrderReturnsView['returnable'][number]): number {
+		return documentUnitPrice({ ...row, ...row.invoiced });
+	}
+
+	/** What part of a line is worth, as the buyer paid for it: its part of the invoice line's own total. */
+	worth(row: OrderReturnsView['returnable'][number], quantity: number): number {
+		return partOfInvoiceLine(row.invoiced, quantity);
+	}
+
+	/** Whether a line's pieces can be picked: some are left, and the returns desk takes them back for the reason chosen. */
+	canPick(row: OrderReturnsView['returnable'][number]): boolean {
+		return returnTaken(row.returnable, this.reason()) && row.bought > row.returnedBefore;
+	}
+
+	/** Another reason: pieces that can't come back for it are no longer picked. */
+	setReason(reason: ReturnReason): void {
+		this.reason.set(reason);
+		const kept = new Set(this.returnRows().flatMap((row) => (this.canPick(row) ? [row.lineId] : [])));
+		const only = (all: Record<string, number>) =>
+			Object.fromEntries(Object.entries(all).filter(([lineId]) => kept.has(lineId)));
+		this.quantities.update(only);
+		this.nowTyped.update(only);
+	}
+
 	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));
 	/**
 	 * What the pieces picked are worth, as the buyer paid for them (the return's value). A Return now box that is wrong
@@ -302,7 +339,7 @@ export class OrderReturnsCard {
 		const wrong = new Set(this.returnRows().flatMap((row) => (this.nowProblem(row) ? [row.lineId] : [])));
 		const paise = (this.view.data()?.returnable ?? []).reduce(
 			(sum, row) =>
-				wrong.has(row.lineId) ? sum : sum + Math.round(row.unitPriceINR * (quantities[row.lineId] ?? 0) * 100),
+				wrong.has(row.lineId) ? sum : sum + Math.round(this.worth(row, quantities[row.lineId] ?? 0) * 100),
 			0,
 		);
 		return paise / 100;
@@ -346,9 +383,7 @@ export class OrderReturnsCard {
 			await work();
 			this.modal?.close();
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = returnProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

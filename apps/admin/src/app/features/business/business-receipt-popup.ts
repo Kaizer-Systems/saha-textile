@@ -1,14 +1,16 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
-import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
-import { indiaToday } from '@features/order/details/order-status-popup';
+import { orderProblem } from '@core/orders/order-refusal';
+import { RupeesPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
@@ -194,13 +196,13 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					>
 						{{ 'ord_received_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="receipt_on"
-						type="date"
-						[max]="today"
-						[value]="receivedOn()"
-						(input)="receivedOn.set($any($event.target).value)"
+					<app-date-box
+						boxId="receipt_on"
+						field="businessReceipt.receivedOn"
+						[record]="business()?.id"
+						[required]="true"
+						[filled]="true"
+						[(value)]="receivedOn"
 					/>
 				</div>
 			</div>
@@ -210,10 +212,10 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					<table class="all-package theme-table no-footer table">
 						<thead>
 							<tr>
-								<th>{{ 'ord_col_order' | transloco }}</th>
-								<th>{{ 'biz_col_due' | transloco }}</th>
-								<th class="text-end">{{ 'biz_col_open' | transloco }}</th>
-								<th class="text-end">{{ 'biz_col_this_receipt' | transloco }}</th>
+								<th class="holds-number">{{ 'ord_col_order' | transloco }}</th>
+								<th class="holds-date">{{ 'biz_col_due' | transloco }}</th>
+								<th class="holds-money text-end">{{ 'biz_col_open' | transloco }}</th>
+								<th class="holds-entry text-end">{{ 'biz_col_this_receipt' | transloco }}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -272,10 +274,18 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 			</div>
 		</div>
 	`,
-	imports: [NumberDirective, PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PaymentMethodPickerComponent,
+		PaymentPlaceComponent,
+		RupeesPipe,
+		TranslocoModule,
+	],
 })
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);
+	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(BusinessesGateway);
 	private readonly transloco = inject(TranslocoService);
 
@@ -306,7 +316,9 @@ export class BusinessReceiptPopup {
 	readonly method = signal<BusinessReceiptWrite['method']>('bankTransfer');
 	readonly amount = signal('');
 	readonly reference = signal('');
-	readonly receivedOn = signal(indiaToday());
+	readonly receivedOn = signal('');
+	/** A day that can't be used keeps the receipt from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 	readonly openOrders = signal<BusinessOpenOrder[]>([]);
 	readonly shares = signal<ReceiptShare[]>([]);
 	/** Once staff change a share by hand, a new amount no longer refills the split. */
@@ -314,7 +326,6 @@ export class BusinessReceiptPopup {
 	readonly loaded = signal(false);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
-	readonly today = indiaToday();
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	readonly amountWords = computed(() => rupees(this.amountValue() ?? 0));
 	/** The split as numbers; a share that isn't a number makes the receipt unsaveable. */
@@ -352,7 +363,7 @@ export class BusinessReceiptPopup {
 			this.openOrders.set(await firstValueFrom(this.gateway.openOrders(business.id)));
 			this.shares.set(oldestFirst(this.openOrders(), this.amountValue() ?? 0));
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.loaded.set(true);
 		}
@@ -380,6 +391,7 @@ export class BusinessReceiptPopup {
 			value > 0 &&
 			!!this.reference().trim() &&
 			!!this.receivedOn() &&
+			!this.dayBox()?.invalid() &&
 			!this.splitProblem() &&
 			(!this.tdsAmount().trim() || parseRupees(this.tdsAmount()) !== null) &&
 			this.methodReady()
@@ -393,26 +405,35 @@ export class BusinessReceiptPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			const saved = await firstValueFrom(
-				this.gateway.recordReceipt(business.id, {
-					method: this.method(),
-					amountINR: value,
-					reference: this.reference().trim(),
-					receivedOn: this.receivedOn(),
-					note: null,
-					...this.pick(),
-					...(this.tdsValue() > 0
-						? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
-						: {}),
-					allocations: this.allocations()
-						// canSave() holds, so every share is a number.
-						.filter((row) => (row.value as number) > 0)
-						.map((row) => ({ orderId: row.orderId, amountINR: row.value as number })),
-				}),
+			// A-21: a receipt whose day lies in a shut month is offered the first open day; it keeps its own day.
+			const saved = await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.recordReceipt(business.id, {
+						method: this.method(),
+						amountINR: value,
+						reference: this.reference().trim(),
+						receivedOn: this.receivedOn(),
+						bookOn,
+						note: null,
+						...this.pick(),
+						...(this.tdsValue() > 0
+							? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
+							: {}),
+						allocations: this.allocations()
+							// canSave() holds, so every share is a number.
+							.filter((row) => (row.value as number) > 0)
+							.map((row) => ({ orderId: row.orderId, amountINR: row.value as number })),
+					}),
+				),
 			);
 			this.modal.close(saved ?? true);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(
+				error instanceof BookOnDeclined
+					? this.transloco.translate(error.message)
+					: // A receipt the books or the limit on cash refused, or a split that doesn't fit, says why in words.
+						orderProblem(error, this.transloco),
+			);
 		} finally {
 			this.busy.set(false);
 		}

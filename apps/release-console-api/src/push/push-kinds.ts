@@ -67,7 +67,7 @@ export const PUSH_KINDS = [
 	{ id: 'disk', level: 'warning', words: 'disk over 85%' },
 	{ id: 'unhealthy', level: 'warning', words: 'unhealthy over 1 min' },
 	{ id: 'agent-silent', level: 'warning', words: 'agent silent over 2 min' },
-	{ id: 'clock', level: 'warning', words: 'a server’s clock over 500 ms off' },
+	{ id: 'clock', level: 'warning', words: 'a server’s clock over 500 ms off, or not known' },
 	{ id: 'server-out', level: 'warning', words: 'a server taken out of Cloudflare’s rotation by its watchers' },
 	{ id: 'server-kept', level: 'warning', words: 'an unwell server kept in the rotation as a name’s last address' },
 	{ id: 'certificate', level: 'warning', words: 'certificate within 14 days' },

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -5,6 +8,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { AccessChangeReason, SignInRefusal } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -86,6 +90,7 @@ const WORDS = {
 	atr_module_payroll: 'Payroll',
 	atr_act_payroll_rules_add: 'New version of the payroll rules',
 	atr_kind_payroll_rules: 'Payroll rules',
+	atr_reason_new_device_needs_password: 'New device: it needs a password sign-in first',
 };
 type Query = Record<string, string | number>;
 
@@ -203,6 +208,29 @@ describe('a change as the trail shows it', () => {
 		expect(changeLine(entry({ metadata: { reason: 7 } }))).toBe('pfRatePct: 12 → 10 · note: — → CA review');
 		expect(changeLine(entry({ diffs: [], metadata: {} }))).toBe('');
 	});
+
+	it('says why a sign-in was refused in words, in the list and the export, and quotes a reason someone typed', async () => {
+		const refused = (id: string, reason: string) =>
+			entry({ id, diffs: [], action: 'signin.failed', metadata: { reason } });
+		const { page, fixture } = await trail(() => ({
+			items: [refused('au_code', 'new_device_needs_password'), refused('au_typed', 'He forgot it')],
+			total: 2,
+		}));
+		const said = ['New device: it needs a password sign-in first', '"He forgot it"'];
+		const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		expect(said.filter((line) => !text.includes(line))).toEqual([]);
+		expect((await page.exportSource()).rows.map((row) => row.at(-1))).toEqual(said);
+	});
+
+	it.each(['en', 'bn'])('has words for every reason the API writes, in %s', (lang) => {
+		const words = JSON.parse(
+			readFileSync(resolve(__dirname, `../../../../public/assets/i18n/${lang}.json`), 'utf8'),
+		) as Record<string, string>;
+		const reasons = [...SignInRefusal.options, ...AccessChangeReason.options];
+		expect(reasons.filter((reason) => !words[`atr_reason_${reason}`])).toEqual([]);
+		const written = Object.keys(words).filter((key) => key.startsWith('atr_reason_'));
+		expect(written.map((key) => key.slice('atr_reason_'.length)).sort()).toEqual([...reasons].sort());
+	});
 });
 
 describe('Settings › Audit trail (AU1)', () => {
@@ -267,7 +295,7 @@ describe('Settings › Audit trail (AU1)', () => {
 			action: 'payroll.rules.add',
 			actorUserId: 'usr_1',
 			from: '2026-10-31T18:30:00.000Z',
-			to: '2026-11-26T18:29:59.000Z',
+			to: '2026-11-26T18:30:00.000Z',
 		});
 		await enter(find('#au_action'), '   ');
 		await enter(find('#au_actor'), '');
@@ -400,18 +428,18 @@ describe('Settings › Audit trail (AU1)', () => {
 			fileName: 'audit-trail',
 			title: 'atr_title',
 			filters: [],
-			header: ['atr_when', 'atr_who', 'atr_module', 'atr_action', 'atr_record', 'atr_what'],
+			header: ['when_india_time', 'atr_who', 'atr_module', 'atr_action', 'atr_record', 'atr_what'],
 			rows: [
 				[
-					'2026-11-25T06:00:00.000Z',
+					'2026-11-25 11:30:00',
 					'Asha Das',
 					'Payroll',
 					'New version of the payroll rules',
 					'Payroll rules',
 					'pfRatePct: 12 → 10 · note: — → CA review · "New notification"',
 				],
-				['2026-11-25T06:00:00.000Z', 'wl_system', 'Login', 'Login', '', ''],
-				['2026-11-25T06:00:00.000Z', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
+				['2026-11-25 11:30:00', 'wl_system', 'Login', 'Login', '', ''],
+				['2026-11-25 11:30:00', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
 			],
 		});
 		expect(gateway.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 200, audience: 'admin' });
@@ -419,18 +447,20 @@ describe('Settings › Audit trail (AU1)', () => {
 		page.set('to', '2026-11-26');
 		expect((await page.exportSource()).filters).toEqual([
 			{ label: 'atr_module', value: 'Payroll' },
-			{ label: 'atr_when', value: ' – 2026-11-26' },
+			{ label: 'atr_when', period: { from: '', to: '2026-11-26' } },
 		]);
 		page.set('module', '');
 		page.set('to', '');
 		page.set('from', '2026-11-01');
-		expect((await page.exportSource()).filters).toEqual([{ label: 'atr_when', value: '2026-11-01 – ' }]);
+		expect((await page.exportSource()).filters).toEqual([
+			{ label: 'atr_when', period: { from: '2026-11-01', to: '' } },
+		]);
 	});
 
 	it('reads page after page for the export until every matching record is in', async () => {
-		const pageOf = (n: number) => Array.from({ length: n }, (_, i) => entry({ id: `au_${i}` }));
+		const pageOf = (n: number, of: unknown) => Array.from({ length: n }, (_, i) => entry({ id: `au_${of}_${i}` }));
 		const { page, gateway } = await trail((query) => ({
-			items: query['pageSize'] === 200 ? pageOf(query['page'] === 3 ? 50 : 200) : ENTRIES,
+			items: query['pageSize'] === 200 ? pageOf(query['page'] === 3 ? 50 : 200, query['page']) : ENTRIES,
 			total: 450,
 		}));
 		page.set('module', 'stock');
@@ -440,7 +470,7 @@ describe('Settings › Audit trail (AU1)', () => {
 		expect(reads).toEqual([1, 2, 3].map((n) => ({ page: n, pageSize: 200, audience: 'admin', module: 'stock' })));
 	});
 
-	it('stops the export at a page that comes back empty, though the total says there are more', async () => {
+	it('writes no file when a page comes back empty, though the total says there are more', async () => {
 		const { page, gateway } = await trail((query) => ({
 			items:
 				query['pageSize'] === 200
@@ -450,8 +480,8 @@ describe('Settings › Audit trail (AU1)', () => {
 					: ENTRIES,
 			total: 1_000,
 		}));
-		const source = await page.exportSource();
-		expect(source.rows).toHaveLength(200);
-		expect(gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200)).toHaveLength(2);
+		await expect(page.exportSource()).rejects.toThrow('list_changed');
+		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
+		expect(reads.map((q) => q['page'])).toEqual([1, 2, 1, 2, 1, 2]);
 	});
 });

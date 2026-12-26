@@ -51,7 +51,7 @@ export class EDocsController {
 		@Body(new ZodValidationPipe(EDocSettingsSave)) body: EDocSettingsSave,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		const view = await this.edocs.saveSettings(body.settings, body.expectedUpdatedAt, by(principal));
+		const view = await this.edocs.saveSettings(body.settings, body.expectedUpdatedAt, by(principal), principal);
 		await this.bridge.changed();
 		return view;
 	}

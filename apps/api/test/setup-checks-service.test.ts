@@ -207,6 +207,27 @@ describe('the setup still to finish', () => {
 	});
 });
 
+describe('a saved order setting that cannot be read', () => {
+	const service = (read: () => Promise<unknown>) => {
+		const checks = build({ locations: [] });
+		Object.assign(checks, { orderSettings: { read } });
+		return checks;
+	};
+
+	it('is one row for the administrator, naming the settings, until each of them reads', async () => {
+		const [row, ...others] = await service(async () => ({
+			unreadable: ['paymentLinkDays', 'openOrders'],
+		})).rows(NOW);
+		expect(others).toEqual([]);
+		expect(row).toMatchObject({
+			id: 'setup:order_settings_unreadable:orders',
+			params: { check: 'order_settings_unreadable', settings: 'paymentLinkDays, openOrders' },
+			open: { path: ['/setting'], query: {} },
+		});
+		expect(await service(async () => ({ unreadable: [] })).rows(NOW)).toEqual([]);
+	});
+});
+
 describe('payment methods waiting for a bank (revision 9, F6)', () => {
 	const at = '2026-11-30T06:00:00.000Z';
 	const pm = (id: string, over: Record<string, unknown>) => ({

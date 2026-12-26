@@ -12,6 +12,7 @@ import {
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
+import { IS_TEXT } from './is-text';
 
 /**
  * Marketing consent (consent brief, all 13 cards approved by the owner on 23 Dec 2026): one record per person
@@ -67,11 +68,11 @@ const MarketingConsentSchema = new Schema<MarketingConsentDoc>(
 /** Once per: one record per customer, one per guest email (`once-per.ts`). */
 export const CONSENT_CUSTOMER_KEY = {
 	key: { customerId: 1 },
-	partialFilterExpression: { customerId: { $type: 'string' } },
+	partialFilterExpression: { customerId: IS_TEXT },
 } as const;
 export const CONSENT_GUEST_KEY = {
 	key: { guestEmail: 1 },
-	partialFilterExpression: { guestEmail: { $type: 'string' } },
+	partialFilterExpression: { guestEmail: IS_TEXT },
 } as const;
 MarketingConsentSchema.index(CONSENT_CUSTOMER_KEY.key, {
 	unique: true,
@@ -155,7 +156,7 @@ const MarketingConsentEventSchema = new Schema<MarketingConsentEventDoc>(
 /** Once per: one history row per request (`once-per.ts`). */
 export const CONSENT_REQUEST_KEY = {
 	key: { requestKey: 1 },
-	partialFilterExpression: { requestKey: { $type: 'string' } },
+	partialFilterExpression: { requestKey: IS_TEXT },
 } as const;
 MarketingConsentEventSchema.index(CONSENT_REQUEST_KEY.key, {
 	unique: true,

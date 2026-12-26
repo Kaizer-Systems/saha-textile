@@ -3,6 +3,8 @@ export type ShareApp = 'whatsapp' | 'instagram' | 'facebook' | 'telegram' | 'ema
 
 /** `GET /catalog/share-settings`: Storefront settings › Sharing (contracts `StorefrontShareSettings`). */
 export interface IShareSettings {
+	/** Whether product pages have the Share button at all. */
+	onProductPages: boolean;
 	/** The shop's X account, without the @. Empty for none. */
 	xHandle: string;
 	/** Hashtags from the product's facts on X posts. */

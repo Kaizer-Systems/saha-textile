@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { describe, expect, it } from 'vitest';
 
-import { CalendarTiles, dayTiles, isCalendar, todayInIndia } from './calendar-tiles';
+import { CalendarTiles, dayTiles, isCalendar } from './calendar-tiles';
 import { ProductViewPart } from './product-parts';
 import { type KitBlock } from '../kit/blocks';
 import { Viewport } from '../kit/viewport';
@@ -38,11 +38,9 @@ const FREEZES = {
 } as unknown as ProductTable;
 
 describe('the release calendar’s day tiles (frame d-36)', () => {
-	it('knows the month’s table, and today in India', () => {
+	it('knows the month’s table', () => {
 		expect(isCalendar(month())).toBe(true);
 		expect(isCalendar(FREEZES)).toBe(false);
-		expect(todayInIndia(new Date('2026-12-02T19:00:00Z'))).toBe('2026-12-03');
-		expect(todayInIndia()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
 
 	it('draws blanks before the 1st, a tile a day with its words, and today lit', () => {

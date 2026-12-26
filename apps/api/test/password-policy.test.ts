@@ -1,10 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import type { AdminInvite, AuditLog } from '@saha-textile/contracts';
+import type { AuditLog } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AdminInviteService } from '../src/auth/admin-invite.service';
 import { AdminSecurityService } from '../src/auth/admin-security.service';
 import { AuthService } from '../src/auth/auth.service';
+import { invitations } from './office-memory';
+import { pendingMessagesInMemory } from './pending-messages-copy';
 
 /**
  * Weak-password policy at the surfaces that can set one.
@@ -45,68 +46,32 @@ function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'adm
 		{} as never,
 		{} as never,
 		{ send: vi.fn() } as never,
+		pendingMessagesInMemory().repository,
 	);
 
 	return { service, resets, customerAuth, adminAuth };
 }
 
-const invite: AdminInvite = {
-	id: 'inv_1',
-	emailNormalized: 'new.admin@example.com',
-	role: 'staff',
-	permissions: [],
-	roleId: null,
-	extras: [],
-	places: null,
-	firstName: null,
-	surname: null,
-	staffId: null,
-	invitedByUserId: 'user_admin',
-	tokenHash: 'hash(tok)',
-	createdAt: new Date().toISOString(),
-	expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-	acceptedAt: null,
-	revokedAt: null,
-};
-
-function buildInviteService() {
-	const consume = vi.fn(async () => invite);
-	const auth = {
-		normalizeEmail: (email: string) => email.trim().toLowerCase(),
-		hash: (value: string) => `hash(${value})`,
-		findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`hash(${value})`),
-		hashMatches: (value: string, stored: string | null) => `hash(${value})` === stored,
-		hashPassword: async (value: string) => `argon2(${value})`,
-	} as unknown as AuthService;
-
-	const service = new AdminInviteService(
-		auth,
-		{ create: vi.fn(), consume, listPending: vi.fn(), revoke: vi.fn() } as never,
-		{
-			findAuthStateByIdentifier: async () => null,
-			setPasswordHash: vi.fn(async () => undefined),
-			setPinHash: vi.fn(async () => undefined),
-			setPreferredLoginMethod: vi.fn(async () => undefined),
-		} as never,
-		{ save: async (user: Record<string, unknown>) => user } as never,
-		{ append: async (entry: AuditLog) => entry } as never,
-		{ send: async () => ({ status: 'sent' as const }) } as never,
-		{ withTransaction: async (work: (ctx: object) => Promise<unknown>) => work({}) } as never,
-		{} as never,
-		{} as never,
-		{} as never,
-		{} as never,
-		{} as never,
-		{} as never,
-	);
-	return { service, consume };
+/** An invitation already sent, and the link's token that accepts it. */
+async function invitedPerson() {
+	const h = invitations();
+	await h.create();
+	return { ...h, consume: h.invitesRepo.consume };
 }
+
+/** The browser the password is typed in. */
+const BY = { device: 'dev_1', ip: '1.2.3.4', userAgent: undefined, requestId: null };
 
 function buildSecurityService() {
 	const setPasswordHash = vi.fn(async () => undefined);
 	const verifyPassword = vi.fn(async () => true);
 	const auth = {
 		verifyPassword,
+		reserveRateLimitAttempt: vi.fn(async () => true),
+		clearRateLimitIdentifier: vi.fn(async () => {}),
+		recordRateLimitFailure: vi.fn(async () => {}),
+		firstRefusalOf: vi.fn(async () => true),
+		clearDevicePinTries: vi.fn(async () => {}),
 		hashPassword: async (value: string) => `argon2(${value})`,
 		adminAuthRepository: {
 			setPasswordHash,
@@ -158,16 +123,16 @@ describe('Password reset — completePasswordReset', () => {
 
 describe('Invite acceptance — initial password', () => {
 	it('refuses a weak password without consuming the invitation', async () => {
-		const { service, consume } = buildInviteService();
+		const { accept, consume } = await invitedPerson();
 
-		await expect(service.accept({ token: 'tok', password: WEAK })).rejects.toBeInstanceOf(BadRequestException);
+		await expect(accept({ password: WEAK })).rejects.toBeInstanceOf(BadRequestException);
 		expect(consume).not.toHaveBeenCalled();
 	});
 
 	it('accepts an invitation whose password the policy allows', async () => {
-		const { service, consume } = buildInviteService();
+		const { accept, consume } = await invitedPerson();
 
-		await service.accept({ token: 'tok', password: STRONG });
+		await accept({ password: STRONG });
 		expect(consume).toHaveBeenCalledTimes(1);
 	});
 });
@@ -177,7 +142,7 @@ describe('Security Settings — changePassword', () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
 		await expect(
-			service.changePassword('user_admin', { currentPassword: 'pw', newPassword: WEAK }, null),
+			service.changePassword('user_admin', { currentPassword: 'pw', newPassword: WEAK }, BY),
 		).rejects.toBeInstanceOf(BadRequestException);
 		expect(setPasswordHash).not.toHaveBeenCalled();
 	});
@@ -187,7 +152,7 @@ describe('Security Settings — changePassword', () => {
 		const { service, verifyPassword } = buildSecurityService();
 
 		await service
-			.changePassword('user_admin', { currentPassword: 'pw', newPassword: 'aaaaaaaaaaaa' }, null)
+			.changePassword('user_admin', { currentPassword: 'pw', newPassword: 'aaaaaaaaaaaa' }, BY)
 			.catch(() => undefined);
 		expect(verifyPassword).not.toHaveBeenCalled();
 	});
@@ -195,7 +160,7 @@ describe('Security Settings — changePassword', () => {
 	it('accepts a new password the policy allows', async () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
-		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, null);
+		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, BY);
 		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`);
 	});
 });

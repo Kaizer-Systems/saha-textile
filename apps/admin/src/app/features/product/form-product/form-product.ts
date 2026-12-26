@@ -36,11 +36,7 @@ import {
 	NgbAccordionHeader,
 	NgbAccordionItem,
 	NgbAccordionToggle,
-	NgbCalendar,
 	NgbCollapse,
-	NgbDate,
-	NgbDateParserFormatter,
-	NgbInputDatepicker,
 	NgbNav,
 	NgbNavContent,
 	NgbNavItem,
@@ -55,7 +51,7 @@ import { chargeableGrams, volumetricGrams } from '@saha-textile/core-domain/ship
 import { Select2, Select2Data, Select2SearchEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom, Observable, of, Subject } from 'rxjs';
-import { debounceTime, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, debounceTime, map, switchMap, takeUntil } from 'rxjs/operators';
 
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { nextInProductQueue } from '@core/catalog/product-queue';
@@ -71,6 +67,7 @@ import {
 } from '@core/i18n/localized-fields';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { injectShippingExceptionsQuery, injectShippingOverviewQuery } from '@core/shipping/shipping.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import {
 	CATALOG_BADGE_CODES,
@@ -84,16 +81,18 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
-import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { injectTaxesQuery } from '@data-access/queries/tax.queries';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
+import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { metresText } from '@features/purchasing/shared/purchasing-labels';
 import { AdjustPopup } from '@features/stock/adjust-popup';
+import { TagBox } from '@features/tag/tag-box/tag-box';
+import { tagChange, withTagChange } from '@features/tag/tag-change';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
@@ -113,12 +112,14 @@ import {
 	categoryRefill,
 	metreProblem,
 	metresToTenths,
+	priceLessPercent,
 	type SoldBy,
+	startingPrices,
 	stockFigures,
 	stockStatusKey,
 	tenthsToMetres,
 } from './inventory-fields';
-import { OptionGroups } from './option-groups/option-groups';
+import { OptionGroups, groupsWithoutBase, withBase } from './option-groups/option-groups';
 import { ProductBundleForm } from './product-bundle/product-bundle';
 import {
 	DRAFT_VERSION,
@@ -137,6 +138,7 @@ import { variantCombinations } from './variant-combinations';
 
 import type {
 	AttributeDefinition,
+	BundleDetailsWrite,
 	GoLiveGap,
 	ProductDraft,
 	ProductContentWrite,
@@ -193,6 +195,17 @@ const GAP_TABS: Readonly<Record<string, string>> = {
 	lead_time: 'shipping',
 	faq_question: 'faq',
 	faq_answer: 'faq',
+	hsn: 'setup',
+	hsn_rate: 'setup',
+	hsn_rate_variant: 'inventory',
+	price_variant: 'inventory',
+};
+
+/** The field a gap is put right in, where it has another name than the gap: the product's HSN, and a variant's own. */
+const GAP_FIELDS: Readonly<Record<string, string>> = {
+	hsn: 'hsn_code',
+	hsn_rate: 'hsn_code',
+	hsn_rate_variant: 'hsn',
 };
 
 const blankToNull = (value: unknown): number | null =>
@@ -222,7 +235,6 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		FormFields,
 		NgxEditorModule,
 		Select2,
-		NgbInputDatepicker,
 		Button,
 		NgbAccordionDirective,
 		NgbAccordionItem,
@@ -240,6 +252,7 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		ProductImages,
 		YouTubeVideosField,
 		AdvancedDropdown,
+		TagBox,
 		NgbNavOutlet,
 		TranslocoModule,
 		AsyncPipe,
@@ -258,8 +271,6 @@ export class FormProduct implements DraftMarks {
 	private router = inject(Router);
 	private http = inject(HttpClient);
 	private formBuilder = inject(FormBuilder);
-	private calendar = inject(NgbCalendar);
-	formatter = inject(NgbDateParserFormatter);
 	private renderer = inject(Renderer2);
 	private transloco = inject(TranslocoService);
 	private document = inject<Document>(DOCUMENT);
@@ -269,7 +280,18 @@ export class FormProduct implements DraftMarks {
 	private modals = inject(NgbModal);
 	private stockGateway = inject(StockGateway);
 	private drafts = inject(ProductDraftService);
+	private bundles = inject(BundleService);
 	private menu = inject(MenuStore);
+	private auth = inject(AuthStore);
+
+	/**
+	 * The product save's two field rules on the server (`product_price_not_allowed`, `product_publish_not_allowed`):
+	 * a price is changed only with Change prices, and a product is put live, taken off the shop or hidden only with
+	 * Put products live or take them off. Without the permission the boxes are read only and say why; the save
+	 * still sends their stored values (`getRawValue`), which is exactly what the server lets through.
+	 */
+	readonly mayPrice = computed(() => this.auth.permissions().includes('product.price'));
+	readonly mayPublish = computed(() => this.auth.permissions().includes('product.publish'));
 
 	// ── Save as draft (product bulk actions brief § 7) ──────────────────────────────────────
 	/** The draft open on the form, if any. */
@@ -344,8 +366,10 @@ export class FormProduct implements DraftMarks {
 	readonly chargeKinds: ShippingChargeKind[] = ['domestic', 'internationalFirst', 'internationalFurther'];
 
 	/** Shop-wide default charges and the exceptions, for what this product inherits (shipping brief prd01). */
-	private readonly shippingOverview = injectShippingOverviewQuery();
-	private readonly shippingExceptions = injectShippingExceptionsQuery();
+	/** The shop's shipping set-up is read only for someone who holds See shipping, which its routes ask. */
+	private readonly seesShipping = () => this.auth.permissions().includes('shipping.index');
+	private readonly shippingOverview = injectShippingOverviewQuery(this.seesShipping);
+	private readonly shippingExceptions = injectShippingExceptionsQuery(this.seesShipping);
 	/** The main category, then its parents nearest first. */
 	private readonly shippingChain = computed(() =>
 		categoryChain(
@@ -463,7 +487,6 @@ export class FormProduct implements DraftMarks {
 	});
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	category$: Observable<ICategoryModel | undefined> = toObservable(this.categoriesQuery.data);
-	readonly tagsQuery = injectTagsQuery(() => ({ type: 'product', status: 1 }));
 	private readonly taxesQuery = injectTaxesQuery(() => ({ status: 1 }));
 	readonly taxes = computed(
 		() => this.taxesQuery.data()?.data.map((tax) => ({ label: tax.name, value: tax.id })) ?? [],
@@ -485,10 +508,8 @@ export class FormProduct implements DraftMarks {
 		const sarees = sareeCategoryIds(this.categoriesQuery.data()?.data ?? []);
 		return this.chosenCategories().some((id) => sarees.has(String(id)));
 	});
-	public selectedTags: Number[] = [];
-	public fromDate: NgbDate | null;
-	public toDate: NgbDate | null;
-	public hoveredDate: NgbDate | null = null;
+	/** The product's tags, for staff only: their ids. */
+	public selectedTags: string[] = [];
 	public collectionProduct: Select2Data;
 	public product: IProduct;
 	private destroy$ = new Subject<void>();
@@ -506,17 +527,6 @@ export class FormProduct implements DraftMarks {
 		{
 			value: 'bundle',
 			label: 'Bundle',
-		},
-	];
-
-	public stocks: Select2Data = [
-		{
-			value: 'in_stock',
-			label: 'In Stock',
-		},
-		{
-			value: 'out_of_stock',
-			label: 'Out of Stock',
 		},
 	];
 
@@ -569,7 +579,10 @@ export class FormProduct implements DraftMarks {
 	/** Type is Bundle: the rest of the form steps aside; the builder holds every part of a bundle (V1). */
 	readonly isBundle = signal(false);
 
-	/** Opens the bundle builder: a new bundle is made from its name first, with a BND number of its own. */
+	/**
+	 * Opens the bundle builder: a new bundle is made from its name first, with a BND number of its own, and whatever
+	 * else was typed that a bundle also has (its texts in every language, categories, tags, SEO, FAQ) is saved on it.
+	 */
 	openBuilder(): void {
 		const existing = this.catalogProduct;
 		if (existing) {
@@ -581,10 +594,60 @@ export class FormProduct implements DraftMarks {
 		this.openingBuilder.set(true);
 		this.productService
 			.createCatalogProduct({ type: 'bundle', sku: 'BND', title: { en: name['en'].trim() }, basePriceINR: 0 })
+			.pipe(
+				switchMap(({ id }) => {
+					const details = this.bundleDetails();
+					if (!details) return of(id);
+					// The bundle exists by now, so the builder opens either way; a refused save has shown its reason.
+					return this.bundles.details(id, details).pipe(
+						map(() => id),
+						catchError(() => of(id)),
+					);
+				}),
+			)
 			.subscribe({
-				next: ({ id }) => void this.router.navigate(['/product/bundle', id]),
+				next: (id) => {
+					this.leaving = true;
+					this.endDraft();
+					void this.router.navigate(['/product/bundle', id]);
+				},
 				error: () => this.openingBuilder.set(false),
 			});
+	}
+
+	/** What the form holds for a new bundle besides its English name; null when nothing else was typed. */
+	private bundleDetails(): BundleDetailsWrite | null {
+		const raw = this.form.getRawValue() as Record<string, unknown>;
+		const written = (field: string): LocalizedText =>
+			Object.fromEntries(Object.entries(this.fields.text(field)).filter(([, text]) => text.trim()));
+		const details: BundleDetailsWrite = {
+			title: written('name'),
+			shortDescription: written('short_description'),
+			description: written('description'),
+			categoryIds: Array.isArray(raw['categories']) ? raw['categories'].map(String) : [],
+			tagChange: tagChange([], tagIds(raw['tags'])),
+			seo: { title: written('meta_title'), description: written('meta_description') },
+			faqEnabled: this.faq().enabled,
+			faq: this.faq().rows,
+			featured: Boolean(raw['is_featured']),
+			showOnShop: raw['show_on_shop'] !== false,
+			// The form's low-stock level counts pieces; a bundle's own counts sets and is typed in the builder.
+			lowStockThreshold: null,
+		};
+		const nameOnly: BundleDetailsWrite = {
+			title: { en: this.fields.text('name')['en'] as string },
+			shortDescription: {},
+			description: {},
+			categoryIds: [],
+			tagChange: tagChange([], []),
+			seo: { title: {}, description: {} },
+			faqEnabled: false,
+			faq: [],
+			featured: false,
+			showOnShop: true,
+			lowStockThreshold: null,
+		};
+		return stable(details) === stable(nameOnly) ? null : details;
 	}
 
 	/** Every combination of the variation axes, for the compound image galleries. */
@@ -618,14 +681,11 @@ export class FormProduct implements DraftMarks {
 			saree_length_m: new FormControl(),
 			blouse_piece_m: new FormControl(),
 			weight: new FormControl(),
-			stock_status: new FormControl('in_stock', []),
 			sku: new FormControl('', [Validators.required]),
 			// Kept with the typed Stock quantity box (F01): stock now moves only through documents.
 			quantity: new FormControl(0),
 			price: new FormControl('', [Validators.required, priceValidator]),
 			discount: new FormControl(),
-			sale_starts_at: new FormControl(),
-			sale_expired_at: new FormControl(),
 			tags: new FormControl(),
 			categories: new FormControl([]),
 			related_products: new FormControl(),
@@ -644,11 +704,6 @@ export class FormProduct implements DraftMarks {
 			meta_title: new FormControl(),
 			meta_description: new FormControl(),
 			product_meta_image_id: new FormControl(),
-			safe_checkout: new FormControl(1),
-			secure_checkout: new FormControl(1),
-			social_share: new FormControl(1),
-			encourage_order: new FormControl(1),
-			encourage_view: new FormControl(1),
 			is_free_shipping: new FormControl(0),
 			tax_id: new FormControl(''),
 			estimated_delivery_text: new FormControl(),
@@ -662,7 +717,6 @@ export class FormProduct implements DraftMarks {
 			height_cm: new FormControl(),
 			hsn_code: new FormControl<string | null>(null, [hsnField]),
 			addon_price_inr: new FormControl(null),
-			return_policy_text: new FormControl(),
 			is_featured: new FormControl(0),
 			show_on_shop: new FormControl(true),
 			status: new FormControl<string>('disabled'),
@@ -695,6 +749,32 @@ export class FormProduct implements DraftMarks {
 		});
 
 		this.transloco.selectTranslation().subscribe(() => this.buildOptions());
+		// The price and live-state boxes follow the person's permissions, also when those arrive or change later.
+		effect(() => {
+			this.mayPrice();
+			this.mayPublish();
+			untracked(() => this.followRights());
+		});
+	}
+
+	/**
+	 * Makes the price boxes (the new product's price and discount, the add-on price, each variant's MRP, selling
+	 * price and percent) and the live-state boxes (Show on shop, Status) read only without their permission, and
+	 * open again with it. Called whenever those boxes are made anew: the form, a product's variant rows, a new
+	 * simple product's own price. Nothing else switches these boxes off, so switching them on again is safe.
+	 */
+	private followRights(): void {
+		const set = (control: AbstractControl | null | undefined, allowed: boolean) => {
+			if (!control || control.enabled === allowed) return;
+			if (allowed) control.enable({ emitEvent: false });
+			else control.disable({ emitEvent: false });
+		};
+		const price = this.mayPrice();
+		for (const name of ['price', 'discount', 'addon_price_inr']) set(this.form.get(name), price);
+		for (const row of this.variationControl.controls)
+			for (const name of ['mrp', 'price', 'discount']) set(row.get(name), price);
+		const publish = this.mayPublish();
+		for (const name of ['show_on_shop', 'status']) set(this.form.get(name), publish);
 	}
 
 	private buildOptions() {
@@ -746,10 +826,7 @@ export class FormProduct implements DraftMarks {
 	}
 
 	saleRupee(price: unknown, percent: unknown): number {
-		const mrp = Number(price);
-		const off = Number(percent);
-		if (!Number.isFinite(mrp) || !Number.isFinite(off)) return 0;
-		return Math.round((mrp * (100 - off)) / 100);
+		return priceLessPercent(price, percent);
 	}
 
 	/** Fills the form from the catalogue API. Fields the API does not hold keep their defaults. */
@@ -791,9 +868,11 @@ export class FormProduct implements DraftMarks {
 				free_from: detail.freeWith?.from ?? null,
 				free_required: detail.freeWith?.required ?? true,
 				videos: detail.videos,
+				tags: detail.tags ?? [],
 			},
 			{ emitEvent: false },
 		);
+		this.selectedTags = detail.tags ?? [];
 		const { content } = detail;
 		this.fields.load({
 			name: content.title,
@@ -848,7 +927,7 @@ export class FormProduct implements DraftMarks {
 			{ saree_length_m: content.sareeLengthM, blouse_piece_m: content.blousePieceM },
 			{ emitEvent: false },
 		);
-		this.optionGroups.set(content.optionGroups);
+		this.optionGroups.set(content.optionGroups.map(withBase));
 		this.faq.set({ enabled: content.faqEnabled ?? false, rows: content.faq ?? [] });
 		this.addonTemplateCode.set(content.addonTemplateCode);
 		this.images.set({
@@ -899,6 +978,7 @@ export class FormProduct implements DraftMarks {
 			);
 			this.variationControl.push(group);
 		}
+		this.followRights();
 	}
 
 	get variationControl(): FormArray {
@@ -977,8 +1057,9 @@ export class FormProduct implements DraftMarks {
 			if (this.catalogProduct) return;
 			if (value == 'simple') {
 				this.form.setControl('quantity', new FormControl(0));
-				this.form.setControl('price', new FormControl('', [Validators.required]));
+				this.form.setControl('price', new FormControl('', [Validators.required, priceValidator]));
 				this.form.setControl('discount', new FormControl());
+				this.followRights();
 			} else {
 				this.form.removeControl('quantity');
 				this.form.removeControl('price');
@@ -1011,54 +1092,6 @@ export class FormProduct implements DraftMarks {
 
 	searchProduct(event: Select2SearchEvent) {
 		this.search.next(event.search);
-	}
-
-	onDateSelection(date: NgbDate) {
-		if (!this.fromDate && !this.toDate) {
-			this.fromDate = date;
-		} else if (this.fromDate && !this.toDate && date && date.after(this.fromDate)) {
-			this.toDate = date;
-		} else {
-			this.toDate = null;
-			this.fromDate = date;
-		}
-
-		if (this.fromDate)
-			this.form.controls['sale_starts_at'].setValue(
-				`${this.fromDate.year}-${this.fromDate.month}-${this.fromDate.day}`,
-			);
-		if (this.toDate)
-			this.form.controls['sale_expired_at'].setValue(
-				`${this.toDate?.year}-${this.toDate?.month}-${this.toDate?.day}`,
-			);
-	}
-
-	isHovered(date: NgbDate) {
-		return (
-			this.fromDate &&
-			!this.toDate &&
-			this.hoveredDate &&
-			date.after(this.fromDate) &&
-			date.before(this.hoveredDate)
-		);
-	}
-
-	isInside(date: NgbDate) {
-		return this.toDate && date.after(this.fromDate) && date.before(this.toDate);
-	}
-
-	isRange(date: NgbDate) {
-		return (
-			date.equals(this.fromDate) ||
-			(this.toDate && date.equals(this.toDate)) ||
-			this.isInside(date) ||
-			this.isHovered(date)
-		);
-	}
-
-	validateInput(currentValue: NgbDate | null, input: string): NgbDate | null {
-		const parsed = this.formatter.parse(input);
-		return parsed && this.calendar.isValid(NgbDate.from(parsed)) ? NgbDate.from(parsed) : currentValue;
 	}
 
 	clearVariations() {
@@ -1186,10 +1219,9 @@ export class FormProduct implements DraftMarks {
 		}
 	}
 
-	selectTagItem(data: (string | number)[]) {
-		if (Array.isArray(data)) {
-			this.form.controls['tags'].setValue(data);
-		}
+	selectTagItem(ids: string[]) {
+		this.selectedTags = ids;
+		this.form.controls['tags'].setValue(ids);
 	}
 
 	/** "Meta image": the link-preview picture and the version chosen, kept for the save (owner, 17 Nov). */
@@ -1332,7 +1364,8 @@ export class FormProduct implements DraftMarks {
 		const key = field.split(':')[0] as string;
 		this.nav()?.select(GAP_TABS[key] ?? 'inventory');
 		// The fields sit at the top of the tab, the alert at the bottom: bring the field into view, cursor in it (ib-off).
-		revealOpened(this.document, `#${key}, [formcontrolname="${key}"], [formarrayname="${key}"]`);
+		const name = GAP_FIELDS[key] ?? key;
+		revealOpened(this.document, `#${name}, [formcontrolname="${name}"], [formarrayname="${name}"]`);
 	}
 
 	gapLabels(): string[] {
@@ -1353,16 +1386,19 @@ export class FormProduct implements DraftMarks {
 	/** Where a successful save goes: the next product for Save and next, else the list. */
 	private afterSave: string | null = null;
 
+	/** A saved product ends its draft; the product now holds everything the draft held. */
+	private endDraft(): void {
+		const draft = this.draft();
+		if (!draft) return;
+		this.drafts.discard(draft.id).subscribe({ next: () => this.refreshDraftBadge(), error: () => undefined });
+		this.draft.set(null);
+	}
+
 	private leaveAfterSave() {
 		const next = this.afterSave;
 		this.afterSave = null;
 		this.leaving = true;
-		// A saved product ends its draft; the product now holds everything the draft held.
-		const draft = this.draft();
-		if (draft) {
-			this.drafts.discard(draft.id).subscribe({ next: () => this.refreshDraftBadge(), error: () => undefined });
-			this.draft.set(null);
-		}
+		this.endDraft();
 		void Promise.resolve(this.router.navigateByUrl(next ? `/product/edit/${next}` : '/product')).then((moved) => {
 			if (moved === false) this.leaving = false;
 		});
@@ -1400,6 +1436,15 @@ export class FormProduct implements DraftMarks {
 			this.tabError = 'inventory';
 			return;
 		}
+		// An add-on option with no base value is refused by the server; its own line under Base value says what to do.
+		const [noBase] = groupsWithoutBase(this.optionGroups());
+		if (noBase) {
+			this.nav()?.select('inventory');
+			this.tabError = 'inventory';
+			this.notifier.showError(this.transloco.translate('base_value_missing'));
+			revealOpened(this.document, `[id="base_${this.optionGroups().indexOf(noBase)}"]`);
+			return;
+		}
 		if (!this.form.valid) {
 			this.showInvalidTab();
 			return;
@@ -1420,38 +1465,30 @@ export class FormProduct implements DraftMarks {
 
 	/** Makes the product, then saves everything typed so far onto it. */
 	private create(raw: Record<string, unknown>) {
-		const typed = Object.fromEntries(LANGUAGE_FIELDS.map((field) => [field, this.fields.text(field)]));
-		const groups = this.optionGroups();
-		const images = this.images();
-		const kept = {
-			soldBy: this.soldBy(),
-			returnable: this.returnableChoice(),
-			cut: this.metreCut(),
-			width: this.metreWidth(),
-			weight: this.metreWeight(),
-			lengths: this.quickLengths(),
-		};
+		const typed = this.snapshot();
+		const start = startingPrices({
+			simple: raw['type'] === 'simple',
+			price: blankToNull(raw['price']),
+			percent: blankToNull(raw['discount']),
+		});
 		const body: ProductCreate = {
 			type: raw['type'] === 'classified' ? 'variable' : (raw['type'] as ProductCreate['type']),
 			sku: String(raw['sku']).trim(),
-			title: { en: (typed['name'] as LocalizedText)['en'] as string },
-			basePriceINR: blankToNull(raw['price']) ?? 0,
+			title: { en: this.fields.text('name')['en'] as string },
+			basePriceINR: start.sellingINR,
 		};
 		this.productService
 			.createCatalogProduct(body)
 			.pipe(switchMap(({ id }) => this.productService.getCatalogProduct(id)))
 			.subscribe((detail) => {
+				// The new product fills the form with its id, its variant row and its own empty values; then everything
+				// typed before it existed goes back on the form, the same way a draft does, and is saved.
 				this.applyCatalogProduct(detail);
-				this.fields.load({ ...typed });
-				this.optionGroups.set(groups);
-				this.images.set(images);
-				this.soldBy.set(kept.soldBy);
-				this.returnableChoice.set(kept.returnable);
-				this.metreCut.set(kept.cut);
-				this.metreWidth.set(kept.width);
-				this.metreWeight.set(kept.weight);
-				this.quickLengths.set(kept.lengths);
+				this.restore(typed);
+				if (!textOrNull(raw['slug'])) this.form.get('slug')?.setValue(detail.slug, { emitEvent: false });
 				this.variationControl.at(0)?.patchValue({ quantity: blankToNull(raw['quantity']) ?? 0 });
+				if (start.mrpINR !== null)
+					this.variationControl.at(0)?.patchValue({ mrp: start.mrpINR, price: start.sellingINR });
 				this.save(detail, this.form.getRawValue() as Record<string, unknown>);
 			});
 	}
@@ -1529,6 +1566,7 @@ export class FormProduct implements DraftMarks {
 			crossSellProductIds: ids(raw['cross_sell_products']),
 			freeWith: freeWithOf(raw),
 			videos: (raw['videos'] as ProductVideo[] | undefined) ?? [],
+			tagChange: tagChange(product.tags ?? [], tagIds(raw['tags'])),
 		};
 		const finished: Observable<unknown> = this.productService.saveCatalogProduct(product.id, body);
 		finished.subscribe({
@@ -1611,7 +1649,7 @@ export class FormProduct implements DraftMarks {
 			this.selectedCategories = ids;
 			this.chosenCategories.set(ids);
 		}
-		if (wanted('raw.tags')) this.selectedTags = Array.isArray(raw['tags']) ? (raw['tags'] as Number[]) : [];
+		if (wanted('raw.tags')) this.selectedTags = tagIds(raw['tags']);
 		const text = Object.fromEntries(LANGUAGE_FIELDS.map((field) => [field, this.fields.text(field)]));
 		for (const [field, byLocale] of Object.entries(snapshot.text ?? {})) {
 			for (const [locale, value] of Object.entries(byLocale ?? {})) {
@@ -1632,7 +1670,7 @@ export class FormProduct implements DraftMarks {
 			this.quickLengths.set(value),
 		);
 		take<Record<ShippingChargeKind, number | null>>('ownCharges', (value) => this.ownCharges.set(value));
-		take<ProductOptionGroup[]>('optionGroups', (value) => this.optionGroups.set(value));
+		take<ProductOptionGroup[]>('optionGroups', (value) => this.optionGroups.set(value.map(withBase)));
 		take<FaqValue>('faq', (value) => this.faq.set(value));
 		take<string | null>('addonTemplateCode', (value) => this.addonTemplateCode.set(value));
 		take<ReturnType<typeof this.images>>('images', (value) => this.images.set(value));
@@ -1814,12 +1852,22 @@ export class FormProduct implements DraftMarks {
 		}
 	}
 
-	private async openNewDraft(id: string): Promise<void> {
-		const draft = await firstValueFrom(this.drafts.get(id)).catch(() => null);
-		if (!draft || draft.kind !== 'new') {
-			this.notifier.showError(this.transloco.translate('draft_not_found'));
-			return;
+	/** The draft when it is the one asked for, else null with the reason said: it is gone, or could not be read now. */
+	private async readDraft(id: string, asked: (draft: ProductDraft) => boolean): Promise<ProductDraft | null> {
+		let said = 'draft_not_found';
+		try {
+			const draft = await firstValueFrom(this.drafts.get(id));
+			if (asked(draft)) return draft;
+		} catch (error) {
+			if ((error as { status?: number }).status !== 404) said = 'draft_unread';
 		}
+		this.notifier.showError(this.transloco.translate(said));
+		return null;
+	}
+
+	private async openNewDraft(id: string): Promise<void> {
+		const draft = await this.readDraft(id, (read) => read.kind === 'new');
+		if (!draft) return;
 		this.restore(draft.form as unknown as ProductFormSnapshot);
 		this.draft.set({ id: draft.id, kind: 'new', savedAt: draft.updatedAt, createdAt: draft.createdAt });
 		setTimeout(() => this.markClean());
@@ -1828,19 +1876,23 @@ export class FormProduct implements DraftMarks {
 	/** A draft of changes: the product as it is now, with the draft's changed fields laid on top. */
 	private async openEditDraft(id: string): Promise<void> {
 		const product = this.catalogProduct;
-		const draft = await firstValueFrom(this.drafts.get(id)).catch(() => null);
-		if (!draft || draft.kind !== 'edit' || !product || draft.productId !== product.id || !this.base) {
-			this.notifier.showError(this.transloco.translate('draft_not_found'));
-			return;
-		}
+		const draft = await this.readDraft(id, (read) => read.kind === 'edit' && read.productId === product?.id);
+		if (!draft || !product || !this.base) return;
 		const mine = draft.form as unknown as ProductFormSnapshot;
 		const now = flattenSnapshot(this.base);
 		const drafted = flattenSnapshot(mine);
+		// A box taken off the form since the draft was kept has nothing to put back, and nothing to ask about.
+		const changes = draft.changes.filter(({ path }) => {
+			const [part, name = ''] = path.split('.');
+			return part !== 'raw' || name in this.form.controls;
+		});
 		// Someone saved the field after the draft began, and to something other than the draft's value.
 		this.conflicts.set(
-			draft.changes
+			changes
 				.filter(
 					(change) =>
+						// Tags never clash: what the draft put on and took off is laid on the tags as they are now.
+						change.path !== 'raw.tags' &&
 						stable(now.get(change.path)) !== stable(change.from) &&
 						stable(now.get(change.path)) !== stable(drafted.get(change.path)),
 				)
@@ -1851,7 +1903,12 @@ export class FormProduct implements DraftMarks {
 					mine: describeValue(drafted.get(change.path)),
 				})),
 		);
-		this.restore(mine, new Set(draft.changes.map((change) => change.path)));
+		this.restore(mine, new Set(changes.map((change) => change.path)));
+		const tagged = changes.find((change) => change.path === 'raw.tags');
+		if (tagged)
+			this.selectTagItem(
+				withTagChange(product.tags ?? [], tagChange(tagIds(tagged.from), tagIds(drafted.get(tagged.path)))),
+			);
 		this.draft.set({ id: draft.id, kind: 'edit', savedAt: draft.updatedAt, createdAt: draft.createdAt });
 		this.waitingDraft.set(null);
 		this.recomputeChanges();
@@ -1996,6 +2053,9 @@ interface FreeItemInfo {
 	sku: string;
 	variants: { id: string; label: string }[];
 }
+
+/** The tags the form holds; a saved draft may hold none. */
+const tagIds = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 
 /** Free with this product (P8) from the Setup tab's fields; none chosen removes them. */
 function freeWithOf(raw: Record<string, unknown>): CatalogProductWrite['freeWith'] {

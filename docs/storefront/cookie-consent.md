@@ -4,7 +4,7 @@ wide: true
 description: The shop's cookie box and Cookie settings popup, the categories, the one list of everything the shop stores, what a refusal removes, what runs only after consent, the record kept on the server and the table in the Privacy Policy.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-24'
 search_keywords: cookie consent box banner cookie settings necessary functional analytics targeting marketing promotional not in use st_consent policy version cookie list privacy policy table refuse accept all necessary only consent record consentEvents st_locale st_theme st_recent st_search st_newsletter st_events youtube
 source_of_truth:
     - apps/storefront/src/app/core/consent/consent.store.ts
@@ -118,17 +118,19 @@ A box drawn by the browser after the scripts would arrive seconds after the page
 
 **A tap before the box wakes.** Angular queues a tap made before the box's code has loaded and replays it. A tap that arrives while the box is already waking is not replayed, so the head script also notes on `<html>` which button was tapped first (`data-st-consent-tap`), and the box carries that tap out once awake when no replay did. On a slow phone both can arrive. The box's buttons therefore act only while no decision exists, and the popup opens once however often it is asked, so a decision is never saved or recorded twice.
 
+The footer is awake from the start and the box is not, so on a slow device a tap on the box's **Accept all** or **Necessary only** can be carried out after a later tap on the footer's **Cookie settings** has already opened the popup. The box's answer is saved and never closes the popup (`CookieSettings.answerFromBox`): the popup the visitor asked for stays open, with its switch showing the answer just saved. Only the popup's own buttons close it.
+
 ## The record on the server
 
 The cookie is the live answer; the API keeps the history.
 
-| Method | Path               | Caller                      | What it does                                                                                                     |
-| ------ | ------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| POST   | `/privacy/consent` | Public (guest or signed in) | Adds one row to `consentEvents`: the categories, the policy version, and the account or a hash of the guest's id |
-| GET    | `/privacy/consent` | Public (guest or signed in) | The caller's latest row, or everything optional off when there is none                                           |
+| Method | Path               | Caller                      | What it does                                                                                                      |
+| ------ | ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| POST   | `/privacy/consent` | Public (guest or signed in) | Adds one row to `consentEvents`: the categories, the policy version, and the account or a hash of the guest's id  |
+| GET    | `/privacy/consent` | Public (guest or signed in) | The caller's latest row, or everything optional off when there is none. A guest names their id with `?consentId=` |
 
 - The history is add-only: every change is a new row, and the latest row is the effective state. A row is never edited.
-- A guest is known by the random `id` in their decision, else their cart cookie; only a SHA-256 hash is stored. No raw IP address or user agent is kept.
+- A guest is known by the random `id` in their decision, else their cart cookie; only a SHA-256 hash is stored. No raw IP address or user agent is kept. The write takes the id as `consentId` in its body and the read takes it as the `consentId` query value; both make the guest's key in one place (`guestIdHash`), so a guest's read finds the rows their writes stored. A signed-in caller is read by account, and the id is ignored. While the browser holds a refresh cookie, a read or write whose access cookie has lapsed is answered `session_expired`, so the browser refreshes first and the choice is stored on the account, never under a guest id.
 - Writes are rate-limited per IP address (`consent_write`).
 - A failed write never blocks the shopper: the browser still holds the decision.
 - **At sign-in** the cookie box calls `syncAccount()`. A browser that holds a decision sends it to the account. A browser with none takes the account's latest decision when it was made under the current policy version, so a shopper who answered on their laptop is not asked again on their phone. Otherwise the box asks.

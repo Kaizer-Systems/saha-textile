@@ -6,6 +6,7 @@ import {
 	arrearsDue,
 	breakup,
 	extraDayTopUps,
+	payChangeUsedIn,
 	toppedUpBy,
 	minimumWageShortfall,
 	revisedCtc,
@@ -335,5 +336,39 @@ describe('what earlier runs topped up for a day (3 Dec 2026)', () => {
 			},
 		]);
 		expect([toppedUp('2026-11', '2026-11-15'), toppedUp('2026-11', '2026-11-29')]).toEqual([7_666, 0]);
+	});
+});
+
+describe('the first month a pay change has reached', () => {
+	const first = { from: '2025-04-01' };
+	const run = (month: string, status = 'approved', people = ['arup', 'mita']) => ({
+		month,
+		status,
+		rows: people.map((employeeId) => ({ employeeId })),
+	});
+	const used = (salaryHistory: { from: string }[] | undefined, ...runs: ReturnType<typeof run>[]) =>
+		payChangeUsedIn({ id: 'arup', salaryHistory }, runs);
+
+	it.each([
+		['approved', '2026-10'],
+		['posted', '2026-10'],
+		['paid', '2026-10'],
+		['draft', null],
+	])('a month %s', (status, month) => {
+		expect(used([first, { from: '2026-10-16' }], run('2026-09'), run('2026-10', status))).toBe(month);
+	});
+
+	it('is the earliest of them, only from the last change on, and only with the person in it', () => {
+		const changes = [first, { from: '2026-04-01' }, { from: '2026-10-01' }];
+		expect(used(changes, run('2026-12'), run('2026-11'), run('2026-09'))).toBe('2026-11');
+		expect(used(changes, run('2026-09'), run('2026-10', 'paid', ['mita']))).toBeNull();
+	});
+
+	it('is none for a first salary, on file or not', () => {
+		expect([used(undefined, run('2026-10')), used([], run('2026-10')), used([first], run('2026-10'))]).toEqual([
+			null,
+			null,
+			null,
+		]);
 	});
 });

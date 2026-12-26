@@ -1,6 +1,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	type AdminShopEventListQuery,
 	type AdminShopEventListResponse,
@@ -11,18 +18,31 @@ import {
 	type ShopEventPreviewLink,
 	type ShopEventPublishResult,
 	type ShopEventReview,
+	type ShopEventUpdate,
 	type ShopEventWrite,
 } from '@saha-textile/contracts';
 import {
-	type AuditLogRepository,
-	type ShopEventRepository,
+	endMoment,
 	sanitizeArticleHtml,
 	shopEventPublishProblems,
 	shopEventSaveProblems,
+	shopEventTimeProblem,
+	type AuditLogRepository,
+	type ProductTagRepository,
+	type ShopEventRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
-import { AUDIT_LOG_REPOSITORY, SHOP_EVENT_REPOSITORY, LANGUAGE_COVERAGE_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	LANGUAGE_COVERAGE_REPOSITORY,
+	PRODUCT_TAG_REPOSITORY,
+	SHOP_EVENT_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { EventCatalog } from './event-catalog';
 import { EventClock } from './event-clock';
 import { EventMessenger } from './event-messenger';
@@ -58,9 +78,21 @@ const refusal = (problems: readonly ShopEventProblem[]): BadRequestException =>
 		})),
 	});
 
+/** An event changed since the copy this save, or this Publish, was made from. */
+const stale = (): ConflictException =>
+	new ConflictException(codedRefusal('stale_revision', 'Someone else changed this event first', 'revision'));
+
+type EventTimes = Pick<ShopEvent, 'startsAt' | 'endsAt'>;
+
+/** An event's own times, by their names in the date rules. A launch has only the first. */
+const TIMES = { from: 'saleEvent.startsAt', to: 'saleEvent.endsAt' } as const;
+
+/** How many times Publish checks an event again that was edited while it was being checked. */
+const PUBLISH_CHECKS = 3;
+
 /**
  * The admin side of launch and sale events: drafts, Review, Publish, and the changes allowed
- * once an event is published. Every write is audited.
+ * once an event is published. Every write is audited, and changes only its own fields of the event as it stands.
  */
 @Injectable()
 export class EventsAdminService {
@@ -70,21 +102,48 @@ export class EventsAdminService {
 		private readonly catalog: EventCatalog,
 		private readonly clock: EventClock,
 		private readonly messenger: EventMessenger,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange' | 'problem'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional()
 		@Inject(LANGUAGE_COVERAGE_REPOSITORY)
 		private readonly coverage: LanguageCoverageRepository | null = null,
+		/** Not optional where the app wires them. */
+		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: AdminShopEventListQuery): Promise<AdminShopEventListResponse> {
-		const { missing, ...filter } = query;
-		return this.events.list({ ...filter, ...(await missingFilter(this.coverage, 'events', missing)) });
+		const { missing, ids, ...filter } = query;
+		return this.events.list({ ...filter, ...(await missingFilter(this.coverage, 'events', missing, ids)) });
 	}
 
 	async detail(id: string): Promise<ShopEvent> {
 		const event = await this.events.findById(id);
 		if (!event) throw new NotFoundException('Event not found');
 		return event;
+	}
+
+	/**
+	 * Writes an event that names tags, holding each tag in the same transaction: a tag deleted at this moment either is
+	 * found gone here, and the save is refused, or finds this event using it, and the delete is refused.
+	 */
+	private async holdingTags<T>(
+		setup: Pick<ShopEventWrite, 'launch' | 'sale'>,
+		type: ShopEvent['type'],
+		write: () => Promise<T>,
+	): Promise<T> {
+		const tagIds = type === 'sale' ? setup.sale.tags.map((line) => line.tagId) : setup.launch.tagIds;
+		const { tags, transactions } = this;
+		if (!tagIds.length || !tags || !transactions) return write();
+		return transactions.withTransaction(async () => {
+			const held = new Set(await tags.hold(tagIds));
+			const gone = tagIds.filter((id) => !held.has(id));
+			if (gone.length)
+				throw refusal(
+					gone.map((target) => ({ code: 'unknown_item', target, locale: null, gaps: [], detail: '' })),
+				);
+			return write();
+		});
 	}
 
 	private fields(body: ShopEventWrite) {
@@ -121,7 +180,7 @@ export class EventsAdminService {
 			...this.fields(body),
 			...(body.type === 'launch' ? { endsAt: null } : { launch: undefined }),
 		});
-		const saved = await this.events.save(event);
+		const saved = await this.holdingTags(body, body.type, () => this.events.create(event));
 		await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name });
 		return saved;
 	}
@@ -129,31 +188,35 @@ export class EventsAdminService {
 	/**
 	 * Draft and scheduled events change freely; a scheduled one must still pass Publish's checks.
 	 * A running sale may move its end, change its rules and hold products back. A launch that
-	 * has started, an ended sale and a cancelled event are read-only.
+	 * has started, an ended sale and a cancelled event are read-only. A form opened before someone
+	 * else's change, or before the clock's, is refused: its older copy would undo that change.
+	 *
+	 * Its times (date rules, Q16): a draft holds any, since Publish judges them. On a published event a changed start is
+	 * from now on and a changed end after now, both within the planning horizon; one that isn't changed stays, whatever
+	 * the horizon says by then.
 	 */
-	async update(id: string, body: ShopEventWrite, actor: string | null): Promise<ShopEvent> {
+	async update(id: string, body: ShopEventUpdate, actor: string | null): Promise<ShopEvent> {
 		const current = await this.detail(id);
 		const problems = shopEventSaveProblems(current.type, body);
 		if (problems.length) throw refusal(problems);
-		let next: ShopEvent;
+		if (current.revision !== body.revision) throw stale();
+		let patch: Partial<ShopEvent>;
 		if (current.status === 'draft' || current.status === 'scheduled') {
-			next = ShopEvent.parse({
-				...current,
-				...this.fields(body),
-				...(current.type === 'launch' ? { endsAt: null } : {}),
-			});
+			patch = { ...this.fields(body), ...(current.type === 'launch' ? { endsAt: null } : {}) };
+			const next = ShopEvent.parse({ ...current, ...patch });
 			if (current.status === 'scheduled') {
-				const blocking = (await this.publishProblems({ ...next, status: 'draft' })).filter(
+				await this.checkTimes(current, next);
+				const blocking = (await this.publishProblems({ ...next, status: 'draft' }, current)).filter(
 					(problem) => problem.code !== 'not_draft',
 				);
 				if (blocking.length) throw refusal(blocking);
 			}
 		} else if (current.status === 'live' && current.type === 'sale') {
-			if (!body.endsAt || Date.parse(body.endsAt) <= Date.now()) {
+			await this.checkTimes(current, { startsAt: current.startsAt, endsAt: body.endsAt });
+			if (!body.endsAt || endMoment(body.endsAt) <= new Date()) {
 				throw refusal([{ code: 'end_before_start', target: 'endsAt', locale: null, gaps: [], detail: '' }]);
 			}
-			next = ShopEvent.parse({
-				...current,
+			patch = {
 				endsAt: body.endsAt,
 				sale: body.sale,
 				showCountdown: body.showCountdown,
@@ -161,11 +224,14 @@ export class EventsAdminService {
 				popupAssetIds: body.popupAssetIds,
 				imageVersions: ownVersions(body),
 				popupImageSide: body.popupImageSide,
-			});
+			};
 		} else {
 			throw new BadRequestException('This event can no longer be changed');
 		}
-		const saved = await this.events.save(next);
+		const saved = await this.holdingTags(body, current.type, () =>
+			this.events.transition(id, current.status, patch, body.revision),
+		);
+		if (!saved) throw stale();
 		await this.record(actor, `event.${saved.type}.save`, saved.id, { status: saved.status });
 		if (saved.status !== 'draft') await this.clock.poke();
 		return saved;
@@ -174,14 +240,39 @@ export class EventsAdminService {
 	/** Drafts only. A published event is cancelled instead, so its record stays. */
 	async remove(id: string, actor: string | null): Promise<void> {
 		const event = await this.detail(id);
-		if (event.status !== 'draft') throw new BadRequestException('Only a draft can be deleted; cancel it instead');
-		await this.events.remove(id);
+		if (event.status !== 'draft' || !(await this.events.remove(id)))
+			throw new BadRequestException('Only a draft can be deleted; cancel it instead');
 		await this.record(actor, `event.${event.type}.delete`, id, { name: event.name });
 	}
 
-	private async publishProblems(event: ShopEvent): Promise<ShopEventProblem[]> {
+	/** Refuses a changed time of a published event in the calendar's words, with the days that work. */
+	private async checkTimes(saved: EventTimes, next: EventTimes): Promise<void> {
+		await this.dates.checkRange(
+			TIMES,
+			{ from: next.startsAt, to: next.endsAt },
+			// Nobody's rights move a plan's limits.
+			{ person: null, saved: { from: saved.startsAt, to: saved.endsAt } },
+		);
+	}
+
+	/** What the date rules say of an event's times now; one that is as `saved` stays. */
+	private async timeProblems({ startsAt, endsAt }: EventTimes, saved?: EventTimes): Promise<ShopEventProblem[]> {
+		const found: ShopEventProblem[] = [];
+		for (const [target, field, value, record] of [
+			['startsAt', TIMES.from, startsAt, {}],
+			['endsAt', TIMES.to, endsAt, { start: startsAt }],
+		] as const) {
+			if (!value) continue;
+			const problem = await this.dates.problem(field, value, { person: null, record, saved: saved?.[target] });
+			if (problem) found.push(shopEventTimeProblem(target, problem));
+		}
+		return found;
+	}
+
+	private async publishProblems(event: ShopEvent, saved?: EventTimes): Promise<ShopEventProblem[]> {
 		const problems = [
-			...shopEventPublishProblems(event, this.languages.shop(), new Date()),
+			...shopEventPublishProblems(event, this.languages.shop()),
+			...(await this.timeProblems(event, saved)),
 			...(await this.catalog.unknownItems(event)),
 		];
 		if (event.type === 'launch') {
@@ -215,27 +306,35 @@ export class EventsAdminService {
 		return { items, prices, problems, recipients };
 	}
 
-	/** Publish arms the event: the shop counts down and the message goes out. A draft never runs. */
+	/**
+	 * Publish arms the event: the shop counts down, and the message is asked for. It answers at once; the timed job
+	 * `event-message` sends the message, and stops when the event is cancelled. A draft never runs. An event edited while
+	 * it was being checked is checked again as it now is.
+	 */
 	async publish(id: string, actor: string | null): Promise<ShopEventPublishResult> {
-		const event = await this.detail(id);
-		const problems = await this.publishProblems(event);
-		if (problems.length) return { published: false, problems, event, recipients: 0 };
-		const now = new Date().toISOString();
-		const won = await this.events.transition(id, 'draft', { status: 'scheduled', publishedAt: now });
-		if (!won) return { published: false, problems: [this.notDraft()], event, recipients: 0 };
-		await this.clock.poke();
-		// The message is sent once, on the first Publish. Unpublish and Publish again doesn't resend.
-		let recipients = 0;
-		if (!won.messageSentAt) {
-			recipients = await this.messenger.announce(won);
-			await this.events.save({ ...won, messageSentAt: new Date().toISOString() });
+		for (let check = 0; check < PUBLISH_CHECKS; check += 1) {
+			const event = await this.detail(id);
+			const problems = await this.publishProblems(event);
+			if (problems.length) return { published: false, problems, event };
+			const now = new Date().toISOString();
+			const won = await this.events.transition(
+				id,
+				'draft',
+				{
+					status: 'scheduled',
+					publishedAt: now,
+					// The message goes once, on the first Publish. Unpublish and Publish again only finishes one that had not
+					// reached everyone; nobody gets it twice.
+					...(event.messageSentAt ? {} : { messageQueuedAt: now }),
+				},
+				event.revision,
+			);
+			if (!won) continue;
+			await this.record(actor, `event.${won.type}.publish`, id, {});
+			await this.clock.poke();
+			return { published: true, problems: [], event: await this.detail(id) };
 		}
-		await this.record(actor, `event.${won.type}.publish`, id, { recipients });
-		return { published: true, problems: [], event: await this.detail(id), recipients };
-	}
-
-	private notDraft(): ShopEventProblem {
-		return { code: 'not_draft', target: '', locale: null, gaps: [], detail: '' };
+		throw stale();
 	}
 
 	/** Back to draft before the start: the countdown goes. The message is not sent again. */
@@ -254,18 +353,16 @@ export class EventsAdminService {
 	 */
 	async cancel(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
-		if (event.status !== 'scheduled' && event.status !== 'live') {
-			throw new BadRequestException('Only a published event can be cancelled');
-		}
-		if (event.type === 'sale') {
-			await this.clock.end(event, new Date(), event.status, true);
-		} else {
-			await this.events.transition(id, event.status, {
-				status: 'cancelled',
-				cancelledAt: new Date().toISOString(),
-			});
-			await this.clock.poke();
-		}
+		// Scheduled or running, whichever it is at the write: a sale that starts at this moment is cancelled all the same.
+		const cancelled =
+			event.type === 'sale'
+				? await this.clock.end(event, new Date(), true)
+				: !!(await this.events.transition(id, ['scheduled', 'live'], {
+						status: 'cancelled',
+						cancelledAt: new Date().toISOString(),
+					}));
+		if (!cancelled) throw new BadRequestException('Only a published event can be cancelled');
+		if (event.type === 'launch') await this.clock.poke();
 		await this.record(actor, `event.${event.type}.cancel`, id, { from: event.status });
 		return this.detail(id);
 	}
@@ -273,10 +370,10 @@ export class EventsAdminService {
 	/** Ends a running sale now: prices go back and the record is written. */
 	async endNow(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
-		if (event.type !== 'sale' || event.status !== 'live')
-			throw new BadRequestException('Only a running sale can end now');
 		const now = new Date();
-		const shortened = await this.events.save({ ...event, endsAt: now.toISOString() });
+		const shortened =
+			event.type === 'sale' ? await this.events.transition(id, 'live', { endsAt: now.toISOString() }) : null;
+		if (!shortened) throw new BadRequestException('Only a running sale can end now');
 		await this.clock.end(shortened, now);
 		await this.record(actor, 'event.sale.end-now', id, {});
 		return this.detail(id);
@@ -293,6 +390,10 @@ export class EventsAdminService {
 
 	categoryProducts(categoryId: string) {
 		return this.catalog.categoryProducts(categoryId);
+	}
+
+	tagProducts(tagId: string) {
+		return this.catalog.tagProducts(tagId);
 	}
 
 	async sendTest(id: string, email: string | null): Promise<{ sent: boolean }> {

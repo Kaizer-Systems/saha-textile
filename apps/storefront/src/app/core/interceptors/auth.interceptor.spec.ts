@@ -524,6 +524,41 @@ describe('storefront AuthInterceptor', () => {
 			expect(handler.forwarded()).toHaveLength(1);
 		});
 
+		describe('an ended session, once rotation is refused too', () => {
+			const endedSession = (guest: Observable<HttpEvent<unknown>>, reason = 'session_expired') => {
+				csrfTokens.remember('tok');
+				refreshResult = () => throwError(unauthorized);
+				handler.responder = (_req, index) => (index === 0 ? throwError(() => refusedWith(reason)) : guest);
+			};
+
+			it('asks once more as a guest, so a page anyone may use still answers', async () => {
+				endedSession(of(new HttpResponse({ status: 200, body: 'guest bag' })));
+				await expect(firstValueFrom(run('GET'))).resolves.toMatchObject({ body: 'guest bag' });
+				expect(authClear).toHaveBeenCalled();
+				expect(handler.forwarded()).toHaveLength(2);
+			});
+
+			it('gives the first refusal when the page needs an account', async () => {
+				endedSession(throwError(unauthorized));
+				await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({
+					status: 401,
+					error: { error: { reason: 'session_expired' } },
+				});
+				expect(handler.forwarded()).toHaveLength(2);
+			});
+
+			it('gives the guest request’s own failure when it fails for another reason', async () => {
+				endedSession(throwError(() => new HttpErrorResponse({ status: 503 })));
+				await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({ status: 503 });
+			});
+
+			it('asks no guest request when the refusal was about something else', async () => {
+				endedSession(of(new HttpResponse({ status: 200 })), 'session_missing');
+				await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({ status: 401 });
+				expect(handler.forwarded()).toHaveLength(1);
+			});
+		});
+
 		it.each(['session_expired', 'session_missing', 'permissions_changed'])(
 			'still rotates after %s',
 			async (reason) => {

@@ -1,17 +1,20 @@
-import type { GiftCard, GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
+import type { GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
 	addingPausedUntil,
 	buyerRefundAllowed,
+	cardStillToSend,
 	cardExpiresOn,
 	cardLeftINR,
 	cardStatus,
 	drawLots,
 	drawOrder,
+	drawsToReturn,
 	expiringSoon,
 	giftCardEntryKey,
 	giftCardLapsePosting,
+	giftCardOrderEnd,
 	giftCardPayment,
 	giftCardRefundPreviews,
 	giftCardSalePosting,
@@ -21,6 +24,7 @@ import {
 	GIFT_CARD_LEDGERS,
 	lapsesByDay,
 	lapsing,
+	lotsWithReturned,
 	matchesFilter,
 	orderGiftCardsINR,
 	paymentDraws,
@@ -39,6 +43,7 @@ import {
 	refundsToGiftCard,
 	reminderDays,
 	reminderDue,
+	reminderRounds,
 	spendable,
 	spendableINR,
 	spreadDiscount,
@@ -159,6 +164,42 @@ describe('spending: soonest expiry first, then the oldest', () => {
 		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 1_000).get('a')).toBe(500);
 		expect(spreadDiscount([], 100).size).toBe(0);
 		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 0).size).toBe(0);
+	});
+});
+
+describe('an order never paid gives its gift card money back to its lots', () => {
+	const drawn = (over: Partial<GiftCardDraw> = {}): GiftCardDraw => ({
+		lotId: 'lot_1',
+		cardId: 'gc_1',
+		last4: '4242',
+		lotKind: 'loaded',
+		amountINR: 1_500,
+		expiresOn: '2027-01-10',
+		refundedINR: 0,
+		...over,
+	});
+	const promo = drawn({ lotId: 'lot_promo', lotKind: 'promotional', amountINR: 500 });
+
+	it('what its received gift card payments drew, and what is left of the promotional money off its price', () => {
+		expect(
+			drawsToReturn({ giftCardDiscounts: [promo, { ...promo, lotId: 'lot_back', refundedINR: 500 }] }, [
+				{ method: 'giftCard', state: 'received', giftCardDraws: [drawn()] },
+				{ method: 'giftCard', state: 'void', giftCardDraws: [drawn({ lotId: 'lot_void' })] },
+				{ method: 'wallet', state: 'received' },
+			]),
+		).toEqual([drawn(), promo]);
+		expect(drawsToReturn({ giftCardDiscounts: [{ ...promo, refundedINR: 200 }] }, [])).toMatchObject([
+			{ lotId: 'lot_promo', amountINR: 300 },
+		]);
+		// An older order without draws or discounts gives nothing back.
+		expect(drawsToReturn({}, [{ method: 'giftCard', state: 'received' }])).toEqual([]);
+	});
+
+	it('its lots stand as they did before it, to the paisa', () => {
+		const lots = [lot({ leftINR: 0.1 }), lot({ id: 'lot_2', leftINR: 700 })];
+		const back = lotsWithReturned(lots, [drawn({ amountINR: 0.2 }), drawn({ amountINR: 100 })]);
+		expect(back.map((row) => row.leftINR)).toEqual([100.3, 700]);
+		expect(lots[0]?.leftINR).toBe(0.1);
 	});
 });
 
@@ -416,12 +457,31 @@ describe('lapses and reminders', () => {
 
 	it('reminds a holder 30 and 7 days before, once each (picture gc-a2: 11 Dec and 3 Jan for 10 Jan)', () => {
 		expect(reminderDays('2027-01-10')).toEqual(['2026-12-11', '2027-01-03']);
-		expect(reminderDue(lot(), '2026-12-11')).toBe(30);
-		expect(reminderDue(lot({ reminded: [30] }), '2026-12-11')).toBeNull();
-		expect(reminderDue(lot(), '2027-01-03')).toBe(7);
-		expect(reminderDue(lot(), '2027-01-04')).toBeNull();
-		expect(reminderDue(lot({ customerId: null }), '2026-12-11')).toBeNull();
-		expect(reminderDue(lot({ leftINR: 0 }), '2026-12-11')).toBeNull();
+		expect(reminderDue(lot(), '2026-12-10', null)).toBeNull();
+		expect(reminderDue(lot(), '2026-12-11', null)).toBe(30);
+		expect(reminderDue(lot({ reminded: [30] }), '2026-12-11', null)).toBeNull();
+		expect(reminderDue(lot(), '2027-01-03', null)).toBe(7);
+		expect(reminderDue(lot({ customerId: null }), '2026-12-11', null)).toBeNull();
+		expect(reminderDue(lot({ leftINR: 0 }), '2026-12-11', null)).toBeNull();
+	});
+
+	it('still sends a reminder whose day was missed, until the next one or the last day', () => {
+		expect(reminderRounds('2026-12-11')).toEqual([
+			{ days: 30, from: '2026-12-19', to: '2027-01-10' },
+			{ days: 7, from: '2026-12-11', to: '2026-12-18' },
+		]);
+		expect(reminderDue(lot(), '2027-01-02', null)).toBe(30);
+		// From 7 days on, the 7-day one alone.
+		expect(reminderDue(lot(), '2027-01-04', null)).toBe(7);
+		expect(reminderDue(lot(), '2027-01-10', null)).toBe(7);
+		expect(reminderDue(lot(), '2027-01-11', null)).toBeNull();
+	});
+
+	it('skips a reminder whose day had passed when the money came to the account', () => {
+		// Added on 21 Dec, 20 days before the end; a refund's lot made then.
+		expect(reminderDue(lot(), '2026-12-22', '2026-12-21T05:00:00.000Z')).toBeNull();
+		expect(reminderDue(lot(), '2027-01-03', '2026-12-21T05:00:00.000Z')).toBe(7);
+		expect(reminderDue(lot({ addedOn: '2026-12-21' }), '2026-12-22', '2026-01-12T05:00:00.000Z')).toBeNull();
 	});
 });
 
@@ -479,13 +539,16 @@ describe('a card’s chip and the admin filters', () => {
 	});
 
 	it('gives a buyer’s money back within 7 days of the sale, only while nobody has added it', () => {
-		const card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'> = {
+		const card: Parameters<typeof buyerRefundAllowed>[0] = {
 			kind: 'sold',
 			heldBy: null,
 			blocked: null,
 			refundedAt: null,
 			createdAt: '2026-12-01T05:00:00.000Z',
 			orderId: 'ord_1',
+			delivery: 'send',
+			recipientEmail: 'riya@example.com',
+			sentAt: '2026-12-01T05:00:00.000Z',
 		};
 		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:00.000Z'))).toBe(true);
 		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:01.000Z'))).toBe(false);
@@ -498,6 +561,53 @@ describe('a card’s chip and the admin filters', () => {
 		).toBe(false);
 		expect(buyerRefundAllowed({ ...card, refundedAt: 'x' }, new Date('2026-12-02'))).toBe(false);
 		expect(buyerRefundAllowed({ ...card, orderId: null }, new Date('2026-12-02'))).toBe(false);
+	});
+
+	it('counts a card for a later day from the day it goes, not the day it was bought (NA-21)', () => {
+		const card = {
+			kind: 'sold' as const,
+			heldBy: null,
+			blocked: null,
+			refundedAt: null,
+			createdAt: '2026-12-01T05:00:00.000Z',
+			orderId: 'ord_1',
+			delivery: 'send' as const,
+			recipientEmail: 'riya@example.com',
+			sentAt: null as string | null,
+		};
+		// Bought on 1 Dec for 21 Oct: any day until it goes, then 7 days.
+		expect(buyerRefundAllowed(card, new Date('2027-09-30T05:00:00.000Z'))).toBe(true);
+		const gone = { ...card, sentAt: '2027-10-21T02:30:00.000Z' };
+		expect(buyerRefundAllowed(gone, new Date('2027-10-28T02:30:00.000Z'))).toBe(true);
+		expect(buyerRefundAllowed(gone, new Date('2027-10-28T02:30:01.000Z'))).toBe(false);
+		// One that can never go, or that its buyer gives, counts from the day it was bought.
+		for (const over of [{ recipientEmail: null }, { delivery: 'self' as const }])
+			expect(buyerRefundAllowed({ ...card, ...over }, new Date('2026-12-09T05:00:00.000Z'))).toBe(false);
+	});
+});
+
+describe('an order of gift cards alone ends with its last card (NA-21)', () => {
+	const at = '2026-12-07T05:00:00.000Z';
+	const waiting = {
+		kind: 'sold' as const,
+		delivery: 'send' as const,
+		recipientEmail: 'riya@example.com',
+		sentAt: null,
+		refundedAt: null,
+	};
+	const gone = { ...waiting, sentAt: at };
+	const back = { ...waiting, refundedAt: at };
+	const byHand = { ...waiting, delivery: 'self' as const };
+
+	it('waits while a card still has to go, then is delivered, or cancelled when all the money went back', () => {
+		expect(cardStillToSend(waiting)).toBe(true);
+		expect(giftCardOrderEnd([gone, waiting])).toBeNull();
+		expect(giftCardOrderEnd([gone, gone])).toBe('delivered');
+		expect(giftCardOrderEnd([byHand])).toBe('delivered');
+		expect(giftCardOrderEnd([gone, back])).toBe('delivered');
+		expect(giftCardOrderEnd([{ ...waiting, recipientEmail: null }])).toBe('delivered');
+		expect(giftCardOrderEnd([back])).toBe('cancelled');
+		expect(giftCardOrderEnd([back, { ...gone, refundedAt: at }])).toBe('cancelled');
 	});
 });
 

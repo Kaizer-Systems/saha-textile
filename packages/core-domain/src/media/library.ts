@@ -13,6 +13,7 @@ export {
 	CAMERA_RAW,
 	MULTIPART_FROM_BYTES,
 	MULTIPART_PART_BYTES,
+	PHOTO_FORMATS,
 	PROCESSED_PHOTO_TYPES,
 	isProcessedPhoto,
 	waitsForImageProfiles,

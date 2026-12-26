@@ -2,7 +2,7 @@
 /**
  * The questions for the live questionnaire page in the developer portal (developer, 23 Dec 2026): rounds 2 and 3 (one
  * page; round 3 is its section T) and round 4, read from their pages in docs/engineering-live-context by the same
- * reader as the Word form. The portal page and the answers program both read this, so a question's key, its options,
+ * reader as the Word form. The portal page and the portal service both read this, so a question's key, its options,
  * its fill-in cells and its text hash always agree.
  *
  *   node scripts/ca-questionnaire/live-questions.mjs <out.json>
@@ -59,12 +59,29 @@ export function fillCells(question) {
 	return cells;
 }
 
-/** The options of a question as `{ key, part }`, key being the part and the letter (`b`, `ia`). */
-function optionKeys(question) {
+/**
+ * Whether an option means nothing without words of one's own: Custom, and any option that asks for them ("Please write
+ * the rate"). What it says after For and Against is only its reasons. "Please confirm" asks for the tick alone.
+ */
+export function needsWords(text) {
+	const says = text.replace(/\*\*/g, '').replace(/^\(\w+\)\s*/, '');
+	const [asks] = says.split(/\s(?:For|Against):\s/);
+	return (
+		/^Custom\b/.test(says) ||
+		/\bplease (?:also )?(?:write|name|list|give|say|state|describe|explain|show|mark|tell|fill)\b/i.test(asks)
+	);
+}
+
+/** The options of a question as `{ key, part, words }`, key being the part and the letter (`b`, `ia`). */
+export function optionKeys(question) {
 	return question.blocks
 		.filter((block) => block.kind === 'list')
 		.flatMap((block) => block.items.filter((item) => item.option))
-		.map((item) => ({ key: `${item.part ?? ''}${item.option}`, part: item.part ?? null }));
+		.map((item) => ({
+			key: `${item.part ?? ''}${item.option}`,
+			part: item.part ?? null,
+			words: needsWords(item.text),
+		}));
 }
 
 /** A section's anchor: its letter when it has one (`A. Points…` → `caq-r2-a`), else its place. */
@@ -115,7 +132,7 @@ export function readLinks(raw, questions) {
 	return { ...links, replaces };
 }
 
-/** Everything the page and the answers program need, from the repo's files. */
+/** Everything the page and the portal service need, from the repo's files. */
 export function liveQuestions(read = (file) => readFileSync(join(ROOT, file), 'utf8')) {
 	const rounds = [];
 	const questions = {};

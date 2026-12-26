@@ -15,11 +15,13 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { pickRow, timeIn } from '@shared/ui/time-box/time-box.testing';
 
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
 import { OrgCalendar } from './calendars/org-calendar';
 import { LeavePanel } from './leave/leave-panel';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
 
@@ -115,6 +117,7 @@ const grid = (over: Partial<AttendanceMonthGrid> = {}): AttendanceMonthGrid => (
 	extraDays: [],
 	lockedAt: null,
 	lockBlockers: [],
+	changeFrom: null,
 	...over,
 });
 const STORES = [
@@ -159,7 +162,7 @@ async function attendance(options: Options = {}) {
 		imports: [
 			AttendancePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: PAYROLL_REFUSALS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -319,7 +322,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 	it('reads no month without a store, and names a store it does not know by its id', async () => {
 		const none = await attendance({ stores: [] });
 		expect([none.page.locationId(), none.gateway.grid.mock.calls.length]).toEqual(['', 0]);
-		expect(text(none.find('tbody td[colspan="31"]'))).toBe('payroll_no_employees');
+		// Under the days, which scroll sideways on a phone.
+		expect(none.find('#att_grid tbody tr')).toBeNull();
+		expect(text(none.find('.table-responsive:has(#att_grid) + p'))).toBe('payroll_no_employees');
 		expect(none.page.exportSource()).toBeNull();
 		const loading = await attendance({ stores: null });
 		expect([loading.page.storeName('loc_b'), loading.page.unmarked(), loading.page.locked()]).toEqual([
@@ -421,7 +426,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			title: 'payroll_attendance: att_report_grid',
 			area: 'accounts',
 			filters: [
-				{ label: 'att_month', value: '2026-11' },
+				{ label: 'att_month', date: '2026-11' },
 				{ label: 'location', value: 'Barasat' },
 			],
 		});
@@ -501,10 +506,12 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect([clean.asked, clean.gateway.lock.mock.calls.length]).toEqual([[], 1]);
 		const refused = await attendance({
 			grid: marked,
-			gateway: { lock: vi.fn(() => throwError(() => refusal('attendance_already_locked'))) },
+			gateway: { lock: vi.fn(() => throwError(() => refusal('attendance_requests_waiting'))) },
 		});
 		await refused.page.lock();
-		expect(refused.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_already_locked');
+		expect(refused.notifier.showError).toHaveBeenCalledWith(
+			'Some changes still wait for approval. Approve or turn them down first.',
+		);
 		expect(refused.page.busy()).toBe(false);
 	});
 
@@ -534,7 +541,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			was: 'att_status_present',
 		});
 		expect(text(inModal('.modal-title'))).toBe('Asha Das · Mon, 2 Nov 2026 · att_status_present');
-		expect([inModal('#att_day_in')?.value, inModal('#att_day_out')?.value]).toEqual(['10:12', '19:05']);
+		expect([timeIn(inModal('#att_day_in')), timeIn(inModal('#att_day_out'))]).toEqual(['10:12', '19:05']);
 		expect(inModal('#att_day_leave')).toBeNull();
 		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-04')?.click();
 		await redraw();
@@ -577,6 +584,49 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(page.form()?.leaveKey).toBe('');
 	});
 
+	it('shows a day too old for its reader to change, and opens nothing on it (date rules)', async () => {
+		const { page, find, refs, redraw } = await attendance({ grid: grid({ changeFrom: '2026-11-03' }) });
+		const old = find('#att_cell_emp_1_2026-11-02') as HTMLElement;
+		expect([old.tagName, old.parentElement?.title]).toEqual([
+			'SPAN',
+			'Asha Das · Mon, 2 Nov 2026 · att_status_present · att_change_from',
+		]);
+		page.openDay({} as TemplateRef<unknown>, ASHA, '2026-11-02');
+		expect([page.form(), refs.length]).toEqual([null, 0]);
+		const open = find<HTMLButtonElement>('#att_cell_emp_1_2026-11-03');
+		expect(open?.title).toBe('Asha Das · Tue, 3 Nov 2026 · att_status_absent');
+		open?.click();
+		await redraw();
+		expect(page.form()?.day).toBe('2026-11-03');
+	});
+
+	it('offers a day still to come only as a day off, with no times to type (date rules)', async () => {
+		const { page, find, redraw, gateway } = await attendance();
+		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-27')?.click();
+		await redraw();
+		expect([...(inModal<HTMLSelectElement>('#att_day_status')?.options ?? [])].map((o) => text(o))).toEqual([
+			'att_status_leave',
+			'att_status_half',
+			'att_status_weekly_off',
+			'att_status_holiday',
+		]);
+		page.setForm({ status: 'half', leaveKey: 'CL', inTime: '10:00', reason: 'Bank work' });
+		await redraw();
+		expect(inModal('#att_day_in')).toBeNull();
+		await page.saveDay();
+		expect(gateway.change).toHaveBeenCalledWith('emp_2', '2026-11-27', {
+			status: 'half',
+			leaveKey: 'CL',
+			inAt: null,
+			outAt: null,
+			reason: 'Bank work',
+		});
+		// Today itself was worked, or is being worked.
+		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-26')?.click();
+		await redraw();
+		expect([page.form()?.status, inModal('#att_day_in')]).toEqual(['present', expect.anything()]);
+	});
+
 	it('opens a locked month’s day only for someone who may edit', async () => {
 		const locked = grid({ lockedAt: '2026-12-01T06:00:00.000Z' });
 		const manager = await attendance({ grid: locked, permissions: ['attendance.index'] });
@@ -602,7 +652,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(inModal('.alert-warning')).toBeNull();
 		const save = inModal<HTMLButtonElement>('#att_day_save') as HTMLButtonElement;
 		expect([text(save), save.disabled]).toEqual(['save', true]);
-		await enter(redraw, inModal('#att_day_in'), '10:00');
+		pickRow(inModal('#att_day_in_minute'), '00');
 		await enter(redraw, inModal('#att_day_reason'), '  Phone was off  ');
 		expect(save.disabled).toBe(false);
 		save.click();
@@ -620,7 +670,8 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		await enter(redraw, inModal('#att_day_status'), 'half');
 		expect(inModal<HTMLSelectElement>('#att_day_leave')).not.toBeNull();
 		await enter(redraw, inModal('#att_day_leave'), 'CL');
-		await enter(redraw, inModal('#att_day_out'), '');
+		// No hour is no time at all: nobody was marked out that day.
+		pickRow(inModal('#att_day_out'), '');
 		await page.saveDay();
 		expect(gateway.change).toHaveBeenLastCalledWith('emp_1', '2026-11-02', {
 			status: 'half',
@@ -647,7 +698,10 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outAt: null,
 			reason: 'Phone was off',
 		});
-		expect([page.needsLeave('weekly_off'), page.worked('holiday')]).toEqual([false, false]);
+		expect([page.needsLeave('weekly_off'), page.worked({ status: 'holiday', day: '2026-11-02' })]).toEqual([
+			false,
+			false,
+		]);
 	});
 
 	it('asks for the change, with its warning, for a manager; and names a refusal', async () => {
@@ -663,9 +717,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		await page.saveDay();
 		expect(gateway.change).toHaveBeenCalledTimes(1);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('att_change_asked');
-		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_month_locked')));
+		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_locked')));
 		await page.saveDay();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_month_locked');
+		expect(notifier.showError).toHaveBeenCalledWith("This month's attendance is locked.");
 		expect(page.busy()).toBe(false);
 	});
 
@@ -911,9 +965,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			await h.settle();
 			expect(h.gateway.unmarkDay).toHaveBeenCalledWith('loc_b', '2026-11-16');
 			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_unmarked');
-			h.gateway.unmarkDay.mockReturnValueOnce(throwError(() => refusal('attendance_month_locked')));
+			h.gateway.unmarkDay.mockReturnValueOnce(throwError(() => refusal('attendance_locked')));
 			await h.page.unmark('2026-11-16');
-			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_month_locked');
+			expect(h.notifier.showError).toHaveBeenCalledWith("This month's attendance is locked.");
 			expect(h.page.busy()).toBe(false);
 		});
 
@@ -965,9 +1019,11 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 				paid: false,
 			});
 			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_saved');
-			h.gateway.markDay.mockReturnValueOnce(throwError(() => refusal('calendar_day_answered')));
+			h.gateway.markDay.mockReturnValueOnce(throwError(() => refusal('calendar_day_changed')));
 			await h.page.saveClosure();
-			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_calendar_day_answered');
+			expect(h.notifier.showError).toHaveBeenCalledWith(
+				'Someone else changed that day meanwhile. Open it again.',
+			);
 			await actions(h, '2026-11-02');
 			(inModal('#att_action_closed') as HTMLButtonElement).click();
 			expect(h.page.closure()?.day).toBe('2026-11-02');

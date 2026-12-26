@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime, LocalizedText, toLatinDigits } from './common';
 import { ResolvedImage } from './media';
+import { normalisePhone } from './phone-text';
 
 /**
  * The shop's physical stores (owner log § stores, 2026-11-08): one card each on Contact Us, managed
@@ -95,18 +96,7 @@ export type GoogleMapsUrl = z.infer<typeof GoogleMapsUrl>;
 export const E164Phone = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use the international form, such as +919836663137');
 export type E164Phone = z.infer<typeof E164Phone>;
 
-/**
- * A phone as typed in the admin: Bengali digits become English digits, spaces, dashes and brackets
- * go, a ten-digit Indian number gains +91 and a leading 0 or 91 is folded in.
- */
-export const normalisePhone = (value: string): string => {
-	const digits = toLatinDigits(value).replace(/[\s\-().]/g, '');
-	if (/^\+\d+$/.test(digits)) return digits;
-	if (/^0\d{10}$/.test(digits)) return `+91${digits.slice(1)}`;
-	if (/^\d{10}$/.test(digits)) return `+91${digits}`;
-	if (/^91\d{10}$/.test(digits)) return `+${digits}`;
-	return digits;
-};
+export { normalisePhone };
 
 /** Two-digit trunk codes of the metro landlines (Kolkata 33, Delhi 11, Mumbai 22…). */
 const METRO_CODES = new Set(['11', '20', '22', '33', '40', '44', '79', '80']);
@@ -168,7 +158,8 @@ export const StoreLocationWrite = z.object({
 		.transform((value) => toLatinDigits(value).replace(/\s/g, ''))
 		.pipe(z.string().regex(/^\d{6}$/, 'A PIN code has six digits')),
 	mapUrl: GoogleMapsUrl,
-	geo: StoreGeo.nullable().default(null),
+	/** The map position for the page's structured data. Absent keeps the stored one (the form has no box for it); null clears it. */
+	geo: StoreGeo.nullable().optional(),
 	/** Empty means not known yet; the store then stays off the shop. */
 	phone: z
 		.string()

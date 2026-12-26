@@ -6,6 +6,7 @@ import type {
 	MessageOutboxRepository,
 	NotificationMessage,
 	NotificationPort,
+	NotificationReadiness,
 	NotificationResult,
 	NotificationSendCheck,
 	NotificationStop,
@@ -21,7 +22,7 @@ import type {
  * nothing leaves, and a shopper would wait for a code that never comes. Like that adapter, this
  * one never logs the destination or the message's variables (codes and tokens travel there).
  */
-export class UnavailableNotificationAdapter implements NotificationPort, NotificationSendCheck {
+export class UnavailableNotificationAdapter implements NotificationPort, NotificationSendCheck, NotificationReadiness {
 	static readonly REASON = 'MSG91_AUTH_KEY is not set on this server, so no message can be sent.';
 
 	private readonly logger = new Logger('Notifications');
@@ -67,5 +68,9 @@ export class UnavailableNotificationAdapter implements NotificationPort, Notific
 	/** Nothing can go from this server, so a job that sends many tries none and records no failures. */
 	async stoppedNow(): Promise<NotificationStop> {
 		return 'no_provider';
+	}
+
+	async canGo(): Promise<boolean> {
+		return false;
 	}
 }

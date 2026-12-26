@@ -13,7 +13,8 @@
 #                                                 monitor login (Release Path brief Q9), when it is set up
 #
 # Each prints one JSON document. It reads only: no restart, no exec, no file outside the releases'
-# own record files. The apps' and the edge's log lines are already masked where they are written.
+# own record files. The apps and the edge mask their request lines where they are written; an error
+# line of Nginx's holds the whole address, so every line is masked here again before it is given out.
 set -euo pipefail
 
 ROOT="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
@@ -82,6 +83,14 @@ if words[0] == 'containers':
     print(json.dumps({'containers': sorted(out, key=lambda c: (c['service'] or '', c['name']))}))
 
 elif words[0] == 'logs':
+    # The names whose values the edge's request log hides (nginx/edge.conf.template), and the payment link's token.
+    names = ('token|code|state|key|secret|signature|sig|password|passwd|pin|otp|access_token|refresh_token|id_token|'
+             'client_secret|csrf_token|api_key|apikey|auth|authkey|session|payerid')
+    value = r'(?!\{\{)(?:(?!%26|%23)[^&#"\'\s\\,])+'
+    secret = re.compile(rf'((?:[?&]|%3F|%26)({names})(?:=|%3D)){value}', re.I)
+    pay = re.compile(r'((?:/|%2F)pay(?:/|%2F))(?!\{\{)(?:(?!%2F|%3F|%26|%23)[^/?&#"\'\s\\,])+', re.I)
+    def masked(line):
+        return secret.sub(lambda m: m.group(1) + '{{' + m.group(2) + '}}', pay.sub(r'\1{{token}}', line))
     service = words[1]
     since = int(words[words.index('--since') + 1]) if '--since' in words else 15
     errors = '--errors' in words
@@ -89,7 +98,7 @@ elif words[0] == 'logs':
     for container in containers_of(service):
         result = subprocess.run(['docker', 'logs', '--since', f'{since}m', '--tail', '500', container],
                                 capture_output=True, text=True)
-        lines += (result.stdout + result.stderr).splitlines()
+        lines += [masked(line) for line in (result.stdout + result.stderr).splitlines()]
     if errors:
         lines = [l for l in lines if re.search(r'"level"\s*:\s*"(error|fatal)"|\b(error|fatal|panic)\b', l, re.I)]
     print(json.dumps({'service': service, 'sinceMinutes': since, 'lines': lines[-500:]}))
@@ -124,6 +133,10 @@ elif words[0] == 'db-report':
     if not mongo or not settings.get('MONGODB_DB_NAME'):
         print(json.dumps({'error': 'No live release or database to read.'}))
         sys.exit(0)
+    login = r"""
+db.getSiblingDB('admin').auth('saha_textile_monitor',
+  require('fs').readFileSync('/run/secrets/mongo-monitor-password', 'utf8').replace(/\n+$/, ''));
+"""
     script = r"""
 const shape = (v) => Array.isArray(v) ? (v.length ? [shape(v[0])] : [])
   : (v && typeof v === 'object' && v.constructor === Object) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)]))
@@ -152,10 +165,13 @@ print(EJSON.stringify({
 """
     result = subprocess.run(
         ['docker', 'exec', '-i', '-e', f"APP_DATABASE={settings['MONGODB_DB_NAME']}", mongo[0], 'sh', '-c',
-         'pw="$(cat /run/secrets/mongo-monitor-password 2>/dev/null)"; '
-         '[ -n "$pw" ] || { echo \'{"error":"The monitor login is not set up."}\'; exit 0; }; '
-         'mongosh --quiet --port "${MONGO_PORT:-27017}" -u saha_textile_monitor -p "$pw" --authenticationDatabase admin "$APP_DATABASE" --eval "$(cat)"'],
-        input=script, capture_output=True, text=True)
+         '[ -n "$(cat /run/secrets/mongo-monitor-password 2>/dev/null)" ] || '
+         '{ echo \'{"error":"The monitor login is not set up."}\'; exit 0; }; '
+         'umask 077; folder="$(mktemp -d)" && cat >"$folder/report.js" && '
+         'mongosh --quiet --port "${MONGO_PORT:-27017}" "$APP_DATABASE" "$folder/report.js"; rm -rf "$folder"'],
+        # The script signs itself in with the login read from its secret file: a password on a command line can be
+        # read by anyone who can list the processes.
+        input=login + script, capture_output=True, text=True)
     print(result.stdout.strip().splitlines()[-1] if result.stdout.strip() else json.dumps({'error': 'The database did not answer.'}))
 
 elif words[0] == 'disk':

@@ -30,7 +30,8 @@ export class GstRatesController {
 
 /**
  * Owner lock 12 Dec 2026: the GST rate of each HSN (or SAC) and price band in force on a supplier's bill date, from
- * RS-HSN-RATES, so the purchase entry form's live check works a line's rate out as the API does (core `hsnRateOn`).
+ * RS-HSN-RATES, so the purchase entry form's live check and the purchase order form's estimate work a line's rate out
+ * as the API does (core `hsnRateOn`).
  */
 @ApiTags(API_TAGS.gst)
 @Audience('admin')
@@ -41,7 +42,7 @@ export class GstHsnRatesController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions(['purchase.index', 'accounts.index'])
+	@RequirePermissions(['purchase.index', 'purchase_order.index', 'accounts.index'])
 	@ApiOperation({ operationId: 'gstHsnRates', summary: 'GST rates by HSN and price band on a day (RS-HSN-RATES)' })
 	hsnRates(@Query(new ZodValidationPipe(GstHsnRatesQuery)) query: GstHsnRatesQuery) {
 		return this.gst.hsnRates(query);

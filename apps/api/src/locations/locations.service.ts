@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
+	ConflictException,
 	ForbiddenException,
 	Inject,
 	Injectable,
+	Logger,
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
@@ -39,8 +41,8 @@ import {
 	type LocationScope,
 	normaliseKinds,
 	offWebsiteLocations,
-	type SearchOutboxRepository,
 	shiftsInUse,
+	StaleVersionError,
 	type StockMovementPort,
 	stockShowsOnWebsite,
 	type RoleRepository,
@@ -48,7 +50,7 @@ import {
 	type StockReadRepository,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -60,24 +62,45 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
-	BUNDLE_STOCK,
 	ROLE_REPOSITORY,
-	SEARCH_OUTBOX,
 	SHOP_DETAILS_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
+// Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
+import { canSeeCost } from '../purchasing/purchasing-support';
+
+/** A location that isn't there, or that the person may not see: the same answer for both. */
+const notHere = () => new NotFoundException(codedRefusal('location_not_found', 'That location is not here'));
+
+/**
+ * What the store answers when another person was quicker: the same short code saved a moment before (the same words as
+ * the check before the save), or this location itself saved since it was opened.
+ */
+function lostTheRace(error: unknown): never {
+	if (error instanceof Error && error.message === 'short_code_taken')
+		throw new BadRequestException(
+			codedRefusal('short_code_taken', 'Another location already uses this short code', 'shortCode'),
+		);
+	if (error instanceof StaleVersionError)
+		throw new ConflictException(
+			codedRefusal('stale_revision', 'Someone else saved this location first', 'expectedUpdatedAt'),
+		);
+	throw error;
+}
 
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
 	people: number;
 	/** Brief 26 B7: an active store or cash location with no bank account linked ("Needs a bank account"). */
 	needsBank: boolean;
-	/** K1: the stock held there at cost; null for a location that holds none (an office, or one switched off). */
-	stockValuePaise: number | null;
+	/**
+	 * K1: the stock held there at cost; null for a location that holds none (an office, or one switched off) or that
+	 * the reader can only look at. Left out altogether for a reader without See stock cost, as cost is everywhere.
+	 */
+	stockValuePaise?: number | null;
 	/** K1: the default location for online orders ("BAR · default for online orders"). */
 	isDefault: boolean;
 	/**
@@ -95,6 +118,7 @@ export interface LocationRow extends Location {
  */
 @Injectable()
 export class LocationsService {
+	private readonly logger = new Logger(LocationsService.name);
 	private seeding: Promise<void> | null = null;
 
 	constructor(
@@ -120,18 +144,12 @@ export class LocationsService {
 		private readonly items: Pick<StockReadRepository, 'items' | 'search'> | null = null,
 		/**
 		 * Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A): when a
-		 * location starts or stops counting there, each variant's stock kept off it is worked out again, and the shop's
-		 * search entries and sets refresh.
+		 * location starts or stops counting there, each variant's stock kept off it is worked out again. The movement port
+		 * asks, with it, for the shop's search entries and sets to refresh (`FollowedStockMovement`).
 		 */
 		@Optional()
 		@Inject(STOCK_MOVEMENT)
 		private readonly stockSplit: Pick<StockMovementPort, 'recountOffWebsite'> | null = null,
-		@Optional()
-		@Inject(SEARCH_OUTBOX)
-		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
-		@Optional()
-		@Inject(BUNDLE_STOCK)
-		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
 		/** Every copy drops its default stock location when one is saved (N-12). */
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
@@ -147,25 +165,48 @@ export class LocationsService {
 	}
 
 	/**
-	 * §2, decision 4: after a location's switches change whether its stock shows on the website, every variant's stock
-	 * kept off the website is worked out again from its split by location, and the products that changed refresh on
-	 * the shop (search entries, sets). Moves made meanwhile count the new way (the locations are read on every move).
+	 * Saves a changed location. §2, decision 4: when its switches change whether its stock shows on the website, every
+	 * variant's stock kept off the website has to be worked out again from its split by location, and the products that
+	 * changed refresh on the shop (search entries, sets). The save itself asks for that, in one write, so a copy that
+	 * stops right after it loses nothing: the worker counts on its next pass and ends the request. The count here only
+	 * makes the shop right at once; if it fails, the worker's stands. Moves made meanwhile count the new way (the
+	 * locations are read on every move), and one that was under way is caught by the worker's count, which comes later.
 	 */
-	private async websiteStockAfter(before: Location, after: Location): Promise<void> {
-		if (!this.stockSplit || stockShowsOnWebsite(before) === stockShowsOnWebsite(after)) return;
-		const { productIds } = await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
-		if (!productIds.length) return;
-		await this.searchOutbox?.request(productIds, new Date()).catch(() => undefined);
-		await this.bundleStock?.refreshContaining(productIds);
+	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
+		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
+		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(lostTheRace);
+		await this.saved();
+		if (!recount || !this.stockSplit) return;
+		try {
+			await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
+		} catch (error) {
+			this.logger.warn(
+				`Website stock after ${after.id} waits for the worker: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
 	}
 
-	/** K3: a location this person may see, or not found (staff see only theirs, as in the list). */
-	private async seen(id: string, principal: AuthenticatedPrincipal | undefined): Promise<Location> {
+	/**
+	 * K3: a location this person may see, or not found. It is exactly the list's rule, so every row the list links
+	 * opens: a location they work at, one they can only look at (Users and Roles round 3), or one switched off.
+	 * `works` says whether they work there: cost follows where a person works, as on the list and on All stock.
+	 */
+	private async seen(
+		id: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ location: Location; works: boolean }> {
 		const location = await this.repo.get(id);
+		if (!location) throw notHere();
 		const scope = await this.scope(principal);
-		if (!location || !(scope.all || scope.ids.includes(id) || !location.active))
-			throw new NotFoundException('location_not_found');
-		return location;
+		const works = scope.all || scope.ids.includes(id);
+		if (works || !location.active) return { location, works };
+		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
+		const reach = placeReach(user, {
+			administrator: await this.isSuperAdmin(principal),
+			activeIds: await this.activeIds(),
+		});
+		if (!placeIn(reach.see, id)) throw notHere();
+		return { location, works: false };
 	}
 
 	/** K3: cost layers placed before locations count as the default stock location's (F4), as transfers draw them. */
@@ -175,7 +216,8 @@ export class LocationsService {
 
 	/** K3: a location's page: its four figures, the people working there, and its open orders and transfers. */
 	async page(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<LocationPage> {
-		const location = await this.seen(id, principal);
+		const { location, works } = await this.seen(id, principal);
+		const cost = canSeeCost(principal);
 		const today = istDay(now);
 		const use = this.use;
 		const unplaced = await this.holdsUnplaced(id);
@@ -183,7 +225,8 @@ export class LocationsService {
 			await Promise.all([
 				location.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null,
 				use?.usage(id, today) ?? null,
-				use?.stockValuePaise(id, unplaced) ?? 0,
+				// No value at a location the reader can only look at, as on the list, nor for a reader without cost.
+				works && cost ? (use?.stockValuePaise(id, unplaced) ?? 0) : null,
 				use?.cashToday(id, today) ?? { state: 'none' as const, openedAt: null },
 				use?.openOrders(id, 50) ?? [],
 				use?.transfers(id, 50) ?? [],
@@ -208,7 +251,8 @@ export class LocationsService {
 		return {
 			location,
 			gstin: registration?.gstin ?? null,
-			stockValuePaise,
+			// Cost goes only to someone who holds See stock cost: without it the figure is not in the answer at all.
+			...(cost ? { stockValuePaise } : {}),
 			pieces: usage?.stockUnits ?? 0,
 			openOrders: usage?.openOrders ?? 0,
 			cashToday,
@@ -229,7 +273,8 @@ export class LocationsService {
 		query: LocationStockHereQuery,
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<LocationStockHere> {
-		await this.seen(id, principal);
+		const { works } = await this.seen(id, principal);
+		const cost = canSeeCost(principal);
 		if (!this.use || !this.items) return { items: [], total: 0 };
 		const matched = query.search ? (await this.items.search(query.search, 200)).map((i) => i.variantId) : null;
 		const { lines, total } = await this.use.stockLines(id, {
@@ -250,7 +295,8 @@ export class LocationsService {
 					onHand: line.onHand,
 					held: line.held + line.reserved,
 					free: line.onHand - line.held - line.reserved,
-					valuePaise: line.valuePaise,
+					// Quantities for everyone who may see the location; cost only where the reader works.
+					...(cost ? { valuePaise: works ? line.valuePaise : null } : {}),
 				};
 			}),
 			total,
@@ -266,7 +312,12 @@ export class LocationsService {
 			.map((e) => ({ name: e.name, shiftKey: e.shiftKey ?? null }));
 		const [first] = shiftsInUse(before.shifts ?? [], after.shifts ?? [], people);
 		if (first)
-			throw new BadRequestException(`location_problem:shift_in_use:${first.name}=${first.people.join(';')}`);
+			throw new BadRequestException(
+				codedRefusal('shift_in_use', 'People at this location still work that shift', 'shifts', {
+					shift: first.name,
+					people: namesInWords(first.people),
+				}),
+			);
 	}
 
 	/**
@@ -284,7 +335,12 @@ export class LocationsService {
 		const reasons = locationInUse(await this.use.usage(id, istDay(new Date())));
 		if (reasons.length)
 			throw new BadRequestException(
-				`location_problem:in_use:${reasons.map((r) => `${r.reason}=${r.count}`).join(',')}`,
+				codedRefusal(
+					'in_use',
+					'Something is still open or held at this location',
+					'active',
+					Object.fromEntries(reasons.map(({ reason, count }) => [reason, count])),
+				),
 			);
 	}
 
@@ -368,16 +424,20 @@ export class LocationsService {
 		const shown = locations.filter((l) => works(l) || placeIn(reach.see, l.id) || !l.active);
 		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere. Cost
 		// follows where the person works, so a location they can only look at shows no value.
+		// Only for a reader who holds See stock cost; for anyone else the figure is left out of the row, not zeroed.
+		const cost = canSeeCost(principal);
 		const values = await Promise.all(
 			shown.map((l) =>
-				l.active && l.warehouse && this.use && works(l) ? this.use.stockValuePaise(l.id, l.id === home) : null,
+				cost && l.active && l.warehouse && this.use && works(l)
+					? this.use.stockValuePaise(l.id, l.id === home)
+					: null,
 			),
 		);
 		return shown.map((l, at) => ({
 			...l,
 			people: count(l.id),
 			needsBank: needs.has(l.id),
-			stockValuePaise: values[at] ?? null,
+			...(cost ? { stockValuePaise: values[at] ?? null } : {}),
 			isDefault: l.id === home,
 			lookOnly: l.active && !works(l),
 		}));
@@ -390,15 +450,22 @@ export class LocationsService {
 			? await this.company.getRegistration(normal.gstRegistrationId)
 			: null;
 		if (normal.gstRegistrationId && !registration)
-			throw new BadRequestException('location_problem:gst_registration_unknown');
+			throw new BadRequestException(
+				codedRefusal('gst_registration_unknown', 'That GST registration is not here', 'gstRegistrationId'),
+			);
 		const current = id ? await this.repo.get(id) : null;
-		const problems = locationProblems(normal, {
+		// F4: a location that holds stock cannot stop being a warehouse. The pieces are read now, from the stock
+		// kept there, and only when the save would turn Warehouse off; with no stock port there is nothing to hold.
+		const stopsHolding = !!id && !!current?.warehouse && !normal.warehouse;
+		const stockUnits = stopsHolding && this.use ? (await this.use.usage(id, istDay(new Date()))).stockUnits : 0;
+		const [problem] = locationProblems(normal, {
 			otherShortCodes: others,
 			registrationStateCode: registration?.stateCode ?? null,
 			wasWarehouse: current?.warehouse ?? false,
-			stockUnits: 0,
+			stockUnits,
+			savedHours: current?.hours,
 		});
-		if (problems.length) throw new BadRequestException(`location_problem:${problems[0]}`);
+		if (problem) throw new BadRequestException(codedRefusal(problem, 'This location can’t be saved like this'));
 		return normal;
 	}
 
@@ -414,39 +481,29 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		try {
-			await this.repo.save(location, null);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'short_code_taken')
-				throw new BadRequestException('location_problem:short_code_taken');
-			throw error;
-		}
+		await this.repo.save(location, null).catch(lostTheRace);
 		await this.saved();
 		return location;
 	}
 
 	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
-		if (!current) throw new NotFoundException('location_not_found');
+		if (!current) throw notHere();
 		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
-		await this.saved();
-		await this.websiteStockAfter(current, next);
+		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt);
 		return next;
 	}
 
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
 	async setActive(id: string, active: boolean, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
-		if (!current) throw new NotFoundException('location_not_found');
+		if (!current) throw notHere();
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
-		await this.repo.save(next, current.updatedAt);
-		await this.saved();
-		await this.websiteStockAfter(current, next);
+		await this.keep(current, next, current.updatedAt);
 		return next;
 	}
 
@@ -460,7 +517,9 @@ export class LocationsService {
 	}
 
 	/** The header chip (L2, L3). */
-	async chip(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationChip> {
+	async chip(
+		principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined,
+	): Promise<LocationChip & Required<Pick<LocationChip, 'lookOnly'>>> {
 		const scope = await this.scope(principal);
 		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
 		const superAdmin = await this.isSuperAdmin(principal);
@@ -495,14 +554,16 @@ export class LocationsService {
 	}
 
 	async setChip(principal: AuthenticatedPrincipal | undefined, locationId: string | null): Promise<LocationChip> {
-		if (!principal) throw new ForbiddenException('location_switch_refused');
+		const notYours = () =>
+			new ForbiddenException(
+				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
+			);
+		if (!principal) throw notYours();
 		const chip = await this.chip(principal);
 		// The pill only narrows what the screens show, so anyone may put it on "All my locations" (null) or on any
 		// location they may see, a Can only look one included. A location with no access is not theirs to pick.
-		if (locationId !== null && ![...chip.choices, ...(chip.lookOnly ?? [])].some((c) => c.id === locationId))
-			throw new ForbiddenException(
-				codedRefusal('location_switch_refused', 'That location is not one of yours.', 'locationId'),
-			);
+		if (locationId !== null && ![...chip.choices, ...chip.lookOnly].some((c) => c.id === locationId))
+			throw notYours();
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
 		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());

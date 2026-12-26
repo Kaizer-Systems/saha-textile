@@ -22,6 +22,9 @@ import { FormCustomer } from './form-customer';
  * NC (owner, 5 Dec 2026): the address lines and the city keep their linking words small.
  */
 
+vi.mock('@core/geo/geo.gateway', () => ({
+	injectCountryList: () => () => ({ version: '', countries: [], notOffered: [] }),
+}));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => ({ invalidateQueries: vi.fn() }),

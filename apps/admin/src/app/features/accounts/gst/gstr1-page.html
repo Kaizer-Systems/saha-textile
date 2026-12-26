@@ -19,6 +19,8 @@
 			</small>
 		</div>
 		<div class="d-flex flex-wrap gap-2">
+			<!-- The portal has a return filed outside already: there is no file to give it. -->
+			@if (!d.filedOutside) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -28,7 +30,7 @@
 				<i class="ri-download-2-line"></i>
 				{{ 'gst_download' | transloco }}
 			</button>
-			@if ((d.status === 'prepared' || d.status === 'checked') && d.returnType === 'PMT-06') {
+			} @if ((d.status === 'prepared' || d.status === 'checked') && d.returnType === 'PMT-06') {
 			<select
 				class="form-select w-auto"
 				id="gst_pmt06_method"
@@ -145,11 +147,11 @@
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'gst_col_table' | transloco }}</th>
-									<th>{{ 'gst_col_records' | transloco }}</th>
-									<th>{{ 'gst_col_taxable' | transloco }}</th>
-									<th>{{ 'gst_col_tax' | transloco }}</th>
-									<th>{{ 'gst_col_checks' | transloco }}</th>
+									<th class="holds-label">{{ 'gst_col_table' | transloco }}</th>
+									<th class="holds-count">{{ 'gst_col_records' | transloco }}</th>
+									<th class="holds-money">{{ 'gst_col_taxable' | transloco }}</th>
+									<th class="holds-money">{{ 'gst_col_tax' | transloco }}</th>
+									<th class="holds-text">{{ 'gst_col_checks' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -175,6 +177,31 @@
 						<h5>{{ 'gst_after_filing' | transloco }}</h5>
 					</div>
 					<ul class="list-unstyled small mb-0">
+						@if (d.filedOutside || d.filing.canRecordOutside) {
+						<li class="border-bottom py-2">
+							<i class="ri-external-link-line me-1"></i>
+							<b>{{ 'gst_outside' | transloco }}</b>
+							<div
+								class="text-muted"
+								id="gst_outside_note"
+							>
+								@if (d.filedOutside) { {{ 'gst_outside_recorded' | transloco: { name: d.approvedByName
+								|| '—', date: day(d.approvedAt ?? '') } }} } @else { {{ 'gst_outside_body' | transloco
+								}} }
+							</div>
+							@if (d.filing.canRecordOutside) {
+							<button
+								*hasPermission="['gst_return.approve', 'accounts.post']"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_outside_open"
+								(click)="openOutside(d)"
+							>
+								{{ (d.filedOutside ? 'gst_outside_change' : 'gst_outside_record') | transloco }}
+							</button>
+							}
+						</li>
+						}
 						<li class="border-bottom py-2">
 							<i class="ri-checkbox-circle-line text-success me-1"></i>
 							<b>{{ 'gst_enter_arn' | transloco }}</b>
@@ -182,7 +209,14 @@
 								@if (d.arn) { {{ 'gst_filed_with' | transloco: { arn: d.arn, date: day(d.filedOn ?? '')
 								} }} } @else { {{ 'gst_enter_arn_body' | transloco: { month: monthName() } }} }
 							</div>
-							@if (d.status === 'approved') {
+							@if (d.status === 'approved') { @if (d.filing.waits; as waits) {
+							<div
+								class="small text-warning mt-1"
+								id="gst_file_waits"
+							>
+								{{ refusalWords(waits) }}
+							</div>
+							} @else {
 							<button
 								*hasPermission="'accounts.lock'"
 								type="button"
@@ -191,6 +225,15 @@
 								(click)="openFile(fileTemplate)"
 							>
 								{{ 'gst_enter_arn' | transloco }}
+							</button>
+							} } @if (d.filing.canTakeBack && administrator()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_filing_take_back"
+								(click)="takeBackFiling(d)"
+							>
+								{{ 'gst_filing_take_back' | transloco }}
 							</button>
 							}
 						</li>
@@ -202,7 +245,17 @@
 								@if (d.challanVoucherId) { {{ 'gst_payment_posted' | transloco }} } @else { {{
 								'gst_post_payment_body_' + d.returnType | transloco }} }
 							</div>
-							@if (canPay()) {
+							@if (canUndoPostings()) {
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_payment_undo"
+								(click)="undoPostings(d)"
+							>
+								{{ 'undo_gst_postings' | transloco }}
+							</button>
+							} @if (canPay()) {
 							<button
 								*hasPermission="'accounts.post'"
 								type="button"
@@ -222,7 +275,17 @@
 								@if (d.distributionVoucherId) { {{ 'gst_distribution_posted' | transloco }} } @else { {{
 								'gst_post_distribution_body' | transloco }} }
 							</div>
-							@if (canDistribute()) {
+							@if (canUndoPostings()) {
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-sm btn-outline mt-2"
+								id="gst_distribution_undo"
+								(click)="undoPostings(d)"
+							>
+								{{ 'undo_gst_postings' | transloco }}
+							</button>
+							} @if (canDistribute()) {
 							<button
 								*hasPermission="'accounts.post'"
 								type="button"
@@ -301,12 +364,14 @@
 					>
 						{{ 'gstr3b_paid_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						id="gst_paid_on"
-						type="date"
-						[ngModel]="paidOn()"
-						(ngModelChange)="paidOn.set($event)"
+					<app-date-box
+						boxId="gst_paid_on"
+						field="gstSetOff.paidOn"
+						[follows]="taxMonth()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="paidOn"
+						#paidDay
 					/>
 				</div>
 			</div>
@@ -324,8 +389,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_pay_confirm"
-				[disabled]="busy() || !payFrom() || challan().trim().length < 6"
-				(click)="pay(d)"
+				[disabled]="busy() || !payFrom() || !paidOn() || paidDay.invalid() || challan().trim().length < 6"
+				(click)="paidDay.invalid() || pay(d)"
 			>
 				{{ 'gst_post_payment' | transloco }}
 			</button>
@@ -370,12 +435,14 @@
 					>
 						{{ 'accounts_filed_on' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="gst_filed_on"
-						[ngModel]="filedOn()"
-						(ngModelChange)="filedOn.set($event)"
+					<app-date-box
+						boxId="gst_filed_on"
+						field="gstFiling.filedOn"
+						[follows]="periodOver()"
+						[required]="true"
+						[filled]="true"
+						[(value)]="filedOn"
+						#filedDay
 					/>
 				</div>
 			</div>
@@ -436,8 +503,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_file_confirm"
-				[disabled]="busy() || arn().trim().length < 10"
-				(click)="markFiled(d)"
+				[disabled]="busy() || arn().trim().length < 10 || !filedOn() || filedDay.invalid()"
+				(click)="filedDay.invalid() || markFiled(d)"
 			>
 				{{ 'accounts_mark_filed_lock' | transloco }}
 			</button>

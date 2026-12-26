@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain';
+
 import type { DisputeNotice } from './payment-disputes.service';
 
 /** The parts of a PayPal webhook event a dispute notice reads. */
@@ -35,6 +37,7 @@ export function paypalDisputeNotice(event: PayPalDisputeEvent, now: Date): Dispu
 	const money = reversal ? resource.amount : resource.dispute_amount;
 	const amount = Number(money?.value);
 	if (!caseId || !capture || !money?.currency_code || !(amount > 0)) return null;
+	const created = Date.parse(resource.create_time ?? '');
 	return {
 		gateway: 'paypal',
 		caseId,
@@ -44,6 +47,8 @@ export function paypalDisputeNotice(event: PayPalDisputeEvent, now: Date): Dispu
 		reason: resource.reason ?? (reversal ? 'CHARGEBACK' : ''),
 		kind: reversal || resource.dispute_life_cycle_stage === 'CHARGEBACK' ? 'chargeback' : 'dispute',
 		source: 'webhook',
-		openedOn: (resource.create_time ?? now.toISOString()).slice(0, 10),
+		// PayPal writes its time in UTC; the draft's day is India's, as the entry it becomes is posted on it.
+		// A clock at PayPal that runs ahead of ours never puts it on a day still to come.
+		openedOn: istDay(created < now.getTime() ? new Date(created) : now),
 	};
 }

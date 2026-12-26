@@ -132,6 +132,26 @@ describe('operations reads', () => {
 			'https://api-staging.example.com/ops/timed-jobs/undo-send',
 			expect.anything(),
 		);
+		// The shop's API says why; an answer that is no JSON keeps the plain sentence.
+		const why = 'No server here runs a timed job of that name.';
+		fetchStub.mockResolvedValueOnce({
+			ok: false,
+			status: 404,
+			json: async () => ({
+				error: { issues: [{ path: ['request'], message: why, code: 'timed_job_not_found' }] },
+			}),
+		});
+		expect(said(await s.ops('p', 'r', 'staging', 'timed-jobs', 24, 'gone'))).toBe(
+			`api-staging.example.com answered 404 to /ops/timed-jobs/gone: ${why}`,
+		);
+		fetchStub.mockResolvedValueOnce({
+			ok: false,
+			status: 502,
+			json: async () => Promise.reject(new Error('<html>')),
+		});
+		expect(said(await s.ops('p', 'r', 'staging', 'timed-jobs', 24, 'gone'))).toBe(
+			'api-staging.example.com answered 502 to /ops/timed-jobs/gone.',
+		);
 	});
 
 	it('reads messages of the hours asked for, and the message switches (round 7 Dec, G-11 and G-19)', async () => {

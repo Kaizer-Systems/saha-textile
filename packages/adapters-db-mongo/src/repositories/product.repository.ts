@@ -9,7 +9,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import { toProduct } from '../mappers';
-import { type ProductDoc, ProductModel } from '../models/index';
+import { type ProductDoc, ProductModel, ProductVariantModel } from '../models/index';
+import { AddonTemplateModel } from '../models/merchandising.model';
 import { sessionFrom } from '../transaction-manager';
 
 function escapeRegex(input: string): string {
@@ -69,6 +70,7 @@ export class MongoProductRepository implements ProductRepository {
 
 	async list(filter: ProductFilter): Promise<Paginated<Product>> {
 		const query: Record<string, unknown> = { ...shopClause(filter.audience, filter.status) };
+		const admin = filter.audience === 'admin';
 		if (filter.type) query.type = filter.type;
 		if (filter.shop === 'hidden') query.showOnShop = false;
 		if (filter.shop === 'shown') query.showOnShop = { $ne: false };
@@ -77,11 +79,17 @@ export class MongoProductRepository implements ProductRepository {
 		if (filter.featured) query.featured = true;
 		if (filter.onSale) query.onSale = true;
 		if (filter.insight) query.insightBadges = filter.insight;
-		if (filter.tag) query.tags = filter.tag;
+		// Tags are for staff only: a public list neither filters by them nor finds a product by one.
+		if (filter.tagIds && admin) query.tags = { $in: [...filter.tagIds] };
 		if (filter.ids) query._id = { $in: [...filter.ids] };
 		if (filter.search) {
 			const rx = new RegExp(escapeRegex(filter.search), 'i');
-			query.$or = [{ slug: rx }, { sku: rx }, { 'title.en': rx }, { tags: rx }];
+			query.$or = [
+				{ slug: rx },
+				{ sku: rx },
+				{ 'title.en': rx },
+				...(admin && filter.searchTagIds?.length ? [{ tags: { $in: [...filter.searchTagIds] } }] : []),
+			];
 		}
 
 		const page = filter.page && filter.page > 0 ? filter.page : 1;
@@ -102,10 +110,11 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async save(product: Product): Promise<Product> {
-		const { id, ...rest } = product;
+		const { id, tags, ...rest } = product;
 		const doc = await ProductModel.findByIdAndUpdate(
 			id,
-			{ $set: rest },
+			// A product already there keeps the tags it has: they change through the tag repository alone.
+			{ $set: rest, $setOnInsert: { tags } },
 			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom() },
 		)
 			.lean<ProductDoc>()
@@ -113,8 +122,76 @@ export class MongoProductRepository implements ProductRepository {
 		return toProduct(doc as ProductDoc);
 	}
 
+	async storedCategoryIds(id: string): Promise<string[]> {
+		const doc = await ProductModel.findById(id)
+			.select('categoryIds')
+			.session(sessionFrom() ?? null)
+			.lean<Pick<ProductDoc, 'categoryIds'>>()
+			.exec();
+		return doc?.categoryIds ?? [];
+	}
+
 	async listByMainCategory(categoryId: string): Promise<Product[]> {
 		const docs = await ProductModel.find({ 'categoryIds.0': categoryId }).lean<ProductDoc[]>().exec();
+		return docs.map(toProduct);
+	}
+
+	async usingAddonTemplate(code: string): Promise<{ count: number; skus: string[] }> {
+		const using = { addonTemplateCode: code, status: { $ne: 'discontinued' as const } };
+		const session = sessionFrom() ?? null;
+		const count = await ProductModel.countDocuments(using).session(session).exec();
+		const first = await ProductModel.find(using, { sku: 1 })
+			.sort({ _id: 1 })
+			.limit(4)
+			.session(session)
+			.lean<Array<{ sku: string }>>()
+			.exec();
+		return { count, skus: first.map((row) => row.sku) };
+	}
+
+	async listLiveWithoutAddonTemplate(limit: number): Promise<Product[]> {
+		const there = await AddonTemplateModel.distinct('code').exec();
+		const docs = await ProductModel.find({
+			...statusClause('public'),
+			addonTemplateCode: { $type: 'string', $nin: there },
+			'optionGroups.terms.requiresMeasurements': true,
+		})
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<ProductDoc[]>()
+			.exec();
+		return docs.map(toProduct);
+	}
+
+	async liveHsnCodes(): Promise<string[]> {
+		const own = await ProductModel.distinct('hsnCode', { ...statusClause('public'), hsnCode: { $type: 'string' } });
+		const variants = await ProductVariantModel.distinct('taxProfile.hsnCode', {
+			'taxProfile.hsnCode': { $type: 'string' },
+		});
+		return [...new Set([...own, ...variants])].filter((code): code is string => !!code);
+	}
+
+	async listLiveUnderHsn(filter: {
+		codes: readonly string[];
+		categoryIds: readonly string[];
+		limit: number;
+	}): Promise<Product[]> {
+		const byVariant = await ProductVariantModel.distinct('productId', {
+			'taxProfile.hsnCode': { $in: filter.codes, $type: 'string' },
+		});
+		const docs = await ProductModel.find({
+			...statusClause('public'),
+			type: { $ne: 'bundle' },
+			$or: [
+				{ hsnCode: { $in: filter.codes } },
+				{ hsnCode: null, 'categoryIds.0': { $in: filter.categoryIds } },
+				{ _id: { $in: byVariant } },
+			],
+		})
+			.sort({ _id: 1 })
+			.limit(filter.limit)
+			.lean<ProductDoc[]>()
+			.exec();
 		return docs.map(toProduct);
 	}
 

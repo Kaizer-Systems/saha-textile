@@ -133,7 +133,11 @@ export function legacyBundleToLevels(
  * old fields stay for a rollback; a later release removes them (end-of-project clean-up list).
  */
 export async function convertBundlesToLevels(): Promise<string> {
+	// `groups` is the old Bundle tab's field: the bundle's schema no longer declares it, and a filter on an undeclared
+	// path is dropped while strictQuery is on (the connection's setting). The query says so here, so it reads only
+	// bundles that still hold groups and never one made in the builder with no level yet.
 	const docs = await ProductBundleModel.find({ levels: { $in: [null, []] }, 'groups.0': { $exists: true } })
+		.setOptions({ strictQuery: false })
 		.lean<LegacyBundle[]>()
 		.exec();
 	if (docs.length === 0) return 'no bundles to convert';

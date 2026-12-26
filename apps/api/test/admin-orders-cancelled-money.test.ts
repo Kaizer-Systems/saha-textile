@@ -3,6 +3,9 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Brief "Refunds, fees and draft entries" B7-RF3 (owner, 22 Dec 2026: "Yes, as drawn"). A cancelled order owes nothing:
@@ -92,6 +95,7 @@ const online = (over: Partial<OrderPayment> = {}) =>
 
 const voucher = (over: Record<string, unknown> = {}) => ({
 	id: 'rf_17',
+	how: 'gateway',
 	number: 'RF/26-27/000017',
 	paymentId: 'pay_gc',
 	status: 'refunded',
@@ -179,13 +183,17 @@ describe('a cancelled order owes nothing (B7-RF3)', () => {
 		expect(all.stored().paymentStatus).toBe('refunded');
 	});
 
-	it('leaves an order that is not cancelled, or is gone, as it is', async () => {
-		const open = harness({ payments: [payment({ state: 'refunded' })] });
+	it('follows the money of an order that goes on too, and leaves one that is gone, or has nothing new, as it is', async () => {
+		// ₹1,750 of the ₹5,000 went back while the order is still being packed: what is paid is worked out again.
+		const open = harness({ payments: [payment({ state: 'refunded' }), online()] });
 		await open.service.moneyMoved('ord_1', {} as never);
+		expect(open.stored()).toMatchObject({ status: 'processing', balance: { paidINR: 5_000, refundedINR: 1_750 } });
+		// Asked again with nothing changed since, nothing is written.
+		await open.service.moneyMoved('ord_1', {} as never);
+		expect(open.update).toHaveBeenCalledOnce();
 		const gone = harness();
 		gone.drop();
 		await gone.service.moneyMoved('ord_1', {} as never);
-		expect(open.update).not.toHaveBeenCalled();
 		expect(gone.update).not.toHaveBeenCalled();
 	});
 });
@@ -215,6 +223,7 @@ describe('the order’s refunds still owed come with its detail (B7-RF3)', () =>
 				status: 'failed',
 				amountINR: 3_250,
 				refusal: 'Invalid reference number',
+				actions: ['ask_gateway', 'pay_by_bank'],
 			},
 			{
 				id: 'rf_19',
@@ -223,6 +232,7 @@ describe('the order’s refunds still owed come with its detail (B7-RF3)', () =>
 				status: 'waiting_for_gateway',
 				amountINR: 100,
 				refusal: null,
+				actions: ['ask_gateway'],
 			},
 		]);
 		expect((await harness({ vouchers: [voucher()] }).service.detail('ord_1', NOW)).refundsDue).toBeUndefined();

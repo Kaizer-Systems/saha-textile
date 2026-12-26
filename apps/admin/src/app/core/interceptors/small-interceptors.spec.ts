@@ -9,7 +9,8 @@ import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { CSRF_REPLAY, GlobalErrorHandlerInterceptor, QUIET_ERRORS } from './global-error-handler.interceptor';
+import { GlobalErrorHandlerInterceptor } from './global-error-handler.interceptor';
+import { CSRF_REPLAY, QUIET_ERRORS } from './request-flags';
 import { LoaderInterceptor, NO_PAGE_COVER } from './loader.interceptor';
 
 const request = new HttpRequest('GET', '/x');

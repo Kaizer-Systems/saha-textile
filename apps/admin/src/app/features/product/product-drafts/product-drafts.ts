@@ -8,6 +8,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { productStatusView } from '@core/catalog/product-status';
+import { nameLines } from '@core/purchasing/purchasing-format';
 import { MenuStore } from '@core/state/menu.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -75,17 +76,24 @@ export class ProductDrafts {
 
 	readonly tableConfig = signal<ITableConfig<DraftTableRow>>({
 		columns: [
-			{ title: 'draft_kind', dataField: 'kind_pill' },
+			{ title: 'draft_kind', dataField: 'kind_pill', holds: 'pill' },
 			{
 				title: 'image',
 				dataField: 'thumb',
+				holds: 'picture',
 				class: 'tbl-image',
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'product', dataField: 'product' },
-			{ title: 'draft_where_it_stands', dataField: 'stands' },
-			{ title: 'draft_last_saved_column', dataField: 'updatedAt', type: 'date', date_format: 'd MMM, h:mm a' },
+			{ title: 'product', dataField: 'product', holds: 'name' },
+			{ title: 'draft_where_it_stands', dataField: 'stands', holds: 'text' },
+			{
+				title: 'draft_last_saved_column',
+				dataField: 'updatedAt',
+				holds: 'moment',
+				type: 'date',
+				date_format: 'd MMM, h:mm a',
+			},
 		],
 		rowActions: [
 			{ label: 'edit', actionToPerform: 'edit', icon: 'ri-pencil-line', permission: 'product.index' },
@@ -127,7 +135,7 @@ export class ProductDrafts {
 							? pill('status-awaiting_for_approval', t('draft_new_product'))
 							: pill('status-pending', t('draft_changes')),
 					thumb: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
-					product: `${name ? escapeHtml(name) : `<span class="help-text">${escapeHtml(t('draft_untitled'))}</span>`}${
+					product: `${name ? nameLines(name) : `<span class="help-text">${escapeHtml(t('draft_untitled'))}</span>`}${
 						status ? ` ${pill(status.pill, t(status.label))}` : ''
 					}${everyone && row.updatedByName ? `<small class="help-text d-block">${escapeHtml(row.updatedByName)}</small>` : ''}`,
 					stands,

@@ -50,6 +50,31 @@ export function stockStatusKey(free: number, lowLevel: number | null, madeToOrde
 	return 'stock_status_in';
 }
 
+/** A price less a percentage, in whole rupees, rounded half up; 0 when either is not a number. */
+export function priceLessPercent(price: unknown, percent: unknown): number {
+	const mrp = Number(price);
+	const off = Number(percent);
+	if (!Number.isFinite(mrp) || !Number.isFinite(off)) return 0;
+	return Math.round((mrp * (100 - off)) / 100);
+}
+
+/**
+ * What a new product's Price and Discount become on its base variant. Only a Simple product has the two boxes: with
+ * a discount, Price is the MRP and the variant sells at Price less the percentage; without one, Price is the selling
+ * price and there is no MRP. A Price with paise is passed on as typed, so the server refuses it before anything is made.
+ */
+export function startingPrices(input: { simple: boolean; price: number | null; percent: number | null }): {
+	sellingINR: number;
+	mrpINR: number | null;
+} {
+	const price = input.price ?? 0;
+	const percent = input.percent ?? 0;
+	const discounted = input.simple && Number.isInteger(price) && price > 0 && percent > 0 && percent <= 100;
+	return discounted
+		? { sellingINR: priceLessPercent(price, percent), mrpINR: price }
+		: { sellingINR: price, mrpINR: null };
+}
+
 /** One category row as the form knows it: its HSN and returnability. */
 export interface CategoryDefaults {
 	id: string;

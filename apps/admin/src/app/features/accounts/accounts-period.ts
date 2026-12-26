@@ -1,12 +1,9 @@
+import { addDays, dayAfter, dayBefore, monthEnd, monthPlus, yearBefore } from '@saha-textile/core-domain/days';
 import { financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 
 import { yearStartMonth } from '@core/accounts/company-year';
 
 import type { PeriodChoice, PeriodPreset } from '@shared/ui/period-picker/period-picker';
-
-/** An India day `days` after (or before) a day, as YYYY-MM-DD; months and days may run over and wrap. */
-const dayOf = (year: number, month: number, date: number): string =>
-	new Date(Date.UTC(year, month - 1, date)).toISOString().slice(0, 10);
 
 /**
  * The India days a period covers on the accounts lists (accounts brief A). This and last financial year are the
@@ -19,35 +16,34 @@ export function accountsRange(
 	startMonth = yearStartMonth(),
 ): { from: string; to: string } {
 	const today = istDay(now);
-	const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+	const month = today.slice(0, 7);
 	const year = financialYearOfDay(today, startMonth);
-	const quarter = m - ((m - 1) % 3);
+	const quarter = monthPlus(month, -((Number(month.slice(5)) - 1) % 3));
 	switch (choice.period) {
 		case 'custom':
 			return { from: choice.from ?? today, to: choice.to ?? today };
 		case 'today':
 			return { from: today, to: today };
 		case 'last_7_days':
-			return { from: dayOf(y, m, d - 6), to: today };
+			return { from: addDays(today, -6), to: today };
 		case 'last_30_days':
-			return { from: dayOf(y, m, d - 30), to: today };
+			return { from: addDays(today, -29), to: today };
 		case 'this_month':
-			return { from: dayOf(y, m, 1), to: today };
+			return { from: `${month}-01`, to: today };
 		case 'last_month':
-			return { from: dayOf(y, m - 1, 1), to: dayOf(y, m, 0) };
+			return { from: `${monthPlus(month, -1)}-01`, to: monthEnd(monthPlus(month, -1)) };
 		case 'current_quarter':
-			return { from: dayOf(y, quarter, 1), to: today };
+			return { from: `${quarter}-01`, to: today };
 		case 'last_quarter':
-			return { from: dayOf(y, quarter - 3, 1), to: dayOf(y, quarter, 0) };
+			return { from: `${monthPlus(quarter, -3)}-01`, to: monthEnd(monthPlus(quarter, -1)) };
 		case 'this_fy':
 			return { from: year.from, to: today };
 		case 'last_fy': {
-			const [fy, fm] = year.from.split('-').map(Number) as [number, number];
-			const last = financialYearOfDay(dayOf(fy, fm, 0), startMonth);
+			const last = financialYearOfDay(dayBefore(year.from), startMonth);
 			return { from: last.from, to: last.to };
 		}
 		default:
-			return { from: dayOf(y - 1, m, d + 1), to: today };
+			return { from: dayAfter(yearBefore(today)), to: today };
 	}
 }
 

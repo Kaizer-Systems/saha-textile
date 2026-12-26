@@ -9,6 +9,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -71,8 +72,9 @@ async function opened() {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: PayrollGateway, useValue: calls },
+			dayLimits('2026-12-20').provider,
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.post']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['payroll.index', 'payroll.post']) } },
 			{
 				provide: NgbModal,
 				useValue: {
@@ -134,7 +136,7 @@ describe('statutory returns per State (ST1)', () => {
 		const popup = popups[0] as Opened;
 		expect(page.filingName()).toBe('payroll_return_pt · West Bengal');
 		enter(document.querySelector('.sts-test-modal #stat_ref'), 'PT-WB-1129');
-		enter(document.querySelector('.sts-test-modal #stat_on'), '2026-12-18');
+		page.filedOn.set('2026-12-18');
 		popup.view.detectChanges();
 		([...document.querySelectorAll('.sts-test-modal button')].at(-1) as HTMLButtonElement).click();
 		await settle(fixture);

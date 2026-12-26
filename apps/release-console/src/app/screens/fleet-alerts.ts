@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { indiaClock, type Alert } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { map } from 'rxjs';
 
@@ -20,8 +21,6 @@ import { type AreaLimit, type AreaMark, KitArea } from '../kit/area';
 import { KitBlocks } from '../kit/blocks';
 import { KIT_COLOURS } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
-
-import type { Alert } from '@saha-textile/release-console-contracts';
 
 const EVERY_MS = 5000;
 
@@ -961,6 +960,6 @@ export class FleetAlerts {
 		return tone === 'v' || tone === 'c' ? `background:var(--${tone});box-shadow:0 0 10px var(--${tone})` : null;
 	}
 	protected clock(iso: string): string {
-		return new Date(iso).toTimeString().slice(0, 5);
+		return indiaClock(iso);
 	}
 }

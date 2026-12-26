@@ -98,6 +98,8 @@ const NO_BOOKS = {
 	reversedInBooks: heads(0),
 	rule37: heads(0),
 	reclaimed: heads(0),
+	credit: [],
+	waiting: [],
 };
 
 function build(earlier: GstReturnDraft[]) {
@@ -143,7 +145,8 @@ function build(earlier: GstReturnDraft[]) {
 		{ collect: async () => NO_BOOKS } as never,
 		{} as never,
 		{ branchInvoicesFrom: async () => [] } as never,
-		{ forMonth: async () => undefined } as never,
+		// The credit the GSTIN's first 3B starts from, recorded as none before.
+		{ forFirst: async () => ({ carriedIn: undefined, toReclaim: undefined, opening: null }) } as never,
 	);
 	return { service, drafts };
 }

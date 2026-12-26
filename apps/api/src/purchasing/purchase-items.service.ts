@@ -289,7 +289,10 @@ export class PurchaseItemsService {
 				break;
 			}
 		}
-		if (!sku) throw refuse('sku_unavailable', `No free SKU found after ${prefix}${number}.`, 'skuPrefix');
+		if (!sku)
+			throw refuse('sku_unavailable', `No free SKU found after ${prefix}${number}.`, 'skuPrefix', {
+				sku: `${prefix}${number}`,
+			});
 
 		const id = `prd_${randomUUID()}`;
 		const discounted = body.mrpINR !== null && body.sellingPriceINR < body.mrpINR;

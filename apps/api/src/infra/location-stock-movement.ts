@@ -28,8 +28,15 @@ export const DEFAULT_STOCK_LOCATION_MAX_AGE_MS = 5 * 60_000;
  *
  * The default location is kept in memory and dropped in every API copy when a location is saved (the change record
  * `default-stock-location`, N-12), so stock moves never land on a location that stopped being the default; a copy that
- * missed every signal reads it again after `DEFAULT_STOCK_LOCATION_MAX_AGE_MS`. Placing stock that has no location
- * yet is the same whichever copy does it (one row per variant and location, written only when missing).
+ * missed every signal reads it again after `DEFAULT_STOCK_LOCATION_MAX_AGE_MS`. "No warehouse yet" is never answered
+ * from memory: a copy that moved stock before the first warehouse was made would keep the next order's pieces nowhere
+ * until it heard of it. Placing stock that has no location yet is the same whichever copy does it (one row per variant
+ * and location, written only when missing).
+ *
+ * Reading the split by location places that stock first too, so the first order after the first warehouse is made is
+ * planned on real rows. The placing commits on its own, never in the order's transaction: it covers every variant, and
+ * an order that is refused must not undo it. An order whose transaction began before it doesn't see the new rows; its
+ * first keep meets one, and the database runs the order's step again, on the rows as they are.
  */
 export class LocationStockMovement implements StockMovementPort {
 	private placed: Promise<void> | null = null;
@@ -48,7 +55,7 @@ export class LocationStockMovement implements StockMovementPort {
 
 	/** The default stock location, or null while the business has no warehouse (moves then stay unplaced). */
 	async defaultLocation(): Promise<string | null> {
-		const id = await this.current.get();
+		const id = (await this.current.get()) ?? defaultStockLocation(await this.locations.list());
 		if (!id) return null;
 		this.placed ??= this.inner
 			.placeUnlocatedStock(id)
@@ -77,8 +84,9 @@ export class LocationStockMovement implements StockMovementPort {
 		return this.inner.consumeLayer(layerId, quantity, context, on);
 	}
 
-	locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {
-		return this.inner.locationStock(variantIds);
+	async locationStock(variantIds: readonly string[], context?: TransactionContext): Promise<LocationStock[]> {
+		await this.defaultLocation();
+		return this.inner.locationStock(variantIds, context);
 	}
 
 	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext) {

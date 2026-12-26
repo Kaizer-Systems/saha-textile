@@ -45,7 +45,9 @@ describe.runIf(hasMongoEnv())('notification send claims and plan reservations (r
 			usedThisPeriod,
 			warnThresholdPct: 80,
 			autoDisableAtLimit: false,
+			planPeriod: 'month' as const,
 			periodResetAt: null,
+			stoppedAtLimitAt: null,
 		});
 	};
 	const used = async (category: 'transactional' | 'marketing') =>

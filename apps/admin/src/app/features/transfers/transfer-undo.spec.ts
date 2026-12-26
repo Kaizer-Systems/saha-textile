@@ -351,10 +351,10 @@ describe('Transfer back (B7-ED5)', () => {
 		// Send back box is a fixed narrow width with room after it, its cost note under it, left-aligned.
 		const heads = [...fixture.nativeElement.querySelectorAll('table thead th')] as HTMLElement[];
 		expect(heads.map((th) => [th.className, th.style.width])).toEqual([
-			['text-start', ''],
-			['text-end', '150px'],
-			['text-end', '150px'],
-			['text-start', '180px'],
+			['holds-name text-start', ''],
+			['holds-count text-end', '150px'],
+			['holds-count text-end', '150px'],
+			['holds-entry text-start', '180px'],
 		]);
 		const cells = [...fixture.nativeElement.querySelectorAll('table tbody tr:first-child td')] as HTMLElement[];
 		expect(cells.map((td) => td.className)).toEqual([

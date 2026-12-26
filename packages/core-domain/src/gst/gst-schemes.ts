@@ -1,7 +1,9 @@
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 
 import type { TaxHeads } from './gstr2b-rules';
-import type { Gstr3bInput, InwardSupplies, Rule37Reversal } from './gstr3b-rules';
+import type { Rule37Reversal } from './credit-moves';
+import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
+import { dayMonthYear, isRealDay, monthPlus, readDayMonthYear } from '../days/days';
 
 /**
  * The other kinds of GST taxpayer (accounts brief G1, G2, G3, G7; owner 25 Nov "yes build it"). Pure; amounts are
@@ -31,23 +33,18 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 /** The portal's period for a `YYYY-MM` month: `MMYYYY`. */
 export const portalPeriod = (month: string): string => `${month.slice(5, 7)}${month.slice(0, 4)}`;
 
-const addMonths = (month: string, n: number): string => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-};
-
 /** Whether a month ends a GST quarter (June, September, December, March). */
 export const isQuarterEnd = (month: string): boolean => ['03', '06', '09', '12'].includes(month.slice(5, 7));
 
 /** The quarter a month falls in: its three months in order, and the last one, which names the quarter. */
 export function quarterOf(month: string): { months: [string, string, string]; last: string } {
 	const into = (Number(month.slice(5, 7)) - 1) % 3;
-	const first = addMonths(month, -into);
-	return { months: [first, addMonths(first, 1), addMonths(first, 2)], last: addMonths(first, 2) };
+	const first = monthPlus(month, -into);
+	return { months: [first, monthPlus(first, 1), monthPlus(first, 2)], last: monthPlus(first, 2) };
 }
 
 /** The quarter before a month's quarter, named by its last month. */
-export const previousQuarterEnd = (month: string): string => addMonths(quarterOf(month).last, -3);
+export const previousQuarterEnd = (month: string): string => monthPlus(quarterOf(month).last, -3);
 
 /* ------------------------------------------------------------------ QRMP: IFF and the quarter's GSTR-1 */
 
@@ -152,17 +149,22 @@ const addInward = (a: InwardSupplies, b: InwardSupplies): InwardSupplies => ({
 export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 	return months.reduce<
 		ThreeBBooks & {
+			changed: TaxHeads;
 			isdCredit: TaxHeads;
 			blockedReverseCharge: TaxHeads;
 			inward: InwardSupplies;
 			rule37Reversals: readonly Rule37Reversal[];
+			restricted: TaxHeads;
 		}
 	>(
 		(sum, m) => ({
 			selfInvoices: [...sum.selfInvoices, ...m.selfInvoices],
 			twoBImported: sum.twoBImported && m.twoBImported,
 			itc2b: addHeads(sum.itc2b, m.itc2b),
+			changed: addHeads(sum.changed, m.changed ?? zero()),
 			acceptedNotInBooks: sum.acceptedNotInBooks + m.acceptedNotInBooks,
+			// A note nobody answered for is carried to the next month, so the last month's count is the quarter's.
+			notesAsked: m.notesAsked ?? 0,
 			reversedInBooks: addHeads(sum.reversedInBooks, m.reversedInBooks),
 			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
 			rule37: addHeads(sum.rule37, m.rule37),
@@ -170,11 +172,13 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			rule37Reversals: [...sum.rule37Reversals, ...(m.rule37Reversals ?? [])],
 			isdCredit: addHeads(sum.isdCredit, m.isdCredit ?? zero()),
 			inward: addInward(sum.inward, m.inward ?? noInward()),
+			restricted: addHeads(sum.restricted, m.restricted ?? zero()),
 		}),
 		{
 			selfInvoices: [],
 			twoBImported: true,
 			itc2b: zero(),
+			changed: zero(),
 			acceptedNotInBooks: 0,
 			reversedInBooks: zero(),
 			blockedReverseCharge: zero(),
@@ -183,6 +187,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			rule37Reversals: [],
 			isdCredit: zero(),
 			inward: noInward(),
+			restricted: zero(),
 		},
 	);
 }
@@ -403,11 +408,8 @@ export interface Gstr6aLine extends TaxHeads {
 	taxable: number;
 }
 
-/** `dd-mm-yyyy` → `yyyy-mm-dd`. */
-const isoDay = (day: string): string => {
-	const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(day);
-	return match ? `${match[3]}-${match[2]}-${match[1]}` : day;
-};
+/** The day of a document in the portal's file (`dd-mm-yyyy`, or `yyyy-mm-dd`); null when it isn't one. */
+const documentDay = (value: string): string | null => readDayMonthYear(value) ?? (isRealDay(value) ? value : null);
 
 /**
  * The portal's GSTR-6A file: its GSTIN, month and documents (b2b invoices; cdn credit notes, which lower the credit).
@@ -442,12 +444,14 @@ export function parseGstr6a(file: Readonly<Record<string, unknown>>): {
 					{ taxable: 0, igst: 0, cgst: 0, sgst: 0 },
 				);
 				const number = text(doc[numberKey]);
+				const date = documentDay(text(doc[dayKey]));
+				if (!date) throw new Error('gstr6a_line_unreadable');
 				lines.push({
 					key: `${supplierGstin}|${number}`,
 					kind,
 					supplierGstin,
 					number,
-					date: isoDay(text(doc[dayKey])),
+					date,
 					...money,
 				});
 			}
@@ -593,7 +597,7 @@ export function gstr6(input: {
 	const { credit, shares } = input.distribution;
 	const taxable = input.lines.reduce((s, l) => s + (l.kind === 'credit' ? -1 : 1) * l.taxable, 0);
 	const heads = (t: TaxHeads) => ({ iamt: rupees(t.igst), camt: rupees(t.cgst), samt: rupees(t.sgst), csamt: 0 });
-	const portalDay = (day: string) => `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}`;
+	const portalDay = (day: string) => dayMonthYear(day, '-');
 	return {
 		summary: [
 			{ table: 'gstr6_3', records: input.lines.length, taxable: rupees(taxable), tax: rupees(total(credit)) },

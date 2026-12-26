@@ -90,11 +90,7 @@ describe('a shop order with gift cards', () => {
 	});
 
 	it('says what the gift card balance paid, with the cards, and what refunds gave back until when', async () => {
-		const svc = new OrdersService(
-			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
-				typeof OrdersService
-			>),
-		);
+		const svc = new OrdersService({} as never);
 		const entry = (over: Record<string, unknown>) => ({
 			kind: 'spent',
 			amountINR: -2_000,

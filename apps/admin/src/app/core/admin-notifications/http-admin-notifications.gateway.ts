@@ -4,6 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import {
 	AdminNotificationsGateway,
@@ -32,7 +33,8 @@ export class HttpAdminNotificationsGateway extends AdminNotificationsGateway {
 	}
 
 	override toggleChannel(input: NotificationChannelToggleInput): Observable<NotificationChannelSettings> {
-		return this.http.patch<NotificationChannelSettings>(this.url('/admin/notifications/channels'), input);
+		// Quiet: the page says a refusal in its own words.
+		return this.http.patch<NotificationChannelSettings>(this.url('/admin/notifications/channels'), input, QUIET);
 	}
 
 	override listTemplates(): Observable<{ items: NotificationTemplate[] }> {

@@ -8,6 +8,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 	Param,
 	Post,
 	Put,
@@ -25,36 +26,67 @@ import {
 import {
 	keptLinesOf,
 	minimumWageShortfall,
-	NO_EDITS,
 	payslipChecks,
 	payslipFromLines,
 	pfEstablishmentCharges,
 	ptPersonOf,
 	statePt,
 	stateRulesFor,
+	taxForYear,
+	monthEnd,
+	dayAfter,
+	daysInMonth,
 	type AuditLogRepository,
+	type CompanyRepository,
 	type EmployeeRepository,
+	type IncomeTaxRules,
 	type PayrollRules,
 	type PayrollRunRepository,
 	type PayrollSchemes,
 	type SalaryStructure,
 	type StateRules,
+	type SwitchedScheme,
+	type TaxYear,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { refusalCodeOf } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryRevisionsService } from './salary-revisions';
+import { switchedOffSchemes } from './switched-off';
 import { NotPlaceBound } from '../locations/place.decorator';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const monthEnd = (month: string) =>
-	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
+
+/** A year's tax as a payslip keeps it: what it came to, and what it was worked from. */
+export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<PayrollRow['tax']> {
+	const working = taxForYear(year.input, rules);
+	return {
+		regime: working.regime,
+		yearSalaryPaise: working.salaryPaise,
+		deductionsPaise:
+			working.hraExemptPaise +
+			working.standardDeductionPaise +
+			working.deductionsPaise +
+			working.professionalTaxPaise,
+		taxablePaise: working.taxablePaise,
+		yearTaxPaise: working.taxPaise,
+		deductedBeforePaise: year.deductedBeforePaise,
+		monthsLeft: year.monthsLeft,
+		slabTaxPaise: working.slabTaxPaise,
+		rebatePaise: working.rebatePaise,
+		surchargePaise: working.surchargePaise + working.marginalReliefPaise,
+		marginalReliefPaise: working.marginalReliefPaise,
+		cessPaise: working.cessPaise,
+		input: year.input,
+	};
+}
 
 /** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
 export function byRulesOf(row: PayrollRow): PayslipByRules {
@@ -71,6 +103,7 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		netPaise: row.netPaise,
 		pfWagesPaise: row.pfWagesPaise,
 		epsPaise: row.epsPaise,
+		...(row.tax ? { tax: row.tax } : {}),
 	};
 }
 
@@ -84,11 +117,24 @@ const unedited = (e: PayslipEditsInput) =>
  * Brief 26 PE2: a row with its edits applied: the payslip worked out from its lines (the rules' heads, typed over and
  * added to, beside the run's arrears, extra-day pay and welfare fund, which no edit drops), its checks, and the payslip
  * by the rules kept beside it. Edits that change nothing restore the rules'.
+ *
+ * The payslip is worked as the run works it: PF and ESI only for a person whose tick is on while the scheme's Feature
+ * switch is on (`off`: the schemes switched off for the run), and professional tax on the same pay as the run's, with
+ * what the State's tax period paid before this month (kept on the row) and the leaving month, for a State that taxes
+ * the period's actual pay. Income tax is worked on the year with this month's pay as edited; an edit that leaves the
+ * taxed pay alone keeps the run's figure.
  */
 export function applyEdits(
 	row: PayrollRow,
 	edits: PayslipEditsInput,
-	ctx: { e: Employee; month: string; rules: PayrollRules; stateRules: StateRules | null },
+	ctx: {
+		e: Employee;
+		month: string;
+		rules: PayrollRules;
+		stateRules: StateRules | null;
+		off: ReadonlySet<SwitchedScheme>;
+		incomeTax: IncomeTaxRules;
+	},
 ): PayrollRow {
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
 	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
@@ -97,11 +143,15 @@ export function applyEdits(
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
 	// tax is worked on: without the Sales commission when the payroll rules leave it out).
 	const ptOutside = row.commission && !row.commission.counts.pt ? row.commission.earnedPaise : 0;
+	const period = (gross: number) => ({
+		grossPaise: (row.ptPeriodBeforePaise ?? 0) + gross,
+		leaving: ctx.e.leftOn?.slice(0, 7) === ctx.month,
+	});
 	const ptFor = (gross: number) =>
 		gross === base.grossPaise - ptOutside
 			? base.ptPaise
 			: ctx.stateRules
-				? statePt(ctx.month, gross, ctx.stateRules, person)
+				? statePt(ctx.month, gross, ctx.stateRules, person, period(gross))
 				: 0;
 	const head = (h: keyof SalaryStructure) => base.headsPaise[h] ?? 0;
 	const rulesHeads: SalaryStructure = {
@@ -114,19 +164,18 @@ export function applyEdits(
 	};
 	const common = {
 		rulesHeads,
-		pfOn: ctx.e.pfOn,
-		esiOn: ctx.e.esiOn,
+		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
+		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
 		ptFor,
 		tdsPaise: base.tdsPaise,
+		tax: base.tax?.input ? { year: { ...base.tax, input: base.tax.input }, rules: ctx.incomeTax } : null,
 		advancePaise: base.advancePaise,
 		kept: keptLinesOf(row, base.pfWagesPaise),
 	};
 	const lines = payslipFromLines({ ...common, edits });
-	const byRules = payslipFromLines({ ...common, edits: NO_EDITS });
 	const checks = payslipChecks({
 		edited: lines,
-		byRules,
 		edits,
 		ptFor,
 		minimumWageShortfallPaise: minimumWageShortfall(
@@ -152,6 +201,7 @@ export function applyEdits(
 		headsPaise: lines.heads,
 		otherDeductionsPaise: lines.otherDeductionsPaise,
 		reimbursementsPaise: lines.reimbursementsPaise,
+		...(base.tax ? { tax: lines.taxYear ? taxKept(lines.taxYear, ctx.incomeTax) : base.tax } : {}),
 		edits,
 		byRules: base,
 		checks,
@@ -163,6 +213,7 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 	return {
 		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
 		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
+		...(b.tax ? { tax: b.tax } : {}),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,
 		pfEmployeePaise: b.pfEmployeePaise,
@@ -197,6 +248,10 @@ export class PayslipEditsService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'accept'>,
+		/** The Feature switches, for a draft prepared before the run kept the schemes switched off for it. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
 
 	/**
@@ -214,10 +269,8 @@ export class PayslipEditsService {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
 		if (run.status === 'draft') throw refuse('payroll_run_not_published');
-		const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
-			.toISOString()
-			.slice(0, 10);
-		const days = Number(monthEnd(month).slice(8));
+		const next = dayAfter(monthEnd(month));
+		const days = daysInMonth(month);
 		const out: { employeeId: string; ok: boolean; problem: string | null }[] = [];
 		for (const id of employeeIds) {
 			const row = run.rows.find((r) => r.employeeId === id);
@@ -267,11 +320,7 @@ export class PayslipEditsService {
 				}
 				out.push({ employeeId: id, ok: true, problem: null });
 			} catch (error) {
-				out.push({
-					employeeId: id,
-					ok: false,
-					problem: (error as { response?: { message?: unknown } }).response?.message?.toString() ?? 'failed',
-				});
+				out.push({ employeeId: id, ok: false, problem: refusalCodeOf(error) });
 			}
 		}
 		return out;
@@ -290,12 +339,16 @@ export class PayslipEditsService {
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		const e = await this.employees.get(employeeId);
 		if (!row || !e) throw new NotFoundException(accountsRefusal('payroll_row_not_found'));
-		const { pay, schemes, states } = await this.rules.forMonth(month);
+		const { pay, schemes, states, incomeTax } = await this.rules.forMonth(month);
 		const next = applyEdits(row, edits, {
 			e,
 			month,
 			rules: pay,
 			stateRules: stateRulesFor(states, row.stateCode ?? e.ptState),
+			// The schemes switched off for this run, as Prepare read them: every payslip of a draft follows the same
+			// switches until the draft is prepared again.
+			off: new Set(run.switchedOff ?? (await switchedOffSchemes(this.company))),
+			incomeTax,
 		});
 		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
 		const charges = chargesOf(rows, pay, schemes);

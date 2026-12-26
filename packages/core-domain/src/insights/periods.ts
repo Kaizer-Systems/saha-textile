@@ -6,34 +6,22 @@ import type {
 	InsightSeason,
 } from '@saha-textile/contracts';
 
-import { addDays, financialYearOfDay } from '../purchasing/fiscal-year';
-
-/** India has no daylight saving, so one fixed offset is exact. */
-const INDIA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
-const DAY_MS = 86_400_000;
-
-/** `YYYY-MM-DD` of a UTC-midnight timestamp. */
-function dayOf(ms: number): string {
-	return new Date(ms).toISOString().slice(0, 10);
-}
-
-function msOf(day: string): number {
-	return Date.parse(`${day}T00:00:00Z`);
-}
+import { addDays, addMonths, daysBetween, firstMomentOf, indiaClockOf } from '../days/days';
+import { financialYearOfDay } from '../purchasing/fiscal-year';
 
 /** The hour (0–23) on a clock in India at an instant. */
 export function indiaHour(instant: Date): number {
-	return new Date(instant.getTime() + INDIA_OFFSET_MS).getUTCHours();
+	return Number(indiaClockOf(instant).slice(0, 2));
 }
 
 /** The UTC instant at which a day in India starts. */
 export function indiaDayStart(day: string): Date {
-	return new Date(msOf(day) - INDIA_OFFSET_MS);
+	return new Date(firstMomentOf(day));
 }
 
 /** Days from `from` to `to`, both counted. */
 export function daysInRange(range: InsightRange): number {
-	return Math.round((msOf(range.to) - msOf(range.from)) / DAY_MS) + 1;
+	return daysBetween(range.from, range.to) + 1;
 }
 
 export function eachDay(range: InsightRange): string[] {
@@ -44,7 +32,7 @@ export function eachDay(range: InsightRange): string[] {
 
 /** Monday 0 … Sunday 6: weeks start on Monday. */
 export function weekdayOf(day: string): number {
-	return (new Date(msOf(day)).getUTCDay() + 6) % 7;
+	return (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
 }
 
 /** The Monday on or before a day. */
@@ -77,17 +65,9 @@ function monthStart(day: string): string {
 	return `${day.slice(0, 7)}-01`;
 }
 
-function shiftMonths(day: string, months: number): string {
-	const date = new Date(msOf(day));
-	const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
-	const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-	target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
-	return dayOf(target.getTime());
-}
-
 /** The same days one year earlier (29 Feb reads as 28 Feb). */
 export function lastYear(range: InsightRange): InsightRange {
-	return { from: shiftMonths(range.from, -12), to: shiftMonths(range.to, -12) };
+	return { from: addMonths(range.from, -12), to: addMonths(range.to, -12) };
 }
 
 /** The period of the same length just before. */
@@ -131,10 +111,7 @@ function presetRange(
 ): InsightRange {
 	const year = financialYearOfDay(today, yearStartMonth);
 	// The year's quarters: three months each from its first month.
-	const quarterStart = shiftMonths(
-		monthStart(today),
-		-(((Number(today.slice(5, 7)) - yearStartMonth + 12) % 12) % 3),
-	);
+	const quarterStart = addMonths(monthStart(today), -(((Number(today.slice(5, 7)) - yearStartMonth + 12) % 12) % 3));
 	switch (choice.preset) {
 		case 'today':
 			return { from: today, to: today };
@@ -149,7 +126,7 @@ function presetRange(
 		case 'this_month':
 			return { from: monthStart(today), to: today };
 		case 'last_month': {
-			const from = shiftMonths(monthStart(today), -1);
+			const from = addMonths(monthStart(today), -1);
 			return { from, to: addDays(monthStart(today), -1) };
 		}
 		case 'this_quarter':
@@ -161,7 +138,7 @@ function presetRange(
 			return { from: last.from, to: last.to };
 		}
 		case 'last_12_months':
-			return { from: shiftMonths(monthStart(today), -11), to: today };
+			return { from: addMonths(monthStart(today), -11), to: today };
 		case 'season': {
 			const season = seasons.find((item) => item.id === choice.season);
 			if (!season) throw new InsightRangeError('unknown season');

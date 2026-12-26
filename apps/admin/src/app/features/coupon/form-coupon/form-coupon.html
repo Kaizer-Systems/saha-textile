@@ -212,13 +212,11 @@
 										</div>
 										<div class="input-group custom-dt-picker">
 											<input
-												#dpFromDate
 												class="form-control"
-												placeholder="yyyy-mm-dd"
+												[placeholder]="'start_date' | transloco"
 												name="dpFromDate"
-												[value]="formatter.format(fromDate)"
+												[value]="dayShown(fromDate)"
 												id="end_date"
-												(input)="fromDate = validateInput(fromDate, dpFromDate.value)"
 												readonly
 											/>
 											<button
@@ -244,12 +242,10 @@
 									>
 										<div class="input-group custom-dt-picker">
 											<input
-												#dpToDate
 												class="form-control"
-												placeholder="yyyy-mm-dd"
+												[placeholder]="'end_date' | transloco"
 												name="dpToDate"
-												[value]="formatter.format(toDate)"
-												(input)="toDate = validateInput(toDate, dpToDate.value)"
+												[value]="dayShown(toDate)"
 												readonly
 											/>
 											<button

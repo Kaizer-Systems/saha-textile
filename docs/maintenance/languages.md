@@ -3,7 +3,7 @@ title: Languages and Bengali text
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/core-domain/src/catalog/languages.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -105,7 +105,7 @@ Bengali pages use English digits for prices, sizes, PIN codes, phone and order n
 Every date the admin writes follows its language switch: in বাংলা the month and weekday words are Bengali, and the digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" reads "রবি, 15 নভেঃ 2026"; "November 2026" reads "নভেম্বর 2026"). A date is formatted in English first, and `dateWords()` (`apps/admin/src/app/core/i18n/date-language.ts`) then swaps its English month and weekday words for the browser's own Bengali ones, from one table covering every way an English date writes them ("Sep", "Sept", "September"). English is untouched, and code that trims a date's year or reads its shape keeps working.
 
 - **The language** is a signal set by the app whenever the switcher changes (`setDateLanguage`), so a template or a computed value that writes a date redraws at once.
-- **Templates** use the admin's own `date` pipe (`AdminDatePipe`, `core/i18n/admin-date.pipe.ts`), which takes Angular's `DatePipe` place: the same formats (`'d MMM y, h:mm a'`), with the words swapped. Screens import it instead of Angular's.
+- **Templates** use the admin's own `date` pipe (`AdminDatePipe`, `core/i18n/admin-date.pipe.ts`), which takes Angular's `DatePipe` place: the same formats (`'d MMM y, h:mm a'`), with the words swapped. A moment is written in India's time, whatever zone the computer is set to; a day, a month or a year alone stays as it is, and a zone the template names wins. Screens import it instead of Angular's.
 - **Code** that writes a date with `toLocaleDateString` or `Intl.DateTimeFormat` wraps the result in `dateWords()`. The `shortDate` and `shortDateTime` pipes follow a switch at once.
 - **A month alone**, as payroll and accounts name it (`monthLabel`, `monthShortLabel`, `monthName`), is written in the reader's language by those functions and needs no swap.
 

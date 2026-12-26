@@ -1,15 +1,19 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GovCorrectionsGateway } from '@core/accounts/gov-corrections.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -123,6 +127,7 @@ function setup(
 	TestBed.configureTestingModule({
 		imports: [GovCorrectionPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -271,6 +276,23 @@ describe('the history beneath it', () => {
 		...over,
 	});
 
+	it('takes a payment from the order and the decision on, and a decision from the appeal on', () => {
+		const { page } = setup();
+		const c = view();
+		expect(page.demanded({ order: c.order, decision: decision('partly') })).toEqual([
+			{ event: 'assessed', on: '2026-11-12' },
+			{ event: 'decided', on: '2026-12-15' },
+		]);
+		expect(page.demanded({ order: null, decision: null })).toEqual([
+			{ event: 'assessed', on: null },
+			{ event: 'decided', on: null },
+		]);
+		expect([page.appealed(c), page.appealed({ appeal: null })]).toEqual([
+			[{ event: 'appealed', on: '2026-12-05' }],
+			[{ event: 'appealed', on: null }],
+		]);
+	});
+
 	it('words each step: recorded, appeal filed, correction filed, closed, changed, paid, refund, decided', () => {
 		const rows = historyRows(
 			[
@@ -383,8 +405,9 @@ describe('Add a payment', () => {
 		page.setPayPart('interestPaise', '8640');
 		page.setPayPart('penaltyPaise', '12000');
 		page.challan.set(' BSR 0510308 / 00412 ');
-		expect(page.canConfirmPay()).toBe(false);
 		page.bankId.set('led_1');
+		expect(page.canConfirmPay()).toBe(false);
+		page.paidOn.set('2026-12-08');
 		expect([page.canConfirmPay(), page.bankName(), page.payTotal()]).toEqual([true, 'Bank 1', 4_464_000]);
 		await page.pay(page.correction.data() as GovCorrectionView);
 		expect(gateway.pay).toHaveBeenCalledWith('gc_1', {
@@ -392,7 +415,7 @@ describe('Add a payment', () => {
 			split: protest,
 			refundInterestPaise: 0,
 			challan: 'BSR 0510308 / 00412',
-			paidOn: page.today,
+			paidOn: '2026-12-08',
 			bankLedgerId: 'led_1',
 			version: 1,
 		});
@@ -427,6 +450,7 @@ describe('Add a payment', () => {
 		page.payAmount.set('');
 		page.refundInterest.set('250');
 		page.challan.set('Refund 77');
+		page.paidOn.set('2027-02-12');
 		expect(page.canConfirmPay()).toBe(true);
 		page.refundInterest.set('');
 		expect(page.canConfirmPay()).toBe(false);
@@ -470,8 +494,10 @@ describe('Record the decision', () => {
 		expect([page.outcome(), page.keptParts().taxPaise, page.canConfirmDecision()]).toEqual([
 			'upheld',
 			'120000',
-			true,
+			false,
 		]);
+		page.decidedOn.set('2026-12-15');
+		expect(page.canConfirmDecision()).toBe(true);
 		expect(page.decisionFigures()).toEqual({
 			keptPaise: 22_320_000,
 			held: 4_464_000,
@@ -489,7 +515,7 @@ describe('Record the decision', () => {
 		await page.decide(page.correction.data() as GovCorrectionView);
 		expect(gateway.decide).toHaveBeenCalledWith('gc_1', {
 			outcome: 'partly',
-			decidedOn: page.today,
+			decidedOn: '2026-12-15',
 			reference: 'CIT(A) order 41',
 			upheld: { ...zero, taxPaise: 4_464_000 },
 			version: 1,

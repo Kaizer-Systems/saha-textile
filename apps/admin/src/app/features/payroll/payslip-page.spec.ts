@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
@@ -42,7 +45,7 @@ const PAYSLIP = {
 	],
 	grossPaise: 3_093_333,
 	deductions: [
-		{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, recovery: null },
+		{ key: 'pf', paise: 180_000, wagesPaise: 1_500_000, ratePct: 12, recovery: null },
 		{ key: 'esi', paise: 0, wagesPaise: null, recovery: null },
 		{ key: 'advance', paise: 100_000, wagesPaise: null, recovery: { n: 2, of: 5 } },
 	],
@@ -59,7 +62,7 @@ const PAYSLIP = {
 	status: 'paid',
 };
 
-function mount(route: Record<string, string>, payslip: unknown = PAYSLIP) {
+function mount(route: Record<string, string>, payslip: unknown = PAYSLIP, words: Record<string, string> = {}) {
 	TestBed.resetTestingModule();
 	const calls = {
 		payslip: vi.fn(() => of(payslip)),
@@ -69,7 +72,7 @@ function mount(route: Record<string, string>, payslip: unknown = PAYSLIP) {
 		imports: [
 			PayslipPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: words },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -107,6 +110,28 @@ describe('a payslip (S6)', () => {
 		await page.print();
 		expect(calls.payslipsPdf).toHaveBeenCalledWith(page.month(), page.employeeId());
 		expect(saveBlob).toHaveBeenCalledWith(`payslip-${page.month()}.pdf`, expect.any(Blob));
+	});
+
+	it('says PF’s own rate and wages from the slip, and no figure of the law from its words', async () => {
+		for (const [file, line] of [
+			['en', 'Provident fund (10% of wages ₹15,000.00'],
+			['bn', 'প্রভিডেন্ট ফান্ড (মজুরি ₹15,000.00-এর 10%'],
+		] as const) {
+			const words = JSON.parse(
+				readFileSync(resolve(__dirname, `../../../../public/assets/i18n/${file}.json`), 'utf8'),
+			) as Record<string, string>;
+			expect(words['payroll_deduct_pf']).not.toMatch(/\d/);
+			const { fixture } = mount(
+				{ month: '2026-11', employeeId: 'e1' },
+				{
+					...PAYSLIP,
+					deductions: [{ key: 'pf', paise: 150_000, wagesPaise: 1_500_000, ratePct: 10, recovery: null }],
+				},
+				{ payroll_deduct_pf: words['payroll_deduct_pf'] ?? '' },
+			);
+			await settle(fixture);
+			expect((fixture.nativeElement.textContent as string).replace(/\s+/g, ' ')).toContain(line);
+		}
 	});
 
 	it('leaves out a code, UAN, recovery count and payment not yet there, and uses the rules’ day for schemes', async () => {

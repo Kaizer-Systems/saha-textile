@@ -11,9 +11,17 @@ type JobCounts = Record<string, number>;
 /** Opens a queue only to read its counts, then closes it. */
 export type CountQueue = (name: string) => Promise<JobCounts>;
 
-/** Opens a queue for one read, then closes it. */
+/**
+ * Opens a queue for one read, then closes it. It does not listen to the Sentinels for a new main Redis: a read is over
+ * long before it would matter, and closing a queue leaves those listeners open (BullMQ sends QUIT, and ioredis closes
+ * them only when it is told to disconnect). The counts are read every 30 seconds, so the connections left behind filled
+ * the links between the servers within half an hour.
+ */
 async function withQueue<T>(config: RedisConnectionConfig, name: string, read: (queue: Queue) => Promise<T>) {
-	const queue = new Queue(name, { connection: redisConnectionOptions(config) });
+	const options = redisConnectionOptions(config);
+	const queue = new Queue(name, {
+		connection: options.sentinels ? { ...options, failoverDetector: false } : options,
+	});
 	try {
 		return await read(queue);
 	} finally {

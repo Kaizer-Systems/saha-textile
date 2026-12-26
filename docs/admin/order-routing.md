@@ -3,7 +3,7 @@ title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: order routing ships from assign location split two parcels not assigned manager decides default stock location ships online orders free stock after a transfer request stock nearest city district State routeOrder auto auto_no_split manual
 source_of_truth:
     - packages/contracts/src/order-routing.ts
@@ -86,11 +86,18 @@ An order has three sarees, one of each of three items. Barasat warehouse holds t
 
 ### When routing runs
 
-| Moment                                          | What happens                                                                                                                                                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The shop's Pay, and Place order on Create order | `OrderStock.route` applies the plan inside the transaction that saves the order, before any piece is kept. Each piece is then kept at the place it goes from, and only while that place itself holds it free. |
-| The cart on Create order                        | `POST /admin/orders/cart/places` returns the plan the cart would get at this moment and writes nothing. It has no delivery address, so "near the buyer" cannot count; Place order makes the plan again.       |
-| The Ships from card                             | The card works the plan out again for the order as it stands, counting the order's own kept pieces as free for itself.                                                                                        |
+| Moment                                          | What happens                                                                                                                                                                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The shop's Pay, and Place order on Create order | `OrderStock.route` applies the plan inside the transaction that saves the order, before any piece is kept. Each piece is then kept at the place it goes from, and only while that place itself holds it free.     |
+| The cart on Create order                        | `POST /admin/orders/cart/places` returns the plan the cart would get at this moment and changes no cart or order. It has no delivery address, so "near the buyer" cannot count; Place order makes the plan again. |
+| The Ships from card                             | The card works the plan out again for the order as it stands, counting the order's own kept pieces as free for itself.                                                                                            |
+
+Every plan is made on stock that has a place. Pieces entered before the business had a warehouse have none, so whatever reads the split by location first puts them at the default stock location. The very first order after the first warehouse is made is therefore planned like any other, on every API copy, and stays Not assigned only when no location can send it whole.
+
+The check and the hold are one update of the stock rows, so two orders that want a place's last piece at the same moment end with one. The plan reads what is free inside that same transaction, so when a sale lands between the plan and the hold, the step runs again on the new figures and the order goes from another place that still has its pieces, or is refused when none has. A shop order is held to two more rules:
+
+- Every piece must also be the website's to sell: free at the shipping locations, all together ([Stock for the website](./purchases-and-stock.md#stock-for-the-website)). A piece a store keeps for its counter is never sold online. This is the check for an order that is Not assigned, which has no place of its own to check yet; a staff order that is Not assigned gets it too.
+- Pieces let go when the 15 minutes to pay ended are kept again by `OrderStock.keepAgain`, when the shopper presses Pay again or a payment lands late. The order stays at its place while that place still has its pieces. When it has run out, the order is routed again, so a payment is not refunded for want of a piece another shipping location has.
 
 Each place an order goes from is also checked against the GST composition scheme: a location whose registration pays composition tax cannot sell outside its State, so checkout and Place order are refused with `delivery_outside_state` before anything is kept.
 
@@ -103,7 +110,7 @@ The order page shows **Ships from** above the stock-out notes. It reads `GET /ad
 - On an order that waits: "Not assigned." with the suggestion, and **Confirm** to apply it.
 - **Change** opens **Assign location**.
 
-The card stays read-only once the order is Shipped, Out for delivery, Delivered or Cancelled.
+The card stays read-only once the order is Shipped, Out for delivery, Delivered, Not delivered or Cancelled.
 
 ### Assign location
 
@@ -124,17 +131,17 @@ Choosing or changing where an order goes from needs **Edit orders** (`order.edit
 
 ### Refusals
 
-| Code                          | Status | Meaning                                                                                                                            |
-| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ships_from_closed`           | 400    | The order has shipped or been cancelled; where it ships from cannot change.                                                        |
-| `ships_from_line_missing`     | 400    | A split names no place for one of the stocked lines.                                                                               |
-| `location_out_of_scope`       | 403    | One of the places, before or after, is not a location the person works at.                                                         |
-| `location_cannot_ship`        | 400    | A place chosen is switched off or holds no stock.                                                                                  |
-| `ships_from_line_invoiced`    | 409    | A line already on a tax invoice, or left out whole on its stock-out note, would move. It stays where it is. `params.sku` names it. |
-| `transfer_not_allowed`        | 403    | "After a transfer" without `transfer.create`.                                                                                      |
-| `after_transfer_not_possible` | 400    | The place already has everything, a missing piece is free nowhere, or the plan has changed since the card was read.                |
-| `order_changed`               | 409    | Someone else saved the order first. The screen reads it again.                                                                     |
-| `routing_changed`             | 409    | Someone else saved the routing settings first.                                                                                     |
+| Code                          | Status | Meaning                                                                                                                                                          |
+| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ships_from_closed`           | 400    | The order has shipped or been cancelled; where it ships from cannot change.                                                                                      |
+| `ships_from_line_missing`     | 400    | A split names no place for one of the stocked lines.                                                                                                             |
+| `location_out_of_scope`       | 403    | One of the places, before or after, is not a location the person works at.                                                                                       |
+| `location_cannot_ship`        | 400    | A place chosen is switched off or holds no stock.                                                                                                                |
+| `ships_from_line_invoiced`    | 409    | A line already on a tax invoice, or left out whole on its stock-out note, would move. It stays where it is. `params.sku` names it.                               |
+| `transfer_not_allowed`        | 403    | "After a transfer" without `transfer.create`.                                                                                                                    |
+| `after_transfer_not_possible` | 400    | The place already has everything, a missing piece is free nowhere, or the plan has changed since the card was read.                                              |
+| `order_changed`               | 409    | Someone else saved the order first. The screen reads it again and starts from what it says; when it can't be read, the pop-up says so and keeps what was picked. |
+| `routing_changed`             | 409    | Someone else saved the routing settings first.                                                                                                                   |
 
 ## Stock on Create order
 
@@ -168,7 +175,7 @@ A paid order with no ships-from location is on the **Worklist**, Orders tab, for
 
 - **A new rule of preference** goes in `routeOrder`'s `rank`, with its input added to `RoutingInput` and filled by `OrderStock.plan`. The rule stays pure: it reads no database.
 - **A new setting** is a field of `OrderRoutingSettings` with a default, so a stored copy without it still reads.
-- **A new caller** asks `OrderStock.route` inside the transaction that saves its order, then keeps the pieces with `reserve`.
+- **A new caller** asks `OrderStock.route` inside the transaction that saves its order, then keeps the pieces with `reserve`, asking for `guardLocation` (free at each line's own place) and, for a shop order, `guardWebsite` (the website's to sell).
 
 ## Limitations
 

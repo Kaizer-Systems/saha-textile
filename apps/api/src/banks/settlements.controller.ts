@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { SettlementImportWrite, SettlementListQuery } from '@saha-textile/contracts';
+import { DocumentUndo, SettlementImportWrite, SettlementListQuery } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -47,6 +47,19 @@ export class SettlementsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.settlements.import(body, principal);
+	}
+
+	/** C-13, NB-04: a payout imported by mistake: its entry is turned round and its file can be imported again. */
+	@AtPlace('settlement', 'act')
+	@Post(':id/undo')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'settlementUndo', summary: 'Undo one imported payout' })
+	undo(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DocumentUndo)) body: DocumentUndo,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.settlements.undo(id, body, principal);
 	}
 
 	@AtPlace('settlement', 'see')

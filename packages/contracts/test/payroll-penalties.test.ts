@@ -316,6 +316,7 @@ describe('the Penalties tab and My attendance (PN2, PN3)', () => {
 		month: '2026-11',
 		locationId: 'loc_kolkata',
 		lockedAt: null,
+		addUntil: '2026-11',
 		leaveTypes: [{ key: 'CL', name: 'Casual leave' }],
 		people: [person, { ...person, employeeId: 'emp_rahul', name: 'Rahul', setName: null, fired: [] }],
 	};
@@ -330,6 +331,8 @@ describe('the Penalties tab and My attendance (PN2, PN3)', () => {
 		});
 		expect(parsed.people[1]?.setName).toBeNull();
 		refused(PenaltyMonthView.safeParse({ ...view, lockedAt: undefined }).success);
+		expect(PenaltyMonthView.parse({ ...view, addUntil: null }).addUntil).toBeNull();
+		refused(PenaltyMonthView.safeParse({ ...view, addUntil: '2026-11-30' }).success);
 		refused(
 			PenaltyMonthView.safeParse({
 				...view,

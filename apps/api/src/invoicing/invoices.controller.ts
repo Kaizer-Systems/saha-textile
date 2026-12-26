@@ -5,6 +5,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { OrdersService } from '../orders/orders.service';
 import { InvoicePdfService } from './invoice-pdf.service';
@@ -37,7 +38,7 @@ export class InvoicesController {
 	@ApiOperation({ operationId: 'orderInvoiceAccounting', summary: "A tax invoice's posted lines and checks" })
 	async accounting(@Param('id') id: string, @Param('invoiceId') invoiceId: string) {
 		const invoice = await this.invoices.get(invoiceId);
-		if (invoice.orderId !== id) throw new NotFoundException('invoice_not_found');
+		if (invoice.orderId !== id) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		return this.invoices.accounting(invoiceId);
 	}
 
@@ -56,7 +57,7 @@ export class InvoicesController {
 		@Res() reply: FastifyReply,
 	) {
 		const invoice = await this.invoices.get(invoiceId);
-		if (invoice.orderId !== id) throw new NotFoundException('invoice_not_found');
+		if (invoice.orderId !== id) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		// "all": the three copies one after another in one file (EI10).
 		const copies: [InvoiceCopy, ...InvoiceCopy[]] =
 			copyParam === 'all'

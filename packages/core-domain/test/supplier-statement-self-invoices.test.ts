@@ -21,6 +21,7 @@ const voucher = (patch: Record<string, unknown> = {}) =>
 		number: 'PV/26-27/000007',
 		date: '2026-11-22',
 		amountINR: 60_000,
+		tdsINR: 0,
 		against: { kind: 'selfInvoice', id: 'si_1', number: 'SI/26-27/000002' },
 		cancelledAt: null,
 		cancelReason: null,

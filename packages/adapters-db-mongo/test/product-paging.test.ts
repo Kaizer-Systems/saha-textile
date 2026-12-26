@@ -48,7 +48,7 @@ describe.skipIf(!hasMongoEnv())('product paging (integration)', () => {
 	it('returns every product once when they share a date', async () => {
 		const seen: string[] = [];
 		for (let page = 1; page <= 3; page += 1) {
-			const { items } = await products.list({ audience: 'admin', tag, page, pageSize: 10 });
+			const { items } = await products.list({ audience: 'admin', tagIds: [tag], page, pageSize: 10 });
 			seen.push(...items.map((product) => product.id));
 		}
 

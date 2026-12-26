@@ -8,7 +8,7 @@ import { GstReturnsService } from '../src/gst/gst-returns.service';
  * neither approved nor marked filed, counted from the month the books start. Drafts can always be prepared and checked.
  */
 
-const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'accounts.lock'] } as never;
+const ca = { userId: 'adm_ca', permissions: ['accounts.post', 'gst_return.approve'] } as never;
 const REGISTRATION = {
 	id: 'reg_wb',
 	gstin: '19DBYPS6736R1ZZ',

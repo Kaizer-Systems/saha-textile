@@ -7,32 +7,34 @@ import {
 	type ReorderRow,
 } from '@saha-textile/contracts';
 import {
-	billLeft,
 	AGEING_BANDS,
-	type ExpenseBillRepository,
-	type PurchaseEntryRepository,
+	istDay,
 	REORDER_LOOKBACK_DAYS,
-	type StockItemFacts,
-	type StockLayerRow,
-	type StockReadRepository,
 	addDays,
 	ageingBandOf,
 	daysBetween,
-	entryOutstanding,
 	reorderSuggestion,
 	toPaise,
+	firstMomentAfter,
+	firstMomentOf,
+	lastMomentOf,
+	type PurchaseEntryRepository,
+	type StockItemFacts,
+	type StockLayerRow,
+	type StockReadRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { EXPENSE_BILL_REPOSITORY, PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
+import type { DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { PURCHASE_ENTRY_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchasingSupport, actorOf, canSeeCost, refuse } from './purchasing-support';
+import { SupplierDues } from './supplier-dues';
 
 const MS_DAY = 86_400_000;
 /** The widest list a report reads in one go; past it the report says it is partial. */
 const REPORT_SCOPE = 20_000;
-
-const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
 
 /**
  * What the pieces on hand came in as, newest first: FIFO sends the oldest out first, so on-hand
@@ -64,7 +66,9 @@ export class StockReportsService {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: PurchaseEntryRepository,
 		private readonly orders: PurchaseOrdersService,
 		private readonly support: PurchasingSupport,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(SupplierDues) private readonly dues: Pick<SupplierDues, 'open'>,
+		/** The date rules: a day the stock is looked at on. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	private async everything(): Promise<StockItemFacts[]> {
@@ -140,8 +144,8 @@ export class StockReportsService {
 			Array<{
 				variantId: string;
 				quantity: number;
-				agreedPriceINR: number;
-				gstRatePct: number;
+				agreedPriceINR: number | null;
+				gstRatePct: null;
 				supplierItemCode: string | null;
 				backorderLineIds: string[];
 			}>
@@ -154,8 +158,10 @@ export class StockReportsService {
 			group.push({
 				variantId: line.variantId,
 				quantity: line.quantity,
-				agreedPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? 0,
-				gstRatePct: 5,
+				// The last price paid; an item nobody has a price for is left blank for the person to type.
+				agreedPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? null,
+				// The order reads the rate of the item's own HSN.
+				gstRatePct: null,
 				supplierItemCode: null,
 				backorderLineIds: [],
 			});
@@ -184,7 +190,7 @@ export class StockReportsService {
 			let valuePaise = 0;
 			let oldest = 0;
 			for (const { layer, units } of parts) {
-				const days = Math.max(0, daysBetween(layer.receivedAt.slice(0, 10), today));
+				const days = Math.max(0, daysBetween(istDay(layer.receivedAt), today));
 				// A day count of 0 or more always falls in a band (the last one has no end).
 				const band = bands[ageingBandOf(days)] as (typeof bands)[number];
 				// Cost × pieces can land on half a paisa: half away from zero (owner's money rule, 19 Dec 2026).
@@ -198,9 +204,8 @@ export class StockReportsService {
 				fact,
 				oldest,
 				valuePaise,
-				canReturn: parts.some(
-					({ layer }) => layer.sourceType === 'purchase_invoice' && layer.purchaseInvoiceId,
-				),
+				// Pieces a transfer brought here keep the entry they were bought on, so they can go back too.
+				canReturn: parts.some(({ layer }) => layer.entryLineId),
 			};
 		});
 		const filtered = rows
@@ -239,9 +244,8 @@ export class StockReportsService {
 
 	/** i09: value at cost on any day, from history and the layers as they stood, so a closed year never changes. */
 	async valuation(asOn: string, groupBy: 'category' | 'supplier' | 'product') {
-		const today = this.support.today();
-		if (asOn > today) throw refuse('date_in_future', 'Pick today or an earlier day.', 'asOn');
-		const rows = (await this.stock.valuationAsOf(endOfIndianDay(asOn))).filter((row) => row.units > 0);
+		await this.dates?.check('stockReport.asOn', asOn, { person: null });
+		const rows = (await this.stock.valuationAsOf(lastMomentOf(asOn))).filter((row) => row.units > 0);
 		const facts = await this.stock.items(rows.map((row) => row.variantId));
 		const last =
 			groupBy === 'supplier'
@@ -287,7 +291,7 @@ export class StockReportsService {
 
 	/** i10: posted bills between two days, in the columns the CA asked for on 21 Aug 2026. */
 	async purchaseRegister(from: string, to: string): Promise<{ rows: PurchaseRegisterRow[] }> {
-		if (from > to) throw refuse('dates_reversed', 'The start day is after the end day.', 'from');
+		if (from > to) throw refuse('report_dates_reversed', 'The start day is after the end day.', 'from');
 		// The shop GSTIN's State; blank while none is saved rather than an assumed one (MC-05).
 		const homeCode = await this.support.homeState();
 		const home = GST_STATES.find((state) => state.code === homeCode);
@@ -324,8 +328,8 @@ export class StockReportsService {
 			variantId,
 			source: query.source,
 			actorId: query.actorId,
-			from: query.from ? new Date(`${query.from}T00:00:00+05:30`).toISOString() : undefined,
-			to: query.to ? endOfIndianDay(query.to) : undefined,
+			from: query.from ? firstMomentOf(query.from) : undefined,
+			to: query.to ? firstMomentAfter(query.to) : undefined,
 			page: query.page,
 			pageSize: query.pageSize,
 		});
@@ -347,47 +351,24 @@ export class StockReportsService {
 	}
 
 	/**
-	 * Unpaid bills, oldest first, with how close each is to the 180-day input-credit rule: purchase entries and posted
-	 * expense bills (brief 25 EB2), each saying which it is.
+	 * Unpaid bills, oldest first, each saying which paper it is, with how close it is to the 180-day input-credit rule. A
+	 * self-invoice never is: the credit on it is of tax we paid ourselves, and the rule leaves reverse charge out.
 	 */
 	async unpaidBills() {
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const nearLimit = (billDate: string) => billDate <= addDays(today, -settings.unpaidAlertDays);
-		const open = (await this.entries.openPayables()).filter((entry) => entryOutstanding(entry) > 0.005);
-		const expense = (await this.expenseBills.list({ status: 'posted' })).filter((bill) => billLeft(bill) > 0.005);
+		const { papers } = await this.dues.open();
 		return {
 			alertDays: settings.unpaidAlertDays,
-			rows: [
-				...open.map((entry) => ({
-					kind: 'purchaseEntry' as const,
-					id: entry.id,
-					number: entry.number,
-					supplierId: entry.supplierId,
-					supplierName: entry.supplierName,
-					billNumber: entry.billNumber,
-					billDate: entry.billDate,
-					dueOn: entry.dueOn,
-					totalINR: entry.totals.totalINR,
-					leftINR: entryOutstanding(entry),
-					days: daysBetween(entry.billDate, today),
-					nearLimit: nearLimit(entry.billDate),
-				})),
-				...expense.map((bill) => ({
-					kind: 'expenseBill' as const,
-					id: bill.id,
-					number: bill.number,
-					supplierId: bill.supplierId,
-					supplierName: bill.supplierName,
-					billNumber: bill.billNumber,
-					billDate: bill.billDate,
-					dueOn: bill.dueOn ?? bill.billDate,
-					totalINR: bill.totalINR,
-					leftINR: billLeft(bill),
-					days: daysBetween(bill.billDate, today),
-					nearLimit: nearLimit(bill.billDate),
-				})),
-			].sort((a, b) => b.days - a.days),
+			rows: papers
+				.filter((paper) => paper.leftINR > 0)
+				.map(({ locationId: _place, ...paper }) => ({
+					...paper,
+					days: daysBetween(paper.billDate, today),
+					nearLimit: paper.kind !== 'selfInvoice' && nearLimit(paper.billDate),
+				}))
+				.sort((a, b) => b.days - a.days),
 		};
 	}
 }

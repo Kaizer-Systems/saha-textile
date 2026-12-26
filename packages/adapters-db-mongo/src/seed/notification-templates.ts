@@ -1,7 +1,26 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 
 /**
- * Transactional email templates the catalogue and the newsletter send: first-run setup adds them when missing (by message
+ * The payment reminder of a tax invoice on credit: registered at MSG91 on 24 Dec 2026 and approved there, checked on 25
+ * Dec. First-run setup adds the row to a new database as it stands now, approved; data migration 0072 added it to one
+ * that existed while it still waited, and 0131 marks that row approved. Its switch (Settings › Communications) starts on.
+ */
+export const PAYMENT_REMINDER_EMAIL_TEMPLATE = {
+	id: 'tpl_payment_reminder_email',
+	key: 'payment_reminder',
+	channel: 'email',
+	category: 'transactional',
+	name: 'Payment reminder',
+	dltHeaderId: null,
+	dltTemplateId: null,
+	msg91SmsTemplateId: null,
+	whatsappTemplateId: null,
+	emailTemplateId: 'saha_textile_email_payment_reminder',
+	status: 'approved',
+} as const satisfies NotificationTemplate;
+
+/**
+ * Transactional email templates the catalogue, the newsletter and the payment reminders send: first-run setup adds them when missing (by message
  * and channel). The other messages' rows come from migration 0031 (`message-templates-per-channel.ts`), which runs after
  * the database-indexes step has made rows unique on message and channel. Each names the MSG91 email template it is sent as in
  * `emailTemplateId`: `saha_textile_email_<key>` (owner, 22 Dec 2026), the name the template is registered under at MSG91. The
@@ -62,4 +81,5 @@ export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 		emailTemplateId: 'saha_textile_email_newsletter_confirm',
 		status: 'pending_approval',
 	},
+	PAYMENT_REMINDER_EMAIL_TEMPLATE,
 ];

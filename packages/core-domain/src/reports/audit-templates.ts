@@ -17,6 +17,12 @@ export interface AuditReportTemplate {
 	sort: { field: string; direction: 'asc' | 'desc' } | null;
 }
 
+/** What shoppers do that the audit source holds beside the admin's own records: a try to prove an account is theirs. */
+export const AUDIT_REPORT_SHOPPER_ACTIONS: readonly string[] = ['customer.step_up.refused'];
+
+/** A wrong password or code when somebody signed in was asked to prove that the account is theirs. */
+const REFUSED_PROOFS = ['admin.security.password.refused', ...AUDIT_REPORT_SHOPPER_ACTIONS];
+
 const LIST = ['date', 'time', 'who', 'action', 'record', 'field', 'before', 'after', 'reason'] as const;
 const newestFirst = { field: 'date', direction: 'desc' } as const;
 const template = (
@@ -83,7 +89,12 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		'AR-LOCK',
 		'Periods locked and returns filed',
 		'business',
-		actionIn('accounts.period.lock', 'accounts.gst.filed', 'attendance.month.lock'),
+		actionIn(
+			'accounts.period.lock',
+			'accounts.gst.filed',
+			'accounts.gst.filing_taken_back',
+			'attendance.month.lock',
+		),
 	),
 	template('AR-RETURN', 'Returns and refunds', 'business', moduleIn('returns')),
 	template('AR-CASH', 'Cash sheets, differences and cash paid out', 'business', moduleIn('cash')),
@@ -119,6 +130,7 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'admin.invite.create',
 			'admin.invite.accept',
 			'admin.invite.revoke',
+			...REFUSED_PROOFS,
 		),
 		{ columns: ['date', 'time', 'weekday', 'who', 'action', 'record'] },
 	),
@@ -129,6 +141,10 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		actionIn(
 			'admin.user.role.assign',
 			'admin.user.role.revoke',
+			'admin.user.extra.give',
+			'admin.user.extra.take_away',
+			'admin.user.places.change',
+			'admin.bootstrap.first_administrator',
 			'admin.role.create',
 			'admin.role.update',
 			'admin.role.delete',
@@ -170,6 +186,7 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		'any',
 		actionIn(
 			'purchase.settings.update',
+			'date_rules.settings.update',
 			'shipping_settings.save',
 			'shipping_rule_set.activate',
 			'cash.settings.save',
@@ -186,6 +203,11 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'language.add',
 			'language.admin.switch',
 			'language.shop.switch',
+			'country.not_offered.add',
+			'country.not_offered.change',
+			'country.not_offered.remove',
+			'offer_sms_hours.added',
+			'offer_sms_hours.zone_set',
 			'company.convert',
 			'accounts.template.install',
 			'accounts.role.point',
@@ -201,9 +223,13 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			columns: ['date', 'time', 'who', 'device', 'network', 'method'],
 		},
 	),
-	template('AR-FAILED', 'Failed sign-ins and lock-outs', 'usage', actionIn('signin.failed', 'signin.locked'), {
-		columns: ['date', 'time', 'who', 'device', 'network', 'method', 'reason'],
-	}),
+	template(
+		'AR-FAILED',
+		'Failed sign-ins and lock-outs',
+		'usage',
+		actionIn('signin.failed', 'signin.locked', ...REFUSED_PROOFS),
+		{ columns: ['date', 'time', 'who', 'device', 'network', 'method', 'reason'] },
+	),
 	template(
 		'AR-ODD',
 		'Sign-ins at odd hours (21:00–07:00, or Sundays)',

@@ -70,6 +70,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'currencies.rateSetById': staff,
 	'eDocuments.documentId': { dependsOn: 'kind' },
 	'emailVerificationTokens.userId': customers,
+	'expenseClaims.staffUserId': staff,
 	'feeInvoices.methodRowId': { to: ['paymentMethods'] },
 	'giftCardDesigns.occasionId': { to: ['giftCardOccasions'] },
 	'locationVersions.locationId': { to: ['locations'] },
@@ -80,6 +81,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'heldOfferSms.outboxEntryId': { to: ['messageOutbox'] },
 	'insightBoards.ownerId': staff,
 	'insightCharts.ownerId': staff,
+	'inventoryCostLayers.entryLineId': { outside: 'a line inside the purchase invoice' },
 	'inventoryCostLayers.sourceLineId': { outside: 'a line inside the purchase invoice' },
 	'inventoryLedger.actorUserId': staff,
 	'inventoryLedger.approverUserId': staff,
@@ -107,14 +109,18 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'notificationTemplates.emailTemplateId': { outside: 'an MSG91 email template' },
 	'orders.userId': customers,
 	'otpChallenges.userId': customers,
+	'partyOpenings.businessId': { to: ['suppliers'] },
 	'passwordCredentials.subjectId': anyone,
 	'passwordResetTokens.userId': customers,
+	// The picture of a manual payment's proof (the media owner registry counts it as a use of that photo).
+	'payments.proofMediaId': { to: ['mediaAssets'] },
 	'productBundles.memberIds': { to: ['products'] },
 	'productBundles.methodId': { to: ['bundlePriceMethods'] },
 	'productQuestions.answeredByUserId': staff,
 	'productQuestions.userId': customers,
 	'productRelations.targetId': { dependsOn: 'targetType' },
 	'products.crossSellIds': { to: ['products'] },
+	'products.tags': { to: ['productTags'] },
 	'products.upsellIds': { to: ['products'] },
 	'productVariants.media.primaryVersionId': { outside: 'a version inside the media asset' },
 	'promotions.targetIds': { dependsOn: 'scope' },
@@ -124,11 +130,16 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'savedReplies.ownerAdminUserId': staff,
 	'seoRedirects.entityId': { dependsOn: 'entityType' },
 	'seoRoutes.entityId': { dependsOn: 'entityType' },
+	'settlements.methodRowId': { to: ['paymentMethods'] },
 	'shippingRuleSets.copiedFromId': { to: ['shippingRuleSets'] },
 	// The invitation or the account the ID was claimed for, as `reservedFor` says.
 	'staffIdReservations.refId': { dependsOn: 'reservedFor' },
 	'storageReservations.userId': staff,
+	// The document holding the key, as `holderKind` says (a purchase entry, an expense bill, a petty cash bill…).
+	'supplierBillKeys.holderId': { dependsOn: 'holderKind' },
+	'supplierBillKeys.holderParentId': { dependsOn: 'holderKind' },
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
+	'tdsDeductions.challanId': { to: ['tdsChallans'] },
 };
 
 /** What the catalogue shows in a field's "Points at" cell. */
@@ -186,7 +197,10 @@ export type ResolvedLinks = {
 	stale: string[];
 };
 
-/** Works out the target of every id field, and what is left unsettled or out of date. */
+/**
+ * Works out the target of every id field, and what is left unsettled or out of date. A listed link counts whatever its
+ * field is called: `products.tags` holds ids too.
+ */
 export function resolveLinks(
 	models: ReadonlyArray<{ collection: string; fields: readonly CatalogueField[] }>,
 	links: Readonly<Record<string, FieldLink>> = FIELD_LINKS,
@@ -198,7 +212,6 @@ export function resolveLinks(
 	for (const model of models) {
 		const targets = new Map<string, FieldTarget>();
 		for (const field of model.fields) {
-			if (!isIdField(field.path)) continue;
 			const key = `${model.collection}.${field.path}`;
 			const listed = links[key];
 			if (listed) {
@@ -206,6 +219,7 @@ export function resolveLinks(
 				targets.set(field.path, targetOf(listed));
 				continue;
 			}
+			if (!isIdField(field.path)) continue;
 			const named = collectionFromName(field.path, collections);
 			if (named) targets.set(field.path, { to: [named] });
 			else unresolved.push(key);

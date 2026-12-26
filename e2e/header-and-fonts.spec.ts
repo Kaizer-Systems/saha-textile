@@ -22,21 +22,42 @@ test.describe('the header and the page fonts', () => {
 		await expect(page.locator('app-header-cart .badge').first()).toContainText('1');
 	});
 
+	// The bar at the top is fixed to the screen once the page has scrolled 150 px. It used to leave the page then, so all
+	// that stood under the header jumped up by its height, under the finger of a shopper filling in a form (CI, 24 Dec).
+	test('nothing under the header moves as its bar is fixed to the screen, and as it is let go', async ({ page }) => {
+		await page.goto('/en/auth/register');
+		await expect(page.locator('app-minimal-header')).not.toHaveAttribute('ngh', /.*/);
+		const under = page.locator('.breadcrumb-section');
+		const place = () => under.evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+		const scrollTo = (top: number) => page.evaluate((to) => window.scrollTo({ top: to, behavior: 'instant' }), top);
+		const before = await place();
+		await scrollTo(400);
+		await expect(page.locator('header.active')).toHaveCount(1);
+		expect(await place()).toBeCloseTo(before, 0);
+		await scrollTo(0);
+		await expect(page.locator('header.active')).toHaveCount(0);
+		expect(await place()).toBeCloseTo(before, 0);
+	});
+
+	const bengali = '/assets/fonts/text/noto-sans-bengali-normal-400-600-bengali.woff2';
+
 	test('বাংলা pages preload their Bengali text font; English pages do not', async ({ page }) => {
-		const bengali = '/assets/fonts/text/noto-sans-bengali-normal-400-600-bengali.woff2';
 		const bn = await (await page.request.get('/bn/')).text();
 		const en = await (await page.request.get('/en/')).text();
 		expect(bn).toMatch(new RegExp(`<link rel="preload" href="${bengali}" as="font"`));
 		expect(en).not.toContain(`href="${bengali}" as="font"`);
 	});
 
-	// Measured with the বাংলা font already in the browser's cache, as for anyone who has opened a বাংলা page before.
-	// On a slow first visit the font can still arrive after the first paint, and the shop's later stylesheet then
-	// swaps it in (CI, 24 Nov); the owner accepted that, as বাংলা is kept to keep the shop multi-language rather than
-	// for heavy use ("relax this test so that it passes", 24 Nov).
-	test('nothing moves on a বাংলা page while it loads, once its font is cached', async ({ page }) => {
-		await page.goto('/bn/');
-		await page.waitForLoadState('networkidle');
+	// Measured with the বাংলা font in hand when the page is first drawn. When the font is still on its way then, the
+	// first drawing uses the device's font, and the shop's later stylesheet, which declares the face again, swaps the
+	// font in and the words move (CI, 24 Nov); the owner accepted that, as বাংলা is kept to keep the shop multi-language
+	// rather than for heavy use ("relax this test so that it passes", 24 Nov). The browser holds the first drawing for
+	// a preloaded font only for a moment, and on a busy machine even the cached file took longer (57 ms on CI, 24 Dec:
+	// the words moved). So the page measured here is held until its font is in: its head gets one more stylesheet, a
+	// stand-in that answers when the font has arrived, and a page is not drawn before the stylesheets in its head.
+	test('nothing moves on a বাংলা page while it loads, with its font in hand at the first drawing', async ({
+		page,
+	}) => {
 		await page.addInitScript(() => {
 			const record = window as unknown as { shift: number; moved: string[] };
 			record.shift = 0;
@@ -72,6 +93,23 @@ test.describe('the header and the page fonts', () => {
 				}
 			}).observe({ type: 'layout-shift', buffered: true });
 		});
+		const fontIn = page.waitForEvent('requestfinished', (request) => request.url().endsWith(bengali));
+		await page.route('**/e2e-font-in-hand.css', async (route) => {
+			await fontIn;
+			await route.fulfill({ contentType: 'text/css', body: '' });
+		});
+		await page.route(
+			(url) => url.pathname === '/bn/',
+			async (route) => {
+				const response = await route.fetch();
+				const html = await response.text();
+				expect(html).toContain('</head>');
+				await route.fulfill({
+					response,
+					body: html.replace('</head>', '<link rel="stylesheet" href="/e2e-font-in-hand.css"></head>'),
+				});
+			},
+		);
 		await page.goto('/bn/');
 		await page.waitForLoadState('networkidle');
 		await page.waitForTimeout(1500);

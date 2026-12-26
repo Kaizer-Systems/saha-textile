@@ -1,3 +1,5 @@
+import { quantityIn } from '@core/catalog/metre-length';
+
 import type { ShopOrderLine, ShopOrderView } from '@saha-textile/contracts';
 
 /** A line of its own (a set, or a product) with what came with it, in the order the page lists them. */
@@ -51,6 +53,8 @@ export function orderLineGroups(lines: readonly ShopOrderLine[]): OrderLineGroup
  */
 export function orderSaved(order: Pick<ShopOrderView, 'lines' | 'coupon'>): number {
 	const sets = order.lines.reduce((sum, row) => sum + (row.set?.saved ?? 0), 0);
-	const free = order.lines.reduce((sum, row) => sum + (row.role === 'free' ? (row.mrp ?? 0) * row.quantity : 0), 0);
+	const free = order.lines
+		.filter((row) => row.role === 'free')
+		.reduce((sum, row) => sum + (row.mrp ?? 0) * Number(quantityIn(row.quantity, row.soldBy)), 0);
 	return Math.round((sets + free + order.coupon) * 100) / 100;
 }

@@ -1,10 +1,14 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PaymentDispute } from '@saha-textile/contracts';
+import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DisputesModule } from '../src/disputes/disputes.module';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ret_problem_');
 
 /** Payment disputes and chargebacks (30 Nov 2026), with in-memory stores. */
 
@@ -48,6 +52,10 @@ interface Options {
 	superAdmin?: boolean;
 	insertError?: string;
 	saveError?: string;
+	/** Refunds no gateway has answered, as the Worklist shows them (audit L-09). */
+	refundsWaiting?: unknown[];
+	/** Saving the order fails with this. */
+	orderError?: Error;
 	/** The gateway's own clearing (brief 26 revision 8), once it has a bank. */
 	clearing?: { id: string } | null;
 	/** W18: where a Settings › Payment methods row's money lands, and "Where money lands"' bank. */
@@ -65,7 +73,11 @@ function setup(options: Options = {}) {
 	const paymentsSaved: unknown[] = [];
 	const paid: unknown[][] = [];
 	const logged: unknown[][] = [];
-	const orderUpdates: { history: { kind: string; to: string; detail: Record<string, unknown> }[] }[] = [];
+	const orderUpdates: {
+		history: { kind: string; to: string; detail: Record<string, unknown>; comment: string | null }[];
+		disputeHolds?: { disputeId: string; state: string }[];
+	}[] = [];
+	const moneyWorkedOut: string[] = [];
 	const resolved: unknown[][] = [];
 	const marked: unknown[][] = [];
 	const issued: unknown[][] = [];
@@ -108,7 +120,13 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			findById: async () => (options.noOrder ? null : order),
-			update: async (next: (typeof orderUpdates)[number]) => (orderUpdates.push(next), next),
+			update: async (next: (typeof orderUpdates)[number]) => {
+				if (options.orderError) throw options.orderError;
+				orderUpdates.push(next);
+				// The hold stays on the order for its next step, as the saved order keeps it.
+				Object.assign(order, { disputeHolds: next.disputeHolds });
+				return next;
+			},
 		} as never,
 		{
 			listByOrder: async () => payments,
@@ -152,7 +170,11 @@ function setup(options: Options = {}) {
 			release: async (...args: unknown[]) => void released.push(args),
 			move: async (input: unknown) => void moves.push(input),
 		} as never,
-		{ paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]) } as never,
+		{
+			// What a note may still give back; nothing was paid down on the order here, so all of it.
+			refundableINR: async (note: { totalINR: number }) => note.totalINR,
+			paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]),
+		} as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{ gatewayClearing: async (...args: unknown[]) => (asked.push(args), options.clearing ?? null) },
 		{
@@ -174,26 +196,30 @@ function setup(options: Options = {}) {
 		{
 			issue: async (...args: unknown[]) => (issued.push(args), `RC/26-27/00050${issued.length}`),
 		} as never,
-		// The order money rule's stand-in: what is left on each payment is what was paid less its vouchers.
+		// The order money rule's stand-in: what is left on each payment is what was paid less its vouchers. A payment whose
+		// money never came in has no row.
 		{
 			moneyOf: async () => ({
 				payments,
 				vouchers: options.vouchers ?? [],
 				money: {
-					payments: (payments as { id: string; amountINR: number; state: string }[]).map((p) => ({
-						id: p.id,
-						leftINR:
-							p.state === 'received'
-								? p.amountINR -
-									((options.vouchers ?? []) as { paymentId: string; amountINR: number }[])
-										.filter((v) => v.paymentId === p.id)
-										.reduce((sum, v) => sum + v.amountINR, 0)
-								: 0,
-					})),
+					payments: (payments as { id: string; amountINR: number; state: string }[])
+						.filter((p) => ['received', 'partRefunded', 'refunded'].includes(p.state))
+						.map((p) => ({
+							id: p.id,
+							leftINR:
+								p.state === 'received'
+									? p.amountINR -
+										((options.vouchers ?? []) as { paymentId: string; amountINR: number }[])
+											.filter((v) => v.paymentId === p.id)
+											.reduce((sum, v) => sum + v.amountINR, 0)
+									: 0,
+						})),
 				},
 			}),
-			moneyMoved: async () => undefined,
+			moneyMoved: async (orderId: string) => void moneyWorkedOut.push(orderId),
 		} as never,
+		options.refundsWaiting ? { worklistRows: async () => options.refundsWaiting as never } : null,
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
@@ -210,6 +236,9 @@ function setup(options: Options = {}) {
 		asked,
 		history,
 		orderUpdates,
+		moneyWorkedOut,
+		/** What holds the order after the last step, as [dispute, state]. */
+		holds: () => (orderUpdates.at(-1)?.disputeHolds ?? []).map((hold) => [hold.disputeId, hold.state]),
 		resolved,
 		marked,
 		issued,
@@ -440,7 +469,10 @@ describe('stage 3: the dispute ends', () => {
 			differenceINR: -300,
 		});
 		expect(made.moves[0]).toMatchObject({ kind: 'taken_back_dispute', amountINR: 3_000 });
-		expect(made.paymentsSaved[0]).toMatchObject({ id: 'pay_pp', refundedINR: 7_600 });
+		expect(made.paymentsSaved).toEqual([
+			{ claim: 'pay_pp', paise: 760_000 },
+			{ settle: 'pay_pp', paise: 760_000 },
+		]);
 		expect(made.released).toHaveLength(1);
 	});
 
@@ -456,6 +488,8 @@ describe('stage 3: the dispute ends', () => {
 		);
 		expect(lost.close).toMatchObject({ creditNoteINR: 10_600, receivableINR: 0, creditNoteId: 'cn_1' });
 		expect(back.paid[0]?.[1]).toMatchObject({ method: 'paypal', reference: 'PP-D-12345' });
+		// What the note's refund gave back is the dispute's share of it.
+		expect(back.paid[0]?.[2]).toEqual({ way: 'dispute', amountINR: 10_600 });
 		const owed = setup({ invoiced: true });
 		const second = await opened(owed);
 		const kept = await owed.service.close(
@@ -471,6 +505,7 @@ describe('stage 3: the dispute ends', () => {
 			{ ...note, orderId: 'ord_2' },
 			{ ...note, status: 'draft' },
 			{ ...note, refund: { status: 'paid' } },
+			{ ...note, debitNoteId: 'dn_1' },
 		]) {
 			const made = setup({ invoiced: true, note: bad });
 			const r = await opened(made);
@@ -484,6 +519,25 @@ describe('stage 3: the dispute ends', () => {
 				),
 			).toBe('payment_dispute_note_not_open');
 		}
+		// A refund of the note that has not finished is finished first.
+		const sent = setup({ invoiced: true, note: { ...note, refund: { status: 'due', sending: { claims: [] } } } });
+		const r = await opened(sent);
+		const onNote = { outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: 'cn_1', note: '' } as const;
+		expect(await code(sent.service.close(r.id, onNote, null))).toBe('credit_note_refund_being_sent');
+	});
+
+	it('takes nothing as an advance from a payment that turned out not to have come in', async () => {
+		const payment = paypal();
+		const made = setup({ payments: [payment], customerId: null });
+		const record = await opened(made);
+		Object.assign(payment, { state: 'failed' });
+		const lost = await made.service.close(
+			record.id,
+			{ outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: null, note: '' },
+			null,
+			NOW,
+		);
+		expect(lost.close).toMatchObject({ advanceINR: 0, receivableINR: 10_600 });
 	});
 
 	it('refunds the whole payment when the advance covers it', async () => {
@@ -495,7 +549,10 @@ describe('stage 3: the dispute ends', () => {
 			null,
 			NOW,
 		);
-		expect(made.paymentsSaved[0]).toMatchObject({ state: 'refunded' });
+		expect(made.paymentsSaved).toEqual([
+			{ claim: 'pay_pp', paise: 1_030_000 },
+			{ settle: 'pay_pp', paise: 1_030_000 },
+		]);
 	});
 
 	it('refuses a stale save, a missing dispute, and passes other failures on', async () => {
@@ -642,7 +699,13 @@ describe('after a lost dispute: what the customer owes', () => {
 		expect(back.recoveries[0]).not.toHaveProperty('version');
 		// W17/W18 as drawn: its receipt, from the RC series, numbered when entered (as Record payment's), in the same work.
 		expect(back.recoveries[0]?.receiptNumber).toBe('RC/26-27/000501');
-		expect(made.issued).toEqual([['receipt', { tx: 1 }, NOW]]);
+		expect(made.issued).toEqual([
+			[
+				{ money: 'disputeRecovered' },
+				{ by: 'adm_1', date: '2026-12-21', holder: { kind: 'paymentDispute', id: lost.id }, locationId: null },
+				{ tx: 1 },
+			],
+		]);
 		// Wallet brief v5: what its receipt prints.
 		expect(await made.service.recoveryReceipt(lost.id, 0)).toMatchObject({
 			order: { id: 'ord_1' },
@@ -687,7 +750,9 @@ describe('after a lost dispute: what the customer owes', () => {
 			'money_lands_not_set:received_by_bank',
 		);
 		const cash = await lostOne({ noCashLedger: true });
-		expect(await code(cash.made.service.recover(cash.lost.id, pay('cash'), null))).toBe('role_not_mapped:cash');
+		expect(await code(cash.made.service.recover(cash.lost.id, pay('cash'), null))).toBe(
+			'voucher_problem:role_not_mapped:cash',
+		);
 		expect(cash.made.posted).toHaveLength(2);
 	});
 
@@ -742,6 +807,10 @@ describe('after a lost dispute: what the customer owes', () => {
 		// Neither posting nor a super admin: nothing waits on them.
 		expect(await setup().service.worklistRows({ userId: 'adm_9', permissions: [] } as never)).toEqual([]);
 		expect(await setup().service.worklistRows(undefined)).toEqual([]);
+		// A refund its gateway has not answered is listed with them, after the disputes' own rows (audit L-09).
+		const waiting = { id: 'refund_no_answer:rv_1', kind: 'refund_no_answer' };
+		const unanswered = setup({ refundsWaiting: [waiting] });
+		expect(await unanswered.service.worklistRows(poster)).toEqual([waiting]);
 		// An order no longer found names the row by its number.
 		const gone = setup({ superAdmin: true, noOrder: true });
 		gone.records.set(lost.id, { ...lost, writeOff: asking });
@@ -991,6 +1060,106 @@ describe('what a customer still owes after a lost dispute (wallet brief W19)', (
 	});
 });
 
+describe('the order a dispute holds (audit A-46)', () => {
+	const notice = {
+		gateway: 'paypal',
+		caseId: 'PP-D-9',
+		paymentReference: 'CAP-1',
+		amount: 100,
+		currency: 'GBP',
+		reason: 'UNAUTHORISED',
+		kind: 'chargeback' as const,
+		source: 'webhook' as const,
+		openedOn: '2026-11-30',
+	};
+	const figures = { ...open, version: 0 };
+	const closing = { version: 0, on: '2026-12-20', note: '' };
+
+	it('is held from the gateway’s notice, let go with a reason once, and held again when the case is lost', async () => {
+		const made = setup();
+		const draft = await made.service.draft(notice, NOW);
+		expect(made.holds()).toEqual([[draft?.id, 'open']]);
+		const why = 'The buyer wrote that they will close the case';
+		await made.service.letGo(draft?.id as string, { reason: why }, 'adm_1', NOW);
+		expect(made.holds()).toEqual([]);
+		expect(made.orderUpdates.at(-1)?.history.at(-1)).toMatchObject({ kind: 'dispute', to: 'letGo', comment: why });
+		expect(made.logged.at(-1)).toEqual([
+			'adm_1',
+			'paymentDispute.letGo',
+			'order',
+			'ord_1',
+			[],
+			{ caseId: 'PP-D-9', reason: why },
+		]);
+		expect(await code(made.service.letGo(draft?.id as string, { reason: why }, 'adm_1', NOW))).toContain(
+			'payment_dispute_no_hold',
+		);
+		// Confirming the draft leaves the order as staff let it go; losing the case holds it until it is paid again.
+		await made.service.confirm(draft?.id as string, figures, 'adm_1', NOW);
+		expect(made.holds()).toEqual([]);
+		await made.service.close(
+			draft?.id as string,
+			{ ...closing, version: 1, outcome: 'lost', creditNoteId: null },
+			'adm_1',
+			NOW,
+		);
+		expect(made.holds()).toEqual([[draft?.id, 'lost']]);
+		expect(made.moneyWorkedOut).toEqual(['ord_1']);
+	});
+
+	it('says so when someone else saved the order while it was being let go, and lets other failures through', async () => {
+		const options: Options = {};
+		const made = setup(options);
+		const draft = await made.service.draft(notice, NOW);
+		const letGo = () =>
+			made.service.letGo(draft?.id as string, { reason: 'The buyer closes the case' }, 'adm_1', NOW);
+		options.orderError = new StaleRevisionError('order', 'ord_1');
+		expect(await code(letGo())).toContain('payment_dispute_changed');
+		options.orderError = new Error('database down');
+		expect(await code(letGo())).toBe('database down');
+		expect(made.logged.map((row) => row[1])).not.toContain('paymentDispute.letGo');
+		expect(made.holds()).toEqual([[draft?.id, 'open']]);
+	});
+
+	it('is held by a case recorded by hand until it is won, and its money is worked out again after each payment back', async () => {
+		const won = setup();
+		const record = await won.service.open('ord_1', open, 'adm_1', NOW);
+		expect(won.holds()).toEqual([[record.id, 'open']]);
+		await won.service.close(
+			record.id,
+			{ ...closing, outcome: 'won', backINR: 10_300, feeBackINR: 0, feeGstBackINR: 0 },
+			'adm_1',
+			NOW,
+		);
+		expect(won.holds()).toEqual([]);
+
+		const made = setup({ invoiced: true, superAdmin: true });
+		const owed = await made.service.open('ord_1', open, 'adm_1', NOW);
+		const lost = await made.service.close(
+			owed.id,
+			{ ...closing, outcome: 'lost', creditNoteId: null },
+			'adm_1',
+			NOW,
+		);
+		const paidBack = await made.service.recover(
+			owed.id,
+			{ version: lost.version, amountINR: 600, on: '2026-12-21', reference: 'UTR1234', ledgerId: 'led_hdfc' },
+			'adm_1',
+			NOW,
+		);
+		expect(made.moneyWorkedOut).toEqual(['ord_1', 'ord_1']);
+		// A super admin's own write-off is approved as it is asked: nothing is owed any more, and the order says so.
+		const written = await made.service.writeOff(
+			owed.id,
+			{ version: paidBack.version, reason: 'The buyer left the country' },
+			{ userId: 'adm_1' } as never,
+			NOW,
+		);
+		expect(written.writeOff).toMatchObject({ amountINR: 10_000, approvedBy: 'adm_1' });
+		expect(made.moneyWorkedOut).toEqual(['ord_1', 'ord_1', 'ord_1']);
+	});
+});
+
 describe('payment dispute routes', () => {
 	it('passes each call on with the signed-in staff member', async () => {
 		const calls: unknown[][] = [];
@@ -999,13 +1168,26 @@ describe('payment dispute routes', () => {
 			{
 				get:
 					(_t, name) =>
-					async (...args: unknown[]) => (calls.push([name, ...args]), name),
+					async (...args: unknown[]) => (
+						calls.push([name, ...args]),
+						name === 'listOpen'
+							? [
+									{ id: 'pdp_1', locationId: 'loc_bar' },
+									{ id: 'pdp_2', locationId: 'loc_wh' },
+								]
+							: name
+					),
 			},
 		);
 		const controller = new PaymentDisputesController(service as never, {} as never);
 		const who = { userId: 'adm_1' } as never;
 		expect(await controller.list('ord_1', who)).toBe('orderView');
-		expect(await controller.open()).toBe('listOpen');
+		// The open disputes of the locations the person may see; with no reach on the request, none.
+		const at = { reach: { see: { every: false, ids: ['loc_wh'] }, act: { every: false, ids: [] } } } as never;
+		expect(await controller.open(at)).toEqual([{ id: 'pdp_2', locationId: 'loc_wh' }]);
+		expect(await controller.open()).toEqual([]);
+		const everywhere = { reach: { see: { every: true, ids: [] }, act: { every: true, ids: [] } } } as never;
+		expect(await controller.open(everywhere)).toHaveLength(2);
 		expect(await controller.record('ord_1', open, who)).toBe('open');
 		expect(await controller.confirm('pdp_1', {} as never)).toBe('confirm');
 		expect(await controller.close('pdp_1', {} as never, who)).toBe('close');
@@ -1016,6 +1198,9 @@ describe('payment dispute routes', () => {
 			['pdp_1', null],
 		]);
 		calls.splice(-2, 2);
+		expect(await controller.letGo('pdp_1', {} as never, who)).toBe('letGo');
+		expect(await controller.letGo('pdp_1', {} as never)).toBe('letGo');
+		expect(calls.splice(-2, 2).map((c) => c.at(-1))).toEqual(['adm_1', null]);
 		expect(await controller.recover('pdp_1', {} as never)).toBe('recover');
 		expect(await controller.writeOff('pdp_1', {} as never, who)).toBe('writeOff');
 		expect(await controller.approve('pdp_1', {} as never, who)).toBe('approveWriteOff');
@@ -1024,7 +1209,18 @@ describe('payment dispute routes', () => {
 			'owedBy',
 		]);
 		calls.splice(-2, 2);
-		expect(calls.map((c) => c.at(-1))).toEqual([who, 'listOpen', 'adm_1', null, 'adm_1', null, who, who]);
+		expect(calls.map((c) => c.at(-1))).toEqual([
+			who,
+			'listOpen',
+			'listOpen',
+			'listOpen',
+			'adm_1',
+			null,
+			'adm_1',
+			null,
+			who,
+			who,
+		]);
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);
 		expect(calls.slice(-2).map((c) => c.at(-1))).toEqual([null, null]);
@@ -1063,6 +1259,8 @@ describe('payment dispute routes', () => {
 		};
 		const formats = {
 			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: [] })),
+			homeCountry: async () => 'IN',
+			issuedReceipt: async () => null,
 			renderActive: async (doc: string, data: unknown) => (rendered.push([doc, data]), new Uint8Array([37, 80])),
 		};
 		const controller = new PaymentDisputesController(service as never, formats as never);

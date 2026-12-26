@@ -11,6 +11,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { PURCHASE_REFUSALS } from '@core/purchasing/purchase-refusals.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -34,7 +35,10 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectQuery: (options: () => { queryKey: unknown[]; queryFn: () => Promise<unknown> }) => {
 		const read = options();
 		void read.queryFn().catch(() => null);
-		return { data: read.queryKey.includes('one') ? viewDoc : () => [], isError: () => false };
+		// The header pill's answer: the reader works at the warehouse the return left from.
+		const pill = () => ({ choices: [{ id: 'loc_kol', name: 'Kolkata warehouse', shortCode: 'KOL' }] });
+		const data = read.queryKey.includes('one') ? viewDoc : read.queryKey.includes('chip') ? pill : () => [];
+		return { data, isError: () => false };
 	},
 }));
 
@@ -68,7 +72,7 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, answers:
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { pr_problem_purchase_return_undo_settled: SETTLED } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -91,6 +95,8 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, answers:
 	fixture.detectChanges();
 	return { fixture, page: fixture.componentInstance, modals, instance, active, toasts };
 }
+
+const SETTLED = PURCHASE_REFUSALS.en['pr_problem_purchase_return_undo_settled'] as string;
 
 const line = (o: Record<string, unknown> = {}) => ({
 	lineId: 'prl_1',
@@ -320,7 +326,7 @@ describe('Cancel this return (B7-ED5)', () => {
 		expect(gateway.undoReturn).not.toHaveBeenCalled();
 		page.checks.set(checks() as never);
 		await page.confirm();
-		expect(page.problem()).toBe('pr_problem_purchase_return_undo_settled');
+		expect(page.problem()).toBe(SETTLED);
 		await page.confirm();
 		expect(page.problem()).toBe('Changed by Rina. Reload to see it.');
 		await page.confirm();

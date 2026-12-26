@@ -1,6 +1,6 @@
 import { Component, inject, viewChild } from '@angular/core';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -23,6 +23,7 @@ export class Media {
 	private readonly media = inject(MediaGateway);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifications = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
 
 	public images: IAttachment[] = [];
 
@@ -48,7 +49,10 @@ export class Media {
 			this.images = this.images.filter((image) => image.id !== id);
 			await this.queryClient.invalidateQueries({ queryKey: ['attachments'] });
 		} catch (error) {
-			this.notifications.showError((error as { error?: { message?: string } }).error?.message ?? 'Delete failed');
+			this.notifications.showError(
+				(error as { error?: { message?: string } }).error?.message ??
+					this.transloco.translate('media_delete_failed'),
+			);
 		}
 	}
 }

@@ -1,0 +1,380 @@
+import {
+	MongoAdminOrderRepository,
+	MongoOrderPaymentRepository,
+	MongoPaymentDisputeRepository,
+	MongoStockOutNoteRepository,
+	MongoTransactionManager,
+	OrderModel,
+	PaymentDisputeModel,
+	PaymentModel,
+	StockOutNoteModel,
+	buildMongoConfig,
+	connectMongo,
+	disconnectMongo,
+	getMongoose,
+} from '@saha-textile/adapters-db-mongo';
+import { Order, type OrderPayment, OrderSettings, type StockOutNote } from '@saha-textile/contracts';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
+import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
+
+// Its own database: other test files run beside this one and empty theirs.
+process.env.MONGODB_DB_NAME = 'saha_textile_it_dispute_hold';
+
+/**
+ * Audit A-46 on the real replica set: a chargeback holds its order. Orders, payments, disputes and stock-out notes are
+ * the Mongo repositories with their transactions; the books, the wallet and the stock are stand-ins that count.
+ *
+ * One order of one saree at ₹2,100, paid through a rupee gateway: the hold is the same for every gateway.
+ *
+ *   RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/dispute-hold-replica-set.test.ts
+ */
+function hasMongoEnv(): boolean {
+	if (process.env.RUN_DB_IT !== '1') return false;
+	try {
+		buildMongoConfig();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+const NOW = new Date('2026-12-24T07:00:00.000Z');
+const actor = { id: 'adm_1', name: 'Owner' };
+const OWNER = { userId: 'adm_1', permissions: ['order.check', 'order.invoice'] } as never;
+const address = {
+	fullName: 'Priya Sharma',
+	line1: '10 Sample Street',
+	city: 'Kolkata',
+	state: 'West Bengal',
+	postalCode: '700016',
+	country: 'IN',
+};
+const makeOrder = (over: Record<string, unknown> = {}) =>
+	Order.parse({
+		id: 'ord_1',
+		orderNumber: 'ST-2612-000301',
+		currency: 'INR',
+		lines: [
+			{
+				lineId: 'a',
+				productId: 'p_a',
+				variationId: 'v_a',
+				title: { en: 'Cream Kalamkari Print Saree' },
+				sku: 'ST-a',
+				quantity: 1,
+				unitPriceINR: 2_100,
+				unitPricePaid: 2_100,
+				lineTotalINR: 2_100,
+				lineTotalPaid: 2_100,
+				held: true,
+			},
+		],
+		subtotalINR: 2_100,
+		subtotalPaid: 2_100,
+		totalINR: 2_100,
+		totalPaid: 2_100,
+		status: 'processing',
+		paymentStatus: 'paid',
+		channel: 'shop',
+		buyer: { kind: 'person', customerId: 'cus_1', name: 'Priya Sharma' },
+		addresses: { billing: address, delivery: address },
+		shipsFromLocationId: 'loc_bar',
+		balance: {
+			goodsINR: 2_100,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 2_100,
+			paidINR: 2_100,
+			dueINR: 0,
+			paidAheadINR: 0,
+		},
+		createdAt: '2026-12-20T05:00:00.000Z',
+		...over,
+	});
+const PAYMENT = {
+	id: 'pay_gw',
+	orderId: 'ord_1',
+	method: 'gateway',
+	state: 'received',
+	amountINR: 2_100,
+	currency: 'INR',
+	amount: 2_100,
+	reference: '110000001027',
+	gateway: { id: 'ccavenue', attemptId: 'att_1', reference: '110000001027', requestId: null },
+	paypal: null,
+	collector: null,
+	collectedBy: null,
+	receivedOn: '2026-12-20',
+	receiptNumber: 'RC/26-27/000301',
+	note: null,
+	proofMediaId: null,
+	recordedBy: null,
+	recordedAt: '2026-12-20T05:00:00.000Z',
+} as OrderPayment;
+const NOTE = {
+	id: 'sn_1',
+	number: 'SN/26-27/000001',
+	orderId: 'ord_1',
+	orderNumber: 'ST-2612-000301',
+	locationId: 'loc_bar',
+	status: 'open',
+	rows: [
+		{
+			rowId: 'a~1',
+			lineId: 'a',
+			variantId: 'v_a',
+			quantity: 1,
+			check: 'good',
+			reason: null,
+			comment: '',
+			photoAssetIds: [],
+			outcome: null,
+			checkedBy: 'adm_1',
+			checkedAt: '2026-12-23T06:30:00.000Z',
+		},
+	],
+	printedAt: null,
+	printedBy: null,
+	invoiceId: null,
+	createdAt: '2026-12-23T06:00:00.000Z',
+	createdBy: 'adm_1',
+	updatedAt: '2026-12-23T06:30:00.000Z',
+	revision: 0,
+} as StockOutNote;
+const CHARGEBACK = {
+	gateway: 'ccavenue',
+	caseId: 'CB-1027',
+	paymentReference: '110000001027',
+	amount: 2_100,
+	currency: 'INR',
+	reason: 'Card holder does not know the charge',
+	kind: 'chargeback' as const,
+	source: 'webhook' as const,
+	openedOn: '2026-12-24',
+};
+const FIGURES = {
+	version: 0,
+	heldINR: 2_100,
+	feeINR: 0,
+	feeGstINR: 0,
+	gstInvoice: false,
+	moneyFrom: 'gateway_balance' as const,
+	bankLedgerId: null,
+	note: '',
+};
+
+describe.skipIf(!hasMongoEnv())('an order under a chargeback, on the replica set', () => {
+	const orders = new MongoAdminOrderRepository();
+	const payments = new MongoOrderPaymentRepository();
+	const disputes = new MongoPaymentDisputeRepository();
+	const notes = new MongoStockOutNoteRepository();
+	const models = [OrderModel, PaymentModel, PaymentDisputeModel, StockOutNoteModel] as unknown as Array<{
+		deleteMany(filter: object): Promise<unknown>;
+		syncIndexes(): Promise<unknown>;
+	}>;
+	let invoiced: unknown[];
+
+	/** One API copy: its own services on the shared database. */
+	function copy() {
+		const tx = new MongoTransactionManager();
+		const taxInvoices = { listForOrder: async () => [] };
+		const adminArgs: unknown[] = [
+			orders,
+			payments,
+			{ listByOrder: async () => [] },
+			{ listByOrder: async () => [], courierNames: async () => [] },
+			{ get: async () => OrderSettings.parse({}) },
+			{ findById: async () => null },
+			{ balance: async () => 0 },
+			NOT_CONNECTED_EINVOICE,
+			NOT_CONNECTED_EWAYBILL,
+			{},
+			{ check: async (input: object) => input },
+			tx,
+			{ release: async () => undefined },
+		];
+		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
+			...adminArgs,
+		);
+		// The order's disputes are read by the order money rule, as the app wires them.
+		Object.assign(admin, { disputes, taxInvoices });
+		const locations = { scope: async () => ({ all: true, ids: [] }) };
+		const noteInvoice = new NoteInvoiceService(
+			notes,
+			orders,
+			{ locationStock: async () => [] } as never,
+			tx,
+			{ sell: async () => new Map([['a', 900]]) } as never,
+			{ settle: async () => undefined } as never,
+			{
+				issueFromNote: async () => {
+					invoiced.push('ti_1');
+					return { id: 'ti_1', number: 'TI/26-27/000301', status: 'issued', totalINR: 2_100 };
+				},
+				listForOrder: async () => [],
+			} as never,
+			locations as never,
+			admin,
+			{ letGo: async () => undefined } as never,
+		);
+		const check = new (StockOutNotesService as unknown as new (...parts: unknown[]) => StockOutNotesService)(
+			notes,
+			orders,
+			{ locationStock: async () => [] },
+			{ list: async () => [] },
+			{ findById: async () => null },
+			tx,
+			{},
+			{},
+			locations,
+			{},
+			admin,
+			taxInvoices,
+		);
+		const service = new (PaymentDisputesService as unknown as new (...parts: unknown[]) => PaymentDisputesService)(
+			disputes,
+			orders,
+			payments,
+			taxInvoices,
+			{ get: async () => null },
+			{ get: async () => ({ receivedByGateway: null, receivedByBank: null }) },
+			{ list: async () => [{ id: 'loc_bar', active: true }] },
+			tx,
+			{ post: async (entry: { idempotencyKey?: string }) => ({ id: `jv_${entry.idempotencyKey ?? '1'}` }) },
+			{ listForOrder: async () => [], hold: async () => 0, release: async () => undefined },
+			{},
+			{ append: async () => undefined },
+			{ gatewayClearing: async () => null },
+			{},
+			{},
+			admin,
+		);
+		return { admin, noteInvoice, check, disputes: service };
+	}
+	const stored = async () => (await orders.findById('ord_1')) as Order;
+	const said = (work: Promise<unknown>) =>
+		work.then(
+			() => 'done',
+			(error: { getResponse?: () => unknown; message: string }) =>
+				JSON.stringify(error.getResponse?.() ?? error.message),
+		);
+
+	beforeAll(async () => {
+		await connectMongo();
+		await getMongoose().connection.db?.dropDatabase();
+		await Promise.all(models.map((model) => model.syncIndexes()));
+	}, 180_000);
+	beforeEach(async () => {
+		await Promise.all(models.map((model) => model.deleteMany({})));
+		invoiced = [];
+		await payments.save(PAYMENT);
+	});
+	afterAll(async () => {
+		await getMongoose().connection.db?.dropDatabase();
+		await disconnectMongo();
+	}, 180_000);
+
+	it('is not checked, invoiced or shipped while the case is open; let go with a reason, it goes on', async () => {
+		await orders.create(makeOrder(), null);
+		await notes.insert(NOTE);
+		const api = copy();
+		const draft = await api.disputes.draft(CHARGEBACK, NOW);
+		expect((await stored()).disputeHolds).toMatchObject([{ disputeId: draft?.id, state: 'open' }]);
+		const mark = {
+			revision: 0,
+			check: 'good' as const,
+			reason: null,
+			comment: '',
+			photoAssetIds: [],
+			outcome: null,
+		};
+		expect(await said(api.check.check('ord_1', 'sn_1', 'a~1', mark, OWNER, NOW))).toContain(
+			'order_held_by_dispute',
+		);
+		const invoice = () => api.noteInvoice.invoice('ord_1', 'sn_1', { revision: 0, moneyLeft: 'hold' }, OWNER, NOW);
+		expect(await said(invoice())).toContain('order_held_by_dispute');
+		expect(invoiced).toEqual([]);
+		// Two presses of "Let the order go on": one does it, and the History has the reason once.
+		const presses = await raceAtOnce(2, () =>
+			copy().disputes.letGo(draft?.id as string, { reason: 'The buyer is closing the case' }, 'adm_1', NOW),
+		);
+		expect(presses.filter((press) => press.ok)).toHaveLength(1);
+		expect((await stored()).history.filter((entry) => entry.to === 'letGo')).toHaveLength(1);
+		expect(await said(invoice())).toBe('done');
+		expect(invoiced).toEqual(['ti_1']);
+	});
+
+	it('does not ship a packed order, and reads as not paid once the case is lost, until it is paid again', async () => {
+		await orders.create(makeOrder({ status: 'packed' }), null);
+		const api = copy();
+		const draft = await api.disputes.draft(CHARGEBACK, NOW);
+		const id = draft?.id as string;
+		// The step without its courier: an order that may ship is asked for the courier, a held one says why not.
+		const ship = async () => {
+			const { revision } = await stored();
+			return said(
+				api.admin.changeStatus('ord_1', { to: 'shipped', revision, comment: null } as never, actor, NOW),
+			);
+		};
+		expect(await ship()).toContain('disputeOpen');
+		const open = await api.disputes.confirm(id, FIGURES, 'adm_1', NOW);
+		await api.disputes.close(
+			id,
+			{ outcome: 'lost', version: open.version, on: '2026-12-24', creditNoteId: null, note: '' },
+			'adm_1',
+			NOW,
+		);
+		const after = await stored();
+		expect(after.paymentStatus).toBe('unpaid');
+		expect(after.balance).toMatchObject({ dueINR: 2_100, refundedINR: 2_100 });
+		expect(after.disputeHolds).toMatchObject([{ disputeId: id, state: 'lost' }]);
+		expect(await ship()).toContain('disputeLost');
+		await payments.save({ ...PAYMENT, id: 'pay_2', method: 'upi', gateway: null, reference: 'UPI-2' });
+		await api.admin.moneyMoved('ord_1', {} as never, NOW);
+		// Paid again: nothing is due, and the ₹2,100 the gateway took back shows as refunded.
+		expect(await stored()).toMatchObject({ paymentStatus: 'part_refunded', balance: { dueINR: 0 } });
+		expect(await ship()).toContain('courier_needed');
+	});
+
+	it('is either invoiced before the chargeback or held by it when both come at the same moment, never both missed', async () => {
+		for (let round = 0; round < 6; round += 1) {
+			await Promise.all(models.map((model) => model.deleteMany({})));
+			invoiced = [];
+			await payments.save(PAYMENT);
+			await orders.create(makeOrder(), null);
+			await notes.insert(NOTE);
+			const [invoice, notice] = await raceAtOnce<unknown>(2, (index) =>
+				index === 0
+					? copy().noteInvoice.invoice('ord_1', 'sn_1', { revision: 0, moneyLeft: 'hold' }, OWNER, NOW)
+					: copy().disputes.draft(CHARGEBACK, NOW),
+			);
+			const order = await stored();
+			// The chargeback that lost the save comes again (the gateway repeats its notice): the order is held then.
+			if (!notice?.ok) await copy().disputes.draft(CHARGEBACK, NOW);
+			expect((await stored()).disputeHolds).toHaveLength(1);
+			// Invoiced only when the invoice was saved first; its order is Packed and may not leave.
+			expect(order.status).toBe(invoice?.ok ? 'packed' : 'processing');
+			const { revision } = await stored();
+			if (invoice?.ok)
+				expect(
+					await said(
+						copy().admin.changeStatus(
+							'ord_1',
+							{ to: 'shipped', revision, comment: null } as never,
+							actor,
+							NOW,
+						),
+					),
+				).toContain('disputeOpen');
+		}
+	});
+});

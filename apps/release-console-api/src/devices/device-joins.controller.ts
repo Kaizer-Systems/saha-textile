@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import {
 	type CreationTicket,
+	type JoinCodeAnswer,
 	type JoinPublic,
 	type JoinStarted,
 	type JoinView,
@@ -12,8 +13,9 @@ import {
 } from '@saha-textile/release-console-contracts';
 import { z } from 'zod';
 
-import { DeviceJoins } from './device-joins.js';
+import { DeviceJoins, tidyCode } from './device-joins.js';
 import { pageOrigin } from './devices.controller.js';
+import { AccountCodes } from '../accounts/account-codes.js';
 import { parseBody } from '../common/parse.js';
 import { Open, sessionOf } from '../lock/session.guard.js';
 
@@ -26,11 +28,17 @@ const token = (t: string) => parseBody(joinTokenSchema, { token: t }).token;
 /**
  * Add another device by QR code (devices brief 2 · A): the signed-in device asks, follows and approves or refuses
  * (`joins`); the new device opens the link, or types the code, and makes its passkey (`join`, open: on its server the
- * whole address is behind Cloudflare Access, so only a device enrolled in Zero Trust reaches it).
+ * whole address is behind Cloudflare Access, so only someone past Cloudflare's own sign-in reaches it). A code typed there
+ * may also be an account's: someone new, or a PIN given again.
  */
 @Controller('api/devices')
 export class DeviceJoinsController {
-	constructor(private readonly joins: DeviceJoins) {}
+	constructor(
+		private readonly joins: DeviceJoins,
+		private readonly codes: AccountCodes,
+	) {
+		joins.onTooManyWrong(() => codes.endAll());
+	}
 
 	@Post('joins')
 	@HttpCode(200)
@@ -64,8 +72,10 @@ export class DeviceJoinsController {
 	@Post('join/code')
 	@Open()
 	@HttpCode(200)
-	code(@Body() body: unknown): { token: string } {
-		return this.joins.byCode(parseBody(joinCodeSchema, body).code);
+	code(@Body() body: unknown): JoinCodeAnswer {
+		const { code } = parseBody(joinCodeSchema, body);
+		const token = this.codes.tokenOf(tidyCode(code));
+		return token ? { token, kind: 'account' } : { token: this.joins.byCode(code).token, kind: 'device' };
 	}
 
 	@Post('join/:token/options')

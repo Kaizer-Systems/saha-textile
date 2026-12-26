@@ -1,5 +1,16 @@
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
-import { Component, PLATFORM_ID, computed, effect, inject, input, signal, TemplateRef, viewChild } from '@angular/core';
+import {
+	Component,
+	PLATFORM_ID,
+	computed,
+	effect,
+	inject,
+	input,
+	signal,
+	TemplateRef,
+	untracked,
+	viewChild,
+} from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import {
 	AbstractControl,
@@ -15,6 +26,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { phoneCodesFor, splitPhone as readPhone } from '@saha-textile/core-domain/countries';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
 import { Observable, lastValueFrom } from 'rxjs';
@@ -25,8 +37,9 @@ import {
 	type NotificationChannel,
 } from '@core/admin-customers/admin-customers.gateway';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
-import { ORDER_STATUS_PILL } from '@core/orders/order-format';
-import { escapeHtml, pill, rupees, shortDateTime } from '@core/purchasing/purchasing-format';
+import { injectCountryList } from '@core/geo/geo.gateway';
+import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
+import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -34,12 +47,14 @@ import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
 import { NotificationService } from '@data-access/services/notification.service';
-import * as data from '@shared/data/country-code';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
+import { numberedCountries } from '@shared/util/numbered-countries';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 
 import {
 	addressCardLine,
@@ -118,14 +133,18 @@ export class FormCustomer {
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
 
-	readonly statusOptions = [
-		{ label: 'Pending', value: 'pending' },
-		{ label: 'Active', value: 'active' },
-		{ label: 'Disabled', value: 'disabled' },
-		{ label: 'Locked', value: 'locked' },
-	];
+	readonly statusOptions = translatedOptions(() => [
+		{ value: 'pending', key: 'cust_status_pending' },
+		{ value: 'active', key: 'active' },
+		{ value: 'disabled', key: 'product_status_disabled' },
+		{ value: 'locked', key: 'ur_status_locked' },
+	]);
 
-	readonly codes = data.countryCodes;
+	private readonly countries = injectCountryList();
+	/** The saved customer's own phone code: always in the list, also of a country we don't offer. */
+	private readonly savedCode = signal('91');
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), [this.savedCode()])));
 	readonly isBrowser: boolean;
 
 	public form: FormGroup;
@@ -160,10 +179,10 @@ export class FormCustomer {
 		const data = this.ordersQuery.data();
 		return {
 			columns: [
-				{ title: 'ord_col_order', dataField: 'number' },
-				{ title: 'ord_col_date', dataField: 'date' },
-				{ title: 'ord_col_status', dataField: 'status' },
-				{ title: 'ord_col_total', dataField: 'total', align: 'end' },
+				{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
+				{ title: 'ord_col_date', dataField: 'date', holds: 'date' },
+				{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
+				{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end' },
 			],
 			data: (data?.items ?? []).map((order) => this.orderRow(order)),
 			total: data?.meta.total ?? 0,
@@ -188,8 +207,11 @@ export class FormCustomer {
 	});
 
 	countries$: Observable<Select2Data> = toObservable(
-		computed(
-			() => this.countriesQuery.data()?.map((country) => ({ label: country.name, value: country.id })) ?? [],
+		computed(() =>
+			numberedCountries(this.countries(), this.countriesQuery.data() ?? []).map((country) => ({
+				label: country.name,
+				value: country.id,
+			})),
 		),
 	);
 	modalStates$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.modalCountryId())));
@@ -372,6 +394,7 @@ export class FormCustomer {
 			if (!customer) return;
 
 			const parsed = this.splitPhone(customer.phone ?? '');
+			this.savedCode.set(parsed.countryCode);
 			this.form.patchValue({
 				displayName: customer.displayName ?? '',
 				email: customer.email ?? '',
@@ -477,18 +500,11 @@ export class FormCustomer {
 	}
 
 	private splitPhone(phone: string): { countryCode: string; localPhone: string } {
-		let countryCode = '91';
-		let localPhone = phone.replace(/\D/g, '');
-		if (phone.startsWith('+')) {
-			for (const item of this.codes) {
-				const dial = (item.data as { code: string }).code.replace(/\s/g, '');
-				if (!phone.startsWith(dial)) continue;
-				countryCode = String(item.value);
-				localPhone = phone.slice(dial.length).replace(/\D/g, '');
-				break;
-			}
-		}
-		return { countryCode, localPhone };
+		// What a form is filled with is read once: a list that comes later must not write over what is being typed.
+		const split = phone.startsWith('+') ? readPhone(phone, untracked(this.countries)) : null;
+		return split
+			? { countryCode: split.phoneCode, localPhone: split.number }
+			: { countryCode: '91', localPhone: phone.replace(/\D/g, '') };
 	}
 
 	private selectedChannels(source: FormGroup): NotificationChannel[] {
@@ -502,13 +518,7 @@ export class FormCustomer {
 	private composePhone(countryCode: string, phone: string): string | undefined {
 		const digits = phone.trim();
 		if (!digits) return undefined;
-		let dial = `+${countryCode}`;
-		for (const item of this.codes) {
-			if (String(item.value) !== String(countryCode)) continue;
-			dial = (item.data as { code: string }).code.replace(/\s/g, '');
-			break;
-		}
-		return `${dial}${digits}`;
+		return `+${countryCode}${digits}`;
 	}
 
 	private payloadFromAddressGroup(group: FormGroup) {
@@ -610,7 +620,8 @@ export class FormCustomer {
 		const ref = this.modalService.open(CustomerAddressPopup, {
 			ariaLabelledBy: 'customer_address_popup_title',
 			centered: true,
-			windowClass: 'theme-modal modal-lg',
+			size: 'lg',
+			windowClass: 'theme-modal',
 		});
 		(ref.componentInstance as CustomerAddressPopup).start({
 			customerId: this.type() === 'create' ? null : this.customerId(),
@@ -828,13 +839,14 @@ export class FormCustomer {
 		status: string;
 		totalAmount: number;
 		createdAt: string;
+		orderedOn?: string;
 	}) {
 		const status = order.status as OrderStatus;
 		const known = status in ORDER_STATUS_PILL;
 		return {
 			id: order.id,
 			number: `<b>${escapeHtml(order.orderNumber)}</b>`,
-			date: escapeHtml(shortDateTime(order.createdAt)),
+			date: escapeHtml(orderMoment(order)),
 			status: known
 				? pill(ORDER_STATUS_PILL[status], this.transloco.translate(`ord_status_${status}`))
 				: escapeHtml(order.status),

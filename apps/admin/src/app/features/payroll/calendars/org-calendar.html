@@ -79,12 +79,13 @@
 				<td
 					[class]="c.cls"
 					[class.cal-dim]="hid(c.ks)"
-					[class.cal-click]="c.open && mayAsk()"
+					[class.cal-click]="c.open && mayTouch(x.day)"
+					[attr.title]="c.open ? tooOldNote(x.day) : null"
 					[class.cal-pick]="isRosterPicked(r.p.employeeId, x.day)"
 					[id]="'cal_week_' + r.p.employeeId + '_' + x.day"
 					(pointerdown)="c.open && startPick(store.locationId, r.p.employeeId, r.p.name, x.day, $event)"
 					(pointerenter)="overPick(r.p.employeeId, x.day)"
-					(click)="c.open && mayAsk() && ask('change', store.locationId, x.day, r.p.employeeId)"
+					(click)="c.open && mayTouch(x.day) && ask('change', store.locationId, x.day, r.p.employeeId)"
 				>
 					@if (c.pill; as p) {
 					<span
@@ -225,7 +226,7 @@
 				</td>
 				<td>
 					<div class="d-flex justify-content-center align-items-center flex-nowrap gap-1">
-						@if (mayAsk() && r.actions === 'mark') {
+						@if (mayTouch(anchor()) && r.actions === 'mark') {
 						<button
 							type="button"
 							class="btn btn-sm txt-primary p-0"
@@ -244,7 +245,7 @@
 						>
 							<i class="ri-calendar-event-line fs-5"></i>
 						</button>
-						} @if (mayAsk() && r.actions === 'change') {
+						} @if (mayTouch(anchor()) && r.actions === 'change') {
 						<button
 							type="button"
 							class="btn btn-sm p-0"
@@ -258,21 +259,16 @@
 					</div>
 				</td>
 			</tr>
-			} @empty {
-			<tr>
-				<td
-					colspan="4"
-					class="text-muted"
-				>
-					{{ 'payroll_no_employees' | transloco }}
-				</td>
-			</tr>
 			}
 		</tbody>
 	</table>
 </div>
+@if (!dayRows().length) {
+<!-- Under the table that scrolls sideways, so a phone shows the whole line. -->
+<p class="text-muted my-3 text-center">{{ 'payroll_no_employees' | transloco }}</p>
+}
 <small class="text-muted d-block mt-2">
-	{{ 'cal_day_note' | transloco }} @if (mayAsk()) {
+	{{ 'cal_day_note' | transloco }} @if (tooOldNote(anchor()); as note) { {{ note }} } @if (mayTouch(anchor())) {
 	<i class="ri-checkbox-circle-line txt-primary"></i>
 	{{ 'cal_marks_day' | transloco }},
 	<i class="ri-calendar-event-line"></i>
@@ -684,7 +680,14 @@
 			<span [class]="'badge ' + p.cls">{{ p.text }}</span>
 			}
 		</div>
-		@if (mayAsk()) {
+		@if (tooOldNote(r.day); as note) {
+		<small
+			class="d-block text-muted mt-1"
+			id="cal_roster_too_old"
+		>
+			{{ note }}
+		</small>
+		} @if (mayTouch(r.day)) {
 		<small class="d-block text-muted mt-1">
 			<i class="ri-checkbox-circle-line txt-primary"></i>
 			{{ 'cal_marks_day' | transloco }} ·
@@ -725,6 +728,7 @@
 		</div>
 		} @if (mayEdit() && s.unmarked === s.rows.length) {
 		<div class="d-flex mb-2 flex-nowrap gap-2">
+			@if (mayTouch(r.day)) {
 			<button
 				type="button"
 				class="btn btn-sm btn-outline text-nowrap"
@@ -733,6 +737,7 @@
 			>
 				{{ 'cal_mark_everyone' | transloco }}
 			</button>
+			}
 			<button
 				type="button"
 				class="btn btn-sm btn-outline text-nowrap"
@@ -761,7 +766,7 @@
 						</span>
 					</small>
 				</div>
-				@if (mayAsk()) {
+				@if (mayTouch(r.day)) {
 				<div class="d-flex align-items-center flex-nowrap gap-3">
 					@if (row.actions === 'mark') {
 					<button

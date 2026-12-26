@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { WorklistKind } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -99,6 +103,10 @@ async function worklist(options: Options = {}) {
 			TranslocoTestingModule.forRoot({
 				langs: {
 					en: {
+						payroll_problem_leave_not_enough: 'Not enough leave is left.',
+						payroll_problem_failed: 'That didn’t go through. Try again.',
+						accounts_problem_period_locked: 'That month is locked.',
+						cash_problem_cash_move_self_approval: 'Someone else has to approve it.',
 						wl_what_leave_asked: '{{ name }}, {{ leave }} on {{ day }}',
 						wl_what_leave_asked_days: '{{ name }} asks for {{ days }} days: {{ day }}',
 						wl_what_leave_asked_half: '{{ name }}, half a day of {{ leave }} on {{ day }}',
@@ -107,6 +115,8 @@ async function worklist(options: Options = {}) {
 						pnc_change_cancel: 'cancel it',
 						wl_what_transfer_request: '{{ from }} to {{ to }}',
 						wl_what_expense_claim: '{{ name }} claims {{ amount }}',
+						wl_what_pay_by_law: '{{name}}, bill {{number}}: {{amount}} by {{day}}',
+						wl_what_pay_by_law_late: '{{name}}, bill {{number}}: {{amount}} was due by {{day}}',
 						wl_what_cash_over_limit:
 							'{{name}} holds ₹{{held}}, above its ₹{{limit}} cash limit: deposit to bank',
 						wl_what_cash_deposit: 'Bank deposit of ₹{{amount}} from {{from}} to {{to}}',
@@ -170,6 +180,25 @@ async function worklist(options: Options = {}) {
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 const id = (rowId: string) => rowId.replace(/[:/]/g, (c) => `\\${c}`);
+
+describe('a small supplier’s bill to pay by its last legal day', () => {
+	it('says the day to pay it by, and that the day has gone by', async () => {
+		const bill = (late: number): WorklistRow => ({
+			id: 'pay_by_law:purchaseEntry:pe_1',
+			kind: 'pay_by_law',
+			needs: 'fix',
+			area: 'purchases',
+			params: { name: 'Nadia Weavers', number: 'NW-12', amount: 47_200, day: '2026-11-16', late },
+			askedBy: null,
+			since: '2026-11-01',
+			open: { path: ['/purchase-entries', 'pe_1'], query: {} },
+			answerable: false,
+		});
+		const { page } = await worklist({ rows: [bill(0)] });
+		expect(page.what(bill(0))).toBe('Nadia Weavers, bill NW-12: ₹47,200 by 16 Nov 2026');
+		expect(page.what(bill(4))).toBe('Nadia Weavers, bill NW-12: ₹47,200 was due by 16 Nov 2026');
+	});
+});
 
 describe('the worklist (WL1)', () => {
 	it('lists everything waiting, each with what it needs, where it is from, what it says, who asked and since when', async () => {
@@ -342,6 +371,16 @@ describe('the worklist (WL1)', () => {
 		expect(page.unbroken('Asha Das claims ₹450')).toEqual([{ text: 'Asha Das claims ₹450', whole: false }]);
 	});
 
+	it('has words for every kind of row the API sends', () => {
+		const en = JSON.parse(
+			readFileSync(resolve(__dirname, '../../../../public/assets/i18n/en.json'), 'utf8'),
+		) as Record<string, string>;
+		// These three name their words by what is missing or why, never by the kind alone.
+		const byReason = ['setup', 'order_waiting', 'reversal_waiting'];
+		const wordless = WorklistKind.options.filter((kind) => !byReason.includes(kind) && !(`wl_what_${kind}` in en));
+		expect(wordless).toEqual([]);
+	});
+
 	it('approves an item at once, holding its buttons meanwhile, and names a refusal', async () => {
 		const { page, gateway, notifier, find, settle } = await worklist();
 		find<HTMLButtonElement>(`#wl_yes_${id('leave_asked:la1')}`)?.click();
@@ -351,7 +390,7 @@ describe('the worklist (WL1)', () => {
 		expect([notifier.showSuccess.mock.calls, page.busy()]).toEqual([[['wl_approved']], '']);
 		gateway.approve.mockReturnValueOnce(throwError(() => ({ error: { message: 'leave_not_enough' } })));
 		await page.approve(ROWS[0] as WorklistRow);
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_leave_not_enough');
+		expect(notifier.showError).toHaveBeenCalledWith('Not enough leave is left.');
 		expect(page.busy()).toBe('');
 	});
 
@@ -383,6 +422,28 @@ describe('the worklist (WL1)', () => {
 		expect([closed.gateway.reject.mock.calls.length, closed.notifier.showSuccess.mock.calls.length]).toEqual([
 			0, 0,
 		]);
+	});
+
+	it('says why a ✓ or a ✕ was refused in words, never as a code', async () => {
+		const refused = (code: string) => throwError(() => ({ error: { issues: [{ code, message: code }] } }));
+		const move = { ...(ROWS[0] as WorklistRow), id: 'cash_deposit:cm1', kind: 'cash_deposit' as const };
+		const { page, gateway, notifier, asked } = await worklist({ rows: [move] });
+		gateway.approve.mockReturnValueOnce(refused('cash_move_self_approval'));
+		await page.approve(move);
+		gateway.approve.mockReturnValueOnce(refused('voucher_problem:period_locked'));
+		await page.approve(ROWS[0] as WorklistRow);
+		gateway.approve.mockReturnValueOnce(refused('a_code_with_no_words'));
+		await page.approve(ROWS[0] as WorklistRow);
+		expect(notifier.showError.mock.calls.flat()).toEqual([
+			'Someone else has to approve it.',
+			'That month is locked.',
+			'That didn’t go through. Try again.',
+		]);
+		// The ✕ pop-up stays open with the same sentence.
+		await page.reject(move);
+		const { act } = asked[0] as { act: (reason: string) => Promise<unknown> };
+		gateway.reject.mockReturnValueOnce(refused('cash_move_self_approval'));
+		await expect(act('Wrong box')).rejects.toEqual({ error: { message: 'Someone else has to approve it.' } });
 	});
 
 	it('writes the rows shown for the Export menu', async () => {

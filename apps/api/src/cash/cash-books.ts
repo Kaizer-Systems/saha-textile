@@ -27,6 +27,20 @@ export function isBank(chart: ChartOfAccounts, ledgerId: string): boolean {
 	return [...ledgersUnder(chart, 'bank_accounts'), ...ledgersUnder(chart, 'bank_od')].some((l) => l.id === ledgerId);
 }
 
+/**
+ * The part of the chart money is paid from: the cash, bank and overdraft groups with their active ledgers. It is what
+ * a pay form lists for a person who pays (salaries, an expense bill) without seeing the books: every other ledger and
+ * group (capital, loans, parties, income, expenses, tax) is left out.
+ */
+export function payingChart(chart: ChartOfAccounts): ChartOfAccounts {
+	const pays = (groupId: string): boolean =>
+		['cash_in_hand', 'bank_accounts', 'bank_od'].some((role) => groupPlays(chart.groups, groupId, role));
+	return {
+		groups: chart.groups.filter((group) => pays(group.id)),
+		ledgers: chart.ledgers.filter((ledger) => ledger.active && pays(ledger.groupId)),
+	};
+}
+
 /** The group a new box's ledger goes under: the one playing "cash in hand". */
 export function cashGroup(chart: ChartOfAccounts): AccountGroup | null {
 	return chart.groups.find((g) => rolesOf(g).includes('cash_in_hand')) ?? null;

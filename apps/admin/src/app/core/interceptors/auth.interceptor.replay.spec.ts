@@ -13,7 +13,7 @@ import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AuthInterceptor } from './auth.interceptor';
-import { CSRF_REPLAY, QUIET_ERRORS } from './global-error-handler.interceptor';
+import { CSRF_REPLAY, QUIET_ERRORS } from './request-flags';
 
 describe('a CSRF replay keeps what the request said about itself', () => {
 	it('copies the first attempt’s context onto the replay, marked as the replay', async () => {

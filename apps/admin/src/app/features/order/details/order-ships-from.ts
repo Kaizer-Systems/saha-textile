@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { orderRefusal } from '@core/orders/order-refusal';
+import { orderRefusal, orderWords } from '@core/orders/order-refusal';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -21,7 +21,8 @@ type Choice = string;
 const SPLIT = 'split';
 /**
  * A refusal that means the screen's copy is old (the order, its stock or the routing rules moved meanwhile): the card
- * is read again and the pop-up starts from what it now says, before the words are shown (OA-05).
+ * is read again and the pop-up starts from what it now says, before the words are shown (OA-05). When it can't be read
+ * again, the pop-up says that and keeps what was picked.
  */
 const STALE: readonly string[] = [
 	'order_changed',
@@ -74,8 +75,9 @@ export class OrderShipsFromCard {
 	readonly canTransfer = computed(() => this.auth.permissions().includes('transfer.create'));
 	readonly SPLIT = SPLIT;
 	readonly TRANSFER = TRANSFER;
+	private readonly viewKey = computed(() => [...ORDERS_KEY, 'ships-from', this.orderId()]);
 	readonly view = injectQuery(() => ({
-		queryKey: [...ORDERS_KEY, 'ships-from', this.orderId()],
+		queryKey: this.viewKey(),
 		queryFn: () => firstValueFrom(this.http.get<ShipsFromView>(this.url())),
 		enabled: !!this.orderId(),
 	}));
@@ -171,6 +173,16 @@ export class OrderShipsFromCard {
 		return this.send({ locationId: choice || null });
 	}
 
+	/**
+	 * The card read again, or nothing when that read failed. Asked of the query itself: the signal the card shows takes
+	 * the new answer a moment later, and after a failed read it still holds the old one.
+	 */
+	private async readAgain(): Promise<ShipsFromView | null | undefined> {
+		await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+		const read = this.queryClient.getQueryState<ShipsFromView>(this.viewKey());
+		return read?.isInvalidated ? null : read?.data;
+	}
+
 	private async send(write: Partial<ShipsFromWrite>): Promise<void> {
 		const v = this.view.data();
 		if (!v) return;
@@ -182,14 +194,18 @@ export class OrderShipsFromCard {
 			this.modal?.close();
 		} catch (error) {
 			const { code, params } = orderRefusal(error);
+			const own = ERRORS[code];
+			let words =
+				(own ? this.transloco.translate(own, params) : orderWords(error, this.transloco)) ??
+				this.transloco.translate('ships_from_failed');
 			if (STALE.includes(code)) {
-				// Read again, and the pop-up starts from what the card now says; an order that closed meanwhile shuts it.
-				await this.queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
-				const fresh = this.view.data();
-				if (fresh?.open) this.seed(fresh);
+				// The pop-up starts from what the card now says; an order that closed meanwhile shuts it.
+				const fresh = await this.readAgain();
+				if (!fresh) words = this.transloco.translate('ord_changed_unread');
+				else if (fresh.open) this.seed(fresh);
 				else this.modal?.close();
 			}
-			this.notifier.showError(this.transloco.translate(ERRORS[code] ?? 'ships_from_failed', params));
+			this.notifier.showError(words);
 		} finally {
 			this.saving.set(false);
 		}

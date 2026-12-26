@@ -13,6 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { AttendancePenalties, penaltyLines, type PenaltyLine } from './attendance-penalties';
+import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 
 import type { PenaltyMonthView } from '@saha-textile/contracts';
 
@@ -97,6 +98,7 @@ const view = (over: Partial<PenaltyMonthView> = {}): PenaltyMonthView => ({
 	month: '2026-11',
 	locationId: 'loc_b',
 	lockedAt: null,
+	addUntil: '2026-11',
 	leaveTypes: [
 		{ key: 'CL', name: 'Casual leave' },
 		{ key: 'EL', name: 'Earned leave' },
@@ -127,7 +129,7 @@ async function penalties(options: Options = {}) {
 		imports: [
 			AttendancePenalties,
 			TranslocoTestingModule.forRoot({
-				langs: { en: WORDS },
+				langs: { en: { ...PAYROLL_REFUSALS, ...WORDS } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -261,6 +263,15 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		expect(open.page.mayCorrect()).toBe(true);
 	});
 
+	it('offers to add a penalty up to the month the API names: the month ahead takes none yet', async () => {
+		const ahead = await penalties({ month: '2026-12', view: view({ month: '2026-12' }) });
+		expect([ahead.page.mayCorrect(), ahead.page.mayAdd(), ahead.find('#pnc_add_e3')]).toEqual([true, false, null]);
+		const come = await penalties({ month: '2026-12', view: view({ month: '2026-12', addUntil: '2026-12' }) });
+		expect([come.page.mayAdd(), come.find('#pnc_add_e3') === null]).toEqual([true, false]);
+		const free = await penalties({ view: view({ addUntil: null }) });
+		expect(free.page.mayAdd()).toBe(true);
+	});
+
 	it('shows the penalties read only to someone who may only see attendance (AC A)', async () => {
 		const reader = await penalties({ permissions: ['attendance.export'] });
 		expect([
@@ -358,7 +369,7 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		});
 		gateway.correctPenalty.mockReturnValueOnce(throwError(() => ({ error: { message: 'penalty_not_found' } })));
 		await page.save();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_penalty_not_found');
+		expect(notifier.showError).toHaveBeenCalledWith('That penalty is no longer on this month. Reload the page.');
 		expect(page.busy()).toBe(false);
 	});
 

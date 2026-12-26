@@ -3,6 +3,9 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 /**
  * Brief 26 revision 9 (F4): Record payment picks a method from Settings › Payment methods and the machine, QR code or

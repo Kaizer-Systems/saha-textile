@@ -7,9 +7,10 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -54,7 +55,15 @@ export class ReturnPage {
 	/** When a step was reached, from the return's timeline; null when not yet. */
 	reached(entry: OrderReturn, step: ReturnStatus): string | null {
 		const at = entry.timeline.find((t) => t.status === step)?.at;
-		return at ? dateWords(new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : null;
+		return at
+			? dateWords(
+					new Date(at).toLocaleDateString('en-GB', {
+						timeZone: 'Asia/Kolkata',
+						day: 'numeric',
+						month: 'short',
+					}),
+				)
+			: null;
 	}
 
 	choice(lineId: string, current: { outcome: ReturnOutcome | null; note: string }) {
@@ -75,9 +84,7 @@ export class ReturnPage {
 			await work();
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.one(this.id()) });
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const problem = returnProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

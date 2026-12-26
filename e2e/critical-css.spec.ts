@@ -1,7 +1,7 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 import { readsHome } from './home-lock';
-import { expect, test } from './support';
+import { expect, needsShopBuild, test } from './support';
 
 /**
  * Home's HTML once its critical CSS is inlined, or '' after three minutes; it answers as soon as Home is inlined. Right
@@ -21,6 +21,24 @@ async function inlinedHome(request: APIRequestContext, path: string): Promise<{ 
 }
 
 /**
+ * Opens a page until the answer the browser itself got carries the critical CSS; that answer's state. Each shop copy
+ * keeps its own answers: one copy works the CSS out, and another takes it from the shared store on a later visit of
+ * its own. So one copy answering "inlined" says nothing about the copy the next visit reaches: with two copies CI's
+ * `request` was answered inlined by one, and the page that followed was sent as drawn by the other (24 Dec 2026). The
+ * same three minutes as `inlinedHome`, and it too goes on as soon as the page is inlined.
+ */
+async function openInlined(page: Page, path: string): Promise<string> {
+	let state = '';
+	for (let tries = 0; tries < 180; tries++) {
+		const answer = await page.goto(path);
+		state = answer?.headers()['x-st-critical'] ?? '';
+		if (state === 'inlined') break;
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+	return state;
+}
+
+/**
  * Critical CSS (speed baseline, option A): Home's first visit after a start is sent as drawn while the server works
  * out its critical CSS off the request path; later visits carry it inlined, and the full stylesheets no longer block
  * the first paint. The page must look the same either way.
@@ -33,10 +51,9 @@ test.describe('critical CSS on Home', () => {
 		page,
 		request,
 	}) => {
+		await needsShopBuild(request, 'a development server works out no critical CSS');
 		test.setTimeout(240_000);
-		expect((await inlinedHome(request, '/en/')).state).toBe('inlined');
-
-		await page.goto('/en/');
+		expect(await openInlined(page, '/en/')).toBe('inlined');
 		await expect(page.locator('style[data-st-critical]')).toHaveCount(1);
 		// The first paint draws with the faces whose file the page preloads (Public Sans' English letters, the shop's
 		// icons) and the measured Public Sans fallback (a font on the device). No other face is declared early, so the
@@ -74,6 +91,7 @@ test.describe('critical CSS on Home', () => {
 	});
 
 	test('in বাংলা too, the critical CSS starts no font download of its own', async ({ request }) => {
+		await needsShopBuild(request, 'a development server works out no critical CSS');
 		test.setTimeout(240_000);
 		const { html } = await inlinedHome(request, '/bn/');
 		const critical = /<style data-st-critical>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
@@ -91,9 +109,11 @@ test.describe('critical CSS on Home', () => {
 	test("the measured fallback takes Public Sans' room, so text keeps its place while the font loads", async ({
 		page,
 	}) => {
-		// Text boxes on Home's first screen: header words and section titles, in page order.
-		const boxes = () =>
-			page.evaluate(() =>
+		// Text boxes on Home's first screen: header words and section titles, in page order. The placeholders of a product
+		// row take more room than its products, so which titles stand on the first screen is settled once those are in.
+		const boxes = async () => {
+			await expect(page.locator('app-skeleton-product-box')).toHaveCount(0);
+			return page.evaluate(() =>
 				[...document.querySelectorAll('header a, header span, header button, h2')]
 					.filter((element) => {
 						const box = element.getBoundingClientRect();
@@ -111,6 +131,7 @@ test.describe('critical CSS on Home', () => {
 						};
 					}),
 			);
+		};
 		let blocked = 0;
 		await page.route('**/assets/fonts/text/public-sans-*', (route) => {
 			blocked++;

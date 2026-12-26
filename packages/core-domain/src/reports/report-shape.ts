@@ -4,6 +4,7 @@
  * grouped list into a pivot. Pure helpers used by `runReport`; a spec without them reads exactly as before.
  */
 
+import { weekStart } from '../insights/periods';
 import { financialYearOfDay } from '../purchasing/fiscal-year';
 
 export type ReportAggregate = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'distinct';
@@ -59,9 +60,7 @@ export function bucketOf(value: string, bucket: ReportBucket, yearStartMonth: nu
 	if (bucket === 'fy') return fy;
 	if (bucket === 'quarter')
 		return `${fy}-Q${Math.floor(((Number(day.slice(5, 7)) - yearStartMonth + 12) % 12) / 3) + 1}`;
-	const monday = new Date(`${day}T00:00:00Z`);
-	monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-	return monday.toISOString().slice(0, 10);
+	return weekStart(day);
 }
 
 const present = (value: unknown): boolean => value !== null && value !== undefined && value !== '';

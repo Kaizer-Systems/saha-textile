@@ -7,7 +7,7 @@
 		<div>
 			<h5 class="mb-1">
 				{{ (waiting() ? 'cash_difference_page_title' : 'cash_sheet_title') | transloco: { box: v.box.name, date:
-				v.sheet.date } }}
+				day(v.sheet.date) } }}
 				<div
 					class="d-inline-block ms-2"
 					[class]="pill[v.sheet.status]"
@@ -24,7 +24,7 @@
 				{{ 'cash_closed_late' | transloco }} }
 			</small>
 		</div>
-		@if (waiting()) {
+		@if (waiting() && maySettle()) {
 		<button
 			type="button"
 			class="btn btn-theme"
@@ -64,12 +64,12 @@
 				@if (v.sheet.settlement; as s) {
 				<div class="col-12">
 					<span class="text-muted d-block">{{ 'cash_settled_as' | transloco }}</span>
-					<b>{{ 'cash_way_' + s.how | transloco: { date: v.sheet.date } }}</b>
+					<b>{{ 'cash_way_' + s.how | transloco: { date: day(v.sheet.date) } }}</b>
 					@if (s.note) {
 					<span class="d-block">{{ s.note }}</span>
 					} @if (s.suspenseUntil) {
 					<span class="d-block text-muted">
-						{{ 'cash_suspense_until' | transloco: { date: s.suspenseUntil } }}
+						{{ 'cash_suspense_until' | transloco: { date: day(s.suspenseUntil) } }}
 					</span>
 					}
 				</div>
@@ -102,7 +102,7 @@
 							class="form-check-label"
 							[for]="'cash_way_' + way"
 						>
-							{{ 'cash_way_' + way | transloco: { date: v.sheet.date } }}
+							{{ 'cash_way_' + way | transloco: { date: day(v.sheet.date) } }}
 						</label>
 					</div>
 					} @switch (how()) { @case ('counting_mistake') {
@@ -164,12 +164,12 @@
 							>
 								{{ 'cash_deposit_date' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="cash_settle_date"
-								type="date"
-								[ngModel]="depositDate()"
-								(ngModelChange)="depositDate.set($event)"
+							<app-date-box
+								boxId="cash_settle_date"
+								field="cashSheet.depositDate"
+								[record]="id()"
+								[required]="true"
+								[(value)]="depositDate"
 							/>
 						</div>
 					</div>
@@ -326,12 +326,12 @@
 						>
 							<thead>
 								<tr>
-									<th>{{ 'cash_time' | transloco }}</th>
-									<th>{{ 'cash_what' | transloco }}</th>
-									<th>{{ 'cash_ref' | transloco }}</th>
-									<th class="text-end">{{ 'cash_in' | transloco }}</th>
-									<th class="text-end">{{ 'cash_out' | transloco }}</th>
-									<th class="text-end">{{ 'cash_expected' | transloco }}</th>
+									<th class="holds-date">{{ 'cash_time' | transloco }}</th>
+									<th class="holds-text">{{ 'cash_what' | transloco }}</th>
+									<th class="holds-number">{{ 'cash_ref' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_in' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_out' | transloco }}</th>
+									<th class="holds-money text-end">{{ 'cash_expected' | transloco }}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -373,7 +373,7 @@
 							<div>
 								<b>{{ 'cash_does_' + part | transloco }}</b>
 								<span class="d-block">
-									{{ 'cash_does_' + way + '_' + part | transloco: { date: v.sheet.date, amount:
+									{{ 'cash_does_' + way + '_' + part | transloco: { date: day(v.sheet.date), amount:
 									inr(difference() < 0 ? -difference() : difference()), box: v.box.name } }}
 								</span>
 							</div>

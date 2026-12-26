@@ -48,26 +48,40 @@
 	</div>
 	@if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
-	} @if (report.data(); as r) {
+	} @if (report.data(); as r) { @if (r.complete === false) {
+	<div
+		class="alert alert-warning py-2"
+		id="audit_incomplete"
+	>
+		{{ 'audit_incomplete' | transloco }}
+	</div>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'audit_when' | transloco }}</th>
-					<th>{{ 'audit_who' | transloco }}</th>
-					<th>{{ 'audit_document' | transloco }}</th>
-					<th>{{ 'audit_what' | transloco }}</th>
-					<th>{{ 'audit_detail' | transloco }}</th>
+					<th class="holds-moment">{{ 'audit_when' | transloco }}</th>
+					<th class="holds-person">{{ 'audit_who' | transloco }}</th>
+					<th class="holds-text">{{ 'audit_document' | transloco }}</th>
+					<th class="holds-text">{{ 'audit_what' | transloco }}</th>
+					<th class="holds-text">{{ 'audit_detail' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of r.rows; track row.id) {
 				<tr>
-					<td class="text-nowrap">{{ when(row.at) }}</td>
-					<td>{{ row.who || '—' }}</td>
+					<td [innerHTML]="when(row.at) | wholeNumbers"></td>
+					<td>
+						<span
+							class="name-lines"
+							[title]="row.who || '—'"
+						>
+							{{ row.who || '—' }}
+						</span>
+					</td>
 					<td>{{ row.entityType ?? '' }} {{ row.entityId ?? '' }}</td>
 					<td>{{ row.action }}</td>
-					<td>{{ row.detail || '—' }}</td>
+					<td [innerHTML]="row.detail || '—' | wholeNumbers"></td>
 				</tr>
 				} @empty {
 				<tr>

@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -9,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BrandGateway, NO_BRAND } from '@core/brand/brand.gateway';
 import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';
+import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-refusals.testing';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 
@@ -59,7 +59,7 @@ function render(languages?: string[]) {
 		imports: [
 			DesignPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: GIFT_CARD_REFUSALS.en },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -217,17 +217,22 @@ describe('Add a design', () => {
 		const { popup, gateway, file } = render();
 		popup.prepare(occasions, 'o1', null);
 		await popup.choose(file);
-		const refusal = (code: string) =>
-			new HttpErrorResponse({ status: 400, error: { issues: [{ code, message: `art ${code}` }] } });
-		gateway.artSave.mockReturnValueOnce(throwError(() => refusal('wrong_shape')));
+		const size = { width: 2000, height: 1262, needWidth: 2048, needHeight: 1292 };
+		const shape = GIFT_CARD_REFUSALS.en['gd_refused_shape']
+			?.replace('{{width}}', '2000')
+			.replace('{{height}}', '1262');
+		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('wrong_shape', size)));
 		await popup.save();
-		expect(popup.problem()).toBe('gd_refused_shape');
-		gateway.artSave.mockReturnValueOnce(throwError(() => refusal('too_small')));
+		expect(popup.problem()).toBe(shape);
+		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('too_small', size)));
 		await popup.save();
-		expect(popup.problem()).toBe('gd_refused_shape');
-		gateway.addDesign.mockReturnValueOnce(throwError(() => refusal('occasion_missing')));
+		expect(popup.problem()).toBe(shape);
+		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('too_large', size)));
 		await popup.save();
-		expect(popup.problem()).toBe('art occasion_missing');
+		expect(popup.problem()).toBe('This picture is too large. Save it smaller and choose it again.');
+		gateway.addDesign.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_occasion_not_found')));
+		await popup.save();
+		expect(popup.problem()).toBe('This occasion can’t be found any more. Reload the page.');
 		popup.reading.set(null);
 		gateway.addDesign.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.save();

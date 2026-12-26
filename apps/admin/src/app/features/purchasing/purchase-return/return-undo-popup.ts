@@ -3,10 +3,12 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
-import { dateWords } from '@core/i18n/date-language';
-import { StockQuantityPipe, apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { wordsOfDay } from '@core/i18n/date-language';
+import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { StockQuantityPipe, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { rupees as books } from '@features/accounts/ledger-helpers';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
@@ -14,19 +16,6 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 import { injectPurchasePlaces } from '../shared/purchase-places';
 
 import type { PurchaseReturn, PurchaseReturnUndoChecks } from '@saha-textile/contracts';
-
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
-/** Refusals the pop-up words itself; any other shows the server's own words. */
-const UNDO_CODES = new Set([
-	'purchase_return_undo_not_sent',
-	'purchase_return_undo_settled',
-	'purchase_return_undo_books_locked',
-	'purchase_return_undo_layer_gone',
-	'purchase_return_undo_date_range',
-	'purchase_return_undo_date_needed',
-]);
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7, approved as drawn 22 Dec 2026): Cancel this return, for a
@@ -47,7 +36,7 @@ export class ReturnUndoPopup {
 
 	readonly doc = signal<PurchaseReturn | null>(null);
 	readonly how = signal<'never_left' | 'came_back'>('never_left');
-	readonly arrivedOn = signal(istToday());
+	readonly arrivedOn = signal(todayInIndia());
 	readonly arrivedAt = signal<string | null>(null);
 	readonly courier = signal('');
 	readonly reason = signal('');
@@ -58,7 +47,7 @@ export class ReturnUndoPopup {
 	readonly rupees = rupees;
 
 	/** The day the books date the undo: today when the goods never left, else the day they arrived back. */
-	readonly day = computed(() => (this.how() === 'never_left' ? istToday() : this.arrivedOn()));
+	readonly day = computed(() => (this.how() === 'never_left' ? todayInIndia() : this.arrivedOn()));
 	/** Whether sending moved stock (a claim, or pieces kept out at the goods check, moved none). */
 	readonly moved = computed(() => {
 		const doc = this.doc();
@@ -110,11 +99,7 @@ export class ReturnUndoPopup {
 		});
 	});
 	/** "December 2026": the month the input tax is claimed again in. */
-	readonly monthShown = computed(() =>
-		dateWords(
-			new Date(`${this.day()}T12:00:00+05:30`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-		),
-	);
+	readonly monthShown = computed(() => wordsOfDay(this.day(), { month: 'long', year: 'numeric' }));
 	readonly ready = computed(
 		() =>
 			!this.busy() &&
@@ -164,12 +149,7 @@ export class ReturnUndoPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const [issue] = apiIssues(error);
-			this.problem.set(
-				issue && UNDO_CODES.has(issue.code)
-					? this.transloco.translate(`pr_problem_${issue.code}`)
-					: (issue?.message ?? this.transloco.translate('purchasing_action_failed')),
-			);
+			this.problem.set(purchaseRefusal(error, this.transloco, 'pr_problem_'));
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,34 +1,29 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstMomentOf, lastMomentOf } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
+import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { indiaToday } from './order-status-popup';
-
-import type { Order } from '@saha-textile/contracts';
-
-/** A date typed in the form (India) as the API takes it: the start of that day in India. */
-const indiaDayStart = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
-/** An e-way bill is valid to the end of its last day, at midnight Indian time (Rule 138(10)). */
-const indiaDayEnd = (day: string): string => new Date(`${day}T23:59:59+05:30`).toISOString();
+import type { EDocumentByHandReason, Order } from '@saha-textile/contracts';
 
 /**
  * Raise e-invoice / Raise e-way bill, the manual fallback (owner 2026-11-20): until an integration
- * exists the details come from the government portals and are typed here. E-invoice: the 64-character
+ * exists, or when the one there is refused, the details come from the government portals and are typed here. E-invoice: the 64-character
  * IRN, Ack No, Ack date and the signed QR (optional). E-way bill: the 12-digit number, generated on,
  * valid until, transporter, vehicle or transport document and distance.
  */
 @Component({
 	selector: 'app-order-edoc-popup',
 	templateUrl: './order-edoc-popup.html',
-	imports: [NumberDirective, FormsModule, TranslocoModule, TitleCaseDirective],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule, TitleCaseDirective],
 })
 export class OrderEDocPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -37,30 +32,41 @@ export class OrderEDocPopup {
 
 	readonly order = signal<Order | null>(null);
 	readonly kind = signal<'eInvoice' | 'eWayBill'>('eInvoice');
-	readonly today = indiaToday();
 	/* e-invoice */
 	readonly irn = signal('');
 	readonly ackNo = signal('');
-	readonly ackDate = signal(indiaToday());
+	readonly ackDate = signal('');
 	readonly signedQr = signal('');
 	/* e-way bill */
 	readonly ewbNumber = signal('');
-	readonly generatedOn = signal(indiaToday());
-	readonly validUntil = signal(indiaToday());
+	readonly generatedOn = signal('');
+	readonly validUntil = signal('');
 	readonly transporterName = signal('');
 	readonly transporterId = signal('');
 	readonly vehicleOrDocumentNo = signal('');
 	readonly distanceKm = signal('');
+	/** A day that can't be used keeps the form from being sent. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 
 	/** The tax invoice the portal entry is for (D1); null when the order has none yet. */
 	readonly invoiceNumber = signal<string | null>(null);
+	/** Why the connection refused it, in words; null when nothing was refused. */
+	readonly refused = signal<string | null>(null);
+	/** AE7: why a connection there is was not used this time; null when there is none for this GSTIN. */
+	readonly why = signal<EDocumentByHandReason | null>(null);
 
-	start(order: Order, kind: 'eInvoice' | 'eWayBill', invoiceNumber: string | null = null): void {
+	start(
+		order: Order,
+		kind: 'eInvoice' | 'eWayBill',
+		invoiceNumber: string | null = null,
+		refused: string | null = null,
+	): void {
 		this.order.set(order);
 		this.kind.set(kind);
 		this.invoiceNumber.set(invoiceNumber);
+		this.refused.set(refused);
 	}
 
 	/** The file read from the portal (EI4B), and why it was refused. */
@@ -111,11 +117,9 @@ export class OrderEDocPopup {
 	}
 
 	canSave(): boolean {
-		if (this.busy()) return false;
+		if (this.busy() || this.dayBoxes().some((box) => box.invalid())) return false;
 		if (this.kind() === 'eInvoice') return this.irnValid() && !!this.ackNo().trim() && !!this.ackDate();
-		return (
-			this.ewbValid() && !!this.generatedOn() && !!this.validUntil() && this.validUntil() >= this.generatedOn()
-		);
+		return this.ewbValid() && !!this.generatedOn() && !!this.validUntil();
 	}
 
 	async save(): Promise<void> {
@@ -130,7 +134,7 @@ export class OrderEDocPopup {
 							this.gateway.setEInvoice(order.id, {
 								irn: this.irn().trim(),
 								ackNo: this.ackNo().trim(),
-								ackDate: indiaDayStart(this.ackDate()),
+								ackDate: firstMomentOf(this.ackDate()),
 								signedQr: this.signedQr().trim() || null,
 								revision: order.revision,
 							}),
@@ -138,8 +142,9 @@ export class OrderEDocPopup {
 					: await firstValueFrom(
 							this.gateway.setEWayBill(order.id, {
 								number: this.ewbNumber().replace(/\s+/g, ''),
-								generatedOn: indiaDayStart(this.generatedOn()),
-								validUntil: indiaDayEnd(this.validUntil()),
+								generatedOn: firstMomentOf(this.generatedOn()),
+								// An e-way bill is valid to the end of its last day, at midnight Indian time (Rule 138(10)).
+								validUntil: lastMomentOf(this.validUntil()),
 								transporterName: this.transporterName().trim() || null,
 								transporterId: this.transporterId().trim() || null,
 								vehicleOrDocumentNo: this.vehicleOrDocumentNo().trim() || null,
@@ -149,7 +154,7 @@ export class OrderEDocPopup {
 						);
 			this.modal.close(saved);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

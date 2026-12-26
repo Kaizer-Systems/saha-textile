@@ -15,18 +15,21 @@ import {
 	type UpdateCartLineRequest,
 } from '@saha-textile/contracts';
 import {
+	type AdminOrderRepository,
 	type CartRepository,
 	type PricedCartLine,
 	cartLineTotalINR,
 	cartQuantityProblem,
+	piecesKept,
 	priceCartLine,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { catalogLocale } from '../catalog/catalog-locale';
+import type { StockReach } from '../catalog/catalog-read-model';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
-import { CART_REPOSITORY } from '../infra/tokens';
+import { ADMIN_ORDER_REPOSITORY, CART_REPOSITORY } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
 
 export interface CartOwner {
@@ -46,6 +49,10 @@ const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stoc
 /**
  * The shopper's own cart, always priced here. The browser sends choices, never prices: every read
  * re-prices each line from the live product, so a changed price or sold-out size shows at once.
+ *
+ * The pieces a shopper's own unpaid orders keep are free for them (OD1: the hold is theirs), so after Back from the
+ * payment page their bag still sells them, changed or not: Pay goes back to that order or takes its place. Everyone
+ * else, and every product page, reads them as sold.
  */
 @Injectable()
 export class CartLinesService {
@@ -55,10 +62,11 @@ export class CartLinesService {
 		private readonly catalog: CatalogPublicService,
 		/** Gift cards (brief "Gift cards", 7 Dec 2026): a card in the bag is priced by its own rules, not the catalogue. */
 		private readonly giftCards: GiftCardCatalogueService,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'listKeepingPieces'>,
 	) {}
 
 	async current(owner: CartOwner): Promise<CartView> {
-		return this.view(await this.find(owner));
+		return this.view(await this.find(owner), await this.reachOf(owner));
 	}
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
@@ -73,15 +81,17 @@ export class CartLinesService {
 			bundle: input.bundle ?? null,
 			free: input.free ?? [],
 		};
-		const priced = await this.price(line);
+		const reach = await this.reachOf(owner);
+		const priced = await this.price(line, reach);
 		line.addons = savedChoices(priced);
+		line.variationId = pricedVariation(priced);
 		const same = cart.lines.find((row) => lineKey(row) === lineKey(line));
 		const quantity = line.quantity + (same?.quantity ?? 0);
 		assertQuantity(priced, quantity);
 		assertStock(priced, quantity);
 		if (same) same.quantity = quantity;
 		else cart.lines.push(line);
-		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+		return { view: await this.view(await this.carts.save(cart), reach), guestTokenRaw };
 	}
 
 	/**
@@ -113,7 +123,7 @@ export class CartLinesService {
 			free: [],
 			giftCard: choice,
 		});
-		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+		return { view: await this.view(await this.carts.save(cart), await this.reachOf(owner)), guestTokenRaw };
 	}
 
 	/** Sets a line's quantity, and its choices when an edit sends them. Equal lines become one. */
@@ -127,7 +137,7 @@ export class CartLinesService {
 				throw new BadRequestException({
 					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
 				});
-			return this.view(cart);
+			return this.view(cart, await this.reachOf(owner));
 		}
 		const next: CartLine = {
 			...line,
@@ -137,21 +147,23 @@ export class CartLinesService {
 			bundle: input.bundle ?? line.bundle ?? null,
 			free: input.free ?? line.free ?? [],
 		};
-		const priced = await this.price(next);
+		const reach = await this.reachOf(owner);
+		const priced = await this.price(next, reach);
 		next.addons = savedChoices(priced);
+		next.variationId = pricedVariation(priced);
 		const twin = cart.lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
 		next.quantity += twin?.quantity ?? 0;
 		assertQuantity(priced, next.quantity);
 		assertStock(priced, next.quantity);
 		cart.lines = cart.lines.filter((row) => row.id !== twin?.id).map((row) => (row.id === lineId ? next : row));
-		return this.view(await this.carts.save(cart));
+		return this.view(await this.carts.save(cart), reach);
 	}
 
 	async remove(lineId: string, owner: CartOwner): Promise<CartView> {
 		const cart = await this.find(owner);
 		if (!cart?.lines.some((row) => row.id === lineId)) throw new NotFoundException('Cart not found');
 		cart.lines = cart.lines.filter((row) => row.id !== lineId);
-		return this.view(await this.carts.save(cart));
+		return this.view(await this.carts.save(cart), await this.reachOf(owner));
 	}
 
 	private async find(owner: CartOwner): Promise<Cart | null> {
@@ -177,8 +189,8 @@ export class CartLinesService {
 		};
 	}
 
-	private async price(line: CartLine): Promise<PricedCartLine> {
-		const read = await this.catalog.cartRead(line.productId);
+	private async price(line: CartLine, reach: StockReach): Promise<PricedCartLine> {
+		const read = await this.catalog.cartRead(line.productId, reach);
 		if (!read?.page) throw new NotFoundException('Product not found');
 		const priced = priceCartLine(read.page, line);
 		if (!priced.ok) {
@@ -189,8 +201,19 @@ export class CartLinesService {
 		return priced.line;
 	}
 
-	private async view(cart: Cart | null): Promise<CartView> {
-		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line)));
+	/**
+	 * The stock a bag is read against: the website's, with the pieces its shopper's own unpaid orders keep. An order staff
+	 * made for them is not one of those: Pay never goes back to it or takes its place.
+	 */
+	private async reachOf({ principal }: CartOwner): Promise<StockReach> {
+		if (principal?.audience !== 'storefront') return 'website';
+		const waiting = await this.orders.listKeepingPieces(principal.userId);
+		const kept = piecesKept(waiting.filter((order) => order.channel === 'shop'));
+		return kept.length ? { kept } : 'website';
+	}
+
+	private async view(cart: Cart | null, reach: StockReach): Promise<CartView> {
+		const lines = await Promise.all((cart?.lines ?? []).map((line) => this.lineView(line, reach)));
 		return CartView.parse({
 			id: cart?.id ?? null,
 			currency: 'INR',
@@ -237,9 +260,9 @@ export class CartLinesService {
 		};
 	}
 
-	private async lineView(line: CartLine): Promise<CartViewLine> {
+	private async lineView(line: CartLine, reach: StockReach): Promise<CartViewLine> {
 		if (line.giftCard) return this.giftCardView(line, line.giftCard);
-		const read = await this.catalog.cartRead(line.productId);
+		const read = await this.catalog.cartRead(line.productId, reach);
 		const page = read?.page;
 		const priced = page ? priceCartLine(page, line) : null;
 		const identity = {
@@ -285,6 +308,7 @@ export class CartLinesService {
 			variantLabel,
 			available,
 			basePriceINR,
+			...(row.sale ? { sale: row.sale } : {}),
 			unitPriceINR,
 			mrpINR,
 			soldBy: row.soldBy,
@@ -304,7 +328,9 @@ export class CartLinesService {
 				variantId: child.variantId,
 				variantLabel: child.variantLabel,
 				quantity: child.quantity,
+				...(child.soldBy ? { soldBy: child.soldBy } : {}),
 				priceINR: child.priceINR,
+				...(child.sale ? { sale: child.sale } : {}),
 				mrpINR: child.mrpINR,
 			})),
 			setHeading: page.bundle?.heading ?? null,
@@ -326,6 +352,15 @@ export function imageOf(page: CatalogProductPage, productId: string): CatalogPag
 	if (piece) return piece.image;
 	const frees = [...items.flatMap((item) => item.freeWith?.items ?? []), ...(page.freeWith?.items ?? [])];
 	return frees.find((item) => item.productId === productId)?.image ?? null;
+}
+
+/**
+ * The variation a line is kept under: the one its price was worked out for, never the id as it was sent. A product
+ * with no variations is priced as itself (no variation), whatever id came with the request, so the bag, the order made
+ * from it and the lines of a merged guest bag all name the same thing and equal choices stay one line.
+ */
+function pricedVariation(row: PricedCartLine): CartLine['variationId'] {
+	return row.variationId;
 }
 
 /** Defaults spelled out, so a line chosen by hand and one left on its default are the same line. */

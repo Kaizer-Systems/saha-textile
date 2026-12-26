@@ -12,8 +12,8 @@ import { claimsFrom, planFrom } from './plan-and-claims.js';
 
 /**
  * Offers go by the person's own consent record (consent brief, approved 23 Dec 2026): a customer's by their id, a
- * guest's by the email; an offer SMS only to an Indian mobile, in the promotional hours of the dated rule data; never a
- * marketing WhatsApp message (there is no switch for it).
+ * guest's by the email; an offer SMS to a mobile of any country, only inside its country's sending window (owner,
+ * 24 Dec 2026); never a marketing WhatsApp message (there is no switch for it).
  */
 const record = (over: Partial<MarketingConsent>): MarketingConsent => ({
 	id: 'mc_1',
@@ -27,7 +27,21 @@ const record = (over: Partial<MarketingConsent>): MarketingConsent => ({
 	...over,
 });
 
-const build = (records: { byCustomer?: MarketingConsent | null; byGuest?: MarketingConsent | null }, now: string) => {
+/** The window as core works it out: here, open for an Indian mobile from 09:00 to 21:00 India time, and for a UK one by day. */
+const indiaAndUk = {
+	openFor: vi.fn(async (mobile: string, at: Date) => {
+		const hour = mobile.startsWith('+91')
+			? (at.getUTCHours() * 60 + at.getUTCMinutes() + 330) / 60
+			: at.getUTCHours();
+		return hour >= 9 && hour < 21;
+	}),
+};
+
+const build = (
+	records: { byCustomer?: MarketingConsent | null; byGuest?: MarketingConsent | null },
+	now: string,
+	smsWindow: typeof indiaAndUk | null = indiaAndUk,
+) => {
 	const appended: Record<string, unknown>[] = [];
 	const updates: Record<string, unknown>[] = [];
 	const outbox = {
@@ -65,6 +79,7 @@ const build = (records: { byCustomer?: MarketingConsent | null; byGuest?: Market
 		offers,
 		fetchImpl,
 		now: () => new Date(now),
+		...(smsWindow ? { smsWindow } : {}),
 	});
 	return { adapter, offers, updates, fetchImpl };
 };
@@ -96,7 +111,7 @@ describe('offers go by the consent record', () => {
 		);
 	});
 
-	it('sends an offer SMS to an Indian mobile with SMS offers on, only in promotional hours', async () => {
+	it('sends an offer SMS to a mobile of any country with SMS offers on, only inside its country’s window', async () => {
 		const customer = record({ sms: { state: 'on', since: DAY, address: '+919876543210', eventId: 'e2' } });
 		const sms = offer({
 			channel: 'sms',
@@ -106,17 +121,21 @@ describe('offers go by the consent record', () => {
 		});
 		const day = build({ byCustomer: customer }, DAY);
 		expect((await day.adapter.send(sms)).status).toBe('sent');
+		expect(indiaAndUk.openFor).toHaveBeenCalledWith('+919876543210', new Date(DAY));
 		const night = build({ byCustomer: customer }, NIGHT);
 		expect((await night.adapter.send(sms)).status).toBe('suppressed_no_consent');
 		expect(night.updates[0]).toMatchObject({ errorMessage: 'Outside promotional SMS hours' });
 		expect(night.fetchImpl).not.toHaveBeenCalled();
+		// 17:00 in London is inside the UK's window, though it is 22:30 in India: the UK number goes.
 		const abroad = build(
-			{ byCustomer: record({ sms: { state: 'on', since: DAY, address: '+447700900123', eventId: 'e3' } }) },
-			DAY,
+			{ byCustomer: record({ sms: { state: 'on', since: DAY, address: '+447400123456', eventId: 'e3' } }) },
+			NIGHT,
 		);
-		expect((await abroad.adapter.send({ ...sms, destination: '+447700900123' })).status).toBe(
-			'suppressed_no_consent',
-		);
+		expect((await abroad.adapter.send({ ...sms, destination: '+447400123456' })).status).toBe('sent');
+		// With no window to read, no offer SMS goes.
+		const noWindow = build({ byCustomer: customer }, DAY, null);
+		expect((await noWindow.adapter.send(sms)).status).toBe('suppressed_no_consent');
+		expect(noWindow.fetchImpl).not.toHaveBeenCalled();
 	});
 
 	it('never sends a marketing WhatsApp message', async () => {

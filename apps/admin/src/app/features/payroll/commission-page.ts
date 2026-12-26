@@ -4,13 +4,15 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { COMMISSION_KEYS, CommissionGateway, commissionProblemKey } from '@core/commission/commission.gateway';
-import { shortDate } from '@core/purchasing/purchasing-format';
+import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { currentMonth } from './attendance-page';
@@ -33,12 +35,6 @@ const PILL: Record<CommissionEntryStatus, string> = {
 export function commissionMoney(amountINR: number): string {
 	const text = Math.abs(amountINR).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	return `${amountINR < 0 ? '−' : ''}₹${text}`;
-}
-
-/** The last day of a month, `YYYY-MM-DD`. */
-export function monthEnd(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
 
 /** A statement line that earned on a bill and was cut to nothing before it was paid (a return, a changed salesman). */
@@ -65,6 +61,7 @@ export class CommissionPage {
 	private readonly router = inject(Router);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
+	private readonly notifier = inject(NotificationService);
 
 	/** My commission: the reader's own statement, with no way to the others'. */
 	readonly mine = this.route.snapshot.data['mine'] === true;
@@ -121,6 +118,30 @@ export class CommissionPage {
 	readonly day = shortDate;
 	readonly cutToNothing = cutToNothing;
 	readonly pill = (standing: CommissionEntryStatus) => `status-${PILL[standing]}`;
+
+	/** A file is being made: the Print buttons wait, so a second click makes no second file. */
+	readonly printing = signal(false);
+
+	/**
+	 * Print (picture d1): the statement of everyone listed, each from a new page; Print statement (d2, My commission):
+	 * this person's. Both on the active commission statement format (Settings › Document formats).
+	 */
+	async print(): Promise<void> {
+		if (this.printing()) return;
+		const month = this.month();
+		const whole = !this.mine && !this.employeeId();
+		this.printing.set(true);
+		try {
+			const file = whole
+				? this.gateway.statementsPdf(month)
+				: this.gateway.statementPdf(this.mine ? null : this.employeeId(), month);
+			saveBlob(`commission-statement${whole ? 's' : ''}-${month}.pdf`, await firstValueFrom(file));
+		} catch {
+			this.notifier.showError(this.transloco.translate('payroll_problem_failed'));
+		} finally {
+			this.printing.set(false);
+		}
+	}
 
 	monthWords(month: string): string {
 		return monthLabel(month, this.transloco.getActiveLang());

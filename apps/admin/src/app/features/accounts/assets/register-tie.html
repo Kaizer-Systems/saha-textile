@@ -1,0 +1,118 @@
+<div class="mt-4">
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'assets_tie' | transloco }}</h5>
+			<small class="text-muted">{{ 'assets_tie_sub' | transloco }}</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			@if (eve(); as e) {
+			<button
+				type="button"
+				class="btn btn-sm btn-outline"
+				id="tie_eve"
+				(click)="on.set(e)"
+			>
+				{{ 'assets_tie_eve' | transloco: { day: day(e) } }}
+			</button>
+			}
+			<app-date-box
+				boxId="tie_on"
+				field="booksView.asAt"
+				[label]="'date' | transloco"
+				[required]="true"
+				[(value)]="on"
+			/>
+		</div>
+	</div>
+	<ng-template
+		#difference
+		let-paise
+	>
+		@if (paise) {
+		<span class="text-warning">{{ money(paise) }}</span>
+		} @else {
+		<i
+			class="ri-check-line"
+			[title]="'assets_tie_agrees' | transloco"
+		></i>
+		}
+	</ng-template>
+	@if (tie.data(); as t) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-name">{{ 'assets_tie_ledger' | transloco }}</th>
+					<th class="holds-count">{{ 'assets_tie_assets' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_tie_register' | transloco }}</th>
+					<th class="holds-money">{{ 'assets_tie_books' | transloco }}</th>
+					<th class="holds-text">{{ 'assets_tie_difference' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of t.ledgers; track row.ledgerId) {
+				<tr>
+					<td>
+						<a
+							class="name-lines"
+							[routerLink]="['/accounts/ledgers', row.ledgerId]"
+							[title]="row.name"
+						>
+							{{ row.name }}
+						</a>
+					</td>
+					<td>{{ row.assets }}</td>
+					<td class="text-nowrap">{{ money(row.registerPaise) }}</td>
+					<td class="text-nowrap">{{ money(row.booksPaise) }}</td>
+					<td class="text-nowrap">
+						<ng-container
+							[ngTemplateOutlet]="difference"
+							[ngTemplateOutletContext]="{ $implicit: row.differencePaise }"
+						/>
+					</td>
+				</tr>
+				} @if (t.accumulated; as a) {
+				<tr id="tie_accumulated">
+					<td>
+						@if (a.ledgerId) {
+						<a [routerLink]="['/accounts/ledgers', a.ledgerId]">
+							{{ 'assets_tie_accumulated' | transloco }}
+						</a>
+						} @else { {{ 'assets_tie_accumulated' | transloco }} }
+					</td>
+					<td></td>
+					<td class="text-nowrap">{{ money(a.registerPaise) }}</td>
+					<td class="text-nowrap">{{ money(a.booksPaise) }}</td>
+					<td class="text-nowrap">
+						<ng-container
+							[ngTemplateOutlet]="difference"
+							[ngTemplateOutletContext]="{ $implicit: a.differencePaise }"
+						/>
+					</td>
+				</tr>
+				} @else {
+				<tr>
+					<td>{{ 'assets_tie_accumulated' | transloco }}</td>
+					<td
+						class="text-muted"
+						colspan="4"
+					>
+						{{ 'assets_tie_unknown' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="text-muted d-block mt-2">
+		{{ 'assets_tie_note' | transloco }} @if (older.data()?.total) { {{ 'assets_tie_older' | transloco }}
+		<a
+			id="tie_older"
+			routerLink="/accounts/vouchers/before-books"
+		>
+			{{ 'assets_tie_older_open' | transloco }}
+		</a>
+		}
+	</small>
+	}
+</div>

@@ -5,64 +5,54 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
-import { Select2, type Select2Option } from 'ng-select2-component';
+import { phoneCodesFor, splitPhone as readPhone, type CountryLists } from '@saha-textile/core-domain/countries';
+import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { StorefrontAuthGateway, type PendingSignupView } from '@core/auth/auth-gateway';
+import { StorefrontAuthGateway, type PendingSignupView, type StartSignupInput } from '@core/auth/auth-gateway';
+import { OpenSignupTab } from '@core/auth/open-signup-tab';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
 import { ACCOUNT_LINK_REFUSALS, accountLinkWords, consentLocale, newRequestKey } from '@core/consent/consent-words';
+import { injectCountryList } from '@core/geo/geo.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { SearchFromStartDirective } from '@shared/directives/search-from-start.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { refusedCountry } from '@shared/util/country-rows';
+import { phoneCodeOptions } from '@shared/util/phone-code-options';
 import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
-
-import * as data from '../../../shared/data/country-code';
 
 import type { ActivationReadResponse } from '@saha-textile/contracts';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
 
-/**
- * The dial codes the picker offers, longest first so `+1` never wins over `+91`.
- *
- * Read out of the same list the `select2` renders, so the two can never disagree about which
- * codes exist. Groups are filtered out — the list is flat today, and a hand-maintained parallel
- * array would be the thing that goes stale.
- */
-const DIAL_CODES: readonly string[] = [
-	...new Set(
-		data.countryCodes
-			.filter((option): option is Select2Option => 'value' in option)
-			.map((option) => String(option.value)),
-	),
-].sort((a, b) => b.length - a.length);
+/** The API's answer when it holds no sign-up for this browser any more. */
+const SIGNUP_ENDED = 'signup_expired';
 
 /**
  * Splits an E.164 number back into the two controls that produced it.
  *
- * The API stores one string; the form holds a dial-code picker and a digits field. Resuming a
- * signup after a reload therefore has to undo the join, and it has to try the LONGEST codes
- * first — `+91` and `+1` both prefix an Indian number, and matching the short one leaves a
- * picker set to the United States and eight extra digits in the phone field.
+ * The API stores one string; the form holds a phone-code picker and a digits field. Resuming a
+ * signup after a reload therefore has to undo the join, by the codes of the list the picker shows
+ * (the calling codes themselves while that list has not come).
  *
  * An unrecognised prefix keeps the whole value in the digits field rather than guessing. Wrong
  * and visible beats wrong and plausible: the person can see what it is holding and correct it,
  * and the number is re-verified before it can mean anything.
  */
-function splitPhone(e164: string): { country_code: string; phone: string } {
-	const digits = e164.startsWith('+') ? e164.slice(1) : e164;
-	const dialCode = DIAL_CODES.find((code) => digits.startsWith(code) && digits.length > code.length);
-	return dialCode
-		? { country_code: dialCode, phone: digits.slice(dialCode.length) }
-		: { country_code: '91', phone: digits };
+function splitPhone(e164: string, lists: CountryLists): { country_code: string; phone: string } {
+	const split = readPhone(e164, lists);
+	return split
+		? { country_code: split.phoneCode, phone: split.number }
+		: { country_code: '91', phone: e164.replace('+', '') };
 }
 
 /** What a text control holds, or empty when it holds nothing (a reset control holds null). */
@@ -81,7 +71,8 @@ function typedText(value: unknown): string {
  * screen that could claim somebody else's address.
  *
  * No account exists until both identifiers are proven, so "submit" is the LAST step rather
- * than the only one, and it sends no email or phone at all.
+ * than the only one, and it sends no email or phone at all. It does send the name, as it stands in
+ * the box then: a name proves nothing, and it may be typed after everything else.
  *
  * ## The screen asks what is already in flight, before it renders anything
  *
@@ -124,6 +115,7 @@ function typedText(value: unknown): string {
 		Breadcrumb,
 		ReactiveFormsModule,
 		Select2,
+		SearchFromStartDirective,
 		Button,
 		RouterLink,
 		TranslocoModule,
@@ -148,7 +140,13 @@ export class Register {
 
 	public form: FormGroup;
 	public breadcrumb = translatedBreadcrumb(this.activation ? 'activate_account' : 'sign_in');
-	public codes = data.countryCodes;
+
+	private readonly countries = injectCountryList();
+	/** The code of a number the server already holds (a signup being resumed, an activation link): always in the list. */
+	private readonly savedCode = signal('91');
+	/** The phone codes of the countries we offer (Settings, Countries we don't offer). */
+	public readonly codes = computed(() => phoneCodeOptions(phoneCodesFor(this.countries(), [this.savedCode()])));
+
 	public tnc = new FormControl(false, [Validators.requiredTrue]);
 	/** The one optional offers box: unticked, read when Sign Up (or Activate Account) is pressed. */
 	public offers = new FormControl(false);
@@ -164,6 +162,8 @@ export class Register {
 	public readonly busyField = signal<'email' | 'phone' | null>(null);
 	/** Stable refusal code from the API, rendered as a translated message. */
 	public readonly refusal = signal<string | null>(null);
+	/** The country a refusal names ("We don't offer …"). */
+	public readonly refusalWords = signal<{ country?: string }>({});
 	/** Set when a verified identifier turned out to already have an account. */
 	public readonly existingAccount = signal(false);
 	/**
@@ -218,7 +218,7 @@ export class Register {
 	/**
 	 * The provider buttons belong on an EMPTY registration page and nowhere else.
 	 *
-	 * Not merely incoherent inside a signup in progress — destructive. `POST /signup/start`
+	 * Not merely incoherent inside a signup in progress — destructive. A provider's round trip
 	 * REPLACES the record for this browser, so a Google click halfway through a signup discards
 	 * whatever has already been proven, including a phone number the person waited for a code on.
 	 *
@@ -255,6 +255,9 @@ export class Register {
 	 * because the signup SUCCEEDED must not send a `DELETE` for a record the server consumed.
 	 */
 	private finalised = false;
+
+	/** Says to this browser's other tabs that the sign-up is open here too, so none of them ends it by being left. */
+	private readonly tab = new OpenSignupTab();
 
 	constructor() {
 		this.isBrowser = isPlatformBrowser(this.platformId);
@@ -313,7 +316,7 @@ export class Register {
 			const view = await firstValueFrom(this.gateway.readActivation(token));
 			this.activationView.set(view);
 			this.form.patchValue({ name: view.displayName ?? '', email: view.email ?? '' });
-			if (view.phone) this.form.patchValue(splitPhone(view.phone));
+			if (view.phone) this.showPhone(view.phone);
 		} catch (error) {
 			await this.leaveActivation(refusalCode(error, 'link_invalid'));
 		}
@@ -399,14 +402,19 @@ export class Register {
 	 */
 	private adopt(pending: PendingSignupView): void {
 		this.signup.set(pending);
+		this.tab.hold();
 
 		// `patchValue`, not `setValue`: the person may already have typed something into a field
 		// the server has nothing for, and the answer to a partial record is not an empty form.
+		// A typed name always stays: the record knows only the one the sign-up began with.
 		this.form.patchValue({
-			name: pending.displayName ?? this.form.getRawValue().name ?? '',
+			name: typedText(this.form.getRawValue().name) || (pending.displayName ?? ''),
 			email: pending.email.value ?? this.form.getRawValue().email ?? '',
 		});
-		if (pending.phone.value) this.form.patchValue(splitPhone(pending.phone.value));
+		// The name may be left for last, with nothing pressed beside it: once both are proven, its box says when it is
+		// missing or can't be used, since Sign Up waits for it.
+		if (pending.complete) this.form.get('name')?.markAsTouched();
+		if (pending.phone.value) this.showPhone(pending.phone.value);
 
 		for (const field of ['email', 'phone'] as const) {
 			const availableAt = pending[field].resendAvailableAt;
@@ -414,7 +422,29 @@ export class Register {
 			else this.resend[field].reset();
 		}
 
-		this.applyOriginRules(pending);
+		this.applyOriginRules(pending.origin, pending.email.locked);
+	}
+
+	/**
+	 * The server holds no sign-up for this page any more: its time ran out, or another tab finished it.
+	 *
+	 * The page goes back to its start with what was typed, so the next Verify begins a new sign-up, and the provider
+	 * buttons can begin one too.
+	 */
+	private ended(): void {
+		this.signup.set(null);
+		void this.tab.release();
+		for (const field of ['email', 'phone'] as const) {
+			this.resend[field].reset();
+			this.editing[field].set(false);
+		}
+		this.applyOriginRules('password', false);
+	}
+
+	/** Shows why something was refused; a sign-up that has ended is let go as well. */
+	private showRefusal(code: string): void {
+		if (code === SIGNUP_ENDED) this.ended();
+		this.refusal.set(code);
 	}
 
 	/**
@@ -425,7 +455,7 @@ export class Register {
 	 * server says a code went out — and goes away again if the person edits the field afterwards,
 	 * because that code was for the old value.
 	 */
-	/** Reopens a verified field for editing. Nothing is sent and the proof stands until Verify. */
+	/** Reopens a verified field for editing. Nothing is sent and the proof stands until another value is verified. */
 	changeField(field: 'email' | 'phone'): void {
 		this.editing[field].set(true);
 	}
@@ -446,10 +476,10 @@ export class Register {
 	 * doing the refusing is not on screen. Angular excludes disabled controls from validity, so
 	 * disabling is what makes the template's `@if` truthful.
 	 */
-	private applyOriginRules(pending: PendingSignupView): void {
+	private applyOriginRules(origin: PendingSignupView['origin'], emailLocked: boolean): void {
 		const password = this.form.get('password');
 		const confirmation = this.form.get('password_confirmation');
-		if (pending.origin === 'password') {
+		if (origin === 'password') {
 			password?.enable({ emitEvent: false });
 			confirmation?.enable({ emitEvent: false });
 		} else {
@@ -461,7 +491,7 @@ export class Register {
 		// control is the same statement the `locked` flag makes on the server, in the one place
 		// somebody could otherwise type over it.
 		const email = this.form.get('email');
-		if (pending.email.locked) email?.disable({ emitEvent: false });
+		if (emailLocked) email?.disable({ emitEvent: false });
 		else email?.enable({ emitEvent: false });
 	}
 
@@ -476,13 +506,22 @@ export class Register {
 	 * request they did not make, and the record TTLs out regardless — the `DELETE` only makes the
 	 * ending prompt, so that a half-finished signup does not resume days later on a shared
 	 * machine showing somebody else's verified address.
+	 *
+	 * While another tab of this browser has the same sign-up on screen, leaving this one ends nothing:
+	 * the last tab to be left does.
 	 */
 	leaveSignup(): void {
 		const pending = this.signup();
-		if (this.finalised || !pending) return;
+		if (!pending) return;
+		if (this.finalised) {
+			void this.tab.release();
+			return;
+		}
 		this.signup.set(null);
-		void firstValueFrom(this.gateway.discardSignup());
-		void this.revokeAbandonedGoogleGrant(pending);
+		void this.tab.leave(() => {
+			void firstValueFrom(this.gateway.discardSignup());
+			void this.revokeAbandonedGoogleGrant(pending);
+		});
 	}
 
 	/**
@@ -547,7 +586,7 @@ export class Register {
 		if (!signedIn) {
 			this.existingAccountField.set(null);
 			this.existingAccount.set(false);
-			this.refusal.set(this.error() ?? 'registration_failed');
+			this.showRefusal(this.error() ?? 'registration_failed');
 			return;
 		}
 		// The record is spent, so leaving this screen must not try to abandon it.
@@ -569,6 +608,19 @@ export class Register {
 		const field = this.existingAccountField();
 		this.clearRefusal();
 		if (field) this.changeField(field);
+	}
+
+	/** The server's reason beside the form; "We don't offer …" with the country in the page's language. */
+	private refuse(error: unknown): void {
+		this.refusalWords.set(refusedCountry(error, this.transloco.getActiveLang()));
+		this.showRefusal(refusalCode(error, 'registration_failed'));
+	}
+
+	/** A number the server holds, in the two boxes it was typed in. */
+	private showPhone(e164: string): void {
+		const split = splitPhone(e164, this.countries());
+		this.savedCode.set(split.country_code);
+		this.form.patchValue(split);
 	}
 
 	get passwordMatchError() {
@@ -593,10 +645,50 @@ export class Register {
 	}
 
 	/**
+	 * What the first Verify sends: only what is filled in.
+	 *
+	 * The fields are verified one at a time, so the other box is often still empty, or shows an error of
+	 * its own. It is left out then, never sent as empty text or a bare dial code, and its own Verify
+	 * brings it.
+	 */
+	private filledIn(): StartSignupInput {
+		const { email, phone } = this.form.controls;
+		return {
+			email: email.valid ? this.emailValue() : undefined,
+			phone: phone.valid ? this.phoneValue() : undefined,
+			displayName: typedText(this.form.getRawValue().name).trim() || undefined,
+		};
+	}
+
+	/**
+	 * The open sign-up holding this field's value, or a new one: there is none yet, or it has ended meanwhile.
+	 *
+	 * One begun with Google or Facebook is never begun again from here: it would lose the identity it was for without a
+	 * word. The page says it has ended, and offers the provider's button again.
+	 */
+	private async signupHolding(field: 'email' | 'phone'): Promise<PendingSignupView> {
+		const open = this.signup();
+		if (open) {
+			// Another value clears that field's proof server-side, which is why the value is sent
+			// before the code rather than alongside it. The same value keeps it.
+			const value = field === 'email' ? this.emailValue() : this.phoneValue();
+			try {
+				return await firstValueFrom(this.gateway.updateSignupField(field, value));
+			} catch (error) {
+				if (open.origin !== 'password' || refusalCode(error, 'registration_failed') !== SIGNUP_ENDED)
+					throw error;
+				this.ended();
+			}
+		}
+		return firstValueFrom(this.gateway.startSignup(this.filledIn()));
+	}
+
+	/**
 	 * Starts or resumes the signup, then sends a code for one field.
 	 *
-	 * Starting is idempotent per browser: the server keys the pending record on a cookie, so a
-	 * second tab continues the same signup rather than racing it.
+	 * The server keys the pending record on a cookie, so a second tab continues the same signup: the
+	 * email or phone it shares with the first keeps its proof and its wait, and a different one is
+	 * verified anew. A field proved in the other tab comes back verified, and no code is sent.
 	 */
 	async verify(field: 'email' | 'phone'): Promise<void> {
 		const control = this.form.get(field);
@@ -606,27 +698,12 @@ export class Register {
 		this.busyField.set(field);
 		this.clearRefusal();
 		try {
-			if (!this.signup()) {
-				this.adopt(
-					await firstValueFrom(
-						this.gateway.startSignup({
-							email: this.emailValue(),
-							phone: this.phoneValue(),
-							displayName: String(this.form.getRawValue().name ?? '') || undefined,
-						}),
-					),
-				);
-			} else {
-				// Editing clears that field's proof server-side, which is why the value is sent
-				// before the code rather than alongside it.
-				const value = field === 'email' ? this.emailValue() : this.phoneValue();
-				this.adopt(await firstValueFrom(this.gateway.updateSignupField(field, value)));
-			}
+			this.adopt(await this.signupHolding(field));
 			this.adopt(await firstValueFrom(this.gateway.requestSignupOtp(field)));
 			// Reopened for editing and now re-sent: the field is waiting on its code, not being edited.
 			this.editing[field].set(false);
 		} catch (error) {
-			this.refusal.set(refusalCode(error, 'registration_failed'));
+			this.refuse(error);
 		} finally {
 			this.busyField.set(null);
 		}
@@ -656,7 +733,7 @@ export class Register {
 				this.refusal.set(result.accountUsable ? 'signup_identifier_taken' : 'account_not_accessible');
 			}
 		} catch (error) {
-			this.refusal.set(refusalCode(error, 'registration_failed'));
+			this.refuse(error);
 		} finally {
 			this.busyField.set(null);
 		}
@@ -665,7 +742,7 @@ export class Register {
 	/**
 	 * Creates the account.
 	 *
-	 * Sends the password, the terms box and the offers box: no identifier. Every identifier comes
+	 * Sends the name as it stands now, the password, the terms box and the offers box: no identifier. Every identifier comes
 	 * from what the server verified, so there is nothing here for a tampered form to substitute at
 	 * the moment an account is minted. On the activation page, activates instead.
 	 */
@@ -673,6 +750,11 @@ export class Register {
 		this.form.markAllAsTouched();
 		if (this.activation) return this.activate();
 		if (this.tnc.invalid || !this.canSubmit() || this.pending()) return;
+		const box = this.form.get('name');
+		const displayName = typedText(box?.value).trim();
+		// Spaces alone are no name: emptied, the box says that one is required.
+		if (!displayName) box?.setValue('');
+		if (box?.invalid) return;
 
 		this.clearRefusal();
 		// Undefined rather than an empty string for a social origin: the API branches on whether
@@ -680,6 +762,7 @@ export class Register {
 		// for a credential the flow never asked anybody to choose.
 		const password = this.needsPassword() ? String(this.form.getRawValue().password ?? '') : undefined;
 		const created = await this.authStore.finaliseSignup({
+			displayName,
 			password,
 			termsAccepted: true,
 			offers: this.offers.value === true,
@@ -691,7 +774,7 @@ export class Register {
 			// place a refusal at this last step is ever explained.
 			const code = this.error() ?? 'registration_failed';
 			this.existingAccount.set(code === 'signup_identifier_taken');
-			this.refusal.set(code);
+			this.showRefusal(code);
 			return;
 		}
 

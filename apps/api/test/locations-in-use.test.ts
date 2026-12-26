@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { type AdminUserLocations, Location, type LocationWrite } from '@saha-textile/contracts';
 import type {
 	CompanyRepository,
@@ -9,6 +8,9 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 
 import { LocationsService } from '../src/locations/locations.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('location_problem_');
 
 /**
  * Brief 26 B7, B8: a location that needs a bank account, a location switched off only once nothing is open or held
@@ -52,7 +54,15 @@ const company = {
 	getRegistration: async () => null,
 } as unknown as CompanyRepository;
 const shop = { get: async () => null, save: async () => undefined } as unknown as ShopDetailsRepository;
-const admin = { userId: 'usr_owner', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
+// The Administrator, as the session guard marks them.
+const admin = {
+	userId: 'usr_owner',
+	sessionId: 's',
+	audience: 'admin',
+	role: 'admin',
+	administrator: true,
+	permissions: ['stock.cost'],
+} as never;
 const roles = { findByKey: async (key: string) => (key === 'administrator' ? { id: 'role_admin' } : null) } as never;
 const assignments = {
 	findActive: async (userId: string, roleId: string) =>
@@ -181,17 +191,18 @@ describe('locations that need a bank account (B7)', () => {
 
 describe('switching a location off (B8)', () => {
 	const busy: LocationUse = { openSheets: 1, stockUnits: 8, staff: 4, openTransfers: 0, openOrders: 3 };
-	const refusal = 'location_problem:in_use:open_cash_sheet=1,stock_held=8,staff_there=4,open_orders=3';
+	const refusal = {
+		status: 400,
+		response: {
+			issues: [{ code: 'in_use', params: { open_cash_sheet: 1, stock_held: 8, staff_there: 4, open_orders: 3 } }],
+		},
+	};
 
 	it('refuses while anything is open or held there, naming each with its count, by the switch or the form', async () => {
 		const h = build({ use: busy });
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH'));
-		await expect(h.service.setActive('loc_1', false, 'usr_owner')).rejects.toThrow(
-			new BadRequestException(refusal),
-		);
-		await expect(h.service.update('loc_1', write({ active: false }), 'usr_owner')).rejects.toThrow(
-			new BadRequestException(refusal),
-		);
+		await expect(h.service.setActive('loc_1', false, 'usr_owner')).rejects.toMatchObject(refusal);
+		await expect(h.service.update('loc_1', write({ active: false }), 'usr_owner')).rejects.toMatchObject(refusal);
 		expect(h.usage).toHaveBeenCalledWith('loc_1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 		expect(h.repo.rows.get('loc_1')?.active).toBe(true);
 	});
@@ -237,9 +248,10 @@ describe('removing a named shift (B8)', () => {
 			],
 		});
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH', { shifts: [morning, evening] }));
-		await expect(h.service.update('loc_1', write({ shifts: [morning] }), 'usr_owner')).rejects.toThrow(
-			new BadRequestException('location_problem:shift_in_use:Evening=Priya;Rahul'),
-		);
+		await expect(h.service.update('loc_1', write({ shifts: [morning] }), 'usr_owner')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'shift_in_use', params: { shift: 'Evening', people: 'Priya, Rahul' } }] },
+		});
 	});
 
 	it('removes a shift nobody still there works, and keeps the rest', async () => {

@@ -8,8 +8,10 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_LIST_KEYS, AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
+import { refusalWords } from '@core/accounts/books-refusal';
+import { everyRow } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, downloadCsv, openPdf, rupees } from '@core/purchasing/purchasing-format';
+import { downloadCsv, openPdf, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ADJUST_REASONS } from '@features/stock/adjust-popup';
@@ -20,6 +22,7 @@ import { Table } from '@shared/ui/table/table';
 
 import { LIST_COLUMNS, listCell, viewLink, type ListKind } from './accounts-list-columns';
 import { accountsHint, accountsRange } from './accounts-period';
+import { BeforeBooksTab } from './before-books-tab';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { AccountsListQuery, AccountsListRow, AccountsListTab } from '@saha-textile/contracts';
@@ -134,7 +137,7 @@ export const CSV_HEAD = [
  */
 @Component({
 	selector: 'app-accounts-list-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, Table, ExportMenu],
+	imports: [BeforeBooksTab, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, Table, ExportMenu],
 	templateUrl: './accounts-list-page.html',
 })
 export class AccountsListPage {
@@ -215,6 +218,7 @@ export class AccountsListPage {
 			columns: columns.map((column) => ({
 				title: column.title,
 				dataField: column.field,
+				holds: column.holds,
 				...(column.align ? { align: column.align } : {}),
 			})),
 			rowActions: [
@@ -318,35 +322,34 @@ export class AccountsListPage {
 		);
 	}
 
-	/** Export CSV: every row of the chip, period and search, page by page. */
+	/** Every row of the chip, period and search, a hundred at a time: the exports hold them all. */
+	private everything(): Promise<AccountsListRow[]> {
+		const query = { ...this.query(), pageSize: 100 };
+		return everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }));
+				return { rows: items, total };
+			},
+			(row) => `${row.tab}:${row.id}`,
+		);
+	}
+
+	/** Export CSV: every row of the chip, period and search. */
 	exportCsv(): Promise<void> {
-		return this.run(async () => {
-			const rows: AccountsListRow[] = [];
-			for (let page = 1; ; page++) {
-				const part = await firstValueFrom(this.fetch({ ...this.query(), page, pageSize: 100 }));
-				rows.push(...part.items);
-				if (rows.length >= part.total || !part.items.length) break;
-			}
-			this.save(rows, 'all');
-		});
+		return this.run(async () => this.save(await this.everything(), 'all'));
 	}
 
 	/** EX1: every row of the chip, period and search, for the Export menu (CSV, Excel or PDF). */
 	readonly exportSource = async (): Promise<ExportSource> => {
-		const rows: AccountsListRow[] = [];
-		for (let page = 1; ; page++) {
-			const part = await firstValueFrom(this.fetch({ ...this.query(), page, pageSize: 100 }));
-			rows.push(...part.items);
-			if (rows.length >= part.total || !part.items.length) break;
-		}
-		const t = (key: string) => this.transloco.translate(key);
 		const { from, to } = this.query();
+		const rows = await this.everything();
+		const t = (key: string) => this.transloco.translate(key);
 		return {
 			fileName: `${this.kind()}-all-${from}-${to}`,
 			title: t(`al_title_${this.kind()}`),
 			header: CSV_HEAD.map(t),
 			rows: csvRows(rows, t),
-			filters: [{ label: t('al_period'), value: `${from} – ${to}` }],
+			filters: [{ label: t('al_period'), period: { from, to } }],
 			area: 'accounts',
 		};
 	};
@@ -362,10 +365,13 @@ export class AccountsListPage {
 		try {
 			await work();
 		} catch (error) {
-			const problem = apiProblem(error, this.transloco.translate('purchasing_action_failed'));
-			this.notifier.showError(
-				problem === 'nothing_to_print' ? this.transloco.translate('al_problem_nothing_to_print') : problem,
+			const { key, params } = refusalWords(
+				error,
+				'al_problem_',
+				(word, values) => this.transloco.translate(word, values),
+				{ failed: 'purchasing_action_failed' },
 			);
+			this.notifier.showError(this.transloco.translate(key, params));
 		} finally {
 			this.busy.set(false);
 		}

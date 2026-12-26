@@ -38,9 +38,11 @@ if ! swap_apps "$target"; then
 	restore_data_secrets "$target" "$before"
 	die 'The previous release did not start: the current one is still serving.'
 fi
-rm -rf "$before"
 ln -sfn "$target" "$CURRENT"
 ln -sfn "$leaving" "$PREVIOUS"
+# Only once it is live: a server that stops before the switch puts them back itself (bin/boot.sh).
+rm -rf "$before"
+rm -f "$target/.retired"
 say 'Rollback finished'
 sync_agent "$target" || warn 'The server agent step stopped early. The rollback is done all the same.'
 sync_scaler "$target"

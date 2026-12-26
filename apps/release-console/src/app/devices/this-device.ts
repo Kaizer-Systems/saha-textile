@@ -14,6 +14,7 @@ import type {
 	CreationTicket,
 	Device,
 	DevicesView,
+	PasskeySignInAnswer,
 	PhonePasskey,
 	RequestTicket,
 } from '@saha-textile/release-console-contracts';
@@ -102,11 +103,11 @@ export class ThisDevice {
 		return this.api.signInOptions(this.id());
 	}
 
-	/** Signs in with this device's passkey: answers the new session. */
-	async signIn(ticket: RequestTicket): Promise<string> {
+	/** Signs in with this device's passkey, which also says whose it is: answers the new session. */
+	async signIn(ticket: RequestTicket): Promise<PasskeySignInAnswer> {
 		const answer = await this.api.passkeySignIn(ticket.ticket, await getPasskey(ticket.options));
 		if (answer.device !== this.id()) this.remember({ id: answer.device, passkey: true, word: this.word() });
-		return answer.session;
+		return answer;
 	}
 
 	/** A device check's passkey request, fetched while the dialog waits for the tap. */

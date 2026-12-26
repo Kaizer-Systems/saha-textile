@@ -35,6 +35,8 @@ describe('globeFormat', () => {
 		expect(format.day('2026-12-02')).toBe('2 Dec 2026');
 		expect(format.when('2026-12-01T20:05:00.000Z')).toBe('2 Dec, 1:35 am');
 		expect(format.when('2026-12-02T16:55:00.000Z')).toBe('2 Dec, 10:25 pm');
+		// An order keyed later: its day, and no time.
+		expect(format.when('2026-12-02')).toBe('2 Dec');
 	});
 });
 
@@ -80,7 +82,8 @@ describe('globeSource', () => {
 					{
 						id: 'o2',
 						orderNumber: 'ST-2',
-						createdAt: '2026-12-01T09:00:00.000Z',
+						createdAt: '2026-11-30T18:30:00.000Z',
+						orderedOn: '2026-12-01',
 						buyerName: '',
 						totalINR: 900,
 						status: 'placed',
@@ -120,7 +123,7 @@ describe('globeSource', () => {
 				{
 					id: 'o2',
 					no: 'ST-2',
-					when: '2026-12-01T09:00:00.000Z',
+					when: '2026-12-01',
 					who: 'Walk-in',
 					amount: 900,
 					status: 'S:placed',

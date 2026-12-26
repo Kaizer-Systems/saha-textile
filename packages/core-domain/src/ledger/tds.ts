@@ -5,11 +5,15 @@ import type {
 	TdsChallan,
 	TdsChoice,
 	TdsDeduction,
-	TdsPayableRow,
 	TdsQuote,
 } from '@saha-textile/contracts';
 
-import { financialYearMonths, financialYearOf } from '../payroll/income-tax';
+import { monthPlus } from '../days/days';
+import { incomeTaxDeducted } from '../payroll/payslip-edits';
+import { roundMoney } from '../pricing/money';
+import { incomeTaxYearOf } from '../templates/law-values';
+import { entriesInForce } from '../templates/rule-lookup';
+import { challanRow, sameTdsRow, tdsRowOf, tdsRowsOf, type LinedDeduction } from './tds-rows';
 
 /**
  * Brief 26 B2, B3: TDS on payments to suppliers. The sections come from the TDS sections rule set (RS-TDS) in force;
@@ -130,66 +134,85 @@ export function tdsQuote(
 }
 
 /**
- * The first day of the financial year a day falls in (its first month as `financialYearMonths` reads the year): from it
- * a section's yearly limit is counted.
+ * What a payment counts for against a section's limits: its share of its paper before GST, to the paisa, since TDS is
+ * worked on the value before GST. Money with no paper behind it yet (an advance) counts whole.
  */
-export function financialYearStart(day: string): string {
-	return `${financialYearMonths(financialYearOf(day.slice(0, 7)))[0] as string}-01`;
+export function beforeGst(paidINR: number, paper: { taxableINR: number; totalINR: number } | null): number {
+	if (!paper || paper.totalINR <= 0) return paidINR;
+	return roundMoney((paidINR * Math.min(paper.taxableINR, paper.totalINR)) / paper.totalINR);
 }
 
-/** Salary TDS's section: 392 of the Income-tax Act 2025 from April 2026, 192 of the 1961 Act before it. */
-export function salaryTdsCode(month: string): string {
-	return month >= '2026-04' ? '392' : '192';
+/**
+ * Audit A-69: what a person paying is told when a payment crosses the year's limit: the year's earlier payments that
+ * carried no TDS under the section, and the TDS on them and this payment together. Null when there are none, when the
+ * payment crosses no yearly limit, or where only the part above the limit is taxed.
+ */
+export function earlierUntaxed(
+	choice: Pick<TdsChoice, 'limits' | 'onExcess' | 'deductAt'>,
+	quote: { applies: boolean; ratePercent: number },
+	input: { baseINR: number; paidThisYearINR: number; taxedThisYearINR: number },
+): { amountINR: number; wholeINR: number; wholeTdsINR: number } | null {
+	const year = choice.limits.find((limit) => limit.per === 'year');
+	if (!year || !quote.applies || choice.onExcess || choice.deductAt === 'year_or_tenancy_end') return null;
+	if (input.paidThisYearINR + input.baseINR <= year.limitINR) return null;
+	const amountINR = roundMoney(Math.max(0, input.paidThisYearINR - input.taxedThisYearINR));
+	if (!amountINR) return null;
+	const wholeINR = roundMoney(amountINR + input.baseINR);
+	return { amountINR, wholeINR, wholeTdsINR: Math.round((wholeINR * quote.ratePercent) / 100) };
+}
+
+/**
+ * The first day of income tax's year a day falls in, from which a section's yearly limit is counted: the year is the
+ * law years rule set's (RS-YEARS `income_tax_year_start`, read by the day itself), never a month written here. Null
+ * when no entry is in force on the day.
+ */
+export function financialYearStart(day: string, years: readonly TaxRuleEntry[]): string | null {
+	return incomeTaxYearOf(years, day)?.from ?? null;
+}
+
+/** The twelve months of a law year, in order, from its first day (`incomeTaxYearOf`'s answer). */
+export function monthsOfYear(year: { from: string }): string[] {
+	return Array.from({ length: 12 }, (_, i) => monthPlus(year.from, i));
+}
+
+/**
+ * The section salary TDS of a month goes under: the code of the TDS sections rule set's `salary` entry (RS-TDS) in
+ * force on the month's first day, the day a run's salary TDS is dated. Null when no such entry is installed: the caller
+ * refuses rather than name a section itself.
+ */
+export function salaryTdsCode(entries: readonly TaxRuleEntry[], month: string): string | null {
+	const entry = entriesInForce(entries, `${month}-01`).find((each) => each.tds?.effect === 'salary');
+	return entry ? entry.code : null;
 }
 
 /**
  * REQUEST-37: each posted payroll run's TDS as one deduction of its month, so TDS payable lists salary TDS beside the
- * payments' and its challan is recorded the same way (a draft or merely approved run has posted nothing yet).
+ * payments' and its challan is recorded the same way (a draft or merely approved run has posted nothing yet). The
+ * section each month goes under is the caller's (`salaryTdsCode` on the rule set it has installed).
  */
 export function salaryTdsDeductions(
 	runs: readonly Pick<PayrollRun, 'month' | 'status' | 'rows'>[],
+	codeOf: (month: string) => string,
 ): Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[] {
 	return runs
 		.filter((run) => run.status === 'posted' || run.status === 'paid')
 		.map((run) => ({
 			date: `${run.month}-01`,
-			code: salaryTdsCode(run.month),
-			amountINR: run.rows.reduce((sum, row) => sum + row.tdsPaise, 0) / 100,
+			// The tax the run took: each TDS line and each tax adjustment added to a payslip (both are on TDS payable).
+			amountINR: run.rows.reduce((sum, row) => sum + incomeTaxDeducted(row), 0) / 100,
 			reversed: false,
 		}))
-		.filter((deduction) => deduction.amountINR > 0);
+		.filter((deduction) => deduction.amountINR > 0)
+		.map((deduction) => ({ ...deduction, code: codeOf(deduction.date.slice(0, 7)) }));
 }
 
 /**
- * B3: each month and section's TDS, what is due, and the challans that paid it, newest first. The due day is the TDS
- * due-date rules' for the month (`tdsDueOn` of RS-TDS-DUE), never a date written here.
+ * A challan identification number as it is compared: its letters and digits in capitals, so the same challan typed
+ * with spaces, dashes or small letters is the same challan. A challan stands once for its row of TDS payable and this
+ * key.
  */
-export function tdsPayableRows(
-	deductions: readonly Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[],
-	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'cin' | 'paidOn' | 'amountINR'>[],
-	dueOn: (month: string) => string,
-): TdsPayableRow[] {
-	const rows = new Map<string, TdsPayableRow>();
-	const row = (month: string, code: string) => {
-		const key = `${month}|${code}`;
-		const found = rows.get(key) ?? {
-			month,
-			code,
-			deductedINR: 0,
-			dueOn: dueOn(month),
-			paidINR: 0,
-			challans: [],
-		};
-		rows.set(key, found);
-		return found;
-	};
-	for (const d of deductions.filter((x) => !x.reversed)) row(d.date.slice(0, 7), d.code).deductedINR += d.amountINR;
-	for (const c of challans) {
-		const r = row(c.month, c.code);
-		r.paidINR += c.amountINR;
-		r.challans.push({ cin: c.cin, paidOn: c.paidOn, amountINR: c.amountINR });
-	}
-	return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || a.code.localeCompare(b.code));
+export function challanCinKey(cin: string): string {
+	return cin.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 /**
@@ -210,29 +233,76 @@ export function tdsChallanPosting(
 }
 
 /**
- * Audit 2, C-12 (12 Dec 2026): the deductions a challan pays, for the 26Q's challan column. The month's challans of
- * the section (this one too) pay its deductions oldest first; a deduction already tied keeps its challan, a reversed
- * one frees what it held, and a deduction the money left over cannot cover in full waits for the next challan.
+ * Audit 2, C-12: which challan pays each deduction of a month and section, for the 26Q's challan column. Each row of
+ * TDS payable (a line of the section, a class of payee) is matched on its own: a challan of exactly one deduction's
+ * amount pays that one, then the standing challans pay the rest oldest first, the first paid challan first; a deduction
+ * already tied keeps its challan, a reversed one frees what it held, and one the money left over cannot cover in full
+ * waits, with those after it, for the next challan. A deduction paid from the last of one challan and the first of the next is named by the one that completed
+ * it. A challan that can't be placed on a row (`challanRow`) keeps what it was tied to and takes nothing new. Worked
+ * out again whenever a challan or a deduction of the month and section changes.
  */
-export function deductionsToTie(
-	deductions: readonly Pick<TdsDeduction, 'id' | 'date' | 'code' | 'amountINR' | 'reversed' | 'challanId'>[],
-	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'amountINR'>[],
+export function challanTies(
+	deductions: readonly (LinedDeduction & Pick<TdsDeduction, 'id' | 'challanId'>)[],
+	challans: readonly (Pick<TdsChallan, 'id' | 'month' | 'code' | 'amountINR' | 'paidOn' | 'undone'> &
+		Partial<Pick<TdsChallan, 'line' | 'payee'>>)[],
 	month: string,
 	code: string,
-): string[] {
-	const ofMonth = deductions.filter((d) => d.date.slice(0, 7) === month && d.code === code && !d.reversed);
+): { deductionId: string; challanId: string }[] {
+	const standing = challans.filter((c) => c.month === month && c.code === code && !c.undone);
+	return tdsRowsOf(deductions, month, code).flatMap((row) =>
+		rowTies(
+			deductions.filter((d) => !d.reversed && sameTdsRow(tdsRowOf(d), row)),
+			standing.filter((c) => {
+				const pays = challanRow(c, deductions);
+				return !!pays && sameTdsRow(pays, row);
+			}),
+		),
+	);
+}
+
+/** The ties of one row, from its own deductions and challans. */
+function rowTies(
+	ofRow: readonly Pick<TdsDeduction, 'id' | 'date' | 'amountINR' | 'challanId'>[],
+	challans: readonly Pick<TdsChallan, 'id' | 'amountINR' | 'paidOn'>[],
+): { deductionId: string; challanId: string }[] {
 	const paise = (inr: number) => Math.round(inr * 100);
-	const paid = challans
-		.filter((c) => c.month === month && c.code === code)
-		.reduce((sum, c) => sum + paise(c.amountINR), 0);
-	let free = paid - ofMonth.filter((d) => d.challanId).reduce((sum, d) => sum + paise(d.amountINR), 0);
-	const tie: string[] = [];
-	for (const d of ofMonth.filter((x) => !x.challanId)) {
-		if (paise(d.amountINR) > free) break;
-		free -= paise(d.amountINR);
-		tie.push(d.id);
+	const paying = [...challans].sort((a, b) => a.paidOn.localeCompare(b.paidOn));
+	const left = paying.map(
+		(c) =>
+			paise(c.amountINR) -
+			ofRow.filter((d) => d.challanId === c.id).reduce((sum, d) => sum + paise(d.amountINR), 0),
+	);
+	// A challan named by more than it paid completed a deduction the ones before it began: those are spent, and what
+	// they had left went into it.
+	left.forEach((amount, i) => {
+		if (amount >= 0) return;
+		left[i] = left.slice(0, i + 1).reduce((sum, one) => sum + one, 0);
+		left.fill(0, 0, i);
+	});
+	const ties: { deductionId: string; challanId: string }[] = [];
+	const waiting = ofRow.filter((x) => !x.challanId).sort((a, b) => a.date.localeCompare(b.date));
+	// A challan nothing has been matched to yet, of exactly one deduction's amount, was recorded for that deduction.
+	paying.forEach((challan, i) => {
+		const own = waiting.findIndex((d) => left[i] === paise(challan.amountINR) && paise(d.amountINR) === left[i]);
+		if (own < 0) return;
+		left[i] = 0;
+		for (const d of waiting.splice(own, 1)) ties.push({ deductionId: d.id, challanId: challan.id });
+	});
+	let free = left.reduce((sum, amount) => sum + amount, 0);
+	let at = 0;
+	for (const d of waiting) {
+		let need = paise(d.amountINR);
+		if (need > free) break;
+		free -= need;
+		while (need > (left[at] as number)) {
+			need -= left[at] as number;
+			left[at] = 0;
+			at += 1;
+		}
+		left[at] = (left[at] as number) - need;
+		ties.push({ deductionId: d.id, challanId: (paying[at] as { id: string }).id });
 	}
-	return tie;
+	return ties;
 }
 
 /**

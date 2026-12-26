@@ -21,28 +21,54 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 170px">{{ 'asked' | transloco }}</th>
-					<th>{{ 'by' | transloco }}</th>
-					<th style="width: 260px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'qty_change' | transloco }}</th>
-					<th>{{ 'reason' | transloco }}</th>
+					<th
+						class="holds-moment"
+						style="width: 170px"
+					>
+						{{ 'asked' | transloco }}
+					</th>
+					<th class="holds-person">{{ 'by' | transloco }}</th>
+					<th
+						class="holds-name"
+						style="width: 260px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'qty_change' | transloco }}</th>
+					<th class="holds-text">{{ 'reason' | transloco }}</th>
 					@if (canSeeCost()) {
-					<th class="text-end">{{ 'value_at_cost' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value_at_cost' | transloco }}</th>
 					}
-					<th>{{ 'note_and_proof' | transloco }}</th>
-					<th style="width: 170px"></th>
+					<th class="holds-text">{{ 'note_and_proof' | transloco }}</th>
+					<th
+						class="holds-actions"
+						style="width: 170px"
+					></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (request of query.data()?.items ?? []; track request.id) {
 				<tr>
-					<td>{{ request.requestedAt | shortDateTime }}</td>
-					<td>{{ request.requestedByName ?? '—' }}</td>
+					<td [innerHTML]="request.requestedAt | shortDateTime | wholeNumbers"></td>
 					<td>
-						@if (request.kind === 'count') { {{ 'stock_count' | transloco }} {{ request.countNumber }} · {{
-						request.title }} } @else {
+						<span
+							class="name-lines"
+							[title]="request.requestedByName ?? '—'"
+						>
+							{{ request.requestedByName ?? '—' }}
+						</span>
+					</td>
+					<td>
+						@if (request.kind === 'count') {
+						<span
+							class="name-lines"
+							[title]="('stock_count' | transloco) + ' ' + request.countNumber + ' · ' + request.title"
+						>
+							{{ 'stock_count' | transloco }} {{ request.countNumber }} · {{ request.title }}
+						</span>
+						} @else {
 						<h6 class="mb-0">{{ request.title }}</h6>
-						<small class="text-muted">{{ request.sku }}</small>
+						<small class="text-muted text-nowrap">{{ request.sku }}</small>
 						}
 					</td>
 					<td class="text-end text-nowrap">
@@ -70,8 +96,9 @@
 					<td>
 						@if (request.kind === 'count' && request.countSummary; as summary) {
 						<span class="small">
-							{{ 'count_differences_line' | transloco: { differences: summary.differences, skus:
-							summary.skus } }}
+							@if (request.reverses) { {{ 'sa_hist_reverses' | transloco: { number: request.countNumber }
+							}}: {{ request.note }} } @else { {{ 'count_differences_line' | transloco: { differences:
+							summary.differences, skus: summary.skus } }} }
 						</span>
 						} @else {
 						<span class="small">{{ request.note }}</span>
@@ -123,7 +150,11 @@
 							</button>
 						</div>
 						} } @else if (request.number) {
-						<a [routerLink]="['/stock/adjustments', request.id]">{{ request.number }}</a>
+						<a
+							[routerLink]="request.kind === 'count' ? ['/stock-counts', request.countId] : ['/stock/adjustments', request.id]"
+						>
+							{{ request.number }}
+						</a>
 						}
 					</td>
 				</tr>

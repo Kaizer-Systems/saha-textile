@@ -1,3 +1,24 @@
+/**
+ * What a column holds: its `holds-*` class in assets/scss/components/_table.scss gives it its least and its most width,
+ * and whether it may take a second line.
+ */
+export type TableColumnKind =
+	| 'pick'
+	| 'picture'
+	| 'actions'
+	| 'count'
+	| 'entry'
+	| 'date'
+	| 'moment'
+	| 'money'
+	| 'number'
+	| 'pill'
+	| 'label'
+	| 'name'
+	| 'person'
+	| 'text'
+	| 'choice';
+
 export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	columns?: ITableColumn[];
 	rowActions?: ITableAction[];
@@ -10,10 +31,13 @@ export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	pickView?: (row: T) => ITablePickView;
 	/** The most rows one bulk action takes; past it the bar asks to act in two goes. */
 	maxPicks?: number;
-	/** The Actions column's width in pixels (split shipments v5: the orders list sets 96); left out, it shares the rest. */
-	actionsWidth?: number;
 	/** False hides the table's own bulk Delete, for a page whose own bulk actions include it. */
 	bulkDelete?: boolean;
+	/**
+	 * Narrower gaps between the columns (Bootstrap's `table-sm`), for a list of many short columns that would otherwise
+	 * scroll sideways on a desktop screen.
+	 */
+	compact?: boolean;
 }
 
 /** A ticked row as the selection chips and the picked list show it. */
@@ -65,8 +89,10 @@ export interface ITableColumn {
 	placeholder?: string;
 	/** Numbers sit right-aligned on one line (quantities, money). */
 	align?: 'end';
-	/** A set width in pixels: `theme-table` lays out fixed, so item columns need one. */
-	width?: number;
+	/** What the column holds, which decides its width. */
+	holds: TableColumnKind;
+	/** The cell is a link that emits this action with the row, instead of opening the row ("6 products" on a tag). */
+	action?: string;
 	/** A `switch` column: the row field holding a translation key shown as a pill beside it. */
 	labelField?: string;
 	/** A `switch` column: the row field holding that pill's `status-*` class. */

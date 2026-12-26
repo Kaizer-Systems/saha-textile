@@ -1,7 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	CreateCustomerAddressRequest,
 	CreateCustomerRequest,
 	type Customer,
 	type CustomerListResponse,
@@ -10,11 +9,13 @@ import {
 	DeletedCustomerListQuery,
 	LiveCustomerListQuery,
 	ResendCustomerActivationRequest,
-	UpdateCustomerAddressRequest,
+	SavedAddressPatch,
+	SavedAddressWrite,
 	UpdateCustomerRequest,
 } from '@saha-textile/contracts';
 import type { FastifyRequest } from 'fastify';
 
+import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -38,6 +39,8 @@ export class AdminCustomersController {
 	constructor(
 		private readonly customers: AdminCustomersService,
 		private readonly lifecycle: CustomerLifecycleService,
+		/** Adding and changing an address: the address book's checks, as `address-book` and both checkouts use. */
+		private readonly book: AddressBookService,
 	) {}
 
 	@Get()
@@ -95,12 +98,21 @@ export class AdminCustomersController {
 
 	@Patch(':customerId')
 	@RequirePermissions('customer.update')
-	@ApiOperation({ operationId: 'updateCustomer', summary: 'Patch customer profile fields' })
-	update(
+	@ApiOperation({
+		operationId: 'updateCustomer',
+		summary: 'Patch customer profile fields; a changed sign-in email or mobile is its own audited step',
+	})
+	async update(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(UpdateCustomerRequest)) body: UpdateCustomerRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.customers.update(customerId, body);
+		const { email, phone, ...profile } = body;
+		// The sign-in address is its own audited step (`CustomerLifecycleService.changeSignInAddress`); the directory
+		// service never writes it. It goes first, so a refused address leaves the rest of the form unsaved too.
+		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actorOf(principal, request));
+		return this.customers.update(customerId, profile);
 	}
 
 	@Delete(':customerId')
@@ -147,23 +159,30 @@ export class AdminCustomersController {
 
 	@Post(':customerId/addresses')
 	@RequirePermissions('customer.update')
-	@ApiOperation({ operationId: 'addCustomerAddress', summary: 'Add a saved address' })
-	addAddress(
+	@ApiOperation({
+		operationId: 'addCustomerAddress',
+		summary: 'Add a saved address, checked against the country rules',
+	})
+	async addAddress(
 		@Param('customerId') customerId: string,
-		@Body(new ZodValidationPipe(CreateCustomerAddressRequest)) body: CreateCustomerAddressRequest,
+		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
 	): Promise<Customer> {
-		return this.customers.addAddress(customerId, body);
+		await this.customers.get(customerId);
+		return this.book.add(customerId, body);
 	}
 
 	@Patch(':customerId/addresses/:addressId')
 	@RequirePermissions('customer.update')
-	@ApiOperation({ operationId: 'updateCustomerAddress', summary: 'Patch a saved address' })
+	@ApiOperation({
+		operationId: 'updateCustomerAddress',
+		summary: 'Change some fields of a saved address; the whole address is checked again',
+	})
 	updateAddress(
 		@Param('customerId') customerId: string,
 		@Param('addressId') addressId: string,
-		@Body(new ZodValidationPipe(UpdateCustomerAddressRequest)) body: UpdateCustomerAddressRequest,
+		@Body(new ZodValidationPipe(SavedAddressPatch)) body: SavedAddressPatch,
 	): Promise<Customer> {
-		return this.customers.updateAddress(customerId, addressId, body);
+		return this.book.patch(customerId, addressId, body);
 	}
 
 	@Delete(':customerId/addresses/:addressId')

@@ -1,4 +1,4 @@
-import { type Type } from '@angular/core';
+import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -7,11 +7,12 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
 
 import { LineSearch, exactMatch } from './line-search';
 import { ReasonPopup } from './reason-popup';
 import { ScanPopup } from './scan-popup';
-import { exportSupplierStatement, recordSupplierPayment } from './supplier-actions';
+import { exportSupplierStatement, recordSupplierPayment, setAgainstAdvance } from './supplier-actions';
 import { VariantGrid } from './variant-grid';
 
 import type { PurchaseItemOption, SupplierSummary } from '@saha-textile/contracts';
@@ -175,6 +176,22 @@ describe('ReasonPopup', () => {
 		await page.confirm();
 		expect(page.error()).toBe('purchasing_action_failed');
 	});
+
+	it('asks the day too where the caller wants one, and waits until it is picked', () => {
+		const { page } = render(ReasonPopup);
+		const value = signal('2026-12-25');
+		page.start({
+			title: 't',
+			label: 'l',
+			confirm: 'c',
+			act: vi.fn(),
+			day: { label: 'd', field: 'setOff.undoneOn', record: 'biz_1', value },
+		});
+		page.reason.set('Wrong business');
+		expect(page.canConfirm()).toBe(true);
+		value.set('');
+		expect(page.canConfirm()).toBe(false);
+	});
 });
 
 describe('ScanPopup', () => {
@@ -309,7 +326,7 @@ describe('supplier actions', () => {
 		const entries = vi
 			.fn()
 			.mockReturnValueOnce(throwError(() => new Error('down')))
-			.mockReturnValueOnce(of({ items: [bill('pe_0', '2026-11-01', 0)] }))
+			.mockReturnValueOnce(of({ items: [bill('pe_0', '2026-11-01', 0)], total: 1 }))
 			.mockReturnValueOnce(
 				of({
 					items: [
@@ -317,14 +334,16 @@ describe('supplier actions', () => {
 						bill('pe_2', '2026-11-05', 200),
 						bill('pe_3', '2026-11-01', 300, 'draft'),
 					],
+					total: 3,
 				}),
 			)
-			.mockReturnValueOnce(of({ items: [bill('pe_1', '2026-11-20', 500)] }));
+			.mockReturnValueOnce(of({ items: [bill('pe_1', '2026-11-20', 500)], total: 1 }));
 		const started: unknown[] = [];
 		const results = [Promise.resolve({ saved: true }), Promise.reject(new Error('closed'))];
 		const deps = {
 			gateway: { entries } as never,
 			expenseBills: { list: () => of([]) } as never,
+			openings: null,
 			modals: {
 				open: () => ({
 					componentInstance: { start: (bills: unknown) => started.push(bills) },
@@ -349,10 +368,10 @@ describe('supplier actions', () => {
 			'payment_saved',
 		);
 		await recordSupplierPayment('sup_1', deps);
-		// Suppliers, purchase entries and expense bills are read again after a saved payment.
+		// Suppliers, purchase entries, expense bills and businesses are read again after a saved payment.
 		expect(
 			(deps.queryClient as { invalidateQueries: ReturnType<typeof vi.fn> }).invalidateQueries,
-		).toHaveBeenCalledTimes(3);
+		).toHaveBeenCalledTimes(4);
 	});
 
 	it("lists the supplier's posted expense bills with something left beside the purchase entries, oldest due first", async () => {
@@ -389,8 +408,9 @@ describe('supplier actions', () => {
 		);
 		const started: unknown[] = [];
 		await recordSupplierPayment('sup_1', {
-			gateway: { entries: () => of({ items: [entry] }) } as never,
+			gateway: { entries: () => of({ items: [entry], total: 1 }) } as never,
 			expenseBills: { list } as never,
+			openings: null,
 			modals: {
 				open: () => ({
 					componentInstance: { start: (bills: unknown) => started.push(bills) },
@@ -415,6 +435,159 @@ describe('supplier actions', () => {
 				supplierId: 'sup_1',
 			},
 		]);
+	});
+});
+
+describe('bills from before the books started, and money paid ahead', () => {
+	const entry = (
+		id: string,
+		dueOn: string,
+		leftINR: number,
+		number: string | null = `PE/${id}`,
+		status = 'posted',
+	) => ({
+		id,
+		number,
+		billNumber: 'B1',
+		billDate: '2026-11-02',
+		totalINR: 5_000,
+		paidINR: 5_000 - leftINR,
+		leftINR,
+		dueOn,
+		status,
+	});
+	const opening = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		side: 'payable',
+		kind: 'bill',
+		status: 'standing',
+		number: `NT/${id}`,
+		date: '2026-02-10',
+		dueOn: '2026-02-25',
+		amountINR: 47_200,
+		paidINR: 20_000,
+		version: 2,
+		...over,
+	});
+	const ITEMS = [
+		opening('1'),
+		opening('2', { dueOn: null, date: '2026-03-01' }),
+		opening('3', { paidINR: 47_200 }),
+		opening('4', { side: 'receivable' }),
+		opening('5', { kind: 'advance' }),
+		opening('6', { status: 'undone' }),
+	];
+	type Notifier = NotificationService & Record<'showSuccess' | 'showError', ReturnType<typeof vi.fn>>;
+	const deps = (started: unknown[][], result: Promise<unknown>, entries: () => unknown) => ({
+		gateway: { entries } as never,
+		expenseBills: { list: () => of([]) } as never,
+		openings: { list: vi.fn(() => of({ items: ITEMS, booksStartOn: '2026-04-01' })) } as never,
+		modals: {
+			open: () => ({
+				componentInstance: { start: (...args: unknown[]) => started.push(args) },
+				result,
+			}),
+		} as never,
+		notifier: { showSuccess: vi.fn(), showError: vi.fn() } as never as Notifier,
+		queryClient: { invalidateQueries: vi.fn() } as never,
+		t: (k: string) => k,
+	});
+	const all = () =>
+		of({ items: [entry('a', '2026-11-20', 2_100), entry('d', '2026-01-01', 100, 'PE/d', 'draft')], total: 2 });
+
+	it('offers what is left of each opening bill to pay, oldest due first, with the paper it is paid through', async () => {
+		const started: unknown[][] = [];
+		await recordSupplierPayment('sup_1', deps(started, Promise.reject(new Error('closed')), all));
+		expect((started[0]?.[0] as { id: string }[]).map(({ id }) => id)).toEqual(['1', '2', 'a']);
+		expect((started[0]?.[0] as unknown[])[0]).toEqual({
+			id: '1',
+			number: 'NT/1',
+			billNumber: 'NT/1',
+			totalINR: 47_200,
+			paidINR: 20_000,
+			leftINR: 27_200,
+			opening: { businessId: 'sup_1', version: 2 },
+		});
+	});
+
+	it('sets an advance against an entry or an opening bill, and says so when there is none', async () => {
+		const started: unknown[][] = [];
+		const supplier = { id: 'sup_1', name: 'Nila Traders' };
+		const saved = deps(started, Promise.resolve({ advanceHeldINR: 0 }), () =>
+			of({ items: [entry('a', '2026-11-20', 2_100, null), entry('p', '2026-11-01', 0)], total: 2 }),
+		);
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, saved)).resolves.toBe(true);
+		expect(started[0]).toEqual([
+			supplier,
+			'payable',
+			5_000,
+			[
+				{ kind: 'openingBill', id: '1', number: 'NT/1', leftINR: 27_200 },
+				{ kind: 'openingBill', id: '2', number: 'NT/2', leftINR: 27_200 },
+				{ kind: 'purchaseEntry', id: 'a', number: '', leftINR: 2_100 },
+			],
+			// The day money was first paid ahead: its use is dated from there.
+			'2026-11-01',
+		]);
+		await expect(
+			setAgainstAdvance(
+				supplier,
+				{ heldINR: 5_000, from: '2026-11-01' },
+				deps(started, Promise.reject(new Error('closed')), all),
+			),
+		).resolves.toBe(false);
+		const none = {
+			...deps(started, Promise.resolve(null), () => of({ items: [], total: 0 })),
+			openings: { list: () => of({ items: [], booksStartOn: null }) } as never,
+		};
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, none)).resolves.toBe(false);
+		expect((none.notifier as { showSuccess: ReturnType<typeof vi.fn> }).showSuccess).toHaveBeenCalledWith(
+			'ahead_no_bill',
+		);
+		const down = deps(started, Promise.resolve(null), () => throwError(() => new Error('down')));
+		await expect(setAgainstAdvance(supplier, { heldINR: 5_000, from: '2026-11-01' }, down)).resolves.toBe(false);
+		// The global notice has said why a read failed.
+		expect(down.notifier.showError).not.toHaveBeenCalled();
+		expect(started).toHaveLength(2);
+	});
+
+	it('offers every unpaid entry of a supplier with more than one page of them, the oldest due first', async () => {
+		// The newest entry comes first on the list, so the oldest due, the one to pay first, is on the last page.
+		const rows = Array.from({ length: 230 }, (_, i) =>
+			entry(`e${i}`, new Date(Date.UTC(2027, 0, 230 - i)).toISOString().slice(0, 10), 100),
+		);
+		const entries = vi.fn((query: { page: number; pageSize: number }) =>
+			of({ items: rows.slice((query.page - 1) * query.pageSize, query.page * query.pageSize), total: 230 }),
+		);
+		const started: unknown[][] = [];
+		const closed = () => deps(started, Promise.reject(new Error('closed')), entries as never);
+		const nothingEarlier = { list: () => of({ items: [], booksStartOn: null }) } as never;
+		await recordSupplierPayment('sup_1', { ...closed(), openings: nothingEarlier });
+		await setAgainstAdvance(
+			{ id: 'sup_1', name: 'Nila' },
+			{ heldINR: 5_000, from: null },
+			{ ...closed(), openings: nothingEarlier },
+		);
+		const oldestFirst = rows.map(({ id }) => id).reverse();
+		expect((started[0]?.[0] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
+		expect((started[1]?.[3] as { id: string }[]).map(({ id }) => id)).toEqual(oldestFirst);
+		expect(entries.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 3, 1, 2, 3]);
+	});
+
+	it('opens no popup on a list that kept changing under it, and says to try again', async () => {
+		const started: unknown[][] = [];
+		const changing = deps(started, Promise.resolve(null), () =>
+			of({ items: [entry('a', '2026-11-20', 2_100)], total: 2 }),
+		);
+		await recordSupplierPayment('sup_1', changing);
+		await expect(
+			setAgainstAdvance({ id: 'sup_1', name: 'Nila' }, { heldINR: 5_000, from: null }, changing),
+		).resolves.toBe(false);
+		expect(changing.notifier.showError.mock.calls).toEqual([
+			['purchasing_action_failed'],
+			['purchasing_action_failed'],
+		]);
+		expect(started).toEqual([]);
 	});
 });
 

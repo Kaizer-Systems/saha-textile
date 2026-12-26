@@ -10,13 +10,15 @@ import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { everyRow } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { openPdf } from '@core/purchasing/purchasing-format';
+import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { exportRequest } from '@shared/ui/export-menu/export-menu';
+import { exportRefusal, exportRequest } from '@shared/ui/export-menu/export-menu';
 
 /** K1's chips, as drawn: every location, the warehouses, the stores, and the ones switched off. */
 export const LOCATION_CHIPS = ['all', 'warehouses', 'stores', 'inactive'] as const;
@@ -53,6 +55,8 @@ export class LocationsListPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	readonly canEdit = computed(() => this.auth.permissions().includes('location.edit'));
+	/** Stock at cost is drawn only for someone who holds See stock cost; the server sends it to no one else. */
+	readonly seesCost = computed(() => this.auth.permissions().includes('stock.cost'));
 	readonly query = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.gateway.list()),
@@ -112,30 +116,54 @@ export class LocationsListPage {
 	async printStock(l: LocationRow): Promise<void> {
 		this.printing.set(l.id);
 		try {
-			const lines = [];
-			for (let page = 1; ; page += 1) {
-				const got = await firstValueFrom(this.gateway.stockHere(l.id, { page, pageSize: 100 }));
-				lines.push(...got.items);
-				if (!got.items.length || lines.length >= got.total) break;
-			}
+			const lines = await everyRow(
+				async (page) => {
+					const { items, total } = await firstValueFrom(
+						this.gateway.stockHere(l.id, { page, pageSize: 100 }),
+					);
+					return { rows: items, total };
+				},
+				(line) => line.variantId,
+			);
 			const t = (key: string) => this.transloco.translate(key);
+			const cost = this.seesCost();
 			const request = exportRequest(
 				{
 					fileName: `stock-${l.shortCode}`,
-					title: `${t('location_page_stock_value')} · ${l.name}`,
-					header: [t('item'), 'SKU', t('on_hand'), t('held'), t('free_to_sell'), t('value')],
-					rows: lines.map((s) => [s.title, s.sku, s.onHand, s.held, s.free, s.valuePaise / 100]),
-					kinds: { 2: 'number', 3: 'number', 4: 'number', 5: 'money' },
+					// The Value column, and "at cost" in the title, only for someone who holds See stock cost. At a location
+					// the reader can only look at the server sends no cost, and the column stays empty.
+					title: `${t(cost ? 'location_page_stock_value' : 'location_tab_stock')} · ${l.name}`,
+					header: [
+						t('item'),
+						'SKU',
+						t('on_hand'),
+						t('held'),
+						t('free_to_sell'),
+						...(cost ? [t('value')] : []),
+					],
+					rows: lines.map((s) => [
+						s.title,
+						s.sku,
+						s.onHand,
+						s.held,
+						s.free,
+						...(cost ? [typeof s.valuePaise === 'number' ? s.valuePaise / 100 : null] : []),
+					]),
+					kinds: { 2: 'number', 3: 'number', 4: 'number', ...(cost ? { 5: 'money' as const } : {}) },
 				},
 				'pdf',
+				t,
 			);
 			openPdf(
 				await firstValueFrom(
-					this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, { responseType: 'blob' }),
+					this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, {
+						...PAGE_EXPLAINS_ERRORS,
+						responseType: 'blob',
+					}),
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`export_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(exportRefusal(error, this.transloco));
 		} finally {
 			this.printing.set(null);
 		}

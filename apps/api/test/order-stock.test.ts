@@ -3,6 +3,9 @@ import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { OrderStock } from '../src/admin-orders/order-stock';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
 const line = (over: Record<string, unknown>) => ({
 	productId: 'p1',
@@ -222,7 +225,6 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 				} as never,
 				{ listForProduct: async () => [{ id: 'v_base', isBaseVariant: true }] } as never,
 				{} as never,
-				null,
 				{ get: async () => ({ mode }) } as never,
 				{
 					list: async () => [

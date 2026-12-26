@@ -1,6 +1,8 @@
 import { opsJobsSchema } from '@saha-textile/release-console-contracts';
 import { scalerSaleEventsSchema } from '@saha-textile/release-console-contracts/scaler';
 
+import { opsHeaders } from './own-server.js';
+
 const MINUTE = 60_000;
 
 /**
@@ -12,13 +14,15 @@ export class OpsReader {
 		private readonly url: string,
 		private readonly token: string | undefined,
 		private readonly fetchFn: typeof fetch,
+		/** This server's name in the layout, which its calls are counted under; null on a layout of one server. */
+		private readonly server: () => Promise<string | null>,
 	) {}
 
 	private async get(path: string): Promise<unknown> {
 		if (!this.token) return null;
 		try {
 			const answer = await this.fetchFn(new URL(path, this.url), {
-				headers: { authorization: `Bearer ${this.token}` },
+				headers: await opsHeaders(this.token, this.server),
 				signal: AbortSignal.timeout(5_000),
 			});
 			if (answer.status === 404) return { missing: true };

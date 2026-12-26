@@ -18,8 +18,8 @@ describe('the admin’s date pipe', () => {
 		expect(date.transform(new Date('2026-11-15T08:35:00Z'), 'EEE, d MMM', '+0530')).toBe('Sun, 15 Nov');
 		expect(date.transform(Date.UTC(2026, 10, 15, 12), undefined, 'UTC')).toBe('Nov 15, 2026');
 		expect(date.transform('2026-11-15T12:00:00Z', 'MMMM y', 'UTC', 'en-US')).toBe('November 2026');
-		// Without a zone, the browser's own.
-		expect(date.transform('2026-07-15T12:00:00Z', 'y')).toBe('2026');
+		// Without a zone, India's: 20:00 in UTC is already the next day there.
+		expect(date.transform('2026-07-15T20:00:00Z', 'd MMM y')).toBe('16 Jul 2026');
 	});
 
 	it('follows a language switch at once, and works a date out again only when something changed', () => {

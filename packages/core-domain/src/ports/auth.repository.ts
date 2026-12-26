@@ -104,16 +104,25 @@ export interface AuthSessionRepository {
  */
 export interface OtpChallengeRepository {
 	findActive(identifierHash: string, purpose: OtpPurpose): Promise<OtpChallenge | null>;
-	/** Replaces any existing active challenge for the same (identifier × purpose). */
+	/**
+	 * Replaces any existing active challenge for the same (identifier × purpose), in ONE write: two
+	 * requests at the same moment leave one active challenge, the later one's, and neither fails.
+	 * Answers the challenge as stored; a replaced one keeps its id and gets everything else anew.
+	 */
 	upsertActive(challenge: OtpChallenge): Promise<OtpChallenge>;
 	/** Atomically increments attempts and returns the new count (for lockout decisions). */
 	incrementAttempts(challengeId: string): Promise<number>;
-	/** Atomically marks consumed; returns false when another request won the race. */
-	consume(challengeId: string, at: string): Promise<boolean>;
+	/**
+	 * Atomically marks consumed, only while the challenge still holds the code that was checked
+	 * (`provenCodeHash`). False when another request won the race, or a newer code replaced this
+	 * one between the check and this write.
+	 */
+	consume(challengeId: string, provenCodeHash: string, at: string): Promise<boolean>;
 	/**
 	 * Ends every open challenge that belongs to a subject — addressed to one of its identifiers
-	 * or issued for its id — so a code already in somebody's inbox stops working. Used when a
-	 * customer is soft-deleted. Returns how many were ended.
+	 * (as stored: the hash) or issued for its id — so a code already in somebody's inbox stops working.
+	 * Used when a customer is soft-deleted or their sign-in address changes. Joins the caller's
+	 * transaction. Returns how many were ended.
 	 */
 	revokeOpenFor(input: { userId: string; identifiers: string[] }, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -149,7 +158,7 @@ export interface PasswordResetTokenRepository {
 	endActivations(userId: string, at: string, how: 'used' | 'expired', exceptId?: string): Promise<number>;
 	/**
 	 * Spends every unused token for a user — password-reset and customer-activation links alike,
-	 * since activation reuses this store. Returns how many were spent.
+	 * since activation reuses this store. Joins the caller's transaction. Returns how many were spent.
 	 */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
@@ -160,7 +169,7 @@ export interface EmailVerificationTokenRepository {
 	consume(tokenHash: string, at: string): Promise<EmailVerificationToken | null>;
 	/** Reads a link by its hash without spending it, to tell the toast why it did nothing. */
 	findByHash(tokenHash: string): Promise<EmailVerificationToken | null>;
-	/** Spends every unused verification link for a user. Returns how many were spent. */
+	/** Spends every unused verification link for a user. Joins the caller's transaction. Returns how many were spent. */
 	revokeAllForUser(userId: string, at: string): Promise<number>;
 	deleteExpired(now: string): Promise<number>;
 }
@@ -220,6 +229,14 @@ export interface AuthRateLimitRepository {
 	 * `max`, on any number of API copies. A window that has run out starts again with this call.
 	 */
 	take(key: string, max: number, windowSeconds: number, now: string): Promise<{ allowed: boolean; count: number }>;
+	/**
+	 * Gives back one that `take` counted, in ONE atomic step, for a limit that counts wrong tries on something many
+	 * people share (a share link's password). The try is taken before the password is looked at, so tries sent together
+	 * get the limit between them; a right password then gives its one back, and no more, so a person who knows the
+	 * password never wipes what a guesser has used (`reset` would). Nothing is given back once the window has run out,
+	 * and the count never goes below nought.
+	 */
+	giveBack(key: string, now: string): Promise<void>;
 }
 
 /**
@@ -242,15 +259,23 @@ export interface CustomerAuthRepository {
 	 */
 	findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null>;
 	setPasswordHash(customerId: string, passwordHash: string): Promise<void>;
-	markEmailVerified(customerId: string, emailNormalized: string): Promise<void>;
 	/**
-	 * Writes a proven phone number and flags it verified, in one update.
-	 *
-	 * The counterpart to `markEmailVerified`, and it has to be one write for the same reason: a
-	 * value set in one statement and flagged in another leaves a window where the account carries
-	 * an unproven number that logs somebody in.
+	 * Marks the account's email as proved, only while the account still holds exactly the address that
+	 * was proved. The proof belongs to that ADDRESS, never to the account: a link or code sent to an
+	 * address the account has since left marks nothing and changes nothing. False when it holds another.
 	 */
-	markPhoneVerified(customerId: string, phone: string): Promise<void>;
+	markEmailVerified(customerId: string, provenEmail: string): Promise<boolean>;
+	/** The same for the mobile: marked only while the account still holds exactly `provenPhone`. */
+	markPhoneVerified(customerId: string, provenPhone: string): Promise<boolean>;
+	/**
+	 * Moves the account to an email that was just proved, value and flag in ONE write (a value set in one
+	 * statement and flagged in another leaves a moment when an unproved address signs somebody in), and
+	 * only while the account still holds `from`. False when it has moved meanwhile: nothing is written.
+	 * Joins the caller's transaction. Throws `DuplicateIdentifierError` when another account holds it.
+	 */
+	moveToProvenEmail(customerId: string, move: { from: string | null; to: string }): Promise<boolean>;
+	/** The same for the mobile. */
+	moveToProvenPhone(customerId: string, move: { from: string | null; to: string }): Promise<boolean>;
 	/**
 	 * Sets the account lifecycle status.
 	 *
@@ -328,7 +353,12 @@ export interface AdminUserAuthRepository {
 	bumpTokenVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
 	/** Invalidates every existing token's cached permission set. */
 	bumpPermissionsVersion(adminUserId: string, context?: TransactionContext): Promise<number>;
-	recordSuccessfulLogin(adminUserId: string, at: string): Promise<void>;
+	/**
+	 * Records the sign-in. A PASSWORD sign-in also ends a PIN lock and a suspended PIN: it is the proof both wait
+	 * for. A PIN sign-in ends neither: it may come from a browser counted apart, while the lock holds off somebody
+	 * else's guesses.
+	 */
+	recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void>;
 	/** Returns the new failure count so the caller can apply lockout policy. */
 	recordFailedPinAttempt(adminUserId: string): Promise<number>;
 	lockPinUntil(adminUserId: string, until: string): Promise<void>;

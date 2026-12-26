@@ -105,6 +105,18 @@ describe('fetchPaymentStatus', () => {
 		},
 	);
 
+	it('says a page only opened moves no money, and never says it while a bank is asked', async () => {
+		const reportOf = async (over: Record<string, string>) => {
+			const { fetch } = answering(apiSuccess(statusRecord(over)));
+			return testGateway(fetch).fetchPaymentStatus({ attemptId: 'attempt-1' });
+		};
+		expect(await reportOf({ order_status: 'Initiated' })).toMatchObject({ state: 'pending', onlyOpened: true });
+		expect(await reportOf({ order_status: 'Awaited' })).not.toHaveProperty('onlyOpened');
+		expect(await reportOf({ order_status: 'Initiated', order_fraud_status: 'High' })).not.toHaveProperty(
+			'onlyOpened',
+		);
+	});
+
 	it('gives the bank text for a failed or cancelled order', async () => {
 		for (const order_status of ['Unsuccessful', 'Aborted']) {
 			const record = statusRecord({ order_status, order_bank_response: 'Declined' });

@@ -121,32 +121,18 @@ export const RoleListResponse = z.object({ items: z.array(Role) });
 export type RoleListResponse = z.infer<typeof RoleListResponse>;
 
 /**
- * Permissions nothing uses yet (Users and Roles Q5, approved 22 Dec 2026): no screen and no server check reads them,
- * so the role page shows them greyed and the server refuses to add one to a role, to a person as an extra or to an
- * invitation. A code leaves this list in the change that starts using it. Roles made before the list existed lose
- * these codes at release (migration 0043), so a page that gains a server part later is not already open to them.
+ * How many people keep a See when a role is saved without it (`GET /admin/roles/:id/see-kept?without=a.index,b.index`):
+ * those whose extra permission needs it. The role page says it before the save; the save works it out again.
  */
-export const PERMISSIONS_NOT_IN_USE: readonly PermissionCode[] = [
-	'currency.create',
-	'currency.destroy',
-	'page_builder.draft_home',
-	'page_builder.go_live_home',
-	'page.create',
-	'page.destroy',
-	'point.credit',
-	'point.debit',
-	'point.index',
-	'question_and_answer.create',
-	'refund.create',
-	'refund.index',
-	'review.create',
-	'review.destroy',
-	'tax.create',
-	'tax.destroy',
-	'tax.edit',
-	'tax.index',
-	'withdraw_request.action',
-];
+export const RoleSeeKeptQuery = z.object({
+	without: z.preprocess(
+		(value) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value),
+		z.array(PermissionCode).min(1).max(PermissionCode.options.length),
+	),
+});
+export type RoleSeeKeptQuery = z.infer<typeof RoleSeeKeptQuery>;
+export const RoleSeeKeptResponse = z.object({ people: z.number().int().nonnegative() });
+export type RoleSeeKeptResponse = z.infer<typeof RoleSeeKeptResponse>;
 
 /**
  * A permission split out of older ones (Users and Roles round 2, and the two approvals of 23 Dec 2026). A role made

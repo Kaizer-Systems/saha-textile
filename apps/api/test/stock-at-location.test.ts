@@ -7,6 +7,9 @@ import { StockService } from '../src/purchasing/stock.service';
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('pur_problem_');
 
 /**
  * Found while writing the brief "Locations, refunds and money from abroad" (§1, approved 7 Dec 2026): a write-off
@@ -54,8 +57,6 @@ function writerWith(locations: { list: () => Promise<unknown[]> } | null) {
 		} as never,
 		{ createLayer: async (row: Record<string, unknown>) => void created.push(row) } as never,
 		{ findById: async () => null, save: async () => undefined } as never,
-		null,
-		null,
 		locations as never,
 	);
 	return { writer, moves, created };
@@ -136,8 +137,7 @@ describe('a write-off’s place and its books', () => {
 		const writer = {
 			facts: vi.fn(async () => stockFact),
 			// §2 (part 2): the change is judged on the location's own share; here every place holds all 8.
-			at: vi.fn(async (locationId: string) => ({ locationId, orUnplaced: false })),
-			splitAt: vi.fn(async () => new Map([['var_1', { onHand: 8, held: 0, reserved: 0 }]])),
+			stockAt: vi.fn(async () => ({ onHand: 8, held: 0, reserved: 0 })),
 			valueOf: vi.fn(async (_f: unknown, quantity: number, locationId: string | null) => ({
 				parts: [],
 				valueINR: quantity * 100,
@@ -155,7 +155,6 @@ describe('a write-off’s place and its books', () => {
 				layers: [],
 				locationId: c.locationId ?? 'loc_main',
 			})),
-			refreshShop: vi.fn(async () => undefined),
 		};
 		const saved: Record<string, unknown>[] = [];
 		const books = {
@@ -206,9 +205,13 @@ describe('a write-off’s place and its books', () => {
 	const owner = { userId: 'adm_1', permissions: ['stock.approve', 'stock.cost'] } as never;
 	const staff = { userId: 'adm_2', permissions: [] } as never;
 
-	it('happens at the place named (one in reach), else the header’s location, and is booked there', async () => {
+	it('happens at the place named (one in reach) and is booked there, never at one nobody chose', async () => {
 		const at = service(purchasePlaces({ locations: [MAIN, AGARTALA], scope: { current: 'loc_aga' } }));
-		await at.stock.adjust(write(), owner);
+		// The header's location is not a choice: the change itself says where.
+		await expect(at.stock.adjust(write(), owner)).rejects.toMatchObject({
+			response: { message: 'location_needed' },
+		});
+		await at.stock.adjust(write({ locationId: 'loc_aga' }), owner);
 		expect(at.writer.apply.mock.calls[0]?.[0]).toMatchObject({ locationId: 'loc_aga' });
 		expect(at.books.posted.mock.calls[0]?.[0]).toMatchObject({ locationId: 'loc_aga' });
 		expect(at.saved[0]).toMatchObject({ locationId: 'loc_aga', status: 'applied' });
@@ -222,7 +225,7 @@ describe('a write-off’s place and its books', () => {
 			purchasePlaces({ locations: [MAIN, AGARTALA], scope: { all: false, ids: ['loc_main'] } }),
 		);
 		await expect(fenced.stock.adjust(write({ locationId: 'loc_aga' }), owner)).rejects.toMatchObject({
-			response: { message: 'location_out_of_reach' },
+			response: { message: 'location_out_of_scope' },
 		});
 	});
 
@@ -230,7 +233,7 @@ describe('a write-off’s place and its books', () => {
 		const fenced = service(
 			purchasePlaces({ locations: [MAIN, AGARTALA], scope: { all: false, ids: ['loc_aga'] } }),
 		);
-		const asked = await fenced.stock.adjust(write(), staff);
+		const asked = await fenced.stock.adjust(write({ locationId: 'loc_aga' }), staff);
 		expect(asked.request).toMatchObject({ status: 'pending', locationId: 'loc_aga' });
 		const bare = service(null);
 		await bare.stock.adjust(write({ locationId: 'loc_x' }), owner);
@@ -256,8 +259,9 @@ describe('a write-off’s place and its books', () => {
 				{
 					facts: async () => ({ ...stockFact, held: 0 }),
 					holdById: async () => null,
+					placeOf: async (id: string | null | undefined) => id ?? 'loc_main',
+					stockAt: async () => ({ onHand: 8, held: 0, reserved: 0 }),
 					apply,
-					refreshShop: async () => undefined,
 				} as never,
 				{} as never,
 				{
@@ -287,7 +291,7 @@ describe('a write-off’s place and its books', () => {
 		};
 		await approvals({ ...asked, locationId: 'loc_aga' }).approve('adj_9', owner);
 		await approvals(asked).approve('adj_9', owner);
-		expect(apply.mock.calls.map(([c]) => c.locationId)).toEqual(['loc_aga', null]);
+		expect(apply.mock.calls.map(([c]) => c.locationId)).toEqual(['loc_aga', 'loc_main']);
 		expect(posted.map((p) => (p as { locationId: string }).locationId)).toEqual(['loc_aga', 'loc_main']);
 	});
 
@@ -320,7 +324,7 @@ describe('a write-off’s place and its books', () => {
 					save: async (row: Record<string, unknown>) => void saved.push(row),
 					claim: async () => true,
 				} as never,
-				{ facts: async () => fact, apply, refreshShop: async () => undefined } as never,
+				{ facts: async () => fact, apply } as never,
 				{
 					nameOf: async () => 'Moulik',
 					inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}),

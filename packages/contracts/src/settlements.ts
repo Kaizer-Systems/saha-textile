@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { EnteredINR, Id, IsoDateTime } from './common';
+import { PaymentGatewayId } from './fx';
+import { DocumentUndone } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -44,7 +46,10 @@ export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 export const SettlementImportWrite = z
 	.object({
 		kind: SettlementKind,
-		/** Who paid out: the gateway or the courier, as named on the screen ("CCAvenue", "Shiprocket"). */
+		/**
+		 * Who paid out, as typed ("CCAvenue", "Shiprocket"): read only for a provider with no row in Settings › Payment
+		 * methods, because a name can be written in more ways than one (core `payoutPayer`).
+		 */
 		provider: z.string().trim().min(2).max(40),
 		bankAccountId: Id,
 		fileName: z.string().trim().max(200).default(''),
@@ -52,10 +57,15 @@ export const SettlementImportWrite = z
 		/** A card machine's store: whose counter card sales the payout clears. */
 		locationId: Id.nullable().default(null),
 		/**
-		 * Brief 26 revision 9 (F5): the provider or courier picked from Settings › Payment methods; a card machine's rows
-		 * are then matched to its machines by terminal ID, at whatever store they are.
+		 * Brief 26 revision 9 (F5): the gateway, provider or courier picked from Settings › Payment methods; a card
+		 * machine's rows are then matched to its machines by terminal ID, at whatever store they are.
 		 */
 		methodRowId: Id.nullable().optional(),
+		/**
+		 * C-13: payouts the person chose to book though a row pays its payment more than is left of it: the `accept` of
+		 * each, as the check showed it. A payout that pays beyond and is not among these is left out and named.
+		 */
+		acceptedPayouts: z.array(z.string().trim().min(1).max(64)).max(5000).default([]),
 	})
 	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null || !!write.methodRowId, {
 		message: 'settlement_store_needed',
@@ -109,7 +119,10 @@ export type SettlementRow = z.infer<typeof SettlementRow>;
 export const Settlement = z.object({
 	id: Id,
 	kind: SettlementKind,
+	/** The provider's name on the day of the import, kept as issued: the gateway and the row below say who it is. */
 	provider: z.string(),
+	/** A gateway's payout: the gateway's own id (left out: not a gateway's, or a provider with no gateway here). */
+	gateway: PaymentGatewayId.nullable().optional(),
 	/** The payout's own reference (the bank UTR), which its statement line carries. */
 	payoutReference: z.string(),
 	date: IsoDate,
@@ -135,7 +148,7 @@ export const Settlement = z.object({
 	matched: z.number().int().nonnegative(),
 	/** A card machine's store. */
 	locationId: Id.nullable().default(null),
-	/** Revision 9 (F5): the provider or courier picked from Payment methods. */
+	/** Revision 9 (F5): the gateway's, provider's or courier's row in Payment methods. */
 	methodRowId: Id.nullable().optional(),
 	/** Revision 11 (K8), worked out when listed: the stores of its machines on the payout's day, by name. */
 	stores: z.array(z.string()).optional(),
@@ -145,8 +158,25 @@ export const Settlement = z.object({
 	fileName: z.string(),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
+	/** C-13: an import taken back: its entry is turned round, and its file can be imported again (left out: it stands). */
+	undone: DocumentUndone.nullable().optional(),
 });
 export type Settlement = z.infer<typeof Settlement>;
+
+/**
+ * C-13: a row that pays its order payment more than is left of it, in the payment's own currency (rupees when the
+ * gateway never told its rate), with the payouts that paid it before, oldest first.
+ */
+export const SettlementRowBeyond = z.object({
+	currency: z.string().length(3),
+	/** The payment, what payouts already paid of it, what is left, and what this row pays. */
+	amount: z.number().nonnegative(),
+	paid: z.number().nonnegative(),
+	left: z.number().nonnegative(),
+	pays: z.number().nonnegative(),
+	by: z.array(z.object({ provider: z.string(), payoutReference: z.string(), date: IsoDate })),
+});
+export type SettlementRowBeyond = z.infer<typeof SettlementRowBeyond>;
 
 /** Q10 before saving: each payout of the file, its rows matched, and whether it was imported already. */
 export const SettlementPreview = z.object({
@@ -165,10 +195,32 @@ export const SettlementPreview = z.object({
 			differencePaise: true,
 			differingRows: true,
 			matched: true,
-		}).extend({ already: z.boolean() }),
+		}).extend({
+			rows: z.array(SettlementRow.extend({ beyond: SettlementRowBeyond.optional() })),
+			/**
+			 * C-13: set when a row pays its payment beyond what is left. Import books the payout only when this comes back in
+			 * `acceptedPayouts`; it changes with what other payouts have paid, so a tick counts only for what was shown.
+			 */
+			accept: z.string().nullable().default(null),
+			already: z.boolean(),
+			/** The payout of this reference that is in the books: the name and the day it was imported under. */
+			importedAs: z.object({ provider: z.string(), date: IsoDate }).nullable().optional(),
+		}),
 	),
 });
 export type SettlementPreview = z.infer<typeof SettlementPreview>;
+
+/** What Import did with each payout of the file. */
+export const SettlementImported = z.object({
+	saved: z.array(Settlement),
+	/** In the books already, by their references. */
+	skipped: z.array(z.string()),
+	/** A card machine's, with no card sales on their day. */
+	unmatched: z.array(z.string()),
+	/** C-13: left out because a row pays its payment beyond what is left, and nobody chose to book it. */
+	paidBefore: z.array(z.string()),
+});
+export type SettlementImported = z.infer<typeof SettlementImported>;
 
 export const SettlementListQuery = z.object({
 	kind: SettlementKind.default('gateway'),
@@ -189,7 +241,7 @@ export const SettlementList = z.object({
 	counts: z.record(SettlementKind, z.number().int().nonnegative()),
 	/** Revision 8 (E4): payouts of the kind in the period that differ from what was expected. */
 	differences: z.number().int().nonnegative().default(0),
-	/** Gateway payments received more than 7 days ago that no payout has paid yet. */
+	/** Gateway payments received more than 7 days ago that no payout has paid yet, or has paid only in part. */
 	unsettled: z.array(
 		z.object({
 			paymentId: Id,
@@ -197,7 +249,10 @@ export const SettlementList = z.object({
 			gateway: z.string(),
 			reference: z.string().nullable(),
 			receivedOn: IsoDate,
+			/** What is still to come. */
 			amountINR: z.number(),
+			/** C-13: what payouts have paid of it so far (0: none has). */
+			paidINR: z.number().default(0),
 		}),
 	),
 });
@@ -223,8 +278,10 @@ export const FeeInvoiceLine = z.object({
 export type FeeInvoiceLine = z.infer<typeof FeeInvoiceLine>;
 
 export const FeeInvoiceWrite = z.object({
-	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal). */
+	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal), or `bankInvoiceOf` a bank account. */
 	methodRowId: Id,
+	/** A bank's invoice: the supplier the bank is. A payment method's row names its own. */
+	supplierId: Id.nullable().optional(),
 	month: z.string().regex(/^\d{4}-\d{2}$/, { message: 'month_shape' }),
 	/** Their invoice number and date. */
 	number: z.string().trim().min(1).max(40),
@@ -249,7 +306,7 @@ export const FeeInvoiceBookedQuery = z.object({
 });
 export type FeeInvoiceBookedQuery = z.infer<typeof FeeInvoiceBookedQuery>;
 
-/** What the month's payouts of the provider booked as its charges and their GST. */
+/** What the month's payouts of the provider booked as its charges and their GST; a bank's: its charges in the month's entries. */
 export const FeeInvoiceBooked = z.object({
 	chargesPaise: z.number().int(),
 	gstPaise: z.number().int(),
@@ -264,6 +321,8 @@ export const FeeInvoice = FeeInvoiceWrite.extend({
 	supplierId: Id,
 	supplierName: z.string(),
 	supplierGstin: z.string().nullable(),
+	/** Where its charges book, when that isn't the default stock location: a bank's, at its account's own location. */
+	locationId: Id.optional(),
 	/** IGST: the supplier's State isn't the booking location's. */
 	interState: z.boolean(),
 	status: z.enum(['saved', 'matched']),
@@ -275,5 +334,12 @@ export const FeeInvoice = FeeInvoiceWrite.extend({
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable(),
 	matchedAt: IsoDateTime.nullable(),
+	/**
+	 * NB-01: how many times its match was undone. A match after an undo carries this number in its keys, so it is a
+	 * new entry that still posts once. Missing on an invoice never undone: read as 0.
+	 */
+	matchRun: z.number().int().nonnegative().optional(),
+	/** NB-01: each undo of its match, oldest first. */
+	matchesUndone: z.array(DocumentUndone).optional(),
 });
 export type FeeInvoice = z.infer<typeof FeeInvoice>;

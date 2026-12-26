@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Injectable, Param, Post, Query, Res } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Get,
+	Header,
+	HttpCode,
+	Inject,
+	Injectable,
+	Optional,
+	Param,
+	Post,
+	Query,
+	Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AccountsListQuery,
@@ -7,8 +20,15 @@ import {
 	type AccountsListPage,
 	type AccountsListRow,
 } from '@saha-textile/contracts';
-import { istDay, type AccountsListsReader, type AdminUserRepository } from '@saha-textile/core-domain';
+import {
+	GST_LAW_SET,
+	istDay,
+	selfInvoicesDueSoon,
+	type AccountsListsReader,
+	type AdminUserRepository,
+} from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -29,6 +49,10 @@ export class AccountsListsService {
 	constructor(
 		@Inject(ACCOUNTS_LISTS_READER) private readonly reader: AccountsListsReader,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Rule 47A's days for a self-invoice come from RS-GST (owner lock, 12 Dec 2026). */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
 
 	async list(
@@ -37,7 +61,11 @@ export class AccountsListsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<AccountsListPage> {
-		return this.shown(await this.reader.list(tab, query, istDay(now)), principal);
+		const dueSoon =
+			tab === 'selfInvoices' && this.templates
+				? selfInvoicesDueSoon(await this.templates.ruleSetEntries(GST_LAW_SET), istDay(now))
+				: null;
+		return this.shown(await this.reader.list(tab, query, dueSoon), principal);
 	}
 
 	async dayBook(query: AccountsListQuery, principal: AuthenticatedPrincipal | undefined): Promise<AccountsListPage> {

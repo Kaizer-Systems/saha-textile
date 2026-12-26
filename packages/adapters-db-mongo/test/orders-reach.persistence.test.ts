@@ -52,16 +52,17 @@ describe.runIf(hasMongoEnv())('order list by store access (rs0)', () => {
 	const ids = async (reach?: readonly string[] | null) =>
 		(await orders.list(query, reach)).orders.map((o) => o.id.slice(P.length)).sort();
 
-	it('lists every store for no reach, and only the reached stores plus unrouted orders otherwise', async () => {
+	it('lists every store for no reach, the reached stores plus unrouted orders, and nothing for nobody’s place', async () => {
 		expect(await ids()).toEqual(['bar', 'mad', 'none']);
 		expect(await ids(null)).toEqual(['bar', 'mad', 'none']);
 		expect(await ids(['loc_mad'])).toEqual(['mad', 'none']);
-		expect(await ids([])).toEqual(['none']);
+		expect(await ids([])).toEqual([]);
 	});
 
 	it('counts the same orders the list shows', async () => {
 		expect((await orders.counts(query)).all).toBe(3);
 		expect((await orders.counts(query, ['loc_bar'])).all).toBe(2);
 		expect((await orders.counts(query, ['loc_bar'])).placed).toBe(2);
+		expect((await orders.counts(query, [])).all).toBe(0);
 	});
 });

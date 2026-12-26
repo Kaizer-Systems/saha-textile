@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -82,7 +82,7 @@ The Store manager and Accountant roles are made from `SANDBOX_ROLE_DEFINITIONS` 
 
 - **The database.** With `SANDBOX_MODE=true` the API refuses to start unless `MONGODB_DB_NAME` ends in `_sandbox`. The sandbox store checks the connection's database name again before every read or write, and a restore empties only that database. On the server the sandbox has its own database login, which can reach `saha_textile_sandbox` and nothing else.
 - **No live keys.** It refuses to start with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, with a CCAvenue host that is not a test host, or on `DEPLOY_ENV=production`. Its secrets are its own folder in the staging project, holding test keys only.
-- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. Gmail can never be connected, because its secret must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists; a courier adapter's factory must return an outbox booking in sandbox mode.
+- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. A message switched off in Settings › Communications, and an SMS to a country on Settings › Countries we don't offer, are held back before the list, as on any server. Gmail can never be connected, because its secret must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists; a courier adapter's factory must return an outbox booking in sandbox mode.
 - **Same checks as live.** Nothing about sign-in, CSRF, permissions, ownership, validation or rate limits is relaxed.
 
 ## The demo data and resets

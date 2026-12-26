@@ -13,6 +13,8 @@ const store = <T>(rows: Record<string, T>) => ({
 function setup() {
 	const formats = {
 		sellerOf: vi.fn(async () => seller),
+		homeCountry: vi.fn(async () => 'IN'),
+		issuedReceipt: vi.fn(async () => null),
 		renderEachActive: vi.fn(async (pages: unknown[]) => new Uint8Array(pages.length)),
 	};
 	const order = {
@@ -72,6 +74,7 @@ function setup() {
 		{
 			ofVoucher: vi.fn(async (voucher: { id: string }) => (voucher.id === 'pv_1' ? { code: '393' } : null)),
 		} as never,
+		{ ledgerName: vi.fn(async () => 'SBI current') } as never,
 	);
 	return { prints, formats };
 }

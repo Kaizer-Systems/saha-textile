@@ -7,6 +7,8 @@ import type {
 } from '@saha-textile/contracts';
 
 import { articleText } from '../blog/sanitize-html';
+import { endMoment } from '../days/days';
+import type { DateProblem } from '../date-rules/check';
 import { saleRuleProblem } from './sale-pricing';
 
 const DAY_MS = 86_400_000;
@@ -29,9 +31,13 @@ const filled = (value: string | undefined): boolean => !!value && value.trim().l
 export function shopEventSaveProblems(type: ShopEvent['type'], body: ShopEventWrite): ShopEventProblem[] {
 	const problems: ShopEventProblem[] = [];
 	if (type === 'sale') {
-		for (const line of body.sale.categories) {
+		const groups = [
+			...body.sale.categories.map((line) => ({ line, target: line.categoryId })),
+			...body.sale.tags.map((line) => ({ line, target: line.tagId })),
+		];
+		for (const { line, target } of groups) {
 			const bad = saleRuleProblem(line.rule);
-			if (bad) problems.push(problem('bad_rule', line.categoryId, { detail: bad }));
+			if (bad) problems.push(problem('bad_rule', target, { detail: bad }));
 			for (const row of line.exceptions) {
 				const own = row.mode === 'own' && row.rule ? saleRuleProblem(row.rule) : null;
 				if (own) problems.push(problem('bad_rule', row.productId, { detail: own }));
@@ -49,11 +55,21 @@ export function shopEventSaveProblems(type: ShopEvent['type'], body: ShopEventWr
 }
 
 /**
- * What stops Publish, apart from the item checks the server runs with the catalogue (Go Live
- * gaps, overlapping sales): both languages of the title and message, a start in the future,
- * a sale's end, and at least one item.
+ * What the date rules found wrong with an event's start or end, as Review and Publish list it (Part 9, Q16): a start is
+ * from now on, an end after the start, and neither lies past the planning horizon.
  */
-export function shopEventPublishProblems(event: ShopEvent, locales: readonly string[], now: Date): ShopEventProblem[] {
+export function shopEventTimeProblem(target: 'startsAt' | 'endsAt', { why, boundary }: DateProblem): ShopEventProblem {
+	if (why === 'beyond_horizon') return problem('too_far_ahead', target, { detail: boundary ?? '' });
+	if (target === 'startsAt') return problem('start_passed', target);
+	return problem(why === 'before_now' ? 'end_passed' : 'end_before_start', target);
+}
+
+/**
+ * What stops Publish, apart from the checks the server runs with the catalogue (Go Live gaps, overlapping sales) and
+ * with the date rules (`shopEventTimeProblem`): both languages of the title and message, a start, a sale's end, and at
+ * least one item.
+ */
+export function shopEventPublishProblems(event: ShopEvent, locales: readonly string[]): ShopEventProblem[] {
 	const problems: ShopEventProblem[] = [];
 	if (event.status !== 'draft') problems.push(problem('not_draft'));
 	for (const locale of locales) {
@@ -63,15 +79,13 @@ export function shopEventPublishProblems(event: ShopEvent, locales: readonly str
 			problems.push(problem('missing_text', `message:${locale}`, { locale }));
 	}
 	if (!event.startsAt) problems.push(problem('missing_start', 'startsAt'));
-	else if (Date.parse(event.startsAt) <= now.getTime()) problems.push(problem('start_passed', 'startsAt'));
 	if (event.type === 'sale') {
 		if (!event.endsAt) problems.push(problem('missing_end', 'endsAt'));
-		else if (event.startsAt && Date.parse(event.endsAt) <= Date.parse(event.startsAt)) {
-			problems.push(problem('end_before_start', 'endsAt'));
-		}
-		if (!event.sale.categories.length && !event.sale.products.length) problems.push(problem('no_items'));
-	} else if (!event.launch.categoryIds.length && !event.launch.productIds.length) {
-		problems.push(problem('no_items'));
+		const { categories, tags, products } = event.sale;
+		if (!categories.length && !tags.length && !products.length) problems.push(problem('no_items'));
+	} else {
+		const { categoryIds, tagIds, productIds } = event.launch;
+		if (!categoryIds.length && !tagIds.length && !productIds.length) problems.push(problem('no_items'));
 	}
 	return problems;
 }
@@ -79,7 +93,7 @@ export function shopEventPublishProblems(event: ShopEvent, locales: readonly str
 /** The next moment the clock must act on this event, or null when it never will again. */
 export function nextBoundary(event: ShopEvent): string | null {
 	if (event.status === 'scheduled') return event.startsAt;
-	if (event.status === 'live' && event.type === 'sale') return event.endsAt;
+	if (event.status === 'live' && event.type === 'sale') return event.endsAt && endMoment(event.endsAt).toISOString();
 	return null;
 }
 
@@ -87,7 +101,7 @@ export function nextBoundary(event: ShopEvent): string | null {
 export function dueTransition(event: ShopEvent, now: Date): 'start' | 'end' | null {
 	const at = now.getTime();
 	if (event.status === 'scheduled' && event.startsAt && Date.parse(event.startsAt) <= at) return 'start';
-	if (event.status === 'live' && event.type === 'sale' && event.endsAt && Date.parse(event.endsAt) <= at) {
+	if (event.status === 'live' && event.type === 'sale' && event.endsAt && endMoment(event.endsAt).getTime() <= at) {
 		return 'end';
 	}
 	return null;
@@ -98,7 +112,7 @@ export function saleRunsAt(event: ShopEvent, now: Date): boolean {
 	if (event.type !== 'sale' || !event.startsAt || !event.endsAt) return false;
 	if (event.status !== 'scheduled' && event.status !== 'live') return false;
 	const at = now.getTime();
-	return Date.parse(event.startsAt) <= at && at < Date.parse(event.endsAt);
+	return Date.parse(event.startsAt) <= at && at < endMoment(event.endsAt).getTime();
 }
 
 /**
@@ -123,11 +137,12 @@ export function publicShopEvent(
 	let stripUntil: string | null;
 	let popupUntil: string | null;
 	if (event.type === 'sale') {
-		if (!event.endsAt || Date.parse(event.endsAt) <= at) return null;
+		const end = event.endsAt && endMoment(event.endsAt);
+		if (!end || end.getTime() <= at) return null;
 		phase = start > at ? 'upcoming' : 'running';
-		countdownTo = phase === 'upcoming' ? event.startsAt : event.endsAt;
-		stripUntil = event.endsAt;
-		popupUntil = event.endsAt;
+		countdownTo = phase === 'upcoming' ? event.startsAt : end.toISOString();
+		stripUntil = end.toISOString();
+		popupUntil = end.toISOString();
 	} else {
 		phase = start > at ? 'upcoming' : 'launched';
 		countdownTo = phase === 'upcoming' ? event.startsAt : null;

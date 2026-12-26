@@ -9,6 +9,13 @@
 	>
 		{{ message }}
 	</div>
+	} @if (checked()) {
+	<div
+		class="alert alert-info"
+		role="alert"
+	>
+		{{ 'pr_checked_info' | transloco }}
+	</div>
 	}
 	<div class="theme-form theme-form-2 mega-form">
 		<div class="row">
@@ -34,7 +41,7 @@
 						[data]="entrySelect()"
 						[customSearchEnabled]="true"
 						[placeholder]="'pick_posted_entry' | transloco"
-						noResultMessage="{{ 'no_data_found' | transloco }}"
+						noResultMessage="{{ (entriesUnread() ? 'list_unread' : 'no_data_found') | transloco }}"
 						(search)="searchEntries($event)"
 						(update)="chooseEntry($event)"
 					/>
@@ -51,7 +58,7 @@
 					<select
 						class="form-select"
 						id="pr_location"
-						[disabled]="places.fixed()"
+						[disabled]="places.fixed() || checked()"
 						[ngModel]="locationId()"
 						(ngModelChange)="setLocation($event)"
 					>
@@ -74,7 +81,7 @@
 						[ngModel]="reason()"
 						(ngModelChange)="setReason($event)"
 					>
-						@for (item of reasons; track item) {
+						@for (item of reasons(); track item) {
 						<option [value]="item">{{ 'pr_reason_' + item | transloco }}</option>
 						}
 					</select>
@@ -124,17 +131,24 @@
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th style="width: 300px">{{ 'item' | transloco }}</th>
-					<th class="text-end">{{ 'received' | transloco }}</th>
-					<th class="text-end">{{ 'returned_before' | transloco }}</th>
-					<th class="text-end">{{ (kind() === 'short_supply' ? 'missing' : 'on_hand_now') | transloco }}</th>
 					<th
-						class="text-end"
+						class="holds-name"
+						style="width: 300px"
+					>
+						{{ 'item' | transloco }}
+					</th>
+					<th class="holds-count text-end">{{ 'received' | transloco }}</th>
+					<th class="holds-count text-end">{{ 'returned_before' | transloco }}</th>
+					<th class="holds-count text-end">
+						{{ (kind() === 'short_supply' ? 'missing' : 'on_hand_now') | transloco }}
+					</th>
+					<th
+						class="holds-entry text-end"
 						style="width: 140px"
 					>
 						{{ (kind() === 'short_supply' ? 'claim_now' : 'return_now') | transloco }}
 					</th>
-					<th class="text-end">{{ 'value' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'value' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -153,9 +167,15 @@
 							/>
 							}
 							<div>
-								<h6 class="mb-0">{{ row.line.title }}</h6>
+								<h6
+									class="name-lines mb-0"
+									[title]="row.line.title"
+								>
+									{{ row.line.title }}
+								</h6>
 								<small class="text-muted">
-									{{ row.line.sku }}@if (row.line.optionsLabel) { · {{ row.line.optionsLabel }} }
+									<span class="d-inline text-nowrap">{{ row.line.sku }}</span>
+									@if (row.line.optionsLabel) { · {{ row.line.optionsLabel }} }
 								</small>
 								@if (problems()[i]; as problem) {
 								<div class="small text-danger mt-1">{{ problem | transloco }}</div>
@@ -177,6 +197,7 @@
 							style="width: 90px"
 							[attr.aria-label]="'return_now' | transloco"
 							[class.is-invalid]="!!problems()[i]"
+							[readonly]="checked()"
 							[ngModel]="row.quantity"
 							(ngModelChange)="setQuantity(i, $event)"
 							(blur)="checkCap(i)"
@@ -188,6 +209,32 @@
 			</tbody>
 		</table>
 	</div>
+	@if (checkDrafts().length) {
+	<!-- Audit F-10: the goods check already made a return for the damaged pieces of these lines. -->
+	<div
+		class="alert alert-warning mt-3 mb-0"
+		role="alert"
+	>
+		{{ 'pr_check_draft_open' | transloco }} @for (id of checkDrafts(); track id) {
+		<a [routerLink]="['/purchase-returns', id]">{{ 'pr_check_draft_link' | transloco }}</a>
+		}
+		<div class="form-check mt-2">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				id="pr_check_draft_seen"
+				[checked]="draftsSeen()"
+				(change)="seenDrafts.set(draftsSeen() ? [] : checkDrafts())"
+			/>
+			<label
+				class="form-check-label"
+				for="pr_check_draft_seen"
+			>
+				{{ 'pr_check_draft_seen' | transloco }}
+			</label>
+		</div>
+	</div>
+	}
 	<div class="row mt-3">
 		<div class="col-xl-7">
 			<div
@@ -221,7 +268,7 @@
 					</li>
 					}
 					<li>
-						{{ 'debit_note_total' | transloco }}
+						{{ 'purchase_return_note_total' | transloco }}
 						<span>{{ totals().totalINR | rupees }}</span>
 					</li>
 				</ul>

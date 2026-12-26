@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -30,6 +34,11 @@ const chart = {
 		{ id: 'sales', name: 'Sales', groupId: 'g_exp', handPosting: false, active: true },
 	],
 };
+
+/** A refusal as the API sends it: the code in its issue. */
+const refusal = (code: string) => ({
+	error: { error: { issues: [{ path: ['refused'], code, message: code }] } },
+});
 
 function setup(
 	options: {
@@ -67,12 +76,13 @@ function setup(
 		imports: [
 			VoucherFormPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: { accounts_draft_changed: 'Someone else saved this draft.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -179,7 +189,7 @@ describe('the voucher form', () => {
 	});
 
 	it('edits journal lines, checks them, and refuses to post into a locked month', async () => {
-		const month = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const month = todayInIndia().slice(0, 7);
 		const { page } = await ready({ locks: [{ month, part: 'journal', state: 'locked' }], locations: [] });
 		page.setRow(0, { ledgerId: 'rent', locationId: 'loc', debit: '100' });
 		page.setRow(1, { ledgerId: 'cash', locationId: 'loc', credit: '100' });
@@ -227,9 +237,9 @@ describe('the voucher form', () => {
 		);
 		expect(go).toHaveBeenCalledWith(['/accounts/vouchers/drafts', 'vd_9']);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_draft_saved');
-		const changed = await ready({ saveFails: { error: { error: { message: 'draft_changed' } } } });
+		const changed = await ready({ saveFails: refusal('draft_changed') });
 		await changed.page.saveDraft();
-		expect(changed.notifier.showError).toHaveBeenCalledWith('accounts_draft_changed');
+		expect(changed.notifier.showError).toHaveBeenCalledWith('Someone else saved this draft.');
 		const failed = await ready({ saveFails: new Error('offline') });
 		await failed.page.saveDraft();
 		expect(failed.notifier.showError).toHaveBeenCalledWith('accounts_draft_failed');
@@ -248,7 +258,7 @@ describe('the voucher form', () => {
 		expect((gateway.post.mock.calls[0] as unknown as [{ lines: unknown[] }])[0].lines).toHaveLength(2);
 		expect(go).toHaveBeenCalledWith(['/accounts/vouchers', 'jv_9']);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('accounts_voucher_posted');
-		const refused = await ready({ postFails: { error: { error: { message: 'voucher_problem:period_locked' } } } });
+		const refused = await ready({ postFails: refusal('voucher_problem:period_locked') });
 		refused.page.setRow(0, { ledgerId: 'rent', locationId: 'loc', debit: '1' });
 		refused.page.setRow(1, { ledgerId: 'cash', locationId: 'loc', credit: '1' });
 		await refused.page.post();

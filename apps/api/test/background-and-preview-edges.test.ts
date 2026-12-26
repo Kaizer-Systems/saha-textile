@@ -17,10 +17,16 @@ describe('bundle stock kept current', () => {
 	const setup = (listContaining: (id: string) => Promise<Array<{ productId: string }>>) => {
 		const bundles = {
 			listContaining: vi.fn(listContaining),
-			findByProductId: vi.fn(async (id: string) => (id === 'prd_gone_set' ? null : { productId: id })),
-			saveStock: vi.fn(async () => undefined),
+			listFilledFrom: vi.fn(async (_ids: readonly string[]): Promise<Array<{ productId: string }>> => []),
+			readForStock: vi.fn(async (id: string) =>
+				id === 'prd_gone_set' ? null : { bundle: { productId: id }, stockRevision: 4 },
+			),
+			saveStock: vi.fn(async (_id: string, _stock: unknown, _revision: number) => true),
 		};
-		const products = { findById: async (id: string) => (id === 'prd_set_a' ? { lowStockThreshold: 3 } : null) };
+		const products = {
+			findById: async (id: string) =>
+				id === 'prd_set_a' ? { type: 'bundle', categoryIds: [], lowStockThreshold: 3 } : null,
+		};
 		const reader = { resolve: async (row: unknown) => row, stock: vi.fn(() => stock) };
 		return {
 			service: new BundleStockService(bundles as never, products as never, reader as never),
@@ -29,23 +35,31 @@ describe('bundle stock kept current', () => {
 		};
 	};
 
-	it('refreshes each set holding the pieces once, with its own low-stock line or none, and skips a set gone', async () => {
-		const { service, bundles, reader } = setup(async (id) =>
-			id === 'prd_piece_1'
-				? [{ productId: 'prd_set_a' }, { productId: 'prd_set_b' }, { productId: 'prd_gone_set' }]
-				: [{ productId: 'prd_set_a' }],
-		);
-		expect(await service.refreshContaining(['prd_piece_1', 'prd_piece_2', 'prd_piece_1'])).toBe(3);
-		expect(bundles.saveStock).toHaveBeenCalledTimes(2);
+	it('works a set out with its own low-stock line or none, and skips a set gone', async () => {
+		const { service, bundles, reader } = setup(async () => []);
+		for (const id of ['prd_set_a', 'prd_set_b', 'prd_gone_set']) await service.refreshBundle(id);
+		expect(bundles.saveStock.mock.calls).toEqual([
+			['prd_set_a', stock, 4],
+			['prd_set_b', stock, 4],
+		]);
 		expect(reader.stock).toHaveBeenNthCalledWith(1, expect.anything(), 3);
 		expect(reader.stock).toHaveBeenNthCalledWith(2, expect.anything(), null);
 	});
 
-	it('never throws when the refresh fails, whatever it throws', async () => {
-		expect(
-			await setup(async () => Promise.reject(new Error('database down'))).service.refreshContaining(['p']),
-		).toBe(0);
-		expect(await setup(async () => Promise.reject('not an error')).service.refreshContaining(['p'])).toBe(0);
+	it('reads a set again when it was saved meanwhile, and gives up on one that never holds still', async () => {
+		const { service, bundles } = setup(async () => []);
+		bundles.saveStock.mockResolvedValueOnce(false);
+		await service.refreshBundle('prd_set_a');
+		expect(bundles.readForStock).toHaveBeenCalledTimes(2);
+		bundles.saveStock.mockResolvedValue(false);
+		await expect(service.refreshBundle('prd_set_a')).rejects.toThrow('the stock of set prd_set_a changed 10 times');
+	});
+
+	it('reaches the set itself, the sets holding a piece and the sets its categories fill', async () => {
+		const { service, bundles } = setup(async () => [{ productId: 'prd_set_b' }]);
+		bundles.listFilledFrom.mockResolvedValueOnce([{ productId: 'prd_set_b' }, { productId: 'prd_set_c' }]);
+		expect(await service.setsOf('prd_set_a')).toEqual(['prd_set_a', 'prd_set_b', 'prd_set_c']);
+		expect(await service.setsOf('prd_unknown')).toEqual(['prd_set_b']);
 	});
 });
 
@@ -122,11 +136,10 @@ describe('bundle builder preview codes', () => {
 		);
 
 	it('gives a code only for a bundle, and none without the product store', async () => {
-		await expect(service(null).bundleCode('adm_1', 'prd_set', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service().bundleCode('adm_1', 'prd_saree', T0)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service().bundleCode('adm_1', 'prd_missing_store_answer')).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		const noBundle = { status: 404, response: { issues: [{ code: 'preview_bundle_not_found' }] } };
+		await expect(service(null).bundleCode('adm_1', 'prd_set', T0)).rejects.toMatchObject(noBundle);
+		await expect(service().bundleCode('adm_1', 'prd_saree', T0)).rejects.toMatchObject(noBundle);
+		await expect(service().bundleCode('adm_1', 'prd_missing_store_answer')).rejects.toMatchObject(noBundle);
 		expect((await service().bundleCode('adm_1', 'prd_set')).code).toEqual(expect.any(String));
 	});
 

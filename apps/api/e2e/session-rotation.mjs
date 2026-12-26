@@ -1068,15 +1068,16 @@ async function main() {
 		const b = await mk();
 
 		const added = await adminRequest(crm.jar, 'POST', `/admin/customers/${a.id}/addresses`, {
+			// The checked shape every address write takes: country code, the State's code and a mobile.
 			payload: {
 				label: 'Home',
 				fullName: 'BOLA Probe',
-				phone: '+919999000003',
 				line1: '1 Test Lane',
 				city: 'Kolkata',
-				state: 'WB',
+				subdivisionCode: 'WB',
 				postalCode: '700001',
-				country: 'IN',
+				countryCode: 'IN',
+				mobile: { countryCallingCode: '91', number: '9999000003' },
 			},
 		});
 		assert.ok([200, 201].includes(added.statusCode), `add address failed: ${added.statusCode} ${added.body}`);

@@ -113,13 +113,14 @@ export class MongoInsightsGlobeRepository implements InsightsGlobeReader {
 		const docs = ids.length
 			? await OrderModel.find(
 					{ _id: { $in: ids } },
-					{ orderNumber: 1, createdAt: 1, buyer: 1, totalINR: 1, status: 1 },
+					{ orderNumber: 1, createdAt: 1, orderedOn: 1, buyer: 1, totalINR: 1, status: 1 },
 				)
 					.lean<
 						Array<{
 							_id: string;
 							orderNumber: string;
 							createdAt: Date | string;
+							orderedOn?: string;
 							buyer?: { name?: string };
 							totalINR?: number;
 							status: InsightGlobeOrderRow['status'];
@@ -132,6 +133,7 @@ export class MongoInsightsGlobeRepository implements InsightsGlobeReader {
 				id: doc._id,
 				orderNumber: doc.orderNumber,
 				createdAt: new Date(doc.createdAt).toISOString(),
+				...(doc.orderedOn ? { orderedOn: doc.orderedOn } : {}),
 				buyerName: doc.buyer?.name ?? '',
 				totalINR: doc.totalINR ?? 0,
 				status: doc.status,

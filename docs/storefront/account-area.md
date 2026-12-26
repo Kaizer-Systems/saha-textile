@@ -4,7 +4,7 @@ wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-23'
+last_verified: '2026-12-26'
 search_keywords: sign up register verify code otp sign in log in password forgot reset activate account verify email google facebook social sign-in methods step-up dashboard profile edit email phone saved address wallet gift cards offers notifications points bank details refund wishlist compare logout guard session
 source_of_truth:
     - apps/storefront/src/app/pages/auth
@@ -31,6 +31,7 @@ source_of_truth:
     - apps/storefront/src/app/data-access/services/wishlist.service.ts
     - apps/storefront/src/app/shared/ui/modal/edit-profile-modal
     - apps/storefront/src/app/shared/ui/social-sign-in
+    - apps/storefront/src/app/shared/util/saved-address.ts
     - apps/api/src/auth/storefront-auth.controller.ts
 ---
 
@@ -59,6 +60,8 @@ Every route is served under the page language (`/en/…`, `/bn/…`) and is neve
 
 `AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so sign-in returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
 
+The shop's server never receives the session cookie, so it cannot say who is asking for a guarded address such as `/checkout` or `/account/dashboard`. It draws a loader there (`Login.asking`), never the sign-in form, and the browser then shows the page asked for, or the form to a guest. `/auth/login` asked for by its own address is drawn whole.
+
 ## The session in the browser
 
 The browser holds no token. The API sets the session in httpOnly cookies, and the storefront keeps only a sanitised copy of who is signed in.
@@ -84,26 +87,30 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 `/auth/register` creates no account until the email address and the mobile number are both proven. The form renders the server's view of the sign-up and never claims a verified state of its own.
 
-1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). Names take English letters only.
-2. **Verify** beside a field starts the sign-up on the server (`POST /auth/storefront/signup/start`, or `…/signup/field` when one is in progress) and sends a six-digit code to that field (`…/signup/otp/request`).
+1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). The picker leaves out the [countries we don't offer](../admin/countries-not-offered.md). Names take English letters only.
+2. **Verify** beside a field starts the sign-up on the server (`POST /auth/storefront/signup/start`, or `…/signup/field` when one is in progress) and sends a six-digit code to that field (`…/signup/otp/request`). The other field goes along only when it is filled in, so either one can be verified first. A number of a country the shop doesn't offer is refused before a code goes: "We don't offer San Marino."
 3. The code box appears once the server says a code went out: "Enter the code we sent to …". **Submit** checks it (`…/signup/otp/verify`). A proven field reads **Verified** with a **Change** link. Change reopens the field without sending anything; the proof stands until the shopper presses Verify with a different value.
-4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address."
+4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address." The server also limits codes for each address, each network and the whole shop, and answers with the same line. When Verify is pressed twice, one code goes out and the second press reads "A code was just sent. Please wait a moment before asking for another." When the message could not be sent, the page says so and the send is not counted.
 5. The shopper types a **Password** of at least 12 characters and its confirmation, ticks **I agree with Terms and Privacy**, and may tick the one optional box, **Send me offers by email and SMS.** A plain line above it says account and order messages come either way.
-6. **Sign Up** is enabled once both fields are verified. It sends the password, the two boxes, the page language and a request key, and no identifier: the API creates the account from the values it verified (`…/signup/finalise`). The shopper lands on `/account/dashboard`, signed in.
+6. **Sign Up** is enabled once both fields are verified and the form is complete. When only the name is missing or unusable by then, its box says so. Sign Up sends the name as it stands at that moment, the password, the two boxes, the page language and a request key, and no identifier: the API creates the account from the values it verified (`…/signup/finalise`). The shopper lands on `/account/dashboard`, signed in.
 
-| Situation                                            | What the page does                                                                                                                                                            |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The page is reloaded                                 | It asks `GET /auth/storefront/signup` and redraws the fields, the verified marks and the waits that are really left.                                                          |
-| The shopper leaves the page inside the shop          | `abandonSignupGuard` discards the sign-up (`DELETE /auth/storefront/signup`) without holding up the navigation. A record left alone expires on the server.                    |
-| A proven email or phone already has a usable account | The alert reads "An account already exists with these details." with **Sign in to that account** (no second code: `…/signup/sign-in-existing`) and **Use different details**. |
-| A proven email or phone belongs to a blocked account | The support message (`account_not_accessible`), which names the shop's help address, with nothing to press.                                                                   |
-| The sign-up took too long                            | "That took too long. Please start again."                                                                                                                                     |
+| Situation                                                                  | What the page does                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The page is reloaded                                                       | It asks `GET /auth/storefront/signup` and redraws the fields, the verified marks and the waits that are really left.                                                                                                                                                                                                                            |
+| Verify is pressed in a second tab                                          | The open sign-up goes on: the same email or phone keeps its proof, its code and its wait, and a different one is verified anew. A field proved in the other tab turns **Verified**, and no code is sent.                                                                                                                                        |
+| The shopper leaves the page inside the shop                                | `abandonSignupGuard` discards the sign-up (`DELETE /auth/storefront/signup`) without holding up the navigation, unless another tab of the browser still shows it (`OpenSignupTab`): then the last tab to be left does. A record left alone expires on the server.                                                                               |
+| The sign-up ended meanwhile (its time ran out, or another tab finished it) | Verify begins a new one with what is typed, and sends the code; both fields are then proven anew. A code or Sign Up reads "That took too long. Please start again.", and the next Verify begins the new one. A Google or Facebook sign-up is never begun again by Verify at once: the page says it ended and offers the provider buttons again. |
+| A proven email or phone already has a usable account                       | The alert reads "An account already exists with these details." with **Sign in to that account** (no second code: `…/signup/sign-in-existing`) and **Use different details**.                                                                                                                                                                   |
+| A proven email or phone belongs to a blocked account                       | The support message (`account_not_accessible`), which names the shop's help address, with nothing to press.                                                                                                                                                                                                                                     |
+| Too many tries or new sign-ups from one network                            | "Too many tries. Please wait a few minutes and try again."                                                                                                                                                                                                                                                                                      |
+| The sign-up took too long                                                  | "That took too long. Please start again."                                                                                                                                                                                                                                                                                                       |
+| The API does not take what was typed                                       | "Please check the details you typed and try again." Every general code of an API answer has its own sentence, in both languages.                                                                                                                                                                                                                |
 
 ### Sign-up through Google or Facebook
 
 The provider buttons (`shared/ui/social-sign-in`) show only on an empty sign-up page and on the sign-in page. Their scripts load on those pages alone.
 
-- A provider account the shop knows signs the shopper in.
+- A provider account the shop knows signs the shopper in. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
 - An unknown one starts a sign-up on the server and opens `/auth/register`, which reads it back: the name and email are filled in, a Google address is locked and already verified, the password fields and the provider buttons are hidden, and a banner says what is left ("Continuing with Google. Your email is already verified — confirm your phone number to finish."). A Facebook address arrives unproven and takes a code like any other.
 - A Google address that already has an account starts nothing. The sign-in page opens in its one-time-code mode with the address filled in and the line "This email already has an account. Send yourself a code to sign in, then connect Google from Sign-in methods." The address travels in the navigation state, never in the URL.
 - Leaving a Google sign-up unfinished also hands Google's consent for this site back, so Google's button does not greet a returning customer who has no account here.
@@ -117,23 +124,23 @@ Both pages are opened from a link in a message, send their token only from the b
 | `/auth/activate?token=…`     | The sign-up form in its activation mode, headed **Activate Your Account**: every field filled from the link and disabled, the address the link came to marked **Verified**, the terms box, the offers box, and an optional password typed twice. **Activate Account** signs the shopper in and shows "Your account is ready. Welcome to Saha Textile." on Home. |
 | `/auth/verify-email?token=…` | No screen. The address is marked proven, an active account is signed in, and Home shows "Your email address is confirmed."                                                                                                                                                                                                                                      |
 
-A link that did nothing lands on Home with the reason: "This link has already been used.", "This link has expired." or "This link isn't valid." The offer and consent side of these pages is described in [Marketing consent](../business-flows/marketing-consent.md#the-shop-screens).
+A link that did nothing lands on Home with the reason: "This link has already been used.", "This link has expired.", or, for any other link that can't be used, a line that asks the shopper to get a new one (`link_invalid`). A link works only while the account still holds the address it was sent to; after a change of email or mobile the older link answers `link_invalid`. The offer and consent side of these pages is described in [Marketing consent](../business-flows/marketing-consent.md#the-shop-screens).
 
 ## Sign-in
 
 `/auth/login` has two choices that combine freely:
 
-- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists.
+- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out.
 - **Password** or **Use a one-time code**: which proof they offer. **Use my password** switches back.
 
 **Remember me** applies to both proofs. The API turns it into a dated cookie with the long idle time, or a session cookie with a short one.
 
-| Proof         | Steps                                                                                                                                                                                                                               | A refusal reads                                               |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Password      | Identifier and password, then **Log In** (`POST /auth/storefront/login/password`).                                                                                                                                                  | "We could not sign you in. Check your details and try again." |
-| One-time code | **Send** asks for a code (`…/login/email-otp/request`) and always moves on to the code box with "If that email or phone is registered, we have sent a code to it." **Validate** checks the six digits (`…/login/email-otp/verify`). | "That code is not valid or has expired."                      |
+| Proof         | Steps                                                                                                                                                                                                                                                                          | A refusal reads                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Password      | Identifier and password, then **Log In** (`POST /auth/storefront/login/password`).                                                                                                                                                                                             | "We could not sign you in. Check your details and try again." |
+| One-time code | **Send** asks for a code (`…/login/email-otp/request`) and moves on to the code box with "If that email or phone is registered, a code is on its way to it. If none comes in a few minutes, ask for another." **Validate** checks the six digits (`…/login/email-otp/verify`). | "That code is not valid or has expired."                      |
 
-Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
+Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. While no sign-in code can go to anybody on that channel (it is switched off, or its template has no MSG91 ID), the request is refused for every identifier alike (`otp_not_sent`) and the page says so instead of opening the code box. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
 
 After a sign-in the shopper returns to the route a guard interrupted, else to `/account/dashboard`. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
 
@@ -142,7 +149,7 @@ After a sign-in the shopper returns to the route a guard interrupted, else to `/
 ## Password recovery
 
 1. `/auth/forgot-password` takes an **Email** or a **Phone** number. The identifier only finds the account: the reset link always goes to the email address on that account.
-2. The page answers "If the details are correct, we have sent you an email." for every identifier, and offers **Sign in with a one-time code instead** for someone who has their phone but not their inbox.
+2. The page answers "If the details are correct, an email is on its way to you." for every identifier. While no reset email can go to anybody it says, for every identifier alike, that the email could not be sent (`email_not_sent`). It offers **Sign in with a one-time code instead** for someone who has their phone but not their inbox.
 3. The link opens `/auth/update-password?token=…`: **New password** (at least 12 characters) and **Confirm password**.
 4. A successful reset signs out every session of the account and returns the shopper to `/auth/login`. An expired, used or unknown link reads "That reset link is not valid or has expired."
 
@@ -150,18 +157,18 @@ After a sign-in the shopper returns to the route a guard interrupted, else to `/
 
 `/account` is a shell (`features/account/account.ts`) with a sidebar and a content area. The sidebar shows the shopper's initial, name and email above the menu. On phones and tablets the sidebar is closed and **Show Menu** opens it. The content area shows the Brand Kit's Account loader while a page loads, the breadcrumb reads Dashboard on every page, and the browser tab is named after the page inside ("My Wallet | Saha Textile").
 
-| Menu entry                | Route                    | What it shows                                                    | Data                                                                                |
-| ------------------------- | ------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Dashboard**             | `/account/dashboard`     | A greeting, three tiles, the profile and the sign-in details     | `AccountStore` (`GET /auth/storefront/me`)                                          |
-| **Sign-in methods**       | `/account/login-methods` | One-time code, password, Google and Facebook                     | `GET /auth/storefront/login-methods`                                                |
-| **Notifications**         | `/account/notifications` | The two offer switches, then a notification list                 | `GET`, `PUT /storefront/account/offers`; the list reads a JSON file                 |
-| **Bank Details**          | `/account/bank-details`  | A bank and PayPal form                                           | A JSON file; nothing is saved                                                       |
-| **My Wallet**             | `/account/wallet`        | The wallet balance and its entries                               | `GET /storefront/wallet`                                                            |
-| **Earning Points**        | `/account/point`         | A points balance and its entries                                 | A JSON file                                                                         |
-| **My Orders**             | `/account/order`         | The shopper's orders; `/account/order/details/<number>` for one  | `GET /orders/mine`, `GET /orders/mine/:orderNumber`                                 |
-| **Gift cards and wallet** | `/account/gift-cards`    | Both balances, Add a gift card, My gift cards, Statement, Wallet | `/storefront/gift-cards` routes                                                     |
-| **Saved Address**         | `/account/addresses`     | Saved addresses with Add, Edit and Remove                        | `AccountStore`; writes through `/storefront/account/address-book` and `…/addresses` |
-| **Logout**                |                          | "Are you sure you want to proceed", then **Yes**                 | `POST /auth/storefront/logout`, then `/auth/login`                                  |
+| Menu entry                | Route                    | What it shows                                                    | Data                                                                                                       |
+| ------------------------- | ------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Dashboard**             | `/account/dashboard`     | A greeting, three tiles, the profile and the sign-in details     | `AccountStore` (`GET /auth/storefront/me`); the tiles read `GET /storefront/wallet` and `GET /orders/mine` |
+| **Sign-in methods**       | `/account/login-methods` | One-time code, password, Google and Facebook                     | `GET /auth/storefront/login-methods`                                                                       |
+| **Notifications**         | `/account/notifications` | The two offer switches, then a notification list                 | `GET`, `PUT /storefront/account/offers`; the list reads a JSON file                                        |
+| **Bank Details**          | `/account/bank-details`  | A bank and PayPal form                                           | A JSON file; nothing is saved                                                                              |
+| **My Wallet**             | `/account/wallet`        | The wallet balance and its entries                               | `GET /storefront/wallet`                                                                                   |
+| **Earning Points**        | `/account/point`         | A points balance and its entries                                 | A JSON file                                                                                                |
+| **My Orders**             | `/account/order`         | The shopper's orders; `/account/order/details/<number>` for one  | `GET /orders/mine`, `GET /orders/mine/:orderNumber`                                                        |
+| **Gift cards and wallet** | `/account/gift-cards`    | Both balances, Add a gift card, My gift cards, Statement, Wallet | `/storefront/gift-cards` routes                                                                            |
+| **Saved Address**         | `/account/addresses`     | Saved addresses with Add, Edit and Remove                        | `AccountStore`; writes through `/storefront/account/address-book` and `…/addresses`                        |
+| **Logout**                |                          | "Are you sure you want to proceed", then **Yes**                 | `POST /auth/storefront/logout`, then `/auth/login`                                                         |
 
 `/account/refund` (Refund History) is a route with no menu entry.
 
@@ -172,8 +179,8 @@ The dashboard greets the shopper by name and shows **Profile Information** (name
 **Edit** opens **Edit Profile** (`shared/ui/modal/edit-profile-modal`):
 
 - **Full Name** is saved at once (`PATCH /storefront/account/profile`, the name alone).
-- **Change email address** and **Change phone number** are sign-in credentials, so they move in two steps (`ContactChangeService`, `/storefront/account/contact`). The shopper first proves who they are, with the current password where the account has one and otherwise a code sent by email or SMS. The API then sends a code to the new value, and the account keeps the old one, still signing in and still receiving mail, until that code comes back. Only then does the value change: "That is updated. Other devices have been signed out."
-- A change in progress lives on the server, so reopening the popup, on this device or another, shows the code step again with **Send a new code** and **Cancel**. A value that belongs to another account is refused with "That already belongs to another account."
+- **Change email address** and **Change phone number** are sign-in credentials, so they move in two steps (`ContactChangeService`, `/storefront/account/contact`). The shopper first proves who they are, with the current password where the account has one and otherwise a code sent by email or SMS. The API then sends a code to the new value, and the account keeps the old one, still signing in and still receiving mail, until that code comes back. Only then does the value change: "That is updated. Other devices have been signed out." Links and codes sent before the change stop working.
+- A change in progress lives on the server, so reopening the popup, on this device or another, shows the code step again with **Send a new code** and **Cancel**. A value that belongs to another account is refused with "That already belongs to another account." A new number of a [country we don't offer](../admin/countries-not-offered.md) is refused with "We don't offer San Marino.", because no code could reach it; the popup still shows the code of the number the account has.
 
 ### Sign-in methods
 
@@ -185,11 +192,11 @@ The page lists every way into the account and renders the server's answer after 
 | Password         | "A password is set on this account." or "No password yet. Set one so you always have a way in…" | **Change Password** or **Set password**          |
 | Google, Facebook | **Connected** with the provider's email, or **Not connected**                                   | **Disconnect**, or the provider's own button     |
 
-Every action opens **Confirm it is you** first. The API decides the proof (`stepUpMethod`): the current password where one exists, else a six-digit code sent with **Send a code by email** or **Send a code by SMS** (`POST /auth/storefront/step-up/request`). For connecting a provider the proof is asked after the provider's own dialog, and the credential is held in memory only until then. The page never hides an action because it "would fail": removing the last way in is refused by the API with "That is the only way left to sign in."
+Every action opens **Confirm it is you** first. The API decides the proof (`stepUpMethod`): the current password where one exists, else a six-digit code sent with **Send a code by email** or **Send a code by SMS** (`POST /auth/storefront/step-up/request`). For connecting a provider the proof is asked after the provider's own dialog, and the credential is held in memory only until then. The page never hides an action because it "would fail": removing the last way in is refused by the API with "That is the only way left to sign in." Ten wrong proofs in 15 minutes pause further ones: "Too many tries. Please wait a few minutes and try again."
 
 ### Notifications
 
-**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes and since when it is on or off ("To … · on since 3 Dec 2026"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
+**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes, since when it is on or off and where that was last set ("To … · on since 3 Dec 2026, at sign-up"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
 
 ### My Wallet
 
@@ -217,7 +224,7 @@ Buying a card (`/gift-cards`) and adding one from its emailed link (`/gift-cards
 
 ### Saved Address
 
-Each saved address is a card with **Edit** and **Remove**. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. **Save address** writes through the checked address-book routes; the country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
+Each saved address is a card with **Edit** and **Remove**. A card shows only the parts its address has: no State where the country has none, and no Pin Code or Phone line when there is nothing to show in it. The country is written by its name in the page's language, never its code, also for a country the shop doesn't offer (`savedAddressLine`, `shared/util/saved-address.ts`; the Dashboard's address line uses it too). The address's own label ("Home") stands at the right of the name, or on the line above the name when it is too long to fit beside it. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. Edit opens filled from the saved address (`IUserAddress.saved`, the row as the server answered it), so only what is wrong needs typing: a second street line joins the street, the line under an Indian PIN code says which place that PIN is, and a State is filled from the PIN only where the address has none. **Save address** writes through the checked address-book routes. An address saved in a country the shop doesn't offer opens with that country; it saves once an offered country and phone code are picked, and until then the popup says "We don't offer San Marino." The country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
 
 ### My Orders
 
@@ -279,7 +286,7 @@ The gateway also tells the transport which routes are credential routes (a `401`
 
 ## Limitations
 
-- The dashboard's three tiles (**Balance**, **Total Points**, **Total Orders**) read fields the account API does not supply, so they show 0. The wallet balance is on My Wallet, and the orders are on My Orders.
+- Of the dashboard's three tiles, **Balance** shows the wallet's balance in rupees (the wallet's own first page, as My Wallet reads it) and **Total Orders** the number of the shopper's orders (the total of My Orders). **Total Points** shows 0: the shop keeps no points.
 - The notification list on Notifications, **Bank Details**, **Earning Points** and Refund History read the theme's demo files in `public/assets/data` (`notification.json`, `payment-account.json`, `point.json`, `refund.json`), the same for every shopper. **Save** on Bank Details writes nothing. The unread count beside Notifications in the menu comes from the same demo file.
 - The shop has no screen for the shopper's active sessions and none for closing an account. Only staff delete a customer, from the admin.
 - A guest's compare list and wishlist end when the browser closes.

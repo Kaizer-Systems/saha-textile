@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { type Type } from '@angular/core';
@@ -5,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +15,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { REPORT_LIBRARY, ReportsLibraryPage } from './reports-library';
@@ -33,7 +38,6 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 function mount<T>(component: Type<T>, providers: unknown[], route: Record<string, string> = {}) {
 	TestBed.resetTestingModule();
@@ -53,6 +57,7 @@ function mount<T>(component: Type<T>, providers: unknown[], route: Record<string
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap(route)) } },
@@ -60,6 +65,8 @@ function mount<T>(component: Type<T>, providers: unknown[], route: Record<string
 			provideHttpClient(),
 			provideHttpClientTesting(),
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
+			// The library leaves out what the person may not open: the audit report needs this one.
+			{ provide: AuthStore, useValue: { permissions: () => ['accounts.lock'] } },
 			...(providers as never[]),
 		],
 	});
@@ -95,7 +102,9 @@ describe('the reports gateway', () => {
 		expect(REPORT_KEYS.one('r1')).toEqual(['reports', 'saved', 'r1']);
 		expect(REPORT_KEYS.run(run)).toEqual(['reports', 'run', run]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -150,7 +159,9 @@ describe('the ageing and audit routes', () => {
 		expect(REPORT_KEYS.ageing('suppliers')).toEqual(['reports', 'ageing', 'suppliers']);
 		expect(REPORT_KEYS.audit(query)).toEqual(['reports', 'audit', query]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -176,7 +187,9 @@ describe('the cash flow and ratios routes', () => {
 		expect(REPORT_KEYS.cashFlow(period)).toEqual(['reports', 'cash-flow', period]);
 		expect(REPORT_KEYS.ratios(period)).toEqual(['reports', 'ratios', period]);
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.configureTestingModule({
+			providers: [provideHttpClient(), provideHttpClientTesting()],
+		});
 		const gateway = TestBed.inject(ReportsGateway);
 		const http = TestBed.inject(HttpTestingController);
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
@@ -222,6 +235,7 @@ describe('the reports library (U1)', () => {
 				?.getAttribute('href') ?? null;
 		expect(href('Balance sheet')).toBe('/accounts/reports/statement/balanceSheet');
 		expect(href('report_supplier_outstanding')).toBe('/stock/reports?tab=unpaid');
+		expect(href('report_small_supplier_dues')).toBe('/accounts/reports/small-supplier-dues');
 		expect(href('report_sales_builder')).toBe('/accounts/reports/new?data=invoices');
 		expect(href('Weekly sales')).toBe('/accounts/reports/saved/s3');
 		expect(href('report_customer_ageing')).toBe('/accounts/reports/ageing/customers');
@@ -245,6 +259,7 @@ describe('the reports library (U1)', () => {
 			'supplier_ageing',
 			'business_statements',
 			'supplier_outstanding',
+			'small_supplier_dues',
 		]);
 		expect(el(fixture, '#reports_new')?.getAttribute('href')).toBe('/accounts/reports/new');
 	});
@@ -374,7 +389,7 @@ describe('the trial balance page (U4)', () => {
 		const { fixture, page, balances } = open();
 		expect(page.rows()).toEqual([]);
 		await settle(fixture);
-		expect(balances).toHaveBeenCalledWith(istToday());
+		expect(balances).toHaveBeenCalledWith(todayInIndia());
 		expect(page.totals()).toEqual({ debit: 520_000, credit: 520_000 });
 		expect([page.money(0), page.money(520_000)]).toEqual(['', '₹5,200.00']);
 		const rows = all(fixture, 'tbody tr');
@@ -389,13 +404,16 @@ describe('the trial balance page (U4)', () => {
 		expect(el(fixture, '#tb_export')).not.toBeNull();
 		const source = page.exportSource();
 		expect([source.fileName, source.header, source.area]).toEqual([
-			`trial-balance-${istToday()}`,
+			`trial-balance-${todayInIndia()}`,
 			['', 'accounts_debit', 'accounts_credit'],
 			'accounts',
 		]);
 		page.download();
 		const [name, header, csv] = vi.mocked(downloadCsv).mock.lastCall as [string, string[], unknown[][]];
-		expect([name, header]).toEqual([`trial-balance_${istToday()}.csv`, ['', 'accounts_debit', 'accounts_credit']]);
+		expect([name, header]).toEqual([
+			`trial-balance_${todayInIndia()}.csv`,
+			['', 'accounts_debit', 'accounts_credit'],
+		]);
 		expect(source.rows.slice(0, 3)).toEqual(csv.slice(0, 3));
 		expect(csv.slice(0, 3)).toEqual([
 			['Assets', null, null],
@@ -403,14 +421,14 @@ describe('the trial balance page (U4)', () => {
 			['    Cash', 5_000, null],
 		]);
 		expect(csv[4]).toEqual(['  Capital', null, 5_200]);
-		expect(page.day(istToday())).toBeTruthy();
+		expect(page.day(todayInIndia())).toBeTruthy();
 	});
 
 	it('reads no balances for a day not filled in', async () => {
 		const { fixture, page, balances } = open();
 		await settle(fixture);
 		const calls = balances.mock.calls.length;
-		pick(el(fixture, '#tb_as_at'), '', 'input');
+		page.asAt.set('');
 		await settle(fixture);
 		expect(page.asAt()).toBe('');
 		expect(balances).toHaveBeenCalledTimes(calls);

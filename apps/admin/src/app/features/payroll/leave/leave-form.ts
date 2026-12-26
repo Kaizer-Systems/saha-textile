@@ -4,27 +4,25 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia, addDays, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { weekdayShort } from '../attendance-words';
 import {
-	addDays,
 	frameOf,
 	istMinutes,
 	leaveLook,
 	monthOf,
 	monthWeeks,
-	shiftMonth,
 	shortDay,
 	type Translate,
 } from '../calendars/calendar-model';
-import { monthLabel } from '../payroll-format';
+import { monthLabel, payrollRefusal } from '../payroll-format';
 import {
 	available,
 	checkOf,
@@ -46,7 +44,6 @@ import {
 
 import type { LeaveFormType, LeaveFormView, LeavePart, LeavePick } from '@saha-textile/contracts';
 
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const daysFrom = (from: string, to: string) => {
 	const [a, b] = from <= to ? [from, to] : [to, from];
 	const out: string[] = [];
@@ -105,7 +102,7 @@ export class LeaveForm {
 	readonly picks = signal<readonly LeavePick[]>([]);
 	readonly leaveKey = signal('');
 	readonly reason = signal('');
-	readonly month = signal(monthOf(istToday()));
+	readonly month = signal(monthOf(todayInIndia()));
 	/** A whole-day type picked after halves were: the halves turned into whole days, and the line says why. */
 	readonly halvesReset = signal(false);
 
@@ -164,7 +161,10 @@ export class LeaveForm {
 	});
 
 	/** Why the form can't show: a login with no employee, or a person out of reach. */
-	readonly problem = computed(() => (this.form.error() ? apiProblem(this.form.error(), 'failed') : ''));
+	readonly problem = computed(() => {
+		this.words();
+		return this.form.error() ? payrollRefusal(this.form.error(), this.transloco) : '';
+	});
 	/** Off until a person is picked (someone's form). */
 	readonly off = computed(() => !this.who() || !this.form.data());
 	readonly data = computed(() => (this.off() ? null : this.form.data()));
@@ -238,24 +238,26 @@ export class LeaveForm {
 
 	readonly monthName = computed(() => monthLabel(this.month(), this.lang()));
 	moveMonth(step: -1 | 1): void {
-		this.month.set(shiftMonth(this.month(), step));
+		this.month.set(monthPlus(this.month(), step));
 	}
 	readonly weekdays = [1, 2, 3, 4, 5, 6, 0] as const;
 
 	readonly check = computed(() => {
 		const type = this.type();
 		const cal = this.cal.data();
-		return type && cal ? checkOf(type, this.picks(), cal) : null;
+		const open = this.data()?.open;
+		return type && cal && open ? checkOf(type, this.picks(), cal, open) : null;
 	});
 	readonly cells = computed<PickCell[][]>(() => {
 		this.words();
-		const cal = this.data() ? this.cal.data() : null;
+		const data = this.data();
+		const cal = this.cal.data();
 		const month = this.month();
 		const weeks = monthWeeks(month);
-		if (!cal) return weeks.map((w) => w.map((day) => this.blankCell(day, month)));
+		if (!data || !cal) return weeks.map((w) => w.map((day) => this.blankCell(day, month)));
 		const p = {
 			frame: frameOf(cal, istMinutes(this.now())),
-			facts: factsOf(cal),
+			facts: factsOf(cal, data.open),
 			earliest: this.check()?.earliest ?? null,
 		};
 		const skipped = new Set(this.check()?.skipped ?? []);
@@ -443,7 +445,7 @@ export class LeaveForm {
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.done.emit();
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
@@ -469,7 +471,7 @@ export class LeaveForm {
 		const mine = data.outcome === 'self';
 		return data.requests.map((r) => {
 			const days = r.days.reduce((sum, d) => sum + (d.part === 'full' ? 1 : 0.5), 0);
-			const on = shortDay(istToday(new Date(r.askedAt)));
+			const on = shortDay(todayInIndia(new Date(r.askedAt)));
 			return {
 				id: r.id,
 				key: r.leaveKey,
@@ -489,7 +491,7 @@ export class LeaveForm {
 			this.notifier.showSuccess(this.t('cal_withdrawn'));
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 		} catch (error) {
-			this.notifier.showError(this.t(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(payrollRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

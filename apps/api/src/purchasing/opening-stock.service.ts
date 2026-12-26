@@ -25,7 +25,7 @@ import {
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { PurchasingSupport, refuse } from './purchasing-support';
+import { PurchasingSupport, refuse, refuseProblem } from './purchasing-support';
 import { StockWriter } from './stock-writer';
 
 /**
@@ -107,6 +107,8 @@ export class OpeningStockService {
 			throw refuse(
 				'rows_not_ready',
 				`${notReady.length} row${notReady.length === 1 ? ' is' : 's are'} not ready. Fix or remove them first.`,
+				null,
+				{ count: notReady.length },
 			);
 		}
 		const today = this.support.today();
@@ -114,7 +116,7 @@ export class OpeningStockService {
 		// The load enters the books today; received dates are history that only place the pieces
 		// in the ageing bands, so they may lie before the books-closed date.
 		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail);
+		if (closed) throw refuseProblem(closed);
 		const facts = await this.stock.bySku(checked.rows.map((row) => row.sku.trim()));
 		const now = new Date().toISOString();
 		// Audit F-05: the load is placed at the default stock location, on its layers and moves alike, rather than left
@@ -133,7 +135,10 @@ export class OpeningStockService {
 				const kinds: Array<{ units: number; soldBy: 'piece' | 'metre' }> = [];
 				for (const row of checked.rows) {
 					const fact = facts.get(row.sku.trim());
-					if (!fact) throw refuse('unknown_sku', `${row.sku} is not in the catalogue.`, String(row.row));
+					if (!fact)
+						throw refuse('unknown_sku', `${row.sku} is not in the catalogue.`, String(row.row), {
+							sku: row.sku,
+						});
 					const units = fact.soldBy === 'metre' ? Math.round(row.quantity * 10) : row.quantity;
 					// Cost is typed per piece or per metre; layers hold it per stock unit. A ready row
 					// always has its cost (the check refuses one without).
@@ -226,7 +231,6 @@ export class OpeningStockService {
 				throw error;
 			});
 		await this.addUnitsReceived(record.rows);
-		await this.writer.refreshShop(record.rows.map((row) => row.productId));
 		return record;
 	}
 

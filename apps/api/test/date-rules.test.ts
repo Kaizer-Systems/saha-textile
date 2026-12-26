@@ -791,7 +791,13 @@ describe('the days of the books, as their calendars ask for them', () => {
 			'companyConversion.month',
 			'depreciation.month',
 		];
-		const running = ['selfInvoice.forMonth', 'feeInvoiceList.month', 'stockReport.month', 'tdsChallan.month'];
+		const running = [
+			'selfInvoice.forMonth',
+			'booksView.month',
+			'feeInvoiceList.month',
+			'stockReport.month',
+			'tdsChallan.month',
+		];
 		for (const field of BOOKS_DATE_FIELDS) {
 			const { last } = await ask({ field, record: RECORDS[field] });
 			if (open.includes(field)) expect(last, field).toBeNull();
@@ -1258,6 +1264,25 @@ describe('a day the books are only looked at on', () => {
 		await expect(days(['2025-03-30']).check('2025-03-30', 'day', NOW)).resolves.toBeUndefined();
 		// By the server's own clock when no moment is given.
 		expect(await refusal(days().check('9999-01-01', 'day'))).toMatchObject({ code: 'date_after_today' });
+	});
+
+	it('is judged at both ends of a report, in days or in months, and the two in order', async () => {
+		const range = (from: string, to: string, field?: 'booksView.month') =>
+			days().checkRange({ from, to }, field, NOW);
+		await expect(range('2025-03-31', '2026-05-08')).resolves.toBeUndefined();
+		await expect(range('2025-03', '2026-05', 'booksView.month')).resolves.toBeUndefined();
+		expect(await refusal(range('2026-05-02', '2026-05-01'))).toMatchObject({
+			code: 'date_before_start',
+			path: 'to',
+		});
+		expect(await refusal(range('2025-02', '2026-05', 'booksView.month'))).toMatchObject({
+			code: 'date_before_books',
+			path: 'from',
+		});
+		expect(await refusal(days().checkRange({ from: '2025-04-01', to: '9999-01-01' }))).toMatchObject({
+			code: 'date_after_today',
+			path: 'to',
+		});
 	});
 });
 

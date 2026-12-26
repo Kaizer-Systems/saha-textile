@@ -403,6 +403,9 @@ const BOOKS_FIELDS = {
 	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
 	// Balances looked at on a day.
 	'booksView.asAt': { meaning: 'view', grain: 'day' },
+	'booksView.month': { meaning: 'view', grain: 'month' },
+	// A bill's own day may be long before the books.
+	'purchaseDifference.billedOn': { meaning: 'view', grain: 'day', floor: null },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
 	// Purchases and stock shut together, up to the end of a month that is over; an early day shuts nothing.
 	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', floor: null },

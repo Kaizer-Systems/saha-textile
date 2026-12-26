@@ -111,7 +111,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 				() => 'gst_2',
 			),
 		).rejects.toMatchObject({
-			response: { message: 'gstin_already_registered' },
+			response: { message: 'gstin_already_registered', issues: [{ code: 'gstin_already_registered' }] },
 		});
 		const later = await service.saveRegistration(
 			added.id,
@@ -232,11 +232,12 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		const service = new CompanyService(repo, shop(null), books(false), edits());
 		expect(await service.registrations()).toEqual([]);
 		const write = { gstin: GSTIN, legalName: '', tradeName: '', terms, active: true };
-		await expect(service.saveRegistration(null, write, false, () => 'x')).rejects.toBeInstanceOf(
-			ForbiddenException,
-		);
-		await expect(service.saveRegistration('gst_none', write, true, () => 'x')).rejects.toThrow(
-			'gst_registration_not_found',
+		const refused = (code: string) => ({ response: { issues: [{ code }] } });
+		const unasked = await service.saveRegistration(null, write, false, () => 'x').catch((error: unknown) => error);
+		expect(unasked).toBeInstanceOf(ForbiddenException);
+		expect(unasked).toMatchObject(refused('company_edit_needed'));
+		await expect(service.saveRegistration('gst_none', write, true, () => 'x')).rejects.toMatchObject(
+			refused('gst_registration_not_found'),
 		);
 		const added = await service.saveRegistration(null, write, true, () => 'gst_1');
 		for (const from of ['2026-07-01', '2026-01-01'])

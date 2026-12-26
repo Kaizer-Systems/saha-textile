@@ -136,8 +136,9 @@ export class CommissionPage {
 				? this.gateway.statementsPdf(month)
 				: this.gateway.statementPdf(this.mine ? null : this.employeeId(), month);
 			saveBlob(`commission-statement${whole ? 's' : ''}-${month}.pdf`, await firstValueFrom(file));
-		} catch {
-			this.notifier.showError(this.transloco.translate('payroll_problem_failed'));
+		} catch (error) {
+			const key = commissionProblemKey(error) ?? 'payroll_problem_failed';
+			this.notifier.showError(this.transloco.translate(key));
 		} finally {
 			this.printing.set(false);
 		}

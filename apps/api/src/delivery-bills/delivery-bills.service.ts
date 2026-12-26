@@ -104,7 +104,7 @@ export class DeliveryBillsService {
 
 	private async bill(id: string): Promise<{ bill: ExpenseBill; supplier: Supplier | null }> {
 		const bill = await this.bills.get(id);
-		if (!bill) throw new NotFoundException('expense_bill_not_found');
+		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
 		return { bill, supplier: await this.suppliers.findById(bill.supplierId) };
 	}
 

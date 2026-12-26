@@ -128,15 +128,18 @@ describe('reversing a posted stock count', () => {
 		expect(h.asked).not.toHaveBeenCalled();
 	});
 
-	it('says in the count’s own words why the server refused, anything else in the server’s, and a fault in the general ones', async () => {
+	it('says in the count’s own words why the server refused, anything else in the server’s sentence, and never as a code', async () => {
 		const { c, gateway } = await open();
-		const refused = (code: string) => throwError(() => ({ error: { error: { issues: [{ code }] } } })) as never;
+		const refused = (code: string, message?: string) =>
+			throwError(() => ({ error: { error: { message, issues: [{ code, message }] } } })) as never;
 		gateway.reverseCount.mockReturnValueOnce(refused('stock_moved_meanwhile'));
 		await expect(c.reverse()).rejects.toEqual({ error: { message: 'Stock moved since the count' } });
-		gateway.reverseCount.mockReturnValueOnce(refused('something_else'));
-		await expect(c.reverse()).rejects.toEqual({ error: { message: 'something_else' } });
-		gateway.reverseCount.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		await expect(c.reverse()).rejects.toEqual({ error: { message: 'purchasing_action_failed' } });
+		gateway.reverseCount.mockReturnValueOnce(refused('something_else', 'The shelves are being moved.'));
+		await expect(c.reverse()).rejects.toEqual({ error: { message: 'The shelves are being moved.' } });
+		for (const nothingSaid of [refused('something_else'), throwError(() => new Error('down')) as never]) {
+			gateway.reverseCount.mockReturnValueOnce(nothingSaid);
+			await expect(c.reverse()).rejects.toEqual({ error: { message: 'purchasing_action_failed' } });
+		}
 	});
 });
 

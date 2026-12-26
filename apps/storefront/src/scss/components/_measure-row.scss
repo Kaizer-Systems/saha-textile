@@ -96,13 +96,11 @@
 	color: #fff;
 	font-weight: 600;
 
-	// Reached with the Tab key it keeps its fill and its white words, as Buy now does.
-	&:focus-visible:not(:hover) {
+	// It keeps its fill and its white words under the cursor and when reached with the Tab key: Bootstrap's rules for
+	// both took the fill away, white words on a white sheet.
+	&:hover,
+	&:focus-visible {
 		background-color: var(--theme-color);
-		color: #fff;
-	}
-
-	&:hover {
 		color: #fff;
 	}
 

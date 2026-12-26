@@ -33,8 +33,6 @@ describe('a button reached with the Tab key', () => {
 
 	it.each([
 		['.btn.bg-theme', 'background-color', 'var(--theme-color)'],
-		['.st-sheet-save', 'background-color', 'var(--theme-color)'],
-		['.st-sheet-save', 'color', '#fff'],
 		['.st-measure-btn', 'border-color', 'var(--theme-color)'],
 		['.st-measure-btn', 'background-color', 'var(--st-surface)'],
 		['.st-measure-btn', 'color', 'var(--theme-color)'],
@@ -42,6 +40,12 @@ describe('a button reached with the Tab key', () => {
 		['.btn-theme-outline', 'color', 'var(--theme-color)'],
 	])('%s keeps its %s, unless the cursor is over it', (kind, property, value) => {
 		expect(declaration(light, `${kind}:focus-visible:not(:hover)`, property)).toBe(value);
+	});
+
+	it('keeps the fill and the white words of a sheet’s saving button, under the cursor too', () => {
+		const both = '.st-sheet-save:hover, .st-sheet-save:focus-visible';
+		expect(declaration(light, both, 'background-color')).toBe('var(--theme-color)');
+		expect(declaration(light, both, 'color')).toBe('#fff');
 	});
 
 	it('keeps the red button’s words white in dark mode too', () => {

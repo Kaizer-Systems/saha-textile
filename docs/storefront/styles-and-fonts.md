@@ -220,7 +220,7 @@ Every visible piece of text on the shop reaches WCAG AA (4.5 : 1) in both modes.
 
 ### Buttons reached with the Tab key
 
-A button reached with the Tab key wears the ring the product options wear, 2 px in `--st-accent-text` and 2 px away from it, so it shows on dark surfaces too; the mouse never shows it (`components/_button.scss`). It keeps its fill and its words. Bootstrap draws such a button in its `hover` colours, and a kind that names none loses its fill: Buy now stood in white words on a white page. So `btn bg-theme`, `btn-theme-outline`, `st-sheet-save` and `st-measure-btn` repeat their colours in a `:focus-visible:not(:hover)` rule, and a new filled kind does the same. `src/scss/button-focus.spec.ts` reads the compiled rules; `e2e/dark-mode.spec.ts` reaches Buy now and the sign-in button with the real Tab key in both modes.
+A button reached with the Tab key wears the ring the product options wear, 2 px in `--st-accent-text` and 2 px away from it, so it shows on dark surfaces too; the mouse never shows it (`components/_button.scss`). It keeps its fill and its words. Bootstrap draws such a button in its `hover` colours, and a kind that names none loses its fill: Buy now stood in white words on a white page. So `btn bg-theme`, `btn-theme-outline` and `st-measure-btn` repeat their colours in a `:focus-visible:not(:hover)` rule, and a new filled kind does the same. The saving button of the product's sheets (`st-sheet-save`) lost its fill under the cursor too, so its rule covers both. `src/scss/button-focus.spec.ts` reads the compiled rules; `e2e/dark-mode.spec.ts` reaches Buy now and the sign-in button with the real Tab key in both modes.
 
 ### How the mode is chosen
 

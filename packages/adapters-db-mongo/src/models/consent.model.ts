@@ -32,8 +32,8 @@ const ConsentEventSchema = new Schema<ConsentEventDoc>(
 	{ collection: 'consentEvents', timestamps: { createdAt: true, updatedAt: false } },
 );
 
-/** "Latest event for this subject" is the only hot query. */
-ConsentEventSchema.index({ userId: 1, createdAt: -1 });
+/** "Latest event for this subject", and one person's own list in its order to its end. */
+ConsentEventSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 ConsentEventSchema.index({ guestId: 1, createdAt: -1 });
 /** No TTL: consent history is the evidence of what was agreed and when. */
 

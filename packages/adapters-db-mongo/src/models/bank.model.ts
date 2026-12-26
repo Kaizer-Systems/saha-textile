@@ -44,6 +44,8 @@ const BankLineSchema = new Schema<AggregateDoc>(
 );
 BankLineSchema.index({ bankAccountId: 1, key: 1 }, { unique: true });
 BankLineSchema.index({ bankAccountId: 1, date: -1, status: 1 });
+// A statement's page in its own order; the one above counts its lines by status.
+BankLineSchema.index({ bankAccountId: 1, date: -1, _id: -1 });
 export const BankLineModel = reuse('BankLine', BankLineSchema);
 
 /** Each statement import. */
@@ -93,7 +95,7 @@ SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
 	unique: true,
 	partialFilterExpression: PAYOUT_HOLD_KEY.partialFilterExpression,
 });
-SettlementSchema.index({ kind: 1, date: -1 });
+SettlementSchema.index({ kind: 1, date: -1, _id: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
 export const SettlementModel = reuse('Settlement', SettlementSchema);
 

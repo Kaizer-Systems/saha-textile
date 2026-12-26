@@ -46,7 +46,8 @@ JournalVoucherSchema.index(
 	{ idempotencyKey: 1 },
 	{ unique: true, partialFilterExpression: { idempotencyKey: IS_TEXT } },
 );
-JournalVoucherSchema.index({ date: -1, number: -1 });
+// The register's own order to its end: two registrations may have one number on one day.
+JournalVoucherSchema.index({ date: -1, number: -1, _id: -1 });
 JournalVoucherSchema.index({ reverseOn: 1, reversedById: 1 });
 JournalVoucherSchema.index({ 'source.type': 1, 'source.id': 1 });
 // E1: a voucher's later versions, found by its first version.
@@ -127,7 +128,7 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 TaxInvoiceSchema.index({ gstin: 1, number: 1 }, { unique: true });
 TaxInvoiceSchema.index({ shipmentId: 1 }, { unique: true, partialFilterExpression: { shipmentId: IS_TEXT } });
 TaxInvoiceSchema.index({ orderId: 1 });
-TaxInvoiceSchema.index({ date: -1, number: -1 });
+TaxInvoiceSchema.index({ date: -1, number: -1, _id: -1 });
 /** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */
 TaxInvoiceSchema.index({ 'credit.dueOn': 1 }, { partialFilterExpression: { 'credit.dueOn': { $type: 'string' } } });
 export const TaxInvoiceModel: Model<AggregateDoc> =

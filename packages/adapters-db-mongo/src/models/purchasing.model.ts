@@ -110,7 +110,9 @@ const PurchaseOrderSchema = new Schema<AggregateDoc>(
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseOrder },
 );
 PurchaseOrderSchema.index({ number: 1 }, { unique: true });
-PurchaseOrderSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseOrderSchema.index({ createdAt: -1, _id: -1 });
+PurchaseOrderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseOrderSchema.index({ supplierId: 1, status: 1 });
 
 export const PurchaseOrderModel: Model<AggregateDoc> =
@@ -176,7 +178,9 @@ PurchaseInvoiceSchema.index(
 	{ postRequestKey: 1 },
 	{ unique: true, partialFilterExpression: { postRequestKey: IS_TEXT } },
 );
-PurchaseInvoiceSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseInvoiceSchema.index({ createdAt: -1, _id: -1 });
+PurchaseInvoiceSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
 PurchaseInvoiceSchema.index({ 'lines.variantId': 1, postedAt: -1 });
 PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
@@ -231,7 +235,9 @@ PurchaseReturnSchema.index(
 );
 PurchaseReturnSchema.index({ purchaseEntryId: 1 });
 PurchaseReturnSchema.index({ supplierId: 1, createdAt: -1 });
-PurchaseReturnSchema.index({ status: 1, createdAt: -1 });
+// The list, whole and by status: its own order to its end, so no page is sorted in memory.
+PurchaseReturnSchema.index({ createdAt: -1, _id: -1 });
+PurchaseReturnSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
@@ -348,7 +354,7 @@ const StockAdjustmentSchema = new Schema<AggregateDoc>(
 	// Filters name fields this loose schema doesn't declare (totals, lines, decisions, search): keep them.
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.StockAdjustment },
 );
-StockAdjustmentSchema.index({ status: 1, requestedAt: -1 });
+StockAdjustmentSchema.index({ status: 1, requestedAt: -1, _id: -1 });
 StockAdjustmentSchema.index({ requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: IS_TEXT } });
 StockAdjustmentSchema.index({ variantId: 1, requestedAt: -1 });
 

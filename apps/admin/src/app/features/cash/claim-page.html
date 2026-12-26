@@ -15,7 +15,7 @@
 				</div>
 			</h5>
 			<small class="text-muted">
-				{{ 'cash_claim_line' | transloco: { number: c.number, place: c.locationName, date: c.spentOn } }}
+				{{ 'cash_claim_line' | transloco: { number: c.number, place: c.locationName, date: day(c.spentOn) } }}
 			</small>
 		</div>
 		@if (canDecide()) {

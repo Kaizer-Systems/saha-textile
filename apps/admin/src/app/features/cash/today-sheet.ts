@@ -98,7 +98,7 @@ export class CashTodayPage {
 	/** What a row says (O3, O10): the opening and a carried difference in words, the books' own words for the rest. */
 	rowWhat(row: CashSheetRow): { key: string | null; text: string } {
 		if (row.kind === 'opening') return { key: 'cash_row_opening', text: '' };
-		if (row.kind === 'carried') return { key: 'cash_row_carried', text: row.what };
+		if (row.kind === 'carried') return { key: 'cash_row_carried', text: shortDate(row.what) };
 		return { key: null, text: row.what };
 	}
 

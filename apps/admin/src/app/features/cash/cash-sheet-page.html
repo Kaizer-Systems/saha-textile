@@ -7,7 +7,7 @@
 		<div>
 			<h5 class="mb-1">
 				{{ (waiting() ? 'cash_difference_page_title' : 'cash_sheet_title') | transloco: { box: v.box.name, date:
-				v.sheet.date } }}
+				day(v.sheet.date) } }}
 				<div
 					class="d-inline-block ms-2"
 					[class]="pill[v.sheet.status]"
@@ -64,12 +64,12 @@
 				@if (v.sheet.settlement; as s) {
 				<div class="col-12">
 					<span class="text-muted d-block">{{ 'cash_settled_as' | transloco }}</span>
-					<b>{{ 'cash_way_' + s.how | transloco: { date: v.sheet.date } }}</b>
+					<b>{{ 'cash_way_' + s.how | transloco: { date: day(v.sheet.date) } }}</b>
 					@if (s.note) {
 					<span class="d-block">{{ s.note }}</span>
 					} @if (s.suspenseUntil) {
 					<span class="d-block text-muted">
-						{{ 'cash_suspense_until' | transloco: { date: s.suspenseUntil } }}
+						{{ 'cash_suspense_until' | transloco: { date: day(s.suspenseUntil) } }}
 					</span>
 					}
 				</div>
@@ -102,7 +102,7 @@
 							class="form-check-label"
 							[for]="'cash_way_' + way"
 						>
-							{{ 'cash_way_' + way | transloco: { date: v.sheet.date } }}
+							{{ 'cash_way_' + way | transloco: { date: day(v.sheet.date) } }}
 						</label>
 					</div>
 					} @switch (how()) { @case ('counting_mistake') {
@@ -164,12 +164,12 @@
 							>
 								{{ 'cash_deposit_date' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="cash_settle_date"
-								type="date"
-								[ngModel]="depositDate()"
-								(ngModelChange)="depositDate.set($event)"
+							<app-date-box
+								boxId="cash_settle_date"
+								field="cashSheet.depositDate"
+								[record]="id()"
+								[required]="true"
+								[(value)]="depositDate"
 							/>
 						</div>
 					</div>
@@ -373,7 +373,7 @@
 							<div>
 								<b>{{ 'cash_does_' + part | transloco }}</b>
 								<span class="d-block">
-									{{ 'cash_does_' + way + '_' + part | transloco: { date: v.sheet.date, amount:
+									{{ 'cash_does_' + way + '_' + part | transloco: { date: day(v.sheet.date), amount:
 									inr(difference() < 0 ? -difference() : difference()), box: v.box.name } }}
 								</span>
 							</div>

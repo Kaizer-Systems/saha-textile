@@ -152,7 +152,7 @@ describe('today’s sheet', () => {
 		const rows = (today().sheet as unknown as { rows: CashSheetRow[] }).rows;
 		expect(rows.map((r) => page.rowWhat(r))).toEqual([
 			{ key: 'cash_row_opening', text: '' },
-			{ key: 'cash_row_carried', text: '2026-11-22' },
+			{ key: 'cash_row_carried', text: '22 Nov 2026' },
 			{ key: null, text: 'Counter sale' },
 		]);
 		expect(page.placeOf('box_till')).toBe('Gariahat store');

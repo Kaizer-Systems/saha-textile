@@ -319,10 +319,10 @@
 				<i class="ri-lock-line"></i>
 				<span>
 					{{ 'cash_blocked_alert' | transloco: { box: today.data()?.box?.name ?? '', date:
-					today.data()?.stillOpen?.date ?? '' } }}
+					day(today.data()?.stillOpen?.date) } }}
 				</span>
 			</div>
-			<p class="mb-1">{{ 'cash_blocked_body' | transloco: { date: today.data()?.stillOpen?.date ?? '' } }}</p>
+			<p class="mb-1">{{ 'cash_blocked_body' | transloco: { date: day(today.data()?.stillOpen?.date) } }}</p>
 			<p class="text-muted mb-0">{{ 'cash_blocked_manager' | transloco }}</p>
 		</div>
 		<div class="modal-footer">
@@ -339,7 +339,7 @@
 				id="cash_close_earlier"
 				(click)="modal.close('close')"
 			>
-				{{ 'cash_blocked_action' | transloco: { date: today.data()?.stillOpen?.date ?? '' } }}
+				{{ 'cash_blocked_action' | transloco: { date: day(today.data()?.stillOpen?.date) } }}
 			</button>
 		</div>
 	</ng-template>
@@ -361,7 +361,7 @@
 				<i class="ri-error-warning-line"></i>
 				<span>
 					{{ 'cash_unsettled_alert' | transloco: { box: today.data()?.box?.name ?? '', date:
-					today.data()?.unsettled?.[0]?.date ?? '' } }}
+					day(today.data()?.unsettled?.[0]?.date) } }}
 				</span>
 			</div>
 			<p class="mb-0">{{ 'cash_unsettled_body' | transloco }}</p>

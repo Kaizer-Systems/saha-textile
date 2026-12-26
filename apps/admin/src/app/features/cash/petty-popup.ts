@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -15,6 +15,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { askReason } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { istTime, paiseOf } from './cash-format';
 
@@ -29,7 +30,7 @@ import type { CashBox, PettyExpense, PettyExpenseWrite } from '@saha-textile/con
  */
 @Component({
 	selector: 'app-cash-petty-popup',
-	imports: [NumberDirective, TranslocoModule, FormsModule, TitleCaseDirective],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule, TitleCaseDirective],
 	templateUrl: './petty-popup.html',
 })
 export class CashPettyPopup {
@@ -51,6 +52,7 @@ export class CashPettyPopup {
 	readonly supplier = signal('');
 	readonly billNumber = signal('');
 	readonly billDate = signal('');
+	private readonly billDay = viewChild(DateBox);
 	readonly rate = signal<number | null>(null);
 	/** The bill names our GSTIN; without it no credit is allowed. */
 	readonly showsOurGstin = signal(false);
@@ -102,6 +104,7 @@ export class CashPettyPopup {
 			(/^\d{2}[A-Z0-9]{13}$/.test(this.gstin().toUpperCase()) &&
 				!!this.billNumber() &&
 				!!this.billDate() &&
+				!this.billDay()?.invalid() &&
 				this.rate() !== null &&
 				(!this.reasonNeeded() || !!this.reason().trim()));
 		return (

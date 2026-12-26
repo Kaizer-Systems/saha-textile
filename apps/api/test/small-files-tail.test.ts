@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Order, type Location } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -76,7 +76,7 @@ describe('locations: the last cases', () => {
 				} as never,
 				null,
 			),
-		).rejects.toThrow(new BadRequestException('location_problem:short_code_taken'));
+		).rejects.toMatchObject({ response: { issues: [{ code: 'short_code_taken' }] } });
 	});
 });
 

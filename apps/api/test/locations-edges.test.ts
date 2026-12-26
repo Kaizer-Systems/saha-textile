@@ -1,9 +1,17 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AdminUserLocations, Location, LocationWrite } from '@saha-textile/contracts';
-import type { CompanyRepository, LocationRepository, ShopDetailsRepository } from '@saha-textile/core-domain';
+import {
+	type CompanyRepository,
+	type LocationRepository,
+	type ShopDetailsRepository,
+	StaleVersionError,
+} from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { LocationsService } from '../src/locations/locations.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('location_problem_');
 
 class MemoryLocations implements LocationRepository {
 	rows = new Map<string, Location>();
@@ -165,8 +173,11 @@ describe('locations: the remaining cases', () => {
 		expect(renamed.name).toBe('Renamed');
 		expect((await svc.update(made.id, write({ name: 'Again' }), null)).name).toBe('Again');
 		expect((await svc.setActive(made.id, false, 'adm')).active).toBe(false);
-		await expect(svc.update('loc_none', write(), null)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(svc.setActive('loc_none', true, null)).rejects.toBeInstanceOf(NotFoundException);
+		for (const step of [() => svc.update('loc_none', write(), null), () => svc.setActive('loc_none', true, null)]) {
+			const refused = await step().catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(NotFoundException);
+			expect(refused).toMatchObject({ response: { issues: [{ code: 'location_not_found' }] } });
+		}
 	});
 
 	it('names a short code another place took while a change was saved, and passes any other failure on', async () => {
@@ -174,9 +185,16 @@ describe('locations: the remaining cases', () => {
 		const svc = service(repo);
 		const made = await svc.create(write(), 'adm');
 		repo.saveError = new Error('short_code_taken');
-		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toEqual(
-			new BadRequestException('location_problem:short_code_taken'),
-		);
+		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'short_code_taken' }] },
+		});
+		// Opened in two tabs: the second save is told that the first one went through, never "something went wrong".
+		repo.saveError = new StaleVersionError('location', made.id, { version: 0, updatedAt: '', updatedBy: null });
+		await expect(svc.update(made.id, write({ name: 'Second tab' }), 'adm')).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
 		repo.saveError = new Error('database down');
 		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toThrow('database down');
 	});
@@ -184,9 +202,10 @@ describe('locations: the remaining cases', () => {
 	it('refuses an unknown registration, and lets a save failure other than a taken code through', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);
-		await expect(svc.create(write({ gstRegistrationId: 'reg_none' }), null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
+		await expect(svc.create(write({ gstRegistrationId: 'reg_none' }), null)).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'gst_registration_unknown' }] },
+		});
 		repo.saveError = new Error('database down');
 		await expect(svc.create(write(), null)).rejects.toThrow('database down');
 		repo.saveError = 'not an error' as never;

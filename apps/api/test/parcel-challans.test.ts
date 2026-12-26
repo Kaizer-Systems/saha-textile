@@ -105,16 +105,18 @@ const parcel = (id: string, lineId: string) =>
 		createdAt: AT.toISOString(),
 	});
 
-function service(listed: TaxInvoice[]) {
+function service(listed: TaxInvoice[], months: { reportedIn?: string; taxIn?: string } = {}) {
 	const issued: unknown[][] = [];
+	const monthsFor = vi.fn(async (..._asked: unknown[]) => months);
 	let n = 0;
 	const made = new ParcelChallansService(
 		{ listForOrder: async () => listed } as never,
 		{
 			issue: async (...args: unknown[]) => (issued.push(args), `DC/26-27/00000${(n += 1)}`),
 		} as never,
+		{ monthsFor } as never,
 	);
-	return { made, issued };
+	return { made, issued, monthsFor };
 }
 
 describe('ParcelChallansService', () => {
@@ -156,6 +158,26 @@ describe('ParcelChallansService', () => {
 			totalINR: 2500,
 		});
 		expect(challans[0]?.id).toMatch(/^dc_/);
+	});
+
+	it('says which GSTR-1 lists it when its parcel is keyed after its month’s was closed', async () => {
+		const { made, issued, monthsFor } = service([invoice()], { reportedIn: '2027-01', taxIn: '2027-01' });
+		const context = { tx: 1 } as never;
+		const challans = await made.issue(
+			{ order: order(), shipment: parcel('p1', 'red'), earlier: [], invoice: null, at: AT },
+			context,
+		);
+		// Asked in the parcel's own transaction, for the challan's own day under the invoice's GSTIN.
+		expect(monthsFor.mock.calls).toEqual([['gst_wb', '2026-12-22', context]]);
+		expect(issued[0]?.[1]).toEqual({
+			date: '2026-12-22',
+			gstRegistrationId: 'gst_wb',
+			holder: { kind: 'parcelChallan', id: challans[0]?.id },
+			by: null,
+			reportedIn: '2027-01',
+		});
+		// The challan keeps the day the goods left: only the register says where it is reported.
+		expect(challans[0]?.date).toBe('2026-12-22');
 	});
 
 	it('is never dated before the invoice whose pieces it carries (rule 55(5))', async () => {

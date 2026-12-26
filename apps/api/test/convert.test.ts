@@ -1,4 +1,6 @@
+import { ConflictException } from '@nestjs/common';
 import { BOOK_PARTS } from '@saha-textile/contracts';
+import { StaleVersionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
@@ -115,6 +117,8 @@ interface Options {
 	chart?: unknown;
 	balances?: (day: string, places: Places) => Record<string, number>;
 	locks?: Row[];
+	/** What saving the company's profile meets, press by press; it is saved once none is left. */
+	profileFails?: Error[];
 }
 
 function setup(o: Options = {}) {
@@ -154,7 +158,11 @@ function setup(o: Options = {}) {
 				o.profile === undefined
 					? { kind: 'proprietorship', legalName: 'K.R. Marketing', updatedAt: at }
 					: o.profile,
-			saveProfile: async (p: Row, expected: string | null) => void saves.profiles.push({ ...p, expected }),
+			saveProfile: async (p: Row, expected: string | null) => {
+				const failure = o.profileFails?.shift();
+				if (failure) throw failure;
+				saves.profiles.push({ ...p, expected });
+			},
 		} as never,
 		{
 			list: async () => o.locks ?? [{ month: '2026-09', part: 'sales', state: 'locked' }],
@@ -281,6 +289,27 @@ describe('converting', () => {
 			diffs: [{ field: 'kind', before: 'proprietorship', after: 'partnership' }],
 			metadata: { voucherId: 'jv_open' },
 		});
+	});
+
+	it('is a conflict in words when Settings › Company was saved meanwhile; pressed again it posts by the same key', async () => {
+		const newer = new StaleVersionError('company_profile', 'company', {
+			version: 0,
+			updatedAt: '2026-11-02T00:00:00.000Z',
+			updatedBy: 'adm_other',
+		});
+		const down = new Error('the store is down');
+		const { service, saves, posted, templates } = setup({ profileFails: [newer, down] });
+		const refused = await service.convert({ ...query, mapping } as never, owner).catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(ConflictException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'convert_company_changed' }] } });
+		// The kind stays as it was, and no line says that the business was converted.
+		expect([saves.profiles, saves.audit, templates.installUnlocked.mock.calls]).toEqual([[], [], []]);
+		// Any other failure stays itself.
+		await expect(service.convert({ ...query, mapping } as never, owner)).rejects.toBe(down);
+		await service.convert({ ...query, mapping } as never, owner);
+		expect(saves.profiles).toMatchObject([{ kind: 'partnership', expected: at }]);
+		// The books keep one voucher to a key, so the three presses are one opening voucher.
+		expect(new Set(posted.map((request) => request['idempotencyKey']))).toEqual(new Set(['convert:2026-10-31']));
 	});
 
 	it('posts no voucher when nothing has a balance at any location, and names no one without a session', async () => {

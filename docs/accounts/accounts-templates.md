@@ -81,7 +81,7 @@ Settings › Company › **Convert to another kind** (shown once the books exist
 3. locks every part of every month in the Periods grid up to the last day;
 4. changes the kind (only Convert may, once the books exist), records the new kind's templates as installed, and writes `company.convert` to the edit log with the kind before and after.
 
-Nothing is deleted and a conversion isn't undone; the opening voucher can be reversed like any voucher while its month is open. Only the super admin may preview or convert (`convert_super_admin_only`); other refusals are `convert_books_not_set_up`, `convert_same_kind`, `convert_last_day_not_month_end`, `convert_last_day_not_past`, `convert_row_not_mapped:<row>` and `convert_target_unknown:<row>`. The rules are in `packages/core-domain/src/ledger/convert.ts`.
+Nothing is deleted and a conversion isn't undone; the opening voucher can be reversed like any voucher while its month is open. Only the super admin may preview or convert (`convert_super_admin_only`); other refusals are `convert_books_not_set_up`, `convert_same_kind`, `convert_last_day_not_month_end`, `convert_last_day_not_past`, `convert_row_not_mapped:<row>` and `convert_target_unknown:<row>`. When somebody saved Settings › Company while the business was being converted, their save stays, the kind doesn't change and the answer is a 409 `convert_company_changed`: preview and convert again, and the opening voucher and the locks aren't made twice. The rules are in `packages/core-domain/src/ledger/convert.ts`.
 
 ## The template library
 

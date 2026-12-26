@@ -601,17 +601,18 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	});
 	logger.log(`Media worker consuming with concurrency ${config.media.workerConcurrency}`);
 
-	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and
-	// closed after a minute without work, two documents at a time.
+	// Business documents (owner decision 2026-11-17): one browser, opened on the first PDF and closed after a minute
+	// without work. One document is drawn at a time: two long exports together need more memory than the worker has, and
+	// the largest export is sized to fit beside the worker's own (`EXPORT_PDF_CELLS_MAX`).
 	const documents = new ChromiumDocumentRenderer({
 		channel: config.documents.chromiumChannel,
 		executablePath: config.documents.chromiumExecutable,
 		noSandbox: config.documents.noSandbox,
 		timeoutMs: config.documents.renderTimeoutMs,
 		idleCloseMs: 60_000,
-		concurrency: 2,
+		concurrency: 1,
 	});
-	const documentWorker = startDocumentWorker(config.redis, documents, 2);
+	const documentWorker = startDocumentWorker(config.redis, documents, 1);
 	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();

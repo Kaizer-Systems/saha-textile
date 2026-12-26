@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ArgumentsHost } from '@nestjs/common';
 import { readOrderSettings } from '@saha-textile/contracts';
-import { orderSettingsInUse } from '@saha-textile/core-domain';
+import { DocumentRenderError, orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { codedRefusal, namesInWords, staleSaveRefusal } from '../src/common/coded-refusal';
@@ -33,7 +33,7 @@ function render(exception: unknown): { status: number; error: Record<string, unk
 	return { status: sent.status, error: sent.body.error as Record<string, unknown> };
 }
 
-describe('an order setting that cannot be read (owner, 25 Dec 2026)', () => {
+describe('a fault the answer names: an order setting that cannot be read (owner, 25 Dec 2026), a PDF not drawn', () => {
 	it('answers 503 with the setting’s name, and never what was saved in it', () => {
 		const settings = orderSettingsInUse(readOrderSettings({ paymentLinkDays: 'ten days' }));
 		let thrown: unknown;
@@ -53,6 +53,16 @@ describe('an order setting that cannot be read (owner, 25 Dec 2026)', () => {
 			},
 		]);
 		expect(JSON.stringify(answer.error)).not.toContain('ten days');
+	});
+
+	it('names a PDF the server could not draw, which is no fault of the request', () => {
+		for (const fault of ['document_too_large', 'document_too_slow'] as const) {
+			const answer = render(new DocumentRenderError(fault));
+			expect(answer.status).toBe(503);
+			expect(answer.error.issues).toEqual([
+				{ path: ['document'], message: 'The PDF could not be drawn', code: fault },
+			]);
+		}
 	});
 
 	it('leaves any other failure a plain 500', () => {

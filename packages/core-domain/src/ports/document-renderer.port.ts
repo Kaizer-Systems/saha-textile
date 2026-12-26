@@ -32,6 +32,21 @@ export interface DocumentRenderRequest {
 	footerHtml?: string;
 }
 
+/**
+ * Why a PDF wasn't drawn: `document_too_large`, what drew it stopped, as it does when the server's memory runs out;
+ * `document_too_slow`, it took longer than one document may.
+ */
+export type DocumentRenderFault = 'document_too_large' | 'document_too_slow';
+
+/** A PDF that couldn't be drawn, by name. Any other fault keeps its own error. */
+export class DocumentRenderError extends Error {
+	constructor(readonly fault: DocumentRenderFault) {
+		super(fault);
+		this.name = 'DocumentRenderError';
+	}
+}
+
 export interface DocumentRendererPort {
+	/** Throws `DocumentRenderError` when the document is more than the server can draw. */
 	renderPdf(request: DocumentRenderRequest): Promise<Uint8Array>;
 }

@@ -1,4 +1,4 @@
-import type { DocumentRenderRequest, DocumentRendererPort } from '@saha-textile/core-domain';
+import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererPort } from '@saha-textile/core-domain';
 import { type Browser, type LaunchOptions, chromium } from 'playwright-core';
 
 /**
@@ -14,7 +14,7 @@ export interface ChromiumRendererConfig {
 	executablePath?: string;
 	/** A browser channel such as `chrome` (local development uses the installed Chrome). */
 	channel?: string;
-	/** Longest a single document may take, in milliseconds. */
+	/** Longest a single document may take from start to end, in milliseconds. */
 	timeoutMs: number;
 	/** The browser closes after this long without work, so it holds no memory between bursts. */
 	idleCloseMs: number;
@@ -30,6 +30,16 @@ export interface ChromiumRendererConfig {
 
 /** The private origin documents load from; nothing is ever served from it outside this process. */
 const ORIGIN = 'https://document.render.invalid';
+
+/** What Playwright says when the part of the browser that lays the page out is gone: the kernel ends it when memory runs out. */
+const STOPPED = /Printing failed|crashed|has been closed|Target closed/i;
+
+/** A fault that has a name, or the error as it came. */
+const named = (error: unknown): unknown => {
+	if (!(error instanceof Error)) return error;
+	if (error.name === 'TimeoutError') return new DocumentRenderError('document_too_slow');
+	return STOPPED.test(error.message) ? new DocumentRenderError('document_too_large') : error;
+};
 
 export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	private browser: Promise<Browser> | null = null;
@@ -100,60 +110,87 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		await this.slot();
 		try {
 			const browser = await this.open();
-			const context = await browser.newContext({
-				// The document is ours, built from escaped values; scripts are still off.
-				javaScriptEnabled: false,
-				acceptDownloads: false,
-				serviceWorkers: 'block',
-				locale: 'en-IN',
-				timezoneId: 'Asia/Kolkata',
-			});
 			try {
-				const files = new Map(request.assets.map((asset) => [asset.path, asset]));
-				await context.route('**/*', async (route) => {
-					const url = new URL(route.request().url());
-					if (url.origin !== ORIGIN) return route.abort('blockedbyclient');
-					const path = decodeURIComponent(url.pathname.replace(/^\//, ''));
-					if (path === '' || path === 'index.html') {
-						return route.fulfill({
-							status: 200,
-							contentType: 'text/html; charset=utf-8',
-							body: request.html,
-						});
-					}
-					const file = files.get(path);
-					if (!file) return route.abort('blockedbyclient');
-					return route.fulfill({ status: 200, contentType: file.contentType, body: Buffer.from(file.data) });
-				});
-				const page = await context.newPage();
-				page.setDefaultTimeout(this.config.timeoutMs);
-				await page.goto(`${ORIGIN}/`, { waitUntil: 'load', timeout: this.config.timeoutMs });
-				const margin = request.page.marginMm;
-				const pdf = await page.pdf({
-					format: request.page.size,
-					landscape: request.page.landscape,
-					printBackground: true,
-					// The document's own @page rules win (they carry the page counters).
-					preferCSSPageSize: true,
-					margin: {
-						top: `${margin.top}mm`,
-						right: `${margin.right}mm`,
-						bottom: `${margin.bottom}mm`,
-						left: `${margin.left}mm`,
-					},
-					// Tagged for screen readers; an outline only matters for long reports.
-					tagged: true,
-					outline: false,
-					displayHeaderFooter: !!request.footerHtml,
-					headerTemplate: '<span></span>',
-					footerTemplate: request.footerHtml ?? '<span></span>',
-				});
-				return new Uint8Array(pdf);
-			} finally {
-				await context.close().catch(() => undefined);
+				return await this.inTime(this.draw(browser, request));
+			} catch (caught) {
+				const error = named(caught);
+				// What is left of a document too large still holds the memory the next one needs: the browser goes first.
+				if (error instanceof DocumentRenderError) {
+					this.browser = null;
+					await browser.close().catch(() => undefined);
+				}
+				throw error;
 			}
 		} finally {
 			this.release();
+		}
+	}
+
+	/** Printing has no time limit of its own in the browser, and one short of memory never ends. */
+	private async inTime(drawing: Promise<Uint8Array>): Promise<Uint8Array> {
+		let timer: NodeJS.Timeout | undefined;
+		const late = new Promise<never>((_, refuse) => {
+			timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);
+		});
+		try {
+			return await Promise.race([drawing, late]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	private async draw(browser: Browser, request: DocumentRenderRequest): Promise<Uint8Array> {
+		const context = await browser.newContext({
+			// The document is ours, built from escaped values; scripts are still off.
+			javaScriptEnabled: false,
+			acceptDownloads: false,
+			serviceWorkers: 'block',
+			locale: 'en-IN',
+			timezoneId: 'Asia/Kolkata',
+		});
+		try {
+			const files = new Map(request.assets.map((asset) => [asset.path, asset]));
+			await context.route('**/*', async (route) => {
+				const url = new URL(route.request().url());
+				if (url.origin !== ORIGIN) return route.abort('blockedbyclient');
+				const path = decodeURIComponent(url.pathname.replace(/^\//, ''));
+				if (path === '' || path === 'index.html') {
+					return route.fulfill({
+						status: 200,
+						contentType: 'text/html; charset=utf-8',
+						body: request.html,
+					});
+				}
+				const file = files.get(path);
+				if (!file) return route.abort('blockedbyclient');
+				return route.fulfill({ status: 200, contentType: file.contentType, body: Buffer.from(file.data) });
+			});
+			const page = await context.newPage();
+			page.setDefaultTimeout(this.config.timeoutMs);
+			await page.goto(`${ORIGIN}/`, { waitUntil: 'load', timeout: this.config.timeoutMs });
+			const margin = request.page.marginMm;
+			const pdf = await page.pdf({
+				format: request.page.size,
+				landscape: request.page.landscape,
+				printBackground: true,
+				// The document's own @page rules win (they carry the page counters).
+				preferCSSPageSize: true,
+				margin: {
+					top: `${margin.top}mm`,
+					right: `${margin.right}mm`,
+					bottom: `${margin.bottom}mm`,
+					left: `${margin.left}mm`,
+				},
+				// Tagged for screen readers; an outline only matters for long reports.
+				tagged: true,
+				outline: false,
+				displayHeaderFooter: !!request.footerHtml,
+				headerTemplate: '<span></span>',
+				footerTemplate: request.footerHtml ?? '<span></span>',
+			});
+			return new Uint8Array(pdf);
+		} finally {
+			await context.close().catch(() => undefined);
 		}
 	}
 

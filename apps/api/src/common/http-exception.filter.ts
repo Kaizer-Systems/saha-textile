@@ -8,7 +8,7 @@ import {
 	ServiceUnavailableException,
 } from '@nestjs/common';
 import { type ApiErrorCode, ApiErrorResponse, type FieldIssue } from '@saha-textile/contracts';
-import { OrderSettingsUnreadableError } from '@saha-textile/core-domain';
+import { DocumentRenderError, OrderSettingsUnreadableError } from '@saha-textile/core-domain';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { SessionRefusal } from '../auth/session-refusal';
@@ -81,17 +81,21 @@ const toFieldIssues = (payload: ValidationPayload): FieldIssue[] =>
 	});
 
 /**
- * An order setting that cannot be read stops only the request that needs it, and the answer says which: a 503, since the
- * same request works once the setting is saved again. Anything else is itself.
+ * A fault the answer names. An order setting that cannot be read stops only the request that needs it, and the answer says
+ * which: a 503, since the same request works once the setting is saved again. A PDF the server couldn't draw, for want of
+ * memory or time, is a 503 by its name (`document_too_large`, `document_too_slow`). Anything else is itself.
  */
-const answered = (exception: unknown): unknown =>
-	exception instanceof OrderSettingsUnreadableError
+const answered = (exception: unknown): unknown => {
+	if (exception instanceof DocumentRenderError)
+		return new ServiceUnavailableException(codedRefusal(exception.fault, 'The PDF could not be drawn', 'document'));
+	return exception instanceof OrderSettingsUnreadableError
 		? new ServiceUnavailableException(
 				codedRefusal('order_settings_unreadable', 'An order setting cannot be read', 'settings', {
 					setting: exception.setting,
 				}),
 			)
 		: exception;
+};
 
 /**
  * The single place an error becomes an HTTP response.

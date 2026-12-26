@@ -36,6 +36,21 @@ A keyed job folds a second request into the one still waiting or running. A fini
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
 
+## PDFs in the worker
+
+The worker draws one document at a time, in one Chromium that opens on the first PDF and closes after a minute without work. Laying a page out takes memory by the cell of its tables, so the longest export is limited to what fits beside the worker's other work ([Exports](../admin/exports.md)).
+
+A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
+
+- `document_too_large`: the browser, or the worker with it, ran out of memory. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
+- `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` from start to end, or no worker took it within the API's wait. A document still in the queue is then taken out.
+
+After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day.
+
+The figures are for a worker of 1 GB, as an 8 GB server gives it. A worker of 576 MB (a 4 GB server) draws an invoice, and refuses the longest exports by name. Smaller ones have no room for the browser.
+
+The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
+
 ## One Redis connection builder
 
 Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
@@ -91,7 +106,7 @@ Work the safety net does not need to cover:
 
 - **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
 - **Search changes.** They wait in the `searchOutbox` collection; the drain is a recurring job, which step 1 brings back.
-- **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again.
+- **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
 - **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves a file the nightly Spaces check reports.
 
 ## Start-up tasks

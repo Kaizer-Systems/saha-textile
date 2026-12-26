@@ -21,6 +21,8 @@ const OF_PAPERS = /^(invoice_problem|credit_note_problem|credit_note_refund_undo
 /** What a sentence still lacks once the refusal's values are in it; their endings are dropped as the admin drops them. */
 function lacks(sentence: string, params: Record<string, unknown>): string[] {
 	const sent = new Set(Object.keys(params).map((name) => name.replace(/(Qty|INR|On|At)$/, '')));
+	// What is still open at a location, each with its count, is one list on the screen.
+	if (sent.size) sent.add('list');
 	return [...sentence.matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
 		.map((named) => String(named[1]))
 		.filter((name) => !sent.has(MADE_OF[name] ?? name));

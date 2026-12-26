@@ -224,7 +224,13 @@ export class InsightsContext {
 	/** Refuses a figure that needs a permission the viewer lacks. */
 	need(viewer: InsightViewer, code: 'stock.cost' | 'accounts.index'): void {
 		if (!viewer.permissions.has(code))
-			throw new ForbiddenException(codedRefusal('insights_needs_permission', `This needs ${code}`, code));
+			throw new ForbiddenException(
+				codedRefusal(
+					code === 'stock.cost' ? 'insights_cost_permission_needed' : 'insights_accounts_permission_needed',
+					`This needs ${code}`,
+					code,
+				),
+			);
 	}
 
 	resolve(

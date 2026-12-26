@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { canSee, InsightsStoreService } from '../src/insights/insights-store.service';
 
 import { context, fakeRepo, NOW, principal, SETTINGS } from './insights-fixtures';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ins_problem_');
 
 /** Business Insights: Settings › Insights, day notes, saved charts and boards. */
 

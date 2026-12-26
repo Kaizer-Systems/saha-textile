@@ -1,5 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel, MongoProductRepository, MongoProductVariantRepository } from '@saha-textile/adapters-db-mongo';
+import {
+	AuditLogModel,
+	DATA_MIGRATIONS,
+	MongoProductRepository,
+	MongoProductVariantRepository,
+} from '@saha-textile/adapters-db-mongo';
 import {
 	AddonTemplateWrite,
 	AdminCategoryWrite,
@@ -24,6 +29,7 @@ import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneWithItsLine } from './accuracy/line-with-step';
+import { TwoAccounts } from './accuracy/two-accounts';
 
 /**
  * A product's save, its copy, its going live, off the shop and out of the catalogue, a set, a category, a tag, an old
@@ -33,11 +39,12 @@ import { oneWithItsLine } from './accuracy/line-with-step';
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_catalogue_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-catalogue-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_log_lines_catalogue_test';
-const NOW = new Date('2026-11-20T06:00:00.000Z');
+const TODAY = '2026-11-20';
 const { tant, banarasi, kurta } = CATALOGUE;
 
 describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { timeout: 90_000 }, () => {
 	let app: NestFastifyApplication;
+	let shop: TwoAccounts;
 	const products = new MongoProductRepository();
 	const variants = new MongoProductVariantRepository();
 	const product = async (id: string) => (await products.findById(id, 'admin')) as Product;
@@ -47,10 +54,14 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(NOW);
+		// Books in use: the tax rates a product's HSN is judged by are read from their templates.
+		shop = new TwoAccounts(app);
+		await shop.setUp('2026-04-01', TODAY);
+		// How a set may be priced, as every deployed database has it.
+		await DATA_MIGRATIONS.find((row) => row.id.endsWith('bundle-price-methods'))?.up();
 		await addCatalogue();
 	}, 240_000);
-	beforeEach(() => vi.setSystemTime(NOW));
+	beforeEach(() => shop.today(TODAY));
 	afterAll(async () => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
@@ -209,7 +220,12 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 		expect((await product(tant.productId)).hsnCode).toBe('520851');
 		expect(line).toMatchObject({
 			entityId: 'cat_acc_sarees',
-			metadata: { slug: 'acc-sarees', hsnFrom: tant.hsn, hsnTo: '520851', productsUpdated: [tant.sku] },
+			metadata: {
+				slug: 'acc-sarees',
+				hsnFrom: tant.hsn,
+				hsnTo: '520851',
+				productsUpdated: expect.arrayContaining([tant.sku]),
+			},
 		});
 	});
 

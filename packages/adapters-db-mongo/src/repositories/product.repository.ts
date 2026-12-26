@@ -203,7 +203,7 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async deleteById(id: string): Promise<void> {
-		await ProductModel.deleteOne({ _id: id }).exec();
+		await ProductModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void> {

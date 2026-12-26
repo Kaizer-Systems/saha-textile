@@ -3,6 +3,7 @@ import type { CategoryRepository } from '@saha-textile/core-domain';
 
 import { toCategory } from '../mappers';
 import { type CategoryDoc, CategoryModel } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 export class MongoCategoryRepository implements CategoryRepository {
 	async findById(id: string): Promise<Category | null> {
@@ -30,7 +31,7 @@ export class MongoCategoryRepository implements CategoryRepository {
 		const doc = await CategoryModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },
-			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom() },
 		)
 			.lean<CategoryDoc>()
 			.exec();
@@ -38,6 +39,6 @@ export class MongoCategoryRepository implements CategoryRepository {
 	}
 
 	async deleteById(id: string): Promise<void> {
-		await CategoryModel.deleteOne({ _id: id }).exec();
+		await CategoryModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }

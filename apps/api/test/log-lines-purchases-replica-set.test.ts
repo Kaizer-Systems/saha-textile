@@ -91,7 +91,9 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		expect(checked.line).toMatchObject({
 			entityId: id,
 			metadata: {
-				text: expect.stringMatching(/ checked goods on the draft for .+ P\/1: 9 pieces good, 1 piece/),
+				text: expect.stringMatching(
+					/ checked goods on the draft for .+ P\/1: 9 pieces good, 1 damaged \(ACC-TNT-01\)\.$/,
+				),
 			},
 		});
 		const other = await entries.create(PurchaseEntryWrite.parse({ ...write, billNumber: 'P/2' }), owner);

@@ -1,15 +1,25 @@
-import { AuditLogModel, getMongoose, MongoAuditLogRepository } from '@saha-textile/adapters-db-mongo';
+import {
+	AuditLogModel,
+	ChangeSignalModel,
+	getMongoose,
+	MongoAuditLogRepository,
+} from '@saha-textile/adapters-db-mongo';
 import type { AuditLog } from '@saha-textile/contracts';
 import { expect, vi } from 'vitest';
 
 /** The real save, taken before any test stands in for it: a stand-in a stopped test left behind is never called as the real one. */
 const append = MongoAuditLogRepository.prototype.append;
 
-/** Every document of the database but the edit log's, by collection and id, each as text. */
+/**
+ * Every document of the database but the edit log's, by collection and id, each as text. The change signals are left out
+ * as well: they keep nothing, they only tell the other copies to read a list again, and one raised for a step that is then
+ * refused makes them read what they had.
+ */
 async function everything(): Promise<Map<string, string>> {
+	const apart = [AuditLogModel, ChangeSignalModel].map((model) => model.collection.collectionName);
 	const kept = new Map<string, string>();
 	for (const collection of (await getMongoose().connection.db?.collections()) ?? []) {
-		if (collection.collectionName === AuditLogModel.collection.collectionName) continue;
+		if (apart.includes(collection.collectionName)) continue;
 		for await (const doc of collection.find({}))
 			kept.set(`${collection.collectionName}:${String(doc._id)}`, JSON.stringify(doc));
 	}

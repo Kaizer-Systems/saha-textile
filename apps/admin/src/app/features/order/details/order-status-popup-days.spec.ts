@@ -157,6 +157,22 @@ describe('the day a parcel left or came, in the pop-ups', () => {
 		expect(step).not.toHaveBeenCalled();
 	});
 
+	it('lets another parcel go only with a day it can have left on', async () => {
+		const detail = order('shipped', 'delivered');
+		const { popup, step, settle, asked } = await open(detail, (it) => it.startParcel(detail));
+		expect(asked[0]).toMatchObject({ field: 'order.shippedOn', record: 'ord_1' });
+		popup.courierName.set('DTDC');
+		popup.trackingNumber.set('D2');
+		popup.shippedOn.set('2026-05-01');
+		await settle();
+		expect(popup.canSave()).toBe(false);
+		popup.shippedOn.set('2026-05-07');
+		await settle();
+		expect(popup.canSave()).toBe(true);
+		await popup.save();
+		expect(step.mock.lastCall?.[1]).toMatchObject({ shipped: { shippedOn: '2026-05-07' } });
+	});
+
 	it('asks for the parcel’s own limits when it is marked delivered, by the order or by the parcel', async () => {
 		const whole = order('shipped', 'delivered', [parcel]);
 		const byOrder = await open(whole, (it) => it.start(whole), { pick: 'delivered' });

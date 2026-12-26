@@ -89,6 +89,7 @@ describe('A save refused because the order changed meanwhile: what was typed', (
 		popup.courierName.set('Delhivery');
 		popup.trackingNumber.set('DL-77');
 		popup.pickParcelTo({ value: 'delivered' } as never);
+		popup.deliveredOn.set('2026-11-24');
 		// Someone else saved the parcel's tracking link meanwhile; its status stayed.
 		read.mockReturnValue(of(order({ revision: 5, parcel: { trackingUrl: 'https://t.example/D1' } })));
 		await popup.save();
@@ -131,6 +132,7 @@ describe('A save refused because the order changed meanwhile: what was typed', (
 		const { popup, read } = await parcelPopup(refusal('parcel_status_changed', { status: 'out_for_delivery' }));
 		popup.trackingNumber.set('D2');
 		popup.pickParcelTo({ value: 'delivered' } as never);
+		popup.deliveredOn.set('2026-11-24');
 		read.mockReturnValue(of(order({ revision: 5, parcel: { status: 'out_for_delivery' } })));
 		await popup.save();
 		expect(popup.error()).toBe('en.ord_problem_parcel_status_changed');
@@ -150,6 +152,7 @@ describe('A save refused because the order changed meanwhile: what was typed', (
 			const { popup, read } = await parcelPopup(fail);
 			popup.trackingNumber.set('D2');
 			popup.pickParcelTo({ value: 'delivered' } as never);
+			popup.deliveredOn.set('2026-11-24');
 			read.mockReturnValue(throwError(() => new Error('down')));
 			await popup.save();
 			expect(popup.error()).toBe('en.ord_changed_unread');

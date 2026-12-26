@@ -687,7 +687,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		const papers = await JournalVoucherModel.find({ 'source.type': { $in: ['creditNote', 'paypalRefund'] } })
 			.sort({ date: 1 })
 			.lean<Pick<JournalVoucher, 'date' | 'source'>[]>();
-		expect(papers.filter(({ date }) => date >= GIVEN).map(({ date, source }) => [source.type, date])).toEqual([
+		expect(papers.filter(({ date }) => date >= GIVEN).map(({ date, source }) => [source?.type, date])).toEqual([
 			['paypalRefund', GIVEN],
 			['creditNote', NOTED],
 		]);

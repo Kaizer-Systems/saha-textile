@@ -486,8 +486,9 @@ const ORDER_PAPER_FIELDS = {
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
 	'counterSummary.date': { meaning: 'view', grain: 'day' },
 	// The day on the paper the customer holds: true whatever is shut by now (the counter's own note says where the books
-	// and the return take it), and the cashier who enters the leaf is nobody to be held to a number of days.
-	'paperLeaf.day': { meaning: 'event', grain: 'day', roleLimit: false, shut: null },
+	// and the return take it), and the cashier who enters the leaf is nobody to be held to a number of days. The money was
+	// taken that day too, so it is judged late as money is.
+	'paperLeaf.day': { meaning: 'event', grain: 'day', roleLimit: false, shut: null, late: 'money' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**

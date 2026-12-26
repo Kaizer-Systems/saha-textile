@@ -268,8 +268,14 @@ function harness(options: Options = {}) {
 
 const actor = { id: 'adm_1', name: 'Staff' };
 const nobody = { id: null, name: null };
-/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month. */
-const POSTED = { keepCustomerPayment: true, mayPostWhenClosed: undefined, bookOn: undefined, stamp: null };
+/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month, saying who paid. */
+const POSTED = {
+	keepCustomerPayment: true,
+	mayPostWhenClosed: undefined,
+	bookOn: undefined,
+	stamp: null,
+	party: 'Ananya Das',
+};
 const step = {
 	comment: null,
 	shipped: null,

@@ -958,9 +958,10 @@ export class PurchaseEntriesService {
 				// Stock and input tax against the supplier, in this same transaction (Postings and Convert brief P1).
 				// The late-document rule: a lock holder posts into a month closed for staff; a shut month is booked on the
 				// first open day the poster accepted, the entry and its stock keeping their true dates.
-				await this.books.purchaseEntryPosted(next, context, actor, {
+				const booked = await this.books.purchaseEntryPosted(next, context, actor, {
 					mayPostWhenClosed: acting.mayPostWhenClosed,
 					bookOn: body.bookOn,
+					stamp,
 				});
 				await this.late?.post(taken, { id: entry.id, number }, acting, context);
 
@@ -983,7 +984,8 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} posted ${number} from ${entry.supplierName} (bill ${entry.billNumber}): ${intoStock} across ${skus} SKU${skus === 1 ? '' : 's'}, cost ${formatRupees(next.totals.costIntoStockINR ?? 0)}, ${tax}.${accepted.length ? ` Accepted ${accepted.length} warning${accepted.length === 1 ? '' : 's'}: ${accepted.map((warning) => `${warning.lineId ? `${postedLines.find((line) => line.lineId === warning.lineId)?.sku ?? ''} ` : ''}${warning.detail}`).join('; ')}` : ''}${drafts.length ? ` Made ${drafts.length} return draft${drafts.length === 1 ? '' : 's'} for the supplier.` : ''}${said}`,
-						facts: stamped({ number, units: intoStock, skus }, stamp),
+						// The day keyed stands in its entry's own line; here only while the books take none.
+						facts: stamped({ number, units: intoStock, skus }, booked ? null : stamp),
 					},
 					context,
 				);
@@ -1371,9 +1373,10 @@ export class PurchaseEntriesService {
 						actor,
 						context,
 					);
-				await this.books.supplierPaid(payment, entry, context, actor, {
+				const booked = await this.books.supplierPaid(payment, entry, context, actor, {
 					mayPostWhenClosed: !!how.mayPostWhenClosed,
 					bookOn: write.bookOn ?? null,
+					stamp,
 				});
 				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
@@ -1392,7 +1395,10 @@ export class PurchaseEntriesService {
 						entityType: 'purchase_entry',
 						entityId: entry.id,
 						text: `${await this.support.nameOf(actor)} recorded ${formatRupees(write.amountINR)} paid to ${entry.supplierName} for ${entry.number} by ${modes[write.mode]}${write.reference ? `, ref ${write.reference}` : ''}.`,
-						facts: stamped({ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) }, stamp),
+						facts: stamped(
+							{ paymentId: payment.id, ...overLimitFacts(payment.cashOverLimit) },
+							booked ? null : stamp,
+						),
 					},
 					context,
 				);

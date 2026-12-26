@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type DateStamp,
 	type FixedAssetCreate,
 	FixedAssetWrite,
 	type AssetCorrection,
@@ -129,6 +130,8 @@ interface DueRow {
 
 /** What a disposal will post, worked out before anything is written. */
 interface DisposalPlan {
+	/** The day typed and how late, for Accounts › Keyed late. */
+	stamp: DateStamp | null;
 	depreciation: DisposalDepreciation;
 	figures: AssetDisposalFigures;
 	/** The registration its GST is reported under; null without GST. */
@@ -669,7 +672,7 @@ export class AssetsService {
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		// An asset marked disposed while a disposal posted nothing has no entry yet; it is posted now.
 		if (current.disposal) throw refuse('fixed_asset_disposed');
-		await checkDay(this.dates, 'assetDisposal.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetDisposal.on', write.on, principal, {
 			now,
 			record: inUseFacts(current),
 			path: 'on',
@@ -701,6 +704,7 @@ export class AssetsService {
 			extraGst: write.extraGst,
 		});
 		return {
+			stamp,
 			depreciation,
 			figures,
 			gstRegistrationId,
@@ -770,6 +774,8 @@ export class AssetsService {
 						: `Fixed asset ${current.tag} scrapped · ${current.name}`,
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: disposalKey(id, run),
+					stamp: plan.stamp,
+					about: { party: write.sale?.buyerName },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: plan.lines(accumulatedLedgerId).map((line) => ({ ...line, locationId: current.locationId })),
@@ -996,7 +1002,7 @@ export class AssetsService {
 			!current.disposedOn
 		)
 			throw refuse('asset_note_no_sale');
-		await checkDay(this.dates, 'assetSaleNote.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetSaleNote.on', write.on, principal, {
 			now,
 			record: soldFacts(current.disposedOn),
 			path: 'on',
@@ -1030,6 +1036,8 @@ export class AssetsService {
 						),
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: saleNoteKey(id, run),
+					stamp,
+					about: { party: entry.sale?.buyerName, reason: write.reason },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: lines.map((line) => ({ ...line, locationId: current.locationId })),
@@ -1072,7 +1080,7 @@ export class AssetsService {
 		const current = await this.get(id);
 		if (current.status === 'cancelled') throw refuse('fixed_asset_cancelled');
 		if (current.status === 'disposed') throw refuse('fixed_asset_disposed');
-		await checkDay(this.dates, 'assetCorrection.on', write.on, principal, {
+		const stamp = await checkDay(this.dates, 'assetCorrection.on', write.on, principal, {
 			now,
 			record: inUseFacts(current),
 			path: 'on',
@@ -1097,6 +1105,8 @@ export class AssetsService {
 					),
 					source: { type: 'fixedAsset', id, number: current.tag },
 					idempotencyKey: correctionKey(id),
+					stamp,
+					about: { reason: write.reason },
 					mayPostWhenClosed: mayPostWhenClosed(principal),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					lines: correctionLines({

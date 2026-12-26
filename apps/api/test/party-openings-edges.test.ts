@@ -93,12 +93,14 @@ describe('a supplier’s advance set against a bill', () => {
 			view: vi.fn(async () => ({ uses: [] as unknown[] })),
 			locations: vi.fn(async () => [] as unknown[]),
 			append: vi.fn(async () => undefined),
+			opening: vi.fn(async () => null as PartyOpening | null),
+			settle: vi.fn(async () => undefined),
 			...over,
 		};
 		const service = new AdvanceUsesService(
 			{ findById: kept.find, save: kept.save } as never,
-			{ get: async () => null } as never,
-			{} as never,
+			{ get: kept.opening } as never,
+			{ settle: kept.settle } as never,
 			{ of: async () => ({ heldINR: 900 }) } as never,
 			{ view: kept.view } as never,
 			{
@@ -127,6 +129,27 @@ describe('a supplier’s advance set against a bill', () => {
 		// Nobody signed in: the entry is posted by no one, and never into a closed month.
 		expect(kept.post).toHaveBeenCalledWith(expect.objectContaining({ mayPostWhenClosed: false }), CONTEXT, null);
 		expect(kept.save).toHaveBeenCalledWith(expect.objectContaining({ updatedBy: null }), 2, CONTEXT);
+	});
+
+	it('is set against a bill of the opening balances too, its entry saying with whom and how late it was keyed', async () => {
+		const { service, kept } = made({ opening: vi.fn(async () => opening()) });
+		await service.use('biz_1', { ...write, kind: 'openingBill', id: 'open_1' }, undefined, NOW);
+		expect(kept.post).toHaveBeenCalledWith(
+			expect.objectContaining({
+				narration: 'Set against the advance · NT/118',
+				stamp: expect.objectContaining({ date: '2026-11-12' }),
+				about: { party: 'Nila Traders' },
+			}),
+			CONTEXT,
+			null,
+		);
+		expect(kept.settle).toHaveBeenCalledWith(
+			'open_1',
+			expect.objectContaining({ setOffId: 'adv_k1', number: 'JV/1', amountINR: 100, from: 'advance' }),
+			NOW.toISOString(),
+			CONTEXT,
+		);
+		expect(kept.save).not.toHaveBeenCalled();
 	});
 
 	it('is booked where stock is kept when the entry names no place, and refused with no place at all', async () => {

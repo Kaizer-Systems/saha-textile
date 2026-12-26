@@ -507,6 +507,8 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 						entityId: order.id,
 						metadata: { orderNumber: 'ST-2611-482190', date: TAKEN, keyedLate: 2 },
 					}),
+					// The order's own transaction.
+					{},
 				],
 			]);
 		});

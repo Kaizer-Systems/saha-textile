@@ -17,6 +17,7 @@ export async function auditOrdersChange(
 	entityType: string,
 	entityId: string | null,
 	metadata: Record<string, unknown>,
+	/** The change's own transaction: the row stands or falls with it, and a step run again leaves one. */
 	context?: TransactionContext,
 ): Promise<void> {
 	if (!audit) return;

@@ -234,6 +234,13 @@ describe('the audit report (U8)', () => {
 		expect(audit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 		(el(fixture, '#audit_chip_edits') as HTMLButtonElement).click();
 		expect([page.chip(), page.page()]).toEqual(['edits', 1]);
+		// Backdated says by which levels it counts, with the way to them; no other chip does.
+		fixture.detectChanges();
+		expect(el(fixture, '#audit_backdated_levels')).toBeNull();
+		page.chip.set('backdated');
+		fixture.detectChanges();
+		expect(el(fixture, '#audit_backdated_levels a')?.getAttribute('href')).toBe('/setting/date-rules');
+		page.chip.set('edits');
 		page.page.set(3);
 		page.setPeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-31' });
 		expect([page.range(), page.page()]).toEqual([{ from: '2026-10-01', to: '2026-10-31' }, 1]);

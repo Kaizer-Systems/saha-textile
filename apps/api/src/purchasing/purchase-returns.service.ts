@@ -58,6 +58,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { sentBackFacts, supplierNoteFacts } from '../date-rules/records-books';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -721,7 +722,7 @@ export class PurchaseReturnsService {
 			});
 		}
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
-		await checkDay(this.dates, 'purchaseReturn.settledOn', body.date, principal, {
+		const stamp = await checkDay(this.dates, 'purchaseReturn.settledOn', body.date, principal, {
 			record: sentBackFacts(doc),
 			path: 'date',
 		});
@@ -761,7 +762,7 @@ export class PurchaseReturnsService {
 				if (credit) await this.takeShare(doc, credit, body, context);
 				const version = await this.returns.save(next, doc.version, context);
 				await this.creditEntry(doc.purchaseEntryId, [next], context);
-				await this.books.purchaseReturnSettled(next, settlement, context, actor);
+				const booked = await this.books.purchaseReturnSettled(next, settlement, context, actor, stamp);
 				await this.support.record(
 					{
 						actor,
@@ -769,6 +770,17 @@ export class PurchaseReturnsService {
 						entityType: 'purchase_return',
 						entityId: doc.id,
 						text: `${await this.support.nameOf(actor)} settled ${formatRupees(body.amountINR)} of ${doc.number} with ${SETTLED_WORDS[body.how]}${body.reference ? ` ${body.reference}` : ''}.${done ? '' : ` ${formatRupees(settlementOpen(doc.totalINR, settledINR))} stays open.`}`,
+						// A refund's entry says the day in its own line; a credit note or a later bill posts none here.
+						facts: stamped({}, booked ? null : stamp, {
+							what: 'purchaseReturn',
+							documentId: doc.id,
+							number: String(doc.number),
+							party: doc.supplierName,
+							amountPaise: Math.round(body.amountINR * 100),
+							locationId: doc.locationId,
+							voucherId: null,
+							reason: null,
+						}),
 					},
 					context,
 				);

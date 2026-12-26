@@ -44,7 +44,6 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { afterPaymentFacts, paypalPaymentOf } from '../date-rules/records-money';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -148,6 +147,8 @@ export class PaypalRefundsService {
 					}).map((line) => ({ ...line, locationId: owed.locationId })),
 					source: { type: 'paypalRefund', id, number: write.transactionId },
 					idempotencyKey: `paypalRefund:${write.against.type}:${write.against.id}`,
+					stamp,
+					about: { party: order.buyer?.name, reason: write.reason },
 					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 					late: 'automatic',
 				},
@@ -200,17 +201,15 @@ export class PaypalRefundsService {
 				'order',
 				orderId,
 				[],
-				stamped(
-					{
-						kind: record.kind,
-						transactionId: record.transactionId,
-						against: `${record.against.type}:${record.against.id}`,
-						number: record.against.number,
-						owedINR: record.owedINR,
-						rupeesDebitedINR: record.rupeesDebitedINR,
-					},
-					stamp ?? null,
-				),
+				{
+					kind: record.kind,
+					transactionId: record.transactionId,
+					against: `${record.against.type}:${record.against.id}`,
+					number: record.against.number,
+					owedINR: record.owedINR,
+					rupeesDebitedINR: record.rupeesDebitedINR,
+				},
+				context,
 			);
 			return record;
 		});

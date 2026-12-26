@@ -863,6 +863,40 @@ describe('after a lost dispute: what the customer owes', () => {
 		);
 	});
 
+	it('writes each step’s line in the log in the step’s own transaction', async () => {
+		const { made, lost } = await lostOne({ superAdmin: true });
+		const boss = { userId: 'adm_owner' } as never;
+		const answered = async (approve: boolean) => {
+			made.records.set(lost.id, { ...(made.records.get(lost.id) as PaymentDispute), writeOff: asking });
+			await made.service.answerWriteOff(lost.id, approve, '', boss, NOW);
+		};
+		await answered(false);
+		await answered(true);
+		const found = setup();
+		const draft = await found.service.draft(
+			{
+				gateway: 'paypal',
+				caseId: 'PP-D-9',
+				paymentReference: 'CAP-1',
+				amount: 100,
+				currency: 'GBP',
+				reason: 'UNAUTHORISED',
+				kind: 'chargeback',
+				source: 'webhook',
+				openedOn: '2026-11-30',
+			},
+			NOW,
+		);
+		await found.service.letGo(draft?.id as string, { reason: 'The buyer closes the case' }, 'adm_1', NOW);
+		expect([...made.logged, ...found.logged].map((row) => [row[1], row[6]])).toEqual([
+			['paymentDispute.open', { tx: 1 }],
+			['paymentDispute.writeOffDeclined', { tx: 1 }],
+			['paymentDispute.writeOff', { tx: 1 }],
+			['paymentDispute.draft', { tx: 1 }],
+			['paymentDispute.letGo', { tx: 1 }],
+		]);
+	});
+
 	it('writes off what is left: asked with a reason, approved by a super admin, posted in its month', async () => {
 		const { made, lost } = await lostOne();
 		const staff = { userId: 'adm_2' } as never;
@@ -1090,6 +1124,7 @@ describe('the order a dispute holds (audit A-46)', () => {
 			'ord_1',
 			[],
 			{ caseId: 'PP-D-9', reason: why },
+			{ tx: 1 },
 		]);
 		expect(await code(made.service.letGo(draft?.id as string, { reason: why }, 'adm_1', NOW))).toContain(
 			'payment_dispute_no_hold',

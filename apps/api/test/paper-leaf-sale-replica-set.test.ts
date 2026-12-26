@@ -29,6 +29,7 @@ import {
 	EmployeeWrite,
 	GstReturnFilingWrite,
 	GstReturnPrepare,
+	KeyedLateQuery,
 	type Order,
 	PaperBookWrite,
 	PaperLeavesQuery,
@@ -37,6 +38,7 @@ import {
 	StockAdjustmentWrite,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
+import { EVERY_PLACE } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -49,6 +51,7 @@ import { CompanyService } from '../src/company/company.service';
 import { CounterDeskService } from '../src/counter/counter-desk.service';
 import { CounterSalesService } from '../src/counter/counter-sales.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
+import { KeyedLateService } from '../src/ledger/keyed-late';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { PaperBooksService } from '../src/orders-setup/paper-books.service';
 import { PayrollService } from '../src/payroll/payroll.service';
@@ -334,6 +337,24 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 			await AuditLogModel.findOne({ action: 'order.ordered_on', entityId: again.orderId }).lean().exec(),
 		).toMatchObject({ actorUserId: OWNER_ID });
 		expect(await AuditLogModel.countDocuments({ action: 'paper_leaf.entered', entityId: bookId })).toBe(1);
+		// Its money, 16 days later than it was taken, is what the accountant's list of late entries shows of it, once.
+		const late = await service(app, KeyedLateService).list(
+			KeyedLateQuery.parse({ from: TODAY, to: TODAY, chip: 'all' }),
+			{ see: EVERY_PLACE, act: EVERY_PLACE },
+		);
+		expect(late.items).toMatchObject([
+			{
+				kind: 'money',
+				what: 'orderPayment',
+				number: again.orderNumber,
+				party: 'Shreya Ghosh',
+				amountINR: 5_250,
+				happenedOn: SOLD,
+				daysLate: 16,
+				booksOn: null,
+				status: 'to_look_at',
+			},
+		]);
 	});
 
 	it('keeps the leaf to one bill: another entry of it is refused with the bill that has it', async () => {

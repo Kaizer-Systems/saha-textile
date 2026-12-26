@@ -117,6 +117,8 @@ export const COLLECTION_NAMES = {
 	PendingAccountMessage: 'pendingAccountMessages',
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
+	/** Who has seen a line of Accounts › Keyed late, keyed by the audit line's id. */
+	KeyedLateMark: 'keyedLateMarks',
 	ConsentEvent: 'consentEvents',
 	/** Offers by email and SMS: one record per person (consent brief, approved 23 Dec 2026). */
 	MarketingConsent: 'marketingConsents',

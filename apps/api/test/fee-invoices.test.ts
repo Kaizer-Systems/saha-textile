@@ -231,9 +231,12 @@ describe('a month and what its payouts booked', () => {
 	});
 });
 
+/** The invoice's own day is on the accountant's list since it was saved; the bill made of it isn't listed again. */
+const LISTED_ALREADY = { bookOn: null, dayListed: true };
+
 describe('saving a fee invoice', () => {
 	it('keeps it as typed with its supplier, the GST split their State gives and what the payouts booked', async () => {
-		const { service, inserted, log } = setup({ payouts: [payout('p1')] });
+		const { service, store, inserted, log } = setup({ payouts: [payout('p1')] });
 		const saved = await service.create(write(), principal, NOW);
 		expect(saved).toMatchObject({
 			provider: 'Pine Labs',
@@ -247,12 +250,36 @@ describe('saving a fee invoice', () => {
 			matchedAt: null,
 		});
 		expect(inserted).toHaveLength(1);
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.save', 'feeInvoice', saved.id, [], {
-			provider: 'Pine Labs',
-			month: '2026-11',
-			date: '2026-12-05',
-			keyedLate: 0,
-			lateKind: 'supplierBills',
+		// In the invoice's own transaction: a step run again leaves one line, and one that fails none.
+		expect(store.insertFeeInvoice).toHaveBeenCalledWith(saved, { tx: 1 });
+		expect(log.append).toHaveBeenCalledExactlyOnceWith(
+			'adm_1',
+			'feeInvoice.save',
+			'feeInvoice',
+			saved.id,
+			[],
+			{
+				provider: 'Pine Labs',
+				month: '2026-11',
+				date: '2026-12-05',
+				keyedLate: 0,
+				lateKind: 'supplierBills',
+			},
+			{ tx: 1 },
+		);
+		// Keyed 45 days after its day: the line holds what the list of late entries shows, as it was that day.
+		const late = setup();
+		const kept = await late.service.create(write(), principal, new Date('2027-01-19T06:00:00.000Z'));
+		expect((late.log.append.mock.calls as unknown[][])[0]?.[5]).toMatchObject({
+			keyedLate: 45,
+			late: {
+				what: 'feeInvoice',
+				documentId: kept.id,
+				number: kept.number,
+				party: 'Pine Labs Pvt Ltd',
+				voucherId: null,
+				locationId: 'loc_b',
+			},
 		});
 		const ours = await setup({ supplierState: '19' }).service.create(write(), undefined, NOW);
 		expect([ours.interState, ours.createdBy]).toEqual([false, null]);
@@ -337,7 +364,7 @@ describe('Match', () => {
 				{ expenseLedgerId: 'led_mdr', what: 'Retrieval fee', taxableINR: 250, gstRatePct: 18, credit: 'claim' },
 			],
 		});
-		expect(bills.post).toHaveBeenCalledWith('eb_fee', principal);
+		expect(bills.post).toHaveBeenCalledWith('eb_fee', principal, expect.any(Date), LISTED_ALREADY);
 		expect(done).toMatchObject({
 			status: 'matched',
 			adjustmentVoucherId: 'jv_adjustment',
@@ -371,7 +398,7 @@ describe('Match', () => {
 		const draft = setup({ stored: { ...owing, expenseBillId: 'eb_made' } });
 		const again = await draft.service.match('fee_1', principal, NOW);
 		expect(draft.bills.create).not.toHaveBeenCalled();
-		expect(draft.bills.post).toHaveBeenCalledWith('eb_made', principal);
+		expect(draft.bills.post).toHaveBeenCalledWith('eb_made', principal, expect.any(Date), LISTED_ALREADY);
 		expect(again).toMatchObject({ status: 'matched', expenseBillId: 'eb_made' });
 		const posted = setup({ stored: { ...owing, expenseBillId: 'eb_made' }, madeBill: 'posted' });
 		await posted.service.match('fee_1', principal, NOW);

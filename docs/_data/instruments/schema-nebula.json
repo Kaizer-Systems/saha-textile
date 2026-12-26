@@ -34,8 +34,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 240,
-		"existingModelCount": 224,
+		"nodeCount": 241,
+		"existingModelCount": 225,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1173,6 +1173,19 @@
 			"source": "catalog §7.26 + decisions Audit and retention",
 			"currentModel": "packages/adapters-db-mongo/src/models/governance.model.ts",
 			"references": ["customers", "adminUsers"]
+		},
+		{
+			"id": "keyedLateMarks",
+			"label": "keyedLateMarks",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Who looked at a line of Accounts › Keyed late, and when: one mark for each audit line.",
+			"source": "decisions § accounts, orders and wallet (date rules, 26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/governance.model.ts",
+			"references": ["auditLogs", "adminUsers"]
 		},
 		{
 			"id": "notificationChannelSettings",

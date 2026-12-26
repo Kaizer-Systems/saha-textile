@@ -609,11 +609,41 @@ describe('recording and undoing a set-off', () => {
 		expect(await code(undo('2026-11-12', staff))).toBe('date_past_role_limit');
 		expect([books.undoByKeys.mock.calls.length, audit.append.mock.calls.length]).toEqual([0, 0]);
 		await undo('2026-11-12');
+		// The reversing entry's line in the log says the day, how late it was keyed and with whom; the set-off's own row
+		// doesn't say it again, or Accounts › Keyed late would list it twice.
+		expect((books.undoByKeys.mock.calls as unknown[][])[0]?.[1]).toMatchObject({
+			on: '2026-11-12',
+			stamp: { date: '2026-11-12', keyedLate: 8, kind: 'journals' },
+			party: 'Roy Textiles LLP',
+		});
+		const undone = { documentId: ROW.documentId, number: 'JV/2', reason: 'Wrong business', date: '2026-11-12' };
 		expect(audit.append).toHaveBeenCalledWith(
-			expect.objectContaining({
-				action: 'business.setoff_reversed',
-				metadata: expect.objectContaining({ date: '2026-11-12', keyedLate: expect.anything() }),
-			}),
+			expect.objectContaining({ action: 'business.setoff_reversed', metadata: undone }),
+			// In the undo's own transaction.
+			CONTEXT,
+		);
+	});
+
+	it('gives each order its payment back with the reversing entry, on the day of the undo', async () => {
+		const setOff = {
+			voucherId: 'jv_1',
+			on: '2026-11-10',
+			tdsINR: 0,
+			bills: [],
+			orders: [ORDER_SHARE],
+			openings: [],
+		};
+		const { made, orders: kept } = service({
+			rows: [{ ...ROW, setOff }],
+			reversal: { id: 'jv_2', number: 'JV/2' },
+		});
+		await made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: '2026-11-12' }, ACTOR, NOW);
+		expect(kept.undo).toHaveBeenCalledExactlyOnceWith(
+			ORDER_SHARE,
+			{ on: '2026-11-12', reason: 'Wrong business', voucherId: 'jv_2' },
+			ACTOR,
+			CONTEXT,
+			NOW,
 		);
 	});
 
@@ -631,7 +661,7 @@ describe('recording and undoing a set-off', () => {
 
 	it('undoes one from before the books under a number of its own, dated today and by the system', async () => {
 		const legacy = [ROW, { ...ROW, id: 'led_2', side: 'payable' }];
-		const { made, books, accounts, numbers } = service({ rows: legacy });
+		const { made, books, accounts, numbers, audit } = service({ rows: legacy });
 		const undone = await made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: null }, NOBODY, NOW);
 		expect(undone.map((row) => [row.side, row.amountINR, row.documentNumber, row.by])).toEqual([
 			['receivable', 100, 'JV/9', 'system'],
@@ -639,5 +669,10 @@ describe('recording and undoing a set-off', () => {
 		]);
 		expect([numbers.issue.mock.calls.length, books.undoByKeys.mock.calls.length]).toEqual([1, 0]);
 		expect(accounts.append).toHaveBeenCalledTimes(2);
+		// Nothing of it is in the books, so its own row says the day.
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ metadata: expect.objectContaining({ date: '2026-11-20', keyedLate: 0 }) }),
+			CONTEXT,
+		);
 	});
 });

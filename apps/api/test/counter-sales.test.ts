@@ -69,6 +69,8 @@ function setup(
 ) {
 	const saved: unknown[] = [];
 	const posted: unknown[] = [];
+	/** What the books were told of each payment beside it. */
+	const told: unknown[] = [];
 	const moves: string[] = [];
 	const skipOrderNumber = vi.fn(async () => undefined);
 	const issueAtCounter = vi.fn(async (order: { orderNumber: string }) => ({
@@ -99,7 +101,14 @@ function setup(
 			issueAtCounter,
 			listForOrder: async () => [{ id: 'inv_1', number: 'TI/26-27/000151' }],
 		} as never,
-		{ paymentReceived: vi.fn(async (payment: unknown) => void posted.push(payment)) } as never,
+		{
+			paymentReceived: vi.fn(
+				async (payment: unknown, _order: unknown, _context: unknown, _by: unknown, how: unknown) => {
+					posted.push(payment);
+					told.push(how);
+				},
+			),
+		} as never,
 		{
 			chart: async () => ({
 				ledgers:
@@ -176,8 +185,11 @@ function setup(
 		null,
 		(options.paper ?? null) as never,
 	);
-	return { service, price, saved, posted, moves, skipOrderNumber, issueAtCounter };
+	return { service, price, saved, posted, told, moves, skipOrderNumber, issueAtCounter };
 }
+
+/** The leaf of 20 November, keyed on the 23rd. */
+const LEAF_STAMP = { date: '2026-11-20', keyedLate: 3, kind: 'money' };
 
 /** A leaf's own rules (`CounterPaperService`), as they answer for leaf HB/0041 of 20 November with nothing missing. */
 function leafRules() {
@@ -187,7 +199,7 @@ function leafRules() {
 			leaf: 41,
 			number: 'HB/0041',
 			day,
-			stamp: null,
+			stamp: LEAF_STAMP,
 			mayPostWhenClosed: false,
 		})),
 		refuseBusiness: vi.fn(async () => undefined),
@@ -508,6 +520,27 @@ describe('a sale entered from a paper book', () => {
 			{ receivedOn: '2026-11-20', receiptNumber: null, ledgerId: 'led_till_leaf', amountINR: 1900 },
 		]);
 		expect(paper.entered).toHaveBeenCalledOnce();
+	});
+
+	it('tells the books of each payment which day the leaf had, how late it was keyed and who paid', async () => {
+		const { service, told } = setup({ paper: leafRules() });
+		const payments = [
+			{ method: 'upi', amountINR: 900, reference: '409912345678' },
+			{ method: 'cash', amountINR: 1000, reference: '' },
+		];
+		await service.sell(fromLeaf({ payments }), principal, NOW);
+		const how = {
+			keepCustomerPayment: false,
+			bookOn: null,
+			mayPostWhenClosed: false,
+			stamp: LEAF_STAMP,
+			party: 'Shreya Ghosh',
+		};
+		expect(told).toEqual([how, how]);
+		// A bill of today says no day.
+		const counter = setup();
+		await counter.service.sell(sale(), principal, NOW);
+		expect(counter.told).toEqual([{ keepCustomerPayment: false }, { keepCustomerPayment: false }]);
 	});
 
 	it('answers a second press with the leaf’s bill, a set at what its pieces came to; another price is another bill', async () => {

@@ -696,7 +696,16 @@ export class CounterSalesService {
 					await this.paymentMethods?.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 				await this.books.paymentReceived(payment, saved, context, actorId, {
 					keepCustomerPayment: false,
-					...(leaf ? { bookOn: moneyBooksOn, mayPostWhenClosed: leaf.mayPostWhenClosed } : {}),
+					// A leaf's money is what Accounts › Keyed late lists of it, once for each way it was paid: its entry says the
+					// day and how late it was keyed.
+					...(leaf
+						? {
+								bookOn: moneyBooksOn,
+								mayPostWhenClosed: leaf.mayPostWhenClosed,
+								stamp: leaf.stamp,
+								party: saved.buyer?.name,
+							}
+						: {}),
 				});
 			}
 			return this.answerOf(saved, invoice, taken, write);

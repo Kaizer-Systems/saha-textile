@@ -549,10 +549,11 @@ describe('paying it: a payment voucher (D3)', () => {
 			late: false,
 			besides: first.number,
 			reason: 'Another van on the 18th',
-			date: second.receivedOn,
-			// Received on 1 November, issued on the 21st: later than the supplier's papers may be keyed.
-			keyedLate: 20,
-			lateKind: 'supplierBills',
+		});
+		// Received on 1 November, issued on the 21st: the books' own line of the log says so.
+		expect((s.post.mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({
+			stamp: { date: second.receivedOn, keyedLate: 20, kind: 'supplierBills' },
+			about: { party: second.supplierName },
 		});
 	});
 

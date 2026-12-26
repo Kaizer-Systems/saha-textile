@@ -218,6 +218,7 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 		expect(books.supplierPaid).toHaveBeenCalledWith(payment, ENTRY, { session: 'tx' }, 'adm_acc', {
 			bookOn: null,
 			mayPostWhenClosed: false,
+			stamp: null,
 		});
 		expect(entries.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 50_000, paymentStatus: 'paid' });
 		expect(paid).toMatchObject({ paidINR: 50_000, version: 4 });

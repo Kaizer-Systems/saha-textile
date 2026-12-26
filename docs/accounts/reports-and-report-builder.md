@@ -259,17 +259,19 @@ Accounts › Reports › **Audit report** lists every change across the books in
 
 The chips narrow the list, each with its count:
 
-| Chip        | A change falls under it when                                                        |
-| ----------- | ----------------------------------------------------------------------------------- |
-| All         | Always                                                                              |
-| Edits       | Its action ends in update, edit or save                                             |
-| Backdated   | It is dated before the day it was made                                              |
-| Cancelled   | Its action cancels, voids or reverses                                               |
-| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back |
-| Take-overs  | Someone took a document over from another person                                    |
-| Super admin | A person who holds the Administrator role made it                                   |
+| Chip        | A change falls under it when                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All         | Always                                                                                                                                                                            |
+| Edits       | Its action ends in update, edit or save                                                                                                                                           |
+| Backdated   | It was keyed later than its kind's level in Settings › Date rules, or its parcel left before its invoice; a change whose day has no level: it is dated before the day it was made |
+| Cancelled   | Its action cancels, voids or reverses                                                                                                                                             |
+| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back                                                                                               |
+| Take-overs  | Someone took a document over from another person                                                                                                                                  |
+| Super admin | A person who holds the Administrator role made it                                                                                                                                 |
 
 A parcel's row reads the parcel, the day it left or came, and, where it left before its tax invoice was made, that invoice with its day and the GST of the parcel's pieces ([The day a parcel left](../business-flows/order-fulfilment.md#the-day-a-parcel-left)).
+
+Under **Backdated** a line says so and opens the levels. The entries themselves, for the accountant to look at once, are on [Accounts › Keyed late](./keyed-late.md).
 
 The search box matches the person, the action, the record and the change. **Export** saves every matching row. One report reads at most 10,000 audit records; narrow the period beyond that.
 

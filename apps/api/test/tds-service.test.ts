@@ -760,6 +760,7 @@ describe('TDS payable and its challans (B3)', () => {
 				],
 				source: { type: 'tdsChallan', id: challan.id, number: '0510308-05122026-00007' },
 				idempotencyKey: `tdsChallan:${challan.id}`,
+				stamp: { date: '2026-12-05', keyedLate: 21, kind: 'money' },
 				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },

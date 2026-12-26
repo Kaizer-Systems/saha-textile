@@ -26,7 +26,6 @@ import {
 	broughtInBalances,
 	defaultStockLocation,
 	financialYearOfDay,
-	istDay,
 	openingLeft,
 	OpeningEnteredError,
 	openingsClosed,

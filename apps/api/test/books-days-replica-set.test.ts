@@ -16,7 +16,6 @@ import {
 	CashSettingsWrite,
 	CashSheet,
 	ExpenseBillPayWrite,
-	ExpenseBillWrite,
 	ExpenseClaimWrite,
 	FeeInvoiceWrite,
 	FixedAssetCreate,
@@ -731,6 +730,8 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 			path: 'lines.0.asset.putToUseOn',
 			params: { field: 'expenseBill.assetPutToUseOn' },
 		});
+		// Nothing of the refused bill reached the books.
+		expect(await vouchers()).toBe(before);
 		await equipment(DAY);
 		await shop.trial(TODAY);
 	});

@@ -4,8 +4,8 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
-import { setDateLanguage } from '@core/i18n/date-language';
 import { DAY_REFUSED_SAID, dayRefused } from '@core/date-rules/day-refused.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 
 import { ErrorService } from './error.service';
 

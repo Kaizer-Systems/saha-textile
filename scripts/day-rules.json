@@ -17,7 +17,10 @@
 		"counterSummary.date": "The counter's day is read, never written: `GET` asks for it, and this register lists what a write takes.",
 		"inboxSearch.date": "Only a page that shows things takes it, in its address. No writing route sends it.",
 		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
-		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it."
+		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"payrollRules.triedJoiningOn": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"commissionRule.triedOn": "Only the box asks for it: the day of a sale tried on the screen, which may be any (\"free: try\").",
+		"commissionRule.soldOn": "Only the box asks for it: a condition may name any day of a sale (\"free: condition\")."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {

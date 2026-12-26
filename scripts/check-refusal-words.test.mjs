@@ -153,6 +153,38 @@ describe('what the guard says', () => {
 		]);
 	});
 
+	test('a reason named with its code in the screen’s own map is said by it; any other reason of the code by the code', () => {
+		const list = 'apps/admin/src/app/till.ts';
+		mkdirSync(dirname(join(root, list)), { recursive: true });
+		writeFileSync(
+			join(root, list),
+			"export const TILL_NAMED = { 'line_problem:out_of_stock': 'till_sold_out', unavailable: 'till_unavailable' };",
+		);
+		const screens = [{ file: 'banks/', prefix: 'bank_', named: [list, 'TILL_NAMED'] }];
+		const keys = [
+			'line_problem:out_of_stock',
+			'line_problem:out_of_stock:{}',
+			'line_problem:{}',
+			'unavailable',
+		].map(
+			(code) =>
+				judge([{ file: 'banks/banks.service.ts', by: 'one', line: 1, code }], {
+					root,
+					screens,
+					words: [said([])],
+				})[0].key,
+		);
+		assert.deepEqual(keys, ['till_sold_out', 'till_sold_out', 'bank_line_problem', 'till_unavailable']);
+	});
+
+	test('a code said with the words of the screen beside it needs no place on the screen’s own list', () => {
+		const refusal = { file: 'banks/banks.service.ts', by: 'one', line: 1, code: 'box_closed' };
+		const of = (words) =>
+			judge([refusal], { root, screens: [{ ...SCREEN, also: 'box_' }], words: [said(words)] })[0];
+		assert.equal(of(['box_box_closed']).problem, null);
+		assert.equal(of(['bank_box_closed']).problem, 'not-listed');
+	});
+
 	test('a code with words in one language only has no words', () => {
 		const { listed: _listed, ...screen } = SCREEN;
 		const without = EVERY.filter((key) => key !== 'bank_account_off');

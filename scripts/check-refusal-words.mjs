@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 /**
- * Every refusal the accounts, banks, business, cash, coupon, date rule, dispute, expense bill, gift card, GST, Insights,
- * invoice, location, opening balance, orders, order settings, Page Builder, payroll, price zone, purchases, returns,
- * self-invoice, set-off, stock and TDS services can send has words in the admin (in the shop, where a shopper reads it),
- * in both languages.
+ * Every refusal the services in `FOLDERS` and the single files beside them can send has words in the admin (in the shop,
+ * where a shopper reads it), in both languages.
  *
  * These services refuse a step with a code (`accountsRefusal('bank_account_off')`), never a sentence; the screen turns
  * the code into a word key (`bank_problem_bank_account_off`). A code with no words reaches the person raw, or as
@@ -48,14 +46,18 @@ export const WORDS = ['apps/admin/public/assets/i18n/en.json', 'apps/admin/publi
 export const SHOP_WORDS = ['apps/storefront/public/assets/i18n/en.json', 'apps/storefront/public/assets/i18n/bn.json'];
 /** The folders whose refusals are read. */
 export const FOLDERS = [
+	'accounts-templates',
 	'admin-orders',
+	'assets',
 	'banks',
 	'business-set-off',
 	'cash',
+	'counter',
 	'date-rules',
 	'disputes',
-	'gift-cards',
 	'expense-bills',
+	'exports',
+	'gift-cards',
 	'gst',
 	'insights',
 	'invoicing',
@@ -66,8 +68,11 @@ export const FOLDERS = [
 	'party-openings',
 	'payroll',
 	'purchasing',
+	'reports',
 	'returns',
 	'self-invoices',
+	'stock-out-notes',
+	'transfers',
 ];
 const MAKERS = new Set(['accountsRefusal', 'codedRefusal', 'refusalIssue']);
 
@@ -291,6 +296,46 @@ export const SCREENS = [
 		prefix: 'pb_refused_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAGE_BUILDER_NAMED'],
 	},
+	{
+		file: 'stock-out-notes/',
+		prefix: 'sn_problem_',
+		named: [`${ADMIN}/features/order/details/order-stock-out-notes.ts`, 'NOTE_ERRORS'],
+		papers: true,
+	},
+	{ file: 'accounts-templates/', prefix: 'at_problem_' },
+	// The asset register (`assetProblem`), its undos (`askUndo`), and an asset taken out with the bill that bought it.
+	{ file: 'assets/asset-undo.service.ts', prefix: 'undo_problem_' },
+	{ file: 'assets/assets.service.ts', by: ['undoDay', 'undoDisposal'], prefix: 'undo_problem_' },
+	{
+		file: 'assets/assets.service.ts',
+		by: ['cancelWithBill'],
+		prefix: 'eb_problem_',
+		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
+	},
+	{ file: 'assets/recurring.service.ts', prefix: 'recurring_problem_' },
+	{ file: 'assets/', prefix: 'assets_problem_' },
+	{
+		file: 'reports/',
+		prefix: 'report_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'REPORTS_NAMED'],
+	},
+	// Export ▾ on every list (`exportProblem` in shared/ui/export-menu/export-menu.ts).
+	{ file: 'exports/', prefix: 'export_problem_', contracts: { files: ['exports.ts'], start: /^export_/ } },
+	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal
+	// of the cash box or its day's sheet as the cash screens do.
+	{
+		file: 'transfers/',
+		prefix: 'tr_problem_',
+		named: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_NAMED'],
+		listed: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_CODES'],
+	},
+	{
+		file: 'counter/',
+		prefix: 'counter_problem_',
+		also: 'cash_problem_',
+		named: [`${ADMIN}/core/counter/counter-refusal.ts`, 'COUNTER_NAMED'],
+		listed: [`${ADMIN}/core/counter/counter-refusal.ts`, 'COUNTER_CODES'],
+	},
 	// The undo's own pop-up (`askUndo`): a supplier's credit note, a set-off, a prepaid use, a matched fee invoice.
 	...['undoCreditNote', 'undoSetOff', 'undoUse', 'unmatch'].map((by) => ({
 		file: 'expense-bills/',
@@ -340,6 +385,8 @@ export const ELSEWHERE = {
 		prefix: 'voucher_problem:',
 		from: [`${CORE}/ledger/roles.ts#resolveRole`],
 	},
+	'reports/report-builder.service.ts#run': { from: [`${CORE}/reports/report-engine.ts#specProblems`] },
+	'reports/report-builder.service.ts#checkSpec': { from: [`${CORE}/reports/report-engine.ts#specProblems`] },
 	'gst/gst-returns.service.ts#filedOutside': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'gst/gst-returns.service.ts#step': { from: [`${CORE}/ledger/gst-filing-order.ts#markFiledProblem`] },
 	'ledger/ledger.service.ts#byRole': { prefix: 'voucher_problem:', from: [`${CORE}/ledger/roles.ts#resolveRole`] },
@@ -709,7 +756,9 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const inWords = (key) => (ownWords.get(screen) ?? said).every((language) => language[key]);
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
 		const code = refusal.code.split(':')[0];
-		const named = maps.get(screen)?.get(code);
+		// A screen's own map may name a reason with its code (`counter_line_problem:out_of_stock`).
+		const names = maps.get(screen);
+		const named = names?.get(refusal.code.replace(/:\{\}$/, '')) ?? names?.get(code);
 		const first = `${screen.prefix}${screen.strip ? code.replace(screen.strip, '') : code}`;
 		const paper = screen.papers && !inWords(first) ? paperKey(refusal.code) : null;
 		const own = named ?? paper ?? (screen.also && !inWords(first) ? `${screen.also}${code}` : first);
@@ -719,7 +768,8 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 		const books = general !== own && (inWords(own) || inWords(whole)) ? null : general;
 		const key = books ?? (inWords(own) ? own : inWords(whole) ? whole : own);
 		if (!inWords(key)) return { ...at, key, problem: 'no-words', words: screen.words ?? WORDS };
-		if (lists.has(screen) && !books && !named && !lists.get(screen).has(code))
+		const listed = lists.get(screen);
+		if (listed && !books && !named && own === first && !listed.has(code))
 			return { ...at, key, problem: 'not-listed', list: `${screen.listed[1]} in ${screen.listed[0]}` };
 		return { ...at, key, problem: null };
 	});
@@ -743,7 +793,7 @@ function main() {
 	const wrong = judged.filter((one) => one.problem);
 	if (!wrong.length) {
 		console.log(
-			`check-refusal-words: OK (${judged.length} refusals of accounts, banks, businesses, cash, coupons, disputes, gift cards, GST, Insights, invoices, order settings, orders, payroll, price zones, purchases, returns, stock and TDS, each in words)`,
+			`check-refusal-words: OK (${judged.length} refusals of ${new Set(judged.map(({ file }) => file.split('/')[0])).size} areas, each in words)`,
 		);
 		return;
 	}

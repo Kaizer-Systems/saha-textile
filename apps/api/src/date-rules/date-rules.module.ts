@@ -20,6 +20,7 @@ import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
 import { SaleEventDateRecords } from './records-sale-events';
+import { TransferDateRecords } from './records-transfers';
 
 /**
  * The date rules (Part 9): which days a date may hold, for the calendars and for every route that saves one. It imports
@@ -44,6 +45,7 @@ import { SaleEventDateRecords } from './records-sale-events';
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },
 		OrderPaperDateRecords,
+		TransferDateRecords,
 	],
 	exports: [DateRulesService],
 })

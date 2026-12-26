@@ -10,6 +10,7 @@ import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
 import { SaleEventDateRecords } from './records-sale-events';
+import { TransferDateRecords } from './records-transfers';
 
 /** What the calendar of a field says of the record it is open on. */
 export type DateAsked = Omit<DateBoundsQuery, 'field'>;
@@ -43,6 +44,7 @@ export class DateRecords {
 		@Inject(BusinessDateRecords) businesses: Pick<BusinessDateRecords, 'readers'>,
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
 		@Inject(OrderPaperDateRecords) papers: Pick<OrderPaperDateRecords, 'readers'>,
+		@Inject(TransferDateRecords) transfers: Pick<TransferDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -52,6 +54,7 @@ export class DateRecords {
 			...businesses.readers,
 			...payroll.readers,
 			...papers.readers,
+			...transfers.readers,
 		};
 	}
 

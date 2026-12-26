@@ -31,6 +31,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	EDOC_REPOSITORY,
@@ -74,6 +76,7 @@ export class EWayBillActionsService {
 			'findActive' | 'findActiveByOrder' | 'findById' | 'replace' | 'eWayBillsEnding'
 		>,
 		@Inject(EDocsService) private readonly edocs: Pick<EDocsService, 'automatic' | 'log' | 'eWayBillChanged'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 		@Optional()
 		@Inject(MEDIA_ASSET_REPOSITORY)
 		private readonly media: Pick<MediaAssetRepository, 'findManyByIds'> | null = null,
@@ -242,6 +245,19 @@ export class EWayBillActionsService {
 		return this.view(next, principal, now);
 	}
 
+	/** The day on the carrier's own paper, by rail, air or sea: never after today. Nothing by road, or held on the way. */
+	private async refusePaperDay(
+		{ transportDocDate }: EWayBillPartB,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (transportDocDate)
+			await this.dates.check('eWayBill.transportDocDate', transportDocDate, {
+				person: datePersonOf(principal),
+				now,
+			});
+	}
+
 	/** EW2: a new vehicle or transport document, from a place; the validity changes only if the system or portal says. */
 	async partB(
 		id: string,
@@ -261,6 +277,7 @@ export class EWayBillActionsService {
 			transportDocDate: write.mode === 'road' ? null : write.transportDocDate,
 			distanceKm: doc.partB?.distanceKm ?? 0,
 		};
+		await this.refusePaperDay(partB, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'partB', by, link, () =>
@@ -302,6 +319,7 @@ export class EWayBillActionsService {
 			transportDocDate: moving && write.mode !== 'road' ? write.transportDocDate : null,
 			distanceKm: write.remainingKm,
 		};
+		await this.refusePaperDay(partB, principal, now);
 		const link = await this.connection(write.byHand);
 		const answer = link
 			? await this.send(doc, 'extend', by, link, () =>

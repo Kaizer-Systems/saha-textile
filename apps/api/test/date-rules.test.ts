@@ -32,6 +32,7 @@ import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { deliveredOnFacts, OrderDateRecords, shippedOnFacts } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+import { TransferDateRecords } from '../src/date-rules/records-transfers';
 
 /** 10:25 in the morning of 8 May 2026 in India. */
 const NOW = new Date('2026-05-08T04:55:13.000Z');
@@ -71,6 +72,24 @@ const ADVANCES = [
 	{ employeeId: 'emp_1', givenOn: '2026-03-02', amountPaise: 300_000 },
 	{ employeeId: 'emp_1', givenOn: '2026-04-06', amountPaise: 300_000 },
 ];
+/** The two rows of each set-off in the business's accounts; the older one was made before a set-off kept its day. */
+const SET_OFFS: Record<string, object[]> = {
+	jv_1: [
+		{ businessId: 'biz_1', kind: 'opening' },
+		{ businessId: 'biz_1', kind: 'setOff', at: '2026-05-07T05:00:00.000Z', setOff: { on: '2026-05-06' } },
+	],
+	jv_old: [{ businessId: 'biz_1', kind: 'setOff', at: '2026-05-04T19:00:00.000Z' }],
+};
+/** Two pieces of the first were found missing at 00:30 on 7 May in India; the second is still on its way. */
+const TRANSFERS: Record<string, object> = {
+	tr_1: {
+		timeline: [
+			{ status: 'in_transit', at: '2026-05-05T05:00:00.000Z' },
+			{ status: 'received_short', at: '2026-05-06T19:00:00.000Z' },
+		],
+	},
+	tr_2: { timeline: [{ status: 'in_transit', at: '2026-05-05T05:00:00.000Z' }] },
+};
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -166,6 +185,7 @@ function setup(
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 			{ get: async (id) => (id === 'pdp_1' ? ({ id, openedOn: '2026-05-06' } as never) : null) },
 			{ listByOrder: async () => PARCELS as unknown as Shipment[] },
+			{ forDocument: async (id) => (SET_OFFS[id] ?? []) as never },
 		),
 		new BooksDateRecords(
 			{ getVoucher: async (id) => (VOUCHER_DAYS[id] ? ({ date: VOUCHER_DAYS[id] } as JournalVoucher) : null) },
@@ -179,9 +199,13 @@ function setup(
 		new OrderPaperDateRecords(
 			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
 			{ listForOrder: async () => (over.invoices ?? []) as never },
-			{ findActive: async (_kind, id) => (id === 'ti_1' ? ({ id: 'edoc_1' } as never) : null) },
+			{
+				findActive: async (_kind, id) => (id === 'ti_1' ? ({ id: 'edoc_1' } as never) : null),
+				findById: async (id) => (id === 'edoc_1' ? ({ id } as never) : null),
+			},
 			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 		),
+		new TransferDateRecords({ get: async (id) => (TRANSFERS[id] ?? null) as never }),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -581,6 +605,46 @@ describe('the days of the books, as their calendars ask for them', () => {
 	});
 });
 
+describe('a set-off undone and stock moved between locations', () => {
+	const staff = person('business.settle', 'transfer.create', 'accounts.post');
+	const bounds = (field: DateFieldId, query: object, who = staff) =>
+		setup().service.bounds({ field, ...query }, who, everywhere, NOW);
+	const first = async (field: DateFieldId, query: object) => (await bounds(field, query)).first;
+	const missing = async (field: DateFieldId, query: object) =>
+		expect(bounds(field, query)).rejects.toBeInstanceOf(NotFoundException);
+
+	it('a set-off is undone from its own day on, or from the day it was kept', async () => {
+		const made = (on: string) => ({ on, why: 'before_event', event: 'set_off' });
+		expect(await first('setOff.undoneOn', { record: 'biz_1', row: 'jv_1' })).toEqual(made('2026-05-06'));
+		// 00:30 on 5 May in India, still the 4th in UTC.
+		expect(await first('setOff.undoneOn', { record: 'biz_1', row: 'jv_old' })).toEqual(made('2026-05-05'));
+		// Another business's, one that isn't there, and none named.
+		await missing('setOff.undoneOn', { record: 'biz_2', row: 'jv_1' });
+		await missing('setOff.undoneOn', { record: 'biz_1', row: 'jv_9' });
+		await missing('setOff.undoneOn', { record: 'biz_1' });
+	});
+
+	it('stock is needed by a day from today to the planning horizon', async () => {
+		expect(await bounds('transfer.neededBy', {}, person('transfer.create'))).toMatchObject({
+			first: { on: '2026-05-08', why: 'before_now' },
+			last: { on: '2027-05-08', why: 'beyond_horizon' },
+		});
+		// Somebody who only sends stock has the same calendar.
+		expect((await bounds('transfer.neededBy', {}, person('transfer.manage'))).first?.on).toBe('2026-05-08');
+	});
+
+	it('a carrier pays on or after the day the pieces were found missing', async () => {
+		expect(await first('transfer.claimReceivedOn', { record: 'tr_1' })).toEqual({
+			on: '2026-05-07',
+			why: 'before_event',
+			event: 'missing',
+		});
+		expect((await first('transfer.claimReceivedOn', { record: 'tr_2' }))?.why).toBe('before_books');
+		await missing('transfer.claimReceivedOn', { record: 'tr_9' });
+		await missing('transfer.claimReceivedOn', {});
+	});
+});
+
 describe('the papers of an order, a refund that came back and the counter’s day', () => {
 	const staff = person('edocs.generate', 'order.ship', 'refund.action', 'cash.count', 'accounts.post');
 	const first = async (field: DateFieldId, query: object = { record: ORDER.id }, over = {}) =>
@@ -625,6 +689,18 @@ describe('the papers of an order, a refund that came back and the counter’s da
 		expect(await first('eWayBill.generatedOn', undefined, { invoices: three.slice(0, 2) })).toEqual(
 			afterInvoice('2026-05-06'),
 		);
+	});
+
+	it('a carrier’s own paper may be older than the e-way bill that names it, but never after today', async () => {
+		const { service } = setup({ law: RECORDS_LAW });
+		const paper = (query: object) =>
+			service.bounds({ field: 'eWayBill.transportDocDate', ...query }, staff, everywhere, NOW);
+		expect(await paper({ record: 'edoc_1' })).toMatchObject({
+			first: { on: '2019-04-01', why: 'before_records' },
+			last: { on: '2026-05-08', why: 'after_today' },
+		});
+		await expect(paper({ record: 'edoc_9' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(paper({})).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('a shipping bill follows the order: its invoice may be made only as the parcel leaves', async () => {

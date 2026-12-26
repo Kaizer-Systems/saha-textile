@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, input, output, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, input, output, signal, type TemplateRef, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,6 +8,7 @@ import { GST_STATES } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, type Observable } from 'rxjs';
 
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { apiIssues } from '@core/purchasing/purchasing-format';
@@ -15,6 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	EWayBillActions,
@@ -62,7 +64,7 @@ export function istLocal(iso: string | null | undefined): string {
  */
 @Component({
 	selector: 'app-ewb-actions',
-	imports: [ActsAtDirective, NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [ActsAtDirective, DateBox, NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
 	templateUrl: './ewb-actions.html',
 })
 export class EWayBillActionsView {
@@ -120,6 +122,9 @@ export class EWayBillActionsView {
 	/** By hand: the portal's new PDF, picked from the file manager. */
 	readonly pdf = signal<{ assetId: string; name: string } | null>(null);
 	private ref: NgbModalRef | null = null;
+	/** The day on the carrier's paper, where the open pop-up asks it: one that can't be used keeps it from being sent. */
+	private readonly paperDay = viewChild(DateBox);
+	readonly dayRefused = computed(() => !!this.paperDay()?.invalid());
 
 	private blank(fromState = '') {
 		return {
@@ -260,7 +265,10 @@ export class EWayBillActionsView {
 		} catch (error) {
 			const code = apiIssues(error)[0]?.message ?? 'edoc_unavailable';
 			if (code === 'edoc_unavailable') this.byHand.set(true);
-			this.problem.set(this.problemText(code));
+			this.problem.set(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {})) ??
+					this.problemText(code),
+			);
 		} finally {
 			this.busy.set(false);
 		}

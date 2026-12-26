@@ -1,7 +1,9 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose } from '@saha-textile/adapters-db-mongo';
+import { getMongoose, JournalVoucherModel } from '@saha-textile/adapters-db-mongo';
 import {
+	BookPart,
 	GstRegistrationWrite,
+	PeriodLockWrite,
 	type StockTransfer,
 	TransferClaimPaidWrite,
 	TransferClaimReasonWrite,
@@ -13,6 +15,7 @@ import { BanksService } from '../src/banks/banks.service';
 import { ReconcileService } from '../src/banks/reconcile.service';
 import { StatementsService } from '../src/banks/statements.service';
 import { CompanyService } from '../src/company/company.service';
+import { LedgerService } from '../src/ledger/ledger.service';
 import { TransferClaimsService } from '../src/transfers/transfer-claims.service';
 import { TransfersService } from '../src/transfers/transfers.service';
 import { bootOn, type Books, canRun, gstin, owner, refusal, rs, service, shutDown } from './accuracy/boot';
@@ -38,7 +41,10 @@ describe.skipIf(!canRun())('the claim on the carrier for pieces lost on the way'
 	let otherGstin = '';
 	let bankId = '';
 	let cashId = '';
-	const today = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+	/** India's day, so many days from now. */
+	const day = (ahead: number) =>
+		new Date(Date.now() + 5.5 * 3_600_000 + ahead * 86_400_000).toISOString().slice(0, 10);
+	const today = () => day(0);
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
@@ -138,7 +144,10 @@ describe.skipIf(!canRun())('the claim on the carrier for pieces lost on the way'
 		expect(await refusal(paid(transfer, 1_200, books.ledgerId('Transit loss')))).toBe(
 			'transfer_claim_needs_cash_or_bank',
 		);
-		expect(await refusal(paid(transfer, 1_200, bankId, '2026-08-11'))).toBe('transfer_claim_date_range');
+		// Found missing today: neither the day before nor one still to come, and not next year's.
+		expect(await refusal(paid(transfer, 1_200, bankId, '2026-08-11'))).toBe('date_before_event');
+		for (const later of [day(1), `${Number(today().slice(0, 4)) + 1}${today().slice(4)}`])
+			expect(await refusal(paid(transfer, 1_200, bankId, later))).toBe('date_after_today');
 
 		transfer = await writeOff(transfer);
 		// No input tax moves again: only the claim goes to the loss.
@@ -179,6 +188,54 @@ describe.skipIf(!canRun())('the claim on the carrier for pieces lost on the way'
 		await writeOff(transfer);
 		expect((await money()).claimed).toBe(before.claimed);
 		expect((await money()).lost - before.lost).toBe(rs(2_100));
+	}, 60_000);
+
+	it('money of a shut month keeps the day it came, and goes into the books on the first open one', async () => {
+		const at = (on: string) => new Date(`${on}T06:00:00.000Z`);
+		// Two of four found missing on 21 November; the bank had the money on the 25th, keyed on 3 December.
+		const sent = await sendStock(app, {
+			from: warehouse,
+			to: shop,
+			lines: [{ variantId: tant.variantId, quantity: 4 }],
+			at: at('2026-11-20'),
+		});
+		const transfer = await receiveStock(app, sent, { arrived: 2, short: 'carrier_claim', at: at('2026-11-21') });
+		const take = (more: { receivedOn: string; bookOn?: string }) =>
+			claims().paid(
+				transfer.id,
+				TransferClaimPaidWrite.parse({
+					amountINR: 500,
+					ledgerId: bankId,
+					reference: 'UTR 5521',
+					version: transfer.version,
+					...more,
+				}),
+				owner,
+				at('2026-12-03'),
+			);
+		const november = (state: 'locked' | 'open') =>
+			service(app, LedgerService).lockPeriods(
+				PeriodLockWrite.parse({
+					months: ['2026-11'],
+					parts: [...BookPart.options],
+					state,
+					reason: 'November is done',
+				}),
+				owner,
+			);
+		await november('locked');
+		try {
+			await expect(take({ receivedOn: '2026-11-25' })).rejects.toMatchObject({
+				response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: '2026-12-01' } }] },
+			});
+			const { claimEntries } = await take({ receivedOn: '2026-11-25', bookOn: '2026-12-01' });
+			expect(claimEntries).toMatchObject([{ kind: 'paid', amountINR: 500, on: '2026-11-25' }]);
+			const posted = await JournalVoucherModel.findOne({ _id: claimEntries[0]?.voucherId }).lean();
+			expect(posted).toMatchObject({ date: '2026-12-01', kind: 'receipt' });
+			expect(await refusal(take({ receivedOn: '2026-11-20' }))).toBe('transfer_changed');
+		} finally {
+			await november('open');
+		}
 	}, 60_000);
 
 	it('is paid once however many times the button is pressed, 30 rounds', async () => {

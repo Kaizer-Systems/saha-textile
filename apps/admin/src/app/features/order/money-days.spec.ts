@@ -1,13 +1,13 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
-import { CUSTOM_ELEMENTS_SCHEMA, signal, type Type } from '@angular/core';
+import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, map, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -16,14 +16,21 @@ import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
+import { EDocsGateway } from '@core/edocs/edocs.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { TransfersGateway } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { RefundUndoPopup } from '@features/accounts/refund-undo-popup';
 import { BusinessReceiptPopup } from '@features/business/business-receipt-popup';
+import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
+import { ClaimPaidPopup } from '@features/transfers/claim-paid-popup';
+import { RequestPopup } from '@features/transfers/request-popup';
+import { RequestReviewPopup } from '@features/transfers/request-review-popup';
+import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
 
 import { OrderCheckout } from './checkout/order-checkout';
@@ -38,9 +45,10 @@ import en from '../../../../public/assets/i18n/en.json';
 import type { DateBoundsQuery, DateBoundsView, DateFieldId } from '@saha-textile/contracts';
 
 /**
- * The day in every form of an order or a customer that asks for one (money, a parcel's own days, the government's papers),
- * drawn as the page draws it (date rules, Q7; ruling 30): picked from the calendar; the page's HTML changed by hand; a computer whose clock is a day ahead; a
- * tab left open over midnight in India; and the API's refusal, said in words. It is 10 November 2026 in India.
+ * The day in every form of an order, a customer or a transfer that asks for one (money, a parcel's own days, the
+ * government's papers), drawn as the page draws it (date rules, Q7; ruling 30): picked from the calendar; the page's HTML
+ * changed by hand; a computer whose clock is a day ahead; a tab left open over midnight in India; and the API's refusal,
+ * said in words. It is 10 November 2026 in India.
  */
 const [TODAY, NEXT, YEAR_ON, PICKED] = ['2026-11-10', '2026-11-11', '2027-11-09', '2026-11-06'];
 /** 11:50 at night in India on the 10th. */
@@ -140,7 +148,10 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
-			{ provide: NgbModal, useValue: { open: vi.fn() } },
+			// The e-way bill's pop-ups are templates of its own page, so the real pop-up draws them.
+			...((component as unknown) === EWayBillActionsView
+				? []
+				: [{ provide: NgbModal, useValue: { open: vi.fn() } }]),
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{
 				provide: AuthStore,
@@ -205,6 +216,23 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 				provide: LocationsGateway,
 				useValue: { chip: () => throwError(() => new Error('down')), list: () => of([]) },
 			},
+			{
+				provide: TransfersGateway,
+				useValue: {
+					claimPaid: save,
+					request: save,
+					requestEach: async (writes: Record<string, unknown>[]) => {
+						sent.push(...writes);
+						return writes.map((write) => ({
+							write,
+							sent: refused ? null : { id: 'tr_1' },
+							problem: refused ? 'cash_failed' : null,
+							error: refused,
+						}));
+					},
+				},
+			},
+			{ provide: EDocsGateway, useValue: { eWayBillActions: () => of(ewayBill), updatePartB: savedBill } },
 			{ provide: RefundVouchersGateway, useValue: {} },
 			// No methods set up: the fixed lists stay.
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
@@ -237,9 +265,18 @@ interface MoneyForm {
 	day: (body: never) => string;
 	/** The tab for money from abroad has a Save of its own. */
 	abroad?: true;
-	/** Left empty it is saved as today, by the API's own clock. */
+	/** Left empty it is saved as today by the API's own clock, or as no day at all. */
 	mayBeEmpty?: true;
+	/** Its calendar starts on no day: the day is asked only of a person who has one to give. */
+	startsEmpty?: true;
+	/** Where a form is saved, judged, filled or refused by other names than the rest. */
+	save?: (page: never) => unknown;
+	ready?: (page: never) => boolean;
+	fill?: (page: never, day: string) => void;
+	says?: (page: never) => Said | null | undefined;
 }
+/** A refusal as a word's key with its values, or as the sentence itself. */
+type Said = string | { key: string; params: Record<string, string> };
 const paid = ({ payment }: { payment: { payment: { receivedOn: string } } }) => payment.payment.receivedOn;
 const disputeForm = (page: OrderDisputePopup, mode: 'close' | 'recovery', over: object) =>
 	page.start(mode, detail as never, dispute(over) as never);
@@ -266,6 +303,29 @@ const shipped = (page: OrderStatusPopup, over: object) => {
 	page.billNumber.set('5512309');
 	page.portCode.set('INCCU4');
 };
+/** A move between two stores, with pieces the carrier lost; and the stock a request starts from. */
+const transfer = { id: 'tr_1', version: 3, carrierClaim: { openINR: 4_000 } };
+const stock = {
+	here: 'loc_k',
+	reach: ['loc_k'],
+	locations: ['loc_k', 'loc_b'].map((id) => ({ id, name: id })),
+	items: [
+		{ variantId: 'v_1', sku: 'KAN', title: 'Kanchipuram', soldBy: 'piece', byLocation: { loc_b: { free: 2 } } },
+	],
+};
+const asked1 = { variantId: 'v_1', title: 'Kanchipuram', sku: 'KAN', soldBy: 'piece', free: 2, quantity: 1 };
+/** A transfer's e-way bill whose vehicle may be changed. */
+const ewayBill = {
+	document: { id: 'edoc_1', gstin: '19AAPFS4821K1ZM', status: 'active', ewbNumber: '14102345678901' },
+	connected: false,
+	partB: { open: true, why: null },
+	extend: { open: false, why: 'tooEarly', from: null, until: null },
+	cancel: { open: false, why: 'past24Hours', until: null },
+};
+/** The day a set-off is undone on, as the business's page holds it. */
+const undoneOn = signal('');
+/** A save of the e-way bill answers with the bill itself. */
+const savedBill = (...args: unknown[]) => save(...args).pipe(map(() => ewayBill));
 /** India's day of the moment the e-document pop-up sends. */
 const dayIn = (moment: string) => new Date(Date.parse(moment) + 330 * 60_000).toISOString().slice(0, 10);
 const FORMS: MoneyForm[] = [
@@ -483,6 +543,96 @@ const FORMS: MoneyForm[] = [
 		},
 		day: ({ generatedOn }: { generatedOn: string }) => dayIn(generatedOn),
 	},
+	{
+		what: 'A set-off undone',
+		box: 'reason_popup_day',
+		field: 'setOff.undoneOn',
+		about: { record: 'biz_1', row: 'jv_1' },
+		component: ReasonPopup,
+		open: (page: ReasonPopup) => {
+			undoneOn.set('');
+			page.start({
+				title: 'biz_reverse_setoff',
+				label: 'biz_reason',
+				confirm: 'biz_reverse_setoff',
+				day: {
+					label: 'biz_setoff_undo_day',
+					field: 'setOff.undoneOn',
+					record: 'biz_1',
+					row: 'jv_1',
+					value: undoneOn,
+				},
+				act: (reason) => firstValueFrom(save({ reason, on: undoneOn() })),
+			});
+			page.reason.set('The wrong business');
+		},
+		day: ({ on }: { on: string }) => on,
+		ready: (page: ReasonPopup) => page.canConfirm(),
+		fill: (_page: ReasonPopup, day) => undoneOn.set(day),
+	},
+	{
+		what: 'Money from a carrier for lost pieces',
+		box: 'tr_claim_on',
+		field: 'transfer.claimReceivedOn',
+		about: { record: 'tr_1' },
+		component: ClaimPaidPopup,
+		open: async (page: ClaimPaidPopup) => {
+			await page.start(transfer as never);
+			page.ledgerId.set('led_hdfc');
+			page.reference.set('NEFT 1');
+		},
+		day: ({ receivedOn }: { receivedOn: string }) => receivedOn,
+	},
+	{
+		what: 'Stock asked of one store, needed by',
+		box: 'tr_needed_by',
+		field: 'transfer.neededBy',
+		about: {},
+		component: RequestPopup,
+		open: (page: RequestPopup) => page.start({ view: stock, item: stock.items[0] } as never),
+		day: ({ neededBy }: { neededBy: string }) => neededBy,
+		mayBeEmpty: true,
+		startsEmpty: true,
+		save: (page: RequestPopup) => page.send(),
+		fill: (page: RequestPopup, day) => page.neededBy.set(day),
+	},
+	{
+		what: 'Stock asked of several stores, needed by',
+		box: 'tr_review_needed_by',
+		field: 'transfer.neededBy',
+		about: {},
+		component: RequestReviewPopup,
+		open: (page: RequestReviewPopup) =>
+			page.open({
+				toId: 'loc_k',
+				toName: 'Kolkata',
+				stores: [{ id: 'loc_b', name: 'Barasat', store: true, lines: [asked1] }],
+			} as never),
+		day: ({ neededBy }: { neededBy: string }) => neededBy,
+		mayBeEmpty: true,
+		startsEmpty: true,
+		save: (page: RequestReviewPopup) => page.send(),
+		ready: (page: RequestReviewPopup) => page.dateOk(),
+		fill: (page: RequestReviewPopup, day) => page.neededBy.set(day),
+		says: (page: RequestReviewPopup) => page.problemOf('loc_b'),
+	},
+	{
+		what: 'The transport paper of an e-way bill',
+		box: 'ewb_doc_date',
+		field: 'eWayBill.transportDocDate',
+		about: { record: 'edoc_1' },
+		component: EWayBillActionsView,
+		open: (page: EWayBillActionsView) => {
+			(document.querySelector('#ewb_part_b') as HTMLButtonElement).click();
+			page.set('mode', 'rail');
+		},
+		day: ({ transportDocDate }: { transportDocDate: string }) => transportDocDate,
+		mayBeEmpty: true,
+		startsEmpty: true,
+		save: (page: EWayBillActionsView) => page.submit('partB', 'edoc_1'),
+		ready: (page: EWayBillActionsView) => !page.dayRefused(),
+		fill: (page: EWayBillActionsView, day) => page.set('transportDocDate', day),
+	},
 ];
 
 const NOT_YET = 'nothing was sent';
@@ -497,40 +647,56 @@ async function openForm(form: MoneyForm, language: 'en' | 'bn' = 'en') {
 		canSaveAbroad?: () => boolean;
 		canPlace?: () => boolean;
 		ready?: () => boolean;
-		error?: () => string | null;
-		problem?: () => string | null;
+		error?: () => Said | null;
+		problem?: () => Said | null;
 	};
 	const turn = async () => {
 		for (let i = 0; i < 6; i++) {
 			await vi.advanceTimersByTimeAsync(1);
 			fixture.detectChanges();
+			TestBed.inject(ApplicationRef).tick();
 		}
 	};
-	// A pop-up is given its order before it is drawn, as the page does; Create order is a page, drawn at once.
+	// A pop-up is given its order before it is drawn, as the page does; these two are drawn at once.
 	if (form.component === OrderCheckout) await turn();
+	if (form.component === EWayBillActionsView) {
+		fixture.componentRef.setInput('transferId', 'tr_1');
+		await turn();
+	}
 	await form.open(page as never);
 	await turn();
-	const root = fixture.nativeElement as HTMLElement;
-	const box = () => root.querySelector(`#${form.box}`) as HTMLInputElement;
+	const box = () => document.querySelector(`#${form.box}`) as HTMLInputElement;
 	const click = (target: Element | null | undefined) => {
 		(target as HTMLElement).click();
 		fixture.detectChanges();
+		TestBed.inject(ApplicationRef).tick();
 	};
 	return {
 		page,
 		box,
 		turn,
-		ready: () => (form.abroad ? page.canSaveAbroad : (page.canSave ?? page.canPlace ?? page.ready))?.call(page),
+		ready: () =>
+			form.ready
+				? form.ready(page as never)
+				: (form.abroad ? page.canSaveAbroad : (page.canSave ?? page.canPlace ?? page.ready))?.call(page),
+		/** What the form says about a refusal, in the language of the screen. */
+		says: () => {
+			const said = form.says ? form.says(page as never) : (page.error ?? page.problem)?.call(page);
+			if (!said || typeof said === 'string') return said ?? '';
+			return TestBed.inject(TranslocoService).translate(said.key, said.params);
+		},
 		/** Saves by the form's own function; the day that went out. */
 		send: async () => {
-			await (page.save ?? page.place ?? page.confirm)?.call(page);
+			await (form.save ? form.save(page as never) : (page.save ?? page.place ?? page.confirm)?.call(page));
 			await turn();
 			const body = sent.at(-1);
 			return body ? form.day(body as never) : NOT_YET;
 		},
 		/** The calendar's day by its name, as a screen reader finds it. */
-		day: (name: string) => {
+		day: async (name: string) => {
 			click(box());
+			// A box that starts empty asks its limits only now.
+			await turn();
 			return [...document.querySelectorAll<HTMLElement>('.ngb-dp-day')]
 				.find((cell) => cell.getAttribute('aria-label')?.startsWith(name))
 				?.querySelector('.custom-day');
@@ -557,9 +723,9 @@ afterEach(() => {
 describe.each(FORMS)('$what', (form) => {
 	it('sends the day picked in the calendar, within the limits of its own record', async () => {
 		const { box, day, click, ready, send } = await openForm(form);
+		expect(box().value).toBe(form.startsEmpty ? '' : 'Tue, 10 Nov 2026');
+		click(await day('Fri, 6 Nov 2026'));
 		expect(asked).toContainEqual({ field: form.field, ...form.about });
-		expect(box().value).toBe('Tue, 10 Nov 2026');
-		click(day('Fri, 6 Nov 2026'));
 		expect(box().value).toBe('Fri, 6 Nov 2026');
 		expect(ready()).toBe(true);
 		expect(await send()).toBe(PICKED);
@@ -571,13 +737,13 @@ describe.each(FORMS)('$what', (form) => {
 		for (const name of ['readonly', 'max', 'type']) input.removeAttribute(name);
 		input.value = YEAR_ON;
 		for (const event of ['input', 'change', 'blur']) input.dispatchEvent(new Event(event, { bubbles: true }));
-		expect(await send()).toBe(TODAY);
+		expect(await send()).toBe(form.startsEmpty ? null : TODAY);
 	});
 
 	it('starts on India’s day by the API’s clock when the computer’s is a day ahead', async () => {
 		vi.setSystemTime(new Date('2026-11-11T18:20:00.000Z'));
 		const { send } = await openForm(form);
-		expect(await send()).toBe(TODAY);
+		expect(await send()).toBe(form.startsEmpty ? null : TODAY);
 	});
 
 	it('left open over midnight, keeps the day it shows and offers the new one', async () => {
@@ -585,9 +751,9 @@ describe.each(FORMS)('$what', (form) => {
 		today = NEXT;
 		await vi.advanceTimersByTimeAsync(20 * 60_000);
 		await turn();
-		expect(box().value).toBe('Tue, 10 Nov 2026');
+		expect(box().value).toBe(form.startsEmpty ? '' : 'Tue, 10 Nov 2026');
 		expect(ready()).toBe(true);
-		click(day('Wed, 11 Nov 2026'));
+		click(await day('Wed, 11 Nov 2026'));
 		expect(await send()).toBe(NEXT);
 	});
 
@@ -616,9 +782,9 @@ describe.each(FORMS)('$what', (form) => {
 		};
 		for (const language of ['en', 'bn'] as const) {
 			setDateLanguage(language);
-			const { page, send } = await openForm(form, language);
+			const { says, send } = await openForm(form, language);
 			await send();
-			const words = (page.error ?? page.problem)?.call(page) ?? '';
+			const words = says();
 			expect(words).toContain(language === 'en' ? '11 Nov 2026' : '11 নভেঃ 2026');
 			expect(words).not.toContain('said in English');
 		}
@@ -629,7 +795,7 @@ describe('a day that can’t be used', () => {
 	it('keeps every form from being sent, and says why under the box', async () => {
 		for (const form of FORMS) {
 			const { page, box, turn, ready } = await openForm(form);
-			const value = (page as unknown as Record<string, { set(day: string): void }>)[
+			const own = (page as unknown as Record<string, { set(day: string): void }>)[
 				{
 					pay_fira_date: 'firaDate',
 					ppr_date: 'date',
@@ -645,10 +811,11 @@ describe('a day that can’t be used', () => {
 					ordered_on: 'orderedOn',
 				}[form.box] ?? 'receivedOn'
 			];
-			value?.set(NEXT);
+			const fill = (day: string) => (form.fill ? form.fill(page as never, day) : own?.set(day));
+			fill(NEXT);
 			await turn();
 			expect([form.what, ready(), box().classList.contains('is-invalid')]).toEqual([form.what, false, true]);
-			value?.set('');
+			fill('');
 			await turn();
 			expect([form.what, ready()]).toEqual([form.what, !!form.mayBeEmpty]);
 		}
@@ -665,7 +832,7 @@ describe('a day that can’t be used', () => {
 		await turn();
 		expect([ready(), box().classList.contains('is-invalid')]).toEqual([false, true]);
 		expect(await send()).toBe(NOT_YET);
-		click(day('Mon, 9 Nov 2026'));
+		click(await day('Mon, 9 Nov 2026'));
 		expect(ready()).toBe(true);
 		expect(await send()).toBe('2026-11-09');
 	});

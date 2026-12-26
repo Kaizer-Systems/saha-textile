@@ -36,7 +36,7 @@ const h = vi.hoisted(() => ({
 	accountMoney: undefined as unknown,
 	reads: [] as Array<() => unknown>,
 	reason: 'Paid late twice' as unknown,
-	askedDay: undefined as { min: string; max: string } | undefined,
+	askedDay: undefined as { field: string; record: string; row?: string } | undefined,
 	confirm: true,
 	payment: vi.fn(async (_id: string, deps: { t: (key: string) => string }) => void deps.t('x')),
 	exportStatement: vi.fn((_summary: unknown, t: (key: string) => string) => t('x')),
@@ -95,9 +95,13 @@ vi.mock('@core/purchasing/purchasing.gateway', async (original) => ({
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (
 		_modals: unknown,
-		options: { act: (reason: string) => Promise<unknown>; day?: { min: string; max: string } },
+		options: {
+			act: (reason: string) => Promise<unknown>;
+			day?: { field: string; record: string; row?: string; value: { set(day: string): void } };
+		},
 	) => {
 		h.askedDay = options.day;
+		options.day?.value.set('2026-11-20');
 		return typeof h.reason === 'string' ? options.act(h.reason) : h.reason;
 	},
 	askConfirm: async () => h.confirm,
@@ -915,21 +919,18 @@ describe('business page (bz03, bz04, so04)', () => {
 		await c.reverseSetOff(ledgerRow({ documentNumber: null }));
 		expect(gateway.reverseSetOff).toHaveBeenCalledWith('biz_1', 'doc_1', {
 			reason: 'Paid late twice',
-			on: h.askedDay?.max,
+			on: '2026-11-20',
 		});
-		expect(h.askedDay?.min).toBe('2026-11-04');
-		// Refused: the pop-up is handed the sentence. A set-off with its papers is undone from its own day on.
+		// Which set-off it is says what the calendar offers: from the day it was made.
+		expect(h.askedDay).toMatchObject({ field: 'setOff.undoneOn', record: 'biz_1', row: 'doc_1' });
+		// Refused: the pop-up is handed the sentence.
 		gateway.reverseSetOff.mockReturnValueOnce(throwError(() => new Error('down')));
 		await expect(c.reverseSetOff(ledgerRow({ setOff: PAPERS } as never))).rejects.toEqual({
 			error: { message: 'ord_action_failed' },
 		});
-		expect(h.askedDay?.min).toBe('2026-11-03');
-		// Set off at 01:30 on the 5th in India, still the 4th in UTC.
-		await c.reverseSetOff(ledgerRow({ at: '2026-11-04T20:00:00.000Z' }));
-		expect(h.askedDay?.min).toBe('2026-11-05');
 		h.reason = null;
 		await c.reverseSetOff(ledgerRow());
-		expect(gateway.reverseSetOff).toHaveBeenCalledTimes(3);
+		expect(gateway.reverseSetOff).toHaveBeenCalledTimes(2);
 		await c.recordSupplierPayment();
 		expect(h.payment).toHaveBeenCalledWith('biz_1', expect.objectContaining({ modals, openings: null }));
 		// Someone who can pay a bill of an earlier year is offered those bills too.

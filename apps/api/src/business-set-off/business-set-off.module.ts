@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { AuthModule } from '../auth/auth.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
@@ -16,7 +17,7 @@ import { SetOffOrders } from './set-off-orders';
  * turns it on). It joins the two sides, so it is a module of its own: orders, bills and the ledger know nothing of it.
  */
 @Module({
-	imports: [AuthModule, AccountsTemplatesModule, LedgerModule, OrdersSetupModule, AdminOrdersModule],
+	imports: [AuthModule, AccountsTemplatesModule, DateRulesModule, LedgerModule, OrdersSetupModule, AdminOrdersModule],
 	controllers: [AdminBusinessSetOffController],
 	providers: [BusinessSetOffService, SetOffBills, SetOffOrders, BillTaxDay],
 })

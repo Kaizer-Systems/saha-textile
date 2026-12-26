@@ -7,9 +7,11 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
+import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+import { TransferDateRecords } from '../src/date-rules/records-transfers';
 
 /**
  * The API's own date check over books kept in memory, for the tests of a service that takes a day: the rule, its limits
@@ -52,10 +54,18 @@ export function dateRulesOver(
 				{ get: async () => null },
 				{ get: async () => null },
 				noParcels,
+				{ forDocument: async () => [] },
 			),
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
 			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
+			new OrderPaperDateRecords(
+				nothing,
+				{ listForOrder: async () => [] },
+				{ findActive: async () => null, findById: async () => null },
+				{ get: async () => null },
+			),
+			new TransferDateRecords({ get: async () => null }),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

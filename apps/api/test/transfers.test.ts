@@ -1,3 +1,4 @@
+import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import type { EWayBillChange } from '../src/edocs/edocs.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
+import { dateRulesCopy } from './date-rules-copy';
 import { hsnRateTemplates } from './hsn-rates-memory';
 
 /** Stock transfers between locations (accounts brief N1–N8). */
@@ -146,6 +148,8 @@ function setup(
 		booksLocked?: boolean;
 		/** The GSTIN on Settings › Shop details (none when left out): its registration is the home registration. */
 		homeGstin?: string;
+		/** What Settings › Date rules holds: twelve months ahead when left out. */
+		dates?: Parameters<typeof dateRulesCopy>[0];
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -288,6 +292,7 @@ function setup(
 			},
 		} as never,
 		hsnRateTemplates,
+		dateRulesCopy(options.dates),
 		{ get: async () => (options.homeGstin ? { gstin: options.homeGstin } : null) } as never,
 		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock), `threshold` standing in for it.
 		(options.noEdocs
@@ -354,23 +359,32 @@ async function packing(s: ReturnType<typeof setup>, write = ask()) {
 }
 
 describe('asking for stock (N2)', () => {
-	it('takes a Needed by from today up to 30 days ahead, or none (locations brief §8b)', async () => {
-		const s = setup();
-		// NOW is 24 Nov 2026 in India: 24 Nov and 24 Dec are the ends of the range.
-		await expect(s.service.request(ask({ neededBy: '2026-11-23' }), s.principal, NOW)).rejects.toThrow(
-			'transfer_needed_by_range',
-		);
-		await expect(s.service.request(ask({ neededBy: '2026-12-25' }), s.principal, NOW)).rejects.toThrow(
-			'transfer_needed_by_range',
-		);
-		expect((await s.service.request(ask({ neededBy: '2026-11-24' }), s.principal, NOW)).neededBy).toBe(
-			'2026-11-24',
-		);
-		expect((await s.service.request(ask({ neededBy: '2026-12-24' }), s.principal, NOW)).neededBy).toBe(
-			'2026-12-24',
-		);
-		expect((await s.service.request(ask({ neededBy: null }), s.principal, NOW)).neededBy).toBeNull();
-	});
+	it.each(['request', 'send'] as const)(
+		'%s takes a Needed by from today to the planning horizon, or none',
+		async (way) => {
+			// NOW is 24 Nov 2026 in India, and the company plans two months ahead.
+			const s = setup({ dates: { now: { horizonMonths: 2 } } });
+			const day = async (neededBy: string | null) =>
+				(await s.service[way](ask({ neededBy }), s.principal, NOW)).neededBy;
+			const refused = async (neededBy: string) =>
+				(await day(neededBy).catch((error: unknown) => error)) as BadRequestException;
+			for (const [neededBy, code, boundary] of [
+				['2026-11-23', 'date_before_now', '2026-11-24'],
+				['2027-01-25', 'date_beyond_horizon', '2027-01-24'],
+				// 2027 picked for 2026.
+				['2027-11-24', 'date_beyond_horizon', '2027-01-24'],
+			] as const)
+				expect((await refused(neededBy)).getResponse()).toMatchObject({
+					issues: [
+						{ code, path: 'neededBy', params: { field: 'transfer.neededBy', sent: neededBy, boundary } },
+					],
+				});
+			expect([s.store.size, s.moves]).toEqual([0, []]);
+			expect(await day('2026-11-24')).toBe('2026-11-24');
+			expect(await day('2027-01-24')).toBe('2027-01-24');
+			expect(await day(null)).toBeNull();
+		},
+	);
 
 	it('numbers the request with its items as they are now, for an order or for the location', async () => {
 		const s = setup();

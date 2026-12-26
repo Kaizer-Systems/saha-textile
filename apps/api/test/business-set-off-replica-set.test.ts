@@ -228,13 +228,13 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await agree()).toMatchObject({ [biz]: { owesUs: 600, weOwe: 2_060 } });
 		await agree('2026-11-20');
 		// Before its own day it cannot be undone; on a later day it is, and June keeps what June held.
-		expect(await refusal(shop.undo(biz, row, '2026-06-19'))).toBe('setoff_undo_before');
-		expect(await refusal(shop.undo(biz, row, '2026-11-21'))).toBe('undo_in_future');
+		expect(await refusal(shop.undo(biz, row, '2026-06-19'))).toBe('date_before_event');
+		expect(await refusal(shop.undo(biz, row, '2026-11-21'))).toBe('date_after_today');
 		const books = service(app, LedgerService);
 		const months = { months: ['2026-06'], parts: [...BookPart.options], reason: 'June is done' };
 		await books.lockPeriods(PeriodLockWrite.parse({ ...months, state: 'locked' }), owner);
 		expect(await refusal(shop.record(biz, 100, { on: '2026-06-21' }))).toContain('period_locked');
-		expect(await refusal(shop.undo(biz, row, '2026-06-25'))).toContain('period_locked');
+		expect(await refusal(shop.undo(biz, row, '2026-06-25'))).toBe('date_month_locked');
 		const june = await shop.trial('2026-06-31');
 		await shop.undo(biz, row, '2026-11-20');
 		expect(await shop.trial('2026-06-31')).toEqual(june);

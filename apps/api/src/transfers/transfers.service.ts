@@ -33,7 +33,6 @@ import type {
 	TransferView,
 } from '@saha-textile/contracts';
 import {
-	addDays,
 	arrivedCostINR,
 	boughtOnLine,
 	branchInvoice,
@@ -74,6 +73,8 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { hsnRates } from '../gst/gst-law-entries';
@@ -101,8 +102,6 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { transferDocument } from './transfer-print';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-/** Part 7 (locations brief §8b, 8.4, approved 11 Dec 2026): Needed by is from today up to this many days ahead. */
-export const NEEDED_BY_DAYS = 30;
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
 type Scope = { all: boolean; ids: readonly string[]; userId: string | null };
 
@@ -146,6 +145,7 @@ export class TransfersService implements OnModuleInit {
 		private readonly ledger: LedgerService,
 		/** Owner lock 12 Dec 2026: a branch invoice's and a transit loss's GST rates are RS-HSN-RATES'. */
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 		/** One DC series (owner, 23 Dec 2026): the home registration, whose GSTIN is on Shop details. */
 		@Inject(SHOP_DETAILS_REPOSITORY) shop: Pick<ShopDetailsRepository, 'get'>,
 		@Optional()
@@ -257,11 +257,18 @@ export class TransfersService implements OnModuleInit {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.toLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		// §8b: the picker offers today to 30 days ahead; any other day is refused here too.
-		const today = istDay(now);
-		if (write.neededBy && (write.neededBy < today || write.neededBy > addDays(today, NEEDED_BY_DAYS)))
-			throw refuse('transfer_needed_by_range');
+		await this.refuseNeededBy(write, principal, now);
 		return this.start(write, scope, now, 'receiver');
+	}
+
+	/** Needed by, when a day was picked: from today to the planning horizon (Settings › Date rules), as its calendar shows. */
+	private async refuseNeededBy(
+		write: Pick<TransferRequestWrite, 'neededBy'>,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (write.neededBy)
+			await this.dates.check('transfer.neededBy', write.neededBy, { person: datePersonOf(principal), now });
 	}
 
 	/**
@@ -276,6 +283,7 @@ export class TransfersService implements OnModuleInit {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.fromLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseNeededBy(write, principal, now);
 		return this.start(write, scope, now, 'sender');
 	}
 

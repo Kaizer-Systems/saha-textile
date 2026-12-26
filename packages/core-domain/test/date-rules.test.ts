@@ -63,6 +63,7 @@ const MONEY_FIELDS = Object.keys({
 	'dispute.paidBackOn': true,
 	'dispute.writtenOffOn': true,
 	'courierClaim.receivedOn': true,
+	'setOff.undoneOn': true,
 } satisfies Record<(typeof MONEY_DATE_FIELDS)[number], true>) as (typeof MONEY_DATE_FIELDS)[number][];
 const field = (over: Partial<DateField> & Pick<DateField, 'meaning'>): DateField => ({ grain: 'day', ...over });
 const day = (meaning: DateField['meaning'], over: Partial<DateFacts> = {}, record = {}) =>
@@ -271,7 +272,7 @@ describe('the latest start and the earliest end win', () => {
 	it('money is never dated after today or before what it follows, and a shut month takes it all the same', () => {
 		const record = { follows: [{ event: 'order' as const, on: '2026-04-20T05:00:00.000Z' }] };
 		const shut = facts({ locks: [lock('2026-04', 'locked', { part: 'money' })] });
-		for (const id of MONEY_FIELDS) {
+		for (const id of [...MONEY_FIELDS, 'transfer.claimReceivedOn'] as const) {
 			const bounds = dateBounds(DATE_FIELDS[id], shut, record);
 			expect([id, bounds.first, bounds.last, bounds.shut]).toEqual([
 				id,
@@ -287,12 +288,24 @@ describe('the latest start and the earliest end win', () => {
 		const limited = MONEY_FIELDS.filter(
 			(id) => dateBounds(DATE_FIELDS[id], facts({ accountant: false })).first?.why === 'past_role_limit',
 		);
-		expect(limited).toEqual(['payment.receivedOn', 'businessReceipt.receivedOn']);
+		// A set-off undone is our own entry turned round: whoever settles accounts may not post by hand.
+		expect(limited).toEqual(['payment.receivedOn', 'businessReceipt.receivedOn', 'setOff.undoneOn']);
 		// The bank's certificate is another party's paper: no older than papers are kept.
 		expect(dateBounds(DATE_FIELDS['payment.firaDate'], facts()).first).toEqual({
 			on: '2019-04-01',
 			why: 'before_records',
 		});
+	});
+
+	it('a set-off is undone in no shut month, and what a carrier paid goes into the books all the same', () => {
+		const of = (id: DateFieldId, part: 'journal' | 'stock') =>
+			dateBounds(DATE_FIELDS[id], facts({ locks: [lock('2026-04', 'locked', { part })] }));
+		expect(of('setOff.undoneOn', 'journal').shut).toEqual([
+			{ from: '2026-04-01', to: '2026-04-30', why: 'month_locked' },
+		]);
+		expect(of('setOff.undoneOn', 'stock').shut).toEqual([]);
+		const carrier = of('transfer.claimReceivedOn', 'stock');
+		expect([carrier.shut, carrier.posts.map(({ from }) => from)]).toEqual([[], ['2026-04-01']]);
 	});
 
 	it('a day of our own that posts to the books goes into no shut month: a closed year, its part locked, or its return filed', () => {
@@ -890,7 +903,7 @@ describe('payroll’s money', () => {
 });
 
 describe('fields, names and settings', () => {
-	it('every field has a last day today: none may be dated without end but the day a loan falls due', () => {
+	it('every field has a last day today: only an e-way bill’s own end and a loan’s are dated without one', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
 			const { meaning } = DATE_FIELDS[id];
 			expect([id, dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4)]).toEqual([

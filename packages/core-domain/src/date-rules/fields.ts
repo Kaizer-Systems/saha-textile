@@ -112,6 +112,8 @@ const MONEY_FIELDS = {
 	'dispute.paidBackOn': BOOKS_MONEY,
 	'dispute.writtenOffOn': BOOKS_MONEY,
 	'courierClaim.receivedOn': { ...BOOKS_MONEY, part: 'journal' },
+	// Our own entry, turned round on a day of its own: into no shut month, and no staff member further back than their days.
+	'setOff.undoneOn': { meaning: 'ourdoc', grain: 'day', late: 'journals', part: 'journal' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Money that left for a supplier. The refusal keeps the name these payments had for a day still to come. */
@@ -223,7 +225,8 @@ const PAYROLL_MONEY_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * The papers the government's portals gave an order (they post nothing, so no month shuts them), and the counter's day.
+ * The papers the government's portals gave an order, and the carrier's own paper an e-way bill names (they post nothing,
+ * so no month shuts them), and the counter's day.
  * A refund that came back is the company's own receipt: a month shut for it is refused, as its window says.
  */
 const PORTAL_PAPER = { meaning: 'theirdoc', grain: 'day', shut: null } as const satisfies DateField;
@@ -231,9 +234,19 @@ const ORDER_PAPER_FIELDS = {
 	'eInvoice.ackDate': PORTAL_PAPER,
 	'eWayBill.generatedOn': PORTAL_PAPER,
 	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'eWayBill.transportDocDate': PORTAL_PAPER,
 	'shippingBill.date': PORTAL_PAPER,
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
 	'counterSummary.date': { meaning: 'view', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Stock moved between locations. Needed by is a plan; the carrier's money for pieces lost on the way posts to the stock's
+ * part of the books, as every entry of a transfer does.
+ */
+const TRANSFER_FIELDS = {
+	'transfer.neededBy': { meaning: 'plan', grain: 'day' },
+	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Every date field and its rule. A field id with no rule here does not compile. */
@@ -245,6 +258,7 @@ export const DATE_FIELDS = {
 	...AGREEMENT_FIELDS,
 	...PAYROLL_MONEY_FIELDS,
 	...ORDER_PAPER_FIELDS,
+	...TRANSFER_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

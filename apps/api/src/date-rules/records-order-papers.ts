@@ -35,7 +35,7 @@ export const cameBackFacts = (note: Pick<CreditNote, 'refund' | 'issuedAt' | 'cr
 	follows: [{ event: 'refund', on: note.refund?.paidAt ?? note.issuedAt ?? note.createdAt }],
 });
 
-/** An order's papers from the government's portals, a refund that came back, and the counter's day. */
+/** Papers from the government's portals or for them, a refund that came back, and the counter's day. */
 @Injectable()
 export class OrderPaperDateRecords {
 	readonly readers: Readonly<Record<(typeof ORDER_PAPER_DATE_FIELDS)[number], DateReader>>;
@@ -43,7 +43,7 @@ export class OrderPaperDateRecords {
 	constructor(
 		@Inject(ADMIN_ORDER_REPOSITORY) orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(TAX_INVOICE_REPOSITORY) invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
-		@Inject(EDOC_REPOSITORY) edocs: Pick<EDocRepository, 'findActive'>,
+		@Inject(EDOC_REPOSITORY) edocs: Pick<EDocRepository, 'findActive' | 'findById'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) notes: Pick<CreditNoteRepository, 'get'>,
 	) {
 		const order = async (id: string | undefined) => (id ? orders.findById(id) : null);
@@ -72,6 +72,12 @@ export class OrderPaperDateRecords {
 			},
 			'eWayBill.generatedOn': eWayBill,
 			'eWayBill.validUntil': eWayBill,
+			// The carrier's own paper (a rail, air or sea receipt), which may be older than the e-way bill that names it.
+			'eWayBill.transportDocDate': {
+				...portal,
+				place: 'eDocument',
+				read: async ({ record }) => (record && (await edocs.findById(record)) ? {} : null),
+			},
 			'shippingBill.date': {
 				ask: ['order.update', 'order.ship'],
 				enter: 'order.ship',

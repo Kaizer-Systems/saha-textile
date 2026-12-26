@@ -4,6 +4,7 @@ import { AdminBusinessSetOffController } from '../src/business-set-off/business-
 import { SetOffBills } from '../src/business-set-off/set-off-bills';
 import { SetOffOrders } from '../src/business-set-off/set-off-orders';
 import { describe, expect, it, vi } from 'vitest';
+import { dateRulesOver } from './date-rules-memory';
 import { NO_OPENINGS } from './no-openings';
 
 /**
@@ -381,6 +382,7 @@ function service(
 		turns: { takeTurns: vi.fn(async () => undefined) },
 		transactions: { withTransaction: vi.fn(async (run: (context: unknown) => unknown) => run(CONTEXT)) },
 		audit: { append: vi.fn(async () => undefined), record: vi.fn(async () => undefined) },
+		dates: dateRulesOver(),
 	};
 	const made = new BusinessSetOffService(
 		...(Object.values(parts) as unknown as ConstructorParameters<typeof BusinessSetOffService>),
@@ -557,6 +559,29 @@ describe('recording and undoing a set-off', () => {
 		const act = made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on: null }, ACTOR, NOW);
 		expect(await code(act)).toBe('setoff_payment_refunded');
 		expect(books.undoByKeys).not.toHaveBeenCalled();
+	});
+
+	it('undoes one on a day from its own to today, and keeps in the edit log how late the undo was keyed', async () => {
+		const setOff = { voucherId: 'jv_1', on: '2026-11-10', tdsINR: 0, bills: [], orders: [], openings: [] };
+		const { made, books, audit } = service({
+			rows: [{ ...ROW, setOff }],
+			reversal: { id: 'jv_2', number: 'JV/2' },
+		});
+		const undo = (on: string | null, actor = ACTOR) =>
+			made.undo('biz_1', ROW.documentId, { reason: 'Wrong business', on }, actor, NOW);
+		expect(await code(undo('2026-11-09'))).toBe('date_before_event');
+		expect(await code(undo('2026-11-21'))).toBe('date_after_today');
+		// Staff who don't post by hand may date it seven days back.
+		const staff = { id: 'usr_2', dates: { userId: 'usr_2', accountant: false, mayPostWhenClosed: false } } as never;
+		expect(await code(undo('2026-11-12', staff))).toBe('date_past_role_limit');
+		expect([books.undoByKeys.mock.calls.length, audit.append.mock.calls.length]).toEqual([0, 0]);
+		await undo('2026-11-12');
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: 'business.setoff_reversed',
+				metadata: expect.objectContaining({ date: '2026-11-12', keyedLate: expect.anything() }),
+			}),
+		);
 	});
 
 	it('undoes one from before the books under a number of its own, dated today and by the system', async () => {

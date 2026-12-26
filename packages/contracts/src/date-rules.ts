@@ -109,6 +109,10 @@ export const DateEvent = z.enum([
 	'invoice',
 	/** The refund was paid: what comes back can't come before it. */
 	'refund',
+	/** A set-off between a business's two accounts was made. */
+	'set_off',
+	/** Pieces of a transfer were found missing on arrival: what the carrier owes for. */
+	'missing',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -126,6 +130,7 @@ export const MONEY_DATE_FIELDS = [
 	'dispute.paidBackOn',
 	'dispute.writtenOffOn',
 	'courierClaim.receivedOn',
+	'setOff.undoneOn',
 ] as const;
 /** The books: a voucher's own day, a supplier's bill, and money paid, moved or owed. */
 export const BOOKS_DATE_FIELDS = [
@@ -165,15 +170,18 @@ export const PAYROLL_MONEY_DATE_FIELDS = [
 	'payroll.advanceGivenOn',
 	'payroll.advanceSettledOn',
 ] as const;
-/** An order's papers from the government's portals, a refund the buyer sent back, and the counter's day. */
+/** Papers from the government's portals or for them, a refund the buyer sent back, and the counter's day. */
 export const ORDER_PAPER_DATE_FIELDS = [
 	'eInvoice.ackDate',
 	'eWayBill.generatedOn',
 	'eWayBill.validUntil',
+	'eWayBill.transportDocDate',
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
 ] as const;
+/** Stock moved between locations: when it is needed, and what the carrier paid for pieces lost on the way. */
+export const TRANSFER_DATE_FIELDS = ['transfer.neededBy', 'transfer.claimReceivedOn'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -182,6 +190,7 @@ export const DATE_FIELD_IDS = [
 	...AGREEMENT_DATE_FIELDS,
 	...PAYROLL_MONEY_DATE_FIELDS,
 	...ORDER_PAPER_DATE_FIELDS,
+	...TRANSFER_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

@@ -271,6 +271,12 @@ export const TransferClaimPaidWrite = z.object({
 	/** The carrier's payment reference: a UTR, a cheque number, a claim number. */
 	reference: z.string().trim().min(4).max(60),
 	version: z.number().int().nonnegative(),
+	/**
+	 * A-21, A-22: the first open day the person accepted ("Book it on <day>?") when the money came in a month shut for
+	 * stock. The claim keeps the day it came; only its entry in the books takes this one. Left out, a shut month refuses it
+	 * with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 });
 export type TransferClaimPaidWrite = z.infer<typeof TransferClaimPaidWrite>;
 

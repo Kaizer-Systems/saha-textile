@@ -78,8 +78,8 @@ import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { booksStartOf } from './books-start';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
+import { booksStartOf } from './books-start';
 
 const refuse = (codes: readonly string[]) =>
 	new BadRequestException({

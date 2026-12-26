@@ -3,15 +3,14 @@ import { of } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { refusedScreen, refusedStep, said } from '@core/accounts/refused-screen.testing';
+import { refusedByCode, refusedScreen, said } from '@core/accounts/refused-screen.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
-
-import { FirstMonthPolicy } from '../../accounts/assets/first-month-policy';
 
 import { CompanyProfileSettings } from './company-profile';
 import { FeatureSwitchesSettings } from './feature-switches';
 import { GstRegistrationsSettings } from './gst-registrations';
+import { FirstMonthPolicy } from '../../accounts/assets/first-month-policy';
 
 import type { CompanyProfile } from '@saha-textile/contracts';
 
@@ -48,19 +47,19 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 	/** Each page with one change made and Save pressed, its save refused with this code: what its notice says. */
 	const saves = {
 		profile: async (code: string) => {
-			const { page, notices } = refusedScreen(CompanyProfileSettings, lang, refusedStep(code), setup);
+			const { page, notices } = refusedScreen(CompanyProfileSettings, lang, refusedByCode(code), setup);
 			page.form.set(COMPANY);
 			await page.save();
 			return notices;
 		},
 		features: async (code: string) => {
-			const { page, notices } = refusedScreen(FeatureSwitchesSettings, lang, refusedStep(code), setup);
+			const { page, notices } = refusedScreen(FeatureSwitchesSettings, lang, refusedByCode(code), setup);
 			page.toggle('budgets', true);
 			await page.save();
 			return notices;
 		},
 		registrations: async (code: string) => {
-			const { page, notices } = refusedScreen(GstRegistrationsSettings, lang, refusedStep(code), setup);
+			const { page, notices } = refusedScreen(GstRegistrationsSettings, lang, refusedByCode(code), setup);
 			const body = '19AAPFU0939F1Z';
 			page.add();
 			page.patch({
@@ -73,7 +72,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 			return notices;
 		},
 		firstMonth: async (code: string) => {
-			const { page, notices } = refusedScreen(FirstMonthPolicy, lang, refusedStep(code), setup);
+			const { page, notices } = refusedScreen(FirstMonthPolicy, lang, refusedByCode(code), setup);
 			page.from.set(DAY);
 			await page.save();
 			return notices;

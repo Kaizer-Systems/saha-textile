@@ -1,9 +1,10 @@
-import { INVOICE_COPY_LABELS, type InvoiceCopy, type TaxInvoice } from '@saha-textile/contracts';
+import { INVOICE_COPY_LABELS, type InvoiceAddress, type InvoiceCopy, type TaxInvoice } from '@saha-textile/contracts';
 import {
 	documentQuantityText,
 	documentUnitPrice,
 	exportEndorsement,
 	gstPlaceName,
+	invoiceAddressText,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -32,6 +33,12 @@ export function creditPaymentLine(credit: NonNullable<TaxInvoice['credit']>): st
 	const days = credit.days === 1 ? '1 day’s credit' : `${credit.days} days’ credit`;
 	return `Not paid yet · on ${days} · payment due by ${longDate(credit.dueOn)}`;
 }
+
+/** "Shipped to" when the parcel goes to another address than the billed one: who is named there, the address, its State. */
+export const shippedToLines = (address: InvoiceAddress): string[] =>
+	[address.name, invoiceAddressText(address), address.stateCode ? gstPlaceName(address.stateCode) : ''].filter(
+		Boolean,
+	);
 
 /**
  * A tax invoice as its print reads it (accounts brief D1, AE5): one of the three Rule 48 copies, the HSN summary,
@@ -131,7 +138,9 @@ export function taxInvoiceData(
 			},
 			shipTo: {
 				heading: 'Shipped to',
-				lines: party(invoice.buyer.name, null, invoice.buyer.address, invoice.placeOfSupply),
+				lines: invoice.shippedTo
+					? shippedToLines(invoice.shippedTo)
+					: party(invoice.buyer.name, null, invoice.buyer.address, invoice.placeOfSupply),
 			},
 		},
 		// A bill of supply (composition) shows no GST rate, tax or tax summary.

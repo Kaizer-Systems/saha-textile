@@ -38,6 +38,24 @@ export const TaxInvoiceParty = z.object({
 });
 export type TaxInvoiceParty = z.infer<typeof TaxInvoiceParty>;
 
+/**
+ * One address of an invoice, whole, as its order held it when the invoice was made: who is named there, the street, the
+ * place, the PIN and the State all come from the same address. The e-invoice and the printed invoice read it.
+ */
+export const InvoiceAddress = z.object({
+	name: z.string(),
+	line1: z.string(),
+	line2: z.string().nullable().default(null),
+	city: z.string(),
+	postalCode: z.string(),
+	/** The GST code of the address's own State; null when the address names no State the list holds. */
+	stateCode: z
+		.string()
+		.regex(/^\d{2}$/)
+		.nullable(),
+});
+export type InvoiceAddress = z.infer<typeof InvoiceAddress>;
+
 export const TaxInvoiceStatus = z.enum(['issued', 'cancelled']);
 export type TaxInvoiceStatus = z.infer<typeof TaxInvoiceStatus>;
 
@@ -103,6 +121,14 @@ export const TaxInvoice = z.object({
 	shipmentId: Id.nullable().default(null),
 	seller: TaxInvoiceParty,
 	buyer: TaxInvoiceParty,
+	/**
+	 * The address the invoice is made out to, and the parcel's address when it goes to another one in India. Copied values,
+	 * kept as issued on purpose: written with the invoice in its own transaction, and a later change to the order's
+	 * addresses never reaches an invoice already made. `billedTo` is absent on an invoice made before both were kept and on
+	 * one without an order address; `shippedTo` also when the parcel goes to the billed address or abroad.
+	 */
+	billedTo: InvoiceAddress.optional(),
+	shippedTo: InvoiceAddress.optional(),
 	/** Place of supply: the State the goods go to; another State than the seller's means IGST. */
 	placeOfSupply: z.string().regex(/^\d{2}$/),
 	interState: z.boolean(),

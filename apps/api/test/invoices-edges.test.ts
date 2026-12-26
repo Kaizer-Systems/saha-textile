@@ -231,11 +231,15 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 				},
 			},
 		});
-		expect(await exportOff().ship(withIndian)).toMatchObject({
+		const toMumbai = await exportOff().ship(withIndian);
+		expect(toMumbai).toMatchObject({
 			placeOfSupply: '27',
 			interState: true,
 			buyer: { address: '12 Park Street, Mumbai, 400001', stateCode: '27' },
+			billedTo: { line1: '12 Park Street', city: 'Mumbai', postalCode: '400001', stateCode: '27' },
 		});
+		// What "Shipped to" says of a parcel abroad waits for the CA (B3.2): the invoice names no second address.
+		expect(toMumbai).not.toHaveProperty('shippedTo');
 		// The address staff added on the order wins over the one given at checkout.
 		const staffAdded = orderOf({
 			addresses: {
@@ -328,6 +332,81 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		expect(await sent(kolkata, { ...guwahati, fullName: 'Mitali Basu' })).toMatchObject(billedAtHome);
 		const business = { ...person, kind: 'business', gstin: '19AAAAA0000A1ZZ' } as unknown as Order['buyer'];
 		expect(await sent(kolkata, guwahati, business)).toMatchObject(billedAtHome);
+	});
+
+	it('keeps the address it is made out to and the parcel’s, as the order held them that day, and taxes as before', async () => {
+		const surat = {
+			fullName: 'Rang Mahal Textiles',
+			line1: '14 Ring Road',
+			line2: 'Second floor',
+			city: 'Surat',
+			postalCode: '395002',
+			gstStateCode: '24',
+			country: 'IN',
+		};
+		const jaipur = {
+			fullName: 'Rang Mahal, Jaipur store',
+			line1: '7 Johari Bazaar',
+			city: 'Jaipur',
+			postalCode: '302003',
+			gstStateCode: '08',
+			country: 'IN',
+		};
+		const buyer = {
+			kind: 'business',
+			name: 'Reena Shah',
+			businessName: 'Rang Mahal Textiles LLP',
+			gstin: '24AAKFR1234M1Z2',
+		} as unknown as Order['buyer'];
+		const sent = (billing: object, delivery: object) =>
+			setup().ship(orderOf({ buyer, addresses: { billing, delivery } as never }));
+		// ₹10,500 of goods and ₹105 delivery with 5% GST inside: ₹10,100 and ₹505, all of it IGST to Gujarat.
+		const tax = {
+			placeOfSupply: '24',
+			interState: true,
+			taxableINR: 10_100,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: 505,
+			totalINR: 10_605,
+			buyer: { address: '14 Ring Road, Surat, 395002', stateCode: '24' },
+		};
+		const billedTo = {
+			name: 'Rang Mahal Textiles',
+			line1: '14 Ring Road',
+			line2: 'Second floor',
+			city: 'Surat',
+			postalCode: '395002',
+			stateCode: '24',
+		};
+		const order = orderOf({ buyer, addresses: { billing: surat, delivery: jaipur } as never });
+		const away = await setup().ship(order);
+		expect(away).toMatchObject(tax);
+		expect(away?.billedTo).toEqual(billedTo);
+		expect(away?.shippedTo).toEqual({
+			name: 'Rang Mahal, Jaipur store',
+			line1: '7 Johari Bazaar',
+			line2: null,
+			city: 'Jaipur',
+			postalCode: '302003',
+			stateCode: '08',
+		});
+		// Kept as issued: the order's own address changed later never reaches the invoice.
+		(order.addresses as unknown as { delivery: { city: string } }).delivery.city = 'Udaipur';
+		expect(away?.shippedTo?.city).toBe('Jaipur');
+
+		// The parcel goes where the invoice does: one address, and the same tax.
+		const home = await sent(surat, { ...surat });
+		expect(home).toMatchObject({ ...tax, billedTo });
+		expect(home).not.toHaveProperty('shippedTo');
+		// No State on the billing address: taxed in the seller's State as before, and the invoice says it knows none.
+		const unknown = await sent({ ...surat, gstStateCode: undefined }, jaipur);
+		expect(unknown).toMatchObject({ placeOfSupply: '19', interState: false, cgstINR: 252.5, sgstINR: 252.5 });
+		expect([unknown?.billedTo?.stateCode, unknown?.shippedTo?.stateCode]).toEqual([null, '08']);
+		// An order from before addresses were kept has neither.
+		const bare = await setup().ship(orderOf({ buyer, addresses: undefined }));
+		expect(bare).not.toHaveProperty('billedTo');
+		expect(bare).not.toHaveProperty('shippedTo');
 	});
 
 	it('reads the HSN from the product when the line has none, and names the piece when it can’t', async () => {

@@ -118,6 +118,21 @@ describe('the debit note for an extra charge on an earlier invoice', () => {
 		);
 	});
 
+	it('keeps the parcel’s own address from the invoice it adds to, and none when the invoice names none', async () => {
+		const shippedTo = {
+			name: 'Kaberi Dutta',
+			line1: '7 Johari Bazaar',
+			line2: null,
+			city: 'Jaipur',
+			postalCode: '302003',
+			stateCode: '08',
+		};
+		const away = setup({ invoice: { ...invoice, shippedTo } });
+		expect(await away.service.extraChargeDebitNote(write, null, undefined, NOW)).toMatchObject({ shippedTo });
+		const home = await setup().service.extraChargeDebitNote(write, null, undefined, NOW);
+		expect(home).not.toHaveProperty('shippedTo');
+	});
+
 	it('runs in the caller’s transaction, and without an edit log when none is wired', async () => {
 		const { service, tx, debits } = setup({ audit: false });
 		await service.extraChargeDebitNote(write, null, 'dispatch_ctx' as never, NOW);

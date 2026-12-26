@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
 	type GstRegistration,
+	type InvoiceAddress,
 	type InvoiceCheck,
 	mainCategoryId,
 	type Order,
@@ -22,21 +23,17 @@ import {
 import {
 	invoiceBuyerName,
 	invoicedPieces,
+	billedAddressOf,
 	buildInvoiceLines,
 	type BusinessRepository,
 	type CategoryRepository,
 	type CompanyRepository,
-	countryAbroad,
-	decideInvoiceAddress,
 	defaultStockLocation,
 	exportDetails,
-	exportOn,
-	gstStateCodeOf,
 	gstStateName,
 	hsnSoldUnder,
 	type InvoiceLineInput,
 	invoiceDueOn,
-	isExport,
 	invoicePosting,
 	istDay,
 	termsOn,
@@ -51,6 +48,7 @@ import {
 	type TransactionManagerPort,
 	rolesOf,
 	runningInvoiceTotals,
+	shippedAddressOf,
 	undecidedLines,
 } from '@saha-textile/core-domain';
 
@@ -66,7 +64,7 @@ import {
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { shippingSettingsOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -185,54 +183,20 @@ export class InvoicesService {
 	}
 
 	/**
-	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
-	 * (decideInvoiceAddress). A buyer without a GST number whose own parcel goes to another State is billed at the
-	 * delivery address. Else, under export off: the billing address in India, else the delivery address in India, else the
-	 * Indian address staff added or the one given at checkout; none of those refuses the invoice. Place of supply 96 is
-	 * only for standard export, for goods going abroad (decision 7); goods staying at home under it are billed as any
-	 * sale. An order saved before addresses were kept takes the seller's State.
+	 * The address the invoice is made out to (core `billedAddressOf`, one rule with the e-invoice) and the parcel's when it
+	 * goes to another one in India. No address in India refuses the invoice; null for an order saved before addresses were
+	 * kept, which is taxed in the seller's State.
 	 */
-	private async billTo(order: Order): Promise<{
-		address: Partial<Record<'fullName' | 'line1' | 'city' | 'postalCode', string>>;
-		stateCode: string | null;
-		/** Decision 7: goods going abroad while export is on; their invoice goes out as an export. */
-		exporting?: true;
-	}> {
-		const addresses = order.addresses;
-		if (!addresses?.delivery) return { address: {}, stateCode: null };
-		// "Same as delivery" orders saved before billing was kept on its own.
-		const billing = addresses.billing ?? addresses.delivery;
-		const settings =
-			(this.shippingRules ? await this.shippingRules.getSettings() : null) ?? DEFAULT_SHIPPING_SETTINGS;
-		// An address saved before the country was kept is in the home country.
-		const withCountry = <T extends { country?: string; countryCode?: string | null }>(a: T) => ({
-			...a,
-			country: countryAbroad(a, settings.homeCountry) ?? settings.homeCountry,
-		});
-		const exporting = isExport(
-			settings.abroadPolicy,
-			settings.homeCountry,
-			withCountry(addresses.delivery).country,
-		);
-		const decision = decideInvoiceAddress({
-			policy: exportOn(settings.abroadPolicy) && !exporting ? 'indiaOnly' : settings.abroadPolicy,
-			homeCountry: settings.homeCountry,
-			buyerGstin: order.buyer?.gstin ?? null,
-			billing: withCountry(billing) as never,
-			delivery: withCountry(addresses.delivery) as never,
-			givenAtCheckout: (addresses.addressInIndia as never) ?? null,
-			addedByStaff: addresses.invoice?.source === 'staff' ? (addresses.invoice.address as never) : null,
-		});
-		if (decision.status === 'needed')
-			throw new BadRequestException(accountsRefusal('invoice_problem:invoice_address_needed'));
-		if (decision.status === 'notAllowed') {
-			if (decision.reason === 'deliveryAbroadRefused')
-				throw new BadRequestException(accountsRefusal('invoice_problem:delivery_abroad'));
-			// Only standard export with the goods going abroad comes here (goods at home were decided as India only).
-			return { address: addresses.delivery, stateCode: OUTSIDE_INDIA_STATE, exporting: true };
-		}
-		const address = decision.address as typeof decision.address & { gstStateCode?: string };
-		return { address, stateCode: address.gstStateCode ?? gstStateCodeOf(address.state) };
+	private async addressesOf(
+		order: Order,
+	): Promise<{ billed: InvoiceAddress; shipped: InvoiceAddress | null; exporting: boolean } | null> {
+		const settings = await shippingSettingsOf(this.shippingRules);
+		const billed = billedAddressOf(order, settings);
+		if (billed.status === 'none') return null;
+		if (billed.status === 'refused')
+			throw new BadRequestException(accountsRefusal(`invoice_problem:${billed.problem}`));
+		const shipped = shippedAddressOf(order, billed.address, settings.homeCountry);
+		return { billed: billed.address, shipped, exporting: billed.exporting };
 	}
 
 	async enabled(): Promise<boolean> {
@@ -523,13 +487,13 @@ export class InvoicesService {
 		const registration = await this.registrationAt(location.id);
 		if (!registration) throw new BadRequestException(accountsRefusal('invoice_problem:no_gst_registration'));
 		const sellerState = registration.stateCode;
-		const billTo = await this.billTo(order);
-		const placeOfSupply = billTo.stateCode ?? sellerState;
+		const addresses = await this.addressesOf(order);
+		const placeOfSupply = addresses?.billed.stateCode ?? sellerState;
 		const interState = placeOfSupply !== sellerState;
 		const date = istDay(at);
 		// Decision 7: goods going abroad while export is on go out under the GSTIN's LUT in force, without IGST, or
 		// paying IGST without one; nothing changes while export is off.
-		const exported = billTo.exporting
+		const exported = addresses?.exporting
 			? exportDetails({
 					lut: registration.lut,
 					day: date,
@@ -615,14 +579,17 @@ export class InvoicesService {
 				stateCode: sellerState,
 			},
 			buyer: {
-				name: order.buyer ? invoiceBuyerName(order.buyer) : (billTo.address.fullName ?? 'Customer'),
+				name: order.buyer ? invoiceBuyerName(order.buyer) : addresses?.billed.name || 'Customer',
 				gstin: order.buyer?.gstin ?? null,
 				taxId: order.buyer?.taxId ?? null,
-				address: [billTo.address.line1, billTo.address.city, billTo.address.postalCode]
+				address: [addresses?.billed.line1, addresses?.billed.city, addresses?.billed.postalCode]
 					.filter(Boolean)
 					.join(', '),
 				stateCode: placeOfSupply,
 			},
+			// Copied values, kept as issued on purpose: both addresses as the order held them when the invoice was made.
+			...(addresses ? { billedTo: addresses.billed } : {}),
+			...(addresses?.shipped ? { shippedTo: addresses.shipped } : {}),
 			placeOfSupply,
 			interState,
 			lines: built.lines,

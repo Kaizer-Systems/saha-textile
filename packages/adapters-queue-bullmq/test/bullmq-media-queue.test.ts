@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	BullMqMediaJobQueue,
@@ -21,6 +21,8 @@ const connection = {
 };
 
 describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integration)', () => {
+	afterEach(() => void vi.useRealTimers());
+
 	it('delivers an enqueued job to the matching handler, once per asset', { timeout: 20_000 }, async () => {
 		const queue = new BullMqMediaJobQueue(connection);
 		const seen: MediaQueueJob[] = [];
@@ -169,6 +171,32 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 			await queue.close();
 		},
 	);
+
+	it('runs the night a worker was off as soon as one is there, once', { timeout: 20_000 }, async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const dueAt = async (scheduler: string) =>
+			(await new BullMqQueueStats(connection).schedules()).find((held) => held.scheduler === scheduler)?.nextAt;
+		// Registered two days ago; every worker has been off since.
+		vi.useFakeTimers({ now: Date.now() - 2 * 24 * 60 * 60_000, toFake: ['Date'] });
+		await queue.registerSchedules();
+		vi.useRealTimers();
+		const missed = (await dueAt('media-gc')) as Date;
+		expect(missed.getTime()).toBeLessThan(Date.now());
+		await queue.registerSchedules();
+		expect(await dueAt('media-gc')).toEqual(missed);
+		let runs = 0;
+		const handlers = new Proxy({} as MediaJobHandlers, {
+			get: (_target, type) => async () => void (type === 'gc' && (runs += 1)),
+		});
+		const worker = startMediaWorker({ connection, handlers, concurrency: 2 });
+		await vi.waitFor(() => expect(runs).toBe(1), { timeout: 10_000 });
+		await queue.registerSchedules();
+		await new Promise((settle) => setTimeout(settle, 500));
+		await worker.close();
+		expect(runs).toBe(1);
+		expect(((await dueAt('media-gc')) as Date).getTime()).toBeGreaterThan(Date.now());
+		await queue.close();
+	});
 
 	it(
 		'queues a lost job again once, under its key, and again after it ran (safety net)',

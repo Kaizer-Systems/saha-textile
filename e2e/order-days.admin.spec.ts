@@ -118,7 +118,7 @@ test.describe('The day an order was taken, keyed later', () => {
 			api.ok('POST', '/admin/accounts/periods', {
 				months: [taken.slice(0, 7)],
 				// The order's own day posts nothing, so a month whose sales are locked takes it: only its money is asked about.
-				parts: ['sales', 'receipts'],
+				parts: ['sales', 'money'],
 				state,
 				reason: 'The month is done',
 			});

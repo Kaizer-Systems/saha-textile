@@ -134,10 +134,10 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const ahead = record.ownDay && record.ownDay > today ? last(record.ownDay) : null;
 	const floors: Record<NonNullable<DateMeaningRule['floor']>, () => Limits> = {
 		books: () => ({ on: facts.booksStartOn && first(facts.booksStartOn), why: 'before_books' }),
-		books_eve: () => ({
-			on: eve && first(record.oldestOn && record.oldestOn < eve ? record.oldestOn : eve),
-			why: 'before_books',
-		}),
+		books_eve: () =>
+			eve && record.oldestOn && record.oldestOn < eve
+				? { on: first(record.oldestOn), why: 'nothing_older' }
+				: { on: eve && first(eve), why: 'before_books' },
 		now: () =>
 			grain === 'moment'
 				? {

@@ -215,7 +215,7 @@ describe('the nine meanings', () => {
 
 	it('a range to look at: from the books start’s eve, or the oldest record when it is older', () => {
 		expect(day('view').first).toEqual({ on: '2025-03-31', why: 'before_books' });
-		expect(day('view', {}, { oldestOn: '2024-11-02' }).first?.on).toBe('2024-11-02');
+		expect(day('view', {}, { oldestOn: '2024-11-02' }).first).toEqual({ on: '2024-11-02', why: 'nothing_older' });
 		expect(day('view', {}, { oldestOn: '2025-11-02' }).first?.on).toBe('2025-03-31');
 	});
 });

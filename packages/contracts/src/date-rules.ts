@@ -65,6 +65,8 @@ export const DateWhy = z.enum([
 	'past_claim_limit',
 	/** Older than books and records are kept: a slip in typing. */
 	'before_records',
+	/** Before the oldest entry a list or a report shows, when that is older than the books. */
+	'nothing_older',
 	/** The month or year isn't over yet. */
 	'not_ended',
 	/** A range longer than may be read at once. */

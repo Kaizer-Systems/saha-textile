@@ -25,7 +25,8 @@ const REASONS: Readonly<Record<DateWhy, string>> = {
 	past_role_limit: 'is further back than you may date an entry',
 	past_claim_limit: 'is older than a claim may be',
 	before_records: 'is older than records are kept',
-	not_ended: 'has not ended yet',
+	nothing_older: 'is older than the oldest entry',
+	not_ended: 'is not over yet',
 	too_long: 'makes the range too long',
 };
 

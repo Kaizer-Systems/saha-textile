@@ -192,7 +192,7 @@ export function markedStatus(
 
 /**
  * The in and out times typed for a day, as they are kept, or why they can't be: neither lies on another day or ahead of
- * now. An out no later than the in is the next morning's, as a machine's report is read.
+ * now. An out earlier than the in is the next morning's, as a machine's report is read.
  */
 export function timesTyped(
 	day: string,
@@ -202,7 +202,7 @@ export function timesTyped(
 	const { inAt } = typed;
 	const morning = (at: string) => new Date(Date.parse(at) + 86_400_000).toISOString();
 	const outAt =
-		inAt && typed.outAt && Date.parse(typed.outAt) <= Date.parse(inAt) ? morning(typed.outAt) : typed.outAt;
+		inAt && typed.outAt && Date.parse(typed.outAt) < Date.parse(inAt) ? morning(typed.outAt) : typed.outAt;
 	const times = [inAt, outAt].filter((at) => at !== null);
 	const days = [day, dayAfter(day)];
 	if (times.some((at) => !days.includes(istDay(at)))) return 'attendance_times_other_day';

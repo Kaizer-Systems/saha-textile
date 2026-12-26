@@ -420,7 +420,10 @@ export class AttendancePage {
 						: c.kind === 'not_employed'
 							? t('att_not_employed')
 							: t(c.kind === 'unmarked' ? 'att_not_marked' : `att_status_${c.kind}`);
-		return `${person.name} · ${weekdayDate(c.day)} · ${what}`;
+		const until = this.tooOld(c.day)
+			? ` · ${t('att_change_from', { day: weekdayDate(this.grid.data()?.changeFrom ?? '') })}`
+			: '';
+		return `${person.name} · ${weekdayDate(c.day)} · ${what}${until}`;
 	}
 
 	/** "Mon": the weekday under a day's number in the grid's header. */

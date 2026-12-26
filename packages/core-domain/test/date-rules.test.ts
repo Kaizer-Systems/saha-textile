@@ -27,7 +27,13 @@ import {
 /** 10:25 in the morning of 8 May 2026 in India. */
 const NOW = '2026-05-08T04:55:13.000Z';
 /** The approved starting numbers: a year ahead, claims of 90 days, staff a week back. */
-const settings = { horizonMonths: 12, claimBackDays: 90, staffBackDays: 7 };
+const settings = {
+	horizonMonths: 12,
+	claimBackDays: 90,
+	staffBackDays: 7,
+	attendanceStaffBackDays: 7,
+	attendanceManagerBackDays: 30,
+};
 
 const facts = (over: Partial<DateFacts> = {}): DateFacts => ({
 	now: NOW,
@@ -324,6 +330,35 @@ describe('the latest start and the earliest end win', () => {
 		});
 		expect(bounds.first?.why).toBe('before_books');
 		expect(bounds.last).toEqual({ on: '2026-05-06', why: 'after_event', event: 'delivered' });
+	});
+
+	it('attendance goes back by numbers of its own: its staff’s and its managers’, none for an accountant', () => {
+		const shifts = { ...settings, staffBackDays: 1, attendanceStaffBackDays: 3, attendanceManagerBackDays: 30 };
+		const first = (id: DateFieldId, accountant = false) =>
+			dateBounds(DATE_FIELDS[id], facts({ accountant, settings: shifts })).first;
+		expect(first('attendance.askedDay')).toEqual({ on: '2026-05-05', why: 'past_role_limit' });
+		expect(first('attendance.leaveDay')).toEqual({ on: '2026-05-05', why: 'past_role_limit' });
+		expect(first('attendance.changedDay')).toEqual({ on: '2026-04-08', why: 'past_role_limit' });
+		expect(first('attendance.leaveDayFor')).toEqual({ on: '2026-04-08', why: 'past_role_limit' });
+		expect(first('attendance.changedDay', true)).toBeNull();
+		// A day marked for a whole location is a plan: as far ahead as plans go, and no limit back.
+		expect(first('attendance.calendarDay')).toBeNull();
+		const last = (id: DateFieldId) => dateBounds(DATE_FIELDS[id], facts()).last;
+		expect(last('attendance.changedDay')).toEqual({ on: '2026-05-08', why: 'after_today' });
+		expect(last('attendance.leaveDay')).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
+		expect(last('attendance.calendarDay')).toEqual({ on: '2027-05-08', why: 'beyond_horizon' });
+	});
+
+	it('an agreement is as old as it is: signed up to today, and over whenever it says', () => {
+		const signed = dateBounds(DATE_FIELDS['businessAgreement.signedOn'], facts({ accountant: false }));
+		expect(signed).toMatchObject({ first: null, last: { on: '2026-05-08', why: 'after_today' }, shut: [] });
+		const until = dateBounds(DATE_FIELDS['businessAgreement.validUntil'], facts(), {
+			follows: [{ event: 'agreementSigned', on: '2020-01-01' }],
+		});
+		expect(until).toMatchObject({
+			first: { on: '2020-01-01', why: 'before_event', event: 'agreementSigned' },
+			last: null,
+		});
 	});
 
 	it('a claim goes by its own policy, in place of the role’s limit when the field says so', () => {

@@ -18148,6 +18148,7 @@
 	"cal_change_day": "Change the day",
 	"cal_day_note": "Bars are each person’s shift; the dark tick is the mark in, the green the time worked so far, the striped part the minutes late after the grace. Not marked rows come first.",
 	"cal_marks_day": "marks the day",
+	"cal_change_from": "Days can be changed from {{day}} on.",
 	"cal_applies_leave": "applies leave",
 	"cal_changes_it": "changes it",
 	"cal_roster_sub": "Everyone’s day, by location · not marked first",

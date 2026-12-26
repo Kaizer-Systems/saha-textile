@@ -15,6 +15,7 @@ import {
 const FACTS: LeaveFacts = {
 	today: '2026-12-02',
 	roll: { joinedOn: '2019-03-11', leftOn: null },
+	open: { first: null, last: null },
 	offDays: ['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-25', '2026-12-27'],
 	asked: ['2026-12-18', '2026-12-19'],
 	lockedMonths: ['2026-11'],
@@ -45,6 +46,29 @@ describe('the most a type may still ask', () => {
 		expect(pickable('2027-01-04', { ...FACTS, roll: { joinedOn: '2019-03-11', leftOn: '2026-12-31' } })).toBe(
 			false,
 		);
+	});
+});
+
+describe('how far leave reaches (date rules)', () => {
+	// Nothing locked, so only how far back and ahead leave may be asked for counts.
+	const near: LeaveFacts = { ...FACTS, lockedMonths: [], open: { first: '2026-11-25', last: '2027-12-02' } };
+
+	it('a day too far back or ahead can’t be picked; the first and the last day can', () => {
+		expect(['2026-11-24', '2026-11-25', '2027-12-02', '2027-12-03'].map((day) => pickable(day, near))).toEqual([
+			false,
+			true,
+			true,
+			false,
+		]);
+	});
+
+	it('a request holding one is stopped by it, with the days that would work', () => {
+		expect(checkLeave(CL, [pick('2026-11-24'), pick('2026-11-25')], near)).toMatchObject({
+			problems: ['leave_too_far_back'],
+			open: { first: '2026-11-25', last: '2027-12-02' },
+		});
+		expect(checkLeave(CL, [pick('2027-12-03')], near).problems).toEqual(['leave_too_far_ahead']);
+		expect(checkLeave(CL, [pick('2026-11-25'), pick('2027-12-02')], near).problems).toEqual([]);
 	});
 });
 

@@ -47,6 +47,8 @@ This page gives the model the other pages build on: the four images, the local p
 | `admin`      | The static Angular build behind Nginx                                     |
 | `ops`        | Backup and check tools, and the back-in-a-moment pages, run on demand     |
 
+The `api` image also holds what PDFs and gift card pictures need: Chromium, DejaVu, and the documents' own fonts unpacked for the system (`docker/images/fonts.conf`).
+
 Four more images have Dockerfiles of their own: the Release Console (`docker/release-console`), its server agent (`docker/release-console-agent`), the server scaler (`docker/server-scaler`) and the developer portal (`docker/developer-portal`).
 
 Use `pnpm build:product-apps` for product builds. It targets only the storefront, admin application and API. An unfiltered `pnpm build` also includes the developer portal workspaces.

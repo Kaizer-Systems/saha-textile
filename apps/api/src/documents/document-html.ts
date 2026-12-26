@@ -9,6 +9,7 @@ import {
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow, PayTableBlock } from './document-data';
+import { DOCUMENT_FONT } from './document-fonts';
 import { issuerLines, SELLER_LINES } from './document-issuers';
 
 /**
@@ -600,7 +601,7 @@ function blockHtml(
 
 /** The whole page: the format's paper, the brand colour, then each visible block in order. */
 /** The documents' type, also in the page's margin boxes, which don't inherit the body's (PD3: "Page 1 of 1"). */
-const FONT = "'Public Sans','Noto Sans Bengali',system-ui,sans-serif";
+const FONT = DOCUMENT_FONT;
 
 export function documentHtml(
 	format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },

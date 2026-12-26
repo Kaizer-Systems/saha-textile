@@ -36,6 +36,7 @@ import {
 	STOCK_READ_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import { DOCUMENT_FONT, DOCUMENT_FONT_FACES } from '../documents/document-fonts';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { RETURN_PAPER_TITLES, goodsReceiptData, purchaseReturnData, returnPaperOf } from '../documents/purchase-prints';
 import { PurchaseOrderDocument, escapeHtml, longDate, shopLines } from './purchase-order-document';
@@ -320,11 +321,10 @@ export class PurchasingPrints {
 		});
 		const sheets = bySheet.map((own) => `<section class="sheet">${own.join('')}</section>`).join('');
 		return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Barcode labels</title><style>
-@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin.woff2') format('woff2');font-weight:100 900}
-@font-face{font-family:'Noto Sans Bengali';src:url('fonts/noto-sans-bengali-normal-400-600-bengali.woff2') format('woff2');font-weight:400 600}
+${DOCUMENT_FONT_FACES}
 @page{size:A4;margin:0}
 html,body{margin:0;padding:0}
-body{font-family:'Public Sans','Noto Sans Bengali',sans-serif;color:#000}
+body{font-family:${DOCUMENT_FONT};color:#000}
 .sheet{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always;break-after:page}
 .sheet:last-child{page-break-after:auto;break-after:auto}
 .label{position:absolute;box-sizing:border-box;padding:1.2mm 1.6mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-size:6.5pt;line-height:1.15}

@@ -21,16 +21,11 @@ import {
 	roundMoney,
 } from '@saha-textile/core-domain';
 
+import { DOCUMENT_FONT_FILES } from '../documents/document-fonts';
 import { BrandService } from '../media/brand.service';
 
 /** Where the document stylesheet and fonts live: `apps/api/assets/documents` (shipped with the API). */
 const ASSET_DIRECTORY = resolve(process.cwd(), 'assets', 'documents');
-
-const FONT_FILES = [
-	'fonts/public-sans-normal-100-900-latin.woff2',
-	'fonts/public-sans-normal-100-900-latin-ext.woff2',
-	'fonts/noto-sans-bengali-normal-400-600-bengali.woff2',
-];
 
 /** Escapes text for HTML: every value on a document is data, never markup. */
 export function escapeHtml(value: string | number | null | undefined): string {
@@ -88,7 +83,7 @@ export class PurchaseOrderDocument {
 				contentType: 'text/css',
 				data: new Uint8Array(data),
 			})),
-			...FONT_FILES.map((path) =>
+			...DOCUMENT_FONT_FILES.map((path) =>
 				readFile(resolve(ASSET_DIRECTORY, path)).then((data) => ({
 					path,
 					contentType: 'font/woff2',

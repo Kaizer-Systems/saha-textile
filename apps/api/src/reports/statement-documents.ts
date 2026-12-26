@@ -444,7 +444,7 @@ const shown = (blocks: readonly DocumentBlock[], type: DocumentBlock['type']): D
 const ticks = (block: DocumentBlock | null, field: string) => block?.fields.includes(field) === true;
 
 const CSS = `@page { size: A4 PAGE; margin: 16mm 16mm 18mm; }
-body { font: 10.5pt/1.45 'Public Sans', 'Helvetica Neue', Arial, sans-serif; color: #111; margin: 0 }
+body { font: 10.5pt/1.45 'Public Sans', 'Noto Sans Bengali', 'Helvetica Neue', Arial, sans-serif; color: #111; margin: 0 }
 .head { text-align: center; margin-bottom: 10pt } .head h1 { font-size: 17pt; letter-spacing: .06em; margin: 0 0 2pt }
 .head.left { text-align: left }
 .head p { margin: 0; font-size: 9.5pt; color: #333 } h2 { text-align: center; font-size: 11.5pt; letter-spacing: .04em; margin: 12pt 0 2pt }

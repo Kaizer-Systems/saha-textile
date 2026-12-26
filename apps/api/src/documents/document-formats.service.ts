@@ -75,6 +75,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { yearStartMonthOf } from '../common/company-year';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
+import { DOCUMENT_FONT_FACES } from './document-fonts';
 import type { IssuedReceipt } from './record-prints';
 import { documentHtml, documentHtmlPages, eInvoiceBand, type PrintFormat, type RenderBrand } from './document-html';
 import { buildIssuer, issuerSeller } from './document-issuers';
@@ -110,11 +111,6 @@ export interface DocumentRef {
 	issuedAt?: string | null;
 	companyWide?: boolean;
 }
-
-/** Fonts the PDF embeds (the preview uses the system's sans). */
-const FONT_FACES = `@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin.woff2') format('woff2');font-weight:100 900}
-@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin-ext.woff2') format('woff2');font-weight:100 900}
-@font-face{font-family:'Noto Sans Bengali';src:url('fonts/noto-sans-bengali-normal-400-600-bengali.woff2') format('woff2');font-weight:400 600}`;
 
 /** One page of a file: a document's data on the format it prints with. */
 type PrintPage = { format: PrintFormat; data: DocumentData };
@@ -589,7 +585,7 @@ export class DocumentFormatsService {
 		const brand = {
 			logoSrc: logo.asset ? 'logo' : null,
 			themeColor: logo.themeColor,
-			fontFaces: FONT_FACES,
+			fontFaces: DOCUMENT_FONT_FACES,
 			signatureSrc: await this.signatureOf(
 				format.blocks,
 				data.issuedAt,
@@ -629,17 +625,19 @@ export class DocumentFormatsService {
 		footerHtml: string;
 		/** A gift card's printable card is A5 (brief "Gift cards", 7 Dec 2026); everything else A4. */
 		size?: 'A4' | 'A5';
+		/** Millimetres; a long table takes narrower ones than a letter. */
+		marginMm?: { top: number; right: number; bottom: number; left: number };
 	}): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
 		return this.renderer.renderPdf({
-			html: page.html(FONT_FACES),
+			html: page.html(DOCUMENT_FONT_FACES),
 			assets: await this.paperwork.loadStatic(),
 			title: page.title,
 			author: page.author,
 			page: {
 				size: page.size ?? 'A4',
 				landscape: page.landscape,
-				marginMm: { top: 16, right: 16, bottom: 18, left: 16 },
+				marginMm: page.marginMm ?? { top: 16, right: 16, bottom: 18, left: 16 },
 			},
 			footerHtml: page.footerHtml,
 		});

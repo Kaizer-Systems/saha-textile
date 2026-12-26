@@ -148,7 +148,7 @@ Each statement has two starter formats, `dfm_<statement>_standard` for the PDF a
 - totals closing with the total, round off just above it;
 - every value escaped; the running header escapes quotes, backslashes and `<` for CSS.
 
-PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts as in-memory files. The seller's details come from the document's own location (see above).
+PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts (`document-fonts.ts`) as in-memory files. The seller's details come from the document's own location (see above).
 
 ## What prints on it
 

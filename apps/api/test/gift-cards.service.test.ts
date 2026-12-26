@@ -837,7 +837,7 @@ describe('a credit note’s refund reversed: its gift card lots taken back (B7-E
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 		// A card nobody holds: the account's balance reads nothing.
 		const unheld = giftCardHarness();
 		const { card: loose } = await issued(unheld);
@@ -950,7 +950,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
 		await expect(
 			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives an order’s promotional discount back on a cancel: a lot until its date, or ended; once per key', async () => {
@@ -1112,7 +1112,7 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 				tx,
 				NOW,
 			),
-		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
 	});
 
 	it('gives promotional money back to a card nobody holds, with no account balance', async () => {

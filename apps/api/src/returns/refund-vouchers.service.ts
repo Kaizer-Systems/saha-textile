@@ -257,13 +257,13 @@ export class RefundVouchersService {
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
 	async get(id: string): Promise<RefundVoucher> {
 		const voucher = await this.vouchers.get(id);
-		if (!voucher) throw new NotFoundException('refund_voucher_not_found');
+		if (!voucher) throw new NotFoundException(accountsRefusal('refund_voucher_not_found'));
 		return voucher;
 	}
 
@@ -671,7 +671,7 @@ export class RefundVouchersService {
 
 	private async payment(id: string): Promise<OrderPayment> {
 		const payment = await this.payments.findById(id);
-		if (!payment) throw new NotFoundException('payment_not_found');
+		if (!payment) throw new NotFoundException(accountsRefusal('payment_not_found'));
 		return payment;
 	}
 

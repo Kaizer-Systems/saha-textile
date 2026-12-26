@@ -15,6 +15,9 @@ const SHIPPED = ['en', 'bn'].map(
 /** Words an order's screens make of a value: a reason by its own sentence, a country by its name. */
 const MADE_OF: Readonly<Record<string, string>> = { why: 'reason', country: 'countryCode' };
 
+/** The code of an order's paper whose words are kept by the reason behind it. */
+const OF_PAPERS = /^(invoice_problem|credit_note_problem|credit_note_refund_undo_refused):/;
+
 /** What a sentence still lacks once the refusal's values are in it; their endings are dropped as the admin drops them. */
 function lacks(sentence: string, params: Record<string, unknown>): string[] {
 	const sent = new Set(Object.keys(params).map((name) => name.replace(/(Qty|INR|On|At)$/, '')));
@@ -39,8 +42,15 @@ export function refusalsInWords(...prefixes: string[]): void {
 		};
 		// A request the contract refused carries its code as the message (`ZodValidationPipe`).
 		for (const { message, code = message, params = {} } of issues) {
-			const said = prefixes.map((prefix) => `${prefix}${code}`).filter((key) => key in SHIPPED[0]!);
-			const open = said.map((key) => SHIPPED.flatMap((words) => lacks(words[key] ?? '{{bengali}}', params)));
+			// An order's papers name the reason and the piece in the code itself (`invoice_problem:hsn_missing:ST-KAT-0901`).
+			const [name = '', ...values] = String(code).replace(OF_PAPERS, '').split(':');
+			const named = values.length ? { sku: values.at(-1), ...params } : params;
+			const said = prefixes.map((prefix) => `${prefix}${name}`).filter((key) => key in SHIPPED[0]!);
+			const open = said.map((key) =>
+				SHIPPED.flatMap((words) =>
+					lacks(words[key] ?? '{{bengali}}', /^(ret|inv)_problem_/.test(key) ? named : params),
+				),
+			);
 			if (said.length && open.every((names) => names.length))
 				throw new Error(`"${said[0]}" can't be said in full: nobody sends ${open[0]?.join(', ')}`);
 		}

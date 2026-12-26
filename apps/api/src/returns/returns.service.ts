@@ -422,7 +422,7 @@ export class ReturnsService {
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		return order;
 	}
 
@@ -682,7 +682,7 @@ export class ReturnsService {
 
 	async getReturn(id: string): Promise<OrderReturn> {
 		const entry = await this.returns.get(id);
-		if (!entry) throw new NotFoundException('return_not_found');
+		if (!entry) throw new NotFoundException(accountsRefusal('return_not_found'));
 		return entry;
 	}
 
@@ -744,7 +744,10 @@ export class ReturnsService {
 			timeline: status === entry.status ? entry.timeline : [...entry.timeline, { status, at, by: actorId }],
 			updatedAt: at,
 		});
-		await this.returns.save(next, entry.updatedAt, context);
+		// Two people on one return: the second hears that it changed, as every other step of a return says it.
+		await this.returns.save(next, entry.updatedAt, context).catch((error: Error) => {
+			throw error.message === 'return_changed' ? new ConflictException(accountsRefusal('return_changed')) : error;
+		});
 		if (status !== entry.status)
 			await this.log(
 				actorId,
@@ -773,7 +776,7 @@ export class ReturnsService {
 
 	private async invoice(id: string): Promise<TaxInvoice> {
 		const invoice = await this.invoices.get(id);
-		if (!invoice) throw new NotFoundException('invoice_not_found');
+		if (!invoice) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		return invoice;
 	}
 
@@ -881,15 +884,10 @@ export class ReturnsService {
 		this.refuseIfProblems(note, invoice, credited, istDay(now));
 		// B-13: the draft and the return's link to it are one transaction over the return as it was read, so of two
 		// presses one makes the draft and the other's draft is undone with its refusal.
-		await this.tx
-			.withTransaction(async (context) => {
-				await this.notes.insert(note, context);
-				await this.saveReturn(entry, { creditNoteId: note.id }, actorId, now, context);
-			})
-			.catch((error: Error) => {
-				if (error.message === 'return_changed') throw new ConflictException(accountsRefusal('return_changed'));
-				throw error;
-			});
+		await this.tx.withTransaction(async (context) => {
+			await this.notes.insert(note, context);
+			await this.saveReturn(entry, { creditNoteId: note.id }, actorId, now, context);
+		});
 		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { from: entry.number });
 		return note;
 	}
@@ -1125,7 +1123,7 @@ export class ReturnsService {
 		const shipments = await this.shipments.listByOrder(orderId);
 		const issued = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
 		const shipment = shipments.find((row) => row.id === shipmentId);
-		if (!shipment) throw new NotFoundException('invoice_not_found');
+		if (!shipment) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		const byInvoice = new Map<string, { invoice: TaxInvoice; pieces: Map<string, number> }>();
 		for (const piece of piecesOf(order.lines, shipment)) {
 			const invoice = issued.find((i) => i.lines.some((l) => l.lineId === piece.lineId));
@@ -1134,7 +1132,7 @@ export class ReturnsService {
 			group.pieces.set(piece.lineId, (group.pieces.get(piece.lineId) ?? 0) + piece.quantity);
 			byInvoice.set(invoice.id, group);
 		}
-		if (!byInvoice.size) throw new NotFoundException('invoice_not_found');
+		if (!byInvoice.size) throw new NotFoundException(accountsRefusal('invoice_not_found'));
 		const ends = this.parcelEndFor(shipment, input);
 		// A-37, C4-3.12: the parcel is marked come back or lost here, once, and the order's status follows its parcels.
 		if (ends)
@@ -1273,13 +1271,13 @@ export class ReturnsService {
 
 	async creditNote(id: string): Promise<CreditNote> {
 		const note = await this.notes.get(id);
-		if (!note) throw new NotFoundException('credit_note_not_found');
+		if (!note) throw new NotFoundException(accountsRefusal('credit_note_not_found'));
 		return note;
 	}
 
 	async debitNoteById(id: string): Promise<DebitNote> {
 		const note = await this.debits.get(id);
-		if (!note) throw new NotFoundException('debit_note_not_found');
+		if (!note) throw new NotFoundException(accountsRefusal('debit_note_not_found'));
 		return note;
 	}
 
@@ -1397,7 +1395,7 @@ export class ReturnsService {
 		if (line.variationId) return line.variationId;
 		const rows = await this.variants.listForProduct(line.productId, 'admin');
 		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
-		if (!base) throw new ConflictException(accountsRefusal(`variant_missing:${line.sku}`));
+		if (!base) throw new ConflictException(accountsRefusal(`variant_missing:${line.sku}`, { sku: line.sku }));
 		return base.id;
 	}
 
@@ -1416,7 +1414,8 @@ export class ReturnsService {
 		context: TransactionContext,
 	): Promise<CreditNoteLine> {
 		const orderLine = order.lines.find((l) => l.lineId === line.lineId);
-		if (!orderLine) throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`));
+		if (!orderLine)
+			throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`, { sku: line.sku }));
 		const variantId = await this.variantIdOf(orderLine);
 		const damaged = line.outcome === 'damaged';
 		await this.stock.move(
@@ -1497,7 +1496,8 @@ export class ReturnsService {
 	): Promise<void> {
 		for (const line of note.lines.filter(backInStock)) {
 			const orderLine = order.lines.find((l) => l.lineId === line.lineId);
-			if (!orderLine) throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`));
+			if (!orderLine)
+				throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`, { sku: line.sku }));
 			const damaged = line.outcome === 'damaged';
 			const variantId = await this.variantIdOf(orderLine);
 			try {
@@ -1543,7 +1543,7 @@ export class ReturnsService {
 		const date = istDay(now);
 		const issued = await this.tx.withTransaction(async (context) => {
 			const note = await this.notes.get(id, context);
-			if (!note) throw new NotFoundException('credit_note_not_found');
+			if (!note) throw new NotFoundException(accountsRefusal('credit_note_not_found'));
 			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
@@ -2822,7 +2822,7 @@ export class ReturnsService {
 			// FX8: back through the gateway that took it, in the currency it came in, as the same share of what was paid,
 			// never a fresh conversion of the note's rupees.
 			const port = this.gateways ? gatewayNamed(this.gateways, paid.gateway.id) : null;
-			if (!port) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+			if (!port) throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
 			const earlier = (await this.notes.listForOrder(note.orderId)).reduce(
 				(total, other) =>
 					other.refund?.paymentId === paid.id && other.refund.amount !== null
@@ -3086,7 +3086,8 @@ export class ReturnsService {
 			if (way.how === 'gateway') {
 				const gateway = payment.gateway as NonNullable<OrderPayment['gateway']>;
 				const port = this.gateways ? gatewayNamed(this.gateways, gateway.id) : null;
-				if (!port) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+				if (!port)
+					throw new ServiceUnavailableException(accountsRefusal('credit_note_refund_gateway_unavailable'));
 				// What earlier refunds already took from this payment, in its own currency (FX8): each note's parts, or its one
 				// refund.
 				const before = earlier

@@ -17,6 +17,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
 import { seeList } from '../locations/location-reach.guard';
@@ -167,7 +168,7 @@ export class PaymentDisputesController {
 	})
 	async receipt(@Param('id') id: string, @Param('index') index: string, @Res() reply: FastifyReply) {
 		const at = Number(index);
-		if (!Number.isInteger(at) || at < 0) throw new NotFoundException({ code: 'receipt_not_issued' });
+		if (!Number.isInteger(at) || at < 0) throw new NotFoundException(accountsRefusal('receipt_not_issued'));
 		const { order, payment } = await this.disputes.recoveryReceipt(id, at);
 		// Locations brief §9b: the order's ship-from location.
 		const seller = await this.formats.sellerOf({

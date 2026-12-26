@@ -6,6 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { DisputesModule } from '../src/disputes/disputes.module';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('ord_problem_', 'ret_problem_');
 
 /** Payment disputes and chargebacks (30 Nov 2026), with in-memory stores. */
 
@@ -747,7 +750,9 @@ describe('after a lost dispute: what the customer owes', () => {
 			'money_lands_not_set:received_by_bank',
 		);
 		const cash = await lostOne({ noCashLedger: true });
-		expect(await code(cash.made.service.recover(cash.lost.id, pay('cash'), null))).toBe('role_not_mapped:cash');
+		expect(await code(cash.made.service.recover(cash.lost.id, pay('cash'), null))).toBe(
+			'voucher_problem:role_not_mapped:cash',
+		);
 		expect(cash.made.posted).toHaveLength(2);
 	});
 

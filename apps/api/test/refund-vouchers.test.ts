@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { refundVoucherData } from '../src/documents/refund-voucher-print';
 import { CancelAndRefundController, RefundVouchersController } from '../src/returns/refund-vouchers.controller';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
+import { refusalsInWords } from './refusals-in-words';
 import { type Listed, refundGateway, RefundMemory } from './selling-refund-memory';
+
+refusalsInWords('gc_refusal_', 'ord_problem_', 'rf_problem_', 'undo_problem_');
 
 /** Refund vouchers (accounts brief C1, C2, Rule 51) with in-memory stores. */
 

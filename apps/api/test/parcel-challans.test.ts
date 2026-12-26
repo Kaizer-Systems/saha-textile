@@ -391,10 +391,8 @@ describe('GET admin/orders/:id/delivery-challans/:challanId', () => {
 		await expect(controller(null).deliveryChallan('ord_x', 'dc_1', reply().chain)).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
-		await expect(controller({ id: 'ord_1' }).deliveryChallan('ord_1', 'dc_9', reply().chain)).rejects.toMatchObject(
-			{
-				response: { code: 'delivery_challan_not_found' },
-			},
+		await expect(controller({ id: 'ord_1' }).deliveryChallan('ord_1', 'dc_9', reply().chain)).rejects.toThrow(
+			'delivery_challan_not_found',
 		);
 	});
 

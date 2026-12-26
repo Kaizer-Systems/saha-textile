@@ -10,6 +10,9 @@ import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } f
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
+import { refusalsInWords } from './refusals-in-words';
+
+refusalsInWords('cn_undo_problem_', 'ord_problem_', 'ret_problem_', 'rf_problem_');
 
 /** Returns, credit notes and debit notes end to end, with in-memory stores (accounts brief B1–B11). */
 
@@ -121,6 +124,7 @@ interface Options {
 function setup(options: Options = {}) {
 	const invoices = options.invoices ?? [invoice()];
 	const returns: OrderReturn[] = [];
+	let returnsDown = false;
 	const notes: CreditNote[] = [];
 	const setOffs: Array<[number, string]> = [];
 	const debits: DebitNote[] = [];
@@ -220,6 +224,7 @@ function setup(options: Options = {}) {
 			get: async (id: string) => returns.find((r) => r.id === id) ?? null,
 			listForOrder: async () => [...returns],
 			save: async (r: OrderReturn, expected: string) => {
+				if (returnsDown) throw new Error('db_down');
 				const i = returns.findIndex((x) => x.id === r.id);
 				if (returns[i]?.updatedAt !== expected) throw new Error('return_changed');
 				returns[i] = r;
@@ -336,6 +341,8 @@ function setup(options: Options = {}) {
 		options.stockOutNotes ? ({ forOrder: async () => options.stockOutNotes } as never) : null,
 	);
 	return {
+		/** From now on the store of returns fails. */
+		returnsDown: () => void (returnsDown = true),
 		service,
 		returns,
 		notes,
@@ -1041,6 +1048,25 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await made.service.check(arrived.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
 		expect(await refusedAt()).toBe('checked');
 		expect(made.logged.some((r) => r.action === 'returns.withdraw')).toBe(false);
+	});
+
+	it('tells the second of two people on one return that it changed; a fault of the store stays a fault', async () => {
+		const made = setup();
+		const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+		const later = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+		const both = await Promise.allSettled([
+			made.service.step(asked.id, { to: 'received' }, 'adm_1', later(1)),
+			made.service.step(asked.id, { to: 'pickup_booked' }, 'adm_2', later(2)),
+		]);
+		expect(both.map((one) => one.status)).toEqual(['fulfilled', 'rejected']);
+		const { reason } = both[1] as PromiseRejectedResult;
+		expect(reason).toBeInstanceOf(ConflictException);
+		expect((reason as ConflictException).getResponse()).toMatchObject({ issues: [{ code: 'return_changed' }] });
+		expect((await made.service.getReturn(asked.id)).status).toBe('received');
+		made.returnsDown();
+		await expect(
+			made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', later(3)),
+		).rejects.toThrow('db_down');
 	});
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {

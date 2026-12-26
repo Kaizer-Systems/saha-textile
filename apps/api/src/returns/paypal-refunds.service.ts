@@ -106,7 +106,7 @@ export class PaypalRefundsService {
 		now = new Date(),
 	): Promise<PaypalRefund> {
 		const order = await this.orders.findById(orderId);
-		if (!order) throw new NotFoundException('order_not_found');
+		if (!order) throw new NotFoundException(accountsRefusal('order_not_found'));
 		const payment = paypalPaymentOf(await this.payments.listByOrder(orderId));
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);

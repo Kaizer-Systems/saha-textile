@@ -223,6 +223,8 @@ describe('Insights settings', () => {
 
 	it('saves nothing without a draft or with a season unnamed in English, then saves and reads everything again', async () => {
 		const { page, gateway, notifier, invalidate } = setup();
+		// Not read yet: there is no season, so none of its days is waited for.
+		expect([page.longest(), page.daysReady()]).toEqual([[], true]);
 		await page.save();
 		expect(gateway.saveSettings).not.toHaveBeenCalled();
 		await filled(page);

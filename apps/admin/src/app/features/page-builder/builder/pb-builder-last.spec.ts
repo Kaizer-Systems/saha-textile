@@ -122,6 +122,16 @@ describe('the page builder: the last cases', () => {
 		expect(c.outline()).toEqual([{ type: 'banner_arrangement', arrangement: 'hero_main_side' }]);
 	});
 
+	it('keeps the chosen section as the draft has it saved while it is changed, and none when none is chosen', async () => {
+		const { c } = setup();
+		await settle();
+		c.selectedId.set('s1');
+		c.updateSection(section('s1', 'product_row', { hidden: true }));
+		expect([c.selected()?.hidden, c.savedSection()]).toEqual([true, section('s1')]);
+		c.selectedId.set(null);
+		expect([c.selected(), c.savedSection()]).toEqual([null, null]);
+	});
+
 	it('closing Add section, History or Go Live without an answer changes nothing', async () => {
 		const { c, modals, instance, gateway, router } = setup();
 		await settle();

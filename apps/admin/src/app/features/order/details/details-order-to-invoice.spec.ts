@@ -8,6 +8,7 @@ import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
+import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testing';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -143,7 +144,7 @@ function render(options: { answer?: unknown; permissions?: string[]; template?: 
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: { open } },
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'en' } },
+			{ provide: TranslocoService, useValue: { translate: saysRefusals(t), getActiveLang: () => 'en' } },
 			{
 				provide: ActivatedRoute,
 				useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: 'ord_1' })) },
@@ -392,20 +393,15 @@ describe('a parcel set back to on the way', () => {
 				throwError(() => ({ error: { error: { issues: [{ code, params }] } } })),
 			);
 			await page.parcelBackOnWay(parcel);
-			return (h.refused as { error?: { issues?: { message?: string }[] } }).error?.issues?.[0]?.message;
+			return (h.refused as Error).message;
 		};
 		expect(await refuse('stale_revision')).toBe('ships_from_changed');
-		expect(await refuse('parcel_has_credit_note', { number: 'CN-4' })).toBe(
-			'ord_problem_parcel_has_credit_note(CN-4|ord_status_delivered)',
-		);
-		expect(await refuse('parcel_not_ended', { status: 'shipped' })).toBe(
-			'ord_problem_parcel_not_ended(ord_status_shipped)',
-		);
-		// Anything else is the pop-up's to word.
-		const down = new Error('down');
-		gateway.parcelBackOnWay.mockReturnValueOnce(throwError(() => down));
+		for (const code of ['parcel_has_credit_note', 'parcel_has_return'])
+			expect(await refuse(code)).toBe(ORDER_REFUSALS.en[`ord_problem_${code}`]);
+		// A step with no answer at all is said to have failed.
+		gateway.parcelBackOnWay.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.parcelBackOnWay(parcel);
-		expect(h.refused).toBe(down);
+		expect((h.refused as Error).message).toBe('ord_action_failed');
 		expect([h.invalidate.mock.calls.length, notifier.showSuccess.mock.calls.length]).toEqual([4, 0]);
 	});
 });

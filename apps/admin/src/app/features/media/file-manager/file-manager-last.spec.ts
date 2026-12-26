@@ -943,10 +943,11 @@ describe('the Media page: the last cases', () => {
 		});
 
 		it('Empty Trash: nothing there, the question closed, and a failure', async () => {
-			const empty = setup({ params: { view: 'trash' }, browse: { folders: [], files: [] } });
+			const empty = setup({ params: { view: 'trash' }, browse: { folders: [], files: [], total: 0 } });
 			await loaded(empty.page);
 			await empty.page.emptyTrash();
 			expect(empty.modals.open).not.toHaveBeenCalled();
+			expect(empty.notifications.showError).not.toHaveBeenCalled();
 			const closed = setup({ params: { view: 'trash' }, answers: [new Error('closed')] });
 			await loaded(closed.page);
 			await closed.page.emptyTrash();

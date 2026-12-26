@@ -1,0 +1,54 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/**
+ * The theme's calendar (`app-date-box`, date rules Part 9) as a person uses it: the box opens it, a day is picked in it,
+ * and a day that can't be is grey there. Its menu lies on the page itself, also for a box in a pop-up.
+ */
+
+const INDIA_MS = 330 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** India's day so many days from today: `2026-05-08`. */
+export const indianDay = (ahead = 0): string =>
+	new Date(Date.now() + INDIA_MS + ahead * DAY_MS).toISOString().slice(0, 10);
+
+/** The day as the box and the calendar name it: "Fri, 8 May 2026". */
+export function dayInWords(day: string): string {
+	const at = new Date(`${day}T00:00:00.000Z`);
+	return `${WEEKDAYS[at.getUTCDay()]}, ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+}
+
+export const calendar = (page: Page): Locator => page.locator('[ngbDropdownMenu].show', { has: page.locator('b') });
+
+/** Opens the calendar of the box and waits for its limits. */
+export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
+	await box.click();
+	await expect(calendar(page).locator('b')).not.toBeEmpty();
+	return calendar(page);
+}
+
+/** One day of the open calendar, its month brought in front first. */
+export async function dayCell(page: Page, day: string): Promise<Locator> {
+	const cell = calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(day)}"]`);
+	const shown = await calendar(page).locator('.ngb-dp-day[aria-label]').first().getAttribute('aria-label');
+	const back = Date.parse(`${day}T00:00:00.000Z`) < Date.parse(`${(shown ?? '').slice(5, 16)} UTC`);
+	for (let turned = 0; turned < 14 && !(await cell.count()); turned += 1) {
+		await calendar(page).locator('.ngb-dp-arrow button')[back ? 'first' : 'last']().click();
+	}
+	return cell;
+}
+
+/** Picks a day in the box's calendar, and a time where it has one ("4:15 pm"). */
+export async function pickDay(page: Page, box: Locator, day: string, time?: string): Promise<void> {
+	await openCalendar(page, box);
+	await (await dayCell(page, day)).locator('.custom-day').click();
+	if (time) {
+		await calendar(page).locator('select2 .select2-selection').click();
+		await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${time}`) }).click();
+		await page.keyboard.press('Escape');
+	}
+	await expect(box).toHaveValue(time ? `${dayInWords(day)} · ${time}` : dayInWords(day));
+	await expect(calendar(page)).toHaveCount(0);
+}

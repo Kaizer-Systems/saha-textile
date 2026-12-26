@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { withDatabase } from './database';
+import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay } from './date-box';
+import { moveOrder, packFromNotes, placeOrder } from './order-steps';
+import { ADMIN, ADMIN_STATE, openDropdown } from './support';
+
+/**
+ * The date rules (Part 9) on two real screens, each from its page to the API: Order › Update status, where a day is
+ * something that happened, and Sales › Sale event, where it is a plan. On both, a day that can't be is grey in the
+ * calendar, nothing can be typed, changing the page's own HTML changes nothing, and a script is refused the same way.
+ */
+
+const run = Date.now().toString(36);
+/** A buyer and two products no other spec uses. */
+const BUYER = { customerId: 'cus_seed_061', address: 'addr_seed_061' };
+const SOLD = 'prd_1301';
+const ON_SALE = 'prd_1302';
+
+interface Refusal {
+	issues: { code: string; path: (string | number)[]; params: Record<string, unknown> }[];
+}
+const issueOf = ({ body }: { body: unknown }) => (body as Refusal).issues[0];
+
+/** What someone could change with the browser's own tools: the box made typable, and filled. */
+async function tamper(page: Page, selector: string, value: string): Promise<void> {
+	await page.locator(selector).evaluate((box: HTMLInputElement, typed) => {
+		box.removeAttribute('readonly');
+		box.value = typed;
+		box.dispatchEvent(new Event('input', { bubbles: true }));
+		box.dispatchEvent(new Event('change', { bubbles: true }));
+	}, value);
+}
+
+test.describe('Date rules', () => {
+	test.describe.configure({ mode: 'serial' });
+
+	test.beforeAll(async ({ browser }) => {
+		const context = await browser.newContext({ storageState: ADMIN_STATE });
+		try {
+			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+		} finally {
+			await context.close();
+		}
+	});
+
+	test('a parcel leaves and comes on a day from the order’s own to today, and on no other', async ({ page }) => {
+		test.setTimeout(180_000);
+		const api = new AdminApi(page.request);
+		await giveHsnAndCost([SOLD], `dates_${run}`);
+		const orderId = await placeOrder(api, {
+			buyer: { kind: 'person', customerId: BUYER.customerId },
+			savedAddressId: BUYER.address,
+			productId: SOLD,
+		});
+		await moveOrder(api, orderId, 'processing');
+		await packFromNotes(api, orderId);
+		// Placed three days ago, so there are days to choose from (test data in this database only).
+		const placedOn = indianDay(-3);
+		await withDatabase((db) =>
+			db
+				.collection('orders')
+				.updateOne({ _id: orderId as never }, { $set: { createdAt: new Date(`${placedOn}T06:30:00.000Z`) } }),
+		);
+
+		await page.goto(`${ADMIN}/order/details/${orderId}`);
+		const popup = page.locator('.modal-content');
+		const step = async (status: string) => {
+			await page.getByRole('button', { name: /Update status/i }).click();
+			await openDropdown(popup.locator('#order_status_to'));
+			await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${status}`) }).click();
+		};
+		await step('Shipped');
+		await page.locator('#ship_courier').fill('DTDC');
+		await page.locator('#ship_tracking').fill('D47512398');
+		const shipped = page.locator('#ship_on');
+		await expect(shipped).toHaveValue(dayInWords(indianDay()));
+
+		// Grey: tomorrow, and the day before the order. A press on a grey day says why, and picks nothing.
+		await openCalendar(page, shipped);
+		for (const [day, why] of [
+			[indianDay(-4), /before/i],
+			[indianDay(1), /today/i],
+		] as const) {
+			const shut = await dayCell(page, day);
+			await expect(shut).toHaveClass(/disabled/);
+			await expect(shut).toHaveAttribute('aria-label', why);
+			await shut.click({ force: true });
+			await expect(shipped).toHaveValue(dayInWords(indianDay()));
+		}
+		// Esc shuts the calendar and leaves the pop-up open.
+		await page.keyboard.press('Escape');
+		await expect(calendar(page)).toHaveCount(0);
+		await expect(popup).toBeVisible();
+
+		// Neither the keyboard nor a changed page puts another day in what is sent.
+		await shipped.pressSequentially('01012030');
+		await tamper(page, '#ship_on', indianDay(400));
+		const yesterday = indianDay(-1);
+		await pickDay(page, shipped, yesterday);
+		await tamper(page, '#ship_on', indianDay(400));
+
+		// A script that skips the page is refused by the same rule, with the days that work.
+		const { order } = await api.ok<{ order: { revision: number } }>('GET', `/admin/orders/${orderId}`);
+		const parcel = {
+			mode: 'manual',
+			courierName: 'DTDC',
+			trackingNumber: 'D47512398',
+			trackingUrl: null,
+			extraDeliveryINR: 0,
+		};
+		const script = await api.try('POST', `/admin/orders/${orderId}/status`, {
+			to: 'shipped',
+			revision: order.revision,
+			shipped: { ...parcel, shippedOn: indianDay(1) },
+		});
+		expect(script.status).toBe(400);
+		expect(issueOf(script)).toMatchObject({
+			code: 'shipped_on_after_today',
+			params: { sent: indianDay(1), first: placedOn, last: indianDay() },
+		});
+
+		await popup.locator('.modal-footer .btn', { hasText: /Mark as Shipped/i }).click();
+		await expect(popup).toHaveCount(0);
+		const parcels = async () =>
+			(
+				await api.ok<{ shipments: { shippedOn: string; deliveredOn: string | null }[] }>(
+					'GET',
+					`/admin/orders/${orderId}`,
+				)
+			).shipments;
+		expect((await parcels())[0]?.shippedOn).toBe(yesterday);
+
+		// Delivered: from the day it left, not from the order's.
+		await step('Delivered');
+		const delivered = page.locator('#delivered_on');
+		await openCalendar(page, delivered);
+		await expect(await dayCell(page, indianDay(-2))).toHaveClass(/disabled/);
+		await page.keyboard.press('Escape');
+		await pickDay(page, delivered, yesterday);
+		await popup.locator('.modal-footer .btn', { hasText: /Mark as Delivered/i }).click();
+		await expect(popup).toHaveCount(0);
+		expect((await parcels())[0]?.deliveredOn).toBe(yesterday);
+	});
+
+	test('a sale starts from now on and ends within the planning horizon', async ({ page }) => {
+		test.setTimeout(120_000);
+		const api = new AdminApi(page.request);
+		const form = {
+			name: `Date rules ${run}`,
+			title: { en: 'Winter Sale', bn: 'শীতের সেল' },
+			message: { en: '<p>Up to 10% off</p>', bn: '<p>১০% পর্যন্ত ছাড়</p>' },
+			linkHref: null,
+			showPopup: false,
+			sale: {
+				categories: [],
+				products: [{ productId: ON_SALE, rule: { kind: 'percent', value: 10 } }],
+				includeSets: false,
+			},
+		};
+		// A draft holds any time: this one lies in the past.
+		const { id } = await api.ok<{ id: string }>('POST', '/admin/events', {
+			type: 'sale',
+			...form,
+			startsAt: `${indianDay(-3)}T05:30:00.000Z`,
+			endsAt: `${indianDay(-2)}T05:30:00.000Z`,
+		});
+		try {
+			const early = await api.ok<{ published: boolean; problems: { code: string }[] }>(
+				'POST',
+				`/admin/events/${id}/publish`,
+			);
+			expect([early.published, early.problems.map(({ code }) => code)]).toEqual([
+				false,
+				['start_passed', 'end_passed'],
+			]);
+
+			await page.goto(`${ADMIN}/event/edit/${id}`);
+			const [starts, ends] = [page.locator('#starts_at'), page.locator('#ends_at')];
+			await expect(starts).toHaveValue(`${dayInWords(indianDay(-3))} · 11:00 am`);
+			await openCalendar(page, ends);
+			await expect(await dayCell(page, indianDay(-1))).toHaveClass(/disabled/);
+			await page.keyboard.press('Escape');
+			await pickDay(page, ends, indianDay(3), '4:15 pm');
+			await pickDay(page, starts, indianDay(1), '11:00 am');
+			await tamper(page, '#starts_at', '2020-01-01T10:00');
+			// Save, then Publish from Review.
+			await page.locator('#event_btn').click();
+			await expect
+				.poll(async () => (await api.ok<{ startsAt: string }>('GET', `/admin/events/${id}`)).startsAt)
+				.toBe(`${indianDay(1)}T05:30:00.000Z`);
+			const published = await api.ok<{ published: boolean; problems: unknown[] }>(
+				'POST',
+				`/admin/events/${id}/publish`,
+			);
+			expect(published).toMatchObject({ published: true, problems: [] });
+
+			// Published: a script that moves its end past the horizon, or its start into the past, is refused by name.
+			const saved = await api.ok<{ revision: number; startsAt: string; endsAt: string }>(
+				'GET',
+				`/admin/events/${id}`,
+			);
+			const move = (times: Partial<typeof saved>) =>
+				api.try('POST', `/admin/events/${id}`, { ...form, ...saved, ...times });
+			const far = await move({ endsAt: `${indianDay(900)}T05:30:00.000Z` });
+			expect([far.status, issueOf(far)?.code]).toEqual([400, 'date_beyond_horizon']);
+			const past = await move({ startsAt: `${indianDay(-1)}T05:30:00.000Z` });
+			expect([past.status, issueOf(past)?.code]).toEqual([400, 'date_before_now']);
+			expect((await move({})).status).toBeLessThan(300);
+		} finally {
+			await api.try('POST', `/admin/events/${id}/cancel`);
+		}
+	});
+});

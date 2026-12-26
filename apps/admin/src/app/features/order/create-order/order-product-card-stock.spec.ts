@@ -714,7 +714,7 @@ describe('Stock in every location (§8)', () => {
 		expect(page.ask()).toEqual({ hin: 1, aga: 1 });
 		expect(page.problems()).toEqual([
 			{ place: 'Hindustan Park', key: 'tr_problem_transfer_same_location', params: {} },
-			{ place: 'Agartala', key: 'cash_failed', params: { code: 'cash_failed' } },
+			{ place: 'Agartala', key: 'something_went_wrong_please_try_again', params: {} },
 		]);
 
 		answer([], { hin: 'boom' });

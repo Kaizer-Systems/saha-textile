@@ -452,6 +452,7 @@ describe('the worklist (WL1)', () => {
 		expect(page.exportSource()).toEqual({
 			fileName: 'worklist',
 			title: 'wl_title',
+			narrowedBy: 'filters',
 			header: ['wl_col_needs', 'wl_col_from', 'wl_col_what', 'wl_col_asked_by', 'wl_col_since'],
 			rows: [
 				[

@@ -248,7 +248,9 @@ export class Reports {
 	exportAgeingSource(): () => Promise<ExportSource | null> {
 		return async () => {
 			const rows = await this.everyAgeingRow();
-			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save));
+			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save), {
+				narrowedBy: 'filters',
+			});
 		};
 	}
 

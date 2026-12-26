@@ -14100,6 +14100,7 @@
 	"export_span_to": "up to {{to}}",
 	"export_span_all": "all dates",
 	"export_problem_failed": "The export didn't go through. Try again.",
+	"export_problem_narrow_filters": "This list has {{rows}} rows, more than one file can take. Narrow the filters, then export again.",
 	"export_problem_export_pdf_too_large": "This list is too long for a PDF, which takes about {{rows}} of its rows. CSV and Excel take them all.",
 	"export_problem_document_too_large": "The PDF couldn't be made: it needs more memory than the server has. Download the list as CSV or Excel.",
 	"export_problem_document_too_slow": "The PDF took too long to make. Try again, or download the list as CSV or Excel.",

@@ -173,6 +173,9 @@ describe('a screen’s CSV code read as an export', () => {
 			area: 'accounts',
 		});
 		expect(captured('Nothing', 'other', () => undefined)).toBeNull();
+		expect(
+			captured('Reorder', 'other', (save) => save('reorder.csv', ['SKU'], [['ST-1']]), { narrowedBy: 'filters' }),
+		).toMatchObject({ title: 'Reorder', narrowedBy: 'filters' });
 	});
 });
 
@@ -326,6 +329,35 @@ describe('the Export menu', () => {
 			}
 		},
 	);
+
+	it.each([
+		['en', 'This list has 20,001 rows, more than one file can take. Narrow the filters, then export again.'],
+		['bn', 'এই তালিকায় 20,001টি সারি, একটি ফাইলে এত ধরে না। ফিল্টার দিয়ে তালিকাটি ছোট করে আবার এক্সপোর্ট করুন।'],
+	] as const)('tells the reader of a list without a period to narrow its filters, in %s', async (lang, words) => {
+		const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['ST-1']);
+		const { menu, http, notifier } = mount(
+			() => ({ ...SOURCE, header: ['SKU'], rows, narrowedBy: 'filters' }),
+			{},
+			lang,
+		);
+		await menu.run('csv');
+		http.expectNone(exportsUrl);
+		expect(notifier.showError).toHaveBeenLastCalledWith(words);
+	});
+
+	it('says the same when the server refuses the size, and any other refusal of such a list in its own words', async () => {
+		const { menu, http, notifier } = mount(() => ({ ...SOURCE, narrowedBy: 'filters' }));
+		for (const [status, words] of [
+			[413, 'This list has 2 rows, more than one file can take. Narrow the filters, then export again.'],
+			[500, "The export didn't go through. Try again."],
+		] as const) {
+			const refused = menu.run('xlsx');
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			http.expectOne(exportsUrl).error({} as never, { status, statusText: 'Refused' });
+			await refused;
+			expect(notifier.showError).toHaveBeenLastCalledWith(words);
+		}
+	});
 
 	it.each([
 		[

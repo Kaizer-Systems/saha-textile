@@ -11,7 +11,7 @@ import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { INSIGHT_TABS } from '@core/insights/insights-constants';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
-import { shortDateTime } from '@core/purchasing/purchasing-format';
+import { shortDateTime, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -62,7 +62,7 @@ export function settingsRequest(settings: InsightSettings): SaveInsightSettingsR
  */
 @Component({
 	selector: 'app-insights-settings',
-	imports: [TranslocoModule, PageWrapper, LanguageSwitch],
+	imports: [TranslocoModule, PageWrapper, LanguageSwitch, ShortDateTimePipe],
 	templateUrl: './insights-settings.html',
 })
 export class InsightsSettingsPage {

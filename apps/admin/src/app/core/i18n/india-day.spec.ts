@@ -147,9 +147,9 @@ describe('the days and times a screen writes', () => {
 		expect(about(InvoiceViewPage).when(NIGHT)).toMatch(/^1 Apr 2027, 01:30/);
 		expect(about(SavedSignatures).day(NIGHT)).toBe('1 April 2027');
 		expect(about(DocumentLockBanner).since({ since: NIGHT, lastActiveAt: NIGHT } as never).time).toBe('01:30');
-		expect(about(ReturnPage).reached({ timeline: [{ status: 'received', at: NIGHT }] } as never, 'received')).toBe(
-			'1 Apr',
-		);
+		const parcel = { timeline: [{ status: 'received', at: NIGHT }] } as never;
+		expect(about(ReturnPage).reached(parcel, 'received')).toBe('1 Apr');
+		expect(about(ReturnPage).reached(parcel, 'checked')).toBeNull();
 	});
 
 	it('date a bank line’s reversed entry by the day in India', () => {

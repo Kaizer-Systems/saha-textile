@@ -250,7 +250,8 @@
 		</div>
 		@if (settings.updatedAt) {
 		<p class="ins-mini text-end">
-			{{ 'ins_settings_last_saved' | transloco: { who: settings.updatedBy ?? '—', when: settings.updatedAt } }}
+			{{ 'ins_settings_last_saved' | transloco: { who: settings.updatedBy ?? '—', when: (settings.updatedAt |
+			shortDateTime) } }}
 		</p>
 		}
 	</form>

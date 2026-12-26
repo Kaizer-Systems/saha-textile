@@ -3,7 +3,7 @@ import type { TaxRuleEntry, VoucherSourceType } from '@saha-textile/contracts';
 import { dayAfter, daysBetween } from '../days/days';
 import { entriesInForce } from '../templates/rule-lookup';
 
-import type { Rule37Reversal } from './credit-moves';
+import { eachHead, type Rule37Reversal } from './credit-moves';
 import type { TaxHeads } from './gstr2b-rules';
 
 /**
@@ -235,6 +235,12 @@ export interface Gstr3bInput {
 	 */
 	blockedReverseCharge?: TaxHeads;
 	/**
+	 * The part of the month's other bills' tax that is never credit (s.17(5)), as 2B gives it on their lines: in 4(A)(5)
+	 * with the rest, and taken back in 4(B)(1) (Circular 170/02/2022, para 4.3). Less than nil when suppliers' notes on
+	 * such bills beat them.
+	 */
+	blockedOnBills?: TaxHeads;
+	/**
 	 * Credit an earlier return claimed on a bill cancelled since, or entered again with less tax (core `match2b`): given
 	 * back in the row of a mistake in an earlier return.
 	 */
@@ -373,8 +379,13 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	// Audit C-16: credit claimed again, by the books (rule 37) and by hand: in 4(A)(5), and shown in 4(D)(1).
 	const reclaimedByHand = adjusted(input.adjustments, '4D1');
 	const reclaimed = add(input.reclaimed, reclaimedByHand);
+	// Tax that is never credit is claimed and taken back in one return, so it changes no credit. A note on a bill an
+	// earlier return showed lowers both rows only as far as 4(B)(1) has something to lower: it is never below nil.
+	const takenOut = add(input.reversedInBooks, input.blockedReverseCharge ?? zero());
+	const never = input.blockedOnBills ?? zero();
+	const blocked = eachHead((head) => Math.max(never[head], 0 - Math.max(0, takenOut[head])));
 	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
-	const otherIn = add(add(input.itc2b, reclaimed), adjusted4A);
+	const otherIn = add(add(add(input.itc2b, blocked), reclaimed), adjusted4A);
 	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
@@ -382,7 +393,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const problems: Gstr3bResult['problems'] = [];
 	const rows = new Map(reversalGrounds(input.month, input.returnRules ?? []).map((g) => [g.code, g.row]));
 	const reversals4B = [
-		{ ground: REVERSAL_IN_BOOKS, tax: add(input.reversedInBooks, input.blockedReverseCharge ?? zero()), row: 1 },
+		{ ground: REVERSAL_IN_BOOKS, tax: add(takenOut, blocked), row: 1 },
 		{ ground: REVERSAL_RULE_37, tax: input.rule37, row: MAY_COME_BACK },
 		{ ground: REVERSAL_MISTAKE, tax: input.changed ?? zero(), row: MAY_COME_BACK },
 		...input.adjustments

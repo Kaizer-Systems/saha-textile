@@ -719,6 +719,21 @@ describe('a return filed outside the app (R2-05)', () => {
 		await expect(service.filedOutside(october(), ca, now)).rejects.toMatchObject(refusal('gst_return_approved'));
 	});
 
+	it('agrees with its bills when tax that is never credit was taken back for good, or left out (s.17(5))', async () => {
+		// The 2B gives ₹32 a head to claim and ₹4 a head on the staff's dinner.
+		const credit = [bill(32), { ...bill(4), why: 'blocked' as const }];
+		const drafts = [three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never })];
+		const waits = async (over: Record<string, unknown>) =>
+			(await build({ drafts, profile, books: { ...books, credit } }).service.filedOutside(october(over), ca, now))
+				.waiting;
+		expect(await waits({ credit: each(36), reversedForGood: each(4) })).toEqual([]);
+		expect(await waits({})).toEqual([]);
+		// Claimed and never taken back: ₹4 a head too much.
+		expect(await waits({ credit: each(36), carried: each(14) })).toMatchObject([
+			{ why: 'credit_not_as_filed', tax: each(4) },
+		]);
+	});
+
 	it('is refused for a running month, out of order, already filed, approved here, or with figures that don’t add up', async () => {
 		const september = three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never });
 		const ask = async (options: Parameters<typeof build>[0], body = october()) =>

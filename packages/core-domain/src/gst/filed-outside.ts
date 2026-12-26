@@ -256,12 +256,22 @@ const RUPEE = 100;
 /**
  * How far the bills' credit in a return filed outside is from what the books and its 2B give, by head: more was claimed
  * (plus) or less (minus); null when they agree. The bills are then listed as worked out, so the difference is looked at.
+ *
+ * `reversedForGood` is its 4(B)(1). Tax that is never credit (s.17(5)) may have been left out of the return, or claimed in
+ * 4(A)(5) and taken back there: either way the credit is the same. Claimed and not taken back, it is a difference.
  */
-export function creditNotAsFiled(net: TaxHeads, credit: readonly GstReturnCredit[]): TaxHeads | null {
+export function creditNotAsFiled(
+	net: TaxHeads,
+	credit: readonly GstReturnCredit[],
+	reversedForGood: TaxHeads = zero(),
+): TaxHeads | null {
 	const worked = creditTotals(credit);
 	const given = add(worked.changed, worked.unpaid);
-	const differs = add(net, add(add(worked.from2b, worked.paid), given, -1), -1);
-	return HEADS.some((head) => Math.abs(differs[head]) >= RUPEE) ? differs : null;
+	const over = add(net, add(add(worked.from2b, worked.paid), given, -1), -1);
+	const apart = (tax: TaxHeads) => HEADS.some((head) => Math.abs(tax[head]) >= RUPEE);
+	const takenBack = HEADS.every((head) => reversedForGood[head] > worked.blocked[head] - RUPEE);
+	const beyond = add(over, worked.blocked, -1);
+	return !apart(over) || (takenBack && !apart(beyond)) ? null : takenBack ? beyond : over;
 }
 
 /** A CMP-08 as filed: the quarter's turnover, its tax by half, and reverse charge. */

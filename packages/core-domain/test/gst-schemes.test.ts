@@ -211,6 +211,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			reclaimed: heads(2),
 			isdCredit: heads(300, 40, 40),
 			blockedReverseCharge: heads(0, 45, 45),
+			blockedOnBills: heads(0, 27, 27),
 			inward: { gst: { inter: 1_000, intra: 2_000 }, nonGst: { inter: 0, intra: 500 } },
 		});
 		const november = month({ itc2b: heads(500, 100, 100), twoBImported: false });
@@ -220,6 +221,8 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			selfInvoices: [{ taxable: 5_000, igst: 900, cgst: 0, sgst: 0 }],
 			isdCredit: heads(0, 10, 10),
 			blockedReverseCharge: heads(90),
+			// A supplier's note on such a bill came off it.
+			blockedOnBills: heads(18, -9, -9),
 			inward: { gst: { inter: 0, intra: 3_000 }, nonGst: { inter: 700, intra: 0 } },
 		});
 		expect(quarterBooks([october, november, december])).toEqual({
@@ -235,8 +238,9 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			rule37: heads(5),
 			reclaimed: heads(2),
 			isdCredit: heads(300, 50, 50),
-			// A month's blocked reverse-charge tax and its table 5 inward supplies count in the quarter's 3B too.
+			// A month's tax that is never credit and its table 5 inward supplies count in the quarter's 3B too.
 			blockedReverseCharge: heads(90, 45, 45),
+			blockedOnBills: heads(18, 18, 18),
 			inward: { gst: { inter: 1_000, intra: 5_000 }, nonGst: { inter: 700, intra: 500 } },
 			rule37Reversals: [],
 			changed: ZERO,
@@ -247,6 +251,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			...month(),
 			isdCredit: ZERO,
 			blockedReverseCharge: ZERO,
+			blockedOnBills: ZERO,
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
 			rule37Reversals: [],
 			changed: ZERO,

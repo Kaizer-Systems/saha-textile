@@ -415,7 +415,7 @@ test.describe('Money screens', () => {
 			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, { ...record, [day]: value });
 			expect([sent.status, sent.body]).toMatchObject([
 				400,
-				{ issues: [{ path: [day], params: { sent: value } }] },
+				{ error: { issues: [{ path: [day], params: { sent: value } }] } },
 			]);
 		}
 		expect(await kept()).toEqual(saved);

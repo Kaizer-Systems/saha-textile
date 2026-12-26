@@ -35,6 +35,7 @@ import type {
 	PayrollRun,
 	PayrollRunView,
 	PayrollStep,
+	PayrollStepResult,
 	PayslipEditsInputValue,
 	Payslip,
 	SalaryRevisionInputValue,
@@ -206,8 +207,8 @@ export class PayrollGateway {
 	step(
 		month: string,
 		write: Partial<PayrollStep> & { to: PayrollStep['to']; version: number },
-	): Observable<PayrollRun> {
-		return this.http.post<PayrollRun>(this.api(`runs/${month}/step`), write, QUIET);
+	): Observable<PayrollStepResult> {
+		return this.http.post<PayrollStepResult>(this.api(`runs/${month}/step`), write, QUIET);
 	}
 
 	rules(): Observable<PayrollRulesVersion[]> {

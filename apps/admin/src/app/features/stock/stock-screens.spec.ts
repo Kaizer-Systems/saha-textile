@@ -1,13 +1,17 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -223,6 +227,7 @@ function make<T>(type: Type<T>, options: Options = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			{ provide: StockGateway, useValue: gateway },
 			{
 				provide: LocationsGateway,

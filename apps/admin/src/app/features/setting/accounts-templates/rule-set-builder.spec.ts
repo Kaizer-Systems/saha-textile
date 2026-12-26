@@ -1,13 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -71,6 +76,7 @@ function setup(options: { template?: unknown; code?: string | null; fail?: unkno
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{
@@ -336,11 +342,11 @@ describe('an entry with the key of another period', () => {
 	it('opens the period that was pressed, and a change stays in it', async () => {
 		const { page, fixture } = await loaded({ template: set() });
 		await press(fixture, 1);
-		expect(find<HTMLInputElement>(fixture, '#rs_from_input')?.value).toBe('2026-04-01');
+		expect(find<HTMLInputElement>(fixture, '#rs_from_input')?.value).toBe('Wed, 1 Apr 2026');
 		expect(find<HTMLInputElement>(fixture, '#rs_limit_input')?.value).toBe('200');
 		expect(fixture.nativeElement.querySelectorAll('tr.table-active')).toHaveLength(1);
 		await type(fixture, 'rs_limit_input', '250');
-		await type(fixture, 'rs_to', '2027-03-31');
+		pickDay(find(fixture, '#rs_to'), '2027-03-31');
 		expect(page.content()?.entries).toEqual([old, { ...now, limitINR: 250, to: '2027-03-31' }, other]);
 	});
 

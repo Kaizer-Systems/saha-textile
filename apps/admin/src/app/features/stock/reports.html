@@ -181,13 +181,11 @@
 			>
 				{{ 'as_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="value_as_on"
-				type="date"
-				[max]="today"
-				[ngModel]="asOn()"
-				(ngModelChange)="asOn.set($event)"
+			<app-date-box
+				boxId="value_as_on"
+				field="stockReport.asOn"
+				[required]="true"
+				[(value)]="asOn"
 			/>
 		</div>
 		<div class="col-md-3">
@@ -367,12 +365,11 @@
 			>
 				{{ 'month' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="register_month"
-				type="month"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+			<app-date-box
+				boxId="register_month"
+				field="stockReport.month"
+				[required]="true"
+				[(value)]="month"
 			/>
 		</div>
 		<div class="col-md-9 text-end">

@@ -1,13 +1,18 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -81,6 +86,7 @@ async function open(template: unknown = dueSet(), permissions = ['accounts_templ
 			}),
 		],
 		providers: [
+			dayRules(istDay(new Date())).provider,
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ code: 'RS-DUE' })) } },
@@ -223,9 +229,13 @@ describe('adding and changing a due-date rule', () => {
 		expect(current().monthsAfter).toBe(3);
 		await type('rs_due_states', '19, 27, 33, WB');
 		expect(current().states).toEqual(['19', '27', '33']);
-		await type('rs_due_period', '2026-11');
+		pickDay(field(fixture, 'rs_due_period'), '2026-11');
+		await drawn(fixture);
 		expect(current().period).toBe('2026-11');
-		await type('rs_due_period', '');
+		(
+			fixture.nativeElement.querySelector('app-date-box:has(#rs_due_period) [title="date_clear"]') as HTMLElement
+		).click();
+		await drawn(fixture);
 		expect(current()).toEqual(
 			due({ returnType: 'GSTR-9', scheme: 'monthly', day: 20, monthsAfter: 3, states: ['19', '27', '33'] }),
 		);

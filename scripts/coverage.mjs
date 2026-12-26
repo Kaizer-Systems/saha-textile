@@ -6,6 +6,8 @@
  *
  *   pnpm coverage                  every workspace
  *   pnpm coverage -- api contracts just those
+ *   pnpm coverage -- --area=shop   one of CI's areas (test-report/areas.mjs)
+ *   pnpm coverage -- --tests …     fails for failing tests only; CI judges the floor in a step of its own
  *
  * Vitest silently drops Angular files that no spec imports, so a plain run reads high. For the
  * Angular apps this writes a temporary spec importing every source file (all but specs, type
@@ -17,13 +19,12 @@
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
+import { AREAS, ROOT, WORKSPACES } from './test-report/areas.mjs';
 import { coverageMeta } from './test-report/meta.mjs';
 import { localMongoTarget, testDatabaseUri } from './secrets/test-login.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
 /**
  * The share (in %) of each metric every workspace must reach. Lowered to 10 on 24 Nov 2026 so staging could be
@@ -32,47 +33,6 @@ const METRICS = ['statements', 'branches', 'functions', 'lines'];
  */
 const COVERAGE_FLOOR = 100;
 const DENOMINATOR = 'src/zz-denominator.spec.ts';
-
-const WORKSPACES = {
-	storefront: { dir: 'apps/storefront', angular: true },
-	// The dark-theme spec reads the generated dark stylesheet, which only `styles` (run by the admin's
-	// dev and build scripts) makes; a fresh checkout such as CI's coverage job has none.
-	admin: {
-		dir: 'apps/admin',
-		angular: true,
-		generated: { file: 'public/assets/css/theme-dark.gen.css', script: 'styles' },
-	},
-	// test/purchasing-flow.test.ts runs purchases and stock end to end on MongoDB, so the API gets the
-	// test login too. Every API test that touches a database names its own `saha_textile_it_*` database.
-	api: { dir: 'apps/api', mongo: true },
-	'release-console': { dir: 'apps/release-console', angular: true },
-	'release-console-api': { dir: 'apps/release-console-api' },
-	'release-console-agent': { dir: 'apps/release-console-agent' },
-	'server-scaler': { dir: 'apps/server-scaler' },
-	'portal-service': { dir: 'apps/portal-service' },
-	'adapters-db-mongo': { dir: 'packages/adapters-db-mongo', mongo: true },
-	'core-domain': { dir: 'packages/core-domain' },
-	contracts: { dir: 'packages/contracts' },
-	'http-transport': { dir: 'packages/http-transport' },
-	'adapters-notifications-msg91': { dir: 'packages/adapters-notifications-msg91' },
-	'adapters-storage-spaces': { dir: 'packages/adapters-storage-spaces' },
-	'adapters-auth': { dir: 'packages/adapters-auth' },
-	'adapters-queue-bullmq': { dir: 'packages/adapters-queue-bullmq' },
-	'adapters-image-sharp': { dir: 'packages/adapters-image-sharp' },
-	'adapters-youtube': { dir: 'packages/adapters-youtube' },
-	'adapters-payments': { dir: 'packages/adapters-payments' },
-	'adapters-cdn-cloudflare': { dir: 'packages/adapters-cdn-cloudflare' },
-	'adapters-archive-zip': { dir: 'packages/adapters-archive-zip' },
-	'adapters-fx': { dir: 'packages/adapters-fx' },
-	'adapters-geo': { dir: 'packages/adapters-geo' },
-	'adapters-gst-edocs': { dir: 'packages/adapters-gst-edocs' },
-	'adapters-mail-gmail': { dir: 'packages/adapters-mail-gmail' },
-	'adapters-pdf-chromium': { dir: 'packages/adapters-pdf-chromium' },
-	'email-templates': { dir: 'packages/email-templates' },
-	// Test-only: plays CCAvenue and PayPal for local and e2e stacks; never shipped (its own test checks that).
-	'gateway-simulator': { dir: 'packages/gateway-simulator' },
-	'release-console-contracts': { dir: 'packages/release-console-contracts' },
-};
 
 const envFile = join(ROOT, 'apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -200,7 +160,7 @@ function measure(name, { dir, angular, mongo, generated }) {
 			}
 		}
 	}
-	return { ok, full, line, passed: run.status === 0, dir };
+	return { ok, full, line, passed: run.status === 0, complete, dir };
 }
 
 /** Where a file lost its statements and branches, so a CI failure names the line. */
@@ -214,7 +174,14 @@ function missedLines(entry) {
 	return [...new Set(lines)].sort((a, b) => a - b);
 }
 
-const wanted = process.argv.slice(2).filter((arg) => arg !== '--');
+const given = process.argv.slice(2).filter((arg) => arg !== '--');
+const testsOnly = given.includes('--tests');
+const area = given.find((arg) => arg.startsWith('--area='))?.slice('--area='.length);
+if (area !== undefined && !AREAS[area]) {
+	console.error(`Unknown area: ${area}. The areas: ${Object.keys(AREAS).join(', ')}`);
+	process.exit(2);
+}
+const wanted = [...(area ? AREAS[area].workspaces : []), ...given.filter((arg) => !/^--(tests$|area=)/.test(arg))];
 const names = wanted.length ? wanted : Object.keys(WORKSPACES);
 const unknown = names.filter((name) => !WORKSPACES[name]);
 if (unknown.length) {
@@ -249,4 +216,4 @@ if (process.env.GITHUB_STEP_SUMMARY)
 		process.env.GITHUB_STEP_SUMMARY,
 		`### Test coverage (floor ${COVERAGE_FLOOR}%)\n\n\`\`\`\n${results.map((result) => result.line).join('\n')}\n\`\`\`\n\n${verdict}\n`,
 	);
-process.exit(failed ? 1 : 0);
+process.exit((testsOnly ? results.some((result) => !result.complete) : failed) ? 1 : 0);

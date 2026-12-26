@@ -3924,3 +3924,15 @@ answered/unanswered all stay without them being acted upon in application logic.
 Asked whether chrony, the program that keeps a server's clock right, should run only twice a day, the developer agreed to
 the advice against it: "okay always running on all servers then." It costs almost no memory or traffic, and a clock that is
 checked only twice a day can be wrong at the very moment a date changes.
+
+## Developer decision (2026-12-26) — the coverage job is split by area, and an unchanged area is skipped
+
+The one job **Tests at 100% coverage** took 33 to 48 minutes on every push. The developer: "yes split them as shop tests,
+api and all workers, redis, meili etc tests, admin tests, db, tests, release console tests. and they run only when their
+part of code is changed in the PR."
+
+- **Six areas:** the shop, the admin, the API with the worker and its Redis and search tests, the database, the Release
+  Console, and a sixth for the shared rules and small services, which belong to none of the five.
+- **An area's part of the code** includes the shared packages it is built from. A changed price rule tests the shop too,
+  since that change could break it.
+- **Tests at 100% coverage** stays as the last job and answers for all six.

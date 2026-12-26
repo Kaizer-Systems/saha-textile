@@ -1,0 +1,69 @@
+name: Test area
+description: One area's tests and its 100% coverage (scripts/test-report/areas.mjs), with the services its job asks for.
+
+inputs:
+  area:
+    description: The area, as areas.mjs names it.
+    required: true
+  mongo:
+    description: Starts MongoDB when 'true'.
+    default: 'false'
+  redis:
+    description: Starts Redis when 'true'.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup pnpm
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+    - name: Setup Node
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Build workspace packages
+      shell: bash
+      run: pnpm turbo run build --filter="./packages/*"
+
+    - name: Start MongoDB
+      if: inputs.mongo == 'true'
+      shell: bash
+      run: pnpm mongo:up
+
+    - name: Start Redis
+      if: inputs.redis == 'true'
+      shell: bash
+      run: pnpm redis:up
+
+    # Fails for a failing test only. The next step judges the coverage, so the red step says which of the two it is.
+    - name: Tests
+      shell: bash
+      env:
+        AREA: ${{ inputs.area }}
+      run: pnpm coverage -- --area="$AREA" --tests
+
+    - name: Every line is tested (100%)
+      if: ${{ !cancelled() && hashFiles('coverage/meta.json') != '' }}
+      shell: bash
+      run: node scripts/test-report/floor.mjs
+
+    # The last test job puts the areas' reports together. Kept when tests fail too, since that is when it helps.
+    - name: Keep the area's reports
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-${{ inputs.area }}
+        path: |
+          coverage/meta.json
+          coverage/*/coverage-final.json
+          coverage/*/coverage-summary.json
+          coverage/*/tests.json
+        if-no-files-found: ignore
+        retention-days: 1

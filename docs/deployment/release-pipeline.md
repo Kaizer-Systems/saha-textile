@@ -72,7 +72,8 @@ flowchart TB
 
 1. **CI** (`ci.yml`) runs on every pull request into `main`, `dev` or `staging`, and on every push to `main` and `dev`. Its jobs:
     - **Lint & Typecheck**: the repository guards, lint, the script tests and the type check.
-    - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it) or with a failing test.
+    - **The unit tests by area**: the shop, the admin, the API with the worker, the database, the Release Console, and the shared rules with the small services, a job each. An area whose code a change leaves alone is skipped ([The test areas in CI](../backend/testing-and-coverage.md#the-test-areas-in-ci)). A job fails for a failing test, or for a workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it).
+    - **Tests at 100% coverage**: answers for all the areas and keeps their reports together for the Release Console.
     - **Production builds**: the apps built as they ship.
     - **Developer portal**: every page checked against its sources, then the whole portal built as its image builds it, without the image.
     - **Browser tests on production builds**: the Playwright suite against those builds, then both apps opened on their development servers (`e2e/stack/dev-servers.mjs`).

@@ -31,15 +31,15 @@ Both applications have unit tests beside their source (`vitest run`, run with `p
 
 ## Checks that run on every pull request
 
-| CI job                                | What it runs                                                                                                                                                               |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity, icon titles, law values and single-copy code), `pnpm test:scripts`, `pnpm typecheck:shop` |
-| Tests at 100% coverage                | `pnpm coverage`: every workspace's tests, with coverage measured                                                                                                           |
-| Production builds                     | Builds the apps                                                                                                                                                            |
-| Developer portal                      | The portal's pages checked and the whole portal built                                                                                                                      |
-| Browser tests on production builds    | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only                    |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks |
-| Speed gate                            | Lighthouse on the shop's Home, in parts                                                                                                                                    |
+| CI job                                    | What it runs                                                                                                                                                                                                   |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                          | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity, icon titles, law values and single-copy code), `pnpm test:scripts`, `pnpm typecheck:shop`                                     |
+| The test areas and Tests at 100% coverage | `pnpm coverage` split into six jobs by area, each skipped when its code did not change ([The test areas in CI](../backend/testing-and-coverage.md#the-test-areas-in-ci)); the last job answers for all of them |
+| Production builds                         | Builds the apps                                                                                                                                                                                                |
+| Developer portal                          | The portal's pages checked and the whole portal built                                                                                                                                                          |
+| Browser tests on production builds        | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only                                                        |
+| Business flows with two of every part     | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks                                     |
+| Speed gate                                | Lighthouse on the shop's Home, in parts                                                                                                                                                                        |
 
 ## Coverage
 

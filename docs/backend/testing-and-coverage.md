@@ -69,9 +69,10 @@ Every workspace must reach 100% of statements, branches, functions and lines, an
 ```bash
 pnpm coverage                      # every workspace
 pnpm coverage -- api contracts     # only those
+pnpm coverage -- --area=shop       # one of CI's test areas
 ```
 
-The names are the keys of `WORKSPACES` in the script: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-service`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run.
+The names are the keys of `WORKSPACES` in `scripts/test-report/areas.mjs`: `storefront`, `admin`, `api`, `release-console`, `release-console-api`, `release-console-agent`, `server-scaler`, `portal-service`, `core-domain`, `contracts`, `http-transport`, `email-templates`, `gateway-simulator`, `release-console-contracts` and every `adapters-*` package. An unknown name stops the run. `--tests` makes the command fail for failing tests only; CI uses it and judges the floor in a step of its own.
 
 ### What a run does
 
@@ -82,7 +83,7 @@ For each workspace, `scripts/coverage.mjs`:
 3. **For the admin**, makes the generated dark stylesheet (`pnpm run styles`) when it is missing, because one spec reads it.
 4. **For `api` and `adapters-db-mongo`**, sets `RUN_DB_IT=1` and points the run at the test database `saha_textile_it` with the test login, so their database tests run and count.
 5. Prints one line per workspace, `PASS` or `FAIL` with the four percentages, then every file below 100% with the numbers of its missed lines.
-6. Writes `coverage/<workspace>/coverage-summary.json`, `coverage-final.json` and `tests.json` (each test's outcome), and `coverage/meta.json` describing the run. The Release Console's Coverage screen reads these; CI keeps them as the `coverage` artifact for 90 days.
+6. Writes `coverage/<workspace>/coverage-summary.json`, `coverage-final.json` and `tests.json` (each test's outcome), and `coverage/meta.json` describing the run. The Release Console's Coverage screen reads these; CI puts its areas' reports together and keeps them as the `coverage` artifact for 90 days.
 
 A workspace fails when its tests fail, when a source file was dropped from the count, when nothing was measured, or when any metric is below the floor. The command exits 1 when any workspace fails.
 
@@ -93,6 +94,29 @@ Whatever a change adds or edits is covered fully in the same change.
 1. Run `pnpm coverage -- <workspace>` for every workspace the change touched.
 2. Check that none of the changed files appears in the list of files with missed lines.
 3. Cover a missed line with a test. Never exclude a file and never add an `istanbul`, `v8` or `c8` ignore comment: a branch that can never run is restructured so that it is gone.
+
+### The test areas in CI
+
+CI runs the unit tests as one job for each area of the code, side by side. The first job, **What changed**, compares the change with its base (`scripts/test-report/changed-areas.mjs`); the job of an area whose code did not change is skipped.
+
+| Job                                   | Workspaces                                                                                                    | Services                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Shop tests                            | `storefront`                                                                                                  | None                        |
+| Admin tests                           | `admin`                                                                                                       | None                        |
+| API, worker, Redis and search tests   | `api` (which holds the worker), every `adapters-*` but the database's, `email-templates`, `gateway-simulator` | MongoDB, Redis, Meilisearch |
+| Database tests                        | `adapters-db-mongo`                                                                                           | MongoDB                     |
+| Release Console tests                 | `release-console`, `release-console-api`, `release-console-agent`, `release-console-contracts`                | None                        |
+| Shared rules and small services tests | `core-domain`, `contracts`, `http-transport`, `server-scaler`, `portal-service`                               | None                        |
+
+An area's code is more than its own folders, so that a skipped test is one the change cannot break:
+
+- **The shared packages it is built from**, read from the `package.json` files. A change to `core-domain` or `contracts` tests every area but the Release Console, which reads only the day rules of `core-domain`. A change to `adapters-db-mongo` tests the API too.
+- **Files elsewhere that its code or tests read**, listed as `reads` in `scripts/test-report/areas.mjs`. A script test fails when a file is read and not listed.
+- **The shared set-up**: the lock file, the root `package.json`, the TypeScript, Turborepo and Node settings, the coverage scripts and `ci.yml`. A change to one of these runs every area.
+
+A run whose base cannot be read (started by hand, or a branch's first push) runs every area. A pull request is compared with the branch it goes into, so a long one runs every area it has touched since it was opened, on each push.
+
+Each area's job has two steps that can fail, so the red one says which it is: **Tests** for a failing test, **Every line is tested (100%)** for a missed line. The last job, **Tests at 100% coverage**, answers for all of them: it passes when every area passed or was skipped.
 
 ## Database tests
 
@@ -225,17 +249,18 @@ Three workflows use it:
 
 `.github/workflows/ci.yml` runs on every pull request to `main`, `dev` or `staging` and on every push to `main` or `dev`; the image build for `staging` calls it first. A newer push to the same branch cancels the run in progress.
 
-| Job                                   | Command                                                                                                           | Fails when                                                                                |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                      | A guard, ESLint, a script test or a type fails                                            |
-| Tests at 100% coverage                | `pnpm coverage`, after building the packages and starting MongoDB                                                 | A test fails or a workspace is below the floor                                            |
-| Production builds                     | `pnpm build:product-apps`                                                                                         | The storefront, the admin or the API does not build                                       |
-| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                    | A page is stale or breaks a rule of the validator, or a part of the portal does not build |
-| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs` | A browser test fails, or a page stays blank on a development server                       |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                 | A test, a race or a duplicate check fails                                                 |
-| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                     | A score is below the floor while enforcement is on                                        |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                              | Its lint, types, tests or build fail                                                      |
-| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                          | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`          |
+| Job                                   | Command                                                                                                                | Fails when                                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                           | A guard, ESLint, a script test or a type fails                                            |
+| The test areas (six jobs)             | `pnpm coverage -- --area=<area> --tests`, then `node scripts/test-report/floor.mjs`; only the areas whose code changed | A test fails, or a workspace is below the floor                                           |
+| Tests at 100% coverage                | `node scripts/test-report/join-areas.mjs`, after the six                                                               | An area's job did not pass and was not skipped                                            |
+| Production builds                     | `pnpm build:product-apps`                                                                                              | The storefront, the admin or the API does not build                                       |
+| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                         | A page is stale or breaks a rule of the validator, or a part of the portal does not build |
+| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs`      | A browser test fails, or a page stays blank on a development server                       |
+| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                      | A test, a race or a duplicate check fails                                                 |
+| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                          | A score is below the floor while enforcement is on                                        |
+| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                                   | Its lint, types, tests or build fail                                                      |
+| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                               | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`          |
 
 CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job, and [GitHub workflows](../reference/workflows.md) lists every workflow with what starts it.
 
@@ -261,6 +286,6 @@ It fails on an error the page did not catch, an empty page, a shop page the brow
 
 ## Limitations
 
-- The opt-in Redis, search and PDF suites do not run in the coverage job, which reaches its floor without them. Run them by hand after a change to the shared limits, the media queue, the search listing or the PDF renderer.
+- The PDF suite does not run in CI. Run it by hand after a change to the PDF renderer. The Redis and search suites run in the API area's job, which starts both services; a plain `pnpm coverage` on a developer's machine leaves them out.
 - The speed gate reports without failing a pull request until the repository variable `SPEED_GATE_ENFORCE` is set to `true`.
 - Sign-in through a social provider and a payment at a real gateway are not in the automated suite: a provider's own pages need a real account. The gateway simulator stands in for the gateways.

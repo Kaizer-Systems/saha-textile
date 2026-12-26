@@ -99,23 +99,24 @@ Each guard runs alone under its own name and as part of `pnpm lint`. Each script
 
 ## Test
 
-| Command                                          | What it does                                                                                                    | Needs                          |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `pnpm test`                                      | Runs every workspace's unit tests                                                                               | Nothing                        |
-| `pnpm coverage`                                  | Runs the tests with coverage and fails a workspace below the floor, listing each file with missed lines         | `pnpm mongo:up`                |
-| `pnpm coverage -- api contracts`                 | The same for the named workspaces                                                                               | `pnpm mongo:up` for the API    |
-| `pnpm test:scripts`                              | Runs the tests of the repository's own scripts                                                                  | Nothing                        |
-| `pnpm e2e`                                       | Runs the browser tests against apps that are already running                                                    | The shop, admin and API        |
-| `pnpm e2e:stack`                                 | Builds the apps for production, seeds a throwaway database, serves everything, runs the browser tests and stops | MongoDB, Redis, search, Chrome |
-| `pnpm e2e:stack -- --keep`                       | The same, leaving the stack running afterwards                                                                  |                                |
-| `pnpm e2e:stack -- --serve`                      | Starts that stack and waits, without running a test                                                             |                                |
-| `pnpm e2e:stack -- <spec> --project=desktop`     | Runs one spec on that stack                                                                                     |                                |
-| `pnpm e2e:stack -- --two-copies`                 | Runs two of every app part, then the races between the API copies and the duplicate checks                      |                                |
-| `pnpm e2e:stack -- --two-copies --pull-the-plug` | The same while copies are killed and started again during the run                                               |                                |
-| `pnpm e2e:stack -- --speed`                      | Runs the speed gate (Lighthouse on the shop's Home) in place of the tests                                       |                                |
-| `pnpm e2e:session-rotation`                      | Builds the API and checks session rotation against the real application and database                            | `pnpm mongo:up`                |
-| `pnpm e2e:console`                               | Runs the Release Console's browser tests                                                                        |                                |
-| `pnpm e2e:console:loaders`                       | Also checks every screen's loader in every state. Slow, about ten minutes                                       |                                |
+| Command                                          | What it does                                                                                                    | Needs                           |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `pnpm test`                                      | Runs every workspace's unit tests                                                                               | Nothing                         |
+| `pnpm coverage`                                  | Runs the tests with coverage and fails a workspace below the floor, listing each file with missed lines         | `pnpm mongo:up`                 |
+| `pnpm coverage -- --area=shop`                   | The same for one of CI's areas: `shop`, `admin`, `api`, `database`, `console` or `shared`                       | `pnpm mongo:up` for two of them |
+| `pnpm coverage -- api contracts`                 | The same for the named workspaces                                                                               | `pnpm mongo:up` for the API     |
+| `pnpm test:scripts`                              | Runs the tests of the repository's own scripts                                                                  | Nothing                         |
+| `pnpm e2e`                                       | Runs the browser tests against apps that are already running                                                    | The shop, admin and API         |
+| `pnpm e2e:stack`                                 | Builds the apps for production, seeds a throwaway database, serves everything, runs the browser tests and stops | MongoDB, Redis, search, Chrome  |
+| `pnpm e2e:stack -- --keep`                       | The same, leaving the stack running afterwards                                                                  |                                 |
+| `pnpm e2e:stack -- --serve`                      | Starts that stack and waits, without running a test                                                             |                                 |
+| `pnpm e2e:stack -- <spec> --project=desktop`     | Runs one spec on that stack                                                                                     |                                 |
+| `pnpm e2e:stack -- --two-copies`                 | Runs two of every app part, then the races between the API copies and the duplicate checks                      |                                 |
+| `pnpm e2e:stack -- --two-copies --pull-the-plug` | The same while copies are killed and started again during the run                                               |                                 |
+| `pnpm e2e:stack -- --speed`                      | Runs the speed gate (Lighthouse on the shop's Home) in place of the tests                                       |                                 |
+| `pnpm e2e:session-rotation`                      | Builds the API and checks session rotation against the real application and database                            | `pnpm mongo:up`                 |
+| `pnpm e2e:console`                               | Runs the Release Console's browser tests                                                                        |                                 |
+| `pnpm e2e:console:loaders`                       | Also checks every screen's loader in every state. Slow, about ten minutes                                       |                                 |
 
 A test that needs a database uses a test database and the machine's test login. An opt-in database suite runs through the test-login helper:
 
@@ -279,17 +280,17 @@ See [Generated surfaces and runtime](../tooling/generated-surfaces-and-runtime.m
 
 A pull request runs these jobs (`.github/workflows/ci.yml`). `pnpm pipeline:local -- --only checks` runs the same commands on a developer machine, and a script test fails when the two lists differ.
 
-| Job                                   | Command                                                              |
-| ------------------------------------- | -------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
-| Tests at 100% coverage                | `pnpm coverage`                                                      |
-| Production builds                     | `pnpm build:product-apps`                                            |
-| Developer portal                      | `node scripts/portal/build-site.mjs --out <folder>`                  |
-| Browser tests on production builds    | `pnpm e2e:stack`, then `node e2e/stack/dev-servers.mjs`              |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`                                     |
-| Speed gate                            | `pnpm e2e:stack -- --speed`                                          |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changes |
-| Layouts                               | `pnpm layout:check -- plans`, then `links`                           |
+| Job                                        | Command                                                              |
+| ------------------------------------------ | -------------------------------------------------------------------- |
+| Lint & Typecheck                           | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
+| Tests by area, then Tests at 100% coverage | `pnpm coverage`, one job for each area whose code changed            |
+| Production builds                          | `pnpm build:product-apps`                                            |
+| Developer portal                           | `node scripts/portal/build-site.mjs --out <folder>`                  |
+| Browser tests on production builds         | `pnpm e2e:stack`, then `node e2e/stack/dev-servers.mjs`              |
+| Business flows with two of every part      | `pnpm e2e:stack -- --two-copies`                                     |
+| Speed gate                                 | `pnpm e2e:stack -- --speed`                                          |
+| Release Console                            | `pnpm check:console`, only when the console or shared set-up changes |
+| Layouts                                    | `pnpm layout:check -- plans`, then `links`                           |
 
 ## Related pages
 

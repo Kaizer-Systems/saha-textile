@@ -92,7 +92,8 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 
 		const [docs, total] = await Promise.all([
 			AuditLogModel.find(filter)
-				.sort({ createdAt: -1 })
+				// Entries of one moment stand by their id, so none is on two pages of the list and none is on no page.
+				.sort({ createdAt: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AuditLogDoc[]>()

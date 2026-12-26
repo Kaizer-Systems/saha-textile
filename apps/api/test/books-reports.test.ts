@@ -518,6 +518,19 @@ describe('the audit report of the books (U8)', () => {
 		expect(report.counts.superAdmin).toBe(0);
 	});
 
+	it('gives an entry once when one written meanwhile moves it on to the next page', async () => {
+		const [first, second] = [ENTRIES.slice(0, 2), ENTRIES.slice(1, 3)];
+		const { service } = build({
+			pages: [
+				{ items: first, total: 201 },
+				{ items: second, total: 202 },
+			],
+		});
+		const report = await service.auditReport(query());
+		expect(report.rows.map((r) => r.id).sort()).toEqual([...new Set(report.rows.map((r) => r.id))].sort());
+		expect(report.total).toBe(3);
+	});
+
 	it('stops reading at an empty page, and at 10,000 entries', async () => {
 		const short = build({ pages: [{ items: ENTRIES.slice(0, 2), total: 999 }] });
 		expect((await short.service.auditReport(query())).total).toBe(2);

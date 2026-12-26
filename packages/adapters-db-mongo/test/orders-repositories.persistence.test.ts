@@ -402,6 +402,20 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		).toBe(0);
 		expect((await ledger.findById(`${P}l_new`))?.amountINR).toBe(200);
 		expect(await ledger.findById(`${P}none`)).toBeNull();
+		// Entries of one moment stand by their id, and a later page opens on the balance the ones before it closed on.
+		await ledger.append(entry('l_new_b', '2026-11-15T06:00:00.000Z', -50.25));
+		await ledger.append(entry('l_newest', '2026-11-20T06:00:00.000Z', 80));
+		const all = { page: 1, pageSize: 2 };
+		const pageOf = async (range: { from?: string; page: number; pageSize: number }) => {
+			const { rows, openingINR, total } = await ledger.list(`${P}biz`, 'receivable', range);
+			return [rows.map((row) => row.amountINR), openingINR, total];
+		};
+		expect([await pageOf(all), await pageOf({ ...all, page: 2 }), await pageOf({ ...all, page: 3 })]).toEqual([
+			[[300, 200], 0, 4],
+			[[-50.25, 80], 500, 4],
+			[[], 529.75, 4],
+		]);
+		expect(await pageOf({ from: '2026-11-01', page: 2, pageSize: 2 })).toEqual([[80], 449.75, 3]);
 	});
 
 	it('reads the numbering and order settings, and refuses a save over another revision', async () => {

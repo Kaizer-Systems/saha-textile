@@ -1403,10 +1403,11 @@ export class MongoLedgerRepository implements LedgerRepository {
 		if (range.from) at.$gte = firstMomentOf(range.from);
 		if (range.to) at.$lt = firstMomentAfter(range.to);
 		const filter: FilterQuery<OrdersBuildDoc> = { businessId, side, ...(Object.keys(at).length ? { at } : {}) };
-		const [docs, total, opening] = await Promise.all([
+		const skipped = (range.page - 1) * range.pageSize;
+		const [docs, total, opening, earlier] = await Promise.all([
 			LedgerEntryModel.find(filter)
 				.sort({ at: 1, _id: 1 })
-				.skip((range.page - 1) * range.pageSize)
+				.skip(skipped)
 				.limit(range.pageSize)
 				.lean<OrdersBuildDoc[]>()
 				.exec(),
@@ -1417,8 +1418,18 @@ export class MongoLedgerRepository implements LedgerRepository {
 						{ $group: { _id: null, total: { $sum: '$amountINR' } } },
 					]).exec()
 				: Promise.resolve([] as Array<{ total: number }>),
+			// A later page opens on the balance the pages before it closed on.
+			skipped
+				? LedgerEntryModel.aggregate<{ total: number }>([
+						{ $match: filter },
+						{ $sort: { at: 1, _id: 1 } },
+						{ $limit: skipped },
+						{ $group: { _id: null, total: { $sum: '$amountINR' } } },
+					]).exec()
+				: Promise.resolve([] as Array<{ total: number }>),
 		]);
-		return { rows: docs.map((doc) => LedgerEntry.parse(fromDoc(doc))), total, openingINR: opening[0]?.total ?? 0 };
+		const openingINR = Math.round(((opening[0]?.total ?? 0) + (earlier[0]?.total ?? 0)) * 100) / 100;
+		return { rows: docs.map((doc) => LedgerEntry.parse(fromDoc(doc))), total, openingINR };
 	}
 
 	async findById(id: string): Promise<LedgerEntry | null> {

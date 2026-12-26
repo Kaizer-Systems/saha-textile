@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type {
 	AgeingSide,
 	AuditChip,
+	AuditLog,
 	AuditReport,
 	AuditReportQuery,
 	AuditReportRow,
@@ -255,7 +256,8 @@ export class BooksReportsService {
 	 */
 	async auditRows(period: { from: string; to: string }): Promise<{ rows: AuditReportRow[]; complete: boolean }> {
 		const [from, to] = istDayBounds(period.from, period.to);
-		const entries = [];
+		// By id: an entry written while the log is read moves the others down, and one of them comes on two pages.
+		const entries = new Map<string, AuditLog>();
 		let complete = true;
 		for (let page = 1; ; page += 1) {
 			const found = await this.audit.list({
@@ -264,7 +266,7 @@ export class BooksReportsService {
 				page,
 				pageSize: 200,
 			});
-			entries.push(...found.items.filter(isBooksAudit));
+			for (const entry of found.items.filter(isBooksAudit)) entries.set(entry.id, entry);
 			if (page * 200 >= found.total || !found.items.length) break;
 			if (page * 200 >= MAX_AUDIT) {
 				complete = false;
@@ -282,7 +284,7 @@ export class BooksReportsService {
 			return names.get(id) as string;
 		};
 		const rows: AuditReportRow[] = [];
-		for (const e of entries) {
+		for (const e of entries.values()) {
 			const reason = typeof e.metadata['reason'] === 'string' ? ` · ${e.metadata['reason']}` : '';
 			rows.push({
 				id: e.id,

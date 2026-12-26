@@ -1,9 +1,12 @@
-import { Component, inject, signal, type WritableSignal } from '@angular/core';
+import { Component, inject, signal, viewChild, type WritableSignal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
+import { DateBox } from '@shared/ui/date-box/date-box';
+
+import type { DateFieldId } from '@saha-textile/contracts';
 
 /** What the popup asks for (texts are translation keys; `params` fill them). */
 export interface ReasonAsk {
@@ -15,8 +18,11 @@ export interface ReasonAsk {
 	confirm: string;
 	/** `btn-danger` for a refusal or a write-off, `btn-theme` otherwise. */
 	confirmClass?: string;
-	/** Asks the day it is dated too, from `min` to `max`, into the caller's own `value`; left out, only the reason. */
-	day?: { label: string; min: string; max: string; value: WritableSignal<string> };
+	/**
+	 * Asks the day it is dated too, into the caller's own `value`: which date field it is, and of which record, says what
+	 * the calendar offers. It starts on today. Left out, only the reason is asked.
+	 */
+	day?: { label: string; field: DateFieldId; record: string; row?: string; value: WritableSignal<string> };
 	/** Run on confirm; a refusal keeps the popup open with its sentence. */
 	act: (reason: string) => Promise<unknown>;
 }
@@ -32,7 +38,7 @@ export const MIN_REASON = 3;
 @Component({
 	selector: 'app-reason-popup',
 	templateUrl: './reason-popup.html',
-	imports: [TranslocoModule],
+	imports: [DateBox, TranslocoModule],
 })
 export class ReasonPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -42,13 +48,20 @@ export class ReasonPopup {
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** A day that can't be used keeps the step from being sent. */
+	private readonly dayBox = viewChild(DateBox);
 
 	start(ask: ReasonAsk): void {
 		this.ask.set(ask);
 	}
 
 	canConfirm(): boolean {
-		return this.reason().trim().length >= MIN_REASON && !this.busy() && this.ask()?.day?.value() !== '';
+		return (
+			this.reason().trim().length >= MIN_REASON &&
+			!this.busy() &&
+			this.ask()?.day?.value() !== '' &&
+			!this.dayBox()?.invalid()
+		);
 	}
 
 	async confirm(): Promise<void> {

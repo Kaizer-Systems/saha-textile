@@ -264,6 +264,10 @@ export function toOrder(doc: OrderDoc): Order {
 		// The whole-rupee rule (owner, 19 Dec 2026): set when the order was placed under it; older orders have none.
 		...(row.wholeRupees === true ? { wholeRupees: true } : {}),
 		...(row.sameParcelAs ? { sameParcelAs: row.sameParcelAs as Order['sameParcelAs'] } : {}),
+		// Date rules (Part 9): the day of an order keyed later; every other order has none.
+		...(row.orderedOn ? { orderedOn: row.orderedOn as string } : {}),
+		// The day the customer asked to have it shipped on or after; none is any day.
+		...(row.shipOnOrAfter ? { shipOnOrAfter: row.shipOnOrAfter as string } : {}),
 		// B10-PROMO: the promotional gift card money checkout took off the order, and what of it went back on a cancel or a
 		// return; read back so a cancel can give it back. Older orders, and orders paid without it, have neither.
 		...(row.giftCardDiscounts ? { giftCardDiscounts: row.giftCardDiscounts as Order['giftCardDiscounts'] } : {}),

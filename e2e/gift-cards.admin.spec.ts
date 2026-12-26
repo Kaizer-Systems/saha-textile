@@ -239,6 +239,59 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await context.close();
 	});
 
+	test('a card goes on a day up to the furthest plan: typed, changed in the page or sent by a script, no later one is taken', async ({
+		browser,
+	}) => {
+		const { context, page } = await shopperBrowser(browser);
+		const sent: Json[] = [];
+		page.on('request', (request) => {
+			if (request.method() === 'POST' && request.url().endsWith('/cart/current/lines'))
+				sent.push(request.postDataJSON() as Json);
+		});
+		await fillCard(page);
+		await page.locator('label', { hasText: 'On a date' }).click();
+		const day = page.locator('#gc_day');
+		const refused = page.locator('#gc_when_fields [role="alert"]');
+		const add = page.locator('#gc_add_to_cart');
+		const last = (await day.getAttribute('max')) as string;
+		expect(last > addDays(todayInIndia(), 27)).toBe(true);
+
+		// The year typed wrong, 2062 for 2026: the box says up to which day, and nothing is sent.
+		await day.fill('2062-12-26');
+		await add.click();
+		await expect(refused).toContainText('Pick a day up to');
+		// The box's own limit taken out of the page: the form still knows it.
+		await day.evaluate((box: HTMLInputElement) => box.removeAttribute('max'));
+		await day.fill(addDays(last, 1));
+		await add.click();
+		await expect(refused).toContainText('Pick a day up to');
+		expect(sent).toEqual([]);
+
+		// The last day itself is taken; the same request with the day after it, from a script, is not.
+		await day.fill(last);
+		const [taken] = await Promise.all([
+			page.waitForResponse((answer) => answer.url().endsWith('/cart/current/lines')),
+			add.click(),
+		]);
+		expect(taken.status()).toBe(201);
+		const choice = (sent[0] as { giftCard: Json }).giftCard;
+		expect(choice['sendAt']).toBe(`${last}T02:30:00.000Z`);
+		for (const [moment, code] of [
+			[`${addDays(last, 1)}T02:30:00.000Z`, 'date_beyond_horizon'],
+			['2062-12-26T02:30:00.000Z', 'date_beyond_horizon'],
+			[`${addDays(todayInIndia(), -1)}T02:30:00.000Z`, 'gift_card_send_time_past'],
+		] as const) {
+			const answer = await page.request.post(`${API_URL}/cart/current/lines`, {
+				data: { ...sent[0], giftCard: { ...choice, sendAt: moment } },
+			});
+			expect([moment, answer.status()]).toEqual([moment, 400]);
+			expect(((await answer.json()) as { error: { issues: { code: string }[] } }).error.issues[0]?.code).toBe(
+				code,
+			);
+		}
+		await context.close();
+	});
+
 	test('buys a card for someone and pays at the gateway; the paid order issues it (buy, issue)', async ({
 		browser,
 		page,

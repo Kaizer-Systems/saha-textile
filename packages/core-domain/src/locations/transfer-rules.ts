@@ -1,5 +1,6 @@
 import type { ChartTemplateLedger, StockTransfer, TaxRuleEntry } from '@saha-textile/contracts';
 
+import { endMoment } from '../days/days';
 import { rateCameInAt } from '../invoicing/stock-adjustment-rules';
 import { istDay } from '../purchasing/fiscal-year';
 import { toPaise } from '../purchasing/money';
@@ -392,11 +393,12 @@ export function transferRegistrationProblem(input: {
 	return null;
 }
 
-export type TransferEWayBillProblem = 'eway_bill_dates_missing' | 'eway_bill_dates_wrong' | 'eway_bill_ended';
+export type TransferEWayBillProblem = 'eway_bill_dates_missing' | 'eway_bill_ended';
 
 /**
- * E-way bill actions brief EW6B (EB-D6): a number typed at packing is kept only with the portal's two dates, made on
- * no later than now and valid until after it; the goods can't leave on a bill that has already ended.
+ * E-way bill actions brief EW6B (EB-D6): a number typed at packing is kept only with the portal's two dates, and the
+ * goods can't leave on a bill that has already ended. That it was made no later than now, and ends after that, is the
+ * date rules' (`transfer.ewayBillMadeAt`, `transfer.ewayBillValidUntil`).
  */
 export function transferEWayBillProblem(input: {
 	ewayBillNumber: string | null;
@@ -406,11 +408,7 @@ export function transferEWayBillProblem(input: {
 }): TransferEWayBillProblem | null {
 	if (!input.ewayBillNumber?.trim()) return null;
 	if (!input.madeAt || !input.validUntil) return 'eway_bill_dates_missing';
-	const made = Date.parse(input.madeAt);
-	const valid = Date.parse(input.validUntil);
-	const now = Date.parse(input.now);
-	if (made > now || valid <= made) return 'eway_bill_dates_wrong';
-	return valid <= now ? 'eway_bill_ended' : null;
+	return endMoment(input.validUntil) <= new Date(input.now) ? 'eway_bill_ended' : null;
 }
 
 /** N5: why Dispatch is off, one reason per unmet check; an empty list lets it go. */

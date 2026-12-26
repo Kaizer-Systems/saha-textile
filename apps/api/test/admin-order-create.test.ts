@@ -1,14 +1,18 @@
 import {
+	BookPart,
 	Order,
 	OrderSettings,
+	PeriodLock,
 	type AdminCartView,
 	type AdminOrderCreate,
 	type LedgerEntry,
 } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import type { YearCloseRecord } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { accountHoldOn } from './account-hold-memory';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
@@ -139,6 +143,8 @@ function harness(
 	orderSettings: Record<string, unknown> = {},
 	/** The order customer's own offer switches (consent brief, 23 Dec 2026). */
 	offers: { email: boolean; sms: boolean } | null = null,
+	/** The date rules' own parts: the check and the audit log. */
+	dated: { check: unknown; audit: unknown } | null = null,
 ) {
 	const created: Order[] = [];
 	const ledger: LedgerEntry[] = [];
@@ -146,6 +152,7 @@ function harness(
 	const payments: unknown[] = [];
 	const saved: Array<[string, unknown]> = [];
 	const told: string[] = [];
+	const [numbered, routed]: [string[], string[]] = [[], []];
 	const svc = new AdminOrderCreateService(
 		{
 			price: async () => cart,
@@ -171,9 +178,18 @@ function harness(
 				groups: [{ ruleSetId: 'rs1', ruleSetName: 'Domestic', version: 2, trace: [] }],
 			}),
 		} as never,
-		{ orderNumber: async () => 'ST-2611-482190', issue: async () => 'RC/26-27/000001' } as never,
 		{
-			route: async (o: object) => ({ ...o, shipsFromLocationId: null }),
+			orderNumber: async (_context: unknown, _at: Date, day: string) => {
+				numbered.push(day);
+				return 'ST-2611-482190';
+			},
+			issue: async () => 'RC/26-27/000001',
+		} as never,
+		{
+			route: async (o: object, _context: unknown, day: string) => {
+				routed.push(day);
+				return { ...o, shipsFromLocationId: null };
+			},
 			reserve: async (_o: Order, lines: Order['lines']) => reserved.push(lines.length),
 		} as never,
 		{
@@ -251,8 +267,10 @@ function harness(
 		null,
 		null,
 		accountHoldOn({ rows: ledger, business: business(limitINR), outstandingINR: outstanding }),
+		(dated ? { check: dated.check } : null) as never,
+		(dated?.audit ?? null) as never,
 	);
-	return { svc, created, ledger, reserved, payments, saved, told };
+	return { svc, created, ledger, reserved, payments, saved, told, numbered, routed };
 }
 
 const actor = { id: 'adm_1', name: null };
@@ -410,6 +428,150 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 			amountINR: 40_200,
 			dueOn: '2026-12-20',
 			documentNumber: 'ST-2611-482190',
+		});
+	});
+
+	/** The system was down on Saturday 30 January 2027; the order taken then is keyed on Monday 1 February. */
+	describe('an order keyed after the day it was taken', () => {
+		const [TAKEN, KEYED] = ['2027-01-30', '2027-02-01'];
+		const NOW = new Date(`${KEYED}T05:00:00Z`);
+		const parts = () => ({
+			check: vi.fn(async () => ({ date: TAKEN, keyedLate: 2, kind: null })),
+			audit: { append: vi.fn(async () => undefined) },
+		});
+		const onAccount = { method: 'onAccount', creditOverrideReason: null } as const;
+		const upi = (receivedOn: string): AdminOrderCreate['payment'] => ({
+			method: 'manual',
+			payment: {
+				method: 'upi',
+				amountINR: 40_200,
+				reference: '402112345678',
+				receivedOn,
+				received: true,
+				note: null,
+				proofMediaId: null,
+				collector: null,
+				collectedBy: null,
+			},
+		});
+
+		it('is dated that day, its number and its due date with it, while its history says when it was keyed', async () => {
+			const dated = parts();
+			const { svc, ledger, numbered, routed } = harness(view(), 200_000, 0, {}, null, dated);
+			const order = await svc.create({ ...input(onAccount), orderedOn: TAKEN }, actor, rights, NOW);
+			expect(order).toMatchObject({
+				orderedOn: TAKEN,
+				// The first moment of 30 January in India.
+				createdAt: '2027-01-29T18:30:00.000Z',
+				updatedAt: NOW.toISOString(),
+				statusTimeline: [{ status: 'placed', at: NOW.toISOString() }],
+				history: [{ kind: 'created', at: NOW.toISOString() }],
+				currencyRecord: { pricedAt: NOW.toISOString() },
+			});
+			expect(numbered).toEqual([TAKEN]);
+			// Composition tax is judged by the scheme of the day its invoice can first be made.
+			expect(routed).toEqual([KEYED]);
+			// 30 days from 30 January 2027: 28 February is the 29th.
+			expect(ledger[0]).toMatchObject({ dueOn: '2027-03-01' });
+			expect((await svc.quote({ ...input(onAccount), orderedOn: TAKEN }, rights, NOW)).credit?.dueOn).toBe(
+				'2027-03-01',
+			);
+		});
+
+		it('is judged by its day and the person alone, whichever place it goes from', async () => {
+			const dated = parts();
+			const person = { userId: 'adm_1', mayPost: true };
+			const { svc } = harness(view(), 200_000, 0, {}, null, dated);
+			for (const dates of [undefined, person])
+				await svc.create(
+					{ ...input(onAccount), orderedOn: TAKEN, idempotencyKey: `key-${dates ? 'a' : 'b'}` },
+					{ ...actor, dates } as never,
+					rights,
+					NOW,
+				);
+			expect(dated.check.mock.calls).toEqual(
+				[null, person].map((who) => ['order.orderedOn', TAKEN, { person: who, now: NOW, path: 'orderedOn' }]),
+			);
+		});
+
+		it('is listed in the audit log with its day and how much later it was keyed', async () => {
+			const dated = parts();
+			const { svc } = harness(view(), 200_000, 0, {}, null, dated);
+			const order = await svc.create({ ...input(onAccount), orderedOn: TAKEN }, actor, rights, NOW);
+			expect(dated.audit.append.mock.calls).toEqual([
+				[
+					expect.objectContaining({
+						actorUserId: 'adm_1',
+						action: 'order.ordered_on',
+						entityType: 'order',
+						entityId: order.id,
+						metadata: { orderNumber: 'ST-2611-482190', date: TAKEN, keyedLate: 2 },
+					}),
+				],
+			]);
+		});
+
+		it('goes into a month locked for every part of the books, and into no closed year', async () => {
+			const locked = [...BookPart.options].map((part) =>
+				PeriodLock.parse({ month: '2027-01', part, state: 'locked' }),
+			);
+			const rules = dateRulesOver({
+				locks: locked,
+				years: [{ year: '2025-26', closedAt: '2026-10-05T00:00:00.000Z' } as YearCloseRecord],
+			});
+			const dated = { ...parts(), check: rules.check.bind(rules) };
+			const { svc, created } = harness(view(), 200_000, 0, {}, null, dated);
+			const taken = (orderedOn: string) =>
+				svc.create({ ...input(onAccount), orderedOn, idempotencyKey: `key-${orderedOn}` }, actor, rights, NOW);
+			expect((await taken(TAKEN)).orderedOn).toBe(TAKEN);
+			// The year of 31 March 2026 is closed: the first day after it is the first that can be given.
+			expect(await refusedDay(taken('2026-03-31'))).toEqual({
+				code: 'date_year_closed',
+				path: 'orderedOn',
+				field: 'order.orderedOn',
+				sent: '2026-03-31',
+				first: '2026-04-01',
+				last: KEYED,
+			});
+			expect(created).toHaveLength(1);
+		});
+
+		it('takes money from its own day on; an order of today from today', async () => {
+			const follows = async (orderedOn: string | undefined) => {
+				const dated = parts();
+				const { svc } = harness(view(), 200_000, 0, {}, null, dated);
+				await svc.create({ ...input(upi(TAKEN)), ...(orderedOn ? { orderedOn } : {}) }, actor, rights, NOW);
+				return (dated.check.mock.calls as unknown[][]).at(-1);
+			};
+			const asked = (on: string) => [
+				'payment.receivedOn',
+				TAKEN,
+				{
+					person: null,
+					record: { follows: [{ event: 'order', on }] },
+					now: NOW,
+					path: 'payment.payment.receivedOn',
+				},
+			];
+			expect(await follows(TAKEN)).toEqual(asked('2027-01-29T18:30:00.000Z'));
+			expect(await follows(undefined)).toEqual(asked(NOW.toISOString()));
+		});
+
+		it('dated today is an order of now, with its time, nothing to check and nothing to list', async () => {
+			const dated = parts();
+			const { svc, numbered } = harness(view(), 200_000, 0, {}, null, dated);
+			const order = await svc.create({ ...input(onAccount), orderedOn: KEYED }, actor, rights, NOW);
+			expect(order.createdAt).toBe(NOW.toISOString());
+			expect(order).not.toHaveProperty('orderedOn');
+			expect(numbered).toEqual([KEYED]);
+			expect(dated.check).not.toHaveBeenCalled();
+			expect(dated.audit.append).not.toHaveBeenCalled();
+		});
+
+		it('keeps its day in a copy of the service that has no date rules', async () => {
+			const { svc } = harness();
+			const order = await svc.create({ ...input(onAccount), orderedOn: TAKEN }, actor, rights, NOW);
+			expect(order.orderedOn).toBe(TAKEN);
 		});
 	});
 

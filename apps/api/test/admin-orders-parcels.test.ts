@@ -70,6 +70,9 @@ const order = (status = 'packed') =>
 		createdAt: '2026-11-20T05:00:00.000Z',
 	});
 
+/** A line of the invoice, with no GST on it. */
+const untaxed = (lineId: string) => ({ lineId, cgstINR: 0, sgstINR: 0, igstINR: 0 });
+
 function build(
 	options: {
 		status?: string;
@@ -173,7 +176,7 @@ function build(
 					// The invoice of the parcel's own lines, dated the day it is made.
 					issueAtDispatch: async (input: { extraDeliveryINR?: number; lineIds: string[] }) => (
 						dispatched.push(input),
-						{ date: '2026-11-28', lines: input.lineIds.map((lineId) => ({ lineId })), ...options.invoice }
+						{ date: '2026-11-28', lines: input.lineIds.map(untaxed), ...options.invoice }
 					),
 				}
 			: null) as never,

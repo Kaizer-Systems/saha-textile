@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { CashModule } from '../cash/cash.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { EDocsModule } from '../edocs/edocs.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -16,6 +17,7 @@ import { TransfersService } from './transfers.service';
 	// AccountsTemplatesModule: branch invoice and transit loss rates from RS-HSN-RATES (owner lock 12 Dec 2026).
 	// CashModule: cash a carrier pays goes through the limit on cash from one person.
 	imports: [
+		DateRulesModule,
 		DocumentsModule,
 		EDocsModule,
 		LedgerModule,

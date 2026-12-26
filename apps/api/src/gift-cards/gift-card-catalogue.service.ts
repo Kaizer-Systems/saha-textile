@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	type CartGiftCard,
+	type DateLimit,
 	GIFT_CARD_BUYER_REFUND_DAYS,
 	type GiftCardChoice,
 	type GiftCardDesign,
@@ -31,6 +32,7 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { GEO_DATA_PORT, GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -60,6 +62,7 @@ export class GiftCardCatalogueService {
 		private readonly currency: CurrencyService,
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'>,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -155,15 +158,16 @@ export class GiftCardCatalogueService {
 	/* ------------------------------------------------------------------ the shop */
 
 	/**
-	 * The gift card page: on sale or not, the amounts, the day a card bought today lasts until, and the occasions in
-	 * season first, each with its live designs that have their art.
+	 * The gift card page: on sale or not, the amounts, the day a card bought today lasts until, the last moment one can be
+	 * set to go, and the occasions in season first, each with its live designs that have their art.
 	 */
 	async shopPage(locale: string, now = new Date()): Promise<ShopGiftCardPage> {
 		const today = istDay(now);
-		const [settings, occasions, designs] = await Promise.all([
+		const [settings, occasions, designs, sending] = await Promise.all([
 			this.settings(),
 			this.store.listOccasions(),
 			this.store.list(),
+			this.dates.limits('giftCard.sendAt', now),
 		]);
 		const groups = shopOccasions(
 			occasions,
@@ -177,6 +181,8 @@ export class GiftCardCatalogueService {
 			maxINR: settings.maxINR,
 			validityMonths: settings.validityMonths,
 			validUntil: soldCardExpiry(today, settings.validityMonths),
+			// A plan always has a last day (`DATE_MEANING_RULES`).
+			sendUntil: (sending.last as DateLimit).on,
 			buyerRefundDays: GIFT_CARD_BUYER_REFUND_DAYS,
 			occasions: groups.map(({ occasion, inSeason, designs: own }) => ({
 				id: occasion.id,
@@ -210,9 +216,9 @@ export class GiftCardCatalogueService {
 			);
 		if (choice.delivery === 'send') await this.checkMobile(choice.recipientMobile);
 		const settings = await this.settings();
-		// "On a date": a day and time to come (India time, chosen in the shop); a moment gone is refused.
-		if (choice.delivery === 'send' && choice.sendAt && Date.parse(choice.sendAt) <= now.getTime())
-			throw new BadRequestException(codedRefusal('gift_card_send_time_past', 'Pick a time to come', 'sendAt'));
+		// "On a date": a moment still to come (India time, chosen in the shop), and no further ahead than plans go.
+		if (choice.delivery === 'send' && choice.sendAt)
+			await this.dates.check('giftCard.sendAt', choice.sendAt, { person: null, now, path: 'sendAt' });
 		if (!settings.sellOnWebsite)
 			throw new BadRequestException(
 				codedRefusal('gift_card_not_on_sale', 'Gift cards are not on sale', 'giftCard'),

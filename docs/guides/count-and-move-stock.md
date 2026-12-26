@@ -126,7 +126,7 @@ A transfer moves pieces from one location to another at their cost. It runs thro
 
 1. Open **Stock › Stock by location**. The table shows each item's stock at every location, with your location first and marked "(you)", what is in transit, and the total.
 2. Press **Request stock** on the item's row, or in the header.
-3. Check **For** (your location), choose the location it comes **From** (each shows what it has free to sell), the **Item**, **How many**, and **Needed by**, which is from today up to 30 days ahead. Add a **Note to the sender**.
+3. Check **For** (your location), choose the location it comes **From** (each shows what it has free to sell), the **Item**, **How many**, and **Needed by**, which you pick from the calendar: from today to your planning horizon, or leave it empty. Add a **Note to the sender**.
 4. Press **Send request**.
 
 Nothing moves at this point. The sending location gets the request to approve.
@@ -158,7 +158,7 @@ On dispatch the pieces leave the sender's stock and the transfer is **In transit
 
 The good pieces join the receiving location's stock at the cost they left with. Damaged pieces are received and held, not for sale. The transfer becomes **Received**, or **Received short** when pieces were lost.
 
-When you chose to claim from the carrier, the transfer's page shows **Claim on the carrier** with what is still open, and the list of transfers shows **Claim open**. Someone who keeps the books records what the carrier pays with **Carrier paid**, in one go or in parts, and uses **Write off the rest** when the carrier will not pay more. Each can be undone with **Undo** beside it.
+When you chose to claim from the carrier, the transfer's page shows **Claim on the carrier** with what is still open, and the list of transfers shows **Claim open**. Someone who keeps the books records what the carrier pays with **Carrier paid**, in one go or in parts, picking the day the money came, and uses **Write off the rest** when the carrier will not pay more. Each can be undone with **Undo** beside it.
 
 ### Cancel a transfer or send it back
 
@@ -176,7 +176,7 @@ When you chose to claim from the carrier, the transfer's page shows **Claim on t
 | "Pick the location first." / "Pick a reason." / "Say why they are held." / "Pick which held pieces." | The adjustment is missing a field.                                                   | Fill it in.                                                                   |
 | "Write what happened (every write-off needs a note)."                                                | A write-off has no note.                                                             | Type what happened.                                                           |
 | "… is not in this count."                                                                            | The label scanned belongs to an item outside this count.                             | Put it aside, or count it in a count that covers it.                          |
-| "Needed by must be from today up to 30 days ahead."                                                  | The date is outside the range.                                                       | Choose a nearer date.                                                         |
+| "Needed by … is further ahead than your planning horizon (…)."                                       | The date is outside the range.                                                       | Choose a nearer date.                                                         |
 | "A transfer goes between two different locations."                                                   | From and to are the same.                                                            | Choose another location.                                                      |
 | "That item can't be transferred (a set moves as its pieces)."                                        | A set holds no stock of its own.                                                     | Transfer the pieces inside it.                                                |
 | "… has … of … free now: … on hand, … held and … kept for orders and transfers. Nothing was changed." | The sender's free stock fell below the quantity asked.                               | Lower the quantity, or reject the request.                                    |

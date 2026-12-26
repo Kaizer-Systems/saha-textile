@@ -185,12 +185,12 @@ reason for someone who can only look there. The permission for each step comes i
 				>
 					{{ 'ewb_valid_until_portal' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="datetime-local"
-					id="ewb_partb_valid"
-					[ngModel]="form().validUntil"
-					(ngModelChange)="set('validUntil', $event)"
+				<app-date-box
+					boxId="ewb_partb_valid"
+					field="eWayBill.partBValidUntil"
+					[record]="v.document.id"
+					[value]="form().validUntil"
+					(valueChange)="set('validUntil', $event)"
 				/>
 				<p class="help-text mb-0">{{ 'ewb_valid_until_portal_help' | transloco }}</p>
 			</div>
@@ -221,7 +221,7 @@ reason for someone who can only look there. The permission for each step comes i
 			type="button"
 			class="btn btn-theme"
 			id="ewb_partb_save"
-			[disabled]="busy()"
+			[disabled]="busy() || dayRefused()"
 			(click)="submit('partB', v.document.id)"
 		>
 			{{ (byHand() ? 'ewb_save' : 'ewb_update') | transloco }}
@@ -389,12 +389,12 @@ reason for someone who can only look there. The permission for each step comes i
 				>
 					{{ 'ewb_new_valid_until' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					type="datetime-local"
-					id="ewb_extend_valid"
-					[ngModel]="form().validUntil"
-					(ngModelChange)="set('validUntil', $event)"
+				<app-date-box
+					boxId="ewb_extend_valid"
+					field="eWayBill.extendedUntil"
+					[record]="v.document.id"
+					[value]="form().validUntil"
+					(valueChange)="set('validUntil', $event)"
 				/>
 			</div>
 			}
@@ -420,7 +420,7 @@ reason for someone who can only look there. The permission for each step comes i
 			type="button"
 			class="btn btn-theme"
 			id="ewb_extend_save"
-			[disabled]="busy()"
+			[disabled]="busy() || dayRefused()"
 			(click)="submit('extend', v.document.id)"
 		>
 			{{ (byHand() ? 'ewb_save' : 'ewb_extend') | transloco }}
@@ -552,12 +552,12 @@ reason for someone who can only look there. The permission for each step comes i
 		>
 			{{ 'ewb_doc_date' | transloco }}
 		</label>
-		<input
-			class="form-control"
-			type="date"
-			id="ewb_doc_date"
-			[ngModel]="form().transportDocDate"
-			(ngModelChange)="set('transportDocDate', $event)"
+		<app-date-box
+			boxId="ewb_doc_date"
+			field="eWayBill.transportDocDate"
+			[record]="view.data()?.document?.id"
+			[value]="form().transportDocDate"
+			(valueChange)="set('transportDocDate', $event)"
 		/>
 	</div>
 	}

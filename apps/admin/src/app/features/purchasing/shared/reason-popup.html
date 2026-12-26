@@ -47,14 +47,15 @@
 			<span class="theme-color required-dot ms-2">*</span>
 		</label>
 		<div class="col-sm-9">
-			<input
-				class="form-control"
-				id="reason_popup_day"
-				type="date"
-				[min]="asked.min"
-				[max]="asked.max"
+			<app-date-box
+				boxId="reason_popup_day"
+				[field]="asked.field"
+				[record]="asked.record"
+				[row]="asked.row"
+				[required]="true"
+				[filled]="true"
 				[value]="asked.value()"
-				(input)="asked.value.set($any($event.target).value)"
+				(valueChange)="asked.value.set($event)"
 			/>
 		</div>
 	</div>

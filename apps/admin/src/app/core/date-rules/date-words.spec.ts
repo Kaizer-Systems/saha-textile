@@ -30,8 +30,8 @@ const inBengali = <T>(said: (say: Say) => T): T => {
 };
 afterEach(() => setDateLanguage('en'));
 
-/** Never offered as a quick row: the day an agreement was signed, since none ends on it. */
-const NO_ROW = new Set<DateEvent>(['agreementSigned']);
+/** Never offered as a quick row: the day an agreement was signed, since none ends on it, and an e-way bill's own times. */
+const NO_ROW = new Set<DateEvent>(['agreementSigned', 'ewb_made', 'ewb_over']);
 
 describe('every date has its words', () => {
 	it('in English and in Bengali: each field, reason and thing a day follows', () => {
@@ -330,6 +330,30 @@ describe('a refusal in words', () => {
 		expect(said({ last: '2026-05-08' })).toBe(`${passed} Choose a day up to 8 May 2026.`);
 		expect(said({ first: '2026-05-08', last: '2026-05-08' })).toBe(`${passed} Only 8 May 2026 can be chosen.`);
 		expect(said({})).toBe(passed);
+	});
+
+	it('a time later than now is not said to be after today, and an extension names where the present end lies', () => {
+		const made = refused('date_after_today', {
+			field: 'transfer.ewayBillMadeAt',
+			sent: '2026-05-08T11:30:00.000Z',
+			boundary: '2026-05-08T04:55:00.000Z',
+			last: '2026-05-08T04:55:00.000Z',
+			today: '2026-05-08',
+		});
+		expect(dateRefusal(made, say)).toBe(
+			'E-way bill made on 8 May 2026, 5:00 pm has not come yet. Choose a time up to today, 8 May 2026, 10:25 am.',
+		);
+		expect(inBengali((bangla) => dateRefusal(made, bangla))).toContain('যা এখনও আসেনি।');
+		const extended = refused('date_before_event', {
+			field: 'eWayBill.extendedUntil',
+			sent: '2026-05-08T18:29:00.000Z',
+			boundary: '2026-05-08T18:30:00.000Z',
+			event: 'ewb_over',
+			first: '2026-05-08T18:30:00.000Z',
+		});
+		expect(dateRefusal(extended, say)).toBe(
+			'New valid until 8 May 2026, 11:59 pm is before its present validity is over (9 May 2026, 12:00 am). Choose a time from 9 May 2026, 12:00 am on.',
+		);
 	});
 
 	it('is kept as one word key and its sentence by a page that keeps its words as keys', () => {

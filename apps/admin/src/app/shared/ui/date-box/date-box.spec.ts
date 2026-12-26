@@ -661,6 +661,111 @@ describe('a day and time in a form', () => {
 	});
 });
 
+describe('a time kept to the real minute', () => {
+	/** When a transfer's e-way bill was made: any minute up to now. */
+	const madeAt = (over: Partial<DateBoundsView> = {}) =>
+		shippedOn({
+			field: 'transfer.ewayBillMadeAt',
+			meaning: 'theirdoc',
+			grain: 'moment',
+			first: null,
+			last: { on: NOW.toISOString(), why: 'after_today' },
+			opensOn: NOW.toISOString(),
+			...over,
+		});
+	const open = (inputs: Record<string, unknown> = {}, view = madeAt()) => {
+		const page = setup({ field: 'transfer.ewayBillMadeAt', boxId: 'made_on', ...inputs });
+		page.click(page.opener());
+		page.answer(view);
+		return page;
+	};
+	/** The hour's and the minute's dropdown, each opened by a click; its rows by their words. */
+	const list = ({ menu, click, draw }: ReturnType<typeof open>, which: 0 | 1) => {
+		const dropdown = () => menu().querySelectorAll<HTMLElement>('select2')[which] as HTMLElement;
+		if (!dropdown().querySelector('li[role=option]')) click(dropdown().querySelector('.selection'));
+		const rows = [...dropdown().querySelectorAll<HTMLElement>('li[role=option]')];
+		return {
+			chosen: () => dropdown().querySelector('.select2-selection__rendered')?.textContent?.trim(),
+			texts: rows.map((row) => row.textContent?.trim()),
+			shut: (text: string) =>
+				rows.find((row) => row.textContent?.trim() === text)?.getAttribute('aria-disabled') === 'true',
+			pick: (text: string) => {
+				click(rows.find((row) => row.textContent?.trim() === text));
+				vi.advanceTimersByTime(1);
+				draw();
+			},
+		};
+	};
+
+	it('is picked as an hour and a minute, none of them later than now', () => {
+		const page = open();
+		const { click, day, menu, value, box, quick } = page;
+		expect(quick()).toEqual(['Now Fri, 8 May, 10:25 am']);
+		expect(menu().querySelector('select2')).toBeNull();
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-08T00:00');
+		expect(menu().querySelectorAll('select2')).toHaveLength(2);
+		const hours = list(page, 0);
+		expect([hours.chosen(), hours.texts.length, hours.texts[0], hours.texts[23]]).toEqual([
+			'12 am',
+			24,
+			'12 am',
+			'11 pm',
+		]);
+		expect([hours.shut('10 am'), hours.shut('11 am')]).toEqual([false, true]);
+		hours.pick('10 am');
+		expect(value()).toBe('2026-05-08T10:00');
+		const minutes = list(page, 1);
+		expect([minutes.texts.length, minutes.shut('25'), minutes.shut('26')]).toEqual([60, false, true]);
+		minutes.pick('07');
+		expect([value(), box.value]).toEqual(['2026-05-08T10:07', 'Fri, 8 May 2026 · 10:07 am']);
+		// Another day keeps the time; an hour that lacks its minute takes its own first one.
+		click(day('Thu, 7 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-07T10:07');
+		list(page, 0).pick('9 am');
+		list(page, 1).pick('45');
+		click(day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(value()).toBe('2026-05-08T09:45');
+		list(page, 0).pick('10 am');
+		expect(value()).toBe('2026-05-08T10:00');
+	});
+
+	it('takes only an hour and a minute of its own lists that work, whatever the page hands over', () => {
+		const page = open({ value: '2026-05-08T10:07', saved: '2026-05-08T10:07' });
+		const [hours, minutes] = page.fixture.debugElement.queryAll(By.directive(Select2));
+		for (const hour of ['11', '99', undefined]) hours?.triggerEventHandler('update', { value: hour });
+		for (const minute of ['26', '99', undefined]) minutes?.triggerEventHandler('update', { value: minute });
+		expect(page.value()).toBe('2026-05-08T10:07');
+	});
+
+	it('opens an hour in which only some minutes work, on the first of them', () => {
+		const on = '2026-05-08T04:46:00.000Z';
+		const page = open({}, madeAt({ first: { on, why: 'before_event', event: 'ewb_made' } }));
+		page.click(page.day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(page.value()).toBe('2026-05-08T10:16');
+		const hours = list(page, 0);
+		expect([hours.shut('9 am'), hours.shut('10 am'), hours.shut('11 am')]).toEqual([true, false, true]);
+		expect([list(page, 1).shut('15'), list(page, 1).shut('16')]).toEqual([true, false]);
+	});
+
+	it('an end starts at the day’s last minute, and lies after its start to the minute', () => {
+		const page = open(
+			{ field: 'transfer.ewayBillValidUntil', start: '2026-05-08T10:20' },
+			madeAt({ field: 'transfer.ewayBillValidUntil', meaning: 'validity', last: null }),
+		);
+		expect(page.quick()).toEqual([]);
+		page.click(page.day('Fri, 8 May 2026').querySelector('.custom-day'));
+		expect(page.value()).toBe('2026-05-08T23:59');
+		list(page, 0).pick('10 am');
+		expect(page.value()).toBe('2026-05-08T10:59');
+		expect([list(page, 1).shut('20'), list(page, 1).shut('21')]).toEqual([true, false]);
+		page.fixture.componentRef.setInput('start', '2026-05-09T09:00');
+		page.draw();
+		expect(page.note()).toContain('Valid until 8 May 2026, 10:59 am is not after the start (9 May 2026, 9:00 am).');
+		expect(page.fixture.componentInstance.invalid()).toBe(true);
+	});
+});
+
 describe('a month or a year in a form', () => {
 	const own = (value: string): DateRowNote | null =>
 		value === '2026-04' ? { text: 'ready to post', good: true } : null;

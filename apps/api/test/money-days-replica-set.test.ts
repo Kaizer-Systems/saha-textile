@@ -2,49 +2,68 @@ import { resolve } from 'node:path';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	CategoryModel,
 	CustomerModel,
 	JournalVoucherModel,
+	LocationModel,
 	LocationStockModel,
 	MongoAdminOrderRepository,
 	MongoCreditNoteRepository,
+	MongoGstReturnRepository,
 	MongoOrderPaymentRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
 	MongoShippingRuleRepository,
+	MongoWalletRepository,
+	OrderModel,
+	PaymentModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
+	BookPart,
 	BusinessReceiptWrite,
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
 	CourierClaimWrite,
 	CreditNote,
+	CreditNoteRefundUndoWrite,
+	EInvoiceWrite,
+	EWayBillWrite,
+	GstReturnFiling,
+	GstReturnPrepare,
 	type JournalVoucher,
 	ManualPaymentWrite,
 	MarkPaymentReceivedWrite,
 	Order,
+	OrderListQuery,
 	OrderPayment,
 	type PaymentDispute,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
 	PaypalRefundWrite,
+	PeriodLockWrite,
 	PriceAdjustmentWrite,
 	Product,
 	ProductVariant,
 	Shipment,
+	StatusChangeWrite,
 } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminBusinessReceiptsController, AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { CounterController } from '../src/counter/counter.controller';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { GstReturnsController } from '../src/gst/gst-returns.controller';
+import { LedgerService } from '../src/ledger/ledger.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
+import { WalletService } from '../src/wallet/wallet.service';
 import { bootOn, canRun, key, owner, principal, service, shutDown } from './accuracy/boot';
 import { ONE_STORE_GSTIN } from './accuracy/one-store';
 import { TwoAccounts } from './accuracy/two-accounts';
@@ -175,6 +194,37 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			status: 'active',
 		} as never);
 	};
+	/** Create order's last step, as its screen sends it: one saree for Priya, at home. */
+	const create = (over: Record<string, unknown>) => {
+		const home = { kind: 'new', address: HOME };
+		return at(AdminOrdersController).create(
+			AdminOrderCreate.parse({
+				cart: {
+					buyer: { kind: 'person', customerId: 'cus_1' },
+					currency: 'INR',
+					lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
+				},
+				delivery: home,
+				billing: home,
+				couponCodes: [],
+				payment: { method: 'paymentLink' },
+				idempotencyKey: key(),
+				...over,
+			}),
+			owner,
+		);
+	};
+	/** …paid by a bank transfer of a day. */
+	const transfer = (receivedOn: string) => ({
+		method: 'manual',
+		payment: {
+			method: 'bankTransfer',
+			amountINR: 2_100,
+			reference: `UTR ${key().slice(0, 8)}`,
+			receivedOn,
+			revision: 0,
+		},
+	});
 	/** An order of ₹2,100 made on 4 November, the day after which everything else happens. */
 	const placed = async (over: Record<string, unknown> = {}) => {
 		made += 1;
@@ -242,6 +292,53 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		);
 		return id;
 	};
+	/** …and its credit note of ₹2,100, issued on 10 November. */
+	const credited = (id: string, over: Record<string, unknown>) =>
+		new MongoCreditNoteRepository().insert(
+			CreditNote.parse({
+				id: `cn_${id}`,
+				number: `CN/${id}`,
+				status: 'issued',
+				date: TODAY,
+				orderId: id,
+				orderNumber: `ST-${id}`,
+				invoiceId: 'ti_1',
+				invoiceNumber: 'TI/1',
+				invoiceDate: SENT,
+				gstRegistrationId: 'gst_one',
+				locationId: shop.storeId,
+				gstin: ONE_STORE_GSTIN,
+				buyer: { name: 'Priya Sharma', address: '10 Sample Street', stateCode: '19' },
+				placeOfSupply: '19',
+				interState: false,
+				refundTo: 'original_payment',
+				deadline: '2027-11-30',
+				lines: [
+					{
+						lineId: `${id}_1`,
+						title: 'Tant Saree',
+						sku: 'ST-1',
+						hsn: '520852',
+						quantity: 1,
+						unitPriceINR: 2_100,
+						ratePercent: 5,
+						taxableINR: 2_000,
+						cgstINR: 50,
+						sgstINR: 50,
+						igstINR: 0,
+						totalINR: 2_100,
+					},
+				],
+				taxableINR: 2_000,
+				cgstINR: 50,
+				sgstINR: 50,
+				igstINR: 0,
+				roundOffINR: 0,
+				totalINR: 2_100,
+				createdAt: `${TODAY}T06:00:00.000Z`,
+				...over,
+			}),
+		);
 	const pay = (id: string, over: Record<string, unknown>, who: AuthenticatedPrincipal = owner) =>
 		revision(id).then((now) =>
 			at(AdminOrdersController).recordPayment(
@@ -282,6 +379,34 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	 * Each route: what it works on, the day it follows, the event its refusal names, and the voucher source whose entry
 	 * carries the day.
 	 */
+	/** An order whose parcel, sent on the 6th, the courier lost, with its credit note issued; the order's id. */
+	const lostParcel = async (): Promise<string> => {
+		const id = await placed();
+		await new MongoShipmentRepository().save(
+			Shipment.parse({
+				id: `shp_${id}`,
+				orderId: id,
+				number: `ST-${id}/P1`,
+				lineIds: [`${id}_1`],
+				mode: 'manual',
+				courierName: 'Hand delivery',
+				trackingNumber: 'HD 1',
+				shippedOn: SENT,
+				createdAt: `${SENT}T06:00:00.000Z`,
+				createdBy: null,
+			}),
+		);
+		await credited(id, { kind: 'lost_in_transit', shipmentId: `shp_${id}`, reason: 'Lost' });
+		return id;
+	};
+	/** What the courier paid for it, into our bank. */
+	const claimed = (id: string, more: { receivedOn: string; bookOn?: string }) =>
+		at(CreditNotesController).courierClaim(
+			`cn_${id}`,
+			CourierClaimWrite.parse({ amountINR: 900, ledgerId: shop.bankId, reference: 'NEFT 12345', ...more }),
+			owner,
+		);
+
 	const ROUTES: {
 		name: string;
 		first: string | null;
@@ -300,39 +425,14 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			},
 		},
 		{
-			// The order is made now, and its money may have come in before it was keyed: a transfer of the evening before.
+			// The order was taken on 4 November and is keyed now, with the money that came for it.
 			name: 'a payment typed at Create order',
-			first: null,
-			event: null,
+			first: ORDERED,
+			event: 'order',
 			source: 'orderPayment',
 			ready: async () => {
 				shop.today(TODAY);
-				const home = { kind: 'new', address: HOME };
-				return (receivedOn) =>
-					at(AdminOrdersController).create(
-						AdminOrderCreate.parse({
-							cart: {
-								buyer: { kind: 'person', customerId: 'cus_1' },
-								currency: 'INR',
-								lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
-							},
-							delivery: home,
-							billing: home,
-							couponCodes: [],
-							payment: {
-								method: 'manual',
-								payment: {
-									method: 'bankTransfer',
-									amountINR: 2_100,
-									reference: `UTR ${key().slice(0, 8)}`,
-									receivedOn,
-									revision: 0,
-								},
-							},
-							idempotencyKey: key(),
-						}),
-						owner,
-					);
+				return (receivedOn) => create({ orderedOn: ORDERED, payment: transfer(receivedOn) });
 			},
 		},
 		{
@@ -494,79 +594,135 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			event: 'shipped',
 			source: 'courierClaim',
 			ready: async () => {
+				const id = await lostParcel();
+				return (receivedOn) => claimed(id, { receivedOn });
+			},
+		},
+		{
+			name: 'a refund the buyer sent back',
+			first: SENT,
+			event: 'refund',
+			source: 'creditNoteRefund',
+			ready: async () => {
 				const id = await placed();
-				await new MongoShipmentRepository().save(
-					Shipment.parse({
-						id: `shp_${id}`,
-						orderId: id,
-						number: `ST-${id}/P1`,
-						lineIds: [`${id}_1`],
-						mode: 'manual',
-						courierName: 'Hand delivery',
-						trackingNumber: 'HD 1',
-						shippedOn: SENT,
-						createdAt: `${SENT}T06:00:00.000Z`,
-						createdBy: null,
-					}),
-				);
-				await new MongoCreditNoteRepository().insert(
-					CreditNote.parse({
-						id: `cn_${id}`,
-						number: `CN/${id}`,
-						kind: 'lost_in_transit',
-						status: 'issued',
-						date: TODAY,
-						orderId: id,
-						orderNumber: `ST-${id}`,
-						shipmentId: `shp_${id}`,
-						invoiceId: 'ti_1',
-						invoiceNumber: 'TI/1',
-						invoiceDate: SENT,
-						gstRegistrationId: 'gst_one',
-						locationId: shop.storeId,
-						gstin: ONE_STORE_GSTIN,
-						buyer: { name: 'Priya Sharma', address: '10 Sample Street', stateCode: '19' },
-						placeOfSupply: '19',
-						interState: false,
-						refundTo: 'original_payment',
-						deadline: '2027-11-30',
-						lines: [
-							{
-								lineId: `${id}_1`,
-								title: 'Tant Saree',
-								sku: 'ST-1',
-								hsn: '520852',
-								quantity: 1,
-								unitPriceINR: 2_100,
-								ratePercent: 5,
-								taxableINR: 2_000,
-								cgstINR: 50,
-								sgstINR: 50,
-								igstINR: 0,
-								totalINR: 2_100,
-							},
-						],
-						reason: 'Lost',
-						taxableINR: 2_000,
-						cgstINR: 50,
-						sgstINR: 50,
-						igstINR: 0,
-						roundOffINR: 0,
-						totalINR: 2_100,
-						createdAt: `${TODAY}T06:00:00.000Z`,
-					}),
-				);
-				return (receivedOn) =>
-					at(CreditNotesController).courierClaim(
+				await credited(id, {
+					reason: 'Did not suit',
+					refund: {
+						status: 'paid',
+						method: 'bank_transfer',
+						paidAt: `${SENT}T06:00:00.000Z`,
+						reference: 'UTR 55',
+						voucherId: `jv_${id}`,
+					},
+				});
+				return (on) =>
+					at(CreditNotesController).undoRefund(
 						`cn_${id}`,
-						CourierClaimWrite.parse({
-							amountINR: 900,
-							receivedOn,
+						CreditNoteRefundUndoWrite.parse({
+							how: 'came_back',
+							on,
 							ledgerId: shop.bankId,
-							reference: 'NEFT 12345',
+							reference: 'UTR 56',
+							reason: 'The account was closed',
 						}),
 						owner,
 					);
+			},
+		},
+	];
+
+	/** The papers of an order that post nothing: the day each follows, what is sent, and what the order then keeps. */
+	const invoiced = async () => {
+		const id = await placed();
+		shop.today(SENT);
+		await shop.invoice(id);
+		shop.today(TODAY);
+		return id;
+	};
+	/** A day in India as the pop-up sends it. */
+	const start = (day: string) => new Date(`${day}T00:00:00+05:30`).toISOString();
+	const end = (day: string) => new Date(`${day}T23:59:59+05:30`).toISOString();
+	const parcel = (id: string, shippedOn: string, shippingBillDate: string) =>
+		revision(id).then((now) =>
+			at(AdminOrdersController).changeStatus(
+				id,
+				StatusChangeWrite.parse({
+					to: 'shipped',
+					shipped: {
+						courierName: 'India Post',
+						trackingNumber: 'EE 1',
+						shippedOn,
+						export: { shippingBillNumber: '5512309', shippingBillDate, portCode: 'INCCU4' },
+					},
+					revision: now,
+				}),
+				owner,
+			),
+		);
+	const PAPERS: {
+		name: string;
+		first: string;
+		event: string;
+		ready: () => Promise<{ send: (day: string) => Promise<unknown>; kept: () => Promise<unknown> }>;
+	}[] = [
+		{
+			name: 'the acknowledgement of an e-invoice',
+			first: SENT,
+			event: 'invoice',
+			ready: async () => {
+				const id = await invoiced();
+				return {
+					send: async (day) =>
+						at(AdminOrdersController).setEInvoice(
+							id,
+							EInvoiceWrite.parse({
+								irn: 'a'.repeat(64),
+								ackNo: '112',
+								ackDate: start(day),
+								revision: await revision(id),
+							}),
+							owner,
+						),
+					kept: async () => (await orders.findById(id))?.eInvoice?.ackDate,
+				};
+			},
+		},
+		{
+			name: 'the day an e-way bill was made, before there is a tax invoice',
+			first: ORDERED,
+			event: 'order',
+			ready: async () => {
+				const id = await placed();
+				return {
+					send: async (day) =>
+						at(AdminOrdersController).setEWayBill(
+							id,
+							EWayBillWrite.parse({
+								number: '123456789012',
+								generatedOn: start(day),
+								validUntil: end(day),
+								revision: await revision(id),
+							}),
+							owner,
+						),
+					kept: async () => (await orders.findById(id))?.eWayBill?.generatedOn,
+				};
+			},
+		},
+		{
+			name: 'the shipping bill of a parcel going abroad',
+			first: ORDERED,
+			event: 'order',
+			ready: async () => {
+				exporting = true;
+				const id = await paidInPaypal({
+					addresses: { billing: address, delivery: { ...address, country: 'GB', countryCode: 'GB' } },
+				});
+				return {
+					send: (day) => parcel(id, TODAY, day),
+					kept: async () =>
+						(await new MongoShipmentRepository().listByOrder(id))[0]?.export?.shippingBillDate,
+				};
 			},
 		},
 	];
@@ -614,6 +770,54 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			expect(posted.map(({ date }) => date)).toEqual([day]);
 			await shop.trial(TODAY);
 		});
+	});
+
+	describe.each(PAPERS)('$name', ({ first, event, ready }) => {
+		it('is never after today, nor before what it is for, and is kept on its day', async () => {
+			const { send, kept } = await ready();
+			for (const day of [TOMORROW, YEAR_ON])
+				expect(await refused(send(day))).toMatchObject({
+					code: 'date_after_today',
+					params: { sent: day, last: TODAY },
+				});
+			const early = new Date(Date.parse(first) - 86_400_000).toISOString().slice(0, 10);
+			expect(await refused(send(early))).toMatchObject({
+				code: 'date_before_event',
+				params: { event, boundary: first, last: TODAY },
+			});
+			expect(await kept()).toBeUndefined();
+			await send(first);
+			expect(new Date((await kept()) as string).getTime()).toBeGreaterThanOrEqual(Date.parse(start(first)));
+			expect(new Date((await kept()) as string).getTime()).toBeLessThan(Date.parse(end(first)));
+		});
+	});
+
+	it('an e-way bill can’t end before it was made, and may end after today', async () => {
+		const id = await placed();
+		const made = async (validUntil: string) =>
+			at(AdminOrdersController).setEWayBill(
+				id,
+				EWayBillWrite.parse({
+					number: '123456789012',
+					generatedOn: start(SENT),
+					validUntil: end(validUntil),
+					revision: await revision(id),
+				}),
+				owner,
+			);
+		expect(await refused(made(PAID))).toMatchObject({
+			code: 'date_before_start',
+			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT },
+		});
+		await made(TOMORROW);
+		expect((await orders.findById(id))?.eWayBill?.validUntil).toBe(end(TOMORROW));
+	});
+
+	it('the counter’s day is one that has come, back to the day before the books', async () => {
+		const on = (date: string) => at(CounterController).summary({ date, locationId: shop.storeId }, owner);
+		expect(await refused(on(TOMORROW))).toMatchObject({ code: 'date_after_today', params: { last: TODAY } });
+		expect(await refused(on('2026-03-30'))).toMatchObject({ code: 'date_before_books' });
+		expect(await on(TODAY)).toMatchObject({ date: TODAY });
 	});
 
 	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {
@@ -695,6 +899,240 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		expect([await owed(GIVEN), await owed('2027-01-06'), await owed(NOTED), await owed(KEYED)]).toEqual([
 			50_000, 50_000, 0, 0,
 		]);
+	});
+
+	describe('an order keyed after the day it was taken', () => {
+		it('is dated that day everywhere, with its number; its history and the audit log say when it was keyed', async () => {
+			shop.today(TODAY);
+			const { order } = await create({ orderedOn: ORDERED, payment: transfer(PAID) });
+			expect(order).toMatchObject({
+				orderedOn: ORDERED,
+				createdAt: '2026-11-03T18:30:00.000Z',
+				status: 'placed',
+			});
+			expect(order.orderNumber).toMatch(/^ST-2611-/);
+			expect(order.history[0]?.at.slice(0, 10)).toBe(TODAY);
+			// Read back from the database, and on the order list.
+			expect(await orders.findById(order.id)).toMatchObject({ orderedOn: ORDERED, createdAt: order.createdAt });
+			const listed = await at(AdminOrdersController).list(
+				OrderListQuery.parse({ q: order.orderNumber }) as never,
+				owner,
+			);
+			expect(listed.items).toMatchObject([{ id: order.id, orderedOn: ORDERED, createdAt: order.createdAt }]);
+			const rows = await AuditLogModel.find({ action: 'order.ordered_on', entityId: order.id }).lean();
+			expect(rows.map(({ metadata }) => metadata)).toEqual([
+				{ orderNumber: order.orderNumber, date: ORDERED, keyedLate: 6 },
+			]);
+			// Its tax invoice is of the day it is made, never of the order's.
+			await shop.invoice(order.id);
+			const sold = await JournalVoucherModel.find({ 'source.type': 'invoice' }).sort({ createdAt: -1 }).lean();
+			expect(sold[0]?.date).toBe(TODAY);
+			await shop.trial(TODAY);
+		});
+
+		it('is one order when Place order is pressed twice', async () => {
+			shop.today(TODAY);
+			const body = { orderedOn: ORDERED, idempotencyKey: key() };
+			const [first, second] = [await create(body), await create(body)];
+			expect(second.order.id).toBe(first.order.id);
+			expect(await AuditLogModel.countDocuments({ action: 'order.ordered_on', entityId: first.order.id })).toBe(
+				1,
+			);
+		});
+
+		it('is an order of now, with its time, when today is picked or no day is sent', async () => {
+			shop.today(TODAY);
+			for (const over of [{ orderedOn: TODAY }, {}]) {
+				const { order } = await create(over);
+				expect(order.createdAt?.slice(0, 13)).toBe(`${TODAY}T06`);
+				expect(order).not.toHaveProperty('orderedOn');
+			}
+		});
+
+		it('is never dated after today, a year on by a slip, or before the books', async () => {
+			shop.today(TODAY);
+			for (const day of [TOMORROW, YEAR_ON])
+				expect(await refused(create({ orderedOn: day }))).toMatchObject({
+					code: 'date_after_today',
+					params: { field: 'order.orderedOn', sent: day, last: TODAY },
+				});
+			expect(await refused(create({ orderedOn: '2026-03-31' }))).toMatchObject({
+				code: 'date_before_books',
+				params: { boundary: '2026-04-01' },
+			});
+		});
+
+		it('is taken into a month that is locked and filed, with its payment, and moves nothing of that month', async () => {
+			// 28 November: paid on the phone, keyed on 3 December, when November is locked and its GSTR-1 filed.
+			const TAKEN = '2026-11-28';
+			const [KEYED, FIRST_OPEN] = ['2026-12-03', '2026-12-01'];
+			// November has a sale of its own, so its figures could move.
+			shop.today(TODAY);
+			await shop.invoice((await create({ payment: transfer(TODAY) })).order.id);
+			shop.today(KEYED);
+			const { gstRegistrationId } = (await LocationModel.findById(shop.storeId).lean()) as unknown as {
+				gstRegistrationId: string;
+			};
+			const returns = at(GstReturnsController);
+			const worked = await returns.prepare(
+				GstReturnPrepare.parse({ gstRegistrationId, returnType: 'GSTR-1', month: '2026-11' }),
+				owner,
+			);
+			expect(worked.summary.some(({ taxable }) => taxable > 0)).toBe(true);
+			const books = async () => at(LedgerService).balances('2026-11-30', owner);
+			const novembersBooks = await books();
+			const november = (state: 'locked' | 'open') =>
+				at(LedgerService).lockPeriods(
+					PeriodLockWrite.parse({
+						months: ['2026-11'],
+						parts: [...BookPart.options],
+						state,
+						reason: 'November is done',
+					}),
+					owner,
+				);
+			const filings = new MongoGstReturnRepository();
+			const filing = GstReturnFiling.parse({
+				gstRegistrationId,
+				gstin: ONE_STORE_GSTIN,
+				returnType: 'GSTR-1',
+				month: '2026-11',
+				arn: 'AA1911262345678',
+				filedOn: KEYED,
+				at: `${KEYED}T05:00:00.000Z`,
+			});
+			await november('locked');
+			await filings.insert(filing);
+			try {
+				const paid = transfer(TAKEN);
+				const sent = (bookOn?: string) =>
+					create({
+						orderedOn: TAKEN,
+						payment: bookOn ? { ...paid, payment: { ...paid.payment, bookOn } } : paid,
+					});
+				// The order's day is fine. Its money has a rule of its own: the books offer their first open day.
+				await expect(sent()).rejects.toMatchObject({
+					response: {
+						message: 'voucher_problem:period_locked',
+						issues: [{ params: { bookOn: FIRST_OPEN } }],
+					},
+				});
+				expect(await OrderModel.countDocuments({ orderedOn: TAKEN })).toBe(0);
+				const { order } = await sent(FIRST_OPEN);
+				expect(await orders.findById(order.id)).toMatchObject({
+					orderedOn: TAKEN,
+					createdAt: '2026-11-27T18:30:00.000Z',
+					status: 'placed',
+				});
+				const [payment] = await payments.listByOrder(order.id);
+				expect(payment).toMatchObject({ receivedOn: TAKEN, amountINR: 2_100 });
+				const posted = await JournalVoucherModel.find({ 'source.id': payment?.id }).lean();
+				expect(posted.map(({ date }) => date)).toEqual([FIRST_OPEN]);
+				// November is as it was: its books, and its GSTR-1 worked out again.
+				expect(await books()).toEqual(novembersBooks);
+				expect(await returns.changes(worked.id)).toEqual({ changed: false, documents: [] });
+				await shop.trial(KEYED);
+			} finally {
+				await filings.remove(filing);
+				await november('open');
+			}
+		});
+	});
+
+	it('the payment of a new order in a shut month is booked on the day accepted: one order, one payment', async () => {
+		// Taken and paid on 28 October, partly from the wallet; keyed on 10 November, when October's receipts are locked.
+		const [TAKEN, FIRST_OPEN] = ['2026-10-28', '2026-11-01'];
+		const october = (state: 'locked' | 'open') =>
+			at(LedgerService).lockPeriods(
+				PeriodLockWrite.parse({ months: ['2026-10'], parts: ['receipts'], state, reason: 'October is done' }),
+				owner,
+			);
+		shop.today(TODAY);
+		await at(WalletService).move(
+			{
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: 600,
+				order: { id: 'ord_before', number: 'ST-0' },
+				document: { type: 'refundVoucher', id: 'rv_1', number: null },
+				by: null,
+			} as never,
+			new Date(),
+		);
+		const paid = transfer(TAKEN);
+		const idempotencyKey = key();
+		const sent = (bookOn: string | null) =>
+			create({
+				orderedOn: TAKEN,
+				useWallet: true,
+				idempotencyKey,
+				payment: { ...paid, payment: { ...paid.payment, amountINR: 1_500, bookOn } },
+			});
+		const count = async () => ({
+			orders: await OrderModel.countDocuments({ orderedOn: TAKEN }),
+			payments: await PaymentModel.countDocuments({ receivedOn: TAKEN }),
+			vouchers: await vouchers(),
+			wallet: await new MongoWalletRepository().balance('cus_1'),
+		});
+		await october('locked');
+		try {
+			const before = await count();
+			expect(before).toMatchObject({ orders: 0, payments: 0, wallet: 600 });
+			await expect(sent(null)).rejects.toMatchObject({
+				response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: FIRST_OPEN } }] },
+			});
+			// Said no to: nothing of it was saved.
+			expect(await count()).toEqual(before);
+
+			// Said yes to, with the same key; and pressed once more.
+			const [first, again] = [await sent(FIRST_OPEN), await sent(FIRST_OPEN)];
+			expect(again.order.id).toBe(first.order.id);
+			expect(await count()).toEqual({ orders: 1, payments: 1, vouchers: before.vouchers + 2, wallet: 0 });
+			const kept = await payments.listByOrder(first.order.id);
+			expect(kept.map(({ method, amountINR, receivedOn }) => [method, amountINR, receivedOn])).toEqual([
+				['bankTransfer', 1_500, TAKEN],
+				['wallet', 600, TODAY],
+			]);
+			const bookedOn = async (id: string | undefined) =>
+				(await JournalVoucherModel.find({ 'source.id': id }).lean()).map(({ date }) => date);
+			expect([await bookedOn(kept[0]?.id), await bookedOn(kept[1]?.id)]).toEqual([[FIRST_OPEN], [TODAY]]);
+			await shop.trial(TODAY);
+		} finally {
+			await october('open');
+		}
+	});
+
+	it('the courier’s money of a shut month is booked on the first open day, and keeps the day it came', async () => {
+		const id = await lostParcel();
+		const november = (state: 'locked' | 'open') =>
+			at(LedgerService).lockPeriods(
+				PeriodLockWrite.parse({
+					months: ['2026-11'],
+					parts: [...BookPart.options],
+					state,
+					reason: 'November is done',
+				}),
+				owner,
+			);
+		// The bank had it on 10 November; it is 3 December, and November is shut.
+		shop.today('2026-12-03');
+		await november('locked');
+		try {
+			await expect(claimed(id, { receivedOn: TODAY })).rejects.toMatchObject({
+				response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: '2026-12-01' } }] },
+			});
+			const note = await claimed(id, { receivedOn: TODAY, bookOn: '2026-12-01' });
+			expect(note.courierClaim).toMatchObject({ receivedOn: TODAY, amountINR: 900 });
+			expect(note.courierClaim).not.toHaveProperty('bookOn');
+			const posted = await JournalVoucherModel.find({
+				'source.type': 'courierClaim',
+				'source.id': note.id,
+			}).lean();
+			expect(posted.map(({ date }) => date)).toEqual(['2026-12-01']);
+			await shop.trial('2026-12-03');
+		} finally {
+			await november('open');
+		}
 	});
 
 	it('is judged by India’s day, not by the server’s or the sender’s clock', async () => {

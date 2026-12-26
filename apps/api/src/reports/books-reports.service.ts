@@ -20,6 +20,7 @@ import {
 	ageingBuckets,
 	auditCategories,
 	istDay,
+	auditDetail,
 	isBooksAudit,
 	supplierRowsAsAt,
 	istDayBounds,
@@ -285,7 +286,6 @@ export class BooksReportsService {
 		};
 		const rows: AuditReportRow[] = [];
 		for (const e of entries.values()) {
-			const reason = typeof e.metadata['reason'] === 'string' ? ` · ${e.metadata['reason']}` : '';
 			rows.push({
 				id: e.id,
 				at: e.createdAt,
@@ -293,10 +293,7 @@ export class BooksReportsService {
 				action: e.action,
 				entityType: e.entityType,
 				entityId: e.entityId,
-				detail:
-					e.diffs
-						.map((d) => `${d.field}: ${String(d.before ?? '—')} → ${String(d.after ?? '—')}`)
-						.join('; ') + reason,
+				detail: auditDetail(e),
 				categories: auditCategories(e, supers),
 			});
 		}

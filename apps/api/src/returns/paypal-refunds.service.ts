@@ -14,6 +14,7 @@ import {
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
+	firstMomentOf,
 	gaveBackINR,
 	ledgerClass,
 	type LocationRepository,
@@ -253,7 +254,8 @@ export class PaypalRefundsService {
 					if (!due) return;
 					const refund: CreditNoteRefund = {
 						status: 'paid',
-						paidAt: record.createdAt,
+						// PayPal's own day, as the books have it: money that comes back later is never before it.
+						paidAt: firstMomentOf(record.date),
 						paidBy: by,
 						method: 'paypal',
 						reference: record.transactionId,

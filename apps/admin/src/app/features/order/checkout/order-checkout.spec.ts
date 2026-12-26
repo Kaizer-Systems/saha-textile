@@ -169,23 +169,53 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		expect(page.payment()).toMatchObject({ payment: { received: false, note: 'RTGS' } });
 	});
 
-	it('dates a bank transfer today by the API’s clock, whatever day another method’s card held', async () => {
+	it('dates a bank transfer the day picked once it is in the account, and by the API’s clock while it is still to come', async () => {
 		addresses.set([home]);
 		quote.set(priced());
-		const { page, gateway, fixture } = render();
-		fixture.detectChanges();
-		page.receivedOn.set('2026-12-02');
-		page.method.set('bankTransfer');
-		page.reference.set('SBIN52026121800981');
-		await page.place();
-		expect(gateway.create).toHaveBeenCalledWith(
+		const transfer = (over: object) =>
 			expect.objectContaining({
 				payment: {
 					method: 'manual',
-					payment: expect.objectContaining({ method: 'bankTransfer', receivedOn: '2026-12-18' }),
+					payment: expect.objectContaining({ method: 'bankTransfer', ...over }),
 				},
-			}),
-		);
+			});
+		for (const [received, receivedOn] of [
+			[true, '2026-12-02'],
+			// Another card's day says nothing about a transfer that has not come.
+			[false, '2026-12-18'],
+		] as const) {
+			const { page, gateway, fixture } = render();
+			fixture.detectChanges();
+			page.receivedOn.set('2026-12-02');
+			page.method.set('bankTransfer');
+			page.received.set(received);
+			if (received) page.reference.set('SBIN52026121800981');
+			await page.place();
+			expect(gateway.create).toHaveBeenCalledWith(transfer({ received, receivedOn }));
+		}
+	});
+
+	it('sends the day the order was taken, or none when the box holds none, so the order is dated as it is placed', async () => {
+		addresses.set([home]);
+		quote.set(priced());
+		const { page, fixture, gateway } = render();
+		fixture.detectChanges();
+		expect(page.body()).not.toHaveProperty('orderedOn');
+		page.orderedOn.set('2026-12-16');
+		expect(page.body()?.orderedOn).toBe('2026-12-16');
+		await page.place();
+		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ orderedOn: '2026-12-16' }));
+	});
+
+	it('asks for the prices again by the order’s day only on account, whose due day counts from it', () => {
+		addresses.set([home]);
+		const { page, fixture } = render();
+		fixture.detectChanges();
+		const asked = () => (page as unknown as { quoteBody: () => { orderedOn?: string } }).quoteBody().orderedOn;
+		page.orderedOn.set('2026-12-16');
+		expect(asked()).toBeUndefined();
+		page.method.set('onAccount');
+		expect(asked()).toBe('2026-12-16');
 	});
 
 	it('asks for a quote the server accepts while the amount box is empty or changing (UPI chosen early)', () => {

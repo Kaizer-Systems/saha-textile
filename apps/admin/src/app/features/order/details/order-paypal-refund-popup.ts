@@ -82,11 +82,6 @@ export class OrderPaypalRefundPopup {
 		return amount && debited ? Math.round((debited / amount) * 100) / 100 : null;
 	});
 	readonly chosen = computed(() => this.choices().find((c) => `${c.type}:${c.id}` === this.against()) ?? null);
-	/** The credit note or voucher it pays, whose day the refund follows; a cancelled order's payment has none. */
-	readonly paper = computed(() => {
-		const chosen = this.chosen();
-		return chosen && chosen.type !== 'cancellation' ? chosen.id : null;
-	});
 	/** The fee and its GST may stay empty (₹0); the server checks GST against PayPal's tax invoice. */
 	readonly canSave = computed(
 		() =>

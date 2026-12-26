@@ -54,8 +54,16 @@ export interface DateField extends Partial<DateMeaningRule> {
 	late?: DateLateKind;
 	/** An empty box opens this many years back: a birth, so nobody pages through forty years. */
 	opensYearsBack?: number;
-	/** A plan's end: it must still lie ahead at the check, where a start of "now" may be a few minutes old by then. */
+	/**
+	 * An end: a day picked for it means the whole of that day. A plan's must still lie ahead at the check, where a start of
+	 * "now" may be a few minutes old by then.
+	 */
 	ends?: true;
+	/**
+	 * A moment that is copied to the minute from somewhere (an e-way bill's end on the portal), so its box offers every
+	 * hour and minute. A plan is set to a quarter hour.
+	 */
+	exact?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
 	part?: BookPart;
 	/** Refusals that keep the name they had before the date rules, so a screen or a script that knows it still does. */
@@ -66,10 +74,12 @@ export interface DateField extends Partial<DateMeaningRule> {
  * Orders. The day an order was taken posts nothing: its money and its invoice have days of their own. So only the books'
  * start, today and a closed year limit it (the answer to "the order's own day", 26 Dec 2026), never a locked month or a
  * filed return. A parcel's own days are what happened: dispatch makes no invoice and moves no books, so no month lock
- * touches them, and nobody's rights shorten them, since no accountant could enter them instead.
+ * touches them, and nobody's rights shorten them, since no accountant could enter them instead. The day a customer asked
+ * to wait for is a plan.
  */
 const ORDER_FIELDS = {
 	'order.orderedOn': { meaning: 'event', grain: 'day', roleLimit: false, shut: 'closed_year' },
+	'order.shipOnOrAfter': { meaning: 'plan', grain: 'day' },
 	'order.shippedOn': {
 		meaning: 'event',
 		grain: 'day',
@@ -112,6 +122,8 @@ const MONEY_FIELDS = {
 	'dispute.paidBackOn': BOOKS_MONEY,
 	'dispute.writtenOffOn': BOOKS_MONEY,
 	'courierClaim.receivedOn': { ...BOOKS_MONEY, part: 'journal' },
+	// Our own entry, turned round on a day of its own: into no shut month, and no staff member further back than their days.
+	'setOff.undoneOn': { meaning: 'ourdoc', grain: 'day', late: 'journals', part: 'journal' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Money that left for a supplier. The refusal keeps the name these payments had for a day still to come. */
@@ -222,6 +234,52 @@ const PAYROLL_MONEY_FIELDS = {
 	'payroll.advanceSettledOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * The papers the government's portals gave an order, and the carrier's own paper an e-way bill names (they post nothing,
+ * so no month shuts them), and the counter's day.
+ * A refund that came back is the company's own receipt: a month shut for it is refused, as its window says.
+ */
+const PORTAL_PAPER = { meaning: 'theirdoc', grain: 'day', shut: null } as const satisfies DateField;
+/** The end of an e-way bill's validity to the minute, as the portal shows it. */
+const PORTAL_END = { meaning: 'validity', grain: 'moment', ends: true, exact: true } as const satisfies DateField;
+const ORDER_PAPER_FIELDS = {
+	// The day the portal enabled the GSTIN, or will: it posts nothing, and it may lie ahead.
+	'edocs.eInvoiceEnabledFrom': { meaning: 'validity', grain: 'day' },
+	'eInvoice.ackDate': PORTAL_PAPER,
+	'eWayBill.generatedOn': PORTAL_PAPER,
+	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'eWayBill.partBValidUntil': PORTAL_END,
+	'eWayBill.extendedUntil': PORTAL_END,
+	'eWayBill.transportDocDate': PORTAL_PAPER,
+	'shippingBill.date': PORTAL_PAPER,
+	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
+	'counterSummary.date': { meaning: 'view', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Stock moved between locations. Needed by is a plan. Its e-way bill's two times are the portal's, to the minute. The
+ * carrier's money for pieces lost on the way posts to the stock's part of the books, as every entry of a transfer does.
+ */
+const TRANSFER_FIELDS = {
+	'transfer.neededBy': { meaning: 'plan', grain: 'day' },
+	'transfer.ewayBillMadeAt': { ...PORTAL_PAPER, grain: 'moment', exact: true },
+	'transfer.ewayBillValidUntil': PORTAL_END,
+	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken. The refusal keeps the name a past
+ * one had, which the shop puts into words.
+ */
+const GIFT_CARD_FIELDS = {
+	'giftCard.sendAt': {
+		meaning: 'plan',
+		grain: 'moment',
+		ends: true,
+		codes: { before_now: 'gift_card_send_time_past' },
+	},
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -230,6 +288,9 @@ export const DATE_FIELDS = {
 	...BOOKS_FIELDS,
 	...AGREEMENT_FIELDS,
 	...PAYROLL_MONEY_FIELDS,
+	...ORDER_PAPER_FIELDS,
+	...TRANSFER_FIELDS,
+	...GIFT_CARD_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

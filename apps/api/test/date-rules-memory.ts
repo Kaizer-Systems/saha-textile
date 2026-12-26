@@ -1,21 +1,30 @@
 import { DateRulesSettings, type PeriodLock } from '@saha-textile/contracts';
+import type { YearCloseRecord } from '@saha-textile/core-domain';
 
 import { DateFactsReader } from '../src/date-rules/date-facts';
 import { DateRecords } from '../src/date-rules/date-records';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
+import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { OrderDateRecords } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
+import { TransferDateRecords } from '../src/date-rules/records-transfers';
 
 /**
  * The API's own date check over books kept in memory, for the tests of a service that takes a day: the rule, its limits
  * and its refusal are the real ones. The books start on 1 April 2020 unless a test says otherwise.
  */
 export function dateRulesOver(
-	over: { booksStartOn?: string | null; locks?: PeriodLock[]; mayEnter?: Record<string, string> } = {},
+	over: {
+		booksStartOn?: string | null;
+		locks?: PeriodLock[];
+		years?: YearCloseRecord[];
+		mayEnter?: Record<string, string>;
+	} = {},
 ): DateRulesService {
 	const nothing = { findById: async () => null };
 	const noParcels = { listByOrder: async () => [] };
@@ -33,7 +42,7 @@ export function dateRulesOver(
 			{ booksStart: async () => ({ proposed: null }) as never },
 			{ list: async () => over.locks ?? [] },
 			{ list: async () => [] },
-			{ list: async () => [] },
+			{ list: async () => over.years ?? [] },
 			{ ruleSetEntries: async () => [] },
 		),
 		new DateRecords(
@@ -46,10 +55,19 @@ export function dateRulesOver(
 				{ get: async () => null },
 				{ get: async () => null },
 				noParcels,
+				{ forDocument: async () => [] },
 			),
 			new BooksDateRecords({ getVoucher: async () => null }, { sheet: async () => null }),
 			new BusinessDateRecords(),
 			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
+			new OrderPaperDateRecords(
+				nothing,
+				{ listForOrder: async () => [] },
+				{ findActive: async () => null, findById: async () => null },
+				{ get: async () => null },
+			),
+			new TransferDateRecords({ get: async () => null }),
+			new GiftCardDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

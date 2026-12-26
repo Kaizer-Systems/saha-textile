@@ -168,6 +168,18 @@ describe('document numbers', () => {
 		expect(running.counters).toEqual(['doc:order:all']);
 	});
 
+	it('numbers an order keyed later by the month and the year of its own day', async () => {
+		const APRIL = new Date('2027-04-01T05:00:00Z');
+		expect(
+			await service({
+				order: { kind: 'yearMonthRandom', prefix: 'ST', separator: '-', randomDigits: 6 },
+			}).svc.orderNumber(CONTEXT, APRIL, '2027-03-31'),
+		).toMatch(/^ST-2703-\d{6}$/);
+		const byYear = service({ order: { kind: 'financialYearSequence', prefix: 'SO', separator: '/', digits: 5 } });
+		expect(await byYear.svc.orderNumber(CONTEXT, APRIL, '2027-03-31')).toBe('SO/26-27/00007');
+		expect(await byYear.svc.orderNumber(CONTEXT, APRIL)).toBe('SO/27-28/00007');
+	});
+
 	it('numbers an order’s parcels, returns and payment requests', async () => {
 		expect(await service().svc.childNumber('parcel', 'ST-2611-482190', 2)).toBe('ST-2611-482190/P2');
 		expect(await service().svc.childNumber('paymentRequest', 'ST-48213-90761', 2)).toBe('ST-48213-90761/Q2');

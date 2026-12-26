@@ -1538,6 +1538,19 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(rows.filter((row) => row.orderId.startsWith(P))).toHaveLength(3);
 		});
 
+		it('shows a parcel kept as delivered before it left with its days below nothing', async () => {
+			// 2 April to 30 March: a day written wrong. Shown as found, so it is seen and put right.
+			await insertRaw(ShipmentModel, {
+				_id: `${P}wrong`,
+				orderId: `${P}o1`,
+				shippedOn: '2031-04-02',
+				deliveredOn: '2031-03-30',
+			});
+			const wrong = (await repo.deliveries(MARCH)).filter((row) => row.shippedOn === '2031-04-02');
+			await ShipmentModel.deleteOne({ _id: `${P}wrong` });
+			expect(wrong.map((row) => row.days)).toEqual([-3]);
+		});
+
 		it('counts return reasons and parcels that came back by State', async () => {
 			expect(
 				(await repo.returnReasons({ range: MARCH, filters: {} })).sort((a, b) =>

@@ -17,6 +17,7 @@ import {
 	ageingBuckets,
 	auditCategories,
 	billOwedAsAt,
+	auditDetail,
 	isBooksAudit,
 	rowsStillDue,
 	supplierRowsAsAt as supplierRowsWithPapers,
@@ -458,6 +459,9 @@ describe('which changes are the books’', () => {
 			'document.lock.',
 			'edocs.',
 			'gst.',
+			'order.courier_day_off',
+			'order.delivered_on',
+			'order.shipped_',
 			'paymentVoucher.',
 			'purchase.',
 			'refundVoucher.',
@@ -474,9 +478,42 @@ describe('which changes are the books’', () => {
 		expect(isBooksAudit({ action: 'document.lock.unlock' })).toBe(true);
 		expect(isBooksAudit({ action: 'business.setoff_reversed' })).toBe(true);
 		expect(isBooksAudit({ action: 'business.standing' })).toBe(false);
+		// Of an order only the days its parcels left and came.
+		expect(isBooksAudit({ action: 'order.shipped_before_invoice' })).toBe(true);
+		expect(isBooksAudit({ action: 'order.cancel' })).toBe(false);
 		expect(isBooksAudit({ action: 'purchases.export' })).toBe(false);
 		expect(isBooksAudit({ action: 'accounts' })).toBe(false);
 		expect(isBooksAudit({ action: 'document.print' })).toBe(false);
+	});
+});
+
+describe('what one change of the books was', () => {
+	const detail = (metadata: Record<string, unknown>, diffs: AuditLike['diffs'] = []) =>
+		auditDetail({ diffs, metadata });
+
+	it('says what was changed, from what to what, and why', () => {
+		expect(
+			detail({ reason: 'Typo', number: 'JV/1' }, [
+				{ field: 'narration', before: 'Rent', after: 'Rent for May' },
+				{ field: 'holder' },
+			]),
+		).toBe('narration: Rent → Rent for May; holder: — → — · Typo');
+		expect(detail({ reason: 7, number: 'JV/1', date: '2026-05-05' })).toBe('');
+	});
+
+	it('names a parcel, its day, and the invoice made after it left with its GST', () => {
+		expect(
+			detail({
+				parcel: 'ST-1/P1',
+				date: '2026-05-05',
+				invoices: 'INV/7 (2026-05-07)',
+				taxINR: 95.2,
+				keyedLate: 3,
+			}),
+		).toBe('ST-1/P1 · 2026-05-05 · INV/7 (2026-05-07) · GST ₹95.20');
+		expect(detail({ parcel: 'ST-1/P1', deliveredOn: '2026-05-06', why: 'before_event' })).toBe(
+			'ST-1/P1 · 2026-05-06',
+		);
 	});
 });
 

@@ -2,13 +2,13 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { istTime } from './cash-format';
 
@@ -21,7 +21,7 @@ import type { CounterSummaryQuery } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-counter-summary',
 	templateUrl: './counter-summary.html',
-	imports: [TranslocoModule, FormsModule, PageWrapper],
+	imports: [DateBox, TranslocoModule, FormsModule, PageWrapper],
 })
 export class CounterSummaryPage {
 	private readonly gateway = inject(CounterGateway);
@@ -30,15 +30,16 @@ export class CounterSummaryPage {
 		queryKey: COUNTER_KEYS.here,
 		queryFn: () => firstValueFrom(this.gateway.here()),
 	}));
-	readonly date = signal(todayInIndia());
+	/** Starts on India's today by the API's clock, once the date box has read it. */
+	readonly date = signal('');
 	readonly picked = signal<string | null>(null);
 	readonly locationId = computed(() => {
 		const data = this.here.data();
 		return this.picked() ?? data?.current ?? data?.stores[0]?.locationId ?? null;
 	});
 	readonly query = computed<CounterSummaryQuery | null>(() => {
-		const locationId = this.locationId();
-		return locationId ? { date: this.date(), locationId } : null;
+		const [date, locationId] = [this.date(), this.locationId()];
+		return date && locationId ? { date, locationId } : null;
 	});
 	readonly summary = injectQuery(() => ({
 		queryKey: COUNTER_KEYS.summary(this.query()),

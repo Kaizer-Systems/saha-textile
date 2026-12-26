@@ -140,6 +140,7 @@ describe('By-hand e-invoice and e-way bill: the last cases', () => {
 		expect(c.canSave()).toBe(false);
 		c.irn.set(IRN);
 		c.ackNo.set(' 1124 ');
+		c.ackDate.set('2026-11-20');
 		expect(c.irnValid()).toBe(true);
 		expect(c.canSave()).toBe(true);
 		c.busy.set(true);
@@ -157,8 +158,8 @@ describe('By-hand e-invoice and e-way bill: the last cases', () => {
 		c.start(order(), 'eWayBill');
 		c.ewbNumber.set('1234 5678 9012');
 		c.generatedOn.set('2026-11-20');
-		c.validUntil.set('2026-11-19');
 		expect(c.ewbValid()).toBe(true);
+		// No end picked yet.
 		expect(c.canSave()).toBe(false);
 		c.validUntil.set('2026-11-21');
 		await c.save();

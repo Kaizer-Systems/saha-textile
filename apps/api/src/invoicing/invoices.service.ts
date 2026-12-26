@@ -75,6 +75,7 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AccountHoldService, onAccountBusiness } from './account-hold.service';
+import { currentInvoice } from './current-invoice';
 
 export interface DispatchInput {
 	order: Order;
@@ -477,8 +478,7 @@ export class InvoicesService {
 
 	/** The order's invoice waiting for its parcel or, failing that, its latest one (e-documents cite it). */
 	async currentFor(orderId: string): Promise<TaxInvoice | null> {
-		const issued = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
-		return issued.find((i) => !i.shipmentId) ?? issued.at(-1) ?? null;
+		return currentInvoice(await this.invoices.listForOrder(orderId));
 	}
 
 	/**

@@ -1,4 +1,9 @@
-import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+	type BadRequestException,
+	ConflictException,
+	NotFoundException,
+	ServiceUnavailableException,
+} from '@nestjs/common';
 import { EDocument, EWayBillCancelWrite, EWayBillExtendWrite, EWayBillPartBWrite } from '@saha-textile/contracts';
 import { EDocRefusedError, EDocUnavailableError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EDocsService, type EWayBillChange } from '../src/edocs/edocs.service';
 import { EWayBillActionsController } from '../src/edocs/ewb-actions.controller';
 import { EWayBillActionsService } from '../src/edocs/ewb-actions.service';
+import { dateRulesOver } from './date-rules-memory';
 
 /**
  * E-way bill actions brief (P6Yw7mXHGqsZ3xBTYyYRdm, approved 30 Nov 2026): Update vehicle, Extend and Cancel, by hand
@@ -67,7 +73,7 @@ function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice
 			changes.push(change);
 		}),
 	};
-	const service = new EWayBillActionsService(repo as never, edocs as never);
+	const service = new EWayBillActionsService(repo as never, edocs as never, dateRulesOver());
 	return { service, repo, gateway, edocs, changes, store };
 }
 const owner = { userId: 'usr_owner', permissions: ['order.index', 'edocs.generate', 'edocs.cancel'] } as never;
@@ -93,6 +99,13 @@ const extend = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	});
 const refusal = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
+const railPaper = (transportDocDate: string) => ({
+	mode: 'rail',
+	vehicleNo: null,
+	transportDocNo: 'RR1',
+	transportDocDate,
+	byHand: true,
+});
 
 describe('what an e-way bill allows now (EW1)', () => {
 	it('shows an order’s bill with Update vehicle and Cancel open on 1 Dec, Extend not yet', async () => {
@@ -187,6 +200,67 @@ describe('Update vehicle (EW2)', () => {
 		const typed = setup(bill(), 'eWayBill');
 		await typed.service.partB('edoc_1', partB({ validUntil: '2026-12-06T18:29:59.000Z' }), owner, DEC_1);
 		expect(typed.store.doc?.validUntil).toBe('2026-12-06T18:29:59.000Z');
+	});
+
+	it('takes an end the portal can show: after its making, and an extension’s past the one it has', async () => {
+		const refusedFor = async (action: Promise<unknown>) => {
+			const error = await action.catch((thrown: unknown) => thrown);
+			return ((error as BadRequestException).getResponse() as { issues: unknown[] }).issues[0];
+		};
+		const { service, store, repo, changes, gateway } = setup();
+		const vehicle = (validUntil: string) =>
+			service.partB('edoc_1', partB({ validUntil, byHand: true }), owner, DEC_1);
+		// A year too early: before the bill was made.
+		expect(await refusedFor(vehicle('2025-12-06T18:29:00.000Z'))).toMatchObject({
+			path: 'validUntil',
+			code: 'date_before_event',
+			params: { boundary: '2026-11-30T11:01:00.000Z', event: 'ewb_made' },
+		});
+		const longer = (validUntil: string, byHand = true) =>
+			service.extend('edoc_1', extend({ validUntil, byHand }), owner, DEC_3_6PM);
+		// The end it has already, 3 Dec at 11:59 pm, is no extension; from midnight on it is.
+		for (const validUntil of ['2026-12-03T18:29:00.000Z', '2026-12-03T18:29:59.000Z', '2025-12-05T18:29:00.000Z'])
+			expect(await refusedFor(longer(validUntil))).toMatchObject({
+				path: 'validUntil',
+				code: 'date_before_event',
+				params: { boundary: '2026-12-03T18:30:00.000Z', event: 'ewb_over' },
+			});
+		expect([repo.replace.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
+		// The end it has, sent with a new vehicle, changes nothing and is taken.
+		await vehicle('2026-12-03T18:29:59.000Z');
+		await longer('2026-12-03T18:30:00.000Z');
+		expect(store.doc?.validUntil).toBe('2026-12-03T18:30:00.000Z');
+	});
+
+	it('takes the carrier’s paper of today or older, by either action, and none dated ahead', async () => {
+		const { service, store, repo, changes } = setup();
+		const ways = {
+			partB: (day: string) => service.partB('edoc_1', partB(railPaper(day)), owner, DEC_1),
+			extend: (day: string) =>
+				service.extend(
+					'edoc_1',
+					extend({ ...railPaper(day), validUntil: '2026-12-05T18:29:59.000Z' }),
+					owner,
+					DEC_3_6PM,
+				),
+		};
+		for (const [way, today, ahead] of [
+			['partB', '2026-12-01', '2026-12-02'],
+			['extend', '2026-12-03', '2027-12-03'],
+		] as const) {
+			const refused = await ways[way](ahead).catch((error: unknown) => error);
+			expect((refused as BadRequestException).getResponse()).toMatchObject({
+				issues: [{ code: 'date_after_today', params: { sent: ahead, boundary: today } }],
+			});
+			expect([repo.replace.mock.calls.length, changes]).toEqual([0, []]);
+		}
+		await ways.partB('2026-11-20');
+		expect(store.doc?.partB?.transportDocDate).toBe('2026-11-20');
+		await ways.extend('2026-12-03');
+		expect(store.doc?.partB?.transportDocDate).toBe('2026-12-03');
+		// Moved on by road, it has no such paper: a day sent beside it is dropped, not judged.
+		await service.partB('edoc_1', partB({ transportDocDate: '2027-12-01', byHand: true }), owner, DEC_1);
+		expect(store.doc?.partB?.transportDocDate).toBeNull();
 	});
 
 	it('refuses a bill that ended, one not found, and sending with no connection', async () => {
@@ -386,7 +460,13 @@ describe('Print e-way bill (EW1)', () => {
 		const assets = [{ id: 'ast_pdf', originalStorageKey: 'docs/ewb.pdf' }];
 		const media = { findManyByIds: vi.fn(async () => assets) };
 		const storage = { getUrl: vi.fn((key: string) => `https://cdn.test/${key}`) };
-		const service = new EWayBillActionsService(repo as never, edocs as never, media as never, storage as never);
+		const service = new EWayBillActionsService(
+			repo as never,
+			edocs as never,
+			dateRulesOver(),
+			media as never,
+			storage as never,
+		);
 		expect((await service.actionsFor({ orderId: 'ord_1' }, owner, DEC_1))?.pdfUrl).toBe(
 			'https://cdn.test/docs/ewb.pdf',
 		);
@@ -395,7 +475,13 @@ describe('Print e-way bill (EW1)', () => {
 		expect((await service.actionsFor({ orderId: 'ord_1' }, owner, DEC_1))?.pdfUrl).toBeNull();
 		assets.length = 0;
 		expect((await service.actionsFor({ orderId: 'ord_1' }, owner, DEC_1))?.pdfUrl).toBeNull();
-		const noStorage = new EWayBillActionsService(repo as never, edocs as never, media as never, null);
+		const noStorage = new EWayBillActionsService(
+			repo as never,
+			edocs as never,
+			dateRulesOver(),
+			media as never,
+			null,
+		);
 		expect((await noStorage.actionsFor({ orderId: 'ord_1' }, owner, DEC_1))?.pdfUrl).toBeNull();
 	});
 });
@@ -430,6 +516,7 @@ describe('the E-way bills list’s warning (EW5)', () => {
 		const service = new EWayBillActionsService(
 			{ ...repo, eWayBillsEnding: ending } as never,
 			edocs as never,
+			dateRulesOver(),
 			null,
 			null,
 			orders as never,
@@ -442,7 +529,11 @@ describe('the E-way bills list’s warning (EW5)', () => {
 			['e_transfer', null, 'TR/26-27/000019', 'tr_1'],
 		]);
 		// Without the order and transfer stores nothing is known to be on its way.
-		const bare = new EWayBillActionsService({ ...repo, eWayBillsEnding: ending } as never, edocs as never);
+		const bare = new EWayBillActionsService(
+			{ ...repo, eWayBillsEnding: ending } as never,
+			edocs as never,
+			dateRulesOver(),
+		);
 		expect(await bare.ending(DEC_3_6PM)).toEqual([]);
 		expect(await bare.ending()).toEqual([]);
 	});

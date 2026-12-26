@@ -2207,12 +2207,19 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 			NOW,
 		);
 		const nettedIssued = await netted.service.issue(nettedNote.id, 0, null, NOW);
-		expect(
-			(await netted.service.courierClaim(nettedIssued.id, { ...claim, ledgerId: 'led_cod' }, null, NOW))
-				.courierClaim?.ledgerId,
-		).toBe('led_cod');
+		// A shut month: the day the person accepted goes to the books, the claim keeps the day the money came.
+		const late = await netted.service.courierClaim(
+			nettedIssued.id,
+			{ ...claim, ledgerId: 'led_cod', bookOn: '2026-12-01' },
+			null,
+			NOW,
+		);
+		expect(late.courierClaim).toMatchObject({ ledgerId: 'led_cod', receivedOn: claim.receivedOn });
+		expect(late.courierClaim).not.toHaveProperty('bookOn');
+		expect(netted.posted.at(-1)).toMatchObject({ date: claim.receivedOn, late: { bookOn: '2026-12-01' } });
 		const recorded = await made.service.courierClaim(issued.id, claim, 'adm_1', NOW);
 		expect(recorded.courierClaim).toMatchObject({ ...claim, voucherId: 'jv_3', by: 'adm_1' });
+		expect(made.posted[2]).not.toHaveProperty('late');
 		expect(made.posted[2]).toMatchObject({
 			date: '2026-11-28',
 			source: { type: 'courierClaim' },

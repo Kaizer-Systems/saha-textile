@@ -185,10 +185,20 @@ describe('FormCustomer: the last cases', () => {
 					totalAmount: 10,
 					createdAt: '2026-11-20T10:00:00Z',
 				},
+				{
+					id: 'o3',
+					orderNumber: 'ST-2',
+					status: 'placed',
+					totalAmount: 10,
+					createdAt: '2026-11-13T18:30:00Z',
+					orderedOn: '2026-11-14',
+				},
 			],
 			meta: { total: 1, page: 1, pageSize: 15, totalPages: 1, hasNext: false, hasPrev: false },
 		});
 		expect(page.ordersTable().data[0]?.status).toBe('archived_by_hand');
+		// One keyed later has a day and no time.
+		expect(page.ordersTable().data.map((row) => row.date)).toEqual(['20 Nov 2026, 3:30 pm', '14 Nov 2026']);
 	});
 
 	it('keeps several new addresses in order, edits one in place, and moves the default between them', async () => {

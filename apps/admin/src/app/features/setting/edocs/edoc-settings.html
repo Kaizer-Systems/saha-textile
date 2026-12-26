@@ -98,13 +98,12 @@
 							>
 								{{ 'edoc_enabled_from' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								type="date"
-								id="edoc_enabled_from"
-								[ngModel]="enabledFrom()"
-								(ngModelChange)="enabledFrom.set($event)"
+							<app-date-box
+								boxId="edoc_enabled_from"
+								field="edocs.eInvoiceEnabledFrom"
+								[saved]="s.eInvoiceEnabledFrom"
 								[disabled]="!canEdit()"
+								[(value)]="enabledFrom"
 							/>
 							<small class="help-text d-block">{{ 'edoc_enabled_from_help' | transloco }}</small>
 						</div>

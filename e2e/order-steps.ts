@@ -1,4 +1,8 @@
-import { type AdminApi, indianToday, type Json } from './business-setup';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+import { type AdminApi, indianToday, type Json, UPI_METHOD } from './business-setup';
+import { withDatabase } from './database';
+import { ADMIN, typeInPicker } from './support';
 
 /**
  * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
@@ -86,6 +90,26 @@ export async function placeOrder(
 		body(paid(quote.totals.totalINR)),
 	);
 	return placed.order?.id ?? (placed.id as string);
+}
+
+/**
+ * Create order on its screens, up to its last button: one piece for a seeded shopper, paid in full by UPI. Hands back
+ * the button that places it.
+ */
+export async function checkoutByUpi(page: Page, customerId: string, reference: string): Promise<Locator> {
+	await page.goto(`${ADMIN}/order/create`);
+	await page.waitForLoadState('networkidle');
+	const buyer = await withDatabase((db) => db.collection('customers').findOne({ _id: customerId as never }));
+	await page.locator('app-order-buyer-card .select2-selection').click();
+	await typeInPicker(page, String(buyer?.['email']));
+	await page.locator('.select2-results__option', { hasText: String(buyer?.['email']) }).click();
+	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
+	await expect(page.locator('.cart-listing li')).toHaveCount(1);
+	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
+	await page.locator(`#pay_${UPI_METHOD}`).check();
+	await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
+	await page.locator('#pay_ref_ck').fill(reference);
+	return page.locator('button.payment-btn');
 }
 
 /** One step of an order's status, over its newest revision. */

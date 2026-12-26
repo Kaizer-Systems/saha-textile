@@ -79,7 +79,9 @@ At checkout the order's card keeps the mobile as E.164 (`+919830012345`), and th
 
 The amount is any multiple of 100 in the shop's currency. Its rupee value must lie within Settings › Gift cards' **Other amount** range (₹500 to ₹50,000 by default). In another currency the card holds the rupee value at the day's rate, as every price does: the smallest rupee figure that converts back to the typed amount exactly. A typed amount that isn't a multiple of 100 is refused with the hundreds on either side.
 
-The card goes in the bag as its own line: product `gift-card`, its design as the variation, quantity 1. At checkout it becomes one of the order's `giftCards`, kept apart from the order's lines, so no stock, parcel, tax invoice or return touches it. The order's total counts it (`OrderBalance.giftCardsINR`). A card set for a moment in the past is refused (`gift_card_send_time_past`).
+The card goes in the bag as its own line: product `gift-card`, its design as the variation, quantity 1. At checkout it becomes one of the order's `giftCards`, kept apart from the order's lines, so no stock, parcel, tax invoice or return touches it. The order's total counts it (`OrderBalance.giftCardsINR`).
+
+**The day it goes.** A card can be set to go at any moment still to come, up to the end of the furthest day a plan may have: the **Planning horizon** of [Settings › Date rules](../admin/date-rules.md), 12 months from today at the start. The page's day box ends on that day (`sendUntil` on the page's own answer) and says it when a later one is typed ("Pick a day up to 26 Dec 2027."). The server asks the same rule (`giftCard.sendAt`) when the card goes in the bag and again at the checkout: a moment gone is refused with `gift_card_send_time_past`, one past the last day with `date_beyond_horizon`.
 
 ## Issuing and sending
 

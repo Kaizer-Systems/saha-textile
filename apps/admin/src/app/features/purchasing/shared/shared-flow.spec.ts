@@ -184,7 +184,7 @@ describe('ReasonPopup', () => {
 			label: 'l',
 			confirm: 'c',
 			act: vi.fn(),
-			day: { label: 'd', min: '2026-12-01', max: '2026-12-25', value },
+			day: { label: 'd', field: 'setOff.undoneOn', record: 'biz_1', value },
 		});
 		page.reason.set('Wrong business');
 		expect(page.canConfirm()).toBe(true);

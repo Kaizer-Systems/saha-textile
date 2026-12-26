@@ -402,6 +402,8 @@ export const OrderHistoryEntry = z.object({
 		'moneyLeft',
 		/** A counter bill's salesman was changed (from → to names), with the reason (Salesman and commission brief). */
 		'salesman',
+		/** Date rules: the day to ship on or after was set, changed (from → to days) or cleared (no `to`). */
+		'shipOnOrAfter',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
@@ -676,6 +678,28 @@ export const Order = z.object({
 		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
+	/**
+	 * Date rules (Part 9): the day of an order keyed after it was taken, as staff chose it at the last step. `createdAt`
+	 * is then that day's first moment in India, so everything that follows the order's day follows this one; its time is
+	 * not known, so none is shown or counted. The moment it was keyed stays in its history and the audit log. Left out:
+	 * the order was keyed as it was taken. Set once, never changed.
+	 */
+	orderedOn: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.optional(),
+	/**
+	 * Date rules (Part 9, QD): the customer asked to have the pieces no sooner than this day in India. A plan: checking,
+	 * packing or shipping before it warns and refuses nothing. Null or left out: any day. Who set it, and when, is in the
+	 * history. Not `holdUntil`, the checkout's own hold of the stock.
+	 */
+	shipOnOrAfter: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
+		.nullable()
+		.optional(),
 	createdAt: IsoDateTime.optional(),
 	updatedAt: IsoDateTime.optional(),
 });

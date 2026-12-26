@@ -157,8 +157,10 @@ import { refuseStale } from '../orders-setup/orders-audit';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { courierClaimFacts } from '../date-rules/records-money';
+import { cameBackFacts } from '../date-rules/records-order-papers';
 import { gstLaw } from '../gst/gst-law-entries';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -1163,11 +1165,12 @@ export class ReturnsService {
 
 	/**
 	 * D14.2 (a): the courier's compensation for a lost or damaged parcel, once it lands: Other income (outside GST)
-	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched.
+	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched. Money that
+	 * came in a shut month goes into the books on the first open day, once the person accepts it, as other money does.
 	 */
 	async courierClaim(
 		id: string,
-		write: CourierClaimWrite,
+		{ bookOn, ...write }: CourierClaimWrite,
 		actorId: string | null,
 		now = new Date(),
 		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
@@ -1202,6 +1205,7 @@ export class ReturnsService {
 					source: { type: 'courierClaim', id: note.id, number: note.number },
 					idempotencyKey: `courierClaim:${note.id}`,
 					mayPostWhenClosed,
+					...(bookOn ? { late: { bookOn } } : {}),
 				},
 				context,
 				actorId,
@@ -1921,9 +1925,10 @@ export class ReturnsService {
 		write: CreditNoteRefundUndoWrite,
 		actorId: string | null,
 		now = new Date(),
-		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
-		mayPostWhenClosed = false,
+		/** What the signed-in person's rights change about the day (from the session, never from the id; A-22). */
+		person: DatePerson | null = null,
 	): Promise<CreditNote> {
+		const mayPostWhenClosed = !!person?.mayPostWhenClosed;
 		const note = await this.creditNote(id);
 		const today = istDay(now);
 		const on = write.how === 'never_left' ? today : write.on;
@@ -1931,9 +1936,13 @@ export class ReturnsService {
 		const refund = note.refund;
 		if (!refund || refund.status !== 'paid')
 			throw new ConflictException(accountsRefusal('credit_note_refund_undo_not_paid'));
-		const paidOn = istDay(new Date(refund.paidAt ?? note.issuedAt ?? note.createdAt));
-		if (on < paidOn || on > today)
-			throw new BadRequestException(accountsRefusal('credit_note_refund_undo_date_range'));
+		if (write.how === 'came_back')
+			await this.dates?.check('refundUndo.cameBackOn', on, {
+				person,
+				record: cameBackFacts(note),
+				now,
+				path: 'on',
+			});
 		const checks = await this.undoChecksFor(note, on, mayPostWhenClosed);
 		if (!checks.offered.includes(write.how)) {
 			const why = checks.debitNote

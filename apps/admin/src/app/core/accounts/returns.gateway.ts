@@ -90,8 +90,8 @@ export class ReturnsGateway {
 		return this.http.post<CreditNote>(this.note(id, '/cancel'), { reason });
 	}
 	/** B7-ED5: what Reverse this refund checks, for the day the books would date it. */
-	refundUndoChecks(id: string, on: string): Observable<CreditNoteRefundUndoChecks> {
-		return this.http.get<CreditNoteRefundUndoChecks>(this.note(id, '/refund-undo'), { params: { on } });
+	refundUndoChecks(id: string, on?: string): Observable<CreditNoteRefundUndoChecks> {
+		return this.http.get<CreditNoteRefundUndoChecks>(this.note(id, '/refund-undo'), { params: on ? { on } : {} });
 	}
 	/** B7-ED5: reverse a paid refund; the pop-up words its own refusals. */
 	undoRefund(id: string, write: CreditNoteRefundUndoWrite): Observable<CreditNote> {

@@ -20,6 +20,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
+import { datePersonOf } from '../date-rules/date-person';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -411,7 +412,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundUndoWrite)) body: CreditNoteRefundUndoWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.undoRefund(id, body, principal?.userId ?? null, new Date(), mayPostWhenClosed(principal));
+		return this.returns.undoRefund(id, body, principal?.userId ?? null, new Date(), datePersonOf(principal));
 	}
 
 	@AtPlace('creditNote', 'act')

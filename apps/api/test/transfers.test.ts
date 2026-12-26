@@ -1,3 +1,4 @@
+import type { BadRequestException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { StockTransfer } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,8 @@ import type { EWayBillChange } from '../src/edocs/edocs.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
+import { dateRulesCopy } from './date-rules-copy';
+import { refusedDay } from './date-rules-memory';
 import { hsnRateTemplates } from './hsn-rates-memory';
 
 /** Stock transfers between locations (accounts brief N1–N8). */
@@ -146,6 +149,8 @@ function setup(
 		booksLocked?: boolean;
 		/** The GSTIN on Settings › Shop details (none when left out): its registration is the home registration. */
 		homeGstin?: string;
+		/** What Settings › Date rules holds: twelve months ahead when left out. */
+		dates?: Parameters<typeof dateRulesCopy>[0];
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -288,6 +293,7 @@ function setup(
 			},
 		} as never,
 		hsnRateTemplates,
+		dateRulesCopy(options.dates),
 		{ get: async () => (options.homeGstin ? { gstin: options.homeGstin } : null) } as never,
 		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock), `threshold` standing in for it.
 		(options.noEdocs
@@ -354,23 +360,32 @@ async function packing(s: ReturnType<typeof setup>, write = ask()) {
 }
 
 describe('asking for stock (N2)', () => {
-	it('takes a Needed by from today up to 30 days ahead, or none (locations brief §8b)', async () => {
-		const s = setup();
-		// NOW is 24 Nov 2026 in India: 24 Nov and 24 Dec are the ends of the range.
-		await expect(s.service.request(ask({ neededBy: '2026-11-23' }), s.principal, NOW)).rejects.toThrow(
-			'transfer_needed_by_range',
-		);
-		await expect(s.service.request(ask({ neededBy: '2026-12-25' }), s.principal, NOW)).rejects.toThrow(
-			'transfer_needed_by_range',
-		);
-		expect((await s.service.request(ask({ neededBy: '2026-11-24' }), s.principal, NOW)).neededBy).toBe(
-			'2026-11-24',
-		);
-		expect((await s.service.request(ask({ neededBy: '2026-12-24' }), s.principal, NOW)).neededBy).toBe(
-			'2026-12-24',
-		);
-		expect((await s.service.request(ask({ neededBy: null }), s.principal, NOW)).neededBy).toBeNull();
-	});
+	it.each(['request', 'send'] as const)(
+		'%s takes a Needed by from today to the planning horizon, or none',
+		async (way) => {
+			// NOW is 24 Nov 2026 in India, and the company plans two months ahead.
+			const s = setup({ dates: { now: { horizonMonths: 2 } } });
+			const day = async (neededBy: string | null) =>
+				(await s.service[way](ask({ neededBy }), s.principal, NOW)).neededBy;
+			const refused = async (neededBy: string) =>
+				(await day(neededBy).catch((error: unknown) => error)) as BadRequestException;
+			for (const [neededBy, code, boundary] of [
+				['2026-11-23', 'date_before_now', '2026-11-24'],
+				['2027-01-25', 'date_beyond_horizon', '2027-01-24'],
+				// 2027 picked for 2026.
+				['2027-11-24', 'date_beyond_horizon', '2027-01-24'],
+			] as const)
+				expect((await refused(neededBy)).getResponse()).toMatchObject({
+					issues: [
+						{ code, path: 'neededBy', params: { field: 'transfer.neededBy', sent: neededBy, boundary } },
+					],
+				});
+			expect([s.store.size, s.moves]).toEqual([0, []]);
+			expect(await day('2026-11-24')).toBe('2026-11-24');
+			expect(await day('2027-01-24')).toBe('2027-01-24');
+			expect(await day(null)).toBeNull();
+		},
+	);
 
 	it('numbers the request with its items as they are now, for an order or for the location', async () => {
 		const s = setup();
@@ -1366,7 +1381,7 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 		const edocs = edocsStandIn();
 		const s = setup({ edocs });
 		const t = await packing(s);
-		// Save keeps whatever is typed, half or whole, so packing can stop half way.
+		// Save keeps whatever is there, half or whole, so packing can stop half way.
 		const half = await s.service.pack(
 			t.id,
 			pack(t, {
@@ -1381,8 +1396,6 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 		expect([half.ewayBillMadeAt, half.ewayBillValidUntil, half.ewayBillPdfId]).toEqual([null, null, null]);
 		const tries: [Record<string, unknown>, string][] = [
 			[{ ewayBillValidUntil: null }, 'eway_bill_dates_missing'],
-			[{ ewayBillMadeAt: '2026-11-24T06:30:00.000Z' }, 'eway_bill_dates_wrong'],
-			[{ ewayBillValidUntil: '2026-11-24T04:00:00.000Z' }, 'eway_bill_dates_wrong'],
 			[
 				{ ewayBillMadeAt: '2026-11-22T05:00:00.000Z', ewayBillValidUntil: '2026-11-23T18:29:00.000Z' },
 				'eway_bill_ended',
@@ -1392,6 +1405,35 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 			await expect(
 				s.service.pack(t.id, pack(half, { ewayBillNumber: '341012345678', ...patch }), s.principal, NOW),
 			).rejects.toThrow(`transfer_cannot_dispatch:${code}`);
+		// It was 24 Nov, 11:30 am in India: not made later than now, nor a year on, and its end lies after its making. A save
+		// half way says so as Dispatch does.
+		const wrong: [Record<string, unknown>, Record<string, unknown>][] = [
+			[
+				{ ewayBillMadeAt: '2026-11-24T06:01:00.000Z' },
+				{ code: 'date_after_today', field: 'transfer.ewayBillMadeAt', path: 'ewayBillMadeAt' },
+			],
+			[
+				{ ewayBillMadeAt: '2027-11-24T05:00:00.000Z', ewayBillValidUntil: '2027-11-25T18:29:00.000Z' },
+				{ code: 'date_after_today', field: 'transfer.ewayBillMadeAt', path: 'ewayBillMadeAt' },
+			],
+			[
+				{ ewayBillValidUntil: '2026-11-24T05:00:00.000Z' },
+				{ code: 'date_before_start', field: 'transfer.ewayBillValidUntil', path: 'ewayBillValidUntil' },
+			],
+		];
+		for (const [patch, refused] of wrong)
+			for (const dispatch of [false, true])
+				expect(
+					await refusedDay(
+						s.service.pack(
+							t.id,
+							pack(half, { ewayBillNumber: '341012345678', ...patch, dispatch }),
+							s.principal,
+							NOW,
+						),
+					),
+				).toMatchObject(refused);
+		expect(s.store.get(t.id)).toMatchObject({ status: 'packing', ewayBillMadeAt: null, ewayBillValidUntil: null });
 		const sent = await s.service.pack(
 			t.id,
 			pack(half, { ewayBillNumber: '341012345678', ewayBillPdfId: 'ast_ewb_pdf' }),
@@ -1462,9 +1504,13 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 				...patch,
 			}) as never;
 		// The same checks as Dispatch.
-		await expect(
-			s.service.enterEWayBill(sent.id, write({ ewayBillMadeAt: '2026-11-24T07:00:00.000Z' }), s.principal, NOW),
-		).rejects.toThrow('transfer_eway_bill:eway_bill_dates_wrong');
+		for (const [patch, code] of [
+			[{ ewayBillMadeAt: '2026-11-24T07:00:00.000Z' }, 'date_after_today'],
+			[{ ewayBillValidUntil: '2026-11-24T05:30:00.000Z' }, 'date_before_start'],
+		] as const)
+			expect(await refusedDay(s.service.enterEWayBill(sent.id, write(patch), s.principal, NOW))).toMatchObject({
+				code,
+			});
 		await expect(
 			s.service.enterEWayBill(
 				sent.id,

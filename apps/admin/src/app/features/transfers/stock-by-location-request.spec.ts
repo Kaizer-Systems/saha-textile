@@ -1,4 +1,4 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, type HttpErrorResponse } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -6,8 +6,6 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
-import { addDays } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,8 +16,7 @@ import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { RequestPopup } from './request-popup';
-import { NEEDED_BY_DAYS, piecesWords, RequestReviewPopup, type AskedStore } from './request-review-popup';
+import { piecesWords, RequestReviewPopup, type AskedStore } from './request-review-popup';
 import { StockByLocationPage } from './stock-by-location';
 import transferRoutes from './transfers.routes';
 
@@ -383,9 +380,9 @@ describe('the request review (§8b)', () => {
 		).toBe('tr_multi_pieces{"count":3} + 1 m');
 	});
 
-	it('groups the items by store, keeps Needed by within 30 days, and sends one request per store', async () => {
+	it('groups the items by store, and sends one request per store with the day it is needed by', async () => {
 		const requestEach = vi.fn(async (writes: { fromLocationId: string }[]) =>
-			writes.map((write) => ({ write, sent: { id: 'tr' }, problem: null })),
+			writes.map((write) => ({ write, sent: { id: 'tr' }, problem: null, error: null })),
 		);
 		const { fixture, page, active } = mount(RequestReviewPopup, { requestEach });
 		await page.send();
@@ -393,21 +390,12 @@ describe('the request review (§8b)', () => {
 		page.open({ toId: 'mad', toName: 'Madhyamgram', stores: stores() });
 		await settle(fixture);
 		expect(fixture.nativeElement.querySelector('#tr_review_bar')).not.toBeNull();
-		expect(page.today).toBe(todayInIndia());
-		expect(NEEDED_BY_DAYS).toBe(30);
-		expect(page.lastDay > page.today).toBe(true);
 		expect(page.blockWords(stores()[0] as AskedStore)).toBe('tr_review_block');
 		expect(page.blockWords(stores()[1] as AskedStore)).toBe('tr_review_block');
 		expect(page.text(25, 'metre')).toBe('2.5 m');
 		expect(page.problemOf('bar')).toBeNull();
-		expect(page.dateOk()).toBe(true);
-		page.neededBy.set('2000-01-01');
-		expect(page.dateOk()).toBe(false);
-		await page.send();
-		expect(requestEach).not.toHaveBeenCalled();
-		page.neededBy.set('9999-01-01');
-		expect(page.dateOk()).toBe(false);
-		page.neededBy.set(page.lastDay);
+		// A day that can't be used stops it: features/order/money-days.spec.ts.
+		page.neededBy.set('2026-12-20');
 		page.note.set('  For a wedding  ');
 		page.busy.set(true);
 		await page.send();
@@ -422,11 +410,11 @@ describe('the request review (§8b)', () => {
 					{ variantId: 'v_kan', quantity: 2 },
 					{ variantId: 'v_mul', quantity: 25 },
 				],
-				neededBy: page.lastDay,
+				neededBy: '2026-12-20',
 				forOrderId: null,
 				note: 'For a wedding',
 			},
-			expect.objectContaining({ fromLocationId: 'hin', neededBy: page.lastDay }),
+			expect.objectContaining({ fromLocationId: 'hin', neededBy: '2026-12-20' }),
 		]);
 		expect(active.close).toHaveBeenCalledWith({ sent: ['bar', 'hin'], all: true });
 	});
@@ -437,11 +425,8 @@ describe('the request review (§8b)', () => {
 			writes.map((write) => ({
 				write,
 				sent: sentIds.includes(write.fromLocationId) ? { id: 'tr' } : null,
-				problem: sentIds.includes(write.fromLocationId)
-					? null
-					: write.fromLocationId === 'hin'
-						? 'transfer_needed_by_range'
-						: null,
+				problem: null,
+				error: write.fromLocationId === 'hin' ? { error: { message: 'transfer_not_enough_stock:KAN' } } : null,
 			})),
 		);
 		const { page, active } = mount(RequestReviewPopup, { requestEach });
@@ -453,7 +438,7 @@ describe('the request review (§8b)', () => {
 		await page.send();
 		expect(active.close).not.toHaveBeenCalled();
 		expect(page.stores().map((s) => s.id)).toEqual(['hin', 'kan']);
-		expect(page.problemOf('hin')).toEqual(transferProblemKey('transfer_needed_by_range'));
+		expect(page.problemOf('hin')).toEqual(transferProblemKey('transfer_not_enough_stock:KAN'));
 		expect(page.problemOf('kan')).toEqual(transferProblemKey('cash_failed'));
 		expect(page.sentNote()).toBe('tr_request_sent_one');
 		expect(page.neededBy()).toBe('');
@@ -467,7 +452,7 @@ describe('the request review (§8b)', () => {
 
 	it('closes with nothing sent: Back dismisses, and a review where nothing went says nothing', async () => {
 		const requestEach = vi.fn(async (writes: { fromLocationId: string }[]) =>
-			writes.map((write) => ({ write, sent: null, problem: 'boom' })),
+			writes.map((write) => ({ write, sent: null, problem: 'boom', error: null })),
 		);
 		const { page, active } = mount(RequestReviewPopup, { requestEach });
 		page.open({ toId: 'mad', toName: 'Madhyamgram', stores: stores() });
@@ -479,12 +464,6 @@ describe('the request review (§8b)', () => {
 		page.stores.set([]);
 		await page.send();
 		expect(requestEach).toHaveBeenCalledTimes(1);
-	});
-
-	it('keeps the single request popup’s Needed by within the same days', () => {
-		const { page } = mount(RequestPopup, { request: vi.fn() });
-		expect(page.today).toBe(todayInIndia());
-		expect(page.lastDay).toBe(addDays(todayInIndia(), NEEDED_BY_DAYS));
 	});
 });
 
@@ -510,7 +489,7 @@ describe('the transfers gateway’s requests, one per store (§8b)', () => {
 		);
 		expect(calls).toHaveLength(3);
 		calls[0]?.flush({ id: 'tr1' });
-		calls[1]?.flush({ message: 'transfer_needed_by_range' }, { status: 400, statusText: 'Bad Request' });
+		calls[1]?.flush({ message: 'transfer_not_enough_stock:KAN' }, { status: 400, statusText: 'Bad Request' });
 		calls[2]?.error(new ProgressEvent('error'));
 		const result = await answers;
 		expect(result.map((r) => [r.write.fromLocationId, r.sent?.id ?? null])).toEqual([
@@ -519,12 +498,10 @@ describe('the transfers gateway’s requests, one per store (§8b)', () => {
 			['kan', null],
 		]);
 		expect(result[0]?.problem).toBeNull();
-		expect(typeof result[1]?.problem).toBe('string');
+		expect(result[1]?.problem).toBe('transfer_not_enough_stock:KAN');
+		// The refusal itself comes along, for the figures or the day it names.
+		expect(result.map(({ error }) => (error as HttpErrorResponse | null)?.status ?? null)).toEqual([null, 400, 0]);
 		expect(result[2]?.problem).toBe('cash_failed');
-		expect(transferProblemKey('transfer_needed_by_range')).toEqual({
-			key: 'tr_problem_transfer_needed_by_range',
-			params: {},
-		});
 		http.verify();
 	});
 });

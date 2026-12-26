@@ -654,11 +654,32 @@ describe('placing the order', () => {
 	it('posts a payment typed at checkout to the books with the order, and one on its way without a receipt', async () => {
 		const { svc, payments, books, created } = harness({ books: true });
 		await svc.create(input(typed(true)), actor, rights, NOW);
-		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], created[0], { tx: 1 }, 'adm_1');
+		expect(books.paymentReceived).toHaveBeenCalledWith(payments[0], created[0], { tx: 1 }, 'adm_1', {
+			keepCustomerPayment: true,
+		});
 		const waiting = harness({ books: true });
 		await waiting.svc.create(input(typed(false)), actor, rights, NOW);
 		expect(waiting.payments[0]).toMatchObject({ state: 'pending', receivedOn: null, receiptNumber: null });
 		expect(waiting.created[0]?.paymentStatus).toBe('pending_at_bank');
+	});
+
+	it('hands the books the day accepted for a shut month, for the payment typed alone, and the person’s right there', async () => {
+		const { payment } = typed(true) as { payment: object };
+		const paid = { method: 'manual', payment: { ...payment, amountINR: 1_000, bookOn: '2026-11-18' } } as never;
+		const h = harness({ walletBalance: 500, books: true });
+		await h.svc.create(
+			input(paid, { buyer: toPerson, useWallet: true } as never),
+			{ ...actor, mayPostWhenClosed: true },
+			rights,
+			NOW,
+		);
+		expect(h.payments.map(({ method }) => method)).toEqual(['upi', 'wallet']);
+		const how = { keepCustomerPayment: true, mayPostWhenClosed: true };
+		expect(h.books.paymentReceived.mock.calls.map((call) => (call as unknown[])[4])).toEqual([
+			{ ...how, bookOn: '2026-11-18' },
+			// The wallet's own entry is of today.
+			{ ...how, bookOn: null },
+		]);
 	});
 
 	it('takes a new order number when one is taken, and gives up after five tries', async () => {

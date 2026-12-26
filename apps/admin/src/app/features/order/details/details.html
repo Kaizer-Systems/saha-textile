@@ -132,7 +132,31 @@
 							</button>
 						</div>
 					</div>
-					@if (o.status !== 'open') {
+					@if (d.shipAfter && (mayPlan() || d.shipAfter.day)) {
+					<!-- Date rules QD (approved picture): when the customer asks to wait; it saves as it is picked or cleared. -->
+					<div
+						class="d-flex align-items-center mb-2 flex-wrap gap-3"
+						appActsAt
+					>
+						<label
+							class="form-label-title mb-0"
+							for="ship_after"
+						>
+							{{ 'ord_ship_after' | transloco }}
+						</label>
+						<app-date-box
+							boxId="ship_after"
+							field="order.shipOnOrAfter"
+							[record]="o.id"
+							[saved]="o.shipOnOrAfter"
+							[disabled]="!mayPlan() || busy() !== null"
+							[(value)]="shipDay"
+							(valueChange)="shipOnOrAfter(o, $event)"
+						/>
+					</div>
+					@if (shipAfterNote(); as asked) {
+					<p class="help-text">{{ 'ord_ship_after_note' | transloco: asked }}</p>
+					} } @if (o.status !== 'open') {
 					<div class="mb-4">
 						<div class="tracking-panel">
 							<ul #strip>
@@ -310,6 +334,7 @@
 				 status, so a note that is invoiced or closed stays on the page as its folded line (OA-02). -->
 			<app-order-stock-out-notes
 				[orderId]="o.id"
+				[order]="d"
 				[expected]="packing()"
 				[invoicesOff]="detail()?.taxInvoicesOff === true"
 				(makeInvoice)="openInvoice($event)"

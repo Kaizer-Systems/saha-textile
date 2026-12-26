@@ -1,4 +1,11 @@
-import { type AuditLog, DateRulesSettings, Order, OrderSettings, type Shipment } from '@saha-textile/contracts';
+import {
+	type AuditLog,
+	DateRulesSettings,
+	Order,
+	OrderSettings,
+	type Shipment,
+	type TaxInvoice,
+} from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
@@ -57,7 +64,7 @@ const order = () =>
 	});
 
 /** The real check on its own facts; everything else of the step is the least it needs. */
-function build() {
+function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvoice> | null = null) {
 	let stored: Order = order();
 	const parcels: Shipment[] = [];
 	const audit: AuditLog[] = [];
@@ -95,7 +102,9 @@ function build() {
 	put(11, { check: async (input: object) => input });
 	put(12, { withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) });
 	put(13, { release: async () => undefined, sell: async () => new Map() });
+	put(17, { enabled: async () => true, currentFor: async () => null, issueAtDispatch: async () => atDispatch });
 	put(19, { append: async (row: AuditLog) => void audit.push(row) });
+	put(24, { listForOrder: async () => invoices });
 	put(42, dates);
 	const service = new AdminOrdersService(...(parts as ConstructorParameters<typeof AdminOrdersService>));
 
@@ -199,6 +208,46 @@ describe('the day a parcel left', () => {
 				lateKind: 'delivery',
 			},
 		]);
+	});
+
+	it('is accepted before the day of its invoice, and listed once by that name with the GST on it', async () => {
+		// ₹1,000 a saree, 5% GST in the price: 952.38 + 23.81 + 23.81. Left on the 5th, invoiced at the check on the 7th.
+		const taxed = (lineId: string) => ({ lineId, quantity: 1, cgstINR: 23.81, sgstINR: 23.81, igstINR: 0 });
+		const invoice = {
+			id: 'inv_7',
+			number: 'INV/26-27/000007',
+			date: '2026-05-07',
+			status: 'issued',
+			lines: [taxed('a'), taxed('b')],
+		} as unknown as TaxInvoice;
+		const row = {
+			action: 'order.shipped_before_invoice',
+			by: 'adm_1',
+			orderNumber: 'ST-2605-000018',
+			parcel: 'ST-2605-000018/P1',
+			invoices: 'INV/26-27/000007 (2026-05-07)',
+			taxINR: 47.62,
+			date: '2026-05-05',
+			keyedLate: 3,
+			lateKind: 'delivery',
+		};
+		const { ship, another, parcels, listed } = build([invoice]);
+		await ship('2026-05-05', ['a']);
+		expect(parcels[0]?.shippedOn).toBe('2026-05-05');
+		expect(listed()).toEqual([row]);
+		// The other saree left on the invoice's own day: late to be keyed, not before its invoice.
+		await another('2026-05-07');
+		expect(listed().slice(1)).toMatchObject([{ action: 'order.shipped_on', date: '2026-05-07', keyedLate: 1 }]);
+
+		// The older way: the invoice is made as the parcel is keyed, today.
+		const made = { ...invoice, id: 'inv_8', number: 'INV/26-27/000008', date: '2026-05-08' };
+		const older = build([], made);
+		await older.ship('2026-05-05', ['a']);
+		expect(older.listed()).toEqual([{ ...row, invoices: 'INV/26-27/000008 (2026-05-08)' }]);
+		// The invoice it hands back is one of the order's own already: named once.
+		const tied = build([invoice], invoice);
+		await tied.ship('2026-05-05', ['a']);
+		expect(tied.listed()).toEqual([row]);
 	});
 
 	it('is checked and listed for another parcel the same way', async () => {

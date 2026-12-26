@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateSaid } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, refusalValues } from '@core/purchasing/purchasing-format';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
@@ -67,7 +68,9 @@ export class TransfersGateway {
 	 */
 	async requestEach(
 		writes: readonly TransferRequestWrite[],
-	): Promise<Array<{ write: TransferRequestWrite; sent: StockTransfer | null; problem: string | null }>> {
+	): Promise<
+		Array<{ write: TransferRequestWrite; sent: StockTransfer | null; problem: string | null; error: unknown }>
+	> {
 		const answers = await Promise.allSettled(
 			writes.map((write) => firstValueFrom(this.http.post<StockTransfer>(this.api(), write, QUIET))),
 		);
@@ -75,6 +78,8 @@ export class TransfersGateway {
 			write: writes[index] as TransferRequestWrite,
 			sent: answer.status === 'fulfilled' ? answer.value : null,
 			problem: answer.status === 'rejected' ? apiProblem(answer.reason, 'cash_failed') : null,
+			/** The refusal whole, for the figures and the day it names (`transferProblem`). */
+			error: answer.status === 'rejected' ? answer.reason : null,
 		}));
 	}
 
@@ -158,8 +163,6 @@ const TRANSFER_CODES = new Set([
 	// REQUEST-37: goods leaving the State need a GST registration at each end.
 	'transfer_sender_unregistered',
 	'transfer_receiver_unregistered',
-	// Part 7 (§8b): Needed by is today up to 30 days ahead.
-	'transfer_needed_by_range',
 	// B7-ED5: cancelling in transit and Transfer back, refused here as in the pop-ups.
 	'transfer_undo_received',
 	'transfer_undo_branch_invoice',
@@ -175,7 +178,6 @@ const TRANSFER_CODES = new Set([
 	'transfer_claim_settled',
 	'transfer_claim_too_much',
 	'transfer_claim_amount',
-	'transfer_claim_date_range',
 	'transfer_claim_needs_cash_or_bank',
 	'transfer_claim_entry_unknown',
 	'transfer_claim_entry_undone',
@@ -194,7 +196,7 @@ export function transferProblemKey(
 	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
 	const [code, what = ''] = message.split(':');
 	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
-	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_dates_wrong, eway_bill_ended).
+	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_ended).
 	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
 	// How many are free at the sender now, where the API counted them.
 	if (code === 'transfer_not_enough_stock' && values['free'] !== undefined)
@@ -219,6 +221,9 @@ export function transferProblem(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate'>,
 ): { key: string; params: Record<string, string> } {
+	// A refused day says which days work, in the calendar's own words.
+	const day = dateSaid(error, (key, values) => transloco.translate(key, values));
+	if (day) return day;
 	const message = apiProblem(error, 'cash_failed');
 	const params = apiIssueParams(error);
 	const known = transferProblemKey(

@@ -11,12 +11,12 @@
 				>
 					{{ 'counter_summary_day' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="summary_date"
-					type="date"
-					[ngModel]="date()"
-					(ngModelChange)="date.set($event)"
+				<app-date-box
+					boxId="summary_date"
+					field="counterSummary.date"
+					[required]="true"
+					[filled]="true"
+					[(value)]="date"
 				/>
 			</div>
 			@if ((here.data()?.stores?.length ?? 0) > 1) {

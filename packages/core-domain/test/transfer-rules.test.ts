@@ -219,7 +219,7 @@ describe('why Dispatch is off (N5)', () => {
 		).toEqual([]);
 	});
 
-	it('keeps a typed e-way bill only with its two dates, in order, and not yet ended (EW6B, EB-D6)', () => {
+	it('keeps a typed e-way bill only with its two dates, and not yet ended (EW6B, EB-D6)', () => {
 		const typed = (madeAt: string | null | undefined, validUntil: string | null | undefined, now = NOW) =>
 			transferEWayBillProblem({ ewayBillNumber: '14102345679012', madeAt, validUntil, now });
 		expect(transferEWayBillProblem({ ewayBillNumber: ' ', madeAt: null, validUntil: null, now: NOW })).toBeNull();
@@ -229,16 +229,12 @@ describe('why Dispatch is off (N5)', () => {
 			'eway_bill_dates_missing',
 			'eway_bill_dates_missing',
 		]);
-		// Made later than now, or valid until not after made on.
-		expect([typed('2026-12-01T11:05:00.000Z', VALID), typed(MADE, MADE)]).toEqual([
-			'eway_bill_dates_wrong',
-			'eway_bill_dates_wrong',
-		]);
-		// Ended: at its very minute, and after.
-		expect([typed(MADE, VALID, VALID), typed(MADE, VALID, '2026-12-03T00:00:00.000Z')]).toEqual([
-			'eway_bill_ended',
-			'eway_bill_ended',
-		]);
+		// Its last minute, 11:59 pm, counts in full; ended at midnight, and after.
+		expect(typed(MADE, VALID, '2026-12-02T18:29:59.999Z')).toBeNull();
+		expect([
+			typed(MADE, VALID, '2026-12-02T18:30:00.000Z'),
+			typed(MADE, VALID, '2026-12-03T00:00:00.000Z'),
+		]).toEqual(['eway_bill_ended', 'eway_bill_ended']);
 		// Under the threshold a number typed anyway still needs its dates; Dispatch names the dates, not the number.
 		expect(
 			dispatchBlockers({

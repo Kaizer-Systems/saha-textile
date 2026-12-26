@@ -98,6 +98,7 @@ export class AdminCustomersService {
 			status: order.status,
 			totalAmount: order.totalINR,
 			createdAt: order.createdAt ?? new Date().toISOString(),
+			...(order.orderedOn ? { orderedOn: order.orderedOn } : {}),
 		}));
 
 		return {

@@ -188,6 +188,8 @@ describe('recording a refund made in PayPal', () => {
 		expect(notesSaved[0]?.[1]).toMatchObject({
 			status: 'paid',
 			method: 'paypal',
+			// PayPal's own day in India, not the moment it was recorded.
+			paidAt: new Date(`${record.date}T00:00:00+05:30`).toISOString(),
 			reference: '8AB12345CD678901E',
 			amount: 94.34,
 			voucherId: 'jv_7',

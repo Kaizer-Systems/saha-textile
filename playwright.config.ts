@@ -11,10 +11,10 @@ const RACES = /\.race\.spec\.ts$/;
  * shop: they run in their own project (`admin-tax-invoices`).
  */
 const TAX_INVOICES =
-	/[\\/](orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
+	/[\\/](order-days|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
 /** The specs that date the books: they run in their own project (`admin-money-screens`), after those that sell. */
-const MONEY_SCREENS = /[\\/](business-set-off|money-screens|party-money|tds-payments)\.admin\.spec\.ts$/;
+const MONEY_SCREENS = /[\\/](business-set-off|eway-times|money-screens|party-money|tds-payments)\.admin\.spec\.ts$/;
 
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of

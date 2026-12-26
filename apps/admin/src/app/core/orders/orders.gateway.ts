@@ -63,6 +63,7 @@ import type {
 	RaiseEDocumentResult,
 	SavedAddressRow,
 	RupeeOrderWrite,
+	ShipOnOrAfterWrite,
 	StatusChangeWrite,
 	WalletView,
 	ReceiptBounced,
@@ -207,6 +208,11 @@ export class OrdersGateway {
 
 	comment(id: string, body: OrderCommentWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/comments`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** The day the customer asked to have it shipped on or after; null clears it. */
+	setShipOnOrAfter(id: string, body: ShipOnOrAfterWrite): Observable<Order> {
+		return this.http.put<Order>(this.api(`/${this.id(id)}/ship-on-or-after`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** Print pack list (E08 / F-PARCEL): the packing slip on its active format, as a PDF. */

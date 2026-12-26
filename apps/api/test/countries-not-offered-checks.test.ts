@@ -290,7 +290,7 @@ describe('customers and businesses', () => {
 	});
 
 	it('refuses a gift card’s recipient there', async () => {
-		const service = new GiftCardCatalogueService(none, none, { mobileLengths: async () => null }, offer);
+		const service = new GiftCardCatalogueService(none, none, { mobileLengths: async () => null }, offer, none);
 		await expect(
 			service.orderCard('line_1', {
 				designId: 'gd_1',

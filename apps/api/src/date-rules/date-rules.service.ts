@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { DateBoundsQuery, DateBoundsView, DateFieldId, DateStamp } from '@saha-textile/contracts';
+import type { DateBounds, DateBoundsQuery, DateBoundsView, DateFieldId, DateStamp } from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
 	comparable,
@@ -87,6 +87,12 @@ export class DateRulesService {
 			staffBackDays: facts.settings.staffBackDays,
 			opensOn: opensOn(field, bounds, today, facts.yearStartMonth),
 		};
+	}
+
+	/** The limits of a day that belongs to no record and that nobody's rights shorten: what the shop offers its buyers. */
+	async limits(id: DateFieldId, now: Date): Promise<DateBounds> {
+		const field: DateField = DATE_FIELDS[id];
+		return dateBounds(field, await this.facts.read(field, null, now));
 	}
 
 	/**

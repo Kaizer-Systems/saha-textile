@@ -83,7 +83,7 @@
 				type="button"
 				class="btn btn-outline"
 				id="tr_save"
-				[disabled]="busy()"
+				[disabled]="busy() || datesRefused()"
 				(click)="pack(t, false)"
 			>
 				{{ 'save' | transloco }}
@@ -415,12 +415,13 @@
 							>
 								{{ 'tr_eway_made' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="tr_eway_made"
-								type="datetime-local"
-								[ngModel]="madeOf(t)"
-								(ngModelChange)="madeEdit.set($event)"
+							<app-date-box
+								boxId="tr_eway_made"
+								field="transfer.ewayBillMadeAt"
+								[record]="t.id"
+								[saved]="saved(t.ewayBillMadeAt)"
+								[value]="madeOf(t)"
+								(valueChange)="madeEdit.set($event)"
 							/>
 						</div>
 						<div class="col-md-6">
@@ -430,12 +431,14 @@
 							>
 								{{ 'tr_eway_valid' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								id="tr_eway_valid"
-								type="datetime-local"
-								[ngModel]="validOf(t)"
-								(ngModelChange)="validEdit.set($event)"
+							<app-date-box
+								boxId="tr_eway_valid"
+								field="transfer.ewayBillValidUntil"
+								[record]="t.id"
+								[saved]="saved(t.ewayBillValidUntil)"
+								[start]="madeOf(t)"
+								[value]="validOf(t)"
+								(valueChange)="validEdit.set($event)"
 							/>
 						</div>
 						<div class="col-12">
@@ -817,12 +820,12 @@
 				>
 					{{ 'tr_eway_made' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="tr_ewb_entry_made"
-					type="datetime-local"
-					[ngModel]="entry().made"
-					(ngModelChange)="setEntry('made', $event)"
+				<app-date-box
+					boxId="tr_ewb_entry_made"
+					field="transfer.ewayBillMadeAt"
+					[record]="entryFor()?.id"
+					[value]="entry().made"
+					(valueChange)="setEntry('made', $event)"
 				/>
 			</div>
 			<div class="col-md-6">
@@ -832,12 +835,13 @@
 				>
 					{{ 'tr_eway_valid' | transloco }}
 				</label>
-				<input
-					class="form-control"
-					id="tr_ewb_entry_valid"
-					type="datetime-local"
-					[ngModel]="entry().valid"
-					(ngModelChange)="setEntry('valid', $event)"
+				<app-date-box
+					boxId="tr_ewb_entry_valid"
+					field="transfer.ewayBillValidUntil"
+					[record]="entryFor()?.id"
+					[start]="entry().made"
+					[value]="entry().valid"
+					(valueChange)="setEntry('valid', $event)"
 				/>
 			</div>
 			<div class="col-12">

@@ -25,7 +25,6 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askUndo } from '@features/accounts/document-undo';
 import { askBounced } from '@features/accounts/receipt-bounced-popup';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { exportSupplierStatement, recordSupplierPayment } from '@features/purchasing/shared/supplier-actions';
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
@@ -354,7 +353,7 @@ export class BusinessPage {
 	async reverseSetOff(row: LedgerStatementRow): Promise<void> {
 		const id = this.id();
 		if (!id) return;
-		const on = signal(indiaToday());
+		const on = signal('');
 		const done = await askReason(this.modals, {
 			title: 'biz_reverse_setoff',
 			body: 'biz_reverse_setoff_body',
@@ -362,8 +361,9 @@ export class BusinessPage {
 			label: 'biz_reason',
 			day: {
 				label: 'biz_setoff_undo_day',
-				min: row.setOff?.on ?? istDay(row.at),
-				max: indiaToday(),
+				field: 'setOff.undoneOn',
+				record: id,
+				row: row.documentId,
 				value: on,
 			},
 			confirm: 'biz_reverse_setoff',

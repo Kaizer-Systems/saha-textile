@@ -29,6 +29,9 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { carrierClaimFacts } from '../date-rules/records-transfers';
 import { AUDIT_LOG_REPOSITORY, TRANSACTION_MANAGER, TRANSFER_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
@@ -60,6 +63,7 @@ export class TransferClaimsService {
 		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'undoHold' | 'undoByKeys'>,
 		@Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'>,
 		@Inject(CashReceiptLimit) private readonly cash: Pick<CashReceiptLimit, 'refuseOver'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 	) {}
 
 	/** The transfer as it stands, for a step on its claim by this person. */
@@ -89,7 +93,10 @@ export class TransferClaimsService {
 		return { cash: (id) => classOf(id) === 'cash' };
 	}
 
-	/** "Carrier paid": part or all of what is still open, on the day the money came in. */
+	/**
+	 * "Carrier paid": part or all of what is still open, on the day the money came in. Money that came in a shut month
+	 * goes into the books on the first open day, once the person accepts it, as other money does.
+	 */
 	async paid(
 		id: string,
 		write: TransferClaimPaidWrite,
@@ -103,9 +110,12 @@ export class TransferClaimsService {
 			const transfer = await this.claimed(id, write.version, principal, context);
 			const problem = carrierClaimProblem(carrierClaimOf(transfer), amountINR);
 			if (problem) throw refuse(problem);
-			const received = transfer.timeline.find((step) => step.status === 'received_short');
-			if (write.receivedOn > istDay(now) || (received && write.receivedOn < istDay(new Date(received.at))))
-				throw refuse('transfer_claim_date_range');
+			await this.dates.check('transfer.claimReceivedOn', write.receivedOn, {
+				person: datePersonOf(principal),
+				record: carrierClaimFacts(transfer),
+				now,
+				path: 'receivedOn',
+			});
 			// The limit on cash from one person, over all this carrier has paid in cash for this one claim (A-65).
 			if (cash(write.ledgerId))
 				await this.cash.refuseOver(
@@ -140,6 +150,7 @@ export class TransferClaimsService {
 					source: { type: 'stockTransfer', id: transfer.id, number: transfer.number },
 					idempotencyKey: claimEntryKey(transfer.id, entryId),
 					mayPostWhenClosed: mayPostWhenClosed(principal),
+					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,
 				principal?.userId ?? null,

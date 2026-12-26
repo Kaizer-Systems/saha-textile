@@ -83,7 +83,7 @@ import { RupeeOrderService } from './rupee-order.service';
 		GiftCardsModule,
 		// A-65: cash staff take on an order or a business's account, against the limit on cash from one person.
 		CashModule,
-		// Part 9: the days a parcel left and came, and the days money may be given.
+		// Part 9: the days a parcel left and came, the days money may be given, and the day an order was taken.
 		DateRulesModule,
 	],
 	controllers: [

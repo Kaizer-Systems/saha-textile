@@ -36,7 +36,7 @@ function describe(line: InsightSummaryLine, name: Names, order: string, customer
 		date: line.date,
 		month: line.date.slice(0, 7),
 		weekday: WEEKDAYS[d.weekday] as string,
-		hour: String(d.hour).padStart(2, '0'),
+		hour: d.hour === null ? null : String(d.hour).padStart(2, '0'),
 		order,
 		customer,
 		customerType: d.customerType,

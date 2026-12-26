@@ -50,6 +50,23 @@ describe('the wallet card’s read', () => {
 	});
 });
 
+/** Date rules, QD: the day a customer asked to wait for. */
+describe('ship on or after', () => {
+	it('is put on the order over the revision read, and null clears it', () => {
+		const put = vi.fn(() => of({}));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [OrdersGateway, { provide: HttpClient, useValue: { put } }] });
+		const gateway = TestBed.inject(OrdersGateway);
+		gateway.setShipOnOrAfter('ord 1', { day: '2027-01-05', revision: 3 }).subscribe();
+		gateway.setShipOnOrAfter('ord 1', { day: null, revision: 4 }).subscribe();
+		const url = `${runtimeConfig.apiUrl}/admin/orders/ord%201/ship-on-or-after`;
+		expect(put.mock.calls).toEqual([
+			[url, { day: '2027-01-05', revision: 3 }, expect.anything()],
+			[url, { day: null, revision: 4 }, expect.anything()],
+		]);
+	});
+});
+
 /** Wallet brief v5 (Q21 A): a payment back's receipt as a PDF. */
 describe('a payment back’s receipt', () => {
 	it('asks for the dispute’s payment back by its place, as a file', () => {

@@ -23,6 +23,7 @@ import {
 	type CouponTryResult,
 	type Customer,
 	type CustomerBuyerOption,
+	type DateStamp,
 	type Order,
 	type OrderAddress,
 	type OrderLine,
@@ -33,6 +34,7 @@ import {
 	cashBuyerOf,
 	type AdminOrderRepository,
 	applyCoupons,
+	type AuditLogRepository,
 	type BusinessRepository,
 	canOrderAtAll,
 	chargedToAccount,
@@ -48,7 +50,9 @@ import {
 	derivePaymentStatus,
 	CouponUsedUpError,
 	DuplicateOrderKeyError,
+	firstMomentOf,
 	isPlaceable,
+	istDay,
 	type LedgerRepository,
 	lineFrom,
 	onAccountDueDate,
@@ -77,11 +81,13 @@ import { AddressBookService, type CheckedPostalAddress } from '../addresses/addr
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
 import { paymentFacts } from '../date-rules/records-money';
 import { adminLineConfig } from './admin-line-snapshot';
 import { CurrencyService } from '../currency/currency.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	COUPON_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -102,7 +108,7 @@ import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shi
 import { AdminCartService } from './admin-cart.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
 import { AdminOrdersService, historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
-import { refuseStale } from '../orders-setup/orders-audit';
+import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
@@ -112,7 +118,6 @@ import { OrderStock } from './order-stock';
 
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (amount: number): number => roundMoney(amount);
-const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Who may do what at checkout, from the person's permissions. */
 export interface CheckoutRights {
@@ -213,9 +218,15 @@ export class AdminOrderCreateService {
 			AccountHoldService,
 			'goesOnAccount' | 'moneyFollows' | 'creditInTurn'
 		> | null = null,
-		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
+		/**
+		 * The date rules (Part 9): the day an order may be given, and its money. The app always wires them: a missing
+		 * provider stops the start.
+		 */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** An order keyed after the day it was taken is listed there. Always wired, as above. */
+		@Inject(AUDIT_LOG_REPOSITORY)
+		private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/**
@@ -483,11 +494,18 @@ export class AdminOrderCreateService {
 				}),
 			);
 		}
+		const at = now.toISOString();
+		const sold = this.orderLines(built, at, actor.id);
+		// Date rules: an order keyed later is dated the day it was taken. Today is now, with its time.
+		const orderedOn = input.orderedOn && input.orderedOn !== istDay(now) ? input.orderedOn : null;
+		const orderedStamp = orderedOn ? await this.checkOrderDay(orderedOn, actor, now) : null;
+		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
+		const orderDay = orderedOn ?? istDay(now);
 		// One still on its way has no day yet: "Mark received" gives it one.
 		if (typed?.received)
 			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
 				person: actor.dates ?? null,
-				record: paymentFacts(null),
+				record: paymentFacts({ createdAt }),
 				now,
 				path: 'payment.payment.receivedOn',
 			});
@@ -541,8 +559,6 @@ export class AdminOrderCreateService {
 					restINR: round2(quote.totals.totalINR - takenINR),
 				}),
 			);
-		const at = now.toISOString();
-		const sold = this.orderLines(built, at, actor.id);
 		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		const placedWith = method === 'manual' ? 'manual' : method === 'keepOpen' ? 'keepOpen' : method;
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
@@ -616,7 +632,8 @@ export class AdminOrderCreateService {
 				}),
 			],
 			revision: 0,
-			createdAt: at,
+			...(orderedOn ? { orderedOn } : {}),
+			createdAt,
 			updatedAt: at,
 		};
 		// On account: a person is refused above (notABusiness), and build() refuses a business without its customer terms.
@@ -625,7 +642,7 @@ export class AdminOrderCreateService {
 				? {
 						business: (built.buyer as Extract<Built['buyer'], { kind: 'business' }>).business,
 						dueOn: onAccountDueDate(
-							istDay(now),
+							orderDay,
 							(
 								(built.buyer as Extract<Built['buyer'], { kind: 'business' }>).business.roles
 									.customer as NonNullable<Business['roles']['customer']>
@@ -654,9 +671,9 @@ export class AdminOrderCreateService {
 								reason: limit.refusal,
 							}),
 						);
-					const orderNumber = await this.numbers.orderNumber(context, now);
+					const orderNumber = await this.numbers.orderNumber(context, now, orderDay);
 					let order: Order = { ...base, id: `ord_${randomUUID()}`, orderNumber };
-					order = await this.stock.route(order, context);
+					order = await this.stock.route(order, context, istDay(now));
 					// Part 7 (§8, 8.3): kept at the location it ships from, only while that location holds them free.
 					await this.stock.reserve(order, order.lines, actor.id, context, at, { guardLocation: true });
 					const payments: OrderPayment[] = [];
@@ -838,9 +855,25 @@ export class AdminOrderCreateService {
 					for (const payment of payments) {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
-						await this.books?.paymentReceived(payment, saved, context, actor.id);
+						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
+						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						await this.books?.paymentReceived(payment, saved, context, actor.id, {
+							keepCustomerPayment: true,
+							mayPostWhenClosed: actor.mayPostWhenClosed,
+							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);
+					// Who keyed it and when, beside the day it was given: the row is this moment's own.
+					if (orderedStamp)
+						await auditOrdersChange(
+							this.audit,
+							actor.id,
+							'order.ordered_on',
+							'order',
+							saved.id,
+							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
 					// The whole order is held and what the wallet or held money paid is given to the account (R1-02); held money
@@ -862,7 +895,7 @@ export class AdminOrderCreateService {
 			} catch (error) {
 				if (isOrderNumberClash(error) && attempt < 4) {
 					// B-24: the next try takes another number (a counting format's counter is moved past this one).
-					await this.numbers.skipOrderNumber(now);
+					await this.numbers.skipOrderNumber(now, orderDay);
 					continue;
 				}
 				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
@@ -880,6 +913,19 @@ export class AdminOrderCreateService {
 				throw error;
 			}
 		}
+	}
+
+	/**
+	 * Date rules: the day of an order keyed later. It posts nothing, so only the books' start, today and a closed year
+	 * limit it: a locked or filed month takes it, and its invoice and its money go by days of their own.
+	 */
+	private async checkOrderDay(day: string, actor: Actor, now: Date): Promise<DateStamp | null> {
+		if (!this.dates) return null;
+		return this.dates.check('order.orderedOn', day, {
+			person: actor.dates ?? null,
+			now,
+			path: 'orderedOn',
+		});
 	}
 
 	/**
@@ -1254,7 +1300,7 @@ export class AdminOrderCreateService {
 				usedINR: outstanding,
 				thisOrderINR: onAccountINR,
 				availableINR: check.availableINR,
-				dueOn: onAccountDueDate(istDay(now), customer.creditDays),
+				dueOn: onAccountDueDate(input.orderedOn ?? istDay(now), customer.creditDays),
 			};
 			if (check.refusal) methodsOff.push({ method: 'onAccount', reason: check.refusal });
 		} else {

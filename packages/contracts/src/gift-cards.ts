@@ -257,6 +257,8 @@ export const ShopGiftCardPage = z.object({
 	validityMonths: GiftCardValidityMonths,
 	/** A card bought today is usable until this day. */
 	validUntil: IsoDate,
+	/** The last moment a card can be set to go: the end of the furthest day plans go to (Settings › Date rules). */
+	sendUntil: IsoDateTime,
 	buyerRefundDays: z.number().int(),
 	occasions: z.array(ShopGiftCardOccasion),
 });

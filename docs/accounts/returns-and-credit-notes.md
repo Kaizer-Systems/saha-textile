@@ -141,7 +141,7 @@ The pop-up's checks come from `GET /admin/accounts/credit-notes/:id/refund-undo?
 `POST …/refund-undo` makes the same refusals (`credit_note_refund_undo_refused:<why>`, `…_not_paid`, `…_date_range`, `…_date_needed`, `credit_note_refund_needs_cash_or_bank`).
 
 - **Never went out.** Every entry the refund posted (its own, the wallet share's, each part's) is reversed by `LedgerService.reverseForDocument` under `creditNoteRefund:<id>:undo~<round>:<entry>`. The wallet share goes back out as a `refund_undone` move. The business account is credited again (`reversal`), and the return goes back to Credit note issued.
-- **Came back.** The refund's own entry stays. A new entry on the day it came back records the money: that ledger Dr, Customers Cr, under `creditNoteRefund:<id>:back~<round>`.
+- **Came back.** The refund's own entry stays. A new entry on the day it came back records the money: that ledger Dr, Customers Cr, under `creditNoteRefund:<id>:back~<round>`. The day is picked from the calendar, from the day the refund was paid to today in India; the API refuses any other (`date_before_event`, `date_after_today`), and a day whose books are shut (`date_month_closed`, `date_month_locked`, `date_year_closed`).
 
 Either way the refund is `due` again, with the undo kept in `refund.undone`: how, the day, the reason, who (their name as on that day, kept on purpose), what was undone and the entries it posted.
 
@@ -176,7 +176,7 @@ The buyer's refund goes to the original payment, as for a parcel brought back. O
 
 The parcel is marked `lost` in the transaction that drafts the note, and the order's status follows its parcels. A delivered parcel can only be `damaged`: it stays Delivered, and `lost` is refused for it (`credit_note_parcel_delivered_not_lost`). A parcel marked as come back is refused too (`credit_note_parcel_ended_otherwise`) until its credit note is undone and it is set back to Shipped.
 
-What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in (from the day the parcel left to today in India), a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). The buyer's refund is untouched by it.
+What the courier pays for the parcel is recorded on the issued note with `POST /admin/accounts/credit-notes/:id/courier-claim` (`accounts.post`): the amount, the day it came in (from the day the parcel left to today in India), a reference, and the cash, bank or COD receivable ledger it came into. It posts that ledger against Other income, outside GST, once per note (`credit_note_courier_claim_recorded` on a second try; `credit_note_courier_claim_not_open` for a note of another kind or one not issued). When that day lies in a month shut for receipts, the answer names the first open day; sent back as `bookOn`, the entry goes on that day and the claim keeps the day the money came. The buyer's refund is untouched by it.
 
 ## Limitations
 

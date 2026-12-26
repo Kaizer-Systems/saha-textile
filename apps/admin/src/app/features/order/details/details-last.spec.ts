@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
 	comment: null as unknown,
 	invalidate: vi.fn(async () => undefined),
 	refetch: vi.fn(async () => ({ data: undefined as unknown })),
+	/** The day the person picks in a reason window that asks one, and what the window was given for it. */
+	day: '',
+	dayAsked: null as unknown,
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
@@ -50,8 +53,14 @@ vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 	injectOrderInvoicesQuery: (id: () => string | null) => (id(), { data: () => undefined }),
 }));
 vi.mock('@features/purchasing/shared/popups', () => ({
-	askReason: async (_modals: unknown, options: { act: (reason: string) => Promise<unknown> }) =>
-		typeof h.reason === 'string' ? options.act(h.reason) : h.reason,
+	askReason: async (
+		_modals: unknown,
+		{ act, day }: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+	) => {
+		h.dayAsked = day;
+		day?.value.set(h.day);
+		return typeof h.reason === 'string' ? act(h.reason) : h.reason;
+	},
 	askConfirmComment: async () => h.comment,
 }));
 
@@ -145,6 +154,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
+		setShipOnOrAfter: vi.fn(() => of({})),
 		packingSlip: vi.fn(() => of(new Blob(['%PDF']))),
 		receiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
 		disputeReceiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
@@ -203,6 +213,23 @@ afterEach(() => {
 });
 
 describe('the order page before its order loads', () => {
+	it('heads the page with when the order was made; the day alone of one keyed later, whose time nobody knows', () => {
+		const { page } = render();
+		const made = {
+			status: 'placed',
+			channel: 'admin',
+			orderNumber: 'ST-1',
+			createdAt: '2026-11-19T10:00:00.000Z',
+		} as const;
+		expect(page.titleOf(made)).toMatchObject({ day: '19 Nov 2026', time: '3:30 pm' });
+		expect(page.titleOf({ ...made, createdAt: '2026-11-13T18:30:00.000Z', orderedOn: '2026-11-14' })).toMatchObject(
+			{
+				day: '14 Nov 2026',
+				time: '',
+			},
+		);
+	});
+
 	it('reads empty, and every action waits for the order', async () => {
 		const { page, modals, gateway } = render();
 		expect([page.totalWords(), page.stepAt(), page.statusPill(), page.foreign()]).toEqual([
@@ -1231,6 +1258,51 @@ describe('the order page: actions', () => {
 		]);
 	});
 
+	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
+		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const planned = detail(
+			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
+		);
+		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
+		expect([page.shipDay(), page.shipAfterNote(), page.mayPlan()]).toEqual(['', null, true]);
+		data.set(planned);
+		expect([page.shipDay(), page.shipAfterNote()]).toEqual(['2026-05-12', { name: 'Moulik', date: '8 May 2026' }]);
+		await page.shipOnOrAfter(planned.order, '2026-05-20');
+		await page.shipOnOrAfter(planned.order, '');
+		expect(gateway.setShipOnOrAfter.mock.calls).toEqual([
+			['ord_1', { day: '2026-05-20', revision: 4 }],
+			['ord_1', { day: null, revision: 4 }],
+		]);
+		expect(notifier.showSuccess.mock.calls).toEqual([['ord_ship_after_saved'], ['ord_ship_after_cleared']]);
+		// Refused: the box goes back to the day the order has, whether it has one or not.
+		gateway.setShipOnOrAfter.mockReturnValue(throwError(() => new Error('refused')));
+		for (const [order, day] of [
+			[planned.order, '2026-05-12'],
+			[detail().order, ''],
+		] as const) {
+			page.shipDay.set('2026-05-20');
+			await page.shipOnOrAfter(order, '2026-05-20');
+			expect([page.shipDay(), page.busy()]).toEqual([day, null]);
+		}
+		expect(notifier.showError).toHaveBeenCalledTimes(2);
+		// The day has come, or the row that says who set it isn't there: no note.
+		data.set(detail({ history: [set] }, { shipAfter: { day: '2026-05-12', ahead: false } }));
+		expect(page.shipAfterNote()).toBeNull();
+		data.set(detail({}, { shipAfter: { day: '2026-05-12', ahead: true } }));
+		expect(page.shipAfterNote()).toBeNull();
+		expect(render().page.mayPlan()).toBe(false);
+	});
+
+	it('the history says the day to ship on or after, and that it was cleared', () => {
+		data.set(detail());
+		const { page } = render();
+		const line = (to: string | null) =>
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
+		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
+	});
+
 	it('opens the rupee order "Switch to ₹" made, whether or not its payment request was sent', async () => {
 		data.set(detail({ currency: 'GBP' }));
 		for (const [answer, words] of [
@@ -1328,19 +1400,22 @@ describe('the order page: actions', () => {
 		expect(instance.start).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'ord_1' }), null, 1);
 	});
 
-	it('marks a payment received after asking for the reference, and not on a no', async () => {
+	it('marks a payment received after asking for the reference and the day it came, and not on a no', async () => {
 		data.set(detail());
 		const { page, gateway, notifier } = render();
 		h.reason = null;
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).not.toHaveBeenCalled();
 		h.reason = 'UTR123';
+		h.day = '2026-12-16';
 		await page.markReceived({ id: 'pay_1', amountINR: 900 } as never);
 		expect(gateway.markReceived).toHaveBeenCalledWith(
 			'ord_1',
 			'pay_1',
-			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-18' }),
+			expect.objectContaining({ reference: 'UTR123', receivedOn: '2026-12-16' }),
 		);
+		// The limits are this order's: never before it, never after today.
+		expect(h.dayAsked).toMatchObject({ field: 'payment.receivedOn', record: 'ord_1' });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_payment_saved');
 	});
 

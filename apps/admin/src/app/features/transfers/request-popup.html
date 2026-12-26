@@ -126,14 +126,10 @@
 			>
 				{{ 'tr_needed_by' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="tr_needed_by"
-				type="date"
-				[min]="today"
-				[max]="lastDay"
-				[ngModel]="neededBy()"
-				(ngModelChange)="neededBy.set($event)"
+			<app-date-box
+				boxId="tr_needed_by"
+				field="transfer.neededBy"
+				[(value)]="neededBy"
 			/>
 		</div>
 		}

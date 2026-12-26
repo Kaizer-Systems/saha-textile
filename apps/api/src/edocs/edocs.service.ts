@@ -29,6 +29,9 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
 import {
 	COMPANY_REPOSITORY,
@@ -96,6 +99,7 @@ export class EDocsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/**
@@ -170,6 +174,7 @@ export class EDocsService {
 		write: EDocSettingsWrite,
 		expectedUpdatedAt: string | null,
 		by: string | null,
+		principal?: AuthenticatedPrincipal,
 	): Promise<EDocSettingsView> {
 		const gstin = await this.requireGstin();
 		const current = await this.settingsFor(gstin);
@@ -177,6 +182,11 @@ export class EDocsService {
 		for (const path of [write.eInvoicePath, write.eWayBillPath])
 			if (path !== 'manual' && !current.keys.find((k) => k.path === path)?.testOk)
 				throw new BadRequestException(`edoc_path_needs_tested_keys:${path}`);
+		if (write.eInvoiceEnabledFrom)
+			await checkDay(this.dates, 'edocs.eInvoiceEnabledFrom', write.eInvoiceEnabledFrom, principal, {
+				saved: current.eInvoiceEnabledFrom,
+				path: 'settings.eInvoiceEnabledFrom',
+			});
 		const next = EDocSettings.parse({
 			...current,
 			...write,

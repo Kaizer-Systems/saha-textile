@@ -105,11 +105,28 @@ export const DateEvent = z.enum([
 	'joining',
 	/** The day the oldest staff advance still owed was given. */
 	'advance',
+	/** The tax invoice an e-invoice or an e-way bill is for. */
+	'invoice',
+	/** The refund was paid: what comes back can't come before it. */
+	'refund',
+	/** A set-off between a business's two accounts was made. */
+	'set_off',
+	/** Pieces of a transfer were found missing on arrival: what the carrier owes for. */
+	'missing',
+	/** The e-way bill was made: it can't have ended before. */
+	'ewb_made',
+	/** The validity an e-way bill has now runs out: an extension goes past it. */
+	'ewb_over',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
 /** The date fields of an area, one list each. Core gives every one a rule, the API a reader, the admin its words. */
-export const ORDER_DATE_FIELDS = ['order.orderedOn', 'order.shippedOn', 'order.deliveredOn'] as const;
+export const ORDER_DATE_FIELDS = [
+	'order.orderedOn',
+	'order.shipOnOrAfter',
+	'order.shippedOn',
+	'order.deliveredOn',
+] as const;
 export const SALE_EVENT_DATE_FIELDS = ['saleEvent.startsAt', 'saleEvent.endsAt'] as const;
 /** Money of an order or a customer: when it came in, went back, or was fought over. */
 export const MONEY_DATE_FIELDS = [
@@ -122,6 +139,7 @@ export const MONEY_DATE_FIELDS = [
 	'dispute.paidBackOn',
 	'dispute.writtenOffOn',
 	'courierClaim.receivedOn',
+	'setOff.undoneOn',
 ] as const;
 /** The books: a voucher's own day, a supplier's bill, and money paid, moved or owed. */
 export const BOOKS_DATE_FIELDS = [
@@ -161,6 +179,28 @@ export const PAYROLL_MONEY_DATE_FIELDS = [
 	'payroll.advanceGivenOn',
 	'payroll.advanceSettledOn',
 ] as const;
+/** Papers from the government's portals or for them, the day e-invoices start, a refund the buyer sent back, and the counter's day. */
+export const ORDER_PAPER_DATE_FIELDS = [
+	'edocs.eInvoiceEnabledFrom',
+	'eInvoice.ackDate',
+	'eWayBill.generatedOn',
+	'eWayBill.validUntil',
+	'eWayBill.partBValidUntil',
+	'eWayBill.extendedUntil',
+	'eWayBill.transportDocDate',
+	'shippingBill.date',
+	'refundUndo.cameBackOn',
+	'counterSummary.date',
+] as const;
+/** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
+export const TRANSFER_DATE_FIELDS = [
+	'transfer.neededBy',
+	'transfer.ewayBillMadeAt',
+	'transfer.ewayBillValidUntil',
+	'transfer.claimReceivedOn',
+] as const;
+/** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
+export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -168,6 +208,9 @@ export const DATE_FIELD_IDS = [
 	...BOOKS_DATE_FIELDS,
 	...AGREEMENT_DATE_FIELDS,
 	...PAYROLL_MONEY_DATE_FIELDS,
+	...ORDER_PAPER_DATE_FIELDS,
+	...TRANSFER_DATE_FIELDS,
+	...GIFT_CARD_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

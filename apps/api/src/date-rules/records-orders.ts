@@ -45,6 +45,13 @@ export class OrderDateRecords {
 				// It follows nothing: a new order has no record yet, and any order there is will do.
 				read: async ({ record }) => (record && !(await order(record)) ? null : {}),
 			},
+			// A plan of the order's own: it follows nothing, so any order there is will do.
+			'order.shipOnOrAfter': {
+				ask: ['order.edit'],
+				enter: 'order.edit',
+				place: 'order',
+				read: async ({ record }) => (await order(record)) && {},
+			},
 			'order.shippedOn': {
 				...step,
 				read: async ({ record }) => {

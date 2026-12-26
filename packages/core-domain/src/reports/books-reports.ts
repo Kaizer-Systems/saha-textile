@@ -314,6 +314,10 @@ export const BOOKS_AUDIT_PREFIXES: readonly string[] = [
 	'document.lock.',
 	'edocs.',
 	'gst.',
+	// The days parcels left and came, where one was keyed later, lies before its invoice, or can't be right.
+	'order.courier_day_off',
+	'order.delivered_on',
+	'order.shipped_',
 	'paymentVoucher.',
 	'purchase.',
 	'refundVoucher.',
@@ -332,6 +336,24 @@ export interface AuditLike {
 	createdAt: string;
 	diffs: readonly { field: string; before?: unknown; after?: unknown }[];
 	metadata: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * What one change was, in the report's last column: what it changed, its reason, and for a parcel's day the order's
+ * parcel, that day, and the invoices made after it left with their GST.
+ */
+export function auditDetail({ diffs, metadata }: Pick<AuditLike, 'diffs' | 'metadata'>): string {
+	const changed = diffs.map((d) => `${d.field}: ${String(d.before ?? '—')} → ${String(d.after ?? '—')}`).join('; ');
+	const { reason, parcel, date, deliveredOn, invoices, taxINR } = metadata;
+	return [
+		changed,
+		...(typeof parcel === 'string' ? [parcel, date ?? deliveredOn] : []),
+		...(typeof invoices === 'string' ? [invoices] : []),
+		...(typeof taxINR === 'number' ? [`GST ₹${taxINR.toFixed(2)}`] : []),
+		...(typeof reason === 'string' ? [reason] : []),
+	]
+		.filter(Boolean)
+		.join(' · ');
 }
 
 export function isBooksAudit(entry: Pick<AuditLike, 'action'>): boolean {

@@ -1,10 +1,10 @@
 ---
 title: Create order
-description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money and the payment cards, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
+description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money, the payment cards and the order date, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-26'
-search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open place order idempotency credit limit override cart_problems method_off checkout_amount_changed
+search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open order date keyed later orderedOn place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts
     - packages/contracts/src/order-payment.ts
@@ -97,6 +97,7 @@ A line the server cannot sell carries a `problem`:
 6. **Wallet.** Shown when the buyer's wallet holds a balance. The step starts ticked and staff may untick it. It takes the smaller of the balance and what is due.
 7. **Payment.** One card for each method (below).
 8. **Checkout summary.** **Subtotal**, each coupon as its own line, **Shipping**, **GST** (Included), **Round off** when the cart leaves paise, **Already paid** (wallet and held money), **To pay now** and **Total**, in the order's currency with the rupee figure beside it for another currency.
+9. **Order date.** The day the order was taken, on today at the start (below).
 
 ### Coupons
 
@@ -122,7 +123,7 @@ When Create order is opened from an order's **Held** card with **Use it for anot
 | **On account**          | A business's credit. The summary shows the limit, what is used, what this order leaves to pay (after the wallet and held money), what is available after it and the day payment is due.                                                                                                                                         | Placed, payment "On account"      |
 | **Keep the order open** | Nothing is paid. The pieces are kept and the order stays open.                                                                                                                                                                                                                                                                  | Open                              |
 
-UPI, Card and Bank transfer are picked from the rows of Settings › Payment methods, then the machine, QR code or bank account, and the place the payment was taken at; the payment keeps those names ([Payment methods](../accounts/payment-methods.md#where-payments-are-marked)). The day a UPI or card payment was received is picked from the calendar and starts on today in India by the server's clock; a bank transfer's card asks no day and saves that same today. It can be any day from the start of the books to today (`date_before_books`, `date_after_today`), so UPI money of the evening before keeps its own day. Staff without `accounts.post` date it back only as many days as the date rules allow (`date_past_role_limit`). A typed payment may be less than the total, which leaves the rest due. With the wallet or held money taken first, a typed payment may cover only what is left.
+UPI, Card and Bank transfer are picked from the rows of Settings › Payment methods, then the machine, QR code or bank account, and the place the payment was taken at; the payment keeps those names ([Payment methods](../accounts/payment-methods.md#where-payments-are-marked)). The day a payment was received is picked from the calendar and starts on today in India by the server's clock. A bank transfer is asked its day once **It's in our account** is chosen; one still to come has none, and **Mark received** on the order asks it later. It can be any day from the order's own date to today (`date_before_event`, `date_after_today`): for UPI money of the evening before, pick the evening's day as the **Order date** too. Staff without `accounts.post` date it back only as many days as the date rules allow (`date_past_role_limit`). When the month of that day is shut for receipts, Place order asks `Book it on <day>?` with the first open day: on a yes the order is saved with the payment keeping its own day and its entry in the books dated the day named; on a no nothing is saved and the checkout stays as typed ([Who accepts the first open day](../accounts/periods-and-locks.md#who-accepts-the-first-open-day)). What the wallet or held money pays is of today and keeps today. A typed payment may be less than the total, which leaves the rest due. With the wallet or held money taken first, a typed payment may cover only what is left.
 
 A card that cannot be used is greyed with its reason, from `methodsOff` in the quote:
 
@@ -139,6 +140,19 @@ A card that cannot be used is greyed with its reason, from `methodsOff` in the q
 
 The quote also carries `warnings`: `indiaBillingForeignCurrency` (a buyer billed in India asked in another currency, which PayPal India refuses; the screen offers **Switch to ₹**, which quotes the same cart in rupees; an order already placed is [made again](./orders-list-and-order-page.md#switch-an-order-to-rupees) instead) and `smsNotIndianMobile` (the billing mobile is not Indian, so no SMS goes).
 
+### The order date
+
+An order taken on the phone in the evening may be keyed the next morning. **Order date**, above the button, starts on today in India by the server's clock, and an earlier day can be picked from the calendar. Its limits are the date rule `order.orderedOn` ([where it is checked](#place-order)): from the start of the books to today, and in no closed or finalised year. The calendar greys the days of such a year, and the server refuses them again. A locked month and a month whose GST return is filed take it, since the order's day posts nothing: its payment and its tax invoice follow their own days.
+
+An order given an earlier day:
+
+- is dated that day in the lists, on the order page, on its papers, in its number's year and month, in Insights and in the date filters. Its `createdAt` is the first moment of that day in India, and `orderedOn` holds the day, so no screen shows a time nobody knows and no chart counts it in an hour;
+- is priced as today: prices, offers, the delivery charge and the exchange rate are those of the moment it is keyed;
+- keeps the moment it was keyed in its history, and its audit row `order.ordered_on` says who keyed it, for which day and how many days late;
+- is due on account from its own date until it has an invoice, whose own rule then sets the day.
+
+Its papers keep their own days: the tax invoice is dated the day it is made. When today is left in the box the order is one of this moment, with its time. Orders from the shop's website and counter sales are always of the moment they are made.
+
 ## Place order
 
 The button reads **Place order**, "Place order and request ₹4,600", "Place order · paid by UPI", "Place order · awaiting bank transfer" or **Keep the order open**, by the payment card. `POST /admin/orders` does this:
@@ -146,15 +160,16 @@ The button reads **Place order**, "Place order and request ₹4,600", "Place ord
 1. **Answers a repeat with the first order.** The screen sends an `idempotencyKey`; the same key always returns the order it first made.
 2. **Prices everything again** and refuses a line with a problem, a zone price below cost unless the person holds `stock.cost`, a delivery the shop does not send to, and a blocked business.
 3. **Checks every address** against the country's rules and works out the invoice address from the shop's policy for orders abroad.
-4. **Refuses a method that is off**, and a card payment without its machine.
+4. **Refuses a method that is off**, a card payment without its machine, and an order date the date rules don't allow.
 5. **Compares the figures the screen showed** (`expected`: the total, what the wallet takes, what the held money takes) with its own. When they differ, nothing is saved and the answer is `checkout_amount_changed` with both sets of figures; the screen shows the new ones.
 6. **In one transaction:**
-    - takes the order number;
+    - takes the order number, of the order's own date;
     - gives the order its place or places by [order routing](./order-routing.md), and keeps each piece at the place it goes from, only while that place holds it free;
     - records a typed payment that has been received with its receipt number, counted by the GST registration of the place the order ships from, else of the place the money was taken;
     - records the wallet's share and the held money's share as payments of their own, each with its receipt;
     - works out the balance and the payment status, and sets the status: Open, Placed, or Awaiting payment;
-    - saves the order, counts each coupon's use, and, for On account, asks the credit limit again in the account's turn (two orders at once never both pass on one limit), then writes the `orderOnAccount` row in the business's account with its due day and a row for what the wallet or held money paid.
+    - saves the order, counts each coupon's use, and, for On account, asks the credit limit again in the account's turn (two orders at once never both pass on one limit), then writes the `orderOnAccount` row in the business's account with its due day and a row for what the wallet or held money paid;
+    - writes the audit row `order.ordered_on` for an order dated before today.
 7. **After the save:** saves new addresses ticked for saving, and sends **Order confirmed** when the order is Placed. A payment link's request is sent by the gateway once the order exists; when that fails the order is kept and the screen says to send it from the order page.
 
 Every order made here is placed under the whole-rupee rule (`wholeRupees: true`), carries `channel: 'admin'`, and keeps the zone, its version and the rule that priced each line.
@@ -224,6 +239,17 @@ What the person holds changes what the server allows: `stock.cost` (a zone price
 | `held_money_rupees_only`   | 409    | Held money can be used on a rupee order only.                                                                           |
 | `wallet_balance_changed`   | 409    | The wallet's balance changed inside the save.                                                                           |
 | `checkout_expected_needed` | 400    | The wallet or held money is used and the request carries no `expected` figures.                                         |
+
+An order date or a payment day outside its limits answers 400 with the date rules' own codes, the field (`order.orderedOn`, `payment.receivedOn`), the day sent and the limits in `params`:
+
+| Code                   | Meaning                                                              |
+| ---------------------- | -------------------------------------------------------------------- |
+| `date_after_today`     | After today in India.                                                |
+| `date_before_books`    | Before the start of the books.                                       |
+| `date_before_event`    | The payment is dated before its order.                               |
+| `date_year_closed`     | The order date is in a closed year.                                  |
+| `date_year_finalised`  | The order date is in a finalised year.                               |
+| `date_past_role_limit` | A payment dated back further than staff without `accounts.post` may. |
 
 The admin says each of these in words, in English and Bengali, with the pieces, the amount or the reason the refusal carries (`orderProblem`, `apps/admin/src/app/core/orders/order-refusal.ts`). A list of SKUs too long for a refusal's text ends at a whole SKU with "…". When the checkout's price request itself is refused, the same words stand in place of the totals.
 

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
 	CreditNote,
+	LedgerEntry,
 	MONEY_DATE_FIELDS,
 	Order,
 	OrderPayment,
@@ -12,6 +13,7 @@ import {
 	type BusinessRepository,
 	type CreditNoteRepository,
 	type DateRecordFacts,
+	type LedgerRepository,
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
 	type ShipmentRepository,
@@ -21,6 +23,7 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
+	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	SHIPMENT_REPOSITORY,
@@ -63,6 +66,11 @@ export const courierClaimFacts = (
 	follows: [{ event: 'shipped', on: parcels.find(({ id }) => id === note.shipmentId)?.shippedOn }],
 });
 
+/** A set-off is undone on or after its own day. One recorded before its day was kept has the day of its row. */
+export const setOffUndoFacts = (row: Pick<LedgerEntry, 'setOff' | 'at'>): DateRecordFacts => ({
+	follows: [{ event: 'set_off', on: row.setOff?.on ?? row.at }],
+});
+
 /** The order's payment through PayPal that went through: the one a refund made there, or a dispute, is about. */
 export const paypalPaymentOf = (payments: readonly OrderPayment[]): OrderPayment | undefined =>
 	payments.find(
@@ -81,6 +89,7 @@ export class MoneyDateRecords {
 		@Inject(CREDIT_NOTE_REPOSITORY) notes: Pick<CreditNoteRepository, 'get'>,
 		@Inject(PAYMENT_DISPUTE_REPOSITORY) disputes: Pick<PaymentDisputeRepository, 'get'>,
 		@Inject(SHIPMENT_REPOSITORY) shipments: Pick<ShipmentRepository, 'listByOrder'>,
+		@Inject(LEDGER_REPOSITORY) accounts: Pick<LedgerRepository, 'forDocument'>,
 	) {
 		const paypal = async (orderId: string) => paypalPaymentOf(await payments.listByOrder(orderId));
 		const taken = { ask: ['order.payment', 'order.create'], enter: 'order.payment' } as const;
@@ -136,6 +145,17 @@ export class MoneyDateRecords {
 				read: async ({ record }) => {
 					const note = record ? await notes.get(record) : null;
 					return note && courierClaimFacts(note, await shipments.listByOrder(note.orderId));
+				},
+			},
+			// The business is the record and the set-off its row, as on the business's page.
+			'setOff.undoneOn': {
+				ask: ['business.settle'],
+				enter: 'business.settle',
+				place: null,
+				read: async ({ record, row }) => {
+					const rows = row ? await accounts.forDocument(row) : [];
+					const setOff = rows.find(({ businessId, kind }) => businessId === record && kind === 'setOff');
+					return setOff ? setOffUndoFacts(setOff) : null;
 				},
 			},
 		};

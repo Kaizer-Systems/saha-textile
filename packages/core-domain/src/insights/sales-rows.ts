@@ -51,7 +51,8 @@ export interface InsightSalesDims {
 	 * until their order is next rebuilt.
 	 */
 	salesman?: string | null;
-	hour: number;
+	/** Null for an order keyed after the day it was taken: its time isn't known, so it counts in no hour. */
+	hour: number | null;
 	weekday: number;
 	week: string;
 	month: string;
@@ -283,7 +284,7 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				coupons: order.coupons.map((coupon) => coupon.code),
 				supplierId: line.variationId ? ctx.supplierOf(line.variationId) : null,
 				salesman: order.salesman?.name ?? null,
-				hour: indiaHour(ctx.placedAt),
+				hour: order.orderedOn ? null : indiaHour(ctx.placedAt),
 				weekday: weekdayOf(day),
 				week: weekStart(day),
 				month: monthKey(day),

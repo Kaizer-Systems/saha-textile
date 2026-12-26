@@ -113,7 +113,13 @@
 		<p class="help-text">{{ 'sn_look_only' | transloco }}</p>
 		} @else {
 		<p class="help-text">{{ 'sn_help' | transloco }}</p>
-		} @if (invoicesOff()) {
+		}
+		<!-- Checked now, its tax invoice is made now: the day the customer asked to wait for is said first. -->
+		<app-order-ship-early
+			[detail]="order()"
+			[step]="invoicesOff() ? 'pack' : 'check'"
+		/>
+		@if (invoicesOff()) {
 		<!-- Owner, 23 Dec 2026: with Tax invoices switched off the note can be checked but never invoiced. It says
 			 so, with the way to Settings › Features for a person who may switch it on. -->
 		<div

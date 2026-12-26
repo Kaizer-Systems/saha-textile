@@ -5,10 +5,13 @@ import type { DateRecordFacts } from '@saha-textile/core-domain';
 import type { PlaceKind } from '../locations/place.decorator';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
+import { OrderPaperDateRecords } from './records-order-papers';
 import { OrderDateRecords } from './records-orders';
 import { PayrollDateRecords } from './records-payroll';
 import { SaleEventDateRecords } from './records-sale-events';
+import { TransferDateRecords } from './records-transfers';
 
 /** What the calendar of a field says of the record it is open on. */
 export type DateAsked = Omit<DateBoundsQuery, 'field'>;
@@ -41,6 +44,9 @@ export class DateRecords {
 		@Inject(BooksDateRecords) books: Pick<BooksDateRecords, 'readers'>,
 		@Inject(BusinessDateRecords) businesses: Pick<BusinessDateRecords, 'readers'>,
 		@Inject(PayrollDateRecords) payroll: Pick<PayrollDateRecords, 'readers'>,
+		@Inject(OrderPaperDateRecords) papers: Pick<OrderPaperDateRecords, 'readers'>,
+		@Inject(TransferDateRecords) transfers: Pick<TransferDateRecords, 'readers'>,
+		@Inject(GiftCardDateRecords) giftCards: Pick<GiftCardDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -49,6 +55,9 @@ export class DateRecords {
 			...books.readers,
 			...businesses.readers,
 			...payroll.readers,
+			...papers.readers,
+			...transfers.readers,
+			...giftCards.readers,
 		};
 	}
 

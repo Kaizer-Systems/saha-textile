@@ -33,6 +33,9 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { Actor } from '../admin-orders/admin-orders.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { stamped } from '../date-rules/date-stamp';
+import { setOffUndoFacts } from '../date-rules/records-money';
 import {
 	AUDIT_LOG_REPOSITORY,
 	CASH_REPOSITORY,
@@ -60,7 +63,6 @@ type Refusal =
 	| 'abroad'
 	| 'books_not_set_up'
 	| 'already_recorded'
-	| 'undo_before'
 	| 'already_reversed'
 	| 'entry_missing';
 
@@ -113,6 +115,7 @@ export class BusinessSetOffService {
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 	) {}
 
 	/** Both sides read one after the other, so they may join the caller's transaction. */
@@ -445,8 +448,12 @@ export class BusinessSetOffService {
 		const today = istDay(now);
 		const on = write.on ?? today;
 		const [record] = (await this.standing(id, documentId)) as [LedgerEntry];
-		if (on < (record.setOff?.on ?? istDay(new Date(record.at))))
-			throw refuse('undo_before', 'A set-off can’t be undone on a day before its own', 'on');
+		const stamp = await this.dates.check('setOff.undoneOn', on, {
+			person: actor.dates ?? null,
+			record: setOffUndoFacts(record),
+			now,
+			path: 'on',
+		});
 		await this.refuseHeld(documentId, on, today);
 		const entries = await this.transactions.withTransaction(async (context) => {
 			// Read again and written in the account's turn, so two presses can never both find it standing; each reversing
@@ -482,12 +489,22 @@ export class BusinessSetOffService {
 				);
 			return written;
 		});
-		await auditOrdersChange(this.audit, actor.id, 'business.setoff_reversed', 'business', id, {
-			documentId,
-			number: (entries as [LedgerEntry])[0].documentNumber,
-			reason: write.reason,
-			date: on,
-		});
+		await auditOrdersChange(
+			this.audit,
+			actor.id,
+			'business.setoff_reversed',
+			'business',
+			id,
+			stamped(
+				{
+					documentId,
+					number: (entries as [LedgerEntry])[0].documentNumber,
+					reason: write.reason,
+					date: on,
+				},
+				stamp,
+			),
+		);
 		return entries;
 	}
 

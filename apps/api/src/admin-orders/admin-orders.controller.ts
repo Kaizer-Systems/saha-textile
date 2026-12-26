@@ -42,6 +42,7 @@ import {
 	PaymentRequestWrite,
 	ParcelStatusWrite,
 	ParcelWrite,
+	ShipOnOrAfterWrite,
 	StatusChangeWrite,
 } from '@saha-textile/contracts';
 
@@ -345,6 +346,21 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.orders.comment(id, body.comment, body.revision, actorOf(principal));
+	}
+
+	@AtPlace('order', 'act')
+	@Put(':id/ship-on-or-after')
+	@RequirePermissions('order.edit')
+	@ApiOperation({
+		operationId: 'setOrderShipOnOrAfter',
+		summary: 'Set or clear the day the customer asked to have the order shipped on or after',
+	})
+	shipOnOrAfter(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ShipOnOrAfterWrite)) body: ShipOnOrAfterWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.setShipOnOrAfter(id, body, actorOf(principal));
 	}
 
 	@AtPlace('order', 'act')

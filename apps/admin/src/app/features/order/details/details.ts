@@ -1,5 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, type ElementRef, afterRenderEffect, computed, inject, signal, viewChild } from '@angular/core';
+import {
+	Component,
+	type ElementRef,
+	afterRenderEffect,
+	computed,
+	inject,
+	linkedSignal,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -15,7 +24,7 @@ import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-ch
 import { refundToast } from '@core/accounts/refund-result';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
-import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
+import { ORDER_STATUS_PILL, money, orderMoment, shippingReason } from '@core/orders/order-format';
 import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { paidViaKey } from '@core/orders/paid-via';
@@ -31,6 +40,7 @@ import { askConfirmComment, askReason } from '@features/purchasing/shared/popups
 import { ActsAtDirective, RecordAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { orderLocations } from '@shared/util/location-reach';
 
@@ -121,6 +131,7 @@ function firstName(name: string): string {
 		WholeNumbersPipe,
 		ActsAtDirective,
 		RecordAtDirective,
+		DateBox,
 		EWayBillActionsView,
 		HasPermissionDirective,
 		NgTemplateOutlet,
@@ -232,6 +243,17 @@ export class Details {
 	 */
 	readonly places = computed(() => orderLocations(this.order()));
 	readonly busy = signal<string | null>(null);
+
+	/** Who may change the order may say when it is to go. */
+	readonly mayPlan = computed(() => this.auth.permissions().includes('order.edit'));
+	/** Ship on or after as its box holds it: the order's own, until a pick is saved. */
+	readonly shipDay = linkedSignal(() => this.order()?.shipOnOrAfter ?? '');
+	/** Who asked for the wait and when, while the day is still to come. */
+	readonly shipAfterNote = computed(() => {
+		if (!this.detail()?.shipAfter?.ahead) return null;
+		const set = this.history().find(({ kind }) => kind === 'shipOnOrAfter');
+		return set ? { name: this.historyLine(set).by, date: this.day(set.at) } : null;
+	});
 
 	readonly steps = STEPS;
 	readonly stepAt = computed(() => {
@@ -482,7 +504,7 @@ export class Details {
 	 * The page's heading in parts: the words before the order's day, the day, its time, and the words after. The
 	 * template draws the time by itself, in small letters ("12:10 am"), where the heading's style would write "Am".
 	 */
-	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt'>): {
+	titleOf(order: Pick<Order, 'status' | 'channel' | 'orderNumber' | 'createdAt' | 'orderedOn'>): {
 		before: string;
 		day: string;
 		time: string;
@@ -501,7 +523,7 @@ export class Details {
 		if (at < 0) return { before: text, day: '', time: '', after: '' };
 		const before = text.slice(0, at);
 		const after = text.slice(at + mark.length);
-		const when = this.when(order.createdAt);
+		const when = orderMoment(order);
 		const cut = when.lastIndexOf(', ');
 		return cut < 0
 			? { before, day: when, time: '', after }
@@ -1185,6 +1207,21 @@ export class Details {
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
+	/** Ship on or after, saved as it is picked or cleared; one that is refused goes back to the day the order has. */
+	async shipOnOrAfter(order: Order, day: string): Promise<void> {
+		await this.run('shipAfter', async () => {
+			try {
+				await firstValueFrom(
+					this.gateway.setShipOnOrAfter(order.id, { day: day || null, revision: order.revision }),
+				);
+			} catch (error) {
+				this.shipDay.set(order.shipOnOrAfter ?? '');
+				throw error;
+			}
+			await this.refresh(day ? 'ord_ship_after_saved' : 'ord_ship_after_cleared');
+		});
+	}
+
 	async addComment(): Promise<void> {
 		const order = this.order();
 		if (!order) return;
@@ -1608,20 +1645,22 @@ export class Details {
 	async markReceived(payment: OrderPayment): Promise<void> {
 		const order = this.order();
 		if (!order) return;
+		const receivedOn = signal('');
 		const done = await askReason(this.modals, {
 			title: 'ord_mark_received',
 			body: 'ord_mark_received_body',
 			params: { amount: rupees(payment.amountINR) },
 			label: 'ord_utr',
+			day: { label: 'ord_received_on', field: 'payment.receivedOn', record: order.id, value: receivedOn },
 			confirm: 'ord_mark_received',
-			// A-21, A-22: today's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
+			// A-21, A-22: that day's month shut for receipts: "Book it on <day>?" is asked, as on Record payment.
 			act: (reference) =>
 				inOrderWords(this.transloco, () =>
 					sendOrBookOnInWords(this.modals, this.transloco, async (bookOn) =>
 						firstValueFrom(
 							this.gateway.markReceived(order.id, payment.id, {
 								reference,
-								receivedOn: await this.todayFor('payment.receivedOn', order.id),
+								receivedOn: receivedOn(),
 								bookOn,
 								revision: order.revision,
 							}),

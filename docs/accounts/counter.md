@@ -100,7 +100,7 @@ The page opens with `cash.count`; the exchange itself needs `order.return` as we
 
 ## Counter summary
 
-Cash › Counter summary shows a store's day: bills and amounts by cash, UPI and card, returns and exchanges (credit notes issued that day against counter bills, shown as a minus), the new items of exchanges, the net, the bill numbers, the first and last bill, discounts given, and the day's cash sheet. A person without `cash.manage` sees the cashier's copy, with the cash amount and the net left out, as the blind count does. Print uses the browser's print.
+Cash › Counter summary shows a store's day, picked from the calendar and today at the start (a day after today is refused): bills and amounts by cash, UPI and card, returns and exchanges (credit notes issued that day against counter bills, shown as a minus), the new items of exchanges, the net, the bill numbers, the first and last bill, discounts given, and the day's cash sheet. A person without `cash.manage` sees the cashier's copy, with the cash amount and the net left out, as the blind count does. Print uses the browser's print.
 
 ## Limitations
 

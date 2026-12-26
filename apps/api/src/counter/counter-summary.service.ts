@@ -12,6 +12,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashService } from '../cash/cash.service';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	CASH_REPOSITORY,
@@ -44,6 +45,7 @@ export class CounterSummaryService {
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(CASH_REPOSITORY) private readonly cashRepo: Pick<CashRepository, 'boxes' | 'sheetOn'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
 	) {}
 
 	/** The day's counter bills at a store, every page of them. */
@@ -86,12 +88,17 @@ export class CounterSummaryService {
 		return mine;
 	}
 
-	async summary(query: CounterSummaryQuery, principal: AuthenticatedPrincipal | undefined): Promise<CounterSummary> {
+	async summary(
+		query: CounterSummaryQuery,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<CounterSummary> {
 		const access = await this.cash.access(principal);
 		if (!access.all && !access.locationIds.includes(query.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const store = (await this.locations.list()).find((l) => l.id === query.locationId);
 		if (!store) throw new NotFoundException(accountsRefusal('location_unknown'));
+		await this.dates.check('counterSummary.date', query.date, { person: null, now });
 		const orders = await this.counterOrders(query.date, query.locationId);
 		const by = new Map(METHODS.map((m) => [m, { bills: new Set<string>(), amountINR: 0 }]));
 		const billNumbers: string[] = [];

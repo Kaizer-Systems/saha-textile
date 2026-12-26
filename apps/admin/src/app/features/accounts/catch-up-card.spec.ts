@@ -20,6 +20,7 @@ const counts = (o: Record<string, number> = {}) => ({
 	returnRefunds: 0,
 	businessReceipts: 0,
 	takenBackReceipts: 0,
+	bouncedReceipts: 0,
 	...o,
 });
 const refused = (message: string) => ({ error: { error: { issues: [{ code: message, message }] } } });
@@ -48,10 +49,12 @@ function setup(options: { summary?: unknown; run?: unknown; runFails?: unknown }
 						cu_kind_receipts: 'Receipts',
 						cu_kind_purchaseEntries: 'Purchase entries',
 						cu_kind_takenBackReceipts: 'Payments taken back',
+						cu_kind_bouncedReceipts: 'TDS and bank charges of bounced cheques',
 						cu_super_admin_only: 'Super admin only',
 						cu_failed: 'Failed',
 						cu_done: 'Posted {{count}}',
 						cu_method_unknown: 'No way of paying',
+						cu_charge_ledger_unknown: 'No ledger kept',
 						accounts_problem_period_locked: 'That month is locked.',
 					},
 				},
@@ -85,12 +88,12 @@ describe('documents saved before the books took them', () => {
 		expect(empty.card.total()).toBe(0);
 	});
 
-	it('names a payment taken back after its invoice whose amount still waits on customer advances', async () => {
-		const { fixture, card } = setup({ summary: { waiting: counts({ takenBackReceipts: 2 }) } });
+	it('names a payment taken back after its invoice still on customer advances, and what a bounced receipt leaves', async () => {
+		const { fixture, card } = setup({ summary: { waiting: counts({ takenBackReceipts: 2, bouncedReceipts: 1 }) } });
 		fixture.detectChanges();
-		await vi.waitFor(() => expect(card.total()).toBe(2));
+		await vi.waitFor(() => expect(card.total()).toBe(3));
 		fixture.detectChanges();
-		expect(card.line()).toBe('Payments taken back 2');
+		expect(card.line()).toBe('Payments taken back 2 · TDS and bank charges of bounced cheques 1');
 	});
 
 	it('tells anyone but the super admin so, and says when the read failed', async () => {
@@ -114,6 +117,12 @@ describe('documents saved before the books took them', () => {
 					{ kind: 'receipts', number: 'RC/1', date: '2026-10-03', reason: 'voucher_problem:period_locked' },
 					{ kind: 'businessReceipts', number: null, date: '2026-10-04', reason: 'receipt_method_unknown' },
 					{ kind: 'receipts', number: 'RC/2', date: '2026-10-05', reason: 'Network down' },
+					{
+						kind: 'bouncedReceipts',
+						number: 'RC/3',
+						date: '2026-10-06',
+						reason: 'bounce_charge_ledger_unknown',
+					},
 				],
 			},
 		});
@@ -125,6 +134,7 @@ describe('documents saved before the books took them', () => {
 			'That month is locked.',
 			'No way of paying',
 			'accounts_post_failed',
+			'No ledger kept',
 		]);
 		expect(card.day('2026-10-03')).toBe('3 Oct 2026');
 		expect(card.busy()).toBe(false);

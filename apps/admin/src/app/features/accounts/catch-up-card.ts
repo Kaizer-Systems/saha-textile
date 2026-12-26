@@ -19,6 +19,7 @@ export const CATCH_UP_KINDS: readonly CatchUpKind[] = [
 	'returnRefunds',
 	'businessReceipts',
 	'takenBackReceipts',
+	'bouncedReceipts',
 ];
 
 /** The card's own refusals, each with its words. */
@@ -27,12 +28,19 @@ const CATCH_UP_WORDS: Readonly<Record<string, string>> = {
 	books_not_set_up: 'cu_books_not_set_up',
 };
 
+/** Why a document was skipped, when the card and not the books says it. */
+const SKIPPED_WORDS: Readonly<Record<string, string>> = {
+	receipt_method_unknown: 'cu_method_unknown',
+	bounce_charge_ledger_unknown: 'cu_charge_ledger_unknown',
+};
+
 /**
  * Accounts › Periods and locks › "Saved before the books took them" (Postings and Convert brief AP3, AP-D3): how many
  * documents of each kind have no voucher yet, and Post them, each on its own date, once. Ones the books can't take
  * (a locked month, a missing bank account) are listed with why; nothing is unlocked. It also counts the payments taken
- * back after their invoice whose debt still sits on Customer advances, and owes each again on Customers. Super admin
- * only: anyone else is told so in place.
+ * back after their invoice whose debt still sits on Customer advances, and owes each again on Customers, and what a
+ * business's receipt that bounced before the books took it leaves to book. Super admin only: anyone else is told so in
+ * place.
  */
 @Component({
 	selector: 'app-catch-up-card',
@@ -77,7 +85,8 @@ export class CatchUpCard {
 
 	/** A skipped document's reason in words: the books' own, else that it could not be posted. */
 	reason(code: string): string {
-		if (code === 'receipt_method_unknown') return this.t('cu_method_unknown');
+		const own = SKIPPED_WORDS[code];
+		if (own) return this.t(own);
 		const books = booksRefusalKey(code);
 		return this.t(books?.key ?? 'accounts_post_failed', books?.params);
 	}

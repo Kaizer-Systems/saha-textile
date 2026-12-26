@@ -341,7 +341,12 @@ export class MongoSupplierRepository implements SupplierRepository {
 		}
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
-			SupplierModel.find(query).sort({ legalName: 1 }).skip(skip).limit(limit).lean<AggregateDoc[]>().exec(),
+			SupplierModel.find(query)
+				.sort({ legalName: 1, _id: 1 })
+				.skip(skip)
+				.limit(limit)
+				.lean<AggregateDoc[]>()
+				.exec(),
 			SupplierModel.countDocuments(query).exec(),
 		]);
 		return { items: docs.map(toSupplier), total };
@@ -485,7 +490,7 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseOrderModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()
@@ -844,7 +849,7 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
 			PurchaseReturnModel.find(query)
-				.sort({ createdAt: -1 })
+				.sort({ createdAt: -1, _id: -1 })
 				.skip(skip)
 				.limit(limit)
 				.lean<AggregateDoc[]>()

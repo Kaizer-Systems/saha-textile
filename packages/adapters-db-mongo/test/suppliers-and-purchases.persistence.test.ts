@@ -210,6 +210,16 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 			expect(await suppliers.countActive()).toEqual({ all: 3, inactive: 1 });
 		});
 
+		it('gives suppliers of one name one place each, the same on every page', async () => {
+			for (const id of ['s2', 's1', 's3']) await suppliers.save(supplier(id, { legalName: 'Asha Looms' }));
+			const pages = await Promise.all(
+				[1, 2, 3].map((page) =>
+					suppliers.list({ filter: 'all', q: '', page, pageSize: 1 } as never, new Map()),
+				),
+			);
+			expect(pages.flatMap(({ items }) => items.map((row) => row.id))).toEqual(['s1', 's2', 's3']);
+		});
+
 		it('takes its money paid ahead in turn, and adds and takes back a use of it', async () => {
 			const use = (id: string, amountINR: number) => ({
 				id,

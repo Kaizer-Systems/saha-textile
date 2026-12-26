@@ -3,7 +3,7 @@ title: Change the home page with Page Builder
 description: Make a new layout of the shop's home page, arrange its sections and pictures, preview it at every screen size, pass the Go Live checks, put it live at once or on a schedule, and put the earlier layout back.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: page builder home page layout new layout template section banner arrangement promo banners product row recently viewed youtube videos blog posts newsletter outline add section slider pictures alt text link word colour backing preview screen size go live schedule ask for review put back cancel switch safe mode history bring back saved blocks page settings search title main heading
 source_of_truth:
     - apps/admin/src/app/features/page-builder
@@ -138,7 +138,7 @@ Go Live waits until the three word fields are filled in every language.
     | **Search engines and access** | Page settings are complete, and every link opens a page that is on the shop.                         |
 
 4. Under **Goes live**, choose **Now**, or **At** with a date and time in India time.
-5. Under **Ends**, choose **When another layout goes live**, or **At** with a time and the layout to go back to. An end time needs another layout that has been live, to hand back to.
+5. Under **Ends**, choose **When another layout goes live**, or **At** with a time and the layout to go back to. An end at 11:59 pm runs to midnight. An end time needs another layout that has been live, to hand back to.
 6. Read the sentence at the bottom, which says what the shop will do and when.
 7. Press **Go Live**, or **Schedule** when you chose a time.
 

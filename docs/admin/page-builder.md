@@ -4,7 +4,7 @@ wide: true
 description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the registered page type.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 source_of_truth:
     - packages/contracts/src/page-builder.ts
     - packages/core-domain/src/page-builder/registry.ts
@@ -39,7 +39,7 @@ Every setting is a choice or a bounded number (spacing steps, widths, alignment,
 
 ## The schedule
 
-The schedule is data on the page, read on every request: `liveEntry()` picks the entry showing now, and when entries overlap the later start wins, so a switch with an end hands back to what showed before it by itself. `nextSwitchAt()` names the next moment the page may change, which is where its cache ends. `layoutStatus()` gives each layout card its status: live, scheduled, ended or draft.
+The schedule is data on the page, read on every request: `liveEntry()` picks the entry showing now, and when entries overlap the later start wins, so a switch with an end hands back to what showed before it by itself. An end is a moment; one set for 11:59 pm counts through that minute, to midnight (`endMoment` in `packages/core-domain/src/days/days.ts`, the same rule as for sales, coupons and delivery prices). `nextSwitchAt()` names the next moment the page may change, which is where its cache ends. `layoutStatus()` gives each layout card its status: live, scheduled, ended or draft.
 
 ## Go Live checks
 

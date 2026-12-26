@@ -9,6 +9,7 @@ import {
 	type DateFacts,
 	type DateField,
 	dateBounds,
+	dateFieldOf,
 	dateProblem,
 	dateRefusalCode,
 	dateStamp,
@@ -134,6 +135,11 @@ describe('the nine meanings', () => {
 		expect(day('ourdoc', {}, { ownDay: '2026-05-01' })).toEqual(day('ourdoc'));
 		// A plan may lie ahead anyway.
 		expect(day('plan', {}, { ownDay: '2026-05-20' })).toEqual(day('plan'));
+	});
+
+	it('a box knows its field’s grain and whether it is an end before it asks for anything', () => {
+		expect(dateFieldOf('order.shippedOn')).toMatchObject({ grain: 'day' });
+		expect(dateFieldOf('saleEvent.endsAt')).toMatchObject({ grain: 'moment', ends: true });
 	});
 
 	it('a plan: from today to the horizon', () => {

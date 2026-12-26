@@ -94,6 +94,11 @@ const SALE_EVENT_FIELDS = {
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = { ...ORDER_FIELDS, ...SALE_EVENT_FIELDS } as const satisfies Record<DateFieldId, DateField>;
 
+/** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */
+export function dateFieldOf(id: DateFieldId): DateField {
+	return DATE_FIELDS[id];
+}
+
 type FieldCodes = (typeof DATE_FIELDS)[DateFieldId] extends infer F
 	? F extends { codes: infer C }
 		? C[keyof C]
@@ -103,6 +108,6 @@ type FieldCodes = (typeof DATE_FIELDS)[DateFieldId] extends infer F
 export type DateRefusalCode = `date_${DateWhy}` | FieldCodes;
 
 export function dateRefusalCode(id: DateFieldId, why: DateWhy): DateRefusalCode {
-	const codes: Partial<Record<DateWhy, string>> = (DATE_FIELDS[id] as DateField).codes ?? {};
+	const codes: Partial<Record<DateWhy, string>> = dateFieldOf(id).codes ?? {};
 	return (codes[why] ?? `date_${why}`) as DateRefusalCode;
 }

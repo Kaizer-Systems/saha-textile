@@ -346,7 +346,7 @@ describe('the end of an e-way bill', () => {
 
 	it('that is not after its making can’t be saved, at packing or in the pop-up, and the box says why', async () => {
 		const why =
-			'Valid until 9 Nov 2026, 10:07 am is not after the start (10 Nov 2026, 10:07 am). Choose a time from 10 Nov 2026, 10:07 am on.';
+			'Valid until 9 Nov 2026, 10:07 am is not after the e-way bill was made (10 Nov 2026, 10:07 am). Choose a time from 10 Nov 2026, 10:07 am on.';
 		// A bill that has ended may be saved half way at packing; for goods on their way it is refused for that already.
 		for (const [shown, begin, box, prefix, button, ended] of [
 			[packing, () => undefined, 'tr_eway', 'tr_eway', 'tr_save', false],

@@ -9,6 +9,7 @@ import {
 	type DateRange,
 	type DateRecordFacts,
 	dateBounds,
+	dateFieldOf,
 	dateProblem,
 	dateStamp,
 	istDay,
@@ -134,7 +135,11 @@ export class DateRulesService {
 		if ((['from', 'to'] as const).every((end) => range[end] === (how.saved?.[end] ?? null))) return;
 		const now = how.now ?? new Date();
 		const limits = (id: DateFieldId) => this.limits(id, { ...how, now });
-		const found = rangeProblem(range, { from: await limits(ids.from), to: await limits(ids.to) }, how);
+		const found = rangeProblem(
+			range,
+			{ from: await limits(ids.from), to: await limits(ids.to) },
+			{ ...how, startIs: dateFieldOf(ids.to).startIs },
+		);
 		if (found) throw await this.refused(ids[found.end], found.problem, now, how.paths?.[found.end]);
 	}
 

@@ -1580,6 +1580,11 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 			expect(await refusedDay(s.service.enterEWayBill(sent.id, write(patch), s.principal, NOW))).toMatchObject({
 				code,
 			});
+		// The refusal names what the end is measured from, so its words can say "before it was made".
+		const endsFirst = write({ ewayBillValidUntil: '2026-11-24T05:30:00.000Z' });
+		await expect(s.service.enterEWayBill(sent.id, endsFirst, s.principal, NOW)).rejects.toMatchObject({
+			response: { issues: [{ params: { event: 'ewb_made', boundary: '2026-11-24T05:30:00.000Z' } }] },
+		});
 		await expect(
 			s.service.enterEWayBill(
 				sent.id,

@@ -816,6 +816,12 @@ describe('a form’s other boxes', () => {
 		const start = '2026-05-20T05:30:00.000Z';
 		// The end lies past the start, so the start itself is not offered.
 		expect(withForm(end, { start }).first).toEqual({ on: '2026-05-20T05:30:00.001Z', why: 'before_start' });
+		// A start that is something that happened is named.
+		expect(withForm(DATE_BOUNDS_FREE, { start, startIs: 'ewb_made' }).first).toEqual({
+			on: '2026-05-20T05:30:00.001Z',
+			why: 'before_start',
+			event: 'ewb_made',
+		});
 		expect(withForm(DATE_BOUNDS_FREE, { end: start }).last).toEqual({
 			on: '2026-05-20T05:29:59.999Z',
 			why: 'after_end',
@@ -905,6 +911,30 @@ describe('the two ends of a range', () => {
 				boundary: '2026-05-12T04:30:00.000Z',
 				works: { first: NOW, last: '2026-05-12T04:29:59.999Z' },
 			},
+		});
+	});
+
+	it('an e-way bill ends after it was made, to the minute for a transfer and to the day for an order, and says so', () => {
+		const made = at('2026-05-10T10:07');
+		const { startIs, grain } = DATE_FIELDS['transfer.ewayBillValidUntil'];
+		const free = dateBounds(field({ meaning: 'validity', grain }), facts());
+		expect(rangeProblem({ from: made, to: made }, { from: free, to: free }, { startIs })).toEqual({
+			end: 'to',
+			problem: {
+				why: 'before_start',
+				sent: '2026-05-10T04:37:00.000Z',
+				boundary: '2026-05-10T04:37:00.000Z',
+				event: 'ewb_made',
+				works: { first: '2026-05-10T04:37:00.001Z', last: null },
+			},
+		});
+		const ofOrder = DATE_FIELDS['eWayBill.validUntil'];
+		const days = { from: dateBounds(ofOrder, facts()), to: dateBounds(ofOrder, facts()) };
+		const range = (to: string) => rangeProblem({ from: '2026-05-10', to }, days, ofOrder);
+		expect(range('2026-05-10')).toBeNull();
+		expect(range('2026-05-09')).toMatchObject({
+			end: 'to',
+			problem: { why: 'before_start', event: 'ewb_made', works: { first: '2026-05-10', last: null } },
 		});
 	});
 

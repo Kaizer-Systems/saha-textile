@@ -786,6 +786,8 @@ describe('a time kept to the real minute', () => {
 			madeAt({ field: 'transfer.ewayBillValidUntil', meaning: 'validity', last: null }),
 		);
 		expect(page.quick()).toEqual([]);
+		// Its limits name what the start is, never "the start".
+		expect(page.line()).toBe('From 8 May 2026: the limit is the day the e-way bill was made.');
 		page.click(page.day('Fri, 8 May 2026').querySelector('.custom-day'));
 		expect(page.value()).toBe('2026-05-08T23:59');
 		list(page, 0).pick('10 am');
@@ -793,7 +795,9 @@ describe('a time kept to the real minute', () => {
 		expect([list(page, 1).shut('20'), list(page, 1).shut('21')]).toEqual([true, false]);
 		page.fixture.componentRef.setInput('start', '2026-05-09T09:00');
 		page.draw();
-		expect(page.note()).toContain('Valid until 8 May 2026, 10:59 am is not after the start (9 May 2026, 9:00 am).');
+		expect(page.note()).toContain(
+			'Valid until 8 May 2026, 10:59 am is not after the e-way bill was made (9 May 2026, 9:00 am).',
+		);
 		expect(page.fixture.componentInstance.invalid()).toBe(true);
 	});
 });

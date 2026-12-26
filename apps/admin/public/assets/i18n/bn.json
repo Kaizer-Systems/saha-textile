@@ -6492,6 +6492,7 @@
 	"ord_shop_and_admin": "শপ ও অ্যাডমিন",
 	"ord_from_shop": "শপ থেকে",
 	"ord_from_admin": "অ্যাডমিনে তৈরি",
+	"ord_from_counter": "কাউন্টারে বিক্রি",
 	"ord_attention_invoiceAddressNeeded": "ইনভয়েসের ঠিকানা দরকার",
 	"ord_attention_requestExpiredUnpaid": "পেমেন্ট লিংকের মেয়াদ শেষ, পেমেন্ট হয়নি",
 	"ord_attention_pendingAtBank": "পেমেন্ট ব্যাংকে আটকে আছে",

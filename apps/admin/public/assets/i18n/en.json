@@ -6492,6 +6492,7 @@
 	"ord_shop_and_admin": "Shop and admin",
 	"ord_from_shop": "From the shop",
 	"ord_from_admin": "Made in admin",
+	"ord_from_counter": "Sold at the counter",
 	"ord_attention_invoiceAddressNeeded": "Invoice address needed",
 	"ord_attention_requestExpiredUnpaid": "Payment link ran out unpaid",
 	"ord_attention_pendingAtBank": "Payment pending at the bank",

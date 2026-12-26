@@ -240,7 +240,7 @@ export class StockReportsService {
 	/** i09: value at cost on any day, from history and the layers as they stood, so a closed year never changes. */
 	async valuation(asOn: string, groupBy: 'category' | 'supplier' | 'product') {
 		const today = this.support.today();
-		if (asOn > today) throw refuse('date_in_future', 'Pick today or an earlier day.', 'asOn');
+		if (asOn > today) throw refuse('report_day_in_future', 'Pick today or an earlier day.', 'asOn');
 		const rows = (await this.stock.valuationAsOf(endOfIndianDay(asOn))).filter((row) => row.units > 0);
 		const facts = await this.stock.items(rows.map((row) => row.variantId));
 		const last =
@@ -287,7 +287,7 @@ export class StockReportsService {
 
 	/** i10: posted bills between two days, in the columns the CA asked for on 21 Aug 2026. */
 	async purchaseRegister(from: string, to: string): Promise<{ rows: PurchaseRegisterRow[] }> {
-		if (from > to) throw refuse('dates_reversed', 'The start day is after the end day.', 'from');
+		if (from > to) throw refuse('report_dates_reversed', 'The start day is after the end day.', 'from');
 		// The shop GSTIN's State; blank while none is saved rather than an assumed one (MC-05).
 		const homeCode = await this.support.homeState();
 		const home = GST_STATES.find((state) => state.code === homeCode);

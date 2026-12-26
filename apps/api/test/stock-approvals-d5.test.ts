@@ -233,7 +233,7 @@ describe('approving (D5: numbered and posted)', () => {
 describe('rejecting (i05)', () => {
 	it('wants a reason, and tells the requester why for a write-off, an addition or a count', async () => {
 		await expect(setup().service.reject('adj_1', ' no ', owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'reason_required' }] },
+			response: { issues: [{ code: 'reject_reason_required' }] },
 		});
 		const off = setup();
 		expect(await off.service.reject('adj_1', 'No photo of the stain', owner)).toMatchObject({

@@ -299,7 +299,7 @@ describe('label sheets, edges', () => {
 		await expect(
 			build({ items }).service.labelsPdf(request({ items: [{ variantId: 'v9', count: 1 }] }), null),
 		).rejects.toMatchObject({
-			response: { message: 'unknown_item', issues: [{ path: ['unknown_item', 'v9'] }] },
+			response: { message: 'label_item_gone', issues: [{ path: ['label_item_gone', 'v9'] }] },
 		});
 		await expect(
 			build({ items }).service.labelsPdf(request({ items: [{ variantId: 'v1', count: MAX_LABELS + 1 }] }), null),

@@ -60,6 +60,7 @@ import {
 	TAX_INVOICE_REPOSITORY,
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
+import { missingBody } from '../purchasing/purchasing-refusals';
 import type { PlaceKind } from './place.decorator';
 
 /** A record's locations: one for most, several for a split order or a transfer, none for a record not placed yet. */
@@ -72,7 +73,7 @@ export interface PlaceResolver {
 	 */
 	locate(id: string, params: Record<string, unknown>): Promise<PlacesOfRecord | undefined>;
 	/** The not-found body, the same for a record that does not exist and one outside the person's reach. */
-	missing(): ReturnType<typeof codedRefusal> | string;
+	missing(): object;
 }
 
 /** A not-found body carrying the kind's own code, as the kind's routes already answer a missing record. */
@@ -191,15 +192,15 @@ export class PlaceResolvers {
 			purchaseOrder: {
 				locate: async (id) =>
 					found(await purchaseOrders.findById(id), (order) => one(order.deliverToLocationId)),
-				missing: () => 'Purchase order not found',
+				missing: () => missingBody('Purchase order'),
 			},
 			purchaseEntry: {
 				locate: async (id) => found(await entries.findById(id), (entry) => one(entry.locationId)),
-				missing: () => 'Purchase entry not found',
+				missing: () => missingBody('Purchase entry'),
 			},
 			purchaseReturn: {
 				locate: async (id) => found(await purchaseReturns.findById(id), (doc) => one(doc.locationId)),
-				missing: () => 'Purchase return not found',
+				missing: () => missingBody('Purchase return'),
 			},
 			stockCount: {
 				// A count with no location of its own counts EVERY location, so it belongs to all of them.
@@ -211,11 +212,11 @@ export class PlaceResolvers {
 						.filter((location) => location.active)
 						.map((location) => location.id);
 				},
-				missing: () => 'Stock count not found',
+				missing: () => missingBody('Stock count'),
 			},
 			adjustmentRequest: {
 				locate: async (id) => found(await adjustments.findById(id), (request) => one(request.locationId)),
-				missing: () => 'Adjustment not found',
+				missing: () => missingBody('Adjustment'),
 			},
 			// The sender and the receiver each have their own steps; the service checks which end a step belongs to.
 			transfer: { locate: transferAt, missing: coded('transfer_not_found') },

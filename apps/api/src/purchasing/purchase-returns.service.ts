@@ -60,7 +60,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, missing, refuse, refuseProblem } from './purchasing-support';
 
 /** How many times a settlement is run again when another return takes a share of the same credit note meanwhile. */
 const NOTE_ATTEMPTS = 4;
@@ -304,7 +304,7 @@ export class PurchaseReturnsService {
 		}
 		// §1 Sent from: as chosen, else the draft's, else where the entry was received (else the default location).
 		const placeId = write.locationId ?? existing?.locationId ?? entry.locationId ?? (await this.places.defaultId());
-		if (!placeId) throw refuse('location_required', 'Pick where the pieces leave from.', 'locationId');
+		if (!placeId) throw refuse('sent_from_required', 'Pick where the pieces leave from.', 'locationId');
 		const place = await this.places.place(placeId, principal, 'locationId');
 		const capped = await this.returnable(entry.id, write.kind, write.holdId, existing?.id ?? null, place.id);
 		const byLine = new Map(capped.map((row) => [row.entryLineId, row]));
@@ -320,6 +320,7 @@ export class PurchaseReturnsService {
 					'return_capped',
 					`Only ${formatQuantity(cap.freeToReturn, line.soldBy)} of ${line.sku} can go back. ${cap.capReason ?? ''}`.trim(),
 					`${row.entryLineId}:${cap.freeToReturn}`,
+					{ sku: line.sku, freeQty: cap.freeToReturn, soldBy: line.soldBy },
 				);
 			}
 			return { row, line };
@@ -336,6 +337,7 @@ export class PurchaseReturnsService {
 					'goods_check_return_open',
 					`The goods check already made a return for the damaged pieces of ${open.line.sku}, and it is still a draft. This one takes more pieces out of stock. Say that you have seen it to go on.`,
 					open.atCheck,
+					{ sku: open.line.sku },
 				);
 		}
 		const totals = computeReturnTotals(
@@ -426,7 +428,7 @@ export class PurchaseReturnsService {
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseReturn> {
 		const existing = await this.load(id);
-		if (existing.status !== 'draft') throw refuse('wrong_status', 'Only a draft return can change.');
+		if (existing.status !== 'draft') throw refuse('return_change_draft_only', 'Only a draft return can change.');
 		if (existing.purchaseEntryId !== write.purchaseEntryId) {
 			throw refuse('entry_fixed', 'A return stays on the entry it was made from.', 'purchaseEntryId');
 		}
@@ -454,7 +456,7 @@ export class PurchaseReturnsService {
 				'lines',
 			);
 		if (existing.kind === 'return_goods' && write.reason === 'short_supplied')
-			throw refuse('goods_check_reason', 'These pieces arrived, so they are not short supplied.', 'reason');
+			throw refuse('return_pieces_arrived', 'These pieces arrived, so they are not short supplied.', 'reason');
 		return {
 			...existing,
 			reason: existing.kind === 'short_supply' ? existing.reason : write.reason,
@@ -467,7 +469,7 @@ export class PurchaseReturnsService {
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const doc = await this.load(id);
-		if (doc.status !== 'draft') throw refuse('wrong_status', 'A sent return stays for the books.');
+		if (doc.status !== 'draft') throw refuse('return_sent_stays', 'A sent return stays for the books.');
 		if (keptOutAtCheck(doc))
 			throw refuse(
 				'goods_check_return_stays',
@@ -498,7 +500,7 @@ export class PurchaseReturnsService {
 		const claimed = (doc as PurchaseReturn & { sendRequestKey?: string | null }).sendRequestKey ?? null;
 		if (doc.status !== 'draft') {
 			if (claimed === body.requestKey) return doc;
-			throw refuse('wrong_status', 'This return is already sent.');
+			throw refuse('return_already_sent', 'This return is already sent.');
 		}
 		// The caps are checked again: stock may have sold since the draft was made.
 		const entry = await this.postedEntry(doc.purchaseEntryId);
@@ -529,7 +531,7 @@ export class PurchaseReturnsService {
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail);
+		if (closed) throw refuseProblem(closed);
 		const hold = doc.holdId ? await this.holds.findById(doc.holdId) : null;
 		const layers = movesStock(doc) ? await this.stock.layersForEntry(doc.purchaseEntryId) : [];
 		const place = { here: fresh.locationId, home: await this.places.defaultId() };
@@ -663,7 +665,7 @@ export class PurchaseReturnsService {
 					throw (
 						short ??
 						refuse(
-							'stock_moved_meanwhile',
+							'return_pieces_moved',
 							'Those pieces are no longer free to return. Reload to see what can go back now.',
 						)
 					);
@@ -698,27 +700,26 @@ export class PurchaseReturnsService {
 	async settle(id: string, body: PurchaseReturnSettle, actor: string | null): Promise<PurchaseReturn> {
 		const doc = await this.load(id);
 		if (doc.status !== 'sent')
-			throw refuse(
-				'wrong_status',
-				doc.status === 'draft'
-					? 'Send the return first.'
-					: doc.status === 'cancelled'
-						? 'This return is cancelled.'
-						: 'This return is already settled.',
-			);
+			throw doc.status === 'draft'
+				? refuse('return_settle_send_first', 'Send the return first.')
+				: doc.status === 'cancelled'
+					? refuse('return_is_cancelled', 'This return is cancelled.')
+					: refuse('return_already_settled', 'This return is already settled.');
 		const open = settlementOpen(doc.totalINR, doc.settledINR);
 		if (body.amountINR > open + 0.005) {
-			throw refuse('settle_too_much', `Only ${formatRupees(open)} is still open on this return.`, 'amountINR');
+			throw refuse('settle_too_much', `Only ${formatRupees(open)} is still open on this return.`, 'amountINR', {
+				openINR: open,
+			});
 		}
 		if (body.amountINR <= 0) throw refuse('amount_positive', 'The amount must be more than ₹0.', 'amountINR');
 		if (body.date > this.support.today())
-			throw refuse('date_in_future', 'A settlement cannot be dated in the future.', 'date');
+			throw refuse('settled_in_future', 'A settlement cannot be dated in the future.', 'date');
 		if (doc.sentAt && body.date < istDay(doc.sentAt)) {
 			throw refuse('settled_before_sent', 'A settlement cannot come before the return was sent.', 'date');
 		}
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail, 'date');
+		if (closed) throw refuseProblem(closed, 'date');
 		const credit = await this.creditNoteOf(doc, body);
 		const receivedInLedgerId =
 			body.how === 'refund' ? await this.books.supplierBank(body.receivedInLedgerId) : null;
@@ -837,11 +838,17 @@ export class PurchaseReturnsService {
 						'credit_note_below_used',
 						`Credit note ${credit.number} already settles ${formatRupees(fromPaise(usedPaise))}. Its total cannot be less.`,
 						'noteTotalINR',
+						{ number: credit.number, usedINR: fromPaise(usedPaise) },
 					)
 				: refuse(
 						'credit_note_over_total',
 						`Credit note ${credit.number} is for ${formatRupees(fromPaise(share.totalPaise))} and ${formatRupees(fromPaise(share.leftPaise))} of it is left. Settle at most that much with it.`,
 						'amountINR',
+						{
+							number: credit.number,
+							totalINR: fromPaise(share.totalPaise),
+							leftINR: fromPaise(share.leftPaise),
+						},
 					);
 		await this.returns.saveCreditNote(
 			{

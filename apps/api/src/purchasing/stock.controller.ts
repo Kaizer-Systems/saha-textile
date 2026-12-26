@@ -305,7 +305,7 @@ export class StockCountsController {
 		// at one of the starter's locations; every location only by someone who works at every one.
 		if (body.locationId) await this.places.place(body.locationId, principal, 'locationId');
 		else if (!(await this.places.stockView(null, principal)).everywhere)
-			throw refuse('location_required', 'Pick one of your locations to count.', 'locationId');
+			throw refuse('count_place_required', 'Pick one of your locations to count.', 'locationId');
 		return this.counts.start(body, actorOf(principal));
 	}
 

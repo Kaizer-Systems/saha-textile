@@ -351,7 +351,7 @@ s{color:#444}
 		for (const item of body.items) {
 			const fact = facts.get(item.variantId);
 			if (!fact)
-				throw refuse('unknown_item', 'An item on the sheet is no longer in the catalogue.', item.variantId);
+				throw refuse('label_item_gone', 'An item on the sheet is no longer in the catalogue.', item.variantId);
 			const name = [fact.title['en'] ?? Object.values(fact.title)[0] ?? fact.sku, fact.optionsLabel]
 				.filter(Boolean)
 				.join(' · ');

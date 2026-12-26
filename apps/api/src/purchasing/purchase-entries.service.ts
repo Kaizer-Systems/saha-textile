@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
 	PurchaseEntry,
 	PurchaseEntryBooked,
@@ -84,7 +84,18 @@ import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { gstLaw } from '../gst/gst-law-entries';
 import { BillRegister } from './bill-register';
-import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
+import {
+	PurchasingSupport,
+	actorOf,
+	canSeeCost,
+	missing,
+	notAllowed,
+	problemIssue,
+	refusalIssue,
+	refuse,
+	refuseAll,
+	refuseProblem,
+} from './purchasing-support';
 import { PurchaseLocations } from './purchase-locations';
 import { SupplierBills } from './supplier-bills';
 import { SupplierDues } from './supplier-dues';
@@ -209,17 +220,24 @@ export class PurchaseEntriesService {
 	private async refuseRatesNotInForce(entry: PurchaseEntry): Promise<void> {
 		if (!this.templates) return;
 		const law = await gstLaw(this.templates);
-		const problems = entry.lines.flatMap((line) => {
-			const problem = rateNotInForce(line.gstRatePct, entry.billDate, law);
+		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
+		const rates = [
+			...entry.lines.map((line) => ({ ratePct: line.gstRatePct, on: line.lineId })),
+			{ ratePct: entry.freightGstRatePct, on: 'freight' },
+		];
+		const issues = rates.flatMap(({ ratePct, on }) => {
+			const problem = rateNotInForce(ratePct, entry.billDate, law);
 			return problem
-				? [{ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(problem), lineId: line.lineId }]
+				? [
+						refusalIssue('gst_rate_not_in_force', rateNotInForceWords(problem), on, {
+							rate: ratePct,
+							dayOn: entry.billDate,
+							rates: problem.inForce.map((pct) => `${pct}%`).join(', ') || '—',
+						}),
+					]
 				: [];
 		});
-		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
-		const freight = rateNotInForce(entry.freightGstRatePct, entry.billDate, law);
-		if (freight)
-			problems.push({ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(freight), lineId: 'freight' });
-		if (problems.length) throw refuseAll(problems);
+		if (issues.length) throw refuseAll(issues);
 	}
 
 	private async load(id: string): Promise<PurchaseEntry> {
@@ -267,9 +285,14 @@ export class PurchaseEntriesService {
 		const { sameYear: same } = await this.bills.seen(entry);
 		if (same) {
 			throw refuse(
-				'duplicate_bill',
+				same.number ? 'duplicate_bill' : 'duplicate_bill_draft',
 				`${entry.supplierName} bill ${same.billNumber} is already entered${same.number ? ` as ${same.number}` : ' as a draft'}.`,
 				same.id,
+				{
+					supplier: entry.supplierName,
+					bill: same.billNumber,
+					...(same.number ? { number: same.number } : {}),
+				},
 			);
 		}
 	}
@@ -350,7 +373,7 @@ export class PurchaseEntriesService {
 		const existing = await this.load(id);
 		if (existing.status !== 'draft' && existing.status !== 'checked') {
 			throw refuse(
-				'wrong_status',
+				'entry_locked',
 				'A posted or voided entry is locked: fix it with a purchase return or an adjustment.',
 			);
 		}
@@ -383,17 +406,13 @@ export class PurchaseEntriesService {
 
 	private async refuseStepRole(actor: string | null, step: PurchaseStep): Promise<void> {
 		const problem = await this.support.stepRoleProblem(actor, step);
-		if (problem)
-			throw new ForbiddenException({
-				message: problem.code,
-				issues: [{ path: [problem.code], message: problem.detail, code: problem.code }],
-			});
+		if (problem) throw notAllowed(problem.code, problem.detail, null, problem.values);
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const entry = await this.load(id);
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('wrong_status', 'Only a draft can be deleted. A posted entry is voided instead.');
+			throw refuse('entry_delete_draft_only', 'Only a draft can be deleted. A posted entry is voided instead.');
 		}
 		// The draft and its keys in the bill register go together, so the bill can be entered again.
 		await this.support.inTransaction(async (context) => {
@@ -414,10 +433,10 @@ export class PurchaseEntriesService {
 		const actor = actorOf(principal);
 		const entry = await this.load(id);
 		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('wrong_status', 'This entry is already posted.');
+			throw refuse('entry_already_posted', 'This entry is already posted or voided.');
 		}
 		await this.stale(entry, body.version);
-		if (entry.lines.length === 0) throw refuse('no_lines', 'Add the bill lines before checking the goods.');
+		if (entry.lines.length === 0) throw refuse('entry_no_lines', 'Add the bill lines before checking the goods.');
 		if (entry.totals.printedTotalINR === null) {
 			throw refuse('printed_total_missing', 'Type the bill total as printed first.', 'printedTotalINR');
 		}
@@ -426,6 +445,11 @@ export class PurchaseEntriesService {
 				'total_mismatch',
 				`The lines come to ${formatRupees(entry.totals.totalINR)}; the bill says ${formatRupees(entry.totals.printedTotalINR)} (${formatRupees(Math.abs(entry.totals.differenceINR))} apart).`,
 				'printedTotalINR',
+				{
+					linesINR: entry.totals.totalINR,
+					printedINR: entry.totals.printedTotalINR,
+					apartINR: Math.abs(entry.totals.differenceINR),
+				},
 			);
 		}
 		const settings = await this.support.settings();
@@ -436,12 +460,12 @@ export class PurchaseEntriesService {
 			previousActorId: entry.createdBy,
 			step: 'check',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
 		const problems = goodsCheckProblems(
-			entry.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
+			entry.lines.map((line) => ({ lineId: line.lineId, quantity: line.quantity, soldBy: line.soldBy })),
 			body.lines,
 		);
-		if (problems.length) throw refuseAll(problems);
+		if (problems.length) throw refuseAll(problems.map((problem) => problemIssue(problem)));
 
 		const byLine = new Map(body.lines.map((row) => [row.lineId, row]));
 		const lines = entry.lines.map((line) => {
@@ -626,10 +650,9 @@ export class PurchaseEntriesService {
 		const claimedKey = (entry as PurchaseEntry & { postRequestKey?: string | null }).postRequestKey ?? null;
 		if (entry.status === 'posted' && claimedKey === body.requestKey) return entryView(entry, canSeeCost(principal));
 		if (entry.status !== 'checked') {
-			throw refuse(
-				'wrong_status',
-				entry.status === 'draft' ? 'Check the goods before posting.' : 'This entry is already posted.',
-			);
+			throw entry.status === 'draft'
+				? refuse('post_needs_check', 'Check the goods before posting.')
+				: refuse('entry_already_posted', 'This entry is already posted or voided.');
 		}
 		await this.stale(entry, body.version);
 		const built = await this.builder.build(PurchaseEntryBuilder.writeOf(entry), entry, actor, principal);
@@ -641,17 +664,19 @@ export class PurchaseEntriesService {
 			previousActorId: entry.checkedBy,
 			step: 'post',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
 		// Warnings never block, but posting needs whoever posts to have seen every current one.
 		const accepted = new Set(body.acceptWarningCodes);
 		const unseen = built.entry.warnings.filter((warning) => !accepted.has(warningKey(warning)));
 		if (unseen.length) {
 			throw refuseAll(
-				unseen.map((warning) => ({
-					code: 'warnings_changed',
-					detail: canSeeCost(principal) ? warning.detail : redactWarning(warning).detail,
-					lineId: warning.lineId,
-				})),
+				unseen.map((warning) =>
+					refusalIssue(
+						'warnings_changed',
+						canSeeCost(principal) ? warning.detail : redactWarning(warning).detail,
+						warning.lineId,
+					),
+				),
 			);
 		}
 		// The rebuilt lines carry today's prices and warnings and keep the goods check (nothing changed).
@@ -768,6 +793,7 @@ export class PurchaseEntriesService {
 							'order_not_open',
 							`${built.order.number} is not waiting for goods: it was cancelled or closed short. Take it off this entry, then post.`,
 							'purchaseOrderId',
+							{ number: built.order.number },
 						);
 					}
 					const arrived = new Map<string, number>();
@@ -912,10 +938,16 @@ export class PurchaseEntriesService {
 	async void(id: string, body: PurchaseVoid, actor: string | null) {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted')
-			throw refuse('wrong_status', 'Only a posted entry can be voided; a draft is deleted.');
+			throw refuse('void_posted_only', 'Only a posted entry can be voided; a draft is deleted.');
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([entry.billDate], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, `${closed.detail} Voiding would change closed books.`);
+		if (closed)
+			throw refuse(
+				'void_books_closed',
+				`${closed.detail} Voiding would change closed books.`,
+				null,
+				closed.values,
+			);
 		const setOff = setOffStanding(entry.businessSetOffs);
 		if (setOff)
 			throw refuse(
@@ -955,8 +987,10 @@ export class PurchaseEntriesService {
 					const left = lineId
 						? entryPiecesLeft(layerRows, lineId, { here: layer.locationId ?? home, home })
 						: { here: layer.quantityRemaining, elsewhere: 0 };
+					const line = lineBy.get(lineId) ?? { sku: layer.variantId, soldBy: 'piece' as const };
 					return {
-						sku: lineBy.get(lineId)?.sku ?? layer.variantId,
+						sku: line.sku,
+						soldBy: line.soldBy,
 						received: layer.quantityReceived,
 						remaining: left.here,
 						returned,
@@ -973,21 +1007,29 @@ export class PurchaseEntriesService {
 		if (verdict.reason) {
 			if (verdict.reason === 'stock_moved' && verdict.lines.length) {
 				throw refuseAll(
-					verdict.lines.map((line) => ({
-						code: 'void_stock_moved',
-						lineId: line.sku,
-						detail: (
-							[
-								['sold', line.soldUnits],
-								['in a paid checkout', line.reservedUnits],
-								['returned', line.returnedUnits],
-								['at another location', line.elsewhereUnits],
-							] as const
-						)
-							.filter(([, units]) => units > 0)
-							.map(([label, units]) => `${label} ${units}`)
-							.join(', '),
-					})),
+					verdict.lines.map(({ sku, soldBy, ...units }) => {
+						const parts = [
+							['sold', units.soldUnits],
+							['in a paid checkout', units.reservedUnits],
+							['returned', units.returnedUnits],
+							['at another location', units.elsewhereUnits],
+						] as const;
+						return refusalIssue(
+							'void_stock_moved',
+							parts
+								.filter(([, count]) => count > 0)
+								.map(([label, count]) => `${label} ${formatQuantity(count, soldBy)}`)
+								.join(', '),
+							sku,
+							{
+								soldBy,
+								soldQty: units.soldUnits,
+								reservedQty: units.reservedUnits,
+								returnedQty: units.returnedUnits,
+								elsewhereQty: units.elsewhereUnits,
+							},
+						);
+					}),
 				);
 			}
 			const reasons: Record<NonNullable<typeof verdict.reason>, string> = {
@@ -1141,7 +1183,7 @@ export class PurchaseEntriesService {
 		} = {},
 	): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
-		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
+		if (entry.status !== 'posted') throw refuse('pay_posted_only', 'Payments are recorded against a posted entry.');
 		const left = entryOutstanding(entry);
 		// Brief 26 B2: TDS deducted settles the bill with what is paid.
 		const tds = write.tds ? await this.tdsFor(write.tds, entry.supplierId, write.paidOn) : null;
@@ -1151,13 +1193,14 @@ export class PurchaseEntriesService {
 				'overpayment',
 				`Only ${formatRupees(Math.max(0, left))} is left to pay on this bill.`,
 				'amountINR',
+				{ leftINR: Math.max(0, left) },
 			);
 		}
 		if (write.paidOn > this.support.today())
 			throw refuse('paid_in_future', 'A payment cannot be dated in the future.', 'paidOn');
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([write.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail, 'paidOn');
+		if (closed) throw refuseProblem(closed, 'paidOn');
 		await this.refuseStepRole(actor, 'payment');
 		const person = samePersonProblem({
 			required: settings.stepRules.paymentByDifferentPerson,
@@ -1165,7 +1208,7 @@ export class PurchaseEntriesService {
 			previousActorId: entry.postedBy,
 			step: 'payment',
 		});
-		if (person) throw refuse(person.code, person.detail);
+		if (person) throw refuseProblem(person);
 		const cashFrom = write.mode === 'cash' ? await this.cash.leaves(write.paidFromLedgerId, how.principal) : null;
 		const paidFromLedgerId = cashFrom
 			? 'id' in cashFrom
@@ -1264,7 +1307,7 @@ export class PurchaseEntriesService {
 		if (payment.reversedAt) throw refuse('already_reversed', 'This payment is already reversed.');
 		const settings = await this.support.settings();
 		const closed = booksClosedProblem([payment.paidOn], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail);
+		if (closed) throw refuseProblem(closed);
 		const now = new Date().toISOString();
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {

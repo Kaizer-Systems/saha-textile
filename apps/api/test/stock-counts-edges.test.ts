@@ -307,7 +307,7 @@ describe('stock counts: entering counts (g02)', () => {
 	it('refuses a closed count, someone not on it, and items not in it', async () => {
 		await expect(
 			build({ found: count({ status: 'review' }) }).service.enter('sc_1', body as never, counter),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'count_not_open' } });
 		await expect(
 			build({ found: count({ counterIds: ['adm_9'] }) }).service.enter('sc_1', body as never, counter),
 		).rejects.toMatchObject({ response: { message: 'not_a_counter' } });
@@ -362,7 +362,7 @@ describe('stock counts: entering counts (g02)', () => {
 describe('stock counts: finish, recount, reopen', () => {
 	it('finishes only a count being counted', async () => {
 		await expect(build({ found: count({ status: 'review' }) }).service.finish('sc_1', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_not_open' },
 		});
 		const done = await build({
 			found: count({ lines: [line({ counted: 5 }), line({ variantId: 'v2' })] }),
@@ -372,7 +372,7 @@ describe('stock counts: finish, recount, reopen', () => {
 
 	it('sends chosen lines back cleared, only from review, and says how many', async () => {
 		await expect(build().service.recount('sc_1', ['v1'], null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_send_back_review_only' },
 		});
 		const two = build({
 			found: count({
@@ -418,7 +418,7 @@ describe('stock counts: finish, recount, reopen', () => {
 describe('stock counts: posting (c03)', () => {
 	it('refuses a count not under review', async () => {
 		await expect(build().service.post('sc_1', poster)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'count_finish_first' },
 		});
 	});
 

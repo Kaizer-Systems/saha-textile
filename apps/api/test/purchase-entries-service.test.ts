@@ -283,7 +283,7 @@ function setupEntries(o: Options = {}) {
 				nameOf: async (id: string | null) => (id ? 'Asha' : 'Someone'),
 				settings: async () => settings,
 				stepRoleProblem: async (_actor: string | null, step: string) =>
-					o.stepProblem === step ? { code: 'step_role', detail: 'Not your step' } : null,
+					o.stepProblem === step ? { code: `step_role_${step}`, detail: 'Not your step' } : null,
 				staleConflict: async () => new ConflictException('stale'),
 				guardStale: async <T>(work: () => Promise<T>) => {
 					try {
@@ -381,7 +381,7 @@ describe('drafts', () => {
 	it('opens an entry, and says when there is none', async () => {
 		const { service } = setupEntries();
 		expect(await service.get('pe_1', viewer)).toMatchObject({ id: 'pe_1' });
-		expect(await refusal(service.get('pe_x', owner))).toEqual(['Purchase entry not found']);
+		expect(await refusal(service.get('pe_x', owner))).toEqual(['purchase_entry_not_found']);
 	});
 
 	it('makes a draft, empty or with lines, and refuses a step not theirs or a bill entered before', async () => {
@@ -392,7 +392,7 @@ describe('drafts', () => {
 		expect(audit[0]?.text).toBe('Asha made a draft for Bose Textiles, bill B-77.');
 		expect(withLines.audit[0]?.text).toContain('Someone made a draft for Bose Textiles, bill B-77: 1 lines, ');
 		expect(await refusal(setupEntries({ stepProblem: 'draft' }).service.create({} as never, owner))).toEqual([
-			'step_role',
+			'step_role_draft',
 		]);
 		const twice = setupEntries({
 			duplicate: { id: 'pe_0', billNumber: 'B77', number: 'PE/26-27/000001', billDate: '2026-11-02' },
@@ -438,7 +438,7 @@ describe('drafts', () => {
 
 	it('changes a draft: locked once posted, stale versions refused, the goods check undone when lines change', async () => {
 		const posted = setupEntries({ entries: [entryOf({ status: 'posted' })] });
-		expect(await refusal(posted.service.update('pe_1', {} as never, owner))).toEqual(['wrong_status']);
+		expect(await refusal(posted.service.update('pe_1', {} as never, owner))).toEqual(['entry_locked']);
 		const stale = setupEntries({ entries: [entryOf({ version: 3, updatedBy: 'adm_z' })] });
 		await expect(stale.service.update('pe_1', { version: 2 } as never, owner)).rejects.toBeInstanceOf(
 			ConflictException,
@@ -451,7 +451,7 @@ describe('drafts', () => {
 			await refusal(
 				setupEntries({ stepProblem: 'draft' }).service.update('pe_1', { version: 1 } as never, owner),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_draft']);
 
 		const checked = entryOf({ status: 'checked', lines: [lineOf({ accepted: 10 })] });
 		const keep = setupEntries({ entries: [checked], built: (_w, existing) => ({ ...existing }) });
@@ -479,7 +479,7 @@ describe('drafts', () => {
 	it('deletes only a draft or checked entry', async () => {
 		expect(
 			await refusal(setupEntries({ entries: [entryOf({ status: 'posted' })] }).service.remove('pe_1', null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['entry_delete_draft_only']);
 		const { service, store, audit } = setupEntries({ entries: [entryOf({ status: 'checked' })] });
 		await service.remove('pe_1', 'adm_a');
 		expect(store.has('pe_1')).toBe(false);
@@ -492,8 +492,8 @@ describe('the goods check', () => {
 
 	it('refuses an entry posted, stale, empty, without the printed total or not matching it', async () => {
 		const cases: [Row, string][] = [
-			[entryOf({ status: 'posted' }), 'wrong_status'],
-			[entryOf({ lines: [] }), 'no_lines'],
+			[entryOf({ status: 'posted' }), 'entry_already_posted'],
+			[entryOf({ lines: [] }), 'entry_no_lines'],
 			[entryOf({ totals: { ...(entryOf()['totals'] as Row), printedTotalINR: null } }), 'printed_total_missing'],
 			[
 				entryOf({
@@ -511,14 +511,14 @@ describe('the goods check', () => {
 		);
 		expect(
 			await refusal(setupEntries({ stepProblem: 'check' }).service.checkGoods('pe_1', body([]), owner)),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_check']);
 	});
 
 	it('wants someone other than the draft’s maker when the rule says so, and every line counted right', async () => {
 		const strict = setupEntries({ settings: { stepRules: { checkByDifferentPerson: true } } });
 		expect(
 			await refusal(strict.service.checkGoods('pe_1', body([]), { userId: 'adm_a', permissions: [] } as never)),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_check']);
 		const wrong = await refusal(
 			setupEntries().service.checkGoods(
 				'pe_1',
@@ -637,7 +637,7 @@ describe('posting', () => {
 		expect(await again.service.post('pe_1', post(), owner)).toMatchObject({ status: 'posted' });
 		const otherKey = setupEntries({ entries: [entryOf({ status: 'posted', postRequestKey: 'other-key' })] });
 		expect(issues(await otherKey.service.post('pe_1', post(), owner).catch((e: unknown) => e))[0]?.message).toBe(
-			'This entry is already posted.',
+			'This entry is already posted or voided.',
 		);
 		expect(
 			issues(
@@ -653,11 +653,11 @@ describe('posting', () => {
 			await refusal(
 				setupEntries({ entries: [checked()], stepProblem: 'post' }).service.post('pe_1', post(), owner),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_post']);
 		const strict = setupEntries({ entries: [checked()], settings: { stepRules: { postByDifferentPerson: true } } });
 		expect(
 			await refusal(strict.service.post('pe_1', post(), { userId: 'adm_a', permissions: [] } as never)),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_post']);
 	});
 
 	it('wants every current warning seen, and every line counted', async () => {
@@ -877,7 +877,7 @@ describe('voiding', () => {
 	const reason = { reason: 'Wrong supplier' } as never;
 
 	it('refuses an entry not posted, in closed books, or with stock, returns or payments moved', async () => {
-		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['wrong_status']);
+		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['void_posted_only']);
 		expect(
 			await refusal(
 				setupEntries({ entries: [posted()], settings: { booksClosedUpTo: '2026-11-30' } }).service.void(
@@ -886,7 +886,7 @@ describe('voiding', () => {
 					null,
 				),
 			),
-		).toEqual(['books_closed']);
+		).toEqual(['void_books_closed']);
 		const sold = await setupEntries({
 			entries: [posted()],
 			layers: [
@@ -1060,7 +1060,7 @@ describe('paying a bill', () => {
 	});
 
 	it('refuses a draft, more than is left, a future day, closed books, a step not theirs or the same person', async () => {
-		expect(await refusal(setupEntries().service.recordPayment('pe_1', write(), null))).toEqual(['wrong_status']);
+		expect(await refusal(setupEntries().service.recordPayment('pe_1', write(), null))).toEqual(['pay_posted_only']);
 		const e = [posted()];
 		expect(
 			await refusal(
@@ -1089,7 +1089,7 @@ describe('paying a bill', () => {
 			await refusal(
 				setupEntries({ entries: e, stepProblem: 'payment' }).service.recordPayment('pe_1', write(), null),
 			),
-		).toEqual(['step_role']);
+		).toEqual(['step_role_payment']);
 		expect(
 			await refusal(
 				setupEntries({
@@ -1097,7 +1097,7 @@ describe('paying a bill', () => {
 					settings: { stepRules: { paymentByDifferentPerson: true } },
 				}).service.recordPayment('pe_1', write(), 'adm_a'),
 			),
-		).toEqual(['same_person']);
+		).toEqual(['same_person_payment']);
 	});
 
 	it('records a payment with its posting, by each way of paying', async () => {
@@ -1192,7 +1192,7 @@ describe('paying a bill', () => {
 		};
 		const e = [posted({ paidINR: 500 })];
 		expect(await refusal(setupEntries({ entries: e }).service.reversePayment('pe_1', 'pay_x', 'x', null))).toEqual([
-			'Payment not found',
+			'supplier_payment_not_found',
 		]);
 		expect(
 			await refusal(
@@ -1203,7 +1203,7 @@ describe('paying a bill', () => {
 					null,
 				),
 			),
-		).toEqual(['Payment not found']);
+		).toEqual(['supplier_payment_not_found']);
 		expect(
 			await refusal(
 				setupEntries({ entries: e, payments: [{ ...pay, reversedAt: at }] }).service.reversePayment(

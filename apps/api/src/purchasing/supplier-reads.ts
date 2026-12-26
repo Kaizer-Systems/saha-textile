@@ -1,25 +1,19 @@
-import { BadRequestException } from '@nestjs/common';
+import type { BadRequestException } from '@nestjs/common';
 import { SupplierIncompleteError, type SupplierRepository } from '@saha-textile/core-domain';
 
+import { refuse } from './purchasing-refusals';
+
 /**
- * A party read as a supplier before its supplier side was saved, answered in words: the refusal's code travels as an
- * issue, the way every purchases refusal does (`refuse` in `purchasing-support.ts`), with the party's id beside it so
- * the screen can link to it.
+ * A party read as a supplier before its supplier side was saved, answered in words as every purchases refusal is, with
+ * the party's id beside it so the screen can link to it.
  */
-export function supplierIncompleteRefusal(error: SupplierIncompleteError): BadRequestException {
-	const code = 'supplier_incomplete';
-	const name = error.legalName || 'This business';
-	return new BadRequestException({
-		message: code,
-		issues: [
-			{
-				path: [code, error.id],
-				message: `${name} is not set up as a supplier yet. Open it under Businesses, tick "Sells to us" and save its GST kind and payment terms.`,
-				code,
-			},
-		],
-	});
-}
+export const supplierIncompleteRefusal = (error: SupplierIncompleteError): BadRequestException =>
+	refuse(
+		error.legalName ? 'supplier_incomplete' : 'supplier_incomplete_unnamed',
+		`${error.legalName || 'This business'} is not set up as a supplier yet. Open it under Businesses, tick "Sells to us" and save its GST kind and payment terms.`,
+		error.id,
+		error.legalName ? { supplier: error.legalName } : undefined,
+	);
 
 /**
  * The supplier store as the API hands it to its services. The store checks every stored party against the Supplier

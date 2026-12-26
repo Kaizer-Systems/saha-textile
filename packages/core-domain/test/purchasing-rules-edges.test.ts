@@ -198,7 +198,12 @@ describe('purchase returns: totals and settlement', () => {
 });
 
 describe('purchase entry rules: the remaining cases', () => {
-	it('names the step the same person did before', () => {
+	it('names the step the same person did before, by its own code', () => {
+		expect(
+			(['check', 'post', 'payment'] as const).map(
+				(step) => samePersonProblem({ required: true, actorId: 'u1', previousActorId: 'u1', step })?.code,
+			),
+		).toEqual(['same_person_check', 'same_person_post', 'same_person_payment']);
 		const problem = (step: 'check' | 'post' | 'payment') =>
 			samePersonProblem({ required: true, actorId: 'u1', previousActorId: 'u1', step })?.detail;
 		expect(problem('check')).toMatch(/who made the draft must/);
@@ -212,7 +217,15 @@ describe('purchase entry rules: the remaining cases', () => {
 	});
 
 	it('blocks a void for written-off stock, a sent return or a payment, in that order', () => {
-		const layer = { sku: 'SKU-1', received: 5, remaining: 5, sold: 0, returned: 0, documents: [] };
+		const layer = {
+			sku: 'SKU-1',
+			soldBy: 'piece' as const,
+			received: 5,
+			remaining: 5,
+			sold: 0,
+			returned: 0,
+			documents: [],
+		};
 		const blockers = (over: Partial<Parameters<typeof voidBlockers>[0]>) =>
 			voidBlockers({
 				status: 'posted',

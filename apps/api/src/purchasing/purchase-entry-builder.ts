@@ -46,7 +46,7 @@ import {
 import { hsnRates } from '../gst/gst-law-entries';
 import { blockedReason } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, missing, refuse, refuseProblem } from './purchasing-support';
 import { SupplierBills } from './supplier-bills';
 
 export interface BuiltEntry {
@@ -99,11 +99,12 @@ export class PurchaseEntryBuilder {
 				'supplier_inactive',
 				`${supplier.legalName} is inactive. Make it active to enter new bills.`,
 				'supplierId',
+				{ supplier: supplier.legalName },
 			);
 		}
 		const today = this.support.today();
 		const closed = booksClosedProblem([write.billDate, write.goodsReceivedOn], settings.booksClosedUpTo);
-		if (closed) throw refuse(closed.code, closed.detail, 'billDate');
+		if (closed) throw refuseProblem(closed, 'billDate');
 		if (write.goodsReceivedOn > today) {
 			throw refuse('received_in_future', 'Goods cannot be received on a day still to come.', 'goodsReceivedOn');
 		}
@@ -116,17 +117,20 @@ export class PurchaseEntryBuilder {
 					'order_other_supplier',
 					`${order.number} is for ${order.supplierName}.`,
 					'purchaseOrderId',
+					{ number: order.number, supplier: order.supplierName },
 				);
 			}
 			const keepsLink = existing?.purchaseOrderId === order.id;
 			if (!keepsLink && order.status !== 'sent' && order.status !== 'part_received') {
-				throw refuse('order_not_open', `${order.number} is not waiting for goods.`, 'purchaseOrderId');
+				throw refuse('order_not_open', `${order.number} is not waiting for goods.`, 'purchaseOrderId', {
+					number: order.number,
+				});
 			}
 		}
 
 		// §1 Received at: as chosen, else the order's Deliver to; one of the person's locations that hold stock.
 		const placeId = write.locationId ?? order?.deliverToLocationId ?? null;
-		if (!placeId) throw refuse('location_required', 'Pick where the goods came in.', 'locationId');
+		if (!placeId) throw refuse('received_at_required', 'Pick where the goods came in.', 'locationId');
 		const place = await this.places.place(placeId, principal, 'locationId');
 		// The bill's GST follows the receiving location's own registration (Agartala: Tripura), else the company's: the
 		// supplier's tax type against the shop GSTIN's State, which waits for that GSTIN rather than assuming one (MC-05).
@@ -143,23 +147,30 @@ export class PurchaseEntryBuilder {
 		]);
 		write.lines.forEach((line, index) => {
 			const fact = facts.get(line.variantId);
-			if (!fact) throw refuse('unknown_item', `Line ${index + 1}: this item no longer exists.`, String(index));
+			if (!fact)
+				throw refuse('line_item_gone', `Line ${index + 1}: this item no longer exists.`, String(index), {
+					line: index + 1,
+				});
 			const blocked = blockedReason(fact);
 			if (blocked === 'bundle') {
 				throw refuse(
-					'blocked_product',
+					'item_is_bundle',
 					`${fact.sku} is a bundle: bundles have no stock of their own; enter their contents.`,
 					String(index),
+					{ sku: fact.sku },
 				);
 			}
 			if (blocked === 'discontinued') {
-				throw refuse('blocked_product', `${fact.sku} is discontinued and cannot take stock.`, String(index));
+				throw refuse('item_discontinued', `${fact.sku} is discontinued and cannot take stock.`, String(index), {
+					sku: fact.sku,
+				});
 			}
 			if (!fact.tracked) {
 				throw refuse(
 					'untracked_item',
 					`${fact.sku} does not keep stock, so it cannot be bought in.`,
 					String(index),
+					{ sku: fact.sku },
 				);
 			}
 		});
@@ -222,9 +233,10 @@ export class PurchaseEntryBuilder {
 		// line's quantity and price are bounded by the write's own contract, so the total is exact when it is read.
 		if (toPaise(math.totals.totalINR) > BOOKS_PAISE_MAX)
 			throw refuse(
-				'amount_too_large',
+				'bill_too_large',
 				`This bill comes to more than the books hold on one entry (${formatRupees(BOOKS_INR_MAX)}). Check its quantities and prices.`,
 				'lines',
+				{ limitINR: BOOKS_INR_MAX },
 			);
 
 		const warnings: PurchaseWarning[] = math.warnings.map((warning) => ({ ...warning }));

@@ -163,7 +163,7 @@ describe('none found for the rest (V-17)', () => {
 		);
 		await expect(
 			build({ found: { status: 'review' } }).service.confirmZeroLines('sc_1', counter),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'count_not_open' } });
 		await expect(build().service.confirmZeroLines('sc_1', outsider)).rejects.toMatchObject({
 			response: { message: 'not_a_counter' },
 		});

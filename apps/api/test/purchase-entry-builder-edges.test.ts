@@ -139,7 +139,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 		);
 		expect(entry.locationId).toBe('loc_aga');
 		await expect(build().builder.build(write({ locationId: null }) as never, null, null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'location_required', path: ['location_required', 'locationId'] }] },
+			response: { issues: [{ code: 'received_at_required', path: ['received_at_required', 'locationId'] }] },
 		});
 		// An order made before §1 names no location either.
 		await expect(
@@ -148,7 +148,7 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 				null,
 				null,
 			),
-		).rejects.toMatchObject({ response: { message: 'location_required' } });
+		).rejects.toMatchObject({ response: { message: 'received_at_required' } });
 	});
 
 	it('refuses a location that holds no stock, and one outside the person’s reach', async () => {
@@ -353,7 +353,7 @@ describe('purchase entry builder: refusals', () => {
 			build({ facts })
 				.builder.build(write() as never, null, null)
 				.catch((error: { response: unknown }) => error.response);
-		expect(await refusal(new Map())).toMatchObject({ message: 'unknown_item' });
+		expect(await refusal(new Map())).toMatchObject({ message: 'line_item_gone' });
 		expect(await refusal(new Map([['v1', fact({ productType: 'bundle' })]]))).toMatchObject({
 			issues: [{ message: 'SAR-1 is a bundle: bundles have no stock of their own; enter their contents.' }],
 		});

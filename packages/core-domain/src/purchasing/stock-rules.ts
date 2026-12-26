@@ -1,5 +1,6 @@
 import { roundMoney } from '../pricing/money';
 import { daysBetween, istDay } from './fiscal-year';
+import type { EntryProblem } from './purchase-rules';
 import { formatQuantity, formatRupees, roundUnitCost, toPaise, type SoldBy } from './money';
 
 /**
@@ -32,6 +33,32 @@ export function adjustmentNeedsApproval(action: AdjustmentAction, canApprove: bo
 	return !canApprove;
 }
 
+export type AdjustmentRefusal = EntryProblem<
+	| 'adjust_untracked'
+	| 'adjust_quantity_zero'
+	| 'adjust_hold_closed'
+	| 'adjust_over_hold'
+	| 'adjust_hold_over_free'
+	| 'adjust_orders_need'
+	| 'adjust_held_first'
+	| 'adjust_over_stock'
+>;
+
+/** What a hold can still give: null when it covers the quantity. */
+function holdShort(
+	hold: { quantity: number; status: string } | null,
+	quantity: number,
+	soldBy: SoldBy,
+): AdjustmentRefusal | null {
+	if (!hold || hold.status !== 'open') return { code: 'adjust_hold_closed', detail: 'That hold is no longer open.' };
+	if (quantity <= hold.quantity) return null;
+	return {
+		code: 'adjust_over_hold',
+		detail: `Only ${formatQuantity(hold.quantity, soldBy)} is held there.`,
+		values: { heldQty: hold.quantity, soldBy },
+	};
+}
+
 /** Why an adjustment cannot go ahead, or null. A held write-off draws from its hold. */
 export function adjustmentRefusal(input: {
 	action: AdjustmentAction;
@@ -41,36 +68,32 @@ export function adjustmentRefusal(input: {
 	/** The hold a release or a held write-off draws from. */
 	hold: { quantity: number; status: string } | null;
 	tracked: boolean;
-}): string | null {
+}): AdjustmentRefusal | null {
 	const { action, quantity, facts, soldBy } = input;
-	if (!input.tracked) return 'This item does not keep stock.';
-	if (quantity <= 0) return 'The quantity must be more than 0.';
+	if (!input.tracked) return { code: 'adjust_untracked', detail: 'This item does not keep stock.' };
+	if (quantity <= 0) return { code: 'adjust_quantity_zero', detail: 'The quantity must be more than 0.' };
+	if (action === 'add') return null;
+	if (action === 'release' || (action === 'remove' && input.hold)) return holdShort(input.hold, quantity, soldBy);
 	const free = freeToSell(facts);
-	if (action === 'release') {
-		if (!input.hold || input.hold.status !== 'open') return 'That hold is no longer open.';
-		if (quantity > input.hold.quantity) return `Only ${formatQuantity(input.hold.quantity, soldBy)} is held there.`;
-		return null;
-	}
-	if (action === 'hold') {
-		if (quantity > free) return `Only ${formatQuantity(Math.max(free, 0), soldBy)} is free to hold.`;
-		return null;
-	}
-	if (action === 'remove') {
-		if (input.hold) {
-			if (input.hold.status !== 'open') return 'That hold is no longer open.';
-			if (quantity > input.hold.quantity)
-				return `Only ${formatQuantity(input.hold.quantity, soldBy)} is held there.`;
-			return null;
-		}
-		// Oversell stays off (owner lock): never take out what paid orders or holds need.
-		if (quantity > free) {
-			return facts.reserved > 0
-				? `Only ${formatQuantity(Math.max(free, 0), soldBy)} can come out: paid orders need ${formatQuantity(facts.reserved, soldBy)}.`
-				: `Only ${formatQuantity(Math.max(free, 0), soldBy)} is free; release held pieces first or write off from Held stock.`;
-		}
-		return null;
-	}
-	return null;
+	if (quantity <= free) return null;
+	const freeQty = Math.max(free, 0);
+	const only = `Only ${formatQuantity(freeQty, soldBy)}`;
+	if (action === 'hold')
+		return { code: 'adjust_hold_over_free', detail: `${only} is free to hold.`, values: { freeQty, soldBy } };
+	// Oversell stays off (owner lock): never take out what paid orders or holds need.
+	if (facts.reserved > 0)
+		return {
+			code: 'adjust_orders_need',
+			detail: `${only} can come out: paid orders need ${formatQuantity(facts.reserved, soldBy)}.`,
+			values: { freeQty, reservedQty: facts.reserved, soldBy },
+		};
+	return facts.held > 0
+		? {
+				code: 'adjust_held_first',
+				detail: `${only} is free; release held pieces first or write off from Held stock.`,
+				values: { freeQty, heldQty: facts.held, soldBy },
+			}
+		: { code: 'adjust_over_stock', detail: `${only} is in stock.`, values: { freeQty, soldBy } };
 }
 
 export interface CostLayerFact {

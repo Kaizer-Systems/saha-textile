@@ -96,6 +96,9 @@ export class PurchaseOrdersService {
 			`A purchase entry still waits on ${order.number} (bill ${bills}). Post it or delete it before you ${
 				action === 'cancel' ? 'cancel' : 'close'
 			} the order.`,
+			null,
+			// What the screen names it by; the filter keeps a value of at most 120 characters.
+			{ number: order.number, bills: bills.length > 120 ? `${bills.slice(0, 119)}…` : bills },
 		);
 	}
 
@@ -146,13 +149,17 @@ export class PurchaseOrdersService {
 		const today = this.support.today();
 		return write.lines.map((line, index) => {
 			const fact = facts.get(line.variantId);
-			if (!fact) throw refuse('unknown_item', `Line ${index + 1}: this item no longer exists.`, String(index));
+			if (!fact)
+				throw refuse('line_item_gone', `Line ${index + 1}: this item no longer exists.`, String(index), {
+					line: index + 1,
+				});
 			const blocked = blockedReason(fact);
 			if (blocked) {
 				throw refuse(
-					'blocked_product',
+					blocked === 'bundle' ? 'item_is_bundle' : 'item_discontinued',
 					`${fact.sku} ${blocked === 'bundle' ? 'is a bundle and has no stock of its own' : 'is discontinued'}.`,
 					String(index),
+					{ sku: fact.sku },
 				);
 			}
 			const before = existing?.lines.find((old) => old.lineId === line.lineId);
@@ -197,9 +204,10 @@ export class PurchaseOrdersService {
 		// quantity and price are bounded by the write's own contract, so the sum is exact when it is read.
 		if (ordered + gst > BOOKS_PAISE_MAX)
 			throw refuse(
-				'amount_too_large',
+				'order_too_large',
 				`This order comes to more than the books hold on one entry (${formatRupees(BOOKS_INR_MAX)}). Check its quantities and prices.`,
 				'lines',
+				{ limitINR: BOOKS_INR_MAX },
 			);
 		return {
 			orderedValueINR: fromPaise(ordered),
@@ -215,7 +223,10 @@ export class PurchaseOrdersService {
 	): Promise<PurchaseOrder> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw missing('Supplier');
-		if (!supplier.active) throw refuse('supplier_inactive', `${supplier.legalName} is inactive.`, 'supplierId');
+		if (!supplier.active)
+			throw refuse('supplier_inactive', `${supplier.legalName} is inactive.`, 'supplierId', {
+				supplier: supplier.legalName,
+			});
 		const today = this.support.today();
 		if (write.expectedBy < today)
 			throw refuse('expected_in_past', 'The expected day cannot be in the past.', 'expectedBy');
@@ -294,7 +305,7 @@ export class PurchaseOrdersService {
 		const order = await this.load(id);
 		if (order.status !== 'draft')
 			throw refuse(
-				'wrong_status',
+				'order_change_draft_only',
 				'Only a draft order can change. A sent order is closed short or cancelled instead.',
 			);
 		if (write.supplierId !== order.supplierId)
@@ -323,7 +334,7 @@ export class PurchaseOrdersService {
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const order = await this.load(id);
-		if (order.status !== 'draft') throw refuse('wrong_status', 'Only a draft order can be deleted.');
+		if (order.status !== 'draft') throw refuse('order_delete_draft_only', 'Only a draft order can be deleted.');
 		await this.orders.remove(id);
 		await this.support.record({
 			actor,
@@ -370,7 +381,9 @@ export class PurchaseOrdersService {
 	async receiveDraft(id: string): Promise<PurchaseReceiveDraft> {
 		const order = await this.load(id);
 		if (order.status !== 'sent' && order.status !== 'part_received') {
-			throw refuse('order_not_open', `${order.number} is not waiting for goods.`);
+			throw refuse('order_not_open', `${order.number} is not waiting for goods.`, null, {
+				number: order.number,
+			});
 		}
 		const today = this.support.today();
 		return {
@@ -409,7 +422,7 @@ export class PurchaseOrdersService {
 	async closeShort(id: string, reason: string, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		if (order.status !== 'sent' && order.status !== 'part_received') {
-			throw refuse('wrong_status', 'Only an order waiting for goods can be closed short.');
+			throw refuse('order_short_open_only', 'Only an order waiting for goods can be closed short.');
 		}
 		await this.refuseWhileEntriesWait(order, 'close');
 		const short = order.lines.reduce((sum, line) => sum + Math.max(0, line.quantity - line.receivedQuantity), 0);
@@ -443,7 +456,7 @@ export class PurchaseOrdersService {
 			);
 		}
 		if (order.status === 'cancelled' || order.status === 'closed_short' || order.status === 'received') {
-			throw refuse('wrong_status', 'This order is already closed.');
+			throw refuse('order_already_closed', 'This order is already closed.');
 		}
 		await this.refuseWhileEntriesWait(order, 'cancel');
 		const now = new Date().toISOString();
@@ -511,9 +524,9 @@ export class PurchaseOrdersService {
 	async send(id: string, body: PurchaseOrderSend, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		if (order.status !== 'draft' && order.status !== 'sent') {
-			throw refuse('wrong_status', 'Goods have arrived or the order is closed: it cannot be sent again.');
+			throw refuse('order_resend_closed', 'Goods have arrived or the order is closed: it cannot be sent again.');
 		}
-		if (order.lines.length === 0) throw refuse('no_lines', 'Add at least one line before sending.');
+		if (order.lines.length === 0) throw refuse('order_no_lines', 'Add at least one line before sending.');
 		// An order goes out with every price agreed; one made from the re-order list may still wait for some.
 		const unpriced = order.lines.find((line) => line.agreedPriceINR === null);
 		if (unpriced)
@@ -521,6 +534,7 @@ export class PurchaseOrdersService {
 				'agreed_price_missing',
 				`${unpriced.sku} has no agreed price yet. Type it, then send.`,
 				'lines',
+				{ sku: unpriced.sku },
 			);
 		// The shop details this order goes out with: its PDF prints them from now on (R3-1).
 		// A re-send keeps the first copy, so the supplier never gets two different letterheads.
@@ -539,7 +553,7 @@ export class PurchaseOrdersService {
 			if (!body.mailboxId || !body.from)
 				throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
 			if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
-			if (!actor) throw refuse('mailbox_required', 'Sign in again to send mail.');
+			if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
 			const file = await this.pdf(id);
 			await this.inbox.send(actor, body.mailboxId, {
 				from: body.from,

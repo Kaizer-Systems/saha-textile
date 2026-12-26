@@ -46,7 +46,7 @@ describe('inventory settings, edges', () => {
 		await expect(
 			service.update(write(settings, { business: business(wrongDigit(WB)) }), null),
 		).rejects.toMatchObject({
-			response: { issues: [{ message: `The GSTIN should end in ${WB[14]}.` }] },
+			response: { issues: [{ code: 'gstin_check_digit', params: { expected: WB[14] } }] },
 		});
 		await expect(
 			service.update(write(settings, { business: business('NOT-A-GSTIN') }), null),

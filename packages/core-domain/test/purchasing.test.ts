@@ -243,8 +243,8 @@ function baseInput() {
 describe('purchase rules', () => {
 	it('checks the goods: good + damaged + missing must equal the bill, damage needs a reason', () => {
 		const lines = [
-			{ lineId: 'a', quantity: 12 },
-			{ lineId: 'b', quantity: 6 },
+			{ lineId: 'a', quantity: 12, soldBy: 'piece' as const },
+			{ lineId: 'b', quantity: 6, soldBy: 'metre' as const },
 		];
 		expect(
 			goodsCheckProblems(lines, [
@@ -256,15 +256,33 @@ describe('purchase rules', () => {
 			{ lineId: 'a', accepted: 10, damaged: 1, missing: 0, damageReason: null },
 		]).map((problem) => problem.code);
 		expect(codes).toEqual(['goods_check_sum', 'goods_check_reason', 'goods_check_missing_line']);
+		// A length says so in metres, never in the tenths the books keep.
+		expect(
+			goodsCheckProblems(lines.slice(1), [
+				{ lineId: 'b', accepted: 4, damaged: 0, missing: 1, damageReason: null },
+			]),
+		).toEqual([
+			{
+				code: 'goods_check_sum',
+				lineId: 'b',
+				detail: 'Good, damaged and missing add up to 0.5 m; the bill says 0.6 m.',
+				values: { countedQty: 5, billedQty: 6, soldBy: 'metre' },
+			},
+		]);
 		expect(
 			goodsCheckProblems(
-				[{ lineId: 'a', quantity: 2 }],
+				[{ lineId: 'a', quantity: 2, soldBy: 'piece' }],
 				[{ lineId: 'a', accepted: 0, damaged: 2, missing: 0, damageReason: 'wrong_item' }],
 			).map((p) => p.code),
 		).toContain('nothing_into_stock');
 	});
 
 	it('refuses dates on or before the books-closed day (P9)', () => {
+		expect(booksClosedProblem(['2026-11-02', '2026-10-30'], '2026-10-31')).toEqual({
+			code: 'books_closed',
+			detail: 'Books are closed up to 2026-10-31; 2026-10-30 falls inside them.',
+			values: { closedOn: '2026-10-31', dayOn: '2026-10-30' },
+		});
 		expect(booksClosedProblem(['2026-10-31'], '2026-10-31')?.code).toBe('books_closed');
 		expect(booksClosedProblem(['2026-11-01'], '2026-10-31')).toBeNull();
 		expect(booksClosedProblem(['2026-01-01'], null)).toBeNull();
@@ -286,7 +304,7 @@ describe('purchase rules', () => {
 	it('asks for a second person only when the super admin has switched a step on (P1)', () => {
 		expect(samePersonProblem({ required: false, actorId: 'a', previousActorId: 'a', step: 'post' })).toBeNull();
 		expect(samePersonProblem({ required: true, actorId: 'a', previousActorId: 'a', step: 'post' })?.code).toBe(
-			'same_person',
+			'same_person_post',
 		);
 		expect(samePersonProblem({ required: true, actorId: 'b', previousActorId: 'a', step: 'post' })).toBeNull();
 	});
@@ -318,7 +336,15 @@ describe('purchase rules', () => {
 		const sold = voidBlockers({
 			status: 'posted',
 			layers: [
-				{ sku: 'ST-BAN-0412', received: 6, remaining: 4, sold: 2, returned: 0, documents: ['SO/26-27/000231'] },
+				{
+					sku: 'ST-BAN-0412',
+					soldBy: 'piece' as const,
+					received: 6,
+					remaining: 4,
+					sold: 2,
+					returned: 0,
+					documents: ['SO/26-27/000231'],
+				},
 			],
 			reservedBySku: {},
 			activePayments: 0,
@@ -329,7 +355,17 @@ describe('purchase rules', () => {
 		expect(
 			voidBlockers({
 				status: 'posted',
-				layers: [{ sku: 'x', received: 6, remaining: 6, sold: 0, returned: 0, documents: [] }],
+				layers: [
+					{
+						sku: 'x',
+						soldBy: 'piece' as const,
+						received: 6,
+						remaining: 6,
+						sold: 0,
+						returned: 0,
+						documents: [],
+					},
+				],
 				reservedBySku: {},
 				activePayments: 1,
 				sentReturns: 0,
@@ -338,7 +374,17 @@ describe('purchase rules', () => {
 		expect(
 			voidBlockers({
 				status: 'posted',
-				layers: [{ sku: 'x', received: 6, remaining: 6, sold: 0, returned: 0, documents: [] }],
+				layers: [
+					{
+						sku: 'x',
+						soldBy: 'piece' as const,
+						received: 6,
+						remaining: 6,
+						sold: 0,
+						returned: 0,
+						documents: [],
+					},
+				],
 				reservedBySku: {},
 				activePayments: 0,
 				sentReturns: 0,
@@ -388,7 +434,8 @@ describe('stock rules', () => {
 			adjustmentRefusal({ action: 'remove', quantity: 6, facts, soldBy: 'piece', hold: null, tracked: true }),
 		).toBeNull();
 		expect(
-			adjustmentRefusal({ action: 'remove', quantity: 7, facts, soldBy: 'piece', hold: null, tracked: true }),
+			adjustmentRefusal({ action: 'remove', quantity: 7, facts, soldBy: 'piece', hold: null, tracked: true })
+				?.detail,
 		).toMatch(/free/);
 		expect(
 			adjustmentRefusal({
@@ -408,10 +455,11 @@ describe('stock rules', () => {
 				soldBy: 'piece',
 				hold: { quantity: 1, status: 'open' },
 				tracked: true,
-			}),
+			})?.detail,
 		).toMatch(/held/);
 		expect(
-			adjustmentRefusal({ action: 'hold', quantity: 7, facts, soldBy: 'piece', hold: null, tracked: true }),
+			adjustmentRefusal({ action: 'hold', quantity: 7, facts, soldBy: 'piece', hold: null, tracked: true })
+				?.detail,
 		).toMatch(/free to hold/);
 		expect(
 			adjustmentRefusal({
@@ -421,7 +469,7 @@ describe('stock rules', () => {
 				soldBy: 'piece',
 				hold: null,
 				tracked: true,
-			}),
+			})?.detail,
 		).toMatch(/paid orders/);
 	});
 

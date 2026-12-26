@@ -294,7 +294,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 		});
 		const other = setup({ hold: { ...hold, variantId: 'var_9' } });
 		await expect(other.service.preview(write({ holdId: 'hold_1' }), owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'hold_not_found' }] },
+			response: { issues: [{ code: 'hold_not_on_item' }] },
 		});
 		await expect(setup().service.preview(write({ holdId: 'gone' }), owner)).rejects.toMatchObject({
 			response: { issues: [{ code: 'hold_not_found' }] },
@@ -387,7 +387,7 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 		const done = setup({ previous: { status: 'applied', variantId: 'var_1' } });
 		expect((await done.service.adjust(write(), owner)).outcome).toBe('applied');
 		await expect(setup().service.adjust(write({ quantity: 99 }), owner)).rejects.toMatchObject({
-			response: { issues: [{ code: 'adjustment_refused' }] },
+			response: { issues: [{ code: 'adjust_over_stock', params: { soldBy: 'piece', freeQty: 14 } }] },
 		});
 		await expect(
 			setup({ applyFails: new StockMovementRefusedError('moved') as never }).service.adjust(write(), owner),

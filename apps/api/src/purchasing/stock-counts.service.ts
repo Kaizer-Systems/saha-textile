@@ -86,6 +86,7 @@ export class StockCountsService {
 				'count_uncounted_reason',
 				`${blank} line${blank === 1 ? ' is' : 's are'} not counted on a year-end count. Say why, or count them.`,
 				'reason',
+				{ count: blank },
 			);
 		return blank;
 	}
@@ -98,7 +99,7 @@ export class StockCountsService {
 	async confirmZeroLines(id: string, principal: AuthenticatedPrincipal | undefined): Promise<StockCount> {
 		const actor = actorOf(principal);
 		const count = await this.load(id);
-		if (count.status !== 'counting') throw refuse('wrong_status', 'This count is no longer open for counting.');
+		if (count.status !== 'counting') throw refuse('count_not_open', 'This count is no longer open for counting.');
 		if (
 			count.counterIds.length &&
 			actor &&
@@ -192,7 +193,7 @@ export class StockCountsService {
 				categoryIds: body.scope.categoryIds,
 			});
 		if (body.scope.kind === 'categories' && body.scope.categoryIds.length === 0) {
-			throw refuse('scope_empty', 'Pick at least one category.', 'scope');
+			throw refuse('count_pick_category', 'Pick at least one category.', 'scope');
 		}
 		const facts = await this.stock.items(variantIds);
 		const tracked = [...facts.values()].filter((fact) => fact.tracked && fact.productType !== 'bundle');
@@ -381,7 +382,8 @@ export class StockCountsService {
 		const actor = actorOf(principal);
 		for (let attempt = 1; ; attempt += 1) {
 			const count = await this.load(id);
-			if (count.status !== 'counting') throw refuse('wrong_status', 'This count is no longer open for counting.');
+			if (count.status !== 'counting')
+				throw refuse('count_not_open', 'This count is no longer open for counting.');
 			if (
 				count.counterIds.length &&
 				actor &&
@@ -440,7 +442,7 @@ export class StockCountsService {
 		body: StockCountFinish = {},
 	): Promise<StockCount> {
 		const count = await this.load(id);
-		if (count.status !== 'counting') throw refuse('wrong_status', 'This count is not being counted.');
+		if (count.status !== 'counting') throw refuse('count_not_open', 'This count is no longer open for counting.');
 		// V-17: blank lines are said out loud, and a year-end count needs the reason.
 		const blank = await this.uncounted(count, body.reason);
 		const uncountedReason = blank ? (body.reason ?? null) : null;
@@ -461,7 +463,8 @@ export class StockCountsService {
 	/** c03 Recount: the differing lines go back to the counters, cleared. */
 	async recount(id: string, variantIds: readonly string[], actor: string | null): Promise<StockCount> {
 		const count = await this.load(id);
-		if (count.status !== 'review') throw refuse('wrong_status', 'Only a count under review can be sent back.');
+		if (count.status !== 'review')
+			throw refuse('count_send_back_review_only', 'Only a count under review can be sent back.');
 		const wanted = new Set(variantIds);
 		const next: StockCount = {
 			...count,
@@ -495,7 +498,7 @@ export class StockCountsService {
 	): Promise<StockCount> {
 		const actor = actorOf(principal);
 		const loaded = await this.refreshed(await this.load(id), true);
-		if (loaded.status !== 'review') throw refuse('wrong_status', 'Finish counting before posting.');
+		if (loaded.status !== 'review') throw refuse('count_finish_first', 'Finish counting before posting.');
 		const reason = body.reason ?? loaded.uncountedReason;
 		const blank = await this.uncounted(loaded, reason);
 		const count: StockCount = {
@@ -638,10 +641,13 @@ export class StockCountsService {
 	): Promise<StockCount> {
 		const fresh = await this.refreshed(await this.load(countId), true);
 		if (fresh.status !== 'review' && fresh.status !== 'awaiting_approval') {
-			throw refuse(
-				'wrong_status',
-				`Count ${fresh.number} is ${fresh.status === 'posted' ? 'already posted' : 'still being counted'}.`,
-			);
+			throw fresh.status === 'posted'
+				? refuse('count_already_posted', `Count ${fresh.number} is already posted.`, null, {
+						number: fresh.number,
+					})
+				: refuse('count_still_open', `Count ${fresh.number} is still being counted.`, null, {
+						number: fresh.number,
+					});
 		}
 		const differing = fresh.lines.filter(
 			(line): line is DifferingLine => line.difference !== null && line.difference !== 0,

@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-	BadRequestException,
-	ConflictException,
-	Inject,
-	Injectable,
-	NotFoundException,
-	Optional,
-} from '@nestjs/common';
+import { type BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	type AuditLog,
 	type InventorySettings,
@@ -33,6 +26,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	formatQuantity,
+	type gstinProblem,
 	istDay,
 	resolveImage,
 	termsOn,
@@ -55,6 +49,9 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { type RefusalValues, refusalBody, refusalIssue, refuse } from './purchasing-refusals';
+
+export * from './purchasing-refusals';
 
 /** The permission each purchase-entry step needs; a step role must hold it too. */
 export const STEP_PERMISSION: Readonly<Record<PurchaseStep, PermissionCode>> = {
@@ -63,6 +60,9 @@ export const STEP_PERMISSION: Readonly<Record<PurchaseStep, PermissionCode>> = {
 	post: 'purchase.post',
 	payment: 'purchase.payment',
 };
+
+/** What a step asks of whoever does it, as the refusal names it. */
+type StepRoleProblem = { code: `step_role_${PurchaseStep}` | 'step_role_gone'; detail: string; values?: RefusalValues };
 
 const STEP_WORDS: Readonly<Record<PurchaseStep, string>> = {
 	draft: 'make or change a draft',
@@ -73,31 +73,6 @@ const STEP_WORDS: Readonly<Record<PurchaseStep, string>> = {
 
 /** Purchase tax refused while the shop has no GSTIN, so no home State (audit MC-05). */
 export const SHOP_GSTIN_NEEDED = 'shop_gstin_needed';
-
-/**
- * The plain values a refusal's words need. The admin writes them the way its own figures read, by the ending of the
- * name: `…Qty` is a stock quantity (pieces, or tenths of a metre when `soldBy` is `metre`), `…INR` is rupees and `…On`
- * is a day. Any other value is put in as it is.
- */
-export type RefusalValues = Record<string, string | number>;
-
-/**
- * A refusal the admin can show next to the thing it is about. `code` is translated on the
- * screen, with `values` put into its words; `detail` is the English sentence (also what tests and the audit trail read).
- */
-export function refuse(
-	code: string,
-	detail: string,
-	target: string | null = null,
-	values?: RefusalValues,
-): BadRequestException {
-	return new BadRequestException({
-		message: code,
-		issues: [
-			{ path: target ? [code, target] : [code], message: detail, code, ...(values ? { params: values } : {}) },
-		],
-	});
-}
 
 /**
  * A change that takes more pieces out of a place than are free there: how many are there now, in words. The same
@@ -130,20 +105,6 @@ export function stockShortHere(of: {
 	);
 }
 
-/** Several refusals at once (a goods check with three lines wrong). */
-export function refuseAll(problems: ReadonlyArray<{ code: string; detail: string; lineId?: string | null }>) {
-	return new BadRequestException({
-		message: problems[0]?.code ?? 'refused',
-		issues: problems.map((problem) => ({
-			path: problem.lineId ? [problem.code, problem.lineId] : [problem.code],
-			message: problem.detail,
-			code: problem.code,
-		})),
-	});
-}
-
-export const missing = (what: string) => new NotFoundException(`${what} not found`);
-
 /**
  * Settings › Shop details (R3-1). Until they are first saved, the name, GSTIN and address kept in the purchases
  * settings during the build (never on a screen) still print. One reading for every service that needs the shop's
@@ -172,15 +133,30 @@ export function requireHomeStateOf(details: Pick<ShopDetails, 'gstin'>): string 
 	return home;
 }
 
+/** What is wrong with a typed GSTIN: its shape or its State, or the check digit with the one it should end in. */
+export const gstinRefusal = (
+	problem: NonNullable<ReturnType<typeof gstinProblem>>,
+	target: string,
+): BadRequestException =>
+	problem.expected
+		? refuse(
+				'gstin_check_digit',
+				`The check digit is wrong: the last character should be ${problem.expected}.`,
+				target,
+				{ expected: problem.expected },
+			)
+		: refuse('gstin_invalid', 'That is not a GSTIN.', target);
+
 /** Another party already holds the GSTIN: the refusal both forms give, naming the holder where it is known. */
 export function gstinTakenRefusal(
 	gstin: string,
 	holder: { id: string; legalName: string } | null,
 ): BadRequestException {
 	return refuse(
-		'gstin_taken',
+		holder ? 'gstin_taken' : 'gstin_taken_elsewhere',
 		holder ? `${holder.legalName} already has GSTIN ${gstin}.` : `Another business already has GSTIN ${gstin}.`,
 		holder?.id ?? null,
+		{ gstin, ...(holder ? { name: holder.legalName } : {}) },
 	);
 }
 
@@ -276,7 +252,7 @@ export class PurchasingSupport {
 	 * super admin) may do it. A role deleted after it was chosen closes the step until the super
 	 * admin picks another: failing open would hand the step back to everyone silently.
 	 */
-	async stepRoleProblem(actor: string | null, step: PurchaseStep): Promise<{ code: string; detail: string } | null> {
+	async stepRoleProblem(actor: string | null, step: PurchaseStep): Promise<StepRoleProblem | null> {
 		const settings = await this.settings();
 		const roleId = settings.stepRules[`${step}RoleId`];
 		if (!roleId) return null;
@@ -287,12 +263,16 @@ export class PurchasingSupport {
 		const access = actor && this.access ? await this.access.of(actor) : null;
 		if (access?.administrator || access?.roles.some((held) => held.id === roleId)) return null;
 		const role = await this.roles.findById(roleId);
-		return {
-			code: 'step_role',
-			detail: role
-				? `Only people with the role ${role.label} may ${STEP_WORDS[step]} (Settings › Purchases and stock).`
-				: `The role chosen to ${STEP_WORDS[step]} no longer exists. The super admin must choose again in Settings › Purchases and stock.`,
-		};
+		return role
+			? {
+					code: `step_role_${step}`,
+					detail: `Only people with the role ${role.label} may ${STEP_WORDS[step]} (Settings › Purchases and stock).`,
+					values: { role: role.label },
+				}
+			: {
+					code: 'step_role_gone',
+					detail: `The role chosen to ${STEP_WORDS[step]} no longer exists. The super admin must choose again in Settings › Purchases and stock.`,
+				};
 	}
 
 	/** Role names for the step rules, for the settings page. */
@@ -455,16 +435,16 @@ export class PurchasingSupport {
 	async staleConflict(error: StaleVersionError): Promise<ConflictException> {
 		const name = await this.nameOf(error.current.updatedBy);
 		const when = shortWhen(error.current.updatedAt);
-		return new ConflictException({
-			message: 'stale_version',
-			issues: [
-				{
-					path: ['stale_version'],
-					message: `Changed by ${name}${when ? ` at ${when}` : ''}. Reload to see it.`,
-					code: 'stale_version',
-				},
-			],
-		});
+		return new ConflictException(
+			refusalBody(
+				refusalIssue(
+					'stale_version',
+					`Changed by ${name}${when ? ` at ${when}` : ''}. Reload to see it.`,
+					null,
+					{ name, changedAt: error.current.updatedAt },
+				),
+			),
+		);
 	}
 
 	/** Runs a versioned save and turns a stale version into the conflict the form shows. */

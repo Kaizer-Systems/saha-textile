@@ -191,7 +191,7 @@ describe('purchase orders: making one', () => {
 
 	it('refuses lines for items that are gone, bundles and discontinued items', async () => {
 		await expect(build({ facts: new Map() }).service.create(write() as never, 'adm_1')).rejects.toMatchObject({
-			response: { message: 'unknown_item', issues: [{ path: ['unknown_item', '0'] }] },
+			response: { message: 'line_item_gone', issues: [{ path: ['line_item_gone', '0'], params: { line: 1 } }] },
 		});
 		await expect(
 			build({ facts: new Map([['v1', fact({ productType: 'bundle' })]]) }).service.create(write() as never, null),
@@ -238,7 +238,7 @@ describe('purchase orders: changing a draft', () => {
 	it('refuses an order that is not a draft or a new supplier', async () => {
 		await expect(
 			build({ found: order({ status: 'sent' }) }).service.update('po_1', write() as never, 'adm_1'),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'order_change_draft_only' } });
 		await expect(
 			build().service.update('po_1', write({ supplierId: 'sup_2' }) as never, 'adm_1'),
 		).rejects.toMatchObject({ response: { message: 'supplier_fixed' } });
@@ -287,7 +287,7 @@ describe('purchase orders: changing a draft', () => {
 describe('purchase orders: delete, copy, receive, close and cancel', () => {
 	it('deletes only a draft', async () => {
 		await expect(build({ found: order({ status: 'sent' }) }).service.remove('po_1', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'order_delete_draft_only' },
 		});
 		const { service, orders, support } = build();
 		await service.remove('po_1', 'adm_1');
@@ -323,7 +323,7 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 
 	it('closes short only an order waiting for goods', async () => {
 		await expect(build().service.closeShort('po_1', 'gone', null)).rejects.toMatchObject({
-			response: { message: 'wrong_status' },
+			response: { message: 'order_short_open_only' },
 		});
 		const closed = await build({
 			found: order({ status: 'sent', lines: [line({ receivedQuantity: 6 })] }),
@@ -342,7 +342,7 @@ describe('purchase orders: delete, copy, receive, close and cancel', () => {
 		).rejects.toMatchObject({ response: { message: 'order_part_received' } });
 		for (const status of ['cancelled', 'closed_short', 'received'])
 			await expect(build({ found: order({ status }) }).service.cancel('po_1', 'x', null)).rejects.toMatchObject({
-				response: { message: 'wrong_status' },
+				response: { message: 'order_already_closed' },
 			});
 		const cancelled = await build().service.cancel('po_1', 'Not needed', 'adm_1');
 		expect(cancelled).toMatchObject({ status: 'cancelled', closedReason: 'Not needed' });
@@ -477,10 +477,10 @@ describe('purchase orders: sending', () => {
 	it('refuses a closed order and an order without lines', async () => {
 		await expect(
 			build({ found: order({ status: 'part_received' }) }).service.send('po_1', { via: 'manual' } as never, null),
-		).rejects.toMatchObject({ response: { message: 'wrong_status' } });
+		).rejects.toMatchObject({ response: { message: 'order_resend_closed' } });
 		await expect(
 			build({ found: order({ lines: [] }) }).service.send('po_1', { via: 'manual' } as never, null),
-		).rejects.toMatchObject({ response: { message: 'no_lines' } });
+		).rejects.toMatchObject({ response: { message: 'order_no_lines' } });
 	});
 
 	it('marks an order sent by hand, snapshotting the shop details once', async () => {
@@ -519,7 +519,7 @@ describe('purchase orders: sending', () => {
 			response: { message: 'recipient_required' },
 		});
 		await expect(service.send('po_1', email() as never, null)).rejects.toMatchObject({
-			response: { message: 'mailbox_required', issues: [{ message: 'Sign in again to send mail.' }] },
+			response: { message: 'mail_needs_sign_in', issues: [{ message: 'Sign in again to send mail.' }] },
 		});
 	});
 

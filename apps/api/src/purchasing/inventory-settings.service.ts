@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	InventorySettings,
 	type InventorySettingsView,
@@ -9,7 +9,7 @@ import {
 import type { InventorySettingsRepository, LocationRepository } from '@saha-textile/core-domain';
 
 import { INVENTORY_SETTINGS_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
-import { PurchasingSupport, STEP_PERMISSION, refuse } from './purchasing-support';
+import { PurchasingSupport, STEP_PERMISSION, gstinRefusal, notAllowed, refuse } from './purchasing-support';
 
 const LABELS: Record<string, string> = {
 	priceChangeWarnPct: 'the price-change warning',
@@ -85,16 +85,11 @@ export class InventorySettingsService {
 				entityId: 'inventory',
 				text: `${await this.support.nameOf(actor)} tried to change ${what}; only the super admin can.`,
 			});
-			throw new ForbiddenException({
-				message: 'super_admin_only',
-				issues: [
-					{
-						path: ['super_admin_only', stepsChanged ? 'stepRules' : 'booksClosedUpTo'],
-						message: `Only the super admin can change ${what}.`,
-						code: 'super_admin_only',
-					},
-				],
-			});
+			throw notAllowed(
+				stepsChanged ? 'step_rules_super_admin' : 'books_closed_super_admin',
+				`Only the super admin can change ${what}.`,
+				stepsChanged ? 'stepRules' : 'booksClosedUpTo',
+			);
 		}
 		for (const step of STEPS) {
 			const roleId = body.stepRules[`${step}RoleId`];
@@ -103,22 +98,17 @@ export class InventorySettingsService {
 			if (!role) throw refuse('role_missing', 'That role no longer exists.', `stepRules.${step}RoleId`);
 			if (!role.permissions.includes(STEP_PERMISSION[step])) {
 				throw refuse(
-					'role_lacks_permission',
+					`role_cannot_${step}`,
 					`${role.label} does not hold the permission to ${STEP_NAMES[step]}, so nobody could do this step.`,
 					`stepRules.${step}RoleId`,
+					{ role: role.label },
 				);
 			}
 		}
 		if (body.business.gstin) {
 			const problem = gstinProblem(body.business.gstin);
 			if (problem) {
-				throw refuse(
-					'gstin_invalid',
-					problem.problem === 'check_digit'
-						? `The GSTIN should end in ${problem.expected}.`
-						: 'That is not a GSTIN.',
-					'business.gstin',
-				);
+				throw gstinRefusal(problem, 'business.gstin');
 			}
 		}
 		const places = (await this.locations?.list()) ?? [];

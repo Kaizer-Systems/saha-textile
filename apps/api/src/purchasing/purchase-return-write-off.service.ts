@@ -114,13 +114,18 @@ export class PurchaseReturnWriteOffService {
 					: 'Only a return made by a goods check, and not sent, can be written off here.',
 			);
 		if (entry.status !== 'posted')
-			throw refuse('entry_not_posted', 'Its purchase entry is not posted, so there is no cost to write off.');
+			throw refuse(
+				'return_entry_not_posted',
+				'Its purchase entry is not posted, so there is no cost to write off.',
+			);
 		// A sent claim that was cancelled left its missing pieces free to claim again: claimed twice, they are not a loss.
 		const taken = claimedBesides(doc, await this.returns.forEntry(entry.id), entry.lines);
 		if (taken)
 			throw refuse(
 				'return_claimed_again',
 				`The missing pieces of ${taken} are on another claim to the supplier, so they are not a loss.`,
+				null,
+				{ sku: taken },
 			);
 		const on = this.support.today();
 		const { valueINR, inputTaxINR } = keptOutWriteOffPosting(doc, entry.itcClaimable, doc.reason);

@@ -635,12 +635,12 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				await refusalCode(
 					entries.create(entryWrite({ billNumber: 'B-X1', lines: [lineOf(ids.bundleVar, 1, 100)] }), owner),
 				),
-			).toBe('blocked_product');
+			).toBe('item_is_bundle');
 			expect(
 				await refusalCode(
 					entries.create(entryWrite({ billNumber: 'B-X2', lines: [lineOf(ids.goneVar, 1, 100)] }), owner),
 				),
-			).toBe('blocked_product');
+			).toBe('item_discontinued');
 			const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 			expect(
 				await refusalCode(entries.create(entryWrite({ billNumber: 'B-X3', goodsReceivedOn: tomorrow }), owner)),
@@ -1085,7 +1085,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect((await stock.adjust(writeOff('wo-key-0001'), staff)).request?.id).toBe(asked.request?.id);
 			const rina = principal(STAFF, [...staff.permissions, 'stock.approve']);
 			expect(await refusalCode(approvals.approve(asked.request?.id ?? '', rina))).toBe('own_request');
-			expect(await refusalCode(approvals.reject(asked.request?.id ?? '', ' ', owner))).toBe('reason_required');
+			expect(await refusalCode(approvals.reject(asked.request?.id ?? '', ' ', owner))).toBe(
+				'reject_reason_required',
+			);
 			const approved = await approvals.approve(asked.request?.id ?? '', owner);
 			expect(approved.status).toBe('applied');
 			expect((await repos.read.items([ids.gold])).get(ids.gold)?.onHand).toBe(2);
@@ -1106,7 +1108,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			if (!hold) throw new Error('hold');
 			expect(
 				await refusalCode(stock.adjust(writeOff('wo-key-0003', { variantId: ids.red, quantity: 1 }), owner)),
-			).toBe('adjustment_refused');
+			).toBe('adjust_over_stock');
 			const done = await stock.adjust(
 				writeOff('wo-key-0004', { variantId: ids.red, quantity: 1, holdId: hold.id }),
 				owner,
@@ -1474,7 +1476,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				await refusalCode(
 					settingsService.update({ ...current, booksClosedUpTo: today }, STAFF, { superAdmin: false }),
 				),
-			).toBe('super_admin_only');
+			).toBe('books_closed_super_admin');
 			expect(
 				await refusalCode(
 					settingsService.update(
@@ -1482,7 +1484,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 						STAFF,
 					),
 				),
-			).toBe('super_admin_only');
+			).toBe('step_rules_super_admin');
 			// The other figures stay open to anyone with setting.edit.
 			const saved = await settingsService.update({ ...current, marginFloorPct: 25 }, STAFF);
 			expect(saved.marginFloorPct).toBe(25);
@@ -1518,7 +1520,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 						{ superAdmin: true },
 					),
 				),
-			).toBe('role_lacks_permission');
+			).toBe('role_cannot_post');
 			await settingsService.update(
 				{ ...saved, stepRules: { ...saved.stepRules, draftRoleId: 'rol_it_poster' } },
 				OWNER,
@@ -1529,7 +1531,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			try {
 				const staffMaker = principal(STAFF, ['purchase.index', 'purchase.create']);
 				expect(await refusalCode(entries.create(entryWrite({ billNumber: 'ROLE-1' }), staffMaker))).toBe(
-					'step_role',
+					'step_role_draft',
 				);
 				await assignmentRepository.assign({
 					id: 'ura_it_poster',

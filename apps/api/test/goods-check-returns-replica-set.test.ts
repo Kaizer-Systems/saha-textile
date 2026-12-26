@@ -117,7 +117,7 @@ describe.skipIf(!canRun())('pieces the goods check kept out', () => {
 		expect(await refusal(edit(draft, { lines: [{ entryLineId: line?.entryLineId as string, quantity: 1 }] }))).toBe(
 			'goods_check_lines_fixed',
 		);
-		expect(await refusal(edit(draft, { reason: 'short_supplied' }))).toBe('goods_check_reason');
+		expect(await refusal(edit(draft, { reason: 'short_supplied' }))).toBe('return_pieces_arrived');
 		expect(await refusal(returns().remove(draft.id, OWNER_ID))).toBe('goods_check_return_stays');
 		const saved = await edit(draft, { reason: 'wrong_item', noteToSupplier: 'Two of another design' });
 		expect(saved).toMatchObject({

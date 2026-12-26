@@ -455,7 +455,7 @@ describe('the stock controllers (§2–3)', () => {
 			response: { message: 'location_out_of_scope' },
 		});
 		await expect(controller.start(body(null), principal)).rejects.toMatchObject({
-			response: { message: 'location_required' },
+			response: { message: 'count_place_required' },
 		});
 		const everywhere = new StockCountsController(counts as never, purchasePlaces({ locations: [MAIN, AGARTALA] }));
 		await everywhere.start(body(null), principal);

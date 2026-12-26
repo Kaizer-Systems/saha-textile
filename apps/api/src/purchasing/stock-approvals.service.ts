@@ -12,7 +12,15 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { ADJUSTMENT_REQUEST_REPOSITORY } from '../infra/tokens';
-import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, stockShortHere } from './purchasing-support';
+import {
+	PurchasingSupport,
+	actorOf,
+	canSeeCost,
+	missing,
+	refuse,
+	refuseProblem,
+	stockShortHere,
+} from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockCountsService } from './stock-counts.service';
 import { REASON_WORDS } from './stock.service';
@@ -106,7 +114,7 @@ export class StockApprovalsService {
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		if (refusal) throw refuse('adjustment_refused', refusal);
+		if (refusal) throw refuseProblem(refusal);
 		const requester = request.requestedByName ?? (await this.support.nameOf(request.requestedBy));
 		const decided = await this.support
 			.inTransaction(async (context) => {
@@ -198,7 +206,7 @@ export class StockApprovalsService {
 		const actor = actorOf(principal);
 		const text = reason.trim();
 		if (text.length < 3)
-			throw refuse('reason_required', 'Say why, so the requester knows what to do next.', 'reason');
+			throw refuse('reject_reason_required', 'Say why, so the requester knows what to do next.', 'reason');
 		const request = await this.pending(id, actor);
 		const name = await this.support.nameOf(actor);
 		const requester = request.requestedByName ?? (await this.support.nameOf(request.requestedBy));

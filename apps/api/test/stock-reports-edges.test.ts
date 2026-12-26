@@ -295,7 +295,7 @@ describe('stock reports: value on a day (i09)', () => {
 	it('refuses a day after today', async () => {
 		const { service } = build();
 		await expect(service.valuation('2026-11-25', 'category')).rejects.toMatchObject({
-			response: { message: 'date_in_future' },
+			response: { message: 'report_day_in_future' },
 		});
 	});
 
@@ -345,7 +345,7 @@ describe('stock reports: purchase register (i10)', () => {
 	it('refuses reversed dates', async () => {
 		const { service } = build();
 		await expect(service.purchaseRegister('2026-11-02', '2026-11-01')).rejects.toMatchObject({
-			response: { message: 'dates_reversed' },
+			response: { message: 'report_dates_reversed' },
 		});
 	});
 

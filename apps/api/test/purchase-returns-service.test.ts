@@ -284,10 +284,10 @@ describe('reading returns', () => {
 			{ page: 1, today: TODAY, reach: ['loc_mad'] },
 		]);
 		expect(await service.get('pr_1')).toMatchObject({ id: 'pr_1' });
-		expect(await refusal(service.get('pr_x'))).toEqual(['Purchase return not found']);
+		expect(await refusal(service.get('pr_x'))).toEqual(['purchase_return_not_found']);
 		expect(await service.forEntry('pe_1')).toHaveLength(1);
 		// An entry that isn't there answers as one out of reach does (V-19).
-		expect(await refusal(service.forEntry('pe_x'))).toEqual(['Purchase entry not found']);
+		expect(await refusal(service.forEntry('pe_x'))).toEqual(['purchase_entry_not_found']);
 		expect(await service.activity('pr_1')).toEqual([{ type: 'purchase_return', ids: ['pr_1'] }]);
 	});
 });
@@ -359,7 +359,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 					null,
 				),
 			),
-		).toEqual(['location_required']);
+		).toEqual(['sent_from_required']);
 	});
 
 	it('numbers the return on its own PR series, which the company counts, and the challan in the series of the GSTIN it is sent under', async () => {
@@ -425,7 +425,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 describe('what can go back', () => {
 	it('starts only from a posted entry, and from an open hold', async () => {
 		expect(await refusal(setup({ entries: [] }).service.returnable('pe_1', 'return_goods', null, null))).toEqual([
-			'Purchase entry not found',
+			'purchase_entry_not_found',
 		]);
 		expect(
 			await refusal(
@@ -602,7 +602,7 @@ describe('return drafts', () => {
 	it('changes only a draft, on its own entry, keeping its line ids and version', async () => {
 		expect(
 			await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.update('pr_1', write(), null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['return_change_draft_only']);
 		expect(await refusal(setup().service.update('pr_1', write({ purchaseEntryId: 'pe_2' }), null))).toEqual([
 			'entry_fixed',
 		]);
@@ -632,7 +632,7 @@ describe('return drafts', () => {
 
 	it('deletes only a draft', async () => {
 		expect(await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.remove('pr_1', null))).toEqual([
-			'wrong_status',
+			'return_sent_stays',
 		]);
 		const { service, removed, audit } = setup();
 		await service.remove('pr_1', 'adm_a');
@@ -648,11 +648,11 @@ describe('sending a debit note', () => {
 		const sent = returnOf({ status: 'sent', sendRequestKey: 'send-key-0001' });
 		expect(await setup({ returns: [sent] }).service.send('pr_1', send(), null)).toMatchObject({ status: 'sent' });
 		expect(await refusal(setup({ returns: [sent] }).service.send('pr_1', send('other-key'), null))).toEqual([
-			'wrong_status',
+			'return_already_sent',
 		]);
 		expect(
 			await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.send('pr_1', send(), null)),
-		).toEqual(['wrong_status']);
+		).toEqual(['return_already_sent']);
 	});
 
 	it('refuses closed books and a send already under way', async () => {
@@ -721,7 +721,7 @@ describe('sending a debit note', () => {
 		expect(claim.moves).toEqual([]);
 		expect(claim.audit[0]?.text).toMatch(/No stock moved\.$/);
 		const checked = setup({ returns: [returnOf({ origin: 'goods_check' })], entries: [] });
-		expect(await refusal(checked.service.send('pr_1', send(), null))).toEqual(['Purchase entry not found']);
+		expect(await refusal(checked.service.send('pr_1', send(), null))).toEqual(['purchase_entry_not_found']);
 		const kept = setup({ returns: [returnOf({ origin: 'goods_check' })], outbox: 'fails' });
 		await kept.service.send('pr_1', send(), null);
 		expect(kept.moves).toEqual([]);
@@ -737,7 +737,7 @@ describe('sending a debit note', () => {
 		expect(moves[1]).toMatchObject({ heldDelta: -0 });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 310 });
 		const gone = setup({ layersGoneLater: true });
-		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['stock_moved_meanwhile']);
+		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
 	});
 
 	it('turns stock gone meanwhile into words, and passes other failures on', async () => {
@@ -745,7 +745,7 @@ describe('sending a debit note', () => {
 		const noLayer = setup({ returns: [returnOf({ origin: 'goods_check', kind: 'return_goods' })] });
 		Object.assign(noLayer.service, {});
 		const moved = setup({ moveFails: new StockMovementRefusedError('v1') });
-		expect(await refusal(moved.service.send('pr_1', send(), null))).toEqual(['stock_moved_meanwhile']);
+		expect(await refusal(moved.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
 		const down = setup({ moveFails: new Error('db down') });
 		expect(await refusal(down.service.send('pr_1', send(), null))).toEqual(['db down']);
 	});
@@ -775,7 +775,7 @@ describe('settling a debit note', () => {
 		expect((await words(sent({ status: 'cancelled' }), settle()))?.message).toBe('This return is cancelled.');
 		expect((await words(sent(), settle({ amountINR: 300 })))?.code).toBe('settle_too_much');
 		expect((await words(sent(), settle({ amountINR: 0 })))?.code).toBe('amount_positive');
-		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('date_in_future');
+		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('settled_in_future');
 		expect((await words(sent(), settle({ date: '2026-11-19' })))?.code).toBe('settled_before_sent');
 		expect(
 			await refusal(

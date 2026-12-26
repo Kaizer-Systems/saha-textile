@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, isCalendarDate } from './common';
+import { FieldIssue, Id, IsoDateTime, isCalendarDate } from './common';
 
 /**
  * Manual stock-adjustment reason codes (owner lock — the list is fixed, not free text).
@@ -543,6 +543,8 @@ export const AdjustmentPreview = z.object({
 	needsApproval: z.boolean(),
 	/** Why it cannot go ahead (free-to-sell below paid orders, not enough held…), or null. */
 	refusal: z.string().nullable(),
+	/** The same reason as the admin words it: its code, and the values its words name. */
+	refusalIssue: FieldIssue.pick({ code: true, params: true }).nullable().optional(),
 	/** E1's note: the SA number it takes when posted, and for a write-off the input tax reversed and its voucher. */
 	posting: z
 		.object({ number: z.string(), itcINR: z.number().nullable(), journalNumber: z.string().nullable() })

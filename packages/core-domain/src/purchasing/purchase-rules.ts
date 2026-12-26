@@ -1,4 +1,5 @@
 import { type FinancialYearBounds, addDays, daysBetween } from './fiscal-year';
+import { formatQuantity, type SoldBy } from './money';
 
 /**
  * What a purchase entry, order or payment may do next, and why not. Pure rules: the API
@@ -6,26 +7,18 @@ import { type FinancialYearBounds, addDays, daysBetween } from './fiscal-year';
  * translates.
  */
 
-export type EntryProblemCode =
-	| 'no_lines'
-	| 'blocked_product'
-	| 'duplicate_bill'
-	| 'books_closed'
-	| 'wrong_status'
-	| 'total_mismatch'
-	| 'printed_total_missing'
-	| 'goods_check_sum'
-	| 'goods_check_reason'
-	| 'goods_check_missing_line'
-	| 'same_person'
-	| 'warnings_changed'
-	| 'stale_version'
-	| 'nothing_into_stock';
+/**
+ * The plain values the words of a refusal name, so each language writes them its own way: `…Qty` is a stock quantity
+ * (pieces, or tenths of a metre when `soldBy` is `metre`), `…INR` is rupees and `…On` is a day.
+ */
+export type RefusalValues = Record<string, string | number>;
 
-export interface EntryProblem {
-	code: EntryProblemCode;
+/** One reason a step can't be done: the code the admin has words for, their values, and the English sentence. */
+export interface EntryProblem<Code extends string = string> {
+	code: Code;
 	lineId?: string | null;
 	detail: string;
+	values?: RefusalValues;
 }
 
 /** Days a bill may sit after its goods arrived before the dates look wrong (edge cases list). */
@@ -50,11 +43,18 @@ export function entryDateWarnings(input: {
 }
 
 /** P9: nothing may be dated on or before the books-closed day. */
-export function booksClosedProblem(dates: readonly string[], booksClosedUpTo: string | null): EntryProblem | null {
+export function booksClosedProblem(
+	dates: readonly string[],
+	booksClosedUpTo: string | null,
+): EntryProblem<'books_closed'> | null {
 	if (!booksClosedUpTo) return null;
 	const early = dates.find((day) => day <= booksClosedUpTo);
 	return early
-		? { code: 'books_closed', detail: `Books are closed up to ${booksClosedUpTo}; ${early} falls inside them.` }
+		? {
+				code: 'books_closed',
+				detail: `Books are closed up to ${booksClosedUpTo}; ${early} falls inside them.`,
+				values: { closedOn: booksClosedUpTo, dayOn: early },
+			}
 		: null;
 }
 
@@ -64,20 +64,22 @@ export function samePersonProblem(input: {
 	actorId: string | null;
 	previousActorId: string | null;
 	step: 'check' | 'post' | 'payment';
-}): EntryProblem | null {
+}): EntryProblem<`same_person_${'check' | 'post' | 'payment'}`> | null {
 	if (!input.required || !input.actorId || !input.previousActorId) return null;
 	if (input.actorId !== input.previousActorId) return null;
 	const before =
 		input.step === 'check' ? 'made the draft' : input.step === 'post' ? 'checked the goods' : 'posted the entry';
 	return {
-		code: 'same_person',
+		code: `same_person_${input.step}`,
 		detail: `Someone other than the person who ${before} must do this step (Settings › Purchases and stock).`,
 	};
 }
 
 export interface GoodsCheckLine {
 	lineId: string;
+	/** Stock units: pieces, or tenths of a metre. */
 	quantity: number;
+	soldBy: SoldBy;
 }
 
 export interface GoodsCheckInput {
@@ -88,12 +90,16 @@ export interface GoodsCheckInput {
 	damageReason: string | null;
 }
 
+export type GoodsCheckProblem = EntryProblem<
+	'goods_check_missing_line' | 'goods_check_sum' | 'goods_check_reason' | 'nothing_into_stock'
+>;
+
 /** p08: good + damaged + missing must equal what the bill says, and damage needs a reason. */
 export function goodsCheckProblems(
 	lines: readonly GoodsCheckLine[],
 	check: readonly GoodsCheckInput[],
-): EntryProblem[] {
-	const problems: EntryProblem[] = [];
+): GoodsCheckProblem[] {
+	const problems: GoodsCheckProblem[] = [];
 	const byId = new Map(check.map((row) => [row.lineId, row]));
 	for (const line of lines) {
 		const row = byId.get(line.lineId);
@@ -105,11 +111,13 @@ export function goodsCheckProblems(
 			});
 			continue;
 		}
-		if (row.accepted + row.damaged + row.missing !== line.quantity) {
+		const counted = row.accepted + row.damaged + row.missing;
+		if (counted !== line.quantity) {
 			problems.push({
 				code: 'goods_check_sum',
 				lineId: line.lineId,
-				detail: `Good, damaged and missing add up to ${row.accepted + row.damaged + row.missing}; the bill says ${line.quantity}.`,
+				detail: `Good, damaged and missing add up to ${formatQuantity(counted, line.soldBy)}; the bill says ${formatQuantity(line.quantity, line.soldBy)}.`,
+				values: { countedQty: counted, billedQty: line.quantity, soldBy: line.soldBy },
 			});
 		}
 		if (row.damaged > 0 && !row.damageReason) {
@@ -164,6 +172,8 @@ export function purchaseOrderLate(input: { status: string; expectedBy: string; t
 
 export interface VoidLayerFact {
 	sku: string;
+	/** Beside the units, so a length is said in metres. */
+	soldBy: SoldBy;
 	received: number;
 	remaining: number;
 	/** Of what left the layer: sold, returned to the supplier, written off. */
@@ -190,6 +200,7 @@ export function voidBlockers(input: {
 	reason: 'wrong_status' | 'stock_moved' | 'payments' | 'returns' | null;
 	lines: Array<{
 		sku: string;
+		soldBy: SoldBy;
 		soldUnits: number;
 		reservedUnits: number;
 		returnedUnits: number;
@@ -201,6 +212,7 @@ export function voidBlockers(input: {
 	const lines = input.layers
 		.map((layer) => ({
 			sku: layer.sku,
+			soldBy: layer.soldBy,
 			soldUnits: layer.sold,
 			reservedUnits: input.reservedBySku[layer.sku] ?? 0,
 			returnedUnits: layer.returned,

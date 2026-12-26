@@ -6,6 +6,7 @@ import {
 	PurchasingSupport,
 	STAFF_NAMES_MAX_AGE_MS,
 	STAFF_NAMES_TOPIC,
+	refusalIssue,
 	refuseAll,
 	shortWhen,
 } from '../src/purchasing/purchasing-support';
@@ -72,7 +73,7 @@ const asset = (over: Record<string, unknown> = {}) => ({
 describe('purchasing support: refusals and times', () => {
 	it('refuses with "refused" when no problem is named, and without a line', () => {
 		expect(refuseAll([]).getResponse()).toEqual({ message: 'refused', issues: [] });
-		expect(refuseAll([{ code: 'x', detail: 'X' }]).getResponse()).toMatchObject({
+		expect(refuseAll([refusalIssue('x', 'X')]).getResponse()).toMatchObject({
 			issues: [{ path: ['x'], message: 'X', code: 'x' }],
 		});
 	});
@@ -125,11 +126,12 @@ describe('purchasing support: who may do a step (P1)', () => {
 				failingAdmin: true,
 			}).support.stepRoleProblem('adm_2', 'check'),
 		).toEqual({
-			code: 'step_role',
+			code: 'step_role_check',
 			detail: 'Only people with the role Store keeper may check goods (Settings › Purchases and stock).',
+			values: { role: 'Store keeper' },
 		});
 		expect(await build({ stepRules: rules }).support.stepRoleProblem(null, 'check')).toEqual({
-			code: 'step_role',
+			code: 'step_role_gone',
 			detail: 'The role chosen to check goods no longer exists. The super admin must choose again in Settings › Purchases and stock.',
 		});
 	});

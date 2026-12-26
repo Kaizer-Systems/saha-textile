@@ -342,6 +342,8 @@ export class SuppliersService {
 			throw refuse(
 				'supplier_has_documents',
 				`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
+				null,
+				{ supplier: supplier.legalName },
 			);
 		}
 		await this.suppliers.softDelete(id, actor, new Date().toISOString());

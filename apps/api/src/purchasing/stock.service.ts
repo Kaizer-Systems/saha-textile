@@ -58,7 +58,7 @@ import {
 } from '../infra/tokens';
 import { NOTHING_OFF_SHELF, type OffShelf, offShelfAt } from './off-shelf';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
+import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse, refuseProblem } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter } from './stock-writer';
 
@@ -371,8 +371,9 @@ export class StockService {
 	private async holdFor(write: StockAdjustmentWrite, fact: StockItemFacts): Promise<StockHoldRecord | null> {
 		if (!write.holdId) return null;
 		const hold = await this.holdsRepository.findById(write.holdId);
-		if (!hold || hold.variantId !== fact.variantId)
-			throw refuse('hold_not_found', 'That hold is not on this item.', 'holdId');
+		if (!hold) throw missing('Hold');
+		if (hold.variantId !== fact.variantId)
+			throw refuse('hold_not_on_item', 'That hold is not on this item.', 'holdId');
 		return hold;
 	}
 
@@ -412,7 +413,8 @@ export class StockService {
 			valueAtCostINR: canSeeCost(principal) && draw ? draw.valueINR : null,
 			costBreakdown: canSeeCost(principal) && draw ? draw.breakdown || null : null,
 			needsApproval: adjustmentNeedsApproval(write.action, holds(principal, 'stock.approve')),
-			refusal,
+			refusal: refusal?.detail ?? null,
+			refusalIssue: refusal && { code: refusal.code, params: refusal.values },
 			posting:
 				this.adjustmentBooks && (write.action === 'remove' || write.action === 'add')
 					? await this.adjustmentBooks
@@ -479,7 +481,7 @@ export class StockService {
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		if (refusal) throw refuse('adjustment_refused', refusal, 'quantity');
+		if (refusal) throw refuseProblem(refusal, 'quantity');
 		const canApprove = holds(principal, 'stock.approve');
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();

@@ -16,6 +16,9 @@ import {
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
 	MongoShippingRuleRepository,
+	MongoWalletRepository,
+	OrderModel,
+	PaymentModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
@@ -60,6 +63,7 @@ import { LedgerService } from '../src/ledger/ledger.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
+import { WalletService } from '../src/wallet/wallet.service';
 import { bootOn, canRun, key, owner, principal, service, shutDown } from './accuracy/boot';
 import { ONE_STORE_GSTIN } from './accuracy/one-store';
 import { TwoAccounts } from './accuracy/two-accounts';
@@ -958,9 +962,10 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			});
 		});
 
-		it('is taken into a month that is locked and filed, and moves nothing of that month', async () => {
-			// 28 November, keyed on 3 December, when November is locked and its GSTR-1 filed.
-			const [TAKEN, KEYED] = ['2026-11-28', '2026-12-03'];
+		it('is taken into a month that is locked and filed, with its payment, and moves nothing of that month', async () => {
+			// 28 November: paid on the phone, keyed on 3 December, when November is locked and its GSTR-1 filed.
+			const TAKEN = '2026-11-28';
+			const [KEYED, FIRST_OPEN] = ['2026-12-03', '2026-12-01'];
 			// November has a sale of its own, so its figures could move.
 			shop.today(TODAY);
 			await shop.invoice((await create({ payment: transfer(TODAY) })).order.id);
@@ -999,11 +1004,30 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			await november('locked');
 			await filings.insert(filing);
 			try {
-				const { order } = await create({ orderedOn: TAKEN });
+				const paid = transfer(TAKEN);
+				const sent = (bookOn?: string) =>
+					create({
+						orderedOn: TAKEN,
+						payment: bookOn ? { ...paid, payment: { ...paid.payment, bookOn } } : paid,
+					});
+				// The order's day is fine. Its money has a rule of its own: the books offer their first open day.
+				await expect(sent()).rejects.toMatchObject({
+					response: {
+						message: 'voucher_problem:period_locked',
+						issues: [{ params: { bookOn: FIRST_OPEN } }],
+					},
+				});
+				expect(await OrderModel.countDocuments({ orderedOn: TAKEN })).toBe(0);
+				const { order } = await sent(FIRST_OPEN);
 				expect(await orders.findById(order.id)).toMatchObject({
 					orderedOn: TAKEN,
 					createdAt: '2026-11-27T18:30:00.000Z',
+					status: 'placed',
 				});
+				const [payment] = await payments.listByOrder(order.id);
+				expect(payment).toMatchObject({ receivedOn: TAKEN, amountINR: 2_100 });
+				const posted = await JournalVoucherModel.find({ 'source.id': payment?.id }).lean();
+				expect(posted.map(({ date }) => date)).toEqual([FIRST_OPEN]);
 				// November is as it was: its books, and its GSTR-1 worked out again.
 				expect(await books()).toEqual(novembersBooks);
 				expect(await returns.changes(worked.id)).toEqual({ changed: false, documents: [] });
@@ -1013,6 +1037,69 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 				await november('open');
 			}
 		});
+	});
+
+	it('the payment of a new order in a shut month is booked on the day accepted: one order, one payment', async () => {
+		// Taken and paid on 28 October, partly from the wallet; keyed on 10 November, when October's receipts are locked.
+		const [TAKEN, FIRST_OPEN] = ['2026-10-28', '2026-11-01'];
+		const october = (state: 'locked' | 'open') =>
+			at(LedgerService).lockPeriods(
+				PeriodLockWrite.parse({ months: ['2026-10'], parts: ['receipts'], state, reason: 'October is done' }),
+				owner,
+			);
+		shop.today(TODAY);
+		await at(WalletService).move(
+			{
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: 600,
+				order: { id: 'ord_before', number: 'ST-0' },
+				document: { type: 'refundVoucher', id: 'rv_1', number: null },
+				by: null,
+			} as never,
+			new Date(),
+		);
+		const paid = transfer(TAKEN);
+		const idempotencyKey = key();
+		const sent = (bookOn: string | null) =>
+			create({
+				orderedOn: TAKEN,
+				useWallet: true,
+				idempotencyKey,
+				payment: { ...paid, payment: { ...paid.payment, amountINR: 1_500, bookOn } },
+			});
+		const count = async () => ({
+			orders: await OrderModel.countDocuments({ orderedOn: TAKEN }),
+			payments: await PaymentModel.countDocuments({ receivedOn: TAKEN }),
+			vouchers: await vouchers(),
+			wallet: await new MongoWalletRepository().balance('cus_1'),
+		});
+		await october('locked');
+		try {
+			const before = await count();
+			expect(before).toMatchObject({ orders: 0, payments: 0, wallet: 600 });
+			await expect(sent(null)).rejects.toMatchObject({
+				response: { message: 'voucher_problem:period_locked', issues: [{ params: { bookOn: FIRST_OPEN } }] },
+			});
+			// Said no to: nothing of it was saved.
+			expect(await count()).toEqual(before);
+
+			// Said yes to, with the same key; and pressed once more.
+			const [first, again] = [await sent(FIRST_OPEN), await sent(FIRST_OPEN)];
+			expect(again.order.id).toBe(first.order.id);
+			expect(await count()).toEqual({ orders: 1, payments: 1, vouchers: before.vouchers + 2, wallet: 0 });
+			const kept = await payments.listByOrder(first.order.id);
+			expect(kept.map(({ method, amountINR, receivedOn }) => [method, amountINR, receivedOn])).toEqual([
+				['bankTransfer', 1_500, TAKEN],
+				['wallet', 600, TODAY],
+			]);
+			const bookedOn = async (id: string | undefined) =>
+				(await JournalVoucherModel.find({ 'source.id': id }).lean()).map(({ date }) => date);
+			expect([await bookedOn(kept[0]?.id), await bookedOn(kept[1]?.id)]).toEqual([[FIRST_OPEN], [TODAY]]);
+			await shop.trial(TODAY);
+		} finally {
+			await october('open');
+		}
 	});
 
 	it('the courier’s money of a shut month is booked on the first open day, and keeps the day it came', async () => {

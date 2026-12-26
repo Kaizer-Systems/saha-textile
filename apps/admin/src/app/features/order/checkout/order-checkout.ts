@@ -17,6 +17,7 @@ import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { buyerLabel } from '@features/order/create-order/order-buyer-card';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -37,6 +38,7 @@ import type {
 	AppliedCoupon,
 	AdminOrderAddressChoice,
 	AdminOrderCreate,
+	AdminOrderDetail,
 	PaymentMethodChoice,
 	PostalAddressInput,
 	SavedAddressRow,
@@ -809,6 +811,21 @@ export class OrderCheckout {
 		this.couponCodes.update((codes) => codes.filter((row) => row !== code));
 	}
 
+	/**
+	 * A payment whose day lies in a shut month is offered the first open day of the books, as on Record payment (A-21); it
+	 * keeps its own day. Both tries carry the order's one key, so it is saved once. The wallet's share is of today, and a
+	 * request or a credit has no day: only a typed payment is offered one.
+	 */
+	private create(send: AdminOrderCreate): Promise<AdminOrderDetail> {
+		const { payment } = send;
+		if (payment.method !== 'manual') return firstValueFrom(this.gateway.create(send));
+		return sendOrBookOn(this.modals, (bookOn) =>
+			firstValueFrom(
+				this.gateway.create({ ...send, payment: { ...payment, payment: { ...payment.payment, bookOn } } }),
+			),
+		);
+	}
+
 	async place(): Promise<void> {
 		const body = this.body();
 		if (!body || !this.canPlace()) return;
@@ -834,7 +851,7 @@ export class OrderCheckout {
 				const { today } = await firstValueFrom(this.dates.bounds({ field: 'payment.receivedOn' }));
 				send.payment = { ...payment, payment: { ...payment.payment, receivedOn: today } };
 			}
-			const detail = await firstValueFrom(this.gateway.create(send));
+			const detail = await this.create(send);
 			const order = detail.order;
 			this.placed = true;
 			let toast = 'ord_order_placed';
@@ -860,7 +877,10 @@ export class OrderCheckout {
 			await this.router.navigate(['/order/details', order.id]);
 		} catch (error) {
 			const moved = amountChanged(error);
-			if (moved) {
+			if (error instanceof BookOnDeclined) {
+				// Nothing is placed, and everything typed stays: the sentence says why its month can't take it.
+				this.error.set(this.t(error.message));
+			} else if (moved) {
 				// W5 at the admin: nothing is placed; the new figures come in and the sentence says what changed.
 				const walletMoved = moved.walletTakesBefore !== moved.walletTakesAfter;
 				this.error.set(

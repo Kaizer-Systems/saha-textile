@@ -167,6 +167,7 @@ The requests that take `bookOn`, and the screen that asks `Book it on <day>?` wh
 | `POST /admin/expense-bills/:id/post`                           | The bill's **Post**                                    | The bill stays a draft                                |
 | A purchase entry's post request                                | The entry's post pop-up                                | The entry stays a draft                               |
 | `POST /admin/businesses/:id/receipts`                          | **Record a receipt** on a business's page              | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/orders` with a typed payment                      | **Place order** at Create order's checkout             | Nothing is saved; the checkout stays as typed         |
 | `POST /admin/orders/:id/payments`                              | **Record payment** on the order page                   | Nothing is recorded; the pop-up stays open, filled in |
 | `POST /admin/orders/:id/payments/:paymentId/received`          | **Mark received** on the order page                    | The payment stays pending                             |
 | Paying a purchase entry, an expense bill or a self-invoice     | The pay pop-up, the bill's and the self-invoice's page | Nothing is paid                                       |

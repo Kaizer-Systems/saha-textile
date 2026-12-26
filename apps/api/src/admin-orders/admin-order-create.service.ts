@@ -855,7 +855,13 @@ export class AdminOrderCreateService {
 					for (const payment of payments) {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
-						await this.books?.paymentReceived(payment, saved, context, actor.id);
+						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
+						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						await this.books?.paymentReceived(payment, saved, context, actor.id, {
+							keepCustomerPayment: true,
+							mayPostWhenClosed: actor.mayPostWhenClosed,
+							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);
 					// Who keyed it and when, beside the day it was given: the row is this moment's own.

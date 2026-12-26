@@ -732,6 +732,8 @@ test.describe('Money screens', () => {
 			`/admin/orders/${orderId}`,
 		);
 		const cheque = payments[0] as { id: string; amountINR: number };
+		// "Post them" posts whatever waits, so what the specs before this one left goes in first.
+		await api.ok('POST', '/admin/accounts/catch-up');
 		const [advances = 0, customers = 0] = await standsOn(api, 'customer_advances', 'debtors_control');
 
 		await page.goto(`${ADMIN}/order/details/${orderId}`);

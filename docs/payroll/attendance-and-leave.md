@@ -136,7 +136,7 @@ Payroll › My attendance is the person's own page, made for a phone. It shows t
 
 ### Changing someone's day
 
-On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make it** (Present, Half day, Absent, Leave, Weekly off, Holiday), the **Leave type** for a leave day, **In** and **Out**, and **Why** (at least three characters). A day still to come offers only what can be planned: Leave, Half day of leave, Weekly off or Holiday, with no times.
+On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make it** (Present, Half day, Absent, Leave, Weekly off, Holiday), the **Leave type** for a leave day, **In** and **Out**, and **Why** (at least three characters). A day still to come offers only what can be planned: Leave, Half day, Weekly off or Holiday, with no times.
 
 - With `attendance.edit` the day changes at once. The old and new values and the reason go to the audit trail (`attendance.day.change`).
 - Without it the change is a request (`attendance.day.ask`). The day shows **?** until someone with `attendance.approve` answers it on the worklist or on the day.

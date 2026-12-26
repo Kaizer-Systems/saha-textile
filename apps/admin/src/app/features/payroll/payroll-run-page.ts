@@ -12,6 +12,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { sendOrBookOn } from '@features/accounts/book-on';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
@@ -36,6 +37,7 @@ import type {
 	PayrollRun,
 	PayrollRunStatus,
 	PayrollRunView,
+	PayrollStepResult,
 } from '@saha-textile/contracts';
 
 export const PAYROLL_STEPS: readonly PayrollRunStatus[] = ['draft', 'approved', 'posted', 'paid'];
@@ -107,6 +109,7 @@ export class PayrollRunPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly modals = inject(NgbModal);
+	private readonly auth = inject(AuthStore);
 
 	readonly steps = PAYROLL_STEPS;
 	readonly icon = payrollStepIcon;
@@ -299,10 +302,19 @@ export class PayrollRunPage {
 		return payrollRefusal(error, this.transloco);
 	}
 
-	private async act(call: () => Promise<PayrollRun>, saved: string): Promise<void> {
+	/** PE4: names each person whose edited figures couldn't become their salary, and why. */
+	private sayNotKept(run: PayrollStepResult): void {
+		for (const f of run.kept ?? [])
+			if (!f.ok)
+				this.notifier.showError(
+					`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
+				);
+	}
+
+	private async act(call: () => Promise<PayrollStepResult>, saved: string): Promise<void> {
 		this.busy.set(true);
 		try {
-			await call();
+			this.sayNotKept(await call());
 			this.notifier.showSuccess(this.transloco.translate(saved));
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
@@ -346,53 +358,27 @@ export class PayrollRunPage {
 	}
 
 	/**
-	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. With edited payslips, first what changed (Cancel
-	 * goes back with nothing changed), then whether to keep the new figures as the salary from next month (No posts
-	 * as edited; Yes posts and keeps them).
+	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. First whether the month can be posted today, so
+	 * nobody answers for nothing. With edited payslips, then what changed (Cancel goes back with nothing changed), and
+	 * whether to keep the new figures as the salary from next month (No posts as edited; Yes posts and keeps them). The
+	 * answer goes with the approval: the API keeps it for the posting, whenever that comes.
 	 */
 	async publish(run: PayrollRun): Promise<void> {
-		const edited = run.rows.filter((r) => r.edits);
-		if (
-			edited.length &&
-			!(await askConfirm(this.modals, {
-				icon: 'ri-file-list-3-line',
-				title: 'pe_publish_title',
-				body: 'pe_publish_body',
-				params: { n: edited.length },
-				yes: 'pe_ok',
-				items: this.changes(run),
-			}))
-		)
-			return;
-		const keep = edited.length
-			? await askYesNo(this.modals, {
-					icon: 'ri-save-line',
-					title: 'pe_keep_title',
-					body: 'pe_keep_body',
-					yes: 'yes',
-					no: 'no',
-					items: edited.map((r) => r.name),
-				})
-			: false;
-		if (keep === null) return;
 		this.busy.set(true);
 		try {
-			const approved = await firstValueFrom(
-				this.gateway.step(this.month(), { to: 'approved', version: run.version }),
-			);
-			await firstValueFrom(this.gateway.step(this.month(), { to: 'posted', version: approved.version }));
-			if (keep) {
-				const results = await firstValueFrom(
-					this.gateway.keepFigures(
-						this.month(),
-						edited.map((r) => r.employeeId),
-					),
-				);
-				for (const f of results.filter((x) => !x.ok))
-					this.notifier.showError(
-						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
-					);
+			const hold = (await firstValueFrom(this.gateway.run(this.month())))?.postHold;
+			if (hold) {
+				this.notifier.showError(this.refusal({ error: { issues: [hold] } }));
+				return;
 			}
+			const keepFigures = await this.figuresToKeep(run);
+			if (!keepFigures) return;
+			const approved = await firstValueFrom(
+				this.gateway.step(this.month(), { to: 'approved', version: run.version, publish: { keepFigures } }),
+			);
+			this.sayNotKept(
+				await firstValueFrom(this.gateway.step(this.month(), { to: 'posted', version: approved.version })),
+			);
 			this.notifier.showSuccess(this.transloco.translate('pe_published'));
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
@@ -400,6 +386,34 @@ export class PayrollRunPage {
 			this.busy.set(false);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
+	}
+
+	/**
+	 * Publish's two questions about the edited payslips: the people whose new figures are kept as their salary (none on
+	 * No, or without an edit), or null to go back with nothing changed. Only someone who may edit payroll can keep them.
+	 */
+	private async figuresToKeep(run: PayrollRun): Promise<string[] | null> {
+		const edited = run.rows.filter((r) => r.edits);
+		if (!edited.length) return [];
+		const agreed = await askConfirm(this.modals, {
+			icon: 'ri-file-list-3-line',
+			title: 'pe_publish_title',
+			body: 'pe_publish_body',
+			params: { n: edited.length },
+			yes: 'pe_ok',
+			items: this.changes(run),
+		});
+		if (!agreed) return null;
+		if (!this.auth.permissions().includes('payroll.edit')) return [];
+		const keep = await askYesNo(this.modals, {
+			icon: 'ri-save-line',
+			title: 'pe_keep_title',
+			body: 'pe_keep_body',
+			yes: 'yes',
+			no: 'no',
+			items: edited.map((r) => r.name),
+		});
+		return keep === null ? null : keep ? edited.map((r) => r.employeeId) : [];
 	}
 
 	prepare(): Promise<void> {

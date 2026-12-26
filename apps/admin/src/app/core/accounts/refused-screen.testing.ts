@@ -31,6 +31,10 @@ export const refusedStep = (
 	target: string | null = null,
 ) => ({ error: { error: { issues: [{ path: target ? [code, target] : [code], code, message, params }] } } });
 
+/** For specs only: the same from a service that refuses with `accountsRefusal`: the code is the issue's text as well. */
+export const refusedByCode = (code: string, params: Record<string, string | number> = {}) =>
+	refusedStep(code, params, code);
+
 /** Every step asked of it is refused, except the ones `answers` gives. */
 function refusing(refusal: unknown, answers: Record<string, unknown> = {}): object {
 	return new Proxy(answers, {

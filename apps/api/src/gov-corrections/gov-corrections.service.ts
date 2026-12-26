@@ -204,7 +204,7 @@ export class GovCorrectionsService {
 
 	private async found(id: string): Promise<GovCorrection> {
 		const correction = await this.register.get(id);
-		if (!correction) throw new NotFoundException('gov_correction_not_found');
+		if (!correction) throw new NotFoundException(accountsRefusal('gov_correction_not_found'));
 		return correction;
 	}
 

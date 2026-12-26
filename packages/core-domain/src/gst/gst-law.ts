@@ -158,6 +158,24 @@ export function creditNoteDeadline(
 	return deadline ? earlier(deadline, annualFiledOn) : null;
 }
 
+/**
+ * The last day a sale left out of a filed return can still go into a later one: s.37(3) for GSTR-1
+ * (`sales_correction_deadline`), s.39(9) for the return its tax is paid with (`return_correction_deadline`). By the
+ * sale's own GST year; the GSTIN's annual return of that year ends it earlier (`annualFiledOn`). Null when no entry is in
+ * force.
+ */
+export function correctionEndsOn(
+	key: 'sales_correction_deadline' | 'return_correction_deadline',
+	day: string,
+	entries: readonly TaxRuleEntry[],
+	annual: ReadonlyMap<string, string>,
+): string | null {
+	const deadline = afterGstYear(key, day, entries);
+	const year = financialYear(day.slice(0, 7), entries);
+	const annualFiled = (year && annual.get(year.label)) ?? null;
+	return deadline ? earlier(deadline, annualFiled) : null;
+}
+
 /** Rule 37: the day a bill's unpaid limit ends (its date plus the entry's days), or null when no entry is in force. */
 export function unpaidLimitDay(billDate: string, entries: readonly TaxRuleEntry[]): string | null {
 	const entry = entryInForce(entries, 'itc_unpaid_days', billDate);

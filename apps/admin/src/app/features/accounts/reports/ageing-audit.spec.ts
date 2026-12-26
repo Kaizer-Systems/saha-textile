@@ -157,6 +157,7 @@ describe('outstanding with ageing (U5)', () => {
 				['Shantipur Looms', 0, 250, 0, 0, 3_000, 3_250],
 				['total', 1_000, 250, 500, 0, 3_000, 4_750],
 			],
+			{ total: { sums: [1, 2, 3, 4, 5, 6] } },
 		]);
 	});
 
@@ -217,6 +218,8 @@ describe('the audit report (U8)', () => {
 			'Customer returned the order',
 		]);
 		expect(cells(rows[1])).toEqual([whenText('2026-11-24T10:45:00.000Z'), '—', '', 'period.unlocked', '—']);
+		// The document's number stays on one line, however narrow its column is.
+		expect(rows[0]?.querySelector('td:nth-child(3) .text-nowrap')?.textContent).toBe('INV/26-27/000041');
 	});
 
 	it('goes back to page one on a new kind, period or search, and searches only for words typed', async () => {
@@ -269,7 +272,11 @@ describe('the audit report (U8)', () => {
 		const { from, to } = page.range();
 		// EX1: the Export menu fetches the rows through the same code, then the CSV still writes them.
 		expect(el(fixture, '#audit_export')).not.toBeNull();
-		expect((await page.exportSource())?.fileName).toBe(`audit_${from}_${to}.csv`);
+		expect(await page.exportSource()).toMatchObject({
+			fileName: `audit_${from}_${to}.csv`,
+			days: ['2026-11-24', '2026-11-24'],
+			asked: { from, to },
+		});
 		await page.export();
 		expect(audit).toHaveBeenLastCalledWith({ from, to, chip: 'all', page: 1, pageSize: 500 });
 		expect(vi.mocked(downloadCsv).mock.lastCall).toEqual([
@@ -285,6 +292,8 @@ describe('the audit report (U8)', () => {
 				],
 				['2026-11-24 16:15:00', '', '', 'period.unlocked', ''],
 			],
+			// Too long for a PDF, it is cut after a whole day.
+			{ days: ['2026-11-24', '2026-11-24'], asked: { from, to } },
 		]);
 		page.pick('cancelled');
 		page.q.set(' Nadia ');

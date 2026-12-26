@@ -55,6 +55,9 @@ export const TEMPLATE_STATUS_BADGES: Readonly<Record<TemplateStatus, { css: stri
 	disabled: { css: 'status-danger', label: 'ntpl_status_disabled' },
 };
 
+/** The refusals of a channel's switch with words of their own. */
+const SWITCH_REFUSALS: Readonly<Record<string, string>> = { notification_limit_reached: 'ntpl_limit_reached' };
+
 const ORDER = new Map(NOTIFICATION_MESSAGES.map((message, index) => [message.key, { ...message, index }]));
 
 /**
@@ -153,8 +156,8 @@ export class NotificationSettings {
 	private readonly toggleMutation = injectMutation(() => ({
 		mutationFn: (input: NotificationChannelToggleInput) => lastValueFrom(this.gateway.toggleChannel(input)),
 		onError: (error) => {
-			const usedUp = apiIssues(error)[0]?.code === 'notification_limit_reached';
-			this.notifier.showError(this.transloco.translate(usedUp ? 'ntpl_limit_reached' : 'ntpl_not_saved'));
+			const key = SWITCH_REFUSALS[apiIssues(error)[0]?.code ?? ''];
+			this.notifier.showError(this.transloco.translate(key ?? 'ntpl_not_saved'));
 		},
 		// The table shows what is stored, whether the change was taken or refused.
 		onSettled: () => {

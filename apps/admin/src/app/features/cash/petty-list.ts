@@ -83,13 +83,13 @@ export class CashPettyListPage {
 			columns: [
 				{ title: 'cash_number', dataField: 'number', holds: 'number' },
 				{ title: 'date', dataField: 'date', holds: 'date' },
-				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
-				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
-				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name' },
-				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name', html: true },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label', html: true },
+				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name', html: true },
+				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text', html: true },
 				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
 				{ title: 'cash_gst', dataField: 'gstText', holds: 'money', align: 'end' },
-				{ title: 'cash_by', dataField: 'byText', holds: 'person' },
+				{ title: 'cash_by', dataField: 'byText', holds: 'person', html: true },
 			],
 			data: (page?.items ?? []).map((row) => {
 				const gst = row.gst ? row.gst.cgstPaise + row.gst.sgstPaise + row.gst.igstPaise : null;

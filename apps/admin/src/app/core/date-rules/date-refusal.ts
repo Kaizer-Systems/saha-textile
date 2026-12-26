@@ -94,6 +94,16 @@ function instead(refused: DateRefused, say: Say): string {
 	});
 }
 
+/**
+ * The sentence a reason is said with. A moment later than now may still be today. A start that is something that happened
+ * is named: a day may be that same day, a moment has to come after it.
+ */
+function saidAs(why: string, moment: boolean, event?: string): string {
+	if (why === 'after_today' && moment) return 'after_now';
+	if (why === 'before_start' && event) return moment ? 'not_after_event' : 'before_event';
+	return why;
+}
+
 /** The whole sentence of a refused day. */
 export function refusedText(refused: DateRefused, say: Say): string {
 	const { why, sent, boundary, event } = refused;
@@ -115,9 +125,7 @@ export function refusedText(refused: DateRefused, say: Say): string {
 	// The drawn sentence for "Delivered on" is about the parcel's own shipped day.
 	const named = DATE_NAMED[refused.code];
 	const key = named === DELIVERED && event !== 'shipped' ? 'date_refused_before_event' : named;
-	// A moment later than now may still be today.
-	const reason = why === 'after_today' && grainOf(sent) === 'moment' ? 'after_now' : why;
-	const words = key ?? `date_refused_${reason}`;
+	const words = key ?? `date_refused_${saidAs(why, grainOf(sent) === 'moment', event)}`;
 	const said = wordsOr(say, words, params, () => say('date_refused_other', params));
 	// These two say what works in the same breath.
 	return words === DELIVERED || why === 'past_role_limit' ? said : `${said} ${instead(refused, say)}`.trim();

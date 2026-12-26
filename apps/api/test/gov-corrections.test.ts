@@ -255,7 +255,9 @@ describe('the register and one correction', () => {
 	it('says a year before these books is finalised, a closed year closed, and shows its entries with names', async () => {
 		const { service, store } = setup();
 		const row = await service.record(write() as never, owner, NOW);
-		await expect(service.get('gc_none')).rejects.toBeInstanceOf(NotFoundException);
+		const gone = await service.get('gc_none').catch((error: unknown) => error);
+		expect(gone).toBeInstanceOf(NotFoundException);
+		expect(gone).toMatchObject({ response: { issues: [{ code: 'gov_correction_not_found' }] } });
 		const view = await service.get(row.id);
 		expect(view).toMatchObject({
 			yearState: 'finalised',

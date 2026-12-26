@@ -57,6 +57,8 @@ import type {
 } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['title', 'message'];
+/** The refusals that are not of the form: they are said once, and nothing is listed on the Review tab. */
+const EVENT_NAMED: Readonly<Record<string, string>> = { stale_revision: 'event_changed_first' };
 
 /** A sale line that reaches many products: a category's, or a tag's. Both hold one rule and its exceptions. */
 type SaleGroupLine = SaleCategoryLine | SaleTagLine;
@@ -757,10 +759,13 @@ export class FormEvent {
 			this.notifier.showError(day);
 			return;
 		}
-		const issues = (error as { error?: { issues?: { code?: string; path?: unknown[] }[] } })?.error?.issues ?? [];
+		const issues =
+			(error as { error?: { error?: { issues?: { code?: string; path?: unknown[] }[] } } })?.error?.error
+				?.issues ?? [];
 		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
-		if (issues.some((issue) => issue.code === 'stale_revision')) {
-			this.notifier.showError(this.transloco.translate('event_changed_first'));
+		const named = EVENT_NAMED[issues[0]?.code ?? ''];
+		if (named) {
+			this.notifier.showError(this.transloco.translate(named));
 			return;
 		}
 		if (issues.length) {

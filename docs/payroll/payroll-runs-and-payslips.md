@@ -194,12 +194,22 @@ Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `ve
 
 ### Publish
 
-**Publish** on a draft is Approve and Post in one press. When the run holds edited payslips it asks twice first:
+**Publish** on a draft is Approve and Post in one press. It first asks whether the month can be posted today, by the rules Post itself follows: the month's last day has come in India, and the books take the entry. If not, it says why, asks nothing and approves nothing. Approve alone is still open before that day.
+
+When the run holds edited payslips it then asks twice:
 
 1. **The figures have changed** lists every changed line by person, by the rules and as edited, and the net. Cancel goes back with nothing changed.
 2. **Keep the new figures for next month?** Yes or No.
 
-It then approves, posts and, on Yes, keeps the figures.
+The second question is asked only of someone who may edit payroll (`payroll.edit`), as keeping the figures changes salaries.
+
+It then approves and posts. These are two requests, so the approval carries `publish` with the people whose figures are kept, and the API doesn't rely on the page:
+
+- The approval is refused, with the run left a draft, while the month can't be posted (`payroll_month_not_over`, or the books' own refusal).
+- The answer is saved on the run with the approval (`keepFigures`). Post keeps the figures once the entry is in the books, in the approver's name, and empties the answer. A posting that failed, or that someone makes days later, still does it; if something stops in between, Mark paid does. Undoing the posting empties whatever was left of the answer.
+- The answer of the step lists what became of each person (`kept`), and the page names whoever was refused.
+
+`GET /admin/payroll/runs/:month` gives a draft's `postHold`: why it couldn't be posted today, or null.
 
 ### Keeping the figures for next month
 
@@ -321,17 +331,17 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                  | Permission                                                       | What it does                                        |
-| ------ | ------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
-| GET    | `/runs`                               | `payroll.index`                                                  | Every run                                           |
-| GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run and whether a draft is out of date    |
-| POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                   |
-| POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)          |
-| POST   | `/runs/:month/posting/undo`           | `payroll.post`                                                   | Undo a posted run's posting (`PayrollPostingUndo`)  |
-| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                           |
-| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary |
-| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                |
-| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                                  | The run's payslips, or one person's, as a PDF       |
+| Method | Path                                  | Permission                                                       | What it does                                                                        |
+| ------ | ------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| GET    | `/runs`                               | `payroll.index`                                                  | Every run                                                                           |
+| GET    | `/runs/:month`                        | `payroll.index`                                                  | A month's run; on a draft, whether it is out of date and why it can't be posted yet |
+| POST   | `/runs/:month`                        | `payroll.edit`                                                   | Prepare the month                                                                   |
+| POST   | `/runs/:month/step`                   | `payroll.approve` or `payroll.post`; each step then asks its own | Approve, post or mark paid (`PayrollStep`)                                          |
+| POST   | `/runs/:month/posting/undo`           | `payroll.post`                                                   | Undo a posted run's posting (`PayrollPostingUndo`)                                  |
+| PUT    | `/runs/:month/rows/:employeeId/edits` | `payroll.edit`                                                   | Edit a payslip on a draft                                                           |
+| POST   | `/runs/:month/keep-figures`           | `payroll.edit`                                                   | Keep a published run's edited figures as the salary                                 |
+| GET    | `/runs/:month/payslips/:employeeId`   | `payroll.index`                                                  | One person's payslip                                                                |
+| GET    | `/runs/:month/payslips.pdf`           | `payroll.index`                                                  | The run's payslips, or one person's, as a PDF                                       |
 
 ## Refusals
 

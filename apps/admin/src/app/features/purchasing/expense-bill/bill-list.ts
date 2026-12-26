@@ -115,6 +115,7 @@ export class ExpenseBillListPage {
 				b.totalINR,
 				t(`eb_status_${b.status}`),
 			]),
+			days: this.rows().map((b) => b.billDate),
 			kinds: { 4: 'money', 5: 'money', 6: 'money', 7: 'money' },
 		};
 	};

@@ -1629,6 +1629,21 @@ export class LedgerService {
 		return { postOn: later ? `${later}-01` : null, why };
 	}
 
+	/**
+	 * Why the books would refuse an automatic entry with no GST lines of this source for its day, or null: the month and
+	 * every later one shut, or a day before the books start. Asked ahead of a step that the posting follows.
+	 */
+	async postingHold(
+		day: string,
+		sourceType: string,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<`voucher_problem:${'period_locked' | 'period_closed_for_staff' | 'before_books_start'}` | null> {
+		const { postOn, why } = await this.lateDayFor(day, sourceType, mayPostWhenClosed, today);
+		if (why && !postOn) return `voucher_problem:${why}`;
+		return (await this.beforeBooks(postOn as string)) ? 'voucher_problem:before_books_start' : null;
+	}
+
 	/** Whether a day lies before the books start: what is of it belongs in the opening balances, never in an entry. */
 	async beforeBooks(day: string): Promise<boolean> {
 		const booksStartOn = (await this.company.getProfile())?.booksStartOn;

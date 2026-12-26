@@ -297,7 +297,7 @@ describe('a month approved before the software had the ceiling', () => {
 		] as const) {
 			await stores.runs.save(older(month, status), null);
 			const before = await stores.runs.get(month);
-			expect(await desk.getRun(month)).toEqual({ ...before, outOfDate: null });
+			expect(await desk.getRun(month)).toEqual({ ...before, outOfDate: null, postHold: null });
 			expect(await stores.runs.get(month)).toEqual(before);
 		}
 	});

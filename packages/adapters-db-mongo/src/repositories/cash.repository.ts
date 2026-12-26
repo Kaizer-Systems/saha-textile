@@ -37,6 +37,7 @@ import {
 	CashSheetLineModel,
 	CashSheetModel,
 	CashTurnModel,
+	type CashTurnDoc,
 	ExpenseClaimModel,
 	PettyExpenseModel,
 } from '../models/cash.model';
@@ -135,6 +136,14 @@ export class MongoCashRepository implements CashRepository {
 				{ $inc: { turns: 1 }, $set: { expiresAt } },
 				{ upsert: true, session: sessionFrom(context) },
 			).exec();
+	}
+
+	async turnsTaken(turn: string, context?: TransactionContext): Promise<number> {
+		const row = await CashTurnModel.findById(turn)
+			.session(sessionFrom(context) ?? null)
+			.lean<CashTurnDoc>()
+			.exec();
+		return row?.turns ?? 0;
 	}
 
 	async ledgerDays(

@@ -165,12 +165,12 @@ export class CustomerOffers {
 		return {
 			// The theme table shares its width out equally; the short columns get a set width so words never break.
 			columns: [
-				{ title: 'cofr_col_when', dataField: 'when', holds: 'date' },
-				{ title: 'cofr_col_channel', dataField: 'channel', holds: 'label' },
-				{ title: 'cofr_col_change', dataField: 'change', holds: 'label' },
-				{ title: 'cofr_col_where', dataField: 'where', holds: 'text' },
-				{ title: 'cofr_col_wording', dataField: 'wording', holds: 'text' },
-				{ title: 'cofr_col_by', dataField: 'by', holds: 'person' },
+				{ title: 'cofr_col_when', dataField: 'when', holds: 'date', html: true },
+				{ title: 'cofr_col_channel', dataField: 'channel', holds: 'label', html: true },
+				{ title: 'cofr_col_change', dataField: 'change', holds: 'label', html: true },
+				{ title: 'cofr_col_where', dataField: 'where', holds: 'text', html: true },
+				{ title: 'cofr_col_wording', dataField: 'wording', holds: 'text', html: true },
+				{ title: 'cofr_col_by', dataField: 'by', holds: 'person', html: true },
 			],
 			data: (offers?.history ?? []).map((event) => offerHistoryRow(event, this.customerName(), this.t)),
 			total: offers?.total ?? 0,

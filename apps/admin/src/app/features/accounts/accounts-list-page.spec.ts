@@ -330,6 +330,8 @@ describe('the accounts list page', () => {
 		fixture.detectChanges();
 		expect(page.chips()[0]).toBe('all');
 		expect(page.tableConfig().data?.[0]?.['number']).toContain('RC/26-27/000014');
+		// `listCell` builds every cell as markup, so every column says so.
+		expect(page.tableConfig().columns?.every((column) => column.html)).toBe(true);
 		expect(page.tableConfig().pickView?.(page.tableConfig().data?.[0] as never)).toEqual({
 			title: 'RC/26-27/000014',
 			detail: 'Meera <Sharma> · ₹9,560',

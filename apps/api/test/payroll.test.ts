@@ -155,6 +155,7 @@ function build(options: Options = {}) {
 			},
 		),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
+		postingHold: async () => null,
 	};
 	const audit = { append: vi.fn(async () => undefined) };
 	const service = new PayrollService(

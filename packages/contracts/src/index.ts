@@ -95,6 +95,7 @@ export * from './edocs';
 export * from './locations';
 export * from './ledger';
 export * from './order-routing';
+export * from './paper-returns';
 export * from './tax-invoice';
 export * from './returns';
 export * from './payment-disputes';

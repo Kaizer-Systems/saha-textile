@@ -175,6 +175,9 @@ export function countedBooks(extra: { id: string; groupId: string; name: string;
 			},
 			voucher: async (id: string) => [...entries.values()].find((v) => v.id === id),
 			voucherByKey: async (key: string) => (undone.includes(key) ? null : (entries.get(key) ?? null)),
+			/** Every month is open unless a test shuts one: why the books would take no entry for a day. */
+			postingHold: async (_day: string, _source: string, _mayPost?: boolean, _today?: string) =>
+				null as string | null,
 			undoHold: async () => null,
 			undoByKeys: async (keys: string[]) => {
 				undone.push(...keys);

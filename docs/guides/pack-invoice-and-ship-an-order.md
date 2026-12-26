@@ -119,7 +119,7 @@ The **E-invoice and e-way bill** card appears on an order that needs either docu
 With a connection, the button makes the document and fills in its number. By hand, it opens a pop-up:
 
 - for an e-invoice, upload **The portal's signed file (JSON)**, which fills in the IRN, the **Ack No**, the **Ack date** and the signed QR; or type them;
-- for an e-way bill, type the **E-way bill no.**, **Generated on** and **Valid until**, and the transporter details if you have them.
+- for an e-way bill, type the **E-way bill no.**, pick **Generated on** and **Valid until**, and add the transporter details if you have them.
 
 Press **Save**. While a needed document is missing the card says "Shipped stays off until it is in."
 

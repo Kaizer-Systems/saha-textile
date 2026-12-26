@@ -384,12 +384,19 @@ function bankInstruments(banks: readonly BankChoice[], locationId: string | unde
 		.map((bank) => ({ id: bank.id, path: [bank.shortName], places: [], bankAccount: true, off: null }));
 }
 
+/** The reasons a pick is refused for; a method or an instrument that is off says why. */
+export type PickRefusal =
+	| 'payment_method_not_here'
+	| 'payment_instrument_needed'
+	| 'payment_instrument_unknown'
+	| `payment_method_${NonNullable<PaymentMethodChoice['off']>}`;
+
 /** Why a pick can't be recorded: the method isn't offered there, or the instrument isn't one of its usable ones. */
 export function pickRefusal(
 	choices: readonly PaymentMethodChoice[],
 	methodId: string,
 	instrumentId: string | null,
-): string | null {
+): PickRefusal | null {
 	const method = choices.find((choice) => choice.id === methodId);
 	if (!method) return 'payment_method_not_here';
 	if (!method.instruments.length)

@@ -242,10 +242,17 @@ export class Currency {
 	}
 }
 
+const FX_REFUSALS: readonly string[] = [
+	'stale_revision',
+	'super_admin_only',
+	'fxaas_not_approved',
+	'rate_required',
+	'home_currency',
+];
+
 /** The server's refusal as words: `fx_err_<code>`, else the shipping pages' general line. */
 export function fxProblemKey(error: unknown): string {
-	const known = ['stale_revision', 'super_admin_only', 'fxaas_not_approved', 'rate_required', 'home_currency'];
-	const code = refusalCodes(error).find((candidate) => known.includes(candidate));
+	const code = refusalCodes(error).find((candidate) => FX_REFUSALS.includes(candidate));
 	return code ? `fx_err_${code}` : shippingProblemKey(error);
 }
 

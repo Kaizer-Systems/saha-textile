@@ -735,6 +735,10 @@ export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
 export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
 export type PayslipKeepFiguresRequest = z.infer<typeof PayslipKeepFiguresRequest>;
 
+/** PE4: whether one person's edited figures became their salary, and why not. */
+export const PayslipKeptFigures = z.object({ employeeId: z.string(), ok: z.boolean(), problem: z.string().nullable() });
+export type PayslipKeptFigures = z.infer<typeof PayslipKeptFigures>;
+
 /** PE2: the payslip row an edit is for: the run's month (`YYYY-MM`) and the person. */
 export const PayslipEditRowParams = z.object({
 	month: z.string().regex(/^\d{4}-\d{2}$/),
@@ -1063,11 +1067,23 @@ export const PayrollRun = z.object({
 	postingsUndone: z.array(DocumentUndone).optional(),
 	approvedBy: Id.nullable().default(null),
 	approvedAt: IsoDateTime.nullable().default(null),
+	/**
+	 * PE4: the people whose edited figures become their salary once the run is posted, as Publish was answered. Kept
+	 * with the approval, so a posting refused or made later still does it. How it follows the run: only the names are
+	 * kept, the figures are read from the run when they are carried out, and an approved run's figures don't change (a
+	 * payslip's edit and Prepare need a draft). It is emptied once Post has carried it out (Mark paid, after a stop in
+	 * between), and when the posting is undone.
+	 */
+	keepFigures: z.array(Id).optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 	version: z.number().int().nonnegative(),
 });
 export type PayrollRun = z.infer<typeof PayrollRun>;
+
+/** A step's answer: the run, and what became of the figures kept with it. */
+export const PayrollStepResult = PayrollRun.extend({ kept: z.array(PayslipKeptFigures).optional() });
+export type PayrollStepResult = z.infer<typeof PayrollStepResult>;
 
 /** One person whose payslip would differ if the draft were prepared now: the net pay it holds, and the net pay now. */
 export const PayrollRunChange = z.object({
@@ -1084,9 +1100,13 @@ export type PayrollRunChange = z.infer<typeof PayrollRunChange>;
  * A month's run as its page reads it. `outOfDate`, on a draft: something it was worked out from (the attendance, a
  * salary, a leaving date, an advance, a declaration, the rules) has changed since it was prepared, with the people it
  * changes (none when only the run's own figures differ); it is prepared again before it can be approved. Null while
- * the draft is right, and once the run is approved. Worked out each time it is read, never stored.
+ * the draft is right, and once the run is approved. `postHold`, on a draft: why it couldn't be posted today, as Post
+ * would refuse it. Both are worked out each time the run is read, never stored.
  */
-export const PayrollRunView = PayrollRun.extend({ outOfDate: z.array(PayrollRunChange).nullable() });
+export const PayrollRunView = PayrollRun.extend({
+	outOfDate: z.array(PayrollRunChange).nullable(),
+	postHold: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).nullable(),
+});
 export type PayrollRunView = z.infer<typeof PayrollRunView>;
 
 export const PayrollStep = z.object({
@@ -1098,6 +1118,11 @@ export const PayrollStep = z.object({
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
 	bookOn: IsoDate.nullable().optional(),
+	/**
+	 * Approved by Publish (PE1), to be posted at once: refused, with nothing approved, while the month can't be posted.
+	 * `keepFigures`: the people whose edited figures become their salary (PE4).
+	 */
+	publish: z.object({ keepFigures: z.array(Id).max(500) }).optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;

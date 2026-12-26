@@ -113,7 +113,7 @@ export class GstAnnualService {
 			this.notes.get(registration.id, query.year),
 			this.creditByMonth(registration.id, from, to),
 			this.inputs.reversedFor(registration.id, from, to),
-			this.returns.gstr1Between(registration, from, to, months[11] as string),
+			this.returns.gstr1Between(registration, from, to, months[11] as string, undefined, 'day'),
 		]);
 		const filed = (draft: GstReturnDraft) =>
 			filings.some(

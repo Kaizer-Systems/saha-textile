@@ -90,6 +90,7 @@ describe('an accounts list for the Export menu (EX1)', () => {
 			area: 'accounts',
 		});
 		expect(source.rows).toHaveLength(3);
+		expect(source.days).toEqual(['2026-11-23', '2026-11-23', '2026-11-23']);
 	});
 
 	it('reads the Day book the same way, and hands over nothing when fewer rows come than its total', async () => {

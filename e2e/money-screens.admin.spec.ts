@@ -2,6 +2,7 @@ import { expect, test as base, type Locator, type Page } from '@playwright/test'
 
 import {
 	AdminApi,
+	ensureMoneyLands,
 	ensureShopMakesTaxInvoices,
 	giveHsn,
 	giveHsnAndCost,
@@ -98,7 +99,7 @@ async function warehouse(api: AdminApi): Promise<Json & { id: string }> {
 	return rows.find((row) => row['warehouse'] && row['shipsOnline']) as Json & { id: string };
 }
 
-/** The books from last month on, with payroll and the locations switched on; whatever is so already stays. */
+/** The books from last month on, with payroll and the locations switched on and a bank set; whatever is so stays. */
 async function booksWithPayroll(api: AdminApi): Promise<void> {
 	await ensureShopMakesTaxInvoices(api);
 	const from = `${lastMonth}-01`;
@@ -126,6 +127,7 @@ async function booksWithPayroll(api: AdminApi): Promise<void> {
 			on: Object.fromEntries(features.rows.map((row) => [row.key, row.on || needed.includes(row.key)])),
 			expectedUpdatedAt: features.updatedAt,
 		});
+	await ensureMoneyLands(api);
 }
 
 /** The payroll rules of last month on count bonus from the first person: the Act's own number is 20 people. */

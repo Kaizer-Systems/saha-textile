@@ -235,6 +235,20 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
 }
 
+/** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
+export async function ensureMoneyLands(api: AdminApi): Promise<void> {
+	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+	if (landing['receivedByBank'] && landing['paidByBank']) return;
+	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
+	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
+	expect(bank, 'a bank account of the shop').toBeTruthy();
+	await api.ok('PUT', '/admin/accounts/money-landing', {
+		...landing,
+		receivedByBank: landing['receivedByBank'] ?? bank,
+		paidByBank: landing['paidByBank'] ?? bank,
+	});
+}
+
 /**
  * Test data in this database only: an HSN code where a product has none (the demo catalogue is seeded without; a tax
  * invoice is refused for a piece with no HSN code).

@@ -1,6 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsn, gstinFor, indianToday, type Json } from './business-setup';
+import {
+	AdminApi,
+	ensureMoneyLands,
+	ensureShopMakesTaxInvoices,
+	giveHsn,
+	gstinFor,
+	indianToday,
+	type Json,
+} from './business-setup';
 import { withDatabase } from './database';
 import { pastTheScreen } from './phone-width';
 import { ADMIN } from './support';
@@ -48,16 +56,7 @@ async function booksReady(api: AdminApi): Promise<void> {
 			expectedUpdatedAt: company.updatedAt,
 		});
 	expect([200, 409]).toContain((await api.try('POST', '/admin/accounts/templates/set-up-books')).status);
-	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
-	const {
-		updatedAt: _at,
-		updatedBy: _by,
-		...landing
-	} = await api.ok<Json & { paidByBank?: string | null }>('GET', '/admin/accounts/money-landing');
-	if (!landing.paidByBank) {
-		const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
-		await api.ok('PUT', '/admin/accounts/money-landing', { ...landing, receivedByBank: bank, paidByBank: bank });
-	}
+	await ensureMoneyLands(api);
 }
 
 /**

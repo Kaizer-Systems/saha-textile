@@ -156,10 +156,12 @@ export function tableFaults(page: Page, { whole = false } = {}): Promise<string[
 			for (const text of texts) {
 				const rects = rectsOf(text);
 				if (
-					!cut(text.parentElement, cell) &&
-					rects.some((rect) => rect.right > box.right + 1 || rect.left < box.left - 1)
+					rects.some((rect) => rect.right > box.right + 1 || rect.left < box.left - 1) &&
+					!cut(text.parentElement, cell)
 				)
 					say(`runs past its cell ("${text.data.trim().slice(0, 30)}")`);
+				// Words on one line break nowhere; most cells of a long list hold no more.
+				if (lines(rects) < 2) continue;
 				// "RCPT-77" and "9:57 pm" stay whole, hyphen and space included; one of more than 32 letters may break,
 				// and so may an address, a web path or an internal id, which are in small letters.
 				for (const piece of text.data.matchAll(WHOLE))

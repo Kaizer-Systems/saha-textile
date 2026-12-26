@@ -213,7 +213,7 @@ describe.skipIf(!hasMongoEnv())('the list of late entries (integration, rs0)', (
 	it('shows only the locations the person sees; a record with none to whoever sees any', async () => {
 		expect(await names({ places: { every: false, ids: [STORE] } })).toEqual(['nowhere', 'bill']);
 		expect(await names({ places: { every: false, ids: [] } })).toEqual([]);
-		expect(await names({ places: { every: true, ids: [] } })).toContain('elsewhere');
+		expect(await names({ places: { every: true } })).toContain('elsewhere');
 	});
 
 	it('is searched by number, by name and by who keyed it, letters taken as they are', async () => {

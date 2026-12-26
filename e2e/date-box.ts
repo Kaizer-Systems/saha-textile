@@ -24,10 +24,11 @@ export function dayInWords(day: string): string {
 export const calendar = (page: Page): Locator =>
 	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
 
-/** Opens the calendar of the box and waits for its limits. */
+/** Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with them. */
 export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
 	await box.click();
-	await expect(calendar(page).locator('b')).not.toBeEmpty();
+	const line = 'p[aria-live="polite"]';
+	await expect(calendar(page).locator(`${line} b, button:has(~ ${line})`).first()).toBeVisible();
 	return calendar(page);
 }
 

@@ -615,6 +615,10 @@ describe('adding a payment', () => {
 		await expect(service.pay(row.id, protest({ paidOn: '2026-12-20' }) as never, owner, NOW)).rejects.toMatchObject(
 			dayRefusal('gc_paid_in_future'),
 		);
+		// A refund before any decision: nothing is due back.
+		await expect(service.pay(row.id, protest({ kind: 'refund' }) as never, owner, NOW)).rejects.toMatchObject({
+			response: refusal('gc_no_refund_due'),
+		});
 		await expect(service.pay(row.id, protest() as never, limited, NOW)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
@@ -751,6 +755,12 @@ describe('recording the decision', () => {
 		await expect(
 			service.decide(row.id, { outcome: 'won', decidedOn: '2026-12-15', version: 0 } as never, limited, NOW),
 		).rejects.toBeInstanceOf(ForbiddenException);
+		// Decided once: it is no longer under appeal.
+		const won = { outcome: 'won', decidedOn: '2026-12-15' };
+		const { version } = await service.decide(row.id, { ...won, version: 0 } as never, owner, NOW);
+		await expect(service.decide(row.id, { ...won, version } as never, owner, NOW)).rejects.toMatchObject({
+			response: refusal('gc_not_under_appeal'),
+		});
 	});
 });
 

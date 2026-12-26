@@ -277,6 +277,8 @@ export const BOOKS_DATE_FIELDS = [
 	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
+	'booksView.month',
+	'purchaseDifference.billedOn',
 	'feeInvoiceList.month',
 	'inventory.booksClosedUpTo',
 	'gatewayBank.from',

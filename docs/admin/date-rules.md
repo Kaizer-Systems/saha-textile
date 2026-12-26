@@ -76,6 +76,8 @@ Each date field is one entry in `DATE_FIELDS` (`packages/core-domain/src/date-ru
 
 `identity`, `validity` and `ruledata` have no limit of their own.
 
+A report's range has the same rule at both ends, and its last day is never before its first. `BooksViewDays.checkRange` judges the books' reports (`booksView.asAt` by day, `booksView.month` by month). Bills that differ (`purchaseDifference.billedOn`) and the stock movements (`stockReport.asOn`) have no first day, since a bill or a piece can be older than the books. A page opens on what `injectOpeningRange` (`apps/admin/src/app/core/date-rules/opening-range.ts`) gives it: its own usual range for the server's today, kept within the days that work.
+
 A shut month acts by what the day does (`shut` in `DATE_FIELDS`):
 
 - **It refuses** a voucher of the company's own, whose day is its day in the books.

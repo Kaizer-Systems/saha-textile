@@ -279,7 +279,7 @@ The audit report and the report builder's audit trail source differ in reach: th
 
 Accounts › Reports › **Stock verification (CARO 3(ii)(a))** lists each stock count posted in a period by class of stock: pieces, and fabric by the metre. Each class shows the book quantity, the counted quantity, the difference, its share of the book quantity and its value at cost. A class whose difference reaches the line in force is marked for the auditor's report.
 
-Whether the order applies to the company's year, and the line itself, are read from `RS-CARO` on the year's last day ([Tax rule sets](./tax-rule-sets.md#rs-stock-rs-caro-rs-years-rs-labour)). Where it does not apply, the page says why and lists no counts. The report filters and exports by location. See [Year close](./year-close.md#reports-for-the-auditor).
+Whether the order applies to the company's year, and the line itself, are read from `RS-CARO` on the year's last day ([Tax rule sets](./tax-rule-sets.md#rs-stock-rs-caro-rs-years-rs-labour)). Where it does not apply, the page says why and lists no counts. The report filters and exports by location. Its two days are picked, from the eve of the books to today, and it opens on the books year so far. See [Year close](./year-close.md#reports-for-the-auditor).
 
 ## Customer money we hold
 

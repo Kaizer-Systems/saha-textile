@@ -19745,6 +19745,8 @@
 	"date_field_yearTurnover_financialYear": "অর্থবর্ষ",
 	"date_field_booksImport_startOn": "খাতা শুরু",
 	"date_field_booksView_asAt": "তারিখ",
+	"date_field_booksView_month": "মাস",
+	"date_field_purchaseDifference_billedOn": "বিলের তারিখ",
 	"date_field_feeInvoiceList_month": "মাস",
 	"date_field_inventory_booksClosedUpTo": "খাতা যে পর্যন্ত বন্ধ",
 	"date_field_gatewayBank_from": "যেদিন থেকে টাকা যাবে",

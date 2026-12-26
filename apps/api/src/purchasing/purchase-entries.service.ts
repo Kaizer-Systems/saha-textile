@@ -62,7 +62,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
-import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { checkDay } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
 import {
@@ -194,8 +194,9 @@ export class PurchaseEntriesService {
 		 * service built by hand without it refuses the list.
 		 */
 		@Inject(SupplierDues) private readonly supplierDues: Pick<SupplierDues, 'open'> | null = null,
-		/** The date rules: neither a supplier's bill nor its payment is dated after today. */
-		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The date rules: neither a supplier's bill nor its payment is dated after today, and no list looks past it. */
+		@Inject(DateRulesService)
+		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange'> | null = null,
 	) {}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
@@ -1374,6 +1375,11 @@ export class PurchaseEntriesService {
 	 * garments billed in the band where either rate is arguable (B8.11).
 	 */
 	async differences(query: PurchaseDifferenceQuery): Promise<PurchaseDifference[]> {
+		const billed = 'purchaseDifference.billedOn' as const;
+		await this.dates?.checkRange({ from: billed, to: billed }, query, {
+			person: null,
+			paths: { from: 'from', to: 'to' },
+		});
 		const posted = await this.entries.postedBetween(query.from, query.to);
 		return posted.flatMap((entry) =>
 			entry.lines

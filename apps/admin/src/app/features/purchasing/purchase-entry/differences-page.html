@@ -4,21 +4,20 @@
 	[title]="'pe_diff_title'"
 >
 	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="pe_diff_from"
-			type="date"
-			[attr.aria-label]="'gst_from' | transloco"
-			[ngModel]="from()"
-			(ngModelChange)="from.set($event)"
+		<app-date-box
+			boxId="pe_diff_from"
+			field="purchaseDifference.billedOn"
+			[label]="'gst_from' | transloco"
+			[required]="true"
+			[(value)]="from"
 		/>
-		<input
-			class="form-control w-auto"
-			id="pe_diff_to"
-			type="date"
-			[attr.aria-label]="'gst_to' | transloco"
-			[ngModel]="to()"
-			(ngModelChange)="to.set($event)"
+		<app-date-box
+			boxId="pe_diff_to"
+			field="purchaseDifference.billedOn"
+			[label]="'gst_to' | transloco"
+			[required]="true"
+			[start]="from()"
+			[(value)]="to"
 		/>
 		<button
 			type="button"

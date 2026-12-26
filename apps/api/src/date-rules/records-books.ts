@@ -410,6 +410,8 @@ export class BooksDateRecords {
 			'yearTurnover.financialYear': plain('company.edit'),
 			'booksImport.startOn': plain('accounts.post'),
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
+			'booksView.month': { ...plain('accounts.index'), read: () => viewedBooks(books) },
+			'purchaseDifference.billedOn': plain('purchase.index'),
 			'feeInvoiceList.month': plain('accounts.index'),
 			'inventory.booksClosedUpTo': plain('setting.edit', null, ['setting.index']),
 			// The record is the gateway.

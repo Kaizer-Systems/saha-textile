@@ -259,6 +259,7 @@ describe('the counter’s items priced with their tax', () => {
 			{ buyer: null, currency: 'INR', lines: [{ ...lines[0], addons: [] }] },
 			expect.any(Date),
 			'loc_gar',
+			false,
 		);
 		expect(counterPreview).toHaveBeenCalledOnce();
 		expect(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined)).toMatchObject({
@@ -297,7 +298,7 @@ describe('the counter’s items at the prices of a paper leaf', () => {
 	});
 
 	it('are taxed and judged as on the leaf’s day, with where the leaf goes beside them', async () => {
-		const { service, counterPreview, plan } = setup({ all: true, ids: [], current: null });
+		const { service, price, counterPreview, plan } = setup({ all: true, ids: [], current: null });
 		// The day before rule 46's limit came into force: the leaf's own day has none, whatever today's is.
 		const paper = { bookId: 'pb_hb', leaf: '41', day: '2017-06-30' };
 		expect(await service.quote({ locationId: 'loc_gar', lines: [], paper }, undefined)).toMatchObject({
@@ -310,6 +311,8 @@ describe('the counter’s items at the prices of a paper leaf', () => {
 			totalINR: 1_250,
 			paper: LEAF_PLAN,
 		});
+		// Its items are read as sold ones, which may be off sale by now.
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), expect.any(Date), 'loc_gar', true);
 		expect(counterPreview).toHaveBeenCalledWith(expect.anything(), 'loc_gar', '2017-06-30');
 		expect(plan).toHaveBeenLastCalledWith(
 			expect.objectContaining({ number: 'HB/0041' }),

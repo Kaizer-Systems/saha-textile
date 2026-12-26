@@ -327,7 +327,9 @@ and claims nothing: the tax is paid in 3.1(d) and claimed in 4(A)(3) through its
 
 **GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
 every document [that books input tax](#what-books-input-tax), an expense bill's credit notes taken off, and reverse
-charge, each at the GSTIN's locations.
+charge, each at the GSTIN's locations. The filed side of tables 4 and 5 is the year's GSTR-1s and, for a quarterly filer,
+what the filed IFFs reported beyond them. **Books to returns, month by month** has a line for each return period: a
+quarterly filer's quarter stands on one line, named by its last month, beside the books of its three months.
 
 A note on a table (`POST /admin/accounts/gst/annual/notes`) is saved for a year that has begun and that the GSTIN and the
 books both know: `gst_period_not_begun`, `gst_period_before_registration` and `gst_period_before_books` refuse the rest.
@@ -491,18 +493,24 @@ are greyed until the return is prepared again.
   the month's limit (`iff_month_limit`); above that the problem `iff_over_limit` asks for them to go in the quarter's
   GSTR-1.
 - **GSTR-1 for the quarter** leaves out of 4A and 9B whatever a filed IFF reported; its HSN summary and table 13 still
-  cover the whole quarter.
+  cover the whole quarter. An IFF that is only prepared has reported nothing.
 - **PMT-06** is worked out by self-assessment (the month's own tax less its credit, its GSTR-3B worked out but not
   filed) or by fixed sum (the rule's share of the last quarter's cash, 35% under the entry in force, or all of the last month's when that
   quarter was filed monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
   (a ledger playing `gst_cash_ledger`, made the first time it is needed).
-- **GSTR-3B for the quarter** adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
+- **GSTR-3B for the quarter** pays the tax of all three months: 3.1(a) and 3.2 take the quarter's GSTR-1 with the documents
+  its filed IFFs reported put back (`quarterSupplies`), each document once. It adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
   and table 5's inward supplies) and pays each head's cash from the quarter's deposits first; the challan pays the
   rest. Like a monthly 3B it uses first the credit the last approved or filed 3B carried forward and lowers each head
   by the output tax that 3B carried below nil; with no earlier 3B, it starts as [the first GSTR-3B](#the-first-gstr-3b)
   does.
 
 Filing a quarterly GSTR-1 or GSTR-3B locks all three months.
+
+An IFF marked filed after the quarter's GSTR-1 was prepared changes that draft: it says so and has to be prepared again.
+When the GSTR-1 is filed with those documents in it, GSTR-3B and GSTR-9 count each document once (`iffBeyond`). An
+approved GSTR-3B keeps its figures. One that is short of its IFFs' tax shows on GSTR-9's line for the quarter; what a person
+does then is in [the step-by-step guide](../guides/gst-returns-step-by-step.md#a-quarter-whose-gstr-3b-is-short-of-its-iffs).
 
 ## Composition
 

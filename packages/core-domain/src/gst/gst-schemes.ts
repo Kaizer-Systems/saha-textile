@@ -70,6 +70,25 @@ function itemsMoney(doc: unknown): { taxable: number; tax: number } {
 	);
 }
 
+/** Tables 4A and 9B of an IFF, from its invoices and its notes to registered buyers. */
+function iffSummary(b2b: readonly unknown[], cdnr: readonly unknown[]): SummaryRow[] {
+	const invoices = b2b.flatMap((party) => list(isRecord(party) ? party['inv'] : null));
+	const notes = cdnr.flatMap((party) => list(isRecord(party) ? party['nt'] : null));
+	const sign = (note: unknown) => (isRecord(note) && note['ntty'] === 'C' ? -1 : 1);
+	const noteMoney = notes.map((note) => {
+		const m = itemsMoney(note);
+		return { taxable: sign(note) * m.taxable, tax: sign(note) * m.tax };
+	});
+	const sum = (rows: { taxable: number; tax: number }[]) =>
+		rows.reduce((s, r) => ({ taxable: s.taxable + r.taxable, tax: s.tax + r.tax }), { taxable: 0, tax: 0 });
+	const a = sum(invoices.map(itemsMoney));
+	const n = sum(noteMoney);
+	return [
+		{ table: '4A', records: invoices.length, taxable: rupees(a.taxable), tax: rupees(a.tax) },
+		{ table: '9B', records: notes.length, taxable: rupees(n.taxable), tax: rupees(n.tax) },
+	];
+}
+
 /**
  * IFF for a month of a QRMP quarter, from that month's GSTR-1 worked out from the books: only the B2B invoices (4A)
  * and the notes to registered buyers (9B CDNR), with a problem when they pass the month's limit (`limitINR`, RS-GST
@@ -88,26 +107,12 @@ export function iffReturn(month: {
 	const b2b = list(month.portal['b2b']);
 	const cdnr = list(month.portal['cdnr']);
 	const invoices = b2b.flatMap((party) => list(isRecord(party) ? party['inv'] : null));
-	const notes = cdnr.flatMap((party) => list(isRecord(party) ? party['nt'] : null));
-	const sign = (note: unknown) => (isRecord(note) && note['ntty'] === 'C' ? -1 : 1);
-	const invoiceMoney = invoices.map(itemsMoney);
-	const noteMoney = notes.map((note) => {
-		const m = itemsMoney(note);
-		return { taxable: sign(note) * m.taxable, tax: sign(note) * m.tax };
-	});
-	const sum = (rows: { taxable: number; tax: number }[]) =>
-		rows.reduce((s, r) => ({ taxable: s.taxable + r.taxable, tax: s.tax + r.tax }), { taxable: 0, tax: 0 });
-	const a = sum(invoiceMoney);
-	const n = sum(noteMoney);
 	const value = invoices.reduce<number>((s, doc) => s + paise(isRecord(doc) ? doc['val'] : null), 0);
 	const problem =
 		month.limitINR === null ? 'iff_limit_missing' : value > paise(month.limitINR) ? 'iff_over_limit' : null;
 	const problems = problem ? [{ table: '4A', problem, document: month.month }] : [];
 	return {
-		summary: [
-			{ table: '4A', records: invoices.length, taxable: rupees(a.taxable), tax: rupees(a.tax) },
-			{ table: '9B', records: notes.length, taxable: rupees(n.taxable), tax: rupees(n.tax) },
-		],
+		summary: iffSummary(b2b, cdnr),
 		problems,
 		portal: { gstin: month.gstin, fp: portalPeriod(month.month), b2b, cdnr },
 	};
@@ -123,6 +128,43 @@ export function reportedInIff(portal: Readonly<Record<string, unknown>>): Set<st
 		for (const doc of list(isRecord(party) ? party['nt'] : null))
 			if (isRecord(doc) && text(doc['nt_num'])) numbers.add(text(doc['nt_num']));
 	return numbers;
+}
+
+/**
+ * A filed IFF less the documents its quarter's GSTR-1 lists as well, which one worked out before the IFF was marked
+ * filed does: what the IFF adds to that GSTR-1, so that every document counts once.
+ */
+export function iffBeyond(
+	iff: Readonly<Record<string, unknown>>,
+	gstr1Portal: Readonly<Record<string, unknown>>,
+): { summary: SummaryRow[]; portal: { b2b: Record<string, unknown>[]; cdnr: Record<string, unknown>[] } } {
+	const listed = reportedInIff(gstr1Portal);
+	const left = (parties: unknown, documents: string, number: string) =>
+		list(parties)
+			.filter(isRecord)
+			.map((party) => ({
+				...party,
+				[documents]: list(party[documents]).filter((doc) => isRecord(doc) && !listed.has(text(doc[number]))),
+			}));
+	const b2b = left(iff['b2b'], 'inv', 'inum');
+	const cdnr = left(iff['cdnr'], 'nt', 'nt_num');
+	return { summary: iffSummary(b2b, cdnr), portal: { b2b, cdnr } };
+}
+
+/**
+ * What a GSTIN supplied in a quarter, as one GSTR-1 file: the quarter's own, which leaves out what the IFFs of its first
+ * two months reported, with those documents put back. Its GSTR-3B pays the tax of all three months.
+ */
+export function quarterSupplies(
+	gstr1Portal: Readonly<Record<string, unknown>>,
+	iffs: readonly Readonly<Record<string, unknown>>[],
+): Record<string, unknown> {
+	const beyond = iffs.map((iff) => iffBeyond(iff, gstr1Portal).portal);
+	return {
+		...gstr1Portal,
+		b2b: [...list(gstr1Portal['b2b']), ...beyond.flatMap(({ b2b }) => b2b)],
+		cdnr: [...list(gstr1Portal['cdnr']), ...beyond.flatMap(({ cdnr }) => cdnr)],
+	};
 }
 
 /* ------------------------------------------------------------------ QRMP: the quarter's GSTR-3B and PMT-06 */

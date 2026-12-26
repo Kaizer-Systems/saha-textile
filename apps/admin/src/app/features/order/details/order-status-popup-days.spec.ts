@@ -64,7 +64,12 @@ const limits = ({ field }: DateBoundsQuery): DateBoundsView => ({
 	opensOn: '2026-05-08',
 });
 
-async function open(detail: AdminOrderDetail, start: (popup: OrderStatusPopup) => void, fail?: unknown) {
+/** The pop-up opened by `start`, with the step picked: Update status opens with none. */
+async function open(
+	detail: AdminOrderDetail,
+	start: (popup: OrderStatusPopup) => void,
+	{ pick, fail }: { pick?: string; fail?: unknown } = {},
+) {
 	const asked: DateBoundsQuery[] = [];
 	const step = vi.fn((..._args: unknown[]) => (fail ? throwError(() => fail) : of({ id: 'ord_1' })));
 	TestBed.resetTestingModule();
@@ -101,6 +106,7 @@ async function open(detail: AdminOrderDetail, start: (popup: OrderStatusPopup) =
 	const popup = fixture.componentInstance;
 	start(popup);
 	await vi.waitFor(() => expect(popup.reading()).toBe(false));
+	if (pick) popup.pickStatus({ value: pick } as never);
 	const settle = async () => {
 		fixture.detectChanges();
 		await fixture.whenStable();
@@ -115,7 +121,9 @@ async function open(detail: AdminOrderDetail, start: (popup: OrderStatusPopup) =
 describe('the day a parcel left or came, in the pop-ups', () => {
 	it('starts Shipped on with the API’s today, and sends the day picked', async () => {
 		const detail = order('packed', 'shipped');
-		const { popup, asked, step, settle, boxes, shown } = await open(detail, (it) => it.start(detail));
+		const { popup, asked, step, settle, boxes, shown } = await open(detail, (it) => it.start(detail), {
+			pick: 'shipped',
+		});
 		expect(boxes()).toHaveLength(1);
 		expect(asked[0]).toMatchObject({ field: 'order.shippedOn', record: 'ord_1' });
 		expect([popup.shippedOn(), shown()]).toEqual(['2026-05-08', 'Fri, 8 May 2026']);
@@ -130,7 +138,7 @@ describe('the day a parcel left or came, in the pop-ups', () => {
 
 	it('keeps Save off for a day the parcel can’t have left on, and says why under the box', async () => {
 		const detail = order('packed', 'shipped');
-		const { popup, step, settle, boxes } = await open(detail, (it) => it.start(detail));
+		const { popup, step, settle, boxes } = await open(detail, (it) => it.start(detail), { pick: 'shipped' });
 		popup.courierName.set('DTDC');
 		popup.trackingNumber.set('D1');
 		for (const [day, why] of [
@@ -151,7 +159,7 @@ describe('the day a parcel left or came, in the pop-ups', () => {
 
 	it('asks for the parcel’s own limits when it is marked delivered, by the order or by the parcel', async () => {
 		const whole = order('shipped', 'delivered', [parcel]);
-		const byOrder = await open(whole, (it) => it.start(whole));
+		const byOrder = await open(whole, (it) => it.start(whole), { pick: 'delivered' });
 		expect(byOrder.asked.at(-1)).toMatchObject({ field: 'order.deliveredOn', record: 'ord_1' });
 		expect([byOrder.popup.deliveredOn(), byOrder.popup.canSave()]).toEqual(['2026-05-08', true]);
 
@@ -183,9 +191,9 @@ describe('the day a parcel left or came, in the pop-ups', () => {
 			today: '2026-05-10',
 		};
 		const fail = {
-			error: { issues: [{ code: 'shipped_on_before_order', path: ['shipped', 'shippedOn'], params }] },
+			error: { error: { issues: [{ code: 'shipped_on_before_order', path: 'shipped.shippedOn', params }] } },
 		};
-		const { popup } = await open(detail, (it) => it.start(detail), fail);
+		const { popup } = await open(detail, (it) => it.start(detail), { pick: 'shipped', fail });
 		popup.courierName.set('DTDC');
 		popup.trackingNumber.set('D1');
 		await popup.save();

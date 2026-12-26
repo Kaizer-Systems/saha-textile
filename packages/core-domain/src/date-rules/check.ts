@@ -1,6 +1,6 @@
 import type { DateBounds, DateEvent, DateLimit, DateStretch, DateWhy } from '@saha-textile/contracts';
 
-import { addMonths, monthEnd } from '../days/days';
+import { addDays, addMonths, monthEnd } from '../days/days';
 import { atGrain, beside, comparable, dayOf, isDateValue } from './values';
 
 /**
@@ -35,7 +35,10 @@ export interface DateNeighbours {
 	end?: string | null;
 }
 
-export interface DateProblem {
+/** The days that would work nearest to the one sent (null at an end: no limit there), or why no day does. */
+export type DateInstead = { works: OpenDays; none?: undefined } | { works: null; none: DateLimit };
+
+export type DateProblem = DateInstead & {
 	why: DateWhy;
 	/** The value sent, or the saved one when that is the end that can't change (`leaves`). */
 	sent: string;
@@ -44,11 +47,7 @@ export interface DateProblem {
 	event?: DateEvent;
 	/** The saved day lies in a shut month, so the record can't leave it. */
 	leaves?: true;
-	/** The days that would work nearest to the one sent (null at an end: no limit there); null when none does. */
-	works: OpenDays | null;
-	/** Why no day at all works, when `works` is null. */
-	none?: DateLimit;
-}
+};
 
 export interface OpenDays {
 	first: string | null;
@@ -158,10 +157,15 @@ export function noDayWhy(bounds: DateBounds): DateLimit | null {
 }
 
 /** What a refusal says beside its reason: the days that would work nearest to the one sent, or why there are none. */
-function instead(bounds: DateBounds, value: string | null): Pick<DateProblem, 'works' | 'none'> {
-	const none = noDayWhy(bounds);
-	return none ? { works: null, none } : { works: openNear(bounds, value) };
+function instead(bounds: DateBounds, value: string | null): DateInstead {
+	const works = openNear(bounds, value);
+	// With no day open, `noDayWhy` always names one: it is null only when some day is.
+	return works ? { works } : { works: null, none: noDayWhy(bounds) as DateLimit };
 }
+
+/** The day a month that is not over can be chosen: its last day for an entry dated that day, otherwise the day after. */
+export const monthOpensOn = (month: string, { onLastDay }: Pick<DateLimit, 'onLastDay'>): string =>
+	onLastDay ? monthEnd(month) : addDays(monthEnd(month), 1);
 
 /**
  * Why a value can't be saved, or null when it can. A value equal to the saved one always can: limits judge a change. A
@@ -179,8 +183,8 @@ export function dateProblem(value: string, bounds: DateBounds, saved?: string | 
 	const crossed = (limit: DateLimit): DateProblem => ({
 		why: limit.why,
 		sent,
-		// A month still running opens on its own last day, not on the last day of the month that has ended.
-		boundary: limit.why === 'not_ended' && grain === 'month' ? monthEnd(sent) : limit.on,
+		// A month still running names the day it opens, not the last month that is over.
+		boundary: limit.why === 'not_ended' && grain === 'month' ? monthOpensOn(sent, limit) : limit.on,
 		...(limit.event ? { event: limit.event } : {}),
 		...instead(bounds, sent),
 	});

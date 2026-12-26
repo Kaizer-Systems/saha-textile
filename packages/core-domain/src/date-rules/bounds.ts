@@ -126,14 +126,10 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const first = (day: string) => atGrain(day, grain, 'first', yearStartMonth);
 	const last = (day: string) => atGrain(day, grain, 'last', yearStartMonth);
 	const month = monthOf(today);
-	// The last day of the month or year that has ended by today; on its own last day it counts as over.
-	const ended = () => {
-		if (grain === 'year') {
-			const year = financialYearOfDay(today, yearStartMonth);
-			return year.to <= today ? today : addDays(year.from, -1);
-		}
-		return monthEnd(month) <= today ? today : addDays(`${month}-01`, -1);
-	};
+	// The month or year today lies in, and the last day before it.
+	const running =
+		grain === 'year' ? financialYearOfDay(today, yearStartMonth) : { from: `${month}-01`, to: monthEnd(month) };
+	const before = addDays(running.from, -1);
 	const eve = facts.booksStartOn && booksEve(facts.booksStartOn);
 	const ahead = record.ownDay && record.ownDay > today ? last(record.ownDay) : null;
 	const floors: Record<NonNullable<DateMeaningRule['floor']>, () => Limits> = {
@@ -161,7 +157,8 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const ceilings: Record<NonNullable<DateMeaningRule['ceiling']>, () => Limits> = {
 		now: () => ({ on: ahead ?? last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
 		horizon: () => ({ on: last(addMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
-		ended: () => ({ on: last(ended()), why: 'not_ended' }),
+		over: () => ({ on: last(before), why: 'not_ended' }),
+		last_day: () => ({ on: last(today === running.to ? today : before), why: 'not_ended', onLastDay: true }),
 	};
 	const near = neighbourLimits(record, grain, yearStartMonth);
 	const back = (days: number) => first(addDays(today, -days));

@@ -6,8 +6,13 @@ import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateW
  * from now. `records`: as far back as books and records are kept (law data).
  */
 export type DateFloor = 'books' | 'books_eve' | 'now' | 'records';
-/** `now`: nothing after today in India. `horizon`: the company's furthest plan. `ended`: a month or year that is over. */
-export type DateCeiling = 'now' | 'horizon' | 'ended';
+/**
+ * `now`: nothing after today in India. `horizon`: the company's furthest plan. `over`: a month or year that is over, from
+ * the day after its last one: a lock, a year's close, a return. Its last day is still running, and shutting the month at
+ * noon would leave that afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
+ * that is dated that day (a month's depreciation, its payroll).
+ */
+export type DateCeiling = 'now' | 'horizon' | 'over' | 'last_day';
 
 export interface DateMeaningRule {
 	floor: DateFloor | null;
@@ -30,7 +35,7 @@ export const DATE_MEANING_RULES: Readonly<Record<DateMeaning, DateMeaningRule>> 
 	ourdoc: { floor: 'books', ceiling: 'now', roleLimit: true, shut: 'refuses' },
 	theirdoc: { floor: 'records', ceiling: 'now', roleLimit: false, shut: 'posts' },
 	plan: { floor: 'now', ceiling: 'horizon', roleLimit: false, shut: null },
-	period: { floor: 'books', ceiling: 'ended', roleLimit: false, shut: null },
+	period: { floor: 'books', ceiling: 'over', roleLimit: false, shut: null },
 	identity: { floor: null, ceiling: null, roleLimit: false, shut: null },
 	validity: { floor: null, ceiling: null, roleLimit: false, shut: null },
 	view: { floor: 'books_eve', ceiling: 'now', roleLimit: false, shut: null },

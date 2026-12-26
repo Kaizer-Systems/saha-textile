@@ -97,6 +97,8 @@ export const DateLimit = z.object({
 	 * still taken. Never offered.
 	 */
 	stillFrom: DateValue.optional(),
+	/** `not_ended` only: a month or year opens on its own last day; left out, on the day after it. */
+	onLastDay: z.boolean().optional(),
 });
 export type DateLimit = z.infer<typeof DateLimit>;
 

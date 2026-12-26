@@ -152,20 +152,55 @@ describe('the nine meanings', () => {
 		expect(day('plan', { now: '2028-02-29T06:00:00.000Z' }).last?.on).toBe('2029-02-28');
 	});
 
-	it('a period: the months and years that have ended, the running one from its own last day', () => {
+	/** India's noon and last minute of a day, and the first moment of the next. */
+	const turn = (on: string) => ({
+		noon: `${on}T06:30:00.000Z`,
+		lastMinute: `${on}T18:29:59.000Z`,
+		midnight: `${on}T18:30:00.000Z`,
+	});
+	const lastOf = (over: Partial<DateField>, now: string) =>
+		dateBounds(field({ meaning: 'period', ...over }), facts({ now })).last?.on;
+
+	it('a month is over the day after its last one: a lock at noon would leave that afternoon’s sales no open month', () => {
+		const { noon, lastMinute, midnight } = turn('2026-10-31');
+		for (const now of [noon, lastMinute]) {
+			expect(lastOf({ grain: 'month' }, now)).toBe('2026-09');
+			// A day-by-day step that goes up to the last month that is over ("books closed up to").
+			expect(lastOf({}, now)).toBe('2026-09-30');
+		}
+		expect(lastOf({ grain: 'month' }, midnight)).toBe('2026-10');
+		expect(lastOf({}, midnight)).toBe('2026-10-31');
+	});
+
+	it('an entry or a run dated a month’s last day may be made on that day', () => {
+		const { noon, lastMinute, midnight } = turn('2026-10-31');
+		const run = { grain: 'month', ceiling: 'last_day' } as const;
+		expect(lastOf(run, turn('2026-10-30').lastMinute)).toBe('2026-09');
+		for (const now of [turn('2026-10-30').midnight, noon, lastMinute, midnight])
+			expect(lastOf(run, now)).toBe('2026-10');
+		expect(lastOf({ ceiling: 'last_day' }, noon)).toBe('2026-10-31');
+	});
+
+	it('a year closes the day after 31 March, and what is dated its last day may be entered on it', () => {
+		const { noon, lastMinute, midnight } = turn('2027-03-31');
+		const dated = { grain: 'year', ceiling: 'last_day' } as const;
+		for (const now of [noon, lastMinute]) {
+			expect(lastOf({ grain: 'year' }, now)).toBe('2025-26');
+			expect(lastOf(dated, now)).toBe('2026-27');
+		}
+		expect(lastOf({ grain: 'year' }, midnight)).toBe('2026-27');
+		expect(lastOf(dated, midnight)).toBe('2026-27');
+		expect(lastOf(dated, turn('2027-03-30').lastMinute)).toBe('2025-26');
+	});
+
+	it('a period: from the books’ first month or year to the last one that is over', () => {
 		const month = field({ meaning: 'period', grain: 'month' });
 		const year = field({ meaning: 'period', grain: 'year' });
 		expect(dateBounds(month, facts())).toMatchObject({
 			first: { on: '2025-04', why: 'before_books' },
 			last: { on: '2026-04', why: 'not_ended' },
 		});
-		expect(dateBounds(month, facts({ now: '2026-05-31T06:00:00.000Z' })).last?.on).toBe('2026-05');
 		expect(dateBounds(year, facts()).last?.on).toBe('2025-26');
-		expect(dateBounds(year, facts({ now: '2027-03-30T06:00:00.000Z' })).last?.on).toBe('2025-26');
-		// Half past midnight in India on 31 March: the year's last day has come.
-		expect(dateBounds(year, facts({ now: '2027-03-30T19:00:00.000Z' })).last?.on).toBe('2026-27');
-		// A day-by-day step that goes only up to an ended month.
-		expect(dateBounds(field({ meaning: 'period' }), facts()).last?.on).toBe('2026-04-30');
 	});
 
 	it('facts about a person, a validity and the law’s own days have no limit but what the record says', () => {
@@ -475,14 +510,17 @@ describe('a day against its limits', () => {
 		]);
 	});
 
-	it('a month still running names its own last day', () => {
+	it('a month still running names the day it opens', () => {
 		const months = dateBounds(field({ meaning: 'period', grain: 'month' }), facts());
 		expect(dateProblem('2026-05', months)).toEqual({
 			why: 'not_ended',
 			sent: '2026-05',
-			boundary: '2026-05-31',
+			boundary: '2026-06-01',
 			works: { first: '2025-04', last: '2026-04' },
 		});
+		const runs = dateBounds(field({ meaning: 'period', grain: 'month', ceiling: 'last_day' }), facts());
+		expect(runs.last).toEqual({ on: '2026-04', why: 'not_ended', onLastDay: true });
+		expect(dateProblem('2026-05', runs)?.boundary).toBe('2026-05-31');
 		const years = dateBounds(field({ meaning: 'period', grain: 'year' }), facts());
 		expect(dateProblem('2026-27', years)?.boundary).toBe('2025-26');
 	});

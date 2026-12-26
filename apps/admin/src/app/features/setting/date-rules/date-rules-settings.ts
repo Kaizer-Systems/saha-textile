@@ -137,9 +137,11 @@ export class DateRulesSettingsPage {
 	/** The boxes whose number is missing or out of its limits. */
 	readonly invalid = computed(() => {
 		const typed = this.typed();
-		return this.boxes()
+		const boxes = this.boxes();
+		if (!typed) return [];
+		return boxes
 			.filter(({ key, min, max, mayBeEmpty }) => {
-				const text = typed?.[key] ?? '';
+				const text = typed[key];
 				if (!text) return !mayBeEmpty;
 				return Number(text) < min || Number(text) > max;
 			})

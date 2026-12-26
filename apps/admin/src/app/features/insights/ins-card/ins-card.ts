@@ -22,6 +22,7 @@ import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-c
 import { firstValueFrom } from 'rxjs';
 
 import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsState, isFiltered } from '@core/insights/insights-state';
 import {
@@ -744,7 +745,10 @@ export class InsCard {
 			this.noteDay.set(null);
 			void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.all });
 		},
-		onError: (error) => this.notifier.showError(pageProblem(error, this.transloco, INSIGHTS_PAGES)),
+		onError: (error) =>
+			this.notifier.showError(
+				dateRefusal(error, this.words) ?? pageProblem(error, this.transloco, INSIGHTS_PAGES),
+			),
 	}));
 
 	readonly deleteNote = injectMutation(() => ({

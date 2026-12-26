@@ -23,6 +23,7 @@ import { firstValueFrom } from 'rxjs';
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import { rangeWords, weekdayDate } from '../attendance-words';
 import { dayList, shortRange, together } from '../leave/leave-model';
@@ -135,7 +136,7 @@ export interface AskForm {
  */
 @Component({
 	selector: 'app-person-calendar',
-	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend],
+	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend, TimeBox],
 	templateUrl: './person-calendar.html',
 })
 export class PersonCalendar {

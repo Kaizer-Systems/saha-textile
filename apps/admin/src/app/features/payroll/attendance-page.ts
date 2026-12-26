@@ -20,6 +20,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { ToolChoice, ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
 import { type CalendarCell } from './attendance-calendar';
@@ -178,6 +179,7 @@ export function fileBase64(file: Blob): Promise<string> {
 		ToolRow,
 		ToolItemDirective,
 		ToolChoice,
+		TimeBox,
 	],
 	templateUrl: './attendance-page.html',
 })

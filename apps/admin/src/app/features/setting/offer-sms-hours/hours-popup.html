@@ -134,50 +134,48 @@
 							</td>
 							<td class="d-none d-sm-table-cell">
 								@for (span of one.spans; track $index; let last = $last) {
-								<input
-									type="time"
-									class="form-control"
+								<app-time-box
+									class="d-block"
 									[class.mb-1]="!last"
-									[id]="'h_from_' + one.day + '_' + $index"
-									[attr.aria-label]="('location_from' | transloco) + ' · ' + dayName"
+									[boxId]="'h_from_' + one.day + '_' + $index"
+									[label]="('location_from' | transloco) + ' · ' + dayName"
 									[disabled]="!one.on"
 									[value]="span.from"
-									(change)="setTime(one.day, $index, 'from', $event)"
+									(valueChange)="setTime(one.day, $index, 'from', $event)"
 								/>
 								}
 							</td>
 							<td class="d-none d-sm-table-cell">
 								@for (span of one.spans; track $index; let last = $last) {
-								<input
-									type="time"
-									class="form-control"
+								<app-time-box
+									class="d-block"
 									[class.mb-1]="!last"
-									[id]="'h_to_' + one.day + '_' + $index"
-									[attr.aria-label]="('location_to' | transloco) + ' · ' + dayName"
+									[boxId]="'h_to_' + one.day + '_' + $index"
+									[label]="('location_to' | transloco) + ' · ' + dayName"
 									[disabled]="!one.on"
 									[value]="span.to"
-									(change)="setTime(one.day, $index, 'to', $event)"
+									(valueChange)="setTime(one.day, $index, 'to', $event)"
 								/>
 								}
 							</td>
 							<td class="d-sm-none">
 								@for (span of one.spans; track $index; let last = $last) {
-								<input
-									type="time"
-									class="form-control mb-1"
-									[attr.aria-label]="('location_from' | transloco) + ' · ' + dayName"
+								<app-time-box
+									class="d-block mb-1"
+									[boxId]="'h_phone_from_' + one.day + '_' + $index"
+									[label]="('location_from' | transloco) + ' · ' + dayName"
 									[disabled]="!one.on"
 									[value]="span.from"
-									(change)="setTime(one.day, $index, 'from', $event)"
+									(valueChange)="setTime(one.day, $index, 'from', $event)"
 								/>
-								<input
-									type="time"
-									class="form-control"
+								<app-time-box
+									class="d-block"
 									[class.mb-1]="!last"
-									[attr.aria-label]="('location_to' | transloco) + ' · ' + dayName"
+									[boxId]="'h_phone_to_' + one.day + '_' + $index"
+									[label]="('location_to' | transloco) + ' · ' + dayName"
 									[disabled]="!one.on"
 									[value]="span.to"
-									(change)="setTime(one.day, $index, 'to', $event)"
+									(valueChange)="setTime(one.day, $index, 'to', $event)"
 								/>
 								}
 							</td>

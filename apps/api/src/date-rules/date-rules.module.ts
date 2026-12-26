@@ -19,6 +19,7 @@ import { PersonDaysCheck } from './person-days';
 import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { CompanyDateRecords } from './records-company';
 import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
@@ -45,6 +46,7 @@ import { ShopPlanDateRecords } from './records-shop-plans';
 		BooksStartReader,
 		BooksViewDays,
 		BusinessDateRecords,
+		CompanyDateRecords,
 		DateFactsReader,
 		DateRecords,
 		DateRulesService,

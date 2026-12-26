@@ -55,6 +55,7 @@ export const DATE_NAMED: Readonly<Record<string, string>> = {
 	bounce_before_receipt: 'date_refused_before_event',
 	bounce_in_future: 'date_refused_after_today',
 	report_day_in_future: 'date_refused_after_today',
+	payroll_rules_before_approved: 'date_refused_before_event',
 };
 const DELIVERED = DATE_NAMED['delivered_before_shipped'];
 

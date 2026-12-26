@@ -810,12 +810,11 @@
 					>
 						{{ 'emp_shift_start' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="time"
-						id="emp_shift_start"
-						[ngModel]="sh.start"
-						(ngModelChange)="patchShift({ start: $event })"
+					<app-time-box
+						boxId="emp_shift_start"
+						[label]="'emp_shift_start' | transloco"
+						[value]="sh.start"
+						(valueChange)="patchShift({ start: $event })"
 					/>
 				</div>
 				<div class="col-md-3 col-6">
@@ -825,12 +824,11 @@
 					>
 						{{ 'emp_shift_end' | transloco }}
 					</label>
-					<input
-						class="form-control"
-						type="time"
-						id="emp_shift_end"
-						[ngModel]="sh.end"
-						(ngModelChange)="patchShift({ end: $event })"
+					<app-time-box
+						boxId="emp_shift_end"
+						[label]="'emp_shift_end' | transloco"
+						[value]="sh.end"
+						(valueChange)="patchShift({ end: $event })"
 					/>
 				</div>
 				<div class="col-md-3 col-6">

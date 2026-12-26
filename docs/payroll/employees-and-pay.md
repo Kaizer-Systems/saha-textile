@@ -74,13 +74,14 @@ Rules of the record:
 
 Each day of the form is picked in the calendar, which offers only the days that can be. The save judges the same days again by the same rules, whoever sends it, and refuses one with the days that would work. A day the save leaves as it was is never refused.
 
-| Day                 | Limits                                                                                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Joined on           | Not before the birth, not after the leaving day, the first pay change or the first advance, and not below the youngest working age. It may lie ahead as far as plans go |
-| Left on             | From the joining day. It may lie ahead as far as plans go, for a notice                                                                                                 |
-| Date of birth       | Not after today or the joining day, and early enough for the youngest working age on that day                                                                           |
-| Regime chosen on    | Up to today, and not after the declaration's financial year                                                                                                             |
-| Opening leave as of | Up to today                                                                                                                                                             |
+| Day                  | Limits                                                                                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Joined on            | Not before the birth, not after the leaving day, the first pay change or the first advance, and not below the youngest working age. It may lie ahead as far as plans go |
+| Left on              | From the joining day. It may lie ahead as far as plans go, for a notice                                                                                                 |
+| Date of birth        | Not after today or the joining day, and early enough for the youngest working age on that day                                                                           |
+| A declaration's year | This financial year or the next (`employee.taxYear`); last year's too, until its March payroll is approved. One saved before stays                                      |
+| Regime chosen on     | Up to today, and not after the declaration's financial year                                                                                                             |
+| Opening leave as of  | Up to today                                                                                                                                                             |
 
 - **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
 - **An adolescent** (at or above the youngest age and below `adolescent_age_upto`) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.

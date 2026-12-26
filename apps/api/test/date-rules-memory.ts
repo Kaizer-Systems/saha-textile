@@ -7,6 +7,7 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { AttendanceDateRecords } from '../src/date-rules/records-attendance';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
+import { CompanyDateRecords } from '../src/date-rules/records-company';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
@@ -70,7 +71,7 @@ export function dateRulesOver(
 				{ get: async () => null },
 			),
 			new BusinessDateRecords(),
-			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }),
+			new PayrollDateRecords({ get: async () => null }, { list: async () => [] }, { list: async () => [] }),
 			new OrderPaperDateRecords(
 				nothing,
 				{ listForOrder: async () => [] },
@@ -83,9 +84,11 @@ export function dateRulesOver(
 				{ get: async () => null },
 				{ list: async () => [] },
 				{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+				{ get: async () => null },
 			),
 			new AttendanceDateRecords(),
 			new ShopPlanDateRecords(),
+			new CompanyDateRecords(),
 		),
 		{ of: () => ({ locate: async () => undefined, missing: () => 'That record does not exist' }) } as never,
 		{

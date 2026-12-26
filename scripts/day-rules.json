@@ -22,7 +22,10 @@
 		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
 		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
 		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",
-		"stockReport.month": "The stock reports are read by it, in their address. No writing route sends it."
+		"stockReport.month": "The stock reports are read by it, in their address. No writing route sends it.",
+		"payrollRules.triedJoiningOn": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
+		"commissionRule.triedOn": "Only the box asks for it: the day of a sale tried on the screen, which may be any (\"free: try\").",
+		"commissionRule.soldOn": "Only the box asks for it: a condition may name any day of a sale (\"free: condition\")."
 	},
 	"routes": {
 		"POST /admin/accounts/templates/import": {
@@ -221,6 +224,8 @@
 			"saleDate": "free: try"
 		},
 		"PUT /admin/commission/rule-sets/:id": {
+			"draft.inForce.from": "commissionRule.from",
+			"draft.inForce.to": "commissionRule.to",
 			"draft.steps[].node.when.items[].value[]": "free: condition",
 			"testSales[].saleDate": "free: try"
 		},
@@ -547,6 +552,7 @@
 			"joinedOn": "employee.joinedOn",
 			"leftOn": "employee.leftOn",
 			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].year": "employee.taxYear",
 			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
 			"openingLeave[].asOf": "employee.leaveAsOf"
 		},
@@ -556,6 +562,7 @@
 			"joinedOn": "employee.joinedOn",
 			"leftOn": "employee.leftOn",
 			"dateOfBirth": "employee.dateOfBirth",
+			"taxDeclarations[].year": "employee.taxYear",
 			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
 			"openingLeave[].asOf": "employee.leaveAsOf"
 		},
@@ -719,6 +726,39 @@
 		"POST /admin/attendance/leave/:employeeId/requests": {
 			"days[].day": "attendance.leaveDayFor"
 		},
+		"PUT /admin/company": {
+			"profile.booksStartOn": "company.booksStartOn",
+			"profile.deedFrom": "company.deedFrom",
+			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
+			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
+			"profile.directors[].since": "company.directorSince"
+		},
+		"PUT /admin/company/books-start": {
+			"booksStartOn": "company.booksStartOn"
+		},
+		"PUT /admin/insights/settings": {
+			"seasons[].from": "insightSeason.from",
+			"seasons[].to": "insightSeason.to"
+		},
+		"POST /admin/insights/notes": {
+			"day": "insightNote.day"
+		},
+		"POST /admin/gift-cards/promotional": {
+			"expiresOn": "giftCard.expiresOn"
+		},
+		"POST /admin/gift-card-designs/occasions": {
+			"season.from": "occasionSeason.from",
+			"season.to": "occasionSeason.to"
+		},
+		"PUT /admin/gift-card-designs/occasions/:id": {
+			"season.from": "occasionSeason.from",
+			"season.to": "occasionSeason.to"
+		},
+		"POST /admin/payroll/rules": {
+			"from": "payrollRules.from",
+			"states[].minimumWages[].from": "payrollRules.wagesFrom",
+			"states[].holidays[].day": "payrollRules.holiday"
+		},
 		"POST /admin/attendance/lock/:month": {
 			":month": "attendance.month"
 		},
@@ -825,15 +865,6 @@
 		"people": {
 			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
 			"routes": {
-				"PUT /admin/commission/rule-sets/:id": ["draft.inForce.from", "draft.inForce.to"],
-				"PUT /admin/company": [
-					"profile.booksStartOn",
-					"profile.deedFrom",
-					"profile.earlierDeeds[].from",
-					"profile.earlierDeeds[].to",
-					"profile.directors[].since"
-				],
-				"PUT /admin/company/books-start": ["booksStartOn"],
 				"PUT /admin/company/turnover": ["financialYear"],
 				"POST /admin/company/registrations": ["terms.from", "lut.validTill"],
 				"PUT /admin/company/registrations/:id": ["terms.from", "lut.validTill"],
@@ -842,18 +873,10 @@
 					"paysInto.razorpay[].from",
 					"paysInto.paypal[].from"
 				],
-				"POST /admin/gift-cards/promotional": ["expiresOn"],
-				"POST /admin/gift-card-designs/occasions": ["season.from", "season.to"],
-				"PUT /admin/gift-card-designs/occasions/:id": ["season.from", "season.to"],
-				"PUT /admin/insights/settings": ["seasons[].from", "seasons[].to"],
-				"POST /admin/insights/notes": ["day"],
 				"POST /admin/company/convert": ["lastDay"],
 				"POST /admin/payment-methods": ["firstBank.from"],
 				"POST /admin/payment-methods/:id": ["firstBank.from", "movesOn"],
-				"POST /admin/payment-methods/:id/bank": ["from"],
-				"POST /admin/payroll/rules": ["from", "states[].minimumWages[].from", "states[].holidays[].day"],
-				"POST /admin/payroll/employees": ["taxDeclarations[].year"],
-				"PUT /admin/payroll/employees/:id": ["taxDeclarations[].year"]
+				"POST /admin/payment-methods/:id/bank": ["from"]
 			}
 		}
 	}

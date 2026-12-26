@@ -220,6 +220,16 @@ describe('the nine meanings', () => {
 		expect(lastOf(dated, turn('2027-03-30').lastMinute)).toBe('2025-26');
 	});
 
+	it('what is entered a year at a time reaches the end of the next one, from its first day in India on', () => {
+		const lastOn = (now: string) => dateBounds(DATE_FIELDS['payrollRules.holiday'], facts({ now }));
+		const { lastMinute, midnight } = turn('2026-12-31');
+		expect(lastOn(lastMinute)).toMatchObject({
+			first: null,
+			last: { on: '2027-12-31', why: 'beyond_next_year' },
+		});
+		expect(lastOn(midnight).last?.on).toBe('2028-12-31');
+	});
+
 	it('a period: from the books’ first month or year to the last one that is over', () => {
 		const month = field({ meaning: 'period', grain: 'month' });
 		const year = field({ meaning: 'period', grain: 'year' });
@@ -979,22 +989,31 @@ describe('fields, names and settings', () => {
 		for (const id of Object.keys(DATE_FIELDS) as DateFieldId[]) {
 			const { meaning, ceiling = DATE_MEANING_RULES[meaning].ceiling } = dateFieldOf(id);
 			const last = dateBounds(DATE_FIELDS[id], facts()).last?.on.slice(0, 4);
-			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead.
-			if (last) expect([id, last]).toEqual([id, ceiling === 'horizon' ? '2027' : '2026']);
+			// A plan ends with the horizon, and so do a joining, a leaving and a pay change, which may lie ahead; a year's
+			// holidays end with the next year.
+			const ahead = ceiling === 'horizon' || ceiling === 'next_year';
+			if (last) expect([id, last]).toEqual([id, ahead ? '2027' : '2026']);
 			else noLast.push(id);
 		}
 		// Until when something holds, a day agreed with the other side, the books' own first day, a portal paper's own
-		// end, and the law's days and hours.
+		// end, a day only tried on the screen, and the law's days and hours.
 		expect(noLast.sort()).toEqual([
 			'assetFirstMonth.from',
 			'bankAccount.maturesOn',
 			'booksImport.startOn',
 			'businessAgreement.validUntil',
+			'commissionRule.soldOn',
+			'commissionRule.triedOn',
 			'eWayBill.extendedUntil',
 			'eWayBill.partBValidUntil',
 			'eWayBill.validUntil',
 			'edocs.eInvoiceEnabledFrom',
+			'employee.taxYear',
+			'giftCard.expiresOn',
 			'partyOpening.dueOn',
+			'payrollRules.from',
+			'payrollRules.triedJoiningOn',
+			'payrollRules.wagesFrom',
 			'ruleData.duePeriod',
 			'ruleData.from',
 			'ruleData.to',

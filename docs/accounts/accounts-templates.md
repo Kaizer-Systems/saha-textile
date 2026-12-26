@@ -51,6 +51,15 @@ Once the books are set up the kind is kept: the choice is greyed on Settings ›
 
 The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; a person holding `company.edit` confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
 
+The days of Settings › Company are picked in the date box, and the API judges each one a save changes by the same limits ([Date rules](../admin/date-rules.md)):
+
+| Day                        | Field                   | Days that work                                                                                                                  |
+| -------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Books start on**         | `company.booksStartOn`  | up to the first entry and the day after the opening balances, within the planning horizon; before the day set, an Administrator |
+| **Deed in force from**     | `company.deedFrom`      | today or earlier                                                                                                                |
+| **A new deed from a date** | `company.deedFrom`      | from the day after the deed in force began, up to today                                                                         |
+| A director's **Since**     | `company.directorSince` | today or earlier                                                                                                                |
+
 Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`); the TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
 
 Saving the company profile or a GST registration writes one edit log row (retention tier `books`) naming each field that changed with its value before and after; a save that changed nothing writes none.

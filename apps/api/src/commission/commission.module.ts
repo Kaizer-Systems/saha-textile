@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { AuthModule } from '../auth/auth.module';
 import { APP_CONFIG } from '../config/app-config';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { InvoicingModule } from '../invoicing/invoicing.module';
@@ -27,7 +28,15 @@ import { CommissionStatementsService } from './commission-statements.service';
  */
 @Module({
 	// DocumentsModule: a commission statement prints on its saved format (Settings › Document formats).
-	imports: [AuthModule, LedgerModule, LocationsModule, AdminOrdersModule, InvoicingModule, DocumentsModule],
+	imports: [
+		AuthModule,
+		LedgerModule,
+		LocationsModule,
+		AdminOrdersModule,
+		InvoicingModule,
+		DocumentsModule,
+		DateRulesModule,
+	],
 	controllers: [
 		AdminCommissionController,
 		CounterCommissionController,

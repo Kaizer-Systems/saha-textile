@@ -8,6 +8,7 @@ search_keywords: location warehouse store office short code ships online courier
 source_of_truth:
     - packages/contracts/src/locations.ts
     - packages/core-domain/src/locations/location-rules.ts
+    - packages/core-domain/src/locations/opening-hours.ts
     - packages/core-domain/src/locations/stock-location.ts
     - apps/api/src/locations/locations.controller.ts
     - apps/api/src/locations/locations.service.ts
@@ -92,7 +93,7 @@ A new location starts in the company's home State. Bank deposits and cash moves 
 
 **Days and hours**
 
-- **Open**: for each day of the week, whether the location is open and its hours from and to. Closed days are its weekly offs for attendance.
+- **Open**: for each day of the week, whether the location is open and its hours from and to, picked in steps of 15 minutes. **To** offers only times after **From**. Closed days are its weekly offs for attendance.
 - **Shifts here**: named shifts with start, end, the hours of a full day and the grace minutes. Each employee at the location works the first shift unless their own form picks another or gives their own times. With no shift saved, the payroll rules' store shift applies.
 
 ### What a save checks
@@ -108,6 +109,7 @@ The server normalises the kinds first (Store switches Warehouse on; Warehouse or
 | `gst_registration_unknown`       | The GST registration picked does not exist.                                                                                             |
 | `stores_page_needs_store`        | Show on the shop's Stores page without Store.                                                                                           |
 | `address_needed`                 | A store, or a location on the Stores page, without its address or PIN code.                                                             |
+| `closes_too_early`               | A day it is open on closes no later than it opens. A row saved that way before is judged once it is changed.                            |
 | `used_cannot_stop_holding_stock` | Warehouse is being switched off on a location that still holds stock. The pieces held there are read when the save would switch it off. |
 | `shift_in_use`                   | A named shift was removed while employees at the location still work it. The refusal carries the `shift` and the `people`.              |
 | `in_use`                         | The location is being switched off while something is open or held there. The refusal carries each reason with its count (see below).   |

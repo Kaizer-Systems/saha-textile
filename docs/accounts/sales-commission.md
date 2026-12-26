@@ -54,7 +54,7 @@ Where commission rules apply, a page of Settings › Commission rules (`/setting
 - **Each shop** has its own switch and its rule set. A shop turned on needs a rule set with an active version. Shops are the active places with a day-sheet cash box.
 - **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop.
 
-The version in force on the sale day is the newest active version whose dates cover that day.
+The version in force on the sale day is the newest active version whose dates cover that day. The two days are picked in the date box: any past day, or ahead as far as the planning horizon ([Date rules](../admin/date-rules.md)), the end on or after the start; left empty, a version has no start or no end. A draft may hold any days: **Save and make active** judges them, on the page and in the API. A condition on the sale date names any day, and **Try it on a sale** starts on today and takes any day.
 
 ## What a bill earns
 

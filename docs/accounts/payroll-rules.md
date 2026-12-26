@@ -17,8 +17,12 @@ source_of_truth:
 
 Settings › Payroll rules holds the rules as dated versions. A month uses the version in force on its last day, so a
 change in the law is a new version from the day it applies and never alters a month already approved. A new version
-can't start on or before a month whose payroll is approved, posted or paid. The built-in version stands only until
-the company's own first version starts; a month before every version uses the built-in rules as they stood on its
+can't start on or before a month whose payroll is approved, posted or paid; it may start as far ahead as the law is
+known. Its first day is picked in the calendar and judged again by the API (`payrollRules.from`, see
+[Date rules](../admin/date-rules.md)); a minimum-wage notice's day may be any day. A holiday lies between the version's
+first day and the end of next year (`payrollRules.holiday`), so in December the whole list of the next year can be
+entered; a holiday some version already has for the State keeps its day in the copy. The built-in version stands only
+until the company's own first version starts; a month before every version uses the built-in rules as they stood on its
 day (the same figures back to April 2025, with the bonus law of that day).
 
 The payroll area as a whole, from a day's attendance to the paid payslip and the filed return, is described under
@@ -73,7 +77,8 @@ Three parts of a version's income tax are optional, and a version without them u
   parents', each higher when someone in the group is 60 or over, and preventive check-ups within those, held to their
   own cap across both groups. An employee declares the family's premium and check-ups, the parents' premium and
   check-ups, whether the spouse or a parent is 60 or over (the employee's own age comes from the date of birth), and
-  an uninsured senior parent's medical bills; the parents' group has its own proof. A declaration without these
+  the medical bills of an uninsured senior: the employee or spouse in the family's group, a parent in the parents'.
+  The parents' group has its own proof. A declaration without these
   has only the family's figure (`s80dINR`).
 - **Rounding** (`rounding`): taxable income and the tax to the nearest ₹10 (`ten`, section 516, the default) or to
   the rupee.

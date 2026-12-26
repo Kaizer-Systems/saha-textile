@@ -15,14 +15,7 @@ import {
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import {
-	NgbDate,
-	NgbDateParserFormatter,
-	NgbDropdownModule,
-	NgbInputDatepicker,
-	NgbRating,
-	NgbRatingConfig,
-} from '@ng-bootstrap/ng-bootstrap';
+import { NgbDate, NgbDropdownModule, NgbInputDatepicker, NgbRating, NgbRatingConfig } from '@ng-bootstrap/ng-bootstrap';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
@@ -42,6 +35,7 @@ import {
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { dayShown } from '@shared/ui/date-box/date-box-i18n';
 import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { ConfirmationModal } from '../modal/confirmation-modal/confirmation-modal';
@@ -105,7 +99,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 export class Table<T extends IBaseRow = IBaseRow> {
 	private document = inject<Document>(DOCUMENT);
 	private renderer = inject(Renderer2);
-	formatter = inject(NgbDateParserFormatter);
+	protected readonly dayShown = dayShown;
 
 	readonly loader = inject(LoaderStore);
 	private readonly injector = inject(Injector);

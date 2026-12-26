@@ -12,6 +12,7 @@ import { OFFER_SMS_HOURS_KEYS, OfferSmsHoursGateway } from '@core/offer-sms-hour
 import { NotificationService } from '@data-access/services/notification.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import {
 	clock,
@@ -53,7 +54,7 @@ const WEEK = [1, 2, 3, 4, 5, 6, 7] as const;
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const MIDNIGHT = 24 * 60;
 
-/** One weekday as it is typed: its stretches as the time boxes hold them ("09:00"); two leave a break between them. */
+/** One weekday as it is picked: its stretches as the time boxes hold them ("09:00"); two leave a break between them. */
 export interface TypedDay {
 	day: number;
 	on: boolean;
@@ -71,7 +72,7 @@ export function typedDays(windows: readonly SmsSendingWindow[]): TypedDay[] {
 	});
 }
 
-/** The typed days as the API reads them, days with the same stretch together; null while a stretch is not whole. */
+/** The picked days as the API reads them, days with the same stretch together; null while a stretch is not whole. */
 export function typedWindows(days: readonly TypedDay[]): SmsSendingWindow[] | null {
 	const windows = new Map<string, SmsSendingWindow>();
 	for (const { day, on, spans } of days) {
@@ -99,7 +100,7 @@ export function typedWindows(days: readonly TypedDay[]): SmsSendingWindow[] | nu
 @Component({
 	selector: 'app-offer-sms-hours-popup',
 	templateUrl: './hours-popup.html',
-	imports: [DateBox, Select2, TranslocoModule],
+	imports: [DateBox, Select2, TimeBox, TranslocoModule],
 })
 export class HoursPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -296,8 +297,7 @@ export class HoursPopup {
 		this.setDay(day, (one) => ({ ...one, on: !one.on }));
 	}
 
-	setTime(day: number, index: number, side: 'from' | 'to', event: Event): void {
-		const { value } = event.target as HTMLInputElement;
+	setTime(day: number, index: number, side: 'from' | 'to', value: string): void {
 		this.setDay(day, (one) => ({
 			...one,
 			spans: one.spans.map((span, at) => (at === index ? { ...span, [side]: value } : span)),

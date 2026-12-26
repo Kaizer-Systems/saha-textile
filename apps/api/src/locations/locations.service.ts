@@ -463,6 +463,7 @@ export class LocationsService {
 			registrationStateCode: registration?.stateCode ?? null,
 			wasWarehouse: current?.warehouse ?? false,
 			stockUnits,
+			savedHours: current?.hours,
 		});
 		if (problem) throw new BadRequestException(codedRefusal(problem, 'This location can’t be saved like this'));
 		return normal;

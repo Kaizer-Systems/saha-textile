@@ -1,3 +1,4 @@
+import type { LocationHours } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,6 +15,7 @@ import {
 	placesRefusal,
 	type PlacesWrite,
 } from '../src/locations/location-rules';
+import { closesTooEarly } from '../src/locations/opening-hours';
 
 const base = {
 	warehouse: true,
@@ -56,6 +58,23 @@ describe('locations (accounts brief K, L)', () => {
 				{ otherShortCodes: [], registrationStateCode: null, wasWarehouse: true, stockUnits: 3 },
 			),
 		).toEqual(expect.arrayContaining(['kind_needed', 'used_cannot_stop_holding_stock']));
+	});
+
+	it('refuses a day that closes no later than it opens, except on a closed day or a row saved that way before', () => {
+		const row = (day: number, from: string, to: string, open = true) => ({ day, open, from, to });
+		const free = { otherShortCodes: [], registrationStateCode: null };
+		const problems = (hours: LocationHours[], savedHours?: LocationHours[]) =>
+			locationProblems({ ...base, hours }, { ...free, savedHours });
+		expect(problems([row(1, '10:00', '20:00'), row(0, '20:00', '10:00', false)])).toEqual([]);
+		expect(problems([row(1, '10:00', '20:00'), row(2, '20:00', '10:00')])).toEqual(['closes_too_early']);
+		expect(problems([row(2, '10:00', '10:00')])).toEqual(['closes_too_early']);
+		// Saved before the rule: it holds nothing up until one of its hours changes, or the day is opened again.
+		const saved = [row(2, '20:00', '10:00'), row(3, '20:00', '10:00', false)];
+		expect(problems(saved, saved)).toEqual([]);
+		expect(closesTooEarly([row(2, '19:00', '10:00')], saved)).toEqual([2]);
+		expect(closesTooEarly([row(2, '20:00', '10:15')], saved)).toEqual([2]);
+		expect(closesTooEarly([row(3, '20:00', '10:00')], saved)).toEqual([3]);
+		expect(closesTooEarly([row(4, '20:00', '10:00')], saved)).toEqual([4]);
 	});
 
 	it('shows staff only where they work, and lets owners pick one location or all', () => {

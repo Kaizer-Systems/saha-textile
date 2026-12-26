@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { pickRow, timeIn } from '@shared/ui/time-box/time-box.testing';
 
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
@@ -540,7 +541,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			was: 'att_status_present',
 		});
 		expect(text(inModal('.modal-title'))).toBe('Asha Das · Mon, 2 Nov 2026 · att_status_present');
-		expect([inModal('#att_day_in')?.value, inModal('#att_day_out')?.value]).toEqual(['10:12', '19:05']);
+		expect([timeIn(inModal('#att_day_in')), timeIn(inModal('#att_day_out'))]).toEqual(['10:12', '19:05']);
 		expect(inModal('#att_day_leave')).toBeNull();
 		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-04')?.click();
 		await redraw();
@@ -651,7 +652,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(inModal('.alert-warning')).toBeNull();
 		const save = inModal<HTMLButtonElement>('#att_day_save') as HTMLButtonElement;
 		expect([text(save), save.disabled]).toEqual(['save', true]);
-		await enter(redraw, inModal('#att_day_in'), '10:00');
+		pickRow(inModal('#att_day_in_minute'), '00');
 		await enter(redraw, inModal('#att_day_reason'), '  Phone was off  ');
 		expect(save.disabled).toBe(false);
 		save.click();
@@ -669,7 +670,8 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		await enter(redraw, inModal('#att_day_status'), 'half');
 		expect(inModal<HTMLSelectElement>('#att_day_leave')).not.toBeNull();
 		await enter(redraw, inModal('#att_day_leave'), 'CL');
-		await enter(redraw, inModal('#att_day_out'), '');
+		// No hour is no time at all: nobody was marked out that day.
+		pickRow(inModal('#att_day_out'), '');
 		await page.saveDay();
 		expect(gateway.change).toHaveBeenLastCalledWith('emp_1', '2026-11-02', {
 			status: 'half',

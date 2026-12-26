@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type {
+	COMMISSION_DATE_FIELDS,
 	DateFieldId,
+	GIFT_CARD_ADMIN_DATE_FIELDS,
 	OFFICE_DATE_FIELDS,
 	PAGE_DATE_FIELDS,
 	PermissionCode,
@@ -12,7 +14,13 @@ import type { DateReader } from './date-records';
 
 type ShopPlanField = Extract<
 	DateFieldId,
-	(typeof SHOP_PLAN_DATE_FIELDS | typeof PAGE_DATE_FIELDS | typeof OFFICE_DATE_FIELDS)[number]
+	(
+		| typeof SHOP_PLAN_DATE_FIELDS
+		| typeof PAGE_DATE_FIELDS
+		| typeof OFFICE_DATE_FIELDS
+		| typeof GIFT_CARD_ADMIN_DATE_FIELDS
+		| typeof COMMISSION_DATE_FIELDS
+	)[number]
 >;
 
 /**
@@ -44,6 +52,9 @@ export class ShopPlanDateRecords {
 		const pageSection = inTheForm('theme_option.edit', 'page_builder.draft_home', 'theme_option.index');
 		const mailbox = inTheForm('mailbox.use');
 		const smsHours = inTheForm('setting.edit', 'setting.index');
+		const season = inTheForm('insights.manage');
+		const occasion = inTheForm('product.edit', 'product.index');
+		const commissionRule = inTheForm('payroll.edit', 'payroll.post');
 		this.readers = {
 			'coupon.validFrom': coupon,
 			'coupon.validUntil': coupon,
@@ -65,6 +76,16 @@ export class ShopPlanDateRecords {
 			'smsHours.from': smsHours,
 			'smsHours.to': smsHours,
 			'smsHours.tryDay': smsHours,
+			'insightSeason.from': season,
+			'insightSeason.to': season,
+			'insightNote.day': inTheForm('insights.create'),
+			'giftCard.expiresOn': inTheForm('gift_card.promo'),
+			'occasionSeason.from': occasion,
+			'occasionSeason.to': occasion,
+			'commissionRule.from': commissionRule,
+			'commissionRule.to': commissionRule,
+			'commissionRule.soldOn': commissionRule,
+			'commissionRule.triedOn': commissionRule,
 		};
 	}
 }

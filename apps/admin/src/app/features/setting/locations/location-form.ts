@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { GST_STATES } from '@saha-textile/core-domain/company';
+import { closesTooEarly, GST_STATES } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -17,6 +17,7 @@ import { DocumentFormatService } from '@data-access/services/document-format.ser
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { locationProblemText } from './location-problems';
@@ -64,7 +65,7 @@ const blank = (): LocationWrite => ({
 
 @Component({
 	selector: 'app-location-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective, TimeBox],
 	templateUrl: './location-form.html',
 })
 export class LocationFormPage {
@@ -190,6 +191,8 @@ export class LocationFormPage {
 	/** N4: the details, or the days and hours with the shifts. */
 	readonly tab = signal<'details' | 'hours'>('details');
 	readonly hours = computed(() => this.form().hours ?? DEFAULT_HOURS);
+	/** A day it is open on must close after it opens, once its row is changed: the API refuses it too. */
+	readonly hoursWrong = computed(() => closesTooEarly(this.form().hours ?? [], this.current()?.hours).length > 0);
 	/** A shift without a name can't be saved. */
 	readonly unnamedShift = computed(() => (this.form().shifts ?? []).some((sh) => !sh.name.trim()));
 

@@ -10,6 +10,7 @@ import {
 	type GiftCardDesignWrite,
 	type GiftCardOccasion,
 	type GiftCardOccasionWrite,
+	type GiftCardSeason,
 	GiftCardSettings,
 	type GiftCardSettingsWrite,
 	type OrderGiftCard,
@@ -62,7 +63,7 @@ export class GiftCardCatalogueService {
 		private readonly currency: CurrencyService,
 		@Inject(GEO_DATA_PORT) private readonly geo: Pick<GeoDataPort, 'mobileLengths'>,
 		@Inject(CountryOffer) private readonly countries: Pick<CountryOffer, 'refuseMobile'>,
-		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'limits'>,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'limits'>,
 	) {}
 
 	/* ------------------------------------------------------------------ settings */
@@ -89,6 +90,7 @@ export class GiftCardCatalogueService {
 	}
 
 	async addOccasion(write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
+		await this.checkSeason(write.season, null, now);
 		const at = now.toISOString();
 		const position = (await this.store.listOccasions()).length;
 		return this.store.insertOccasion({
@@ -102,7 +104,26 @@ export class GiftCardCatalogueService {
 
 	async updateOccasion(id: string, write: GiftCardOccasionWrite, now = new Date()): Promise<GiftCardOccasion> {
 		const occasion = await this.occasion(id);
+		await this.checkSeason(write.season, occasion.season, now);
 		return this.store.saveOccasion({ ...occasion, ...write, updatedAt: now.toISOString() });
+	}
+
+	/**
+	 * The two days of a season of one year, when the save changes them. One that comes back every year uses only their day
+	 * and month, so any real day is right; made a season of one year, its days are new.
+	 */
+	private async checkSeason(next: GiftCardSeason | null, saved: GiftCardSeason | null, now: Date): Promise<void> {
+		if (!next || next.everyYear) return;
+		await this.dates.checkRange(
+			{ from: 'occasionSeason.from', to: 'occasionSeason.to' },
+			{ from: next.from, to: next.to },
+			{
+				person: null,
+				now,
+				saved: saved && !saved.everyYear ? saved : undefined,
+				paths: { from: 'season.from', to: 'season.to' },
+			},
+		);
 	}
 
 	reorderOccasions(ids: readonly string[]): Promise<void> {

@@ -1,5 +1,6 @@
 import type { CompanyProfile, YearTurnover } from '@saha-textile/contracts';
 import { dayAfter } from '../days/days';
+import { booksStartDays } from './company-days';
 
 /**
  * DT-03 (owner-approved 12 Dec 2026, corrected on the second pass): the books start day is never empty. It is required
@@ -121,10 +122,9 @@ export function booksStartForPosting(booksStartOn: string | null, facts: BooksFa
 export function booksStartMoveProblem(
 	input: { current: string | null; next: string; superAdmin: boolean } & BooksFacts,
 ): BooksStartRefusal | null {
-	const { earliestEntryOn, openingBalancesOn } = input;
-	if (earliestEntryOn && input.next > earliestEntryOn) return 'books_start_after_first_entry';
-	if (openingBalancesOn && input.next > dayAfter(openingBalancesOn)) return 'books_start_after_first_entry';
-	if (input.current && input.next < input.current && !input.superAdmin) return 'books_start_earlier_super_admin';
+	const { follows, precedes } = booksStartDays(input);
+	if (precedes.some(({ on }) => on && input.next > on)) return 'books_start_after_first_entry';
+	if (follows.some(({ on }) => on && input.next < on)) return 'books_start_earlier_super_admin';
 	return null;
 }
 

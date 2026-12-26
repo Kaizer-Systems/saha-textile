@@ -997,6 +997,9 @@ export type InsightSearchMissesResponse = z.infer<typeof InsightSearchMissesResp
 
 /* ---------------------------------------------------------------- settings ---- */
 
+/** How long one season can be: a year, with the day a leap year has more. */
+export const INSIGHT_SEASON_MAX_DAYS = 366;
+
 export const InsightSeason = z.object({ id: Id, name: I18nString, from: InsightDay, to: InsightDay });
 export type InsightSeason = z.infer<typeof InsightSeason>;
 
@@ -1045,7 +1048,7 @@ export const SaveInsightSettingsRequest = InsightSettings.omit({ updatedAt: true
 					path: ['seasons', index, 'to'],
 				});
 			}
-			if (daysBetween(season.from, season.to) > 366) {
+			if (daysBetween(season.from, season.to) > INSIGHT_SEASON_MAX_DAYS) {
 				ctx.addIssue({
 					code: 'custom',
 					message: 'a season can cover at most a year',

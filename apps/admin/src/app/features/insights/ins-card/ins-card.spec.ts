@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { refusedDay } from '@core/date-rules/day-limits.testing';
 import { ChartTokensStore } from '@core/insights/chart-tokens';
 import { InsightsState } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
@@ -315,6 +316,7 @@ const EN = {
 	ins_menu_add_board: 'Add to a board',
 	ins_load_failed: 'Could not load',
 	ins_save_failed: 'Could not save',
+	date_refused_before_books: '{{sent}} is before the books start ({{day}}).',
 	ins_order_failed: 'Could not order',
 	ins_not_allowed: 'Not allowed',
 	ins_nothing_to_show: 'Nothing to show for these dates',
@@ -921,6 +923,12 @@ describe('InsCard', () => {
 			await settle();
 			expect(notifier.showError).toHaveBeenCalledWith('Could not save');
 			expect(component.noteDay()).toBe('2026-11-01');
+			// A day the API refuses is said with its reason.
+			const early = refusedDay('insightNote.day', '2026-11-01', 'before_books', { first: '2026-11-15' });
+			gateway.addNote.mockReturnValueOnce(throwError(() => early));
+			component.saveNote('Diwali');
+			await settle();
+			expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('is before the books start'));
 			const cancel = [...el.querySelectorAll('.ins-note-form button')].at(-1) as HTMLButtonElement;
 			cancel.click();
 			await settle();

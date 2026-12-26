@@ -157,6 +157,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const ceilings: Record<NonNullable<DateMeaningRule['ceiling']>, () => Limits> = {
 		now: () => ({ on: ahead ?? last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
 		horizon: () => ({ on: last(addMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
+		next_year: () => ({ on: last(monthEnd(`${Number(today.slice(0, 4)) + 1}-12`)), why: 'beyond_next_year' }),
 		over: () => ({ on: last(before), why: 'not_ended' }),
 		last_day: () => ({ on: last(today === running.to ? today : before), why: 'not_ended', onLastDay: true }),
 	};

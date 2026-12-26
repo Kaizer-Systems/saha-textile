@@ -86,4 +86,4 @@ A refused change answers with a code the page says in its own words, such as `sa
 ## Limitations
 
 - Public holidays, daily limits and the removal of a season that has not started are data changes; the page shows them and does not edit them.
-- A time box has no 24:00, so an end of midnight is typed as 00:00.
+- Hours are picked in steps of 15 minutes. The list has no 24:00: an end of midnight is its first row, 12:00 am.

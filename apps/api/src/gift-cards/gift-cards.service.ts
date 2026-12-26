@@ -85,6 +85,8 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { checkDay, type DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	COMPANY_REPOSITORY,
@@ -170,6 +172,8 @@ export class GiftCardsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		/** Which day a promotional card may end on. */
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ the ledger */
@@ -1579,7 +1583,8 @@ export class GiftCardsService {
 
 	/**
 	 * Decision 5: a promotional card, only for people with "Issue promotional gift cards", logged with its reason. A
-	 * discount when used: nothing is booked now. The code is shown this once.
+	 * discount when used: nothing is booked now. The code is shown this once. Its last day is today or later, whoever
+	 * issues it.
 	 */
 	async issuePromotional(
 		write: PromotionalGiftCardWrite,
@@ -1587,8 +1592,7 @@ export class GiftCardsService {
 		now = new Date(),
 	): Promise<PromotionalGiftCardIssued> {
 		const today = istDay(now);
-		if (write.expiresOn < today)
-			throw new BadRequestException(codedRefusal('gift_card_expiry_past', 'Pick a day from today', 'expiresOn'));
+		await checkDay(this.dates, 'giftCard.expiresOn', write.expiresOn, undefined, { now });
 		const holder = write.customerId ? await this.customers.findById(write.customerId) : null;
 		if (write.customerId && !holder)
 			throw new NotFoundException(codedRefusal('customer_not_found', 'No such customer', 'customerId'));

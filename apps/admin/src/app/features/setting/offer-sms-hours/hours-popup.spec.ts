@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { dayLimits, pickDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
 import { OFFER_SMS_HOURS_KEYS, OfferSmsHoursGateway } from '@core/offer-sms-hours/offer-sms-hours.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { pickRow } from '@shared/ui/time-box/time-box.testing';
 
 import { DEFAULT_ROW, HoursPopup, typedDays, typedWindows } from './hours-popup';
 
@@ -131,11 +132,15 @@ const setup = async (
 		pickDay(el.querySelector(selector), day);
 		await settle();
 	};
+	const pickTime = async (selector: string, time: string) => {
+		pickRow(el.querySelector(selector), time);
+		await settle();
+	};
 	const click = async (selector: string) => {
 		(el.querySelector(selector) as HTMLElement).click();
 		await settle();
 	};
-	return { popup, el, text, type, pick, click, settle, gateway, modal, notifier, client };
+	return { popup, el, text, type, pick, pickTime, click, settle, gateway, modal, notifier, client };
 };
 
 describe('the typed hours of a week', () => {
@@ -236,7 +241,7 @@ describe('Offer SMS hours: add or change', () => {
 	});
 
 	it('adds hours for a country picked there, from today, one day at a time, with a break', async () => {
-		const { popup, text, type, click, el, settle, gateway } = await setup(null, {
+		const { popup, text, type, pickTime, click, el, settle, gateway } = await setup(null, {
 			preview: preview({ holidays: { country: 'CO', years: [], missingYear: 2026 }, ends: null, dailyLimit: 3 }),
 		});
 		expect(text('#sms_hours_popup_title')).toBe('Add hours for a country');
@@ -250,12 +255,12 @@ describe('Offer SMS hours: add or change', () => {
 		popup.country.set('CO');
 		await click('#h_on_1');
 		expect(text('.invalid-feedback')).toContain('Each day that sends needs a start and a later end');
-		await type('#h_from_1_0', '09:00');
-		await type('#h_to_1_0', '12:00');
+		await pickTime('#h_from_1_0', '09:00');
+		await pickTime('#h_to_1_0', '12:00');
 		await click('#h_break_1');
 		expect(popup.timesWrong()).toBe(true);
-		await type('#h_from_1_1', '13:00');
-		await type('#h_to_1_1', '18:00');
+		await pickTime('#h_from_1_1', '13:00');
+		await pickTime('#h_to_1_1', '18:00');
 		expect(popup.draft()?.windows).toEqual([...all(540, 720, [1]), ...all(780, 1080, [1])]);
 		await click('#h_break_1');
 		await settle();
@@ -305,7 +310,7 @@ describe('Offer SMS hours: add or change', () => {
 		);
 	});
 
-	it('opens India’s row and a season as they were written, and names no default on a day without one', async () => {
+	it('opens India’s row as it was written', async () => {
 		const india = await setup(
 			row({ key: 'IN-1', country: 'IN', locked: true, basis: null, sourceTitle: null, sourceLink: null }),
 		);
@@ -313,6 +318,9 @@ describe('Offer SMS hours: add or change', () => {
 		expect(india.popup.source()).toBe('The whole source text');
 		expect(india.popup.link()).toBe('');
 		expect(india.text('.alert-info')).toContain('Used as written: these hours are set by law.');
+	});
+
+	it('opens a season as it was written, and names no default on a day without one', async () => {
 		const season = await setup(row({ season: 'Ramadan', from: '2027-02-07', to: '2027-03-09' }), {
 			page: { ...page, rows: [row({ key: 'default-0', country: null, to: '2026-12-31' })] },
 		});
@@ -321,13 +329,13 @@ describe('Offer SMS hours: add or change', () => {
 	});
 
 	it('names the default in force today for a rule that took effect before the first default', async () => {
-		const { popup, el, click, type, pick, text, gateway } = await setup(null, {
+		const { popup, el, click, pickTime, pick, text, gateway } = await setup(null, {
 			page: { ...page, rows: [DEFAULT] },
 		});
 		popup.country.set('CO');
 		await click('#h_on_1');
-		await type('#h_from_1_0', '09:00');
-		await type('#h_to_1_0', '12:00');
+		await pickTime('#h_from_1_0', '09:00');
+		await pickTime('#h_to_1_0', '12:00');
 		// The country has no hours of its own yet, so its first ones may be as old as its law.
 		await pick('#h_from', '2023-10-10');
 		expect(saidBy(el.querySelector('#h_from'))).toEqual({ day: 'Tue, 10 Oct 2023', why: undefined });

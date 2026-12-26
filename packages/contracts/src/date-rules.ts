@@ -58,6 +58,8 @@ export const DateWhy = z.enum([
 	/** A plan can't start in the past. */
 	'before_now',
 	'beyond_horizon',
+	/** What is entered a year at a time, once that year is known: further than the end of next year is a slip in typing. */
+	'beyond_next_year',
 	'under_age',
 	/** Further back than the person's rights let them date an entry. */
 	'past_role_limit',
@@ -156,6 +158,17 @@ export const DateEvent = z.enum([
 	'afterJoining',
 	/** The last day of the financial year an income-tax regime was chosen for. */
 	'taxYearEnd',
+	/** What the books already hold: their first entry, and the day after their opening balances. */
+	'firstEntry',
+	'afterOpening',
+	/** The day the books start as it is set, which only an Administrator moves earlier. */
+	'booksStartSet',
+	/** The first day a new partnership deed can start: the day after the one in force began. */
+	'afterDeed',
+	/** The first day new payroll rules can start: the day after the last month whose payroll is approved. */
+	'afterApprovedMonth',
+	/** The first day of the version of the payroll rules a holiday stands in. */
+	'rulesStart',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -281,16 +294,27 @@ export const TRANSFER_DATE_FIELDS = [
 ] as const;
 /** A gift card set to go at a moment of its buyer's choosing, picked in the shop. */
 export const GIFT_CARD_DATE_FIELDS = ['giftCard.sendAt'] as const;
-/** Facts about a person on the payroll, and the day their opening leave was counted on. */
+/**
+ * Facts about a person on the payroll: the year an income-tax declaration is for too, and the day their opening leave was
+ * counted on.
+ */
 export const EMPLOYEE_DATE_FIELDS = [
 	'employee.joinedOn',
 	'employee.leftOn',
 	'employee.dateOfBirth',
+	'employee.taxYear',
 	'employee.regimeChosenOn',
 	'employee.leaveAsOf',
 ] as const;
 /** The day a pay change starts (one person's, or a cycle's for many), and the day that says who a cycle is for. */
 export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore'] as const;
+/** Settings › Payroll rules: a version's first day, a State's wage notice and holiday, and the joining day the leave rules are tried on. */
+export const PAYROLL_RULES_DATE_FIELDS = [
+	'payrollRules.from',
+	'payrollRules.wagesFrom',
+	'payrollRules.holiday',
+	'payrollRules.triedJoiningOn',
+] as const;
 /**
  * A person's attendance: a past day they ask to have put right, one somebody else changes, leave asked for oneself and
  * for another, and a day marked for a whole location (closed, or worked as an extra day). Their own calendars draw them.
@@ -328,7 +352,8 @@ export const PAGE_DATE_FIELDS = [
 ] as const;
 /**
  * What the office plans on its other screens: a blog post's own day, a share link's and an automatic reply's days, and
- * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one.
+ * the days of a country's hours for offer SMS. The Inbox's search looks around a day, and the hours can be tried on one. A
+ * note is pinned to a day of the charts.
  */
 export const OFFICE_DATE_FIELDS = [
 	'blogPost.publishedAt',
@@ -339,7 +364,21 @@ export const OFFICE_DATE_FIELDS = [
 	'smsHours.from',
 	'smsHours.to',
 	'smsHours.tryDay',
+	'insightSeason.from',
+	'insightSeason.to',
+	'insightNote.day',
 ] as const;
+/** Gift cards: a promotional card's last day, and the season of one year in which an occasion is first in the shop. */
+export const GIFT_CARD_ADMIN_DATE_FIELDS = ['giftCard.expiresOn', 'occasionSeason.from', 'occasionSeason.to'] as const;
+/** Sales commission: the sales a rule set's version is for, the days its conditions name, and the sale it is tried on. */
+export const COMMISSION_DATE_FIELDS = [
+	'commissionRule.from',
+	'commissionRule.to',
+	'commissionRule.soldOn',
+	'commissionRule.triedOn',
+] as const;
+/** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
+export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -352,10 +391,14 @@ export const DATE_FIELD_IDS = [
 	...GIFT_CARD_DATE_FIELDS,
 	...EMPLOYEE_DATE_FIELDS,
 	...PAY_CHANGE_DATE_FIELDS,
+	...PAYROLL_RULES_DATE_FIELDS,
 	...ATTENDANCE_DATE_FIELDS,
 	...SHOP_PLAN_DATE_FIELDS,
 	...PAGE_DATE_FIELDS,
 	...OFFICE_DATE_FIELDS,
+	...GIFT_CARD_ADMIN_DATE_FIELDS,
+	...COMMISSION_DATE_FIELDS,
+	...COMPANY_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

@@ -18,6 +18,7 @@ import {
 } from '@core/commission/blocks';
 import { CommissionPicks } from '@core/commission/commission-picks';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
 	CommissionCondition,
@@ -53,7 +54,7 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
 @Component({
 	selector: 'app-crb-group',
 	templateUrl: './crb-group.html',
-	imports: [FormsModule, NgbDropdownModule, NumberDirective, Select2, TranslocoModule],
+	imports: [DateBox, FormsModule, NgbDropdownModule, NumberDirective, Select2, TranslocoModule],
 })
 export class CrbGroup {
 	private readonly transloco = inject(TranslocoService);

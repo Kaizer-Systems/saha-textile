@@ -43,6 +43,7 @@ import {
 	booksStartForPosting,
 	booksStartMoveProblem,
 	booksYearProblem,
+	companyDaysChanged,
 	entryInForce,
 	istDay,
 	kindEffects,
@@ -222,8 +223,10 @@ export class CompanyService implements OnModuleInit {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const before = await this.repository.getProfile();
 		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
+		const now = new Date();
 		await this.refuseMove(before.booksStartOn, day, actorId);
-		const at = new Date().toISOString();
+		await this.checkBooksStart(day, before.booksStartOn, 'booksStartOn', now);
+		const at = now.toISOString();
 		const next = CompanyProfile.parse({
 			...before,
 			booksStartOn: day,
@@ -245,6 +248,11 @@ export class CompanyService implements OnModuleInit {
 		if (!problem) return;
 		const first = facts.earliestEntryOn ?? facts.openingBalancesOn;
 		throw new ConflictException(accountsRefusal(problem, first ? { first } : undefined));
+	}
+
+	/** The books start among the days it may be; `path` is what the route calls it. */
+	private checkBooksStart(day: string, saved: string | null, path: string, now: Date) {
+		return checkDay(this.dates, 'company.booksStartOn', day, undefined, { saved, path, now });
 	}
 
 	/** MC-01: a year's confirmed turnover for the whole PAN, or null while it is not confirmed. */
@@ -338,11 +346,15 @@ export class CompanyService implements OnModuleInit {
 	): Promise<CompanyProfile> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const before = await this.repository.getProfile();
-		const at = new Date().toISOString();
+		const now = new Date();
+		const at = now.toISOString();
 		const kept = before?.booksStartOn ?? null;
 		const day = write.booksStartOn ?? kept ?? proposeBooksStart(await this.booksFacts()).proposed;
 		const changed = !!write.booksStartOn && write.booksStartOn !== kept;
-		if (changed) await this.refuseMove(kept, write.booksStartOn as string, actorId);
+		if (changed) {
+			await this.refuseMove(kept, write.booksStartOn as string, actorId);
+			await this.checkBooksStart(write.booksStartOn as string, kept, 'profile.booksStartOn', now);
+		}
 		const next = CompanyProfile.parse({
 			...write,
 			booksStartOn: day,
@@ -373,6 +385,8 @@ export class CompanyService implements OnModuleInit {
 			...(day ? [] : [BOOKS_START_NEEDED]),
 		];
 		if (problems.length) throw refuse(problems);
+		for (const { field, value, ...how } of companyDaysChanged(before, next))
+			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		await this.repository.saveProfile(next, expectedUpdatedAt);
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
 		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);

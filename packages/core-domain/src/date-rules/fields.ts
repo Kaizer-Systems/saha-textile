@@ -7,12 +7,13 @@ import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateW
  */
 export type DateFloor = 'books' | 'books_eve' | 'now' | 'records';
 /**
- * `now`: nothing after today in India. `horizon`: the company's furthest plan. `over`: a month or year that is over, from
- * the day after its last one: a lock, a year's close, a return. Its last day is still running, and shutting the month at
- * noon would leave that afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
+ * `now`: nothing after today in India. `horizon`: the company's furthest plan. `next_year`: the end of the next calendar
+ * year, for a list entered a year at a time. `over`: a month or year that is over, from the day after its last one: a
+ * lock, a year's close, a return. Its last day is still running, and shutting the month at noon would leave that
+ * afternoon's sales with no open month. `last_day`: from its own last day, for an entry or a run
  * that is dated that day (a month's depreciation, its payroll).
  */
-export type DateCeiling = 'now' | 'horizon' | 'over' | 'last_day';
+export type DateCeiling = 'now' | 'horizon' | 'next_year' | 'over' | 'last_day';
 
 export interface DateMeaningRule {
 	floor: DateFloor | null;
@@ -460,12 +461,14 @@ const GIFT_CARD_FIELDS = {
 
 /**
  * A person on the payroll. A joining or a leaving may lie ahead (an offer, a notice), as far as plans go; what else limits
- * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier.
+ * them is the person's own (core `employeeDays`). A birth and a chosen tax regime are facts of today or earlier. A year's
+ * tax is declared for the running year or, ahead, for the next: income tax's own year, whichever month the books start in.
  */
 const EMPLOYEE_FIELDS = {
 	'employee.joinedOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'employee.leftOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'employee.dateOfBirth': { meaning: 'identity', grain: 'day', ceiling: 'now', opensYearsBack: 25 },
+	'employee.taxYear': { meaning: 'validity', grain: 'year' },
 	'employee.regimeChosenOn': { meaning: 'identity', grain: 'day', floor: 'records', ceiling: 'now' },
 	'employee.leaveAsOf': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
@@ -482,6 +485,23 @@ const PAY_CHANGE_FIELDS = {
 		codes: { before_event: 'revision_not_after_last', after_event: 'revision_after_leaving' },
 	},
 	'payChange.joinedBefore': { meaning: 'view', grain: 'day', floor: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * The payroll rules. A law is entered as soon as it is known, however far ahead it starts; a wage notice may have been in
+ * force long before, and months already run stay as they were paid.
+ */
+const PAYROLL_RULES_FIELDS = {
+	'payrollRules.from': {
+		meaning: 'ruledata',
+		grain: 'day',
+		codes: { before_event: 'payroll_rules_before_approved' },
+	},
+	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// In December the whole list of the next year is entered.
+	'payrollRules.holiday': { meaning: 'ruledata', grain: 'day', ceiling: 'next_year' },
+	// The example is somebody with a year behind them: who joined today has earned no leave yet.
+	'payrollRules.triedJoiningOn': { meaning: 'view', grain: 'day', floor: null, ceiling: null, opensYearsBack: 1 },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
@@ -546,6 +566,47 @@ const OFFICE_FIELDS = {
 	'smsHours.from': { meaning: 'ruledata', grain: 'day' },
 	'smsHours.to': { ...ENDS, grain: 'day', ceiling: null },
 	'smsHours.tryDay': { meaning: 'ruledata', grain: 'day' },
+	// A festival of any past year, for comparing with; the next one as far ahead as plans go.
+	'insightSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'insightSeason.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	// Pinned to a day of the charts, which show nothing before the books and nothing to come.
+	'insightNote.day': { meaning: 'event', grain: 'day', shut: null, roleLimit: false },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so it has no
+ * last. A season is limited only for one year: one that comes back every year is made of days and months.
+ */
+const GIFT_CARD_ADMIN_FIELDS = {
+	'giftCard.expiresOn': {
+		meaning: 'validity',
+		grain: 'day',
+		floor: 'now',
+		codes: { before_now: 'gift_card_expiry_past' },
+	},
+	'occasionSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'occasionSeason.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * Sales commission. A version is for the sales of its days: any past ones, since a sale of long ago still finds its rule,
+ * and ahead as far as plans go. A condition may name any day at all, and a sale be tried on any.
+ */
+const COMMISSION_FIELDS = {
+	'commissionRule.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'commissionRule.to': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'commissionRule.soldOn': { meaning: 'validity', grain: 'day' },
+	'commissionRule.triedOn': { meaning: 'view', grain: 'day', floor: null, ceiling: null },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
+/**
+ * The company's own facts. Its books may be set up to start some months ahead; a deed and a director's first day are what
+ * was agreed or signed, however long ago.
+ */
+const COMPANY_FIELDS = {
+	'company.booksStartOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'company.deedFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	'company.directorSince': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Every date field and its rule. A field id with no rule here does not compile. */
@@ -561,10 +622,14 @@ export const DATE_FIELDS = {
 	...GIFT_CARD_FIELDS,
 	...EMPLOYEE_FIELDS,
 	...PAY_CHANGE_FIELDS,
+	...PAYROLL_RULES_FIELDS,
 	...ATTENDANCE_FIELDS,
 	...SHOP_PLAN_FIELDS,
 	...PAGE_FIELDS,
 	...OFFICE_FIELDS,
+	...GIFT_CARD_ADMIN_FIELDS,
+	...COMMISSION_FIELDS,
+	...COMPANY_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

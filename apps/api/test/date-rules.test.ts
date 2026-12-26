@@ -11,6 +11,7 @@ import {
 	type JournalVoucher,
 	type Order,
 	type PayrollAdvance,
+	type PayrollRun,
 	type PeriodLock,
 	type Shipment,
 } from '@saha-textile/contracts';
@@ -58,6 +59,7 @@ import {
 	supplierNoteFacts,
 } from '../src/date-rules/records-books';
 import { agreementEnd, BusinessDateRecords } from '../src/date-rules/records-business';
+import { CompanyDateRecords } from '../src/date-rules/records-company';
 import { GiftCardDateRecords } from '../src/date-rules/records-gift-cards';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
@@ -143,6 +145,12 @@ const BOOKS_PAPERS: Record<string, object> = {
 /** A store that finds one record by its id, by whatever name its method goes. */
 const kept = <M extends string>(method: M, papers: Record<string, object>) =>
 	({ [method]: async (id: string) => papers[id] ?? null }) as Record<M, (id: string) => Promise<never>>;
+/** March's payroll is paid, April's approved, May's still a draft. */
+const RUNS = [
+	{ month: '2026-04', status: 'approved' },
+	{ month: '2026-03', status: 'paid' },
+	{ month: '2026-05', status: 'draft' },
+] as PayrollRun[];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
 const everywhere: PlaceReach = { see: EVERY_PLACE, act: EVERY_PLACE };
@@ -258,6 +266,7 @@ function setup(
 		new PayrollDateRecords(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+			{ list: async () => RUNS },
 		),
 		new OrderPaperDateRecords(
 			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
@@ -274,9 +283,11 @@ function setup(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
 			{ workingAges: async () => ({ youngest: [], adult: [], own: null }) },
+			{ get: async () => null },
 		),
 		new AttendanceDateRecords(),
 		new ShopPlanDateRecords(),
+		new CompanyDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};
@@ -533,6 +544,26 @@ describe('the read a calendar makes when it opens', () => {
 			await expect(
 				ask({ field: 'attendance.extraDay', ...(record ? { record } : {}) }, everywhere, clerk),
 			).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('starts new payroll rules after the last approved month, and lets a wage notice or an example be of any day', async () => {
+		const locker = person('accounts.lock');
+		const from = await ask({ field: 'payrollRules.from' }, everywhere, locker);
+		// A law may be entered however far ahead it starts.
+		expect([from.first, from.last, from.opensOn]).toEqual([
+			{ on: '2026-05-01', why: 'before_event', event: 'afterApprovedMonth' },
+			null,
+			'2026-05-08',
+		]);
+		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
+		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		const holiday = await ask({ field: 'payrollRules.holiday' }, everywhere, locker);
+		expect([holiday.first, holiday.last]).toEqual([null, { on: '2027-12-31', why: 'beyond_next_year' }]);
+		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);
+		expect([example.first, example.last, example.opensOn]).toEqual([null, null, '2025-05-08']);
+		await expect(ask({ field: 'payrollRules.from' }, everywhere, person('payroll.post'))).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
 	});
 
 	it('answers nobody without a right to the field’s own screen', async () => {

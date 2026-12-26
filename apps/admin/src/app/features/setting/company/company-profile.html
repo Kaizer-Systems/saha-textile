@@ -9,7 +9,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="co_save"
-			[disabled]="saving() || problems().length > 0"
+			[disabled]="saving() || problems().length > 0 || dayRefused()"
 			(click)="save()"
 		>
 			{{ (booksSetUp() ? 'save' : 'co_save_set_up') | transloco }}
@@ -235,13 +235,15 @@
 							>
 								{{ 'co_books_start' | transloco }}
 							</label>
-							<input
-								class="form-control"
-								type="date"
-								id="co_books_start"
+							<app-date-box
+								field="company.booksStartOn"
+								boxId="co_books_start"
+								[value]="f.booksStartOn ?? ''"
+								(valueChange)="set('booksStartOn', $event || null)"
+								[saved]="query.data()?.booksStartOn"
+								[follows]="startDays().follows"
+								[precedes]="startDays().precedes"
 								[disabled]="!canEdit()"
-								[ngModel]="f.booksStartOn ?? ''"
-								(ngModelChange)="set('booksStartOn', $event || null)"
 							/>
 							<small class="help-text d-block">{{ 'co_books_start_help' | transloco }}</small>
 							@if (!f.booksStartOn && booksStart.data()?.proposed) {
@@ -417,13 +419,13 @@
 							>
 								{{ 'co_deed_from' | transloco }}
 							</label>
-							<input
-								class="form-control form-control-sm"
-								id="co_deed_from"
-								type="date"
+							<app-date-box
+								field="company.deedFrom"
+								boxId="co_deed_from"
+								[value]="f.deedFrom ?? ''"
+								(valueChange)="set('deedFrom', $event || null)"
+								[saved]="query.data()?.deedFrom"
 								[disabled]="!canEdit() || f.earlierDeeds.length > 0"
-								[ngModel]="f.deedFrom"
-								(ngModelChange)="set('deedFrom', $event || null)"
 							/>
 						</div>
 						@if (canEdit()) {
@@ -435,18 +437,18 @@
 								{{ 'co_new_deed' | transloco }}
 							</label>
 							<div class="d-flex gap-2">
-								<input
-									class="form-control form-control-sm"
-									id="co_new_deed_on"
-									type="date"
-									[ngModel]="newDeedOn()"
-									(ngModelChange)="newDeedOn.set($event)"
+								<app-date-box
+									#newDeed
+									field="company.deedFrom"
+									boxId="co_new_deed_on"
+									[(value)]="newDeedOn"
+									[follows]="newDeedAfter()"
 								/>
 								<button
 									type="button"
 									class="btn btn-outline btn-sm text-nowrap"
 									id="co_new_deed_start"
-									[disabled]="!newDeedOn() || (!!f.deedFrom && newDeedOn() <= f.deedFrom)"
+									[disabled]="!newDeedOn() || newDeed.invalid()"
 									(click)="startNewDeed()"
 								>
 									{{ 'co_new_deed_start' | transloco }}
@@ -696,13 +698,16 @@
 							/>
 						</div>
 						<div class="col-md-3">
-							<input
-								class="form-control"
-								type="date"
-								[attr.aria-label]="'co_since' | transloco"
+							<app-date-box
+								field="company.directorSince"
+								[boxId]="'co_since_' + d.id"
+								[label]="'co_since' | transloco"
+								[value]="d.since"
+								(valueChange)="patchDirector(d.id, { since: $event })"
+								[saved]="savedSince().get(d.id)"
+								[filled]="true"
+								[required]="true"
 								[disabled]="!canEdit()"
-								[ngModel]="d.since"
-								(ngModelChange)="patchDirector(d.id, { since: $event })"
 							/>
 						</div>
 						<div class="col-md-2">

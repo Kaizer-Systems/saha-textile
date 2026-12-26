@@ -282,4 +282,23 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 		expect([await hdfc(), (await person(bina))?.advanceDueINR]).toEqual([held, 0]);
 		expect((await shop.trial(TODAY))['staff_advance']).toBeUndefined();
 	});
+
+	it('writes each payment’s own day into its line of the edit log, and how many days later it was keyed', async () => {
+		const lines = await getMongoose()
+			.connection.collection('auditLogs')
+			.find({ 'metadata.lateKind': 'money' })
+			.sort({ createdAt: 1 })
+			.toArray();
+		expect(lines.map(({ action, metadata }) => [action, metadata['date'], metadata['keyedLate']])).toEqual(
+			[
+				// The salary, the bonus, the tax, the advance, and its two parts paid back; keyed on 1 December.
+				['2026-11-30', 1],
+				[TODAY, 0],
+				[TODAY, 0],
+				['2026-11-12', 19],
+				['2026-11-12', 19],
+				[TODAY, 0],
+			].map((said) => ['accounts.voucher.post', ...said]),
+		);
+	});
 });

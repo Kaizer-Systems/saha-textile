@@ -9,6 +9,7 @@ import {
 	signal,
 	untracked,
 	viewChild,
+	viewChildren,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -49,6 +50,7 @@ import { FmPhone } from '@features/media/file-manager/fm-phone';
 import { commissionMoney } from '@features/payroll/commission-page';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { type CrbLists } from './crb-group';
@@ -104,6 +106,7 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 	// The products and sale events its conditions pick from: one list source for this page's blocks.
 	providers: [CommissionPicks],
 	imports: [
+		DateBox,
 		FormFields,
 		FormsModule,
 		RouterLink,
@@ -224,6 +227,13 @@ export class CommissionRuleBuilder {
 	readonly errors = computed(() => this.check().issues.filter((issue) => issue.severity === 'error'));
 	readonly warnings = computed(() => this.check().issues.filter((issue) => issue.severity === 'warning'));
 	readonly errorIds = computed(() => new Set(this.errors().map((issue) => issue.blockId)));
+	/** The days of the version in force now: they stay good while nobody changes them. */
+	readonly live = computed(
+		() => this.detail()?.versions.find(({ version }) => version === this.detail()?.ruleSet.activeVersion)?.inForce,
+	);
+	private readonly dateBoxes = viewChildren(DateBox);
+	/** A day that can't be used says so under its box. A draft may keep it; no version goes live with it. */
+	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
 	readonly hasResult = computed(() => hasCommissionResult(this.body()));
 	readonly canUndo = computed(() => this.past().length > 0);
 	readonly canRedo = computed(() => this.future().length > 0);
@@ -490,7 +500,7 @@ export class CommissionRuleBuilder {
 
 	/** Saves, then makes the saved copy the new active version. */
 	async activate(accept: CommissionTestSaleChange[] = []): Promise<void> {
-		if (!this.check().canActivate || !this.canActivate()) return;
+		if (!this.check().canActivate || this.dayRefused() || !this.canActivate()) return;
 		if (this.dirty() && !(await this.save(true))) return;
 		this.busy.set(true);
 		try {
@@ -568,7 +578,7 @@ export class CommissionRuleBuilder {
 	/** "Make version N active?": the theme's confirmation, naming how the saved test sales stand. */
 	async confirmActivate(): Promise<void> {
 		const detail = this.detail();
-		if (!detail || !this.check().canActivate) return;
+		if (!detail || !this.check().canActivate || this.dayRefused()) return;
 		const changed = this.changedSales();
 		const accepted = this.accepted();
 		if (changed.length > 0 && !accepted) {

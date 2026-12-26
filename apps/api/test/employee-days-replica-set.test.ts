@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MongoEmployeeRepository } from '@saha-textile/adapters-db-mongo';
-import { AdvanceGive, DateRulesWrite, EmployeeEdit, EmployeeWrite } from '@saha-textile/contracts';
+import { MongoEmployeeRepository, MongoPayrollRunRepository } from '@saha-textile/adapters-db-mongo';
+import { AdvanceGive, DateRulesWrite, EmployeeEdit, EmployeeWrite, PayrollRun } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -118,6 +118,42 @@ describe.skipIf(!canRun())('the days of a person on the payroll', { timeout: 90_
 		expect(await stored(id)).toMatchObject({ joinedOn: START, leftOn: null });
 		expect(await refusedDay(change(id, { leftOn: '2027-01-31' }))).toBe('taken');
 		expect((await stored(id))?.leftOn).toBe('2027-01-31');
+	});
+
+	it('takes a declaration for last year until payroll keeps its March as approved', async () => {
+		const runs = new MongoPayrollRunRepository();
+		const at = '2026-04-01T05:00:00.000Z';
+		const march = PayrollRun.parse({
+			id: 'run_march_2026',
+			month: '2026-03',
+			status: 'draft',
+			rows: [],
+			rulesFrom: '2025-04-01',
+			createdAt: at,
+			updatedAt: at,
+			version: 0,
+		});
+		const declared = (rentMonthlyINR: number) => ({
+			joinedOn: '2026-03-02',
+			taxDeclarations: [{ year: '2025-26', regime: 'old', rentMonthlyINR }],
+		});
+		// No payroll of March yet, then only a draft of it.
+		const { id } = await hire('Kabir Sen', declared(9_000));
+		const kept = await runs.save(march, null);
+		expect(await refusedDay(hire('Nila Bose', declared(8_000)))).toBe('taken');
+		await runs.save({ ...kept, status: 'approved' }, kept.version);
+		expect(await refusedDay(hire('Tuli Dey', declared(7_000)))).toEqual({
+			code: 'date_before_now',
+			path: 'taxDeclarations.0.year',
+			field: 'employee.taxYear',
+			sent: '2025-26',
+			first: '2026-27',
+			last: '2027-28',
+		});
+		expect((await staff.list()).some(({ name }) => name === 'Tuli Dey')).toBe(false);
+		// The one on file is still put right, for Form 16.
+		expect(await refusedDay(change(id, declared(9_500)))).toBe('taken');
+		expect((await stored(id))?.taxDeclarations).toMatchObject([{ year: '2025-26', rentMonthlyINR: 9_500 }]);
 	});
 
 	it('of two copies that change the joining and the leaving past each other, one is refused', async () => {

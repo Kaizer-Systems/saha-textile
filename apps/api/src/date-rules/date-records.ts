@@ -6,6 +6,7 @@ import type { PlaceKind } from '../locations/place.decorator';
 import { AttendanceDateRecords } from './records-attendance';
 import { BooksDateRecords } from './records-books';
 import { BusinessDateRecords } from './records-business';
+import { CompanyDateRecords } from './records-company';
 import { GiftCardDateRecords } from './records-gift-cards';
 import { MoneyDateRecords } from './records-money';
 import { OrderPaperDateRecords } from './records-order-papers';
@@ -53,6 +54,7 @@ export class DateRecords {
 		@Inject(PeopleDateRecords) people: Pick<PeopleDateRecords, 'readers'>,
 		@Inject(AttendanceDateRecords) attendance: Pick<AttendanceDateRecords, 'readers'>,
 		@Inject(ShopPlanDateRecords) shopPlans: Pick<ShopPlanDateRecords, 'readers'>,
+		@Inject(CompanyDateRecords) company: Pick<CompanyDateRecords, 'readers'>,
 	) {
 		this.byField = {
 			...orders.readers,
@@ -67,6 +69,7 @@ export class DateRecords {
 			...people.readers,
 			...attendance.readers,
 			...shopPlans.readers,
+			...company.readers,
 		};
 	}
 

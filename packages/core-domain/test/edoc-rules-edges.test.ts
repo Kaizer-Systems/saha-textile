@@ -98,6 +98,9 @@ describe('government dates and windows', () => {
 		expect(fromGovDateTime('22/11/2026 12:05 PM')).toBe('2026-11-22T06:35:00.000Z');
 		expect(fromGovDateTime('22/11/2026 16:05')).toBe('2026-11-22T10:35:00.000Z');
 		expect(fromGovDateTime('next Tuesday')).toBeNull();
+		// A day or an hour that doesn't exist is no moment: it never rolls over to the next day or month.
+		for (const text of ['31/02/2026 04:31:00 PM', '2026-13-01 10:00:00', '22/11/2026 25:00', '11/22/2026 10:00'])
+			expect(fromGovDateTime(text)).toBeNull();
 	});
 
 	it('gives over-dimension cargo a day per 20 km, and opens cancelling for 24 hours', () => {

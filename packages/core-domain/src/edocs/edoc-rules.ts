@@ -6,7 +6,15 @@ import { roundMoney } from '../pricing/money';
 import { entriesInForce, entryInForce, entryTestedOn } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
-import { addDays, daysBetween, firstMomentAfter, istDay } from '../days/days';
+import {
+	addDays,
+	dayMonthYear,
+	daysBetween,
+	firstMomentAfter,
+	isRealDay,
+	istDay,
+	readDayMonthYear,
+} from '../days/days';
 
 /**
  * E-invoice and e-way bill rules (accounts brief addendum 2; owner 23 Nov 2026). Pure: the API builds the
@@ -80,11 +88,8 @@ const r2 = (value: number): number => roundMoney(value);
 
 /** 2026-11-22 → 22/11/2026 (the government's date format). */
 export function toGovDate(isoDate: string): string {
-	const [y, m, d] = isoDate.slice(0, 10).split('-');
-	return `${d}/${m}/${y}`;
+	return dayMonthYear(isoDate, '/');
 }
-
-const IST_MINUTES = 330;
 
 /**
  * The government's date-times are Indian time: "2026-11-22 16:31:04" (e-invoice) or
@@ -93,22 +98,18 @@ const IST_MINUTES = 330;
 export function fromGovDateTime(value: string | null | undefined): string | null {
 	if (!value) return null;
 	const text = value.trim().replace(/\s+/g, ' ');
-	let y: number, mo: number, d: number, h: number, mi: number, s: number;
-	let match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text);
-	if (match) {
-		[y, mo, d, h, mi, s] = [+match[1]!, +match[2]!, +match[3]!, +match[4]!, +match[5]!, +(match[6] ?? 0)];
-	} else {
-		match = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?: ?([AP]M))?$/i.exec(text);
-		if (!match) return null;
-		[d, mo, y, h, mi, s] = [+match[1]!, +match[2]!, +match[3]!, +match[4]!, +match[5]!, +(match[6] ?? 0)];
-		const half = match[7]?.toUpperCase();
-		if (half === 'PM' && h < 12) h += 12;
-		if (half === 'AM' && h === 12) h = 0;
-		// "23:59:00 PM" in the examples: a 24-hour time with a stray suffix stays as it is.
-	}
-	// Every part is digits by the patterns above, so the time is always a number.
-	const utc = Date.UTC(y, mo - 1, d, h, mi, s) - IST_MINUTES * 60_000;
-	return new Date(utc).toISOString();
+	const match =
+		/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text) ??
+		/^(\d{2}\/\d{2}\/\d{4}) (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?: ?([AP]M))?$/i.exec(text);
+	if (!match) return null;
+	const [, date = '', hours, minutes, seconds = '00', half] = match;
+	const day = readDayMonthYear(date) ?? date;
+	let hour = Number(hours);
+	if (half?.toUpperCase() === 'PM' && hour < 12) hour += 12;
+	if (half?.toUpperCase() === 'AM' && hour === 12) hour = 0;
+	// "23:59:00 PM" in the examples: a 24-hour time with a stray suffix stays as it is.
+	const at = Date.parse(`${day}T${String(hour).padStart(2, '0')}:${minutes}:${seconds}+05:30`);
+	return isRealDay(day) && !Number.isNaN(at) ? new Date(at).toISOString() : null;
 }
 
 /**

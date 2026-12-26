@@ -8,6 +8,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { gstinProblem, OUTSIDE_INDIA_STATE } from '../company/gst-identity';
+import { dayMonthYear } from '../days/days';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
 import { documentQuantity } from '../invoicing/tax-invoice-rules';
 import { entryInForce } from '../templates/rule-lookup';
@@ -496,7 +497,7 @@ export function gstr1(input: Gstr1Input) {
 }
 
 /** `dd-mm-yyyy`, as the portal writes days. */
-const portalDay = (day: string) => `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}`;
+const portalDay = (day: string) => dayMonthYear(day, '-');
 const itms = (doc: Document) =>
 	rateItems(doc).map((item, index) => ({
 		num: index + 1,

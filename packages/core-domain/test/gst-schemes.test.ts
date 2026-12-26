@@ -455,12 +455,8 @@ describe('the input service distributor', () => {
 			],
 		});
 		expect(parseGstr6a({ gstin: '19AAACS1234K1ZD', fp: '112026' }).lines).toEqual([]);
-		expect(
-			parseGstr6a({ gstin: '19AAACS1234K1ZD', fp: '112026', b2b: [{ inv: [{ inum: '1' }] }] }).lines[0],
-		).toMatchObject({
-			supplierGstin: '',
-			date: '',
-		});
+		const bare = { gstin: '19AAACS1234K1ZD', fp: '112026', b2b: [{ inv: [{ inum: '1', idt: '29-02-2028' }] }] };
+		expect(parseGstr6a(bare).lines[0]).toMatchObject({ supplierGstin: '', date: '2028-02-29' });
 	});
 
 	it('refuses a file without a GSTIN and month, and a party or document it can’t read', () => {
@@ -471,6 +467,11 @@ describe('the input service distributor', () => {
 		expect(() => parseGstr6a({ ...file, cdn: [{ nt: [{ nt_dt: '01-11-2026' }] }] })).toThrow(
 			'gstr6a_line_unreadable',
 		);
+		// A document without a day, or with one no calendar has, would go into the return dated wrongly.
+		for (const idt of [undefined, '', '11-29-2026', '29-02-2027', '2026-02-30'])
+			expect(() => parseGstr6a({ ...file, b2b: [{ inv: [{ inum: '1', idt }] }] })).toThrow(
+				'gstr6a_line_unreadable',
+			);
 	});
 
 	const line = (kind: Gstr6aLine['kind'], number: string, igst: number, cgst: number, sgst: number): Gstr6aLine => ({

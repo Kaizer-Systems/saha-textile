@@ -5,7 +5,7 @@ import { entryInForce } from '../templates/rule-lookup';
 import { anyHead, settleDocument, type Rule37Bill, type Rule37Reversal } from './credit-moves';
 import { financialYear } from './gst-calendar';
 import { billsForNote, noteCandidates, onlyBillOf, type NoteTie } from './supplier-note-ties';
-import { monthPlus } from '../days/days';
+import { monthPlus, readDayMonthYear } from '../days/days';
 
 /**
  * GSTR-2B against our purchases (accounts brief G5). Pure: the 2B file downloaded from the GST portal is read into
@@ -151,11 +151,8 @@ const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const money = (value: unknown): number =>
 	typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 100) : 0;
-/** `dd-mm-yyyy` → `yyyy-mm-dd`; anything else is unreadable. */
-const isoDay = (value: unknown): string | null => {
-	const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(text(value));
-	return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
-};
+/** `dd-mm-yyyy` → `yyyy-mm-dd`; anything else, or a day no calendar has, is unreadable. */
+const isoDay = (value: unknown): string | null => readDayMonthYear(text(value));
 /** `MMYYYY` → `YYYY-MM`. */
 const isoMonth = (value: unknown): string | null => {
 	const match = /^(0[1-9]|1[0-2])(\d{4})$/.exec(text(value));

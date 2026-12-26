@@ -16,6 +16,8 @@ import {
 	indiaStampOf,
 	indiaMoment,
 	isRealDay,
+	dayMonthYear,
+	readDayMonthYear,
 	istDay,
 	istDayBounds,
 	monthEnd,
@@ -200,4 +202,21 @@ describe('days', () => {
 	])('%s to %s is one whole year: %s', (from, to, whole) => {
 		expect(wholeYear(from, to)).toBe(whole);
 	});
+});
+
+describe('a day written day first, as the Government’s portals write it', () => {
+	it('is written with a dash or a slash, and read back from either', () => {
+		expect([dayMonthYear('2028-02-29', '-'), dayMonthYear('2026-04-01', '/')]).toEqual([
+			'29-02-2028',
+			'01/04/2026',
+		]);
+		expect([readDayMonthYear('29-02-2028'), readDayMonthYear('01/04/2026')]).toEqual(['2028-02-29', '2026-04-01']);
+	});
+
+	it.each(['29-02-2027', '04/13/2026', '31-04-2026', '00-01-2026', '1-4-2026', '2026-04-01', '01-04-26', ''])(
+		'is no day when the calendar has none, or it is written otherwise: "%s"',
+		(text) => {
+			expect(readDayMonthYear(text)).toBeNull();
+		},
+	);
 });

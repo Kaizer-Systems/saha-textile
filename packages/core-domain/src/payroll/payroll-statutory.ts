@@ -3,7 +3,7 @@
  * charges, the West Bengal labour welfare fund, the gratuity provision, salary structure templates, payslip lines,
  * statutory due dates, the files each portal takes, and an advance's recovery schedule. Money is paise.
  */
-import { dayOfMonth, monthPlus } from '../days/days';
+import { dayMonthYear, dayOfMonth, monthPlus } from '../days/days';
 
 import { codeWages, structureTotal, type SalaryStructure } from './payroll-rules';
 
@@ -312,7 +312,7 @@ export function esicFile(
 			r.paidDays,
 			whole(r.grossPaise),
 			r.leftOn ? 2 : 0,
-			r.leftOn ? `${r.leftOn.slice(8, 10)}/${r.leftOn.slice(5, 7)}/${r.leftOn.slice(0, 4)}` : '',
+			r.leftOn ? dayMonthYear(r.leftOn, '/') : '',
 		]),
 	);
 }

@@ -177,8 +177,8 @@ Stock, open bills and fixed assets are not read from the file. Stock comes in th
 Opening stock tells the system what is on the shelves and what it cost, so that profit and stock value are right from the first day. The products must exist first ([Add a product and put it on sale](./add-a-product-and-put-it-on-sale.md)).
 
 1. Open **Purchases › Opening stock** and press **Download template**.
-2. Fill the sheet, one row per SKU: the SKU, the quantity (pieces, or metres in steps of 0.1 for fabric sold by the metre), the cost each as in the books, the day it was received and a note.
-3. Press **Upload filled sheet**. The page sorts the rows into **Ready**, **Cost missing**, **Unknown SKU** and **Already has stock**.
+2. Fill the sheet, one row per SKU: the SKU, the quantity (pieces, or metres in steps of 0.1 for fabric sold by the metre), the cost each as in the books, the day it was received and a note. The day lies before the first day of the books (step 1); left empty, it is the day before the books start.
+3. Press **Upload filled sheet**. The page sorts the rows into **Ready**, **Cost missing**, **Unknown SKU** and **Already has stock**. A row with a day on or after the first day of the books reads **Date wrong**: enter those goods on a purchase entry.
 4. Put the rows right: type a missing cost in the row, or correct the sheet and upload it again.
 5. When every row is **Ready**, press the **Post** button under the table.
 

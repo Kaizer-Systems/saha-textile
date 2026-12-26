@@ -20,7 +20,9 @@ export function dayInWords(day: string): string {
 	return `${WEEKDAYS[at.getUTCDay()]}, ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 }
 
-export const calendar = (page: Page): Locator => page.locator('[ngbDropdownMenu].show', { has: page.locator('b') });
+/** Known by the line that says its limits, or why a pressed day can't be: one of the two always stands there. */
+export const calendar = (page: Page): Locator =>
+	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
 
 /** Opens the calendar of the box and waits for its limits. */
 export async function openCalendar(page: Page, box: Locator): Promise<Locator> {

@@ -57,10 +57,14 @@ const AuditLogSchema = new Schema<AuditLogDoc>(
 	{ collection: 'auditLogs', timestamps: { createdAt: true, updatedAt: false } },
 );
 
-/** "What did this admin do" and "what happened to this record" are the two audit reads. */
-AuditLogSchema.index({ actorUserId: 1, createdAt: -1 });
-AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
-AuditLogSchema.index({ action: 1, createdAt: -1 });
+/**
+ * The whole trail, "what did this admin do", "what happened to this record" and "who did this". Each holds the list's own
+ * order to the end, the entry's id for entries of one moment included, so no page of it is sorted in memory.
+ */
+AuditLogSchema.index({ createdAt: -1, _id: -1 });
+AuditLogSchema.index({ actorUserId: 1, createdAt: -1, _id: -1 });
+AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1, _id: -1 });
+AuditLogSchema.index({ action: 1, createdAt: -1, _id: -1 });
 /** The retention job sweeps one tier at a time; no TTL, because the window differs by tier. */
 AuditLogSchema.index({ retentionTier: 1, createdAt: 1 });
 

@@ -358,7 +358,7 @@ export class PayrollRunPage {
 	}
 
 	/**
-	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. First whether the month can be posted today, so
+	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. First whether it can go through now (`notYet`), so
 	 * nobody answers for nothing. With edited payslips, then what changed (Cancel goes back with nothing changed), and
 	 * whether to keep the new figures as the salary from next month (No posts as edited; Yes posts and keeps them). The
 	 * answer goes with the approval: the API keeps it for the posting, whenever that comes.
@@ -366,9 +366,9 @@ export class PayrollRunPage {
 	async publish(run: PayrollRun): Promise<void> {
 		this.busy.set(true);
 		try {
-			const hold = (await firstValueFrom(this.gateway.run(this.month())))?.postHold;
-			if (hold) {
-				this.notifier.showError(this.refusal({ error: { issues: [hold] } }));
+			const notYet = await this.notYet();
+			if (notYet) {
+				this.notifier.showError(notYet);
 				return;
 			}
 			const keepFigures = await this.figuresToKeep(run);
@@ -386,6 +386,19 @@ export class PayrollRunPage {
 			this.busy.set(false);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
+	}
+
+	/**
+	 * Why Publish can't go through as the month stands at the press, which the page may have read long before: it can't
+	 * be posted yet, or the draft has gone out of date, with the people it would change for. Null when it can.
+	 */
+	private async notYet(): Promise<string | null> {
+		const now = await firstValueFrom(this.gateway.run(this.month()));
+		if (now?.postHold) return this.refusal({ error: { issues: [now.postHold] } });
+		if (!now?.outOfDate) return null;
+		const names = this.outOfDate(now);
+		const why = this.refusal('payroll_prepare_again');
+		return names ? `${why} ${this.transloco.translate('payroll_run_out_of_date_people', { names })}` : why;
 	}
 
 	/**

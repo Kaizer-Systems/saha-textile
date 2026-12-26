@@ -194,7 +194,7 @@ Every step is `POST /admin/payroll/runs/:month/step` with `to` and the run's `ve
 
 ### Publish
 
-**Publish** on a draft is Approve and Post in one press. It first asks whether the month can be posted today, by the rules Post itself follows: the month's last day has come in India, and the books take the entry. If not, it says why, asks nothing and approves nothing. Approve alone is still open before that day.
+**Publish** on a draft is Approve and Post in one press. It first reads the month again and asks two things. Can the month be posted today, by the rules Post itself follows: has its last day come in India, and do the books take the entry? And is the draft still right, or has it gone [out of date](#a-draft-that-is-out-of-date) since the page was opened? If either stops it, it says why, with the people an out-of-date draft would change for, asks nothing and approves nothing. Approve alone is still open before the month's last day.
 
 When the run holds edited payslips it then asks twice:
 

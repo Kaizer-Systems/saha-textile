@@ -157,7 +157,7 @@ describe('a minimum-wage notice', () => {
 	afterEach(() => vi.useRealTimers());
 
 	it('offers each State as its newest version has it, with the least pay in force today under each box', async () => {
-		const { find, enter, days, popup } = await notice();
+		const { find, enter, popup } = await notice();
 		expect([...(find('#wn_state')?.querySelectorAll('option') ?? [])].map(text)).toEqual([
 			'West Bengal',
 			'Maharashtra',
@@ -166,17 +166,16 @@ describe('a minimum-wage notice', () => {
 		expect(now()).toEqual(['Now ₹10,000', 'Now —', 'Now ₹12,000.5', 'Now —']);
 		await enter('#wn_state', '27');
 		expect(now()).toEqual(['Now —', 'Now —', 'Now —', 'Now —']);
-		expect([popup.state(), days.asked.map((one) => one.field)]).toEqual([
-			'27',
-			['payrollRules.noticeDated', 'payrollRules.wagesFrom'],
-		]);
+		expect(popup.state()).toBe('27');
 		expect((await notice({}, [])).popup.state()).toBe('');
 	});
 
 	it('lists who is below the new least pay once it is whole, then saves it and opens Increments', async () => {
-		const { calls, find, fill, save, enter, active, router, notifier } = await notice();
+		const { calls, days, find, fill, save, enter, active, router, notifier } = await notice();
 		expect([save().disabled, text(save()), find('#wn_below')]).toEqual([true, 'Save and open Increments', null]);
 		await fill();
+		// Each day is judged by its own rule.
+		expect(days.asked.map(({ field }) => field)).toEqual(['payrollRules.noticeDated', 'payrollRules.wagesFrom']);
 		const sent = {
 			stateCode: '19',
 			dated: '2027-02-20',

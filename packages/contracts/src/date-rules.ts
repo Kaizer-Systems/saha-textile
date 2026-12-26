@@ -105,6 +105,10 @@ export const DateEvent = z.enum([
 	'joining',
 	/** The day the oldest staff advance still owed was given. */
 	'advance',
+	/** The tax invoice an e-invoice or an e-way bill is for. */
+	'invoice',
+	/** The refund was paid: what comes back can't come before it. */
+	'refund',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -161,6 +165,15 @@ export const PAYROLL_MONEY_DATE_FIELDS = [
 	'payroll.advanceGivenOn',
 	'payroll.advanceSettledOn',
 ] as const;
+/** An order's papers from the government's portals, a refund the buyer sent back, and the counter's day. */
+export const ORDER_PAPER_DATE_FIELDS = [
+	'eInvoice.ackDate',
+	'eWayBill.generatedOn',
+	'eWayBill.validUntil',
+	'shippingBill.date',
+	'refundUndo.cameBackOn',
+	'counterSummary.date',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -168,6 +181,7 @@ export const DATE_FIELD_IDS = [
 	...BOOKS_DATE_FIELDS,
 	...AGREEMENT_DATE_FIELDS,
 	...PAYROLL_MONEY_DATE_FIELDS,
+	...ORDER_PAPER_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

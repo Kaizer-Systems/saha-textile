@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import type { Type } from '@angular/core';
@@ -13,12 +15,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { counterProblemKey } from '@core/counter/counter-refusal';
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CounterExchangePage, EXCHANGE_REASONS } from './counter-exchange';
 import { CounterSummaryPage } from './counter-summary';
+
+import type { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
 
 /** Exchange at the counter (accounts brief P3) and the counter summary (P4). */
 
@@ -65,6 +70,22 @@ const BILL = {
 	],
 };
 
+/** The summary of any day up to today by the API's clock. */
+const limits = ({ field }: DateBoundsQuery): DateBoundsView => ({
+	field,
+	meaning: 'view',
+	grain: 'day',
+	first: null,
+	last: { on: todayInIndia(), why: 'after_today' },
+	shut: [],
+	posts: [],
+	asOf: new Date().toISOString(),
+	today: todayInIndia(),
+	horizonMonths: 12,
+	staffBackDays: null,
+	opensOn: todayInIndia(),
+});
+
 function mount<T>(component: Type<T>, gateway: Record<string, unknown>, orderId: string | null = null) {
 	const router = { navigate: vi.fn(async () => true) };
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -81,6 +102,7 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, orderId:
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CounterGateway, useValue: gateway },
+			{ provide: DateRulesGateway, useValue: { bounds: (query: DateBoundsQuery) => of(limits(query)) } },
 			{
 				provide: LocationsGateway,
 				useValue: {

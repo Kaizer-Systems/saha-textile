@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
@@ -21,21 +22,24 @@ import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { RefundUndoPopup } from '@features/accounts/refund-undo-popup';
 import { BusinessReceiptPopup } from '@features/business/business-receipt-popup';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
 
 import { OrderCheckout } from './checkout/order-checkout';
 import { OrderDisputePopup } from './details/order-dispute-popup';
+import { OrderEDocPopup } from './details/order-edoc-popup';
 import { OrderPaymentPopup } from './details/order-payment-popup';
 import { OrderPaypalRefundPopup } from './details/order-paypal-refund-popup';
+import { OrderStatusPopup } from './details/order-status-popup';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 
 import type { DateBoundsQuery, DateBoundsView, DateFieldId } from '@saha-textile/contracts';
 
 /**
- * The day of money in every form of an order or a customer that asks for one, drawn as the page draws it (date rules,
- * Q7; ruling 30): picked from the calendar; the page's HTML changed by hand; a computer whose clock is a day ahead; a
+ * The day in every form of an order or a customer that asks for one (money, a parcel's own days, the government's papers),
+ * drawn as the page draws it (date rules, Q7; ruling 30): picked from the calendar; the page's HTML changed by hand; a computer whose clock is a day ahead; a
  * tab left open over midnight in India; and the API's refusal, said in words. It is 10 November 2026 in India.
  */
 const [TODAY, NEXT, YEAR_ON, PICKED] = ['2026-11-10', '2026-11-11', '2027-11-09', '2026-11-06'];
@@ -50,8 +54,13 @@ const limits = (query: DateBoundsQuery): DateBoundsView =>
 		field: query.field,
 		meaning: 'event',
 		grain: 'day',
-		first: { on: '2026-11-04', why: 'before_event', event: 'order' },
-		last: { on: today, why: 'after_today' },
+		// An e-way bill may end after today.
+		...(query.field === 'eWayBill.validUntil'
+			? { first: null, last: null }
+			: {
+					first: { on: '2026-11-04', why: 'before_event', event: 'order' },
+					last: { on: today, why: 'after_today' },
+				}),
 		shut: [],
 		posts: [],
 		asOf: today === TODAY ? LATE.toISOString() : '2026-11-10T18:40:00.000Z',
@@ -133,7 +142,10 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: AuthStore, useValue: { permissions: signal(['order.create', 'order.payment']) } },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(['order.create', 'order.payment', 'order.update', 'order.ship']) },
+			},
 			{
 				provide: DateRulesGateway,
 				useValue: {
@@ -155,6 +167,11 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 					buyerAddresses: () => of([home]),
 					checkoutQuote: () => of(priced),
 					create: save,
+					detail: () => throwError(() => new Error('offline')),
+					changeStatus: save,
+					moveParcel: save,
+					setEInvoice: save,
+					setEWayBill: save,
 				},
 			},
 			{ provide: BusinessesGateway, useValue: { openOrders: () => of([]), recordReceipt: save } },
@@ -163,6 +180,15 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 				useValue: {
 					view: () =>
 						of({ documents: [{ kind: 'creditNote', id: 'cn_1', number: 'CN/1', amountINR: 1_000 }] }),
+					refundUndoChecks: (_id: string, on = TODAY) =>
+						of({
+							on,
+							paid: true,
+							offered: ['never_left', 'came_back'],
+							entries: ['JV/1'],
+							amountINR: 1_000,
+						}),
+					undoRefund: save,
 				},
 			},
 			{
@@ -179,6 +205,7 @@ function draw<T>(component: Type<T>, language: 'en' | 'bn') {
 				provide: LocationsGateway,
 				useValue: { chip: () => throwError(() => new Error('down')), list: () => of([]) },
 			},
+			{ provide: RefundVouchersGateway, useValue: {} },
 			// No methods set up: the fixed lists stay.
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 		],
@@ -214,6 +241,31 @@ interface MoneyForm {
 const paid = ({ payment }: { payment: { payment: { receivedOn: string } } }) => payment.payment.receivedOn;
 const disputeForm = (page: OrderDisputePopup, mode: 'close' | 'recovery', over: object) =>
 	page.start(mode, detail as never, dispute(over) as never);
+/** An order that can be shipped or marked delivered; `exportShipment` when its goods go abroad. */
+const parcel = {
+	id: 'shp_1',
+	number: 'ST-2611-000001/P1',
+	status: 'shipped',
+	courierName: 'DTDC',
+	trackingNumber: 'D1',
+};
+const steps = (over: object = {}) => ({
+	order: { ...order, status: 'packed', lines: [] },
+	payments: [],
+	shipments: [parcel],
+	allowedNext: ['shipped', 'delivered'].map((to) => ({ to, allowed: true, reason: null, needs: [], tells: [] })),
+	...over,
+});
+const shipped = (page: OrderStatusPopup, over: object) => {
+	page.start(steps(over) as never);
+	page.to.set('shipped');
+	page.courierName.set('DTDC');
+	page.trackingNumber.set('D2');
+	page.billNumber.set('5512309');
+	page.portCode.set('INCCU4');
+};
+/** India's day of the moment the e-document pop-up sends. */
+const dayIn = (moment: string) => new Date(Date.parse(moment) + 330 * 60_000).toISOString().slice(0, 10);
 const FORMS: MoneyForm[] = [
 	{
 		what: 'Record payment',
@@ -275,7 +327,7 @@ const FORMS: MoneyForm[] = [
 		what: 'A refund made in PayPal',
 		box: 'ppr_date',
 		field: 'paypalRefund.date',
-		about: { record: 'ord_1', row: 'cn_1' },
+		about: { record: 'ord_1' },
 		component: OrderPaypalRefundPopup,
 		open: async (page: OrderPaypalRefundPopup) => {
 			await page.start(detail as never);
@@ -325,6 +377,98 @@ const FORMS: MoneyForm[] = [
 		},
 		day: ({ on }: { on: string }) => on,
 	},
+	{
+		what: 'A refund the buyer sent back',
+		box: 'cn_undo_on',
+		field: 'refundUndo.cameBackOn',
+		about: { record: 'cn_1' },
+		component: RefundUndoPopup,
+		open: async (page: RefundUndoPopup) => {
+			const note = {
+				id: 'cn_1',
+				number: 'CN/1',
+				date: '2026-11-05',
+				buyer: { name: 'Priya Sharma' },
+				lines: [],
+				cgstINR: 0,
+				sgstINR: 0,
+				igstINR: 0,
+				refund: { paidAt: '2026-11-04T06:00:00.000Z', method: 'upi', reference: 'UTR 1' },
+			};
+			await page.start(note as never, 'HDFC', [{ id: 'led_hdfc', name: 'HDFC' }] as never, 'led_hdfc');
+			await page.pick('came_back');
+			page.reason.set('The account was closed');
+		},
+		day: ({ on }: { on: string }) => on,
+	},
+	{
+		what: 'A parcel that leaves',
+		box: 'ship_on',
+		field: 'order.shippedOn',
+		about: { record: 'ord_1' },
+		component: OrderStatusPopup,
+		open: (page: OrderStatusPopup) => shipped(page, {}),
+		day: ({ shipped }: { shipped: { shippedOn: string } }) => shipped.shippedOn,
+	},
+	{
+		what: 'The shipping bill of a parcel going abroad',
+		box: 'ship_bill_date',
+		field: 'shippingBill.date',
+		about: { record: 'ord_1' },
+		component: OrderStatusPopup,
+		open: (page: OrderStatusPopup) => shipped(page, { exportShipment: true }),
+		day: ({ shipped }: { shipped: { export: { shippingBillDate: string } } }) => shipped.export.shippingBillDate,
+	},
+	{
+		what: 'An order delivered',
+		box: 'delivered_on',
+		field: 'order.deliveredOn',
+		about: { record: 'ord_1' },
+		component: OrderStatusPopup,
+		open: (page: OrderStatusPopup) => {
+			page.start(steps() as never);
+			page.to.set('delivered');
+		},
+		day: ({ delivered }: { delivered: { deliveredOn: string } }) => delivered.deliveredOn,
+	},
+	{
+		what: 'One parcel delivered',
+		box: 'delivered_on',
+		field: 'order.deliveredOn',
+		about: { record: 'ord_1', row: 'shp_1' },
+		component: OrderStatusPopup,
+		open: (page: OrderStatusPopup) => {
+			page.startUpdateParcel(steps() as never, parcel as never);
+			page.parcelTo.set('delivered');
+		},
+		day: ({ deliveredOn }: { deliveredOn: string }) => deliveredOn,
+	},
+	{
+		what: 'The acknowledgement of an e-invoice',
+		box: 'edoc_ack_date',
+		field: 'eInvoice.ackDate',
+		about: { record: 'ord_1' },
+		component: OrderEDocPopup,
+		open: (page: OrderEDocPopup) => {
+			page.start(order as never, 'eInvoice');
+			page.irn.set('a'.repeat(64));
+			page.ackNo.set('112');
+		},
+		day: ({ ackDate }: { ackDate: string }) => dayIn(ackDate),
+	},
+	{
+		what: 'The day an e-way bill was made',
+		box: 'edoc_generated',
+		field: 'eWayBill.generatedOn',
+		about: { record: 'ord_1' },
+		component: OrderEDocPopup,
+		open: (page: OrderEDocPopup) => {
+			page.start(order as never, 'eWayBill');
+			page.ewbNumber.set('1234 5678 9012');
+			page.validUntil.set('2026-12-01');
+		},
+		day: ({ generatedOn }: { generatedOn: string }) => dayIn(generatedOn),
+	},
 ];
 
 const NOT_YET = 'nothing was sent';
@@ -334,10 +478,13 @@ async function openForm(form: MoneyForm, language: 'en' | 'bn' = 'en') {
 	const page = fixture.componentInstance as {
 		save?: () => Promise<void>;
 		place?: () => Promise<void>;
+		confirm?: () => Promise<void>;
 		canSave?: () => boolean;
 		canSaveAbroad?: () => boolean;
 		canPlace?: () => boolean;
-		error: () => string | null;
+		ready?: () => boolean;
+		error?: () => string | null;
+		problem?: () => string | null;
 	};
 	const turn = async () => {
 		for (let i = 0; i < 6; i++) {
@@ -359,10 +506,10 @@ async function openForm(form: MoneyForm, language: 'en' | 'bn' = 'en') {
 		page,
 		box,
 		turn,
-		ready: () => (form.abroad ? page.canSaveAbroad : (page.canSave ?? page.canPlace))?.call(page),
+		ready: () => (form.abroad ? page.canSaveAbroad : (page.canSave ?? page.canPlace ?? page.ready))?.call(page),
 		/** Saves by the form's own function; the day that went out. */
 		send: async () => {
-			await (page.save ?? page.place)?.call(page);
+			await (page.save ?? page.place ?? page.confirm)?.call(page);
 			await turn();
 			const body = sent.at(-1);
 			return body ? form.day(body as never) : NOT_YET;
@@ -396,7 +543,7 @@ afterEach(() => {
 describe.each(FORMS)('$what', (form) => {
 	it('sends the day picked in the calendar, within the limits of its own record', async () => {
 		const { box, day, click, ready, send } = await openForm(form);
-		expect(asked[0]).toEqual({ field: form.field, ...form.about });
+		expect(asked).toContainEqual({ field: form.field, ...form.about });
 		expect(box().value).toBe('Tue, 10 Nov 2026');
 		click(day('Fri, 6 Nov 2026'));
 		expect(box().value).toBe('Fri, 6 Nov 2026');
@@ -457,7 +604,7 @@ describe.each(FORMS)('$what', (form) => {
 			setDateLanguage(language);
 			const { page, send } = await openForm(form, language);
 			await send();
-			const words = page.error() ?? '';
+			const words = (page.error ?? page.problem)?.call(page) ?? '';
 			expect(words).toContain(language === 'en' ? '11 Nov 2026' : '11 নভেঃ 2026');
 			expect(words).not.toContain('said in English');
 		}
@@ -475,6 +622,12 @@ describe('a day that can’t be used', () => {
 					dpp_opened: 'openedOn',
 					dpp_on: 'on',
 					dpp_received: 'on',
+					cn_undo_on: 'cameOn',
+					ship_on: 'shippedOn',
+					ship_bill_date: 'billDate',
+					delivered_on: 'deliveredOn',
+					edoc_ack_date: 'ackDate',
+					edoc_generated: 'generatedOn',
 				}[form.box] ?? 'receivedOn'
 			];
 			value?.set(NEXT);
@@ -484,5 +637,21 @@ describe('a day that can’t be used', () => {
 			await turn();
 			expect([form.what, ready()]).toEqual([form.what, false]);
 		}
+	});
+});
+
+describe('an e-way bill’s last day', () => {
+	it('is picked from the day the bill was made on, and may lie after today', async () => {
+		const form = FORMS.find(({ box }) => box === 'edoc_generated') as MoneyForm;
+		const { page, turn, ready, send } = await openForm({ ...form, box: 'edoc_valid' });
+		const { validUntil } = page as unknown as OrderEDocPopup;
+		validUntil.set(PICKED);
+		await turn();
+		expect(ready()).toBe(false);
+		validUntil.set('2026-11-12');
+		await turn();
+		expect(await send()).toBe(TODAY);
+		// Valid to the last moment of its last day in India.
+		expect(sent.at(-1)).toMatchObject({ validUntil: '2026-11-12T18:29:59.999Z' });
 	});
 });

@@ -156,6 +156,7 @@ import type { DatePerson } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
 import { firaFacts, paymentFacts } from '../date-rules/records-money';
+import { portalPaperFacts, shippingBillFacts } from '../date-rules/records-order-papers';
 import { deliveredOnFacts, shippedOnFacts } from '../date-rules/records-orders';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
@@ -576,7 +577,7 @@ export class AdminOrdersService implements OnModuleInit {
 		private readonly coupons: Pick<CouponRepository, 'keepUse' | 'releaseUse'> | null = null,
 		/** The date rules (Part 9): which days may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
-		private readonly dates: Pick<DateRulesService, 'check' | 'problem'> | null = null,
+		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'problem'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -1322,14 +1323,7 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('courier_needed', 'Type the courier and tracking number', 'shipped'),
 			);
 		}
-		const shippedStamp = input.shipped
-			? await this.checkParcelDay('order.shippedOn', input.shipped.shippedOn, {
-					record: shippedOnFacts(order),
-					path: 'shipped.shippedOn',
-					actor,
-					now,
-				})
-			: null;
+		const shippedStamp = input.shipped ? await this.checkLeaving(order, input.shipped, actor, now) : null;
 		if (input.to === 'delivered' && !input.delivered) {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'delivered'));
 		}
@@ -1788,6 +1782,11 @@ export class AdminOrdersService implements OnModuleInit {
 		const order = await this.get(id);
 		// OS-11: the invoice this IRN is for, read before it is recorded.
 		const invoice = await this.eInvoiceTarget(id);
+		await this.dates?.check('eInvoice.ackDate', istDay(new Date(input.ackDate)), {
+			person: actor.dates ?? null,
+			record: portalPaperFacts(order, invoice),
+			now,
+		});
 		const at = now.toISOString();
 		const { revision, ...fields } = input;
 		const next: Order = {
@@ -1809,6 +1808,12 @@ export class AdminOrdersService implements OnModuleInit {
 
 	async setEWayBill(id: string, input: EWayBillWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
+		const invoice = (await this.invoicesSvc?.currentFor(id)) ?? null;
+		await this.dates?.checkRange(
+			{ from: 'eWayBill.generatedOn', to: 'eWayBill.validUntil' },
+			{ from: istDay(new Date(input.generatedOn)), to: istDay(new Date(input.validUntil)) },
+			{ person: actor.dates ?? null, record: portalPaperFacts(order, invoice), now },
+		);
 		const at = now.toISOString();
 		const { revision, ...fields } = input;
 		const next: Order = {
@@ -1824,13 +1829,7 @@ export class AdminOrdersService implements OnModuleInit {
 			'Someone else changed this order first',
 		);
 		const saved = await this.get(id);
-		await this.edocs?.recordForOrder(
-			saved,
-			'eWayBill',
-			'manual',
-			actor.id ?? 'unknown',
-			(await this.invoicesSvc?.currentFor(id)) ?? null,
-		);
+		await this.edocs?.recordForOrder(saved, 'eWayBill', 'manual', actor.id ?? 'unknown', invoice);
 		return this.detail(id, now);
 	}
 
@@ -2183,6 +2182,23 @@ export class AdminOrdersService implements OnModuleInit {
 		return (await this.dates?.check(field, day, { person: actor.dates ?? null, record, now, path })) ?? null;
 	}
 
+	/** The days typed as a parcel leaves: its own, and its shipping bill's when it goes abroad. Answers the parcel's stamp. */
+	private async checkLeaving(order: Order, shipped: ShippedWrite, actor: Actor, now: Date): Promise<DateStamp | null> {
+		if (shipped.export)
+			await this.dates?.check('shippingBill.date', shipped.export.shippingBillDate, {
+				person: actor.dates ?? null,
+				record: shippingBillFacts(order),
+				now,
+				path: 'shipped.export.shippingBillDate',
+			});
+		return this.checkParcelDay('order.shippedOn', shipped.shippedOn, {
+			record: shippedOnFacts(order),
+			path: 'shipped.shippedOn',
+			actor,
+			now,
+		});
+	}
+
 	/**
 	 * A day keyed after it happened goes into the audit log with how many days later, in the step's own transaction:
 	 * what the accountant's lists of backdated and late entries read. One keyed on its own day needs no row.
@@ -2494,12 +2510,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (disputeHoldReason(order)) throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		const pieces = parcelPieces(order.lines, existing, input.shipped);
 		this.refuseParcel(order, existing, pieces);
-		const stamp = await this.checkParcelDay('order.shippedOn', input.shipped.shippedOn, {
-			record: shippedOnFacts(order),
-			path: 'shipped.shippedOn',
-			actor,
-			now,
-		});
+		const stamp = await this.checkLeaving(order, input.shipped, actor, now);
 		const at = now.toISOString();
 		const sent: { shipment: Shipment | null } = { shipment: null };
 		const saved = await this.transactions.withTransaction(async (context) => {

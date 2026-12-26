@@ -138,16 +138,20 @@
 	@if (how() === 'came_back') {
 	<div class="row g-2 mb-3">
 		<div class="col-md-4">
-			<label class="form-label-title">{{ 'cn_undo_came_on' | transloco }}</label>
-			<app-period-picker
-				id="cn_undo_on"
-				[choices]="[]"
-				[start]="'custom'"
-				[single]="true"
-				[range]="{ from: cameOn(), to: cameOn() }"
-				[display]="dayShown"
-				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-				(picked)="pickDay($event)"
+			<label
+				class="form-label-title"
+				for="cn_undo_on"
+			>
+				{{ 'cn_undo_came_on' | transloco }}
+			</label>
+			<app-date-box
+				boxId="cn_undo_on"
+				field="refundUndo.cameBackOn"
+				[record]="n.id"
+				[required]="true"
+				[filled]="true"
+				[value]="cameOn()"
+				(valueChange)="pickDay($event)"
 			/>
 		</div>
 		<div class="col-md-4">
@@ -218,9 +222,9 @@
 				<b>{{ 'counter_effect_books_title' | transloco }}</b>
 				<span class="d-block">
 					@if (how() === 'came_back') { {{ 'cn_undo_books_back' | transloco: { entry: entries(), day:
-					dayShown(day()), into: intoName(), amount: inr(movedINR()), reference: reference().trim() || '—' }
-					}} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day: dayShown(day()), from:
-					fromName() || '—', amount: inr(movedINR()) } }} }
+					dayShown(checks()?.on ?? ''), into: intoName(), amount: inr(movedINR()), reference:
+					reference().trim() || '—' } }} } @else { {{ 'cn_undo_books' | transloco: { entry: entries(), day:
+					dayShown(checks()?.on ?? ''), from: fromName() || '—', amount: inr(movedINR()) } }} }
 				</span>
 			</div>
 		</li>

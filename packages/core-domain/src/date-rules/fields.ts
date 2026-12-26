@@ -222,6 +222,20 @@ const PAYROLL_MONEY_FIELDS = {
 	'payroll.advanceSettledOn': { ...PAYROLL_PAYMENT, codes: PAID_AFTER_TODAY },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * The papers the government's portals gave an order (they post nothing, so no month shuts them), and the counter's day.
+ * A refund that came back is the company's own receipt: a month shut for it is refused, as its window says.
+ */
+const PORTAL_PAPER = { meaning: 'theirdoc', grain: 'day', shut: null } as const satisfies DateField;
+const ORDER_PAPER_FIELDS = {
+	'eInvoice.ackDate': PORTAL_PAPER,
+	'eWayBill.generatedOn': PORTAL_PAPER,
+	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'shippingBill.date': PORTAL_PAPER,
+	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
+	'counterSummary.date': { meaning: 'view', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
@@ -230,6 +244,7 @@ export const DATE_FIELDS = {
 	...BOOKS_FIELDS,
 	...AGREEMENT_FIELDS,
 	...PAYROLL_MONEY_FIELDS,
+	...ORDER_PAPER_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

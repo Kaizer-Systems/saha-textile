@@ -92,13 +92,13 @@
 			>
 				{{ 'ord_ack_date' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="edoc_ack_date"
-				type="date"
-				[max]="today"
-				[ngModel]="ackDate()"
-				(ngModelChange)="ackDate.set($event)"
+			<app-date-box
+				boxId="edoc_ack_date"
+				field="eInvoice.ackDate"
+				[record]="order()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="ackDate"
 			/>
 		</div>
 		<div class="col-12">
@@ -149,13 +149,13 @@
 			>
 				{{ 'ord_ewb_generated_on' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="edoc_generated"
-				type="date"
-				[max]="today"
-				[ngModel]="generatedOn()"
-				(ngModelChange)="generatedOn.set($event)"
+			<app-date-box
+				boxId="edoc_generated"
+				field="eWayBill.generatedOn"
+				[record]="order()?.id"
+				[required]="true"
+				[filled]="true"
+				[(value)]="generatedOn"
 			/>
 		</div>
 		<div class="col-md-3">
@@ -165,13 +165,14 @@
 			>
 				{{ 'ord_valid_until' | transloco }}
 			</label>
-			<input
-				class="form-control"
-				id="edoc_valid"
-				type="date"
-				[min]="generatedOn()"
-				[ngModel]="validUntil()"
-				(ngModelChange)="validUntil.set($event)"
+			<app-date-box
+				boxId="edoc_valid"
+				field="eWayBill.validUntil"
+				[record]="order()?.id"
+				[start]="generatedOn()"
+				[required]="true"
+				[filled]="true"
+				[(value)]="validUntil"
 			/>
 		</div>
 		<div class="col-md-6">

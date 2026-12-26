@@ -28,6 +28,7 @@ import { stamped } from '../src/date-rules/date-stamp';
 import { BooksDateRecords } from '../src/date-rules/records-books';
 import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
+import { OrderPaperDateRecords } from '../src/date-rules/records-order-papers';
 import { deliveredOnFacts, OrderDateRecords, shippedOnFacts } from '../src/date-rules/records-orders';
 import { PayrollDateRecords } from '../src/date-rules/records-payroll';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
@@ -47,7 +48,15 @@ const PAYMENTS = [
 ];
 const NOTES = [
 	{ id: 'cn_1', orderId: 'ord_1', date: '2026-05-07', shipmentId: 'shp_1' },
-	{ id: 'cn_2', orderId: 'ord_1', date: '2026-05-07', shipmentId: null },
+	{
+		id: 'cn_2',
+		orderId: 'ord_1',
+		date: '2026-05-07',
+		shipmentId: null,
+		refund: { status: 'paid', paidAt: '2026-05-06T19:00:00.000Z' },
+	},
+	{ id: 'cn_3', orderId: 'ord_1', refund: { status: 'due', paidAt: null }, issuedAt: '2026-05-06T05:00:00.000Z' },
+	{ id: 'cn_4', orderId: 'ord_1', issuedAt: null, createdAt: '2026-05-05T05:00:00.000Z' },
 	{ id: 'cn_9', orderId: 'ord_9', date: '2026-05-07', shipmentId: null },
 ];
 /** One entered on Wednesday, one dated ahead of today before the rules refused it. */
@@ -120,6 +129,7 @@ function setup(
 		holders?: Record<string, string[]>;
 		names?: Record<string, string>;
 		payments?: object[];
+		invoices?: object[];
 	} = {},
 ) {
 	const reads: string[] = [];
@@ -165,6 +175,12 @@ function setup(
 		new PayrollDateRecords(
 			{ get: async (id) => (PEOPLE.find((one) => one.id === id) as Employee) ?? null },
 			{ list: async (id) => ADVANCES.filter((one) => one.employeeId === id) as PayrollAdvance[] },
+		),
+		new OrderPaperDateRecords(
+			{ findById: async (id) => (id === ORDER.id ? (ORDER as unknown as Order) : null) },
+			{ listForOrder: async () => (over.invoices ?? []) as never },
+			{ findActive: async (_kind, id) => (id === 'ti_1' ? ({ id: 'edoc_1' } as never) : null) },
+			{ get: async (id) => (NOTES.find((note) => note.id === id) ?? null) as never },
 		),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
@@ -562,6 +578,75 @@ describe('the days of the books, as their calendars ask for them', () => {
 		await expect(ask({ field: 'expenseBill.billDate' }, person('cash.count'))).rejects.toBeInstanceOf(
 			ForbiddenException,
 		);
+	});
+});
+
+describe('the papers of an order, a refund that came back and the counter’s day', () => {
+	const staff = person('edocs.generate', 'order.ship', 'refund.action', 'cash.count', 'accounts.post');
+	const first = async (field: DateFieldId, query: object = { record: ORDER.id }, over = {}) =>
+		(await setup({ law: RECORDS_LAW, ...over }).service.bounds({ field, ...query }, staff, everywhere, NOW)).first;
+	const invoice = (id: string, date: string, over = {}) => ({
+		id,
+		date,
+		status: 'issued',
+		shipmentId: null,
+		...over,
+	});
+	const afterInvoice = (on: string) => ({ on, why: 'before_event', event: 'invoice' });
+	const afterOrder = { on: '2026-05-04', why: 'before_event', event: 'order' };
+
+	it('a portal’s paper follows the tax invoice it is for; with none yet, the order', async () => {
+		for (const field of ['eInvoice.ackDate', 'eWayBill.generatedOn', 'eWayBill.validUntil'] as const) {
+			expect(await first(field)).toEqual(afterOrder);
+			expect(await first(field, undefined, { invoices: [invoice('ti_2', '2026-05-06')] })).toEqual(
+				afterInvoice('2026-05-06'),
+			);
+			expect(
+				await first(field, undefined, { invoices: [invoice('ti_2', '2026-05-06', { status: 'cancelled' })] }),
+			).toEqual(afterOrder);
+			await expect(first(field, { record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+			await expect(first(field, {})).rejects.toBeInstanceOf(NotFoundException);
+		}
+	});
+
+	it('an e-invoice is for the first invoice with no IRN, an e-way bill for the one waiting for its parcel', async () => {
+		const sent = { shipmentId: 'shp_1' };
+		// ti_1 has its IRN already.
+		const three = [
+			invoice('ti_1', '2026-05-05', sent),
+			invoice('ti_2', '2026-05-06', sent),
+			invoice('ti_3', '2026-05-07'),
+		];
+		expect(await first('eInvoice.ackDate', undefined, { invoices: three })).toEqual(afterInvoice('2026-05-06'));
+		expect(await first('eWayBill.generatedOn', undefined, { invoices: three })).toEqual(afterInvoice('2026-05-07'));
+		// Every one has its IRN, or its parcel: the latest.
+		const [one] = three;
+		expect(await first('eInvoice.ackDate', undefined, { invoices: [one] })).toEqual(afterInvoice('2026-05-05'));
+		expect(await first('eWayBill.generatedOn', undefined, { invoices: three.slice(0, 2) })).toEqual(
+			afterInvoice('2026-05-06'),
+		);
+	});
+
+	it('a shipping bill follows the order: its invoice may be made only as the parcel leaves', async () => {
+		expect(await first('shippingBill.date', undefined, { invoices: [invoice('ti_2', '2026-05-07')] })).toEqual(
+			afterOrder,
+		);
+		await expect(first('shippingBill.date', { record: 'ord_9' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('money that came back follows the day the refund was paid, in India', async () => {
+		const back = (record?: string) => first('refundUndo.cameBackOn', record ? { record } : {});
+		const refund = (on: string) => ({ on, why: 'before_event', event: 'refund' });
+		expect(await back('cn_2')).toEqual(refund('2026-05-07'));
+		// A refund kept with no time: the note's own day.
+		expect(await back('cn_3')).toEqual(refund('2026-05-06'));
+		expect(await back('cn_4')).toEqual(refund('2026-05-05'));
+		await expect(back('cn_8')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(back()).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('the counter’s day goes back to the day before the books', async () => {
+		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
 	});
 });
 

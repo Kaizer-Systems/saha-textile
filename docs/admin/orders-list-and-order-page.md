@@ -125,8 +125,9 @@ Admin order lines keep their options, their add-ons (stitching at the price char
 
 - A step the order cannot take is greyed, with its reason as a second line ("Make the tax invoice from the stock-out note first").
 - A step the person has no permission for is greyed too. Each step carries the permission its route asks: `order.update` for Processing and Packed, `order.ship` for Shipped, Out for delivery and Delivered, `order.cancel` for Cancelled.
-- **Shipped** asks **Ship with**, the courier, the tracking number, a tracking link, **Shipped on**, the pieces in the parcel and an extra delivery charge for splitting.
+- **Shipped** asks **Ship with**, the courier, the tracking number, a tracking link, **Shipped on**, the pieces in the parcel and an extra delivery charge for splitting. For goods going abroad it also asks the shipping bill's number and day and the port code.
 - **Delivered** asks **Delivered on**, and optionally who received it and a proof reference.
+- Each of these days is picked from the calendar, never typed, and starts on today in India by the server's clock. **Shipped on** and the shipping bill's day are from the day the order was made to today; **Delivered on** is from the day the parcel left to today. The API refuses any other day (`date_before_event`, `date_after_today`).
 - **Cancelled** asks a reason: The customer asked, Out of stock, Payment not received, Fraud suspected, or Something else. A cancel that gives money back opens **Cancel and refund**; with a tax invoice made it reads **Cancel with a credit note**.
 
 The pop-up for one parcel lists that parcel's own steps the same way. Left empty, the parcel keeps its status and only its courier details are saved. The rules of every step, the refusal a stale tab gets and the parcel routes are in [Order fulfilment](../business-flows/order-fulfilment.md).

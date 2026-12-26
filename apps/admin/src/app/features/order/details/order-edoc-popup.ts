@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -10,8 +10,7 @@ import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
-
-import { indiaToday } from './order-status-popup';
+import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type { EDocumentByHandReason, Order } from '@saha-textile/contracts';
 
@@ -24,7 +23,7 @@ import type { EDocumentByHandReason, Order } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-order-edoc-popup',
 	templateUrl: './order-edoc-popup.html',
-	imports: [NumberDirective, FormsModule, TranslocoModule, TitleCaseDirective],
+	imports: [DateBox, NumberDirective, FormsModule, TranslocoModule, TitleCaseDirective],
 })
 export class OrderEDocPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -33,20 +32,21 @@ export class OrderEDocPopup {
 
 	readonly order = signal<Order | null>(null);
 	readonly kind = signal<'eInvoice' | 'eWayBill'>('eInvoice');
-	readonly today = indiaToday();
 	/* e-invoice */
 	readonly irn = signal('');
 	readonly ackNo = signal('');
-	readonly ackDate = signal(indiaToday());
+	readonly ackDate = signal('');
 	readonly signedQr = signal('');
 	/* e-way bill */
 	readonly ewbNumber = signal('');
-	readonly generatedOn = signal(indiaToday());
-	readonly validUntil = signal(indiaToday());
+	readonly generatedOn = signal('');
+	readonly validUntil = signal('');
 	readonly transporterName = signal('');
 	readonly transporterId = signal('');
 	readonly vehicleOrDocumentNo = signal('');
 	readonly distanceKm = signal('');
+	/** A day that can't be used keeps the form from being sent. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 
@@ -117,11 +117,9 @@ export class OrderEDocPopup {
 	}
 
 	canSave(): boolean {
-		if (this.busy()) return false;
+		if (this.busy() || this.dayBoxes().some((box) => box.invalid())) return false;
 		if (this.kind() === 'eInvoice') return this.irnValid() && !!this.ackNo().trim() && !!this.ackDate();
-		return (
-			this.ewbValid() && !!this.generatedOn() && !!this.validUntil() && this.validUntil() >= this.generatedOn()
-		);
+		return this.ewbValid() && !!this.generatedOn() && !!this.validUntil();
 	}
 
 	async save(): Promise<void> {

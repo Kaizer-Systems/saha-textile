@@ -1,0 +1,101 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { CreditNote, ORDER_PAPER_DATE_FIELDS, Order, TaxInvoice } from '@saha-textile/contracts';
+import type {
+	AdminOrderRepository,
+	CreditNoteRepository,
+	DateRecordFacts,
+	EDocRepository,
+	TaxInvoiceRepository,
+} from '@saha-textile/core-domain';
+
+import {
+	ADMIN_ORDER_REPOSITORY,
+	CREDIT_NOTE_REPOSITORY,
+	EDOC_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
+} from '../infra/tokens';
+import { currentInvoice } from '../invoicing/current-invoice';
+import type { DateReader } from './date-records';
+
+/** A government portal gives its number for a tax invoice, so not before the invoice's day; with none yet, the order's. */
+export const portalPaperFacts = (
+	order: Pick<Order, 'createdAt'>,
+	invoice: Pick<TaxInvoice, 'date'> | null,
+): DateRecordFacts => ({
+	follows: [invoice ? { event: 'invoice', on: invoice.date } : { event: 'order', on: order.createdAt }],
+});
+
+/** A shipping bill is filed for an order's goods; its invoice may be made only as the parcel leaves, days later. */
+export const shippingBillFacts = (order: Pick<Order, 'createdAt'>): DateRecordFacts => ({
+	follows: [{ event: 'order', on: order.createdAt }],
+});
+
+/** Money a buyer sent back came after it was paid out. */
+export const cameBackFacts = (note: Pick<CreditNote, 'refund' | 'issuedAt' | 'createdAt'>): DateRecordFacts => ({
+	follows: [{ event: 'refund', on: note.refund?.paidAt ?? note.issuedAt ?? note.createdAt }],
+});
+
+/** An order's papers from the government's portals, a refund that came back, and the counter's day. */
+@Injectable()
+export class OrderPaperDateRecords {
+	readonly readers: Readonly<Record<(typeof ORDER_PAPER_DATE_FIELDS)[number], DateReader>>;
+
+	constructor(
+		@Inject(ADMIN_ORDER_REPOSITORY) orders: Pick<AdminOrderRepository, 'findById'>,
+		@Inject(TAX_INVOICE_REPOSITORY) invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
+		@Inject(EDOC_REPOSITORY) edocs: Pick<EDocRepository, 'findActive'>,
+		@Inject(CREDIT_NOTE_REPOSITORY) notes: Pick<CreditNoteRepository, 'get'>,
+	) {
+		const order = async (id: string | undefined) => (id ? orders.findById(id) : null);
+		/** OS-11: the invoice the next IRN is for: the first with none yet, else the one an e-way bill would cite. */
+		const awaitingIrn = async (issued: readonly TaxInvoice[]) => {
+			for (const invoice of issued) if (!(await edocs.findActive('eInvoice', invoice.id))) return invoice;
+			return currentInvoice(issued);
+		};
+		const portal = { ask: ['edocs.generate'], enter: 'edocs.generate', place: 'order' } as const;
+		const eWayBill: DateReader = {
+			...portal,
+			read: async ({ record }) => {
+				const saved = await order(record);
+				return saved && portalPaperFacts(saved, currentInvoice(await invoices.listForOrder(saved.id)));
+			},
+		};
+		this.readers = {
+			'eInvoice.ackDate': {
+				...portal,
+				read: async ({ record }) => {
+					const saved = await order(record);
+					if (!saved) return null;
+					const issued = (await invoices.listForOrder(saved.id)).filter(({ status }) => status === 'issued');
+					return portalPaperFacts(saved, await awaitingIrn(issued));
+				},
+			},
+			'eWayBill.generatedOn': eWayBill,
+			'eWayBill.validUntil': eWayBill,
+			'shippingBill.date': {
+				ask: ['order.update', 'order.ship'],
+				enter: 'order.ship',
+				place: 'order',
+				read: async ({ record }) => {
+					const saved = await order(record);
+					return saved && shippingBillFacts(saved);
+				},
+			},
+			'refundUndo.cameBackOn': {
+				ask: ['refund.action'],
+				enter: 'refund.action',
+				place: 'creditNote',
+				read: async ({ record }) => {
+					const note = record ? await notes.get(record) : null;
+					return note && cameBackFacts(note);
+				},
+			},
+			'counterSummary.date': {
+				ask: ['cash.count'],
+				enter: 'cash.count',
+				place: null,
+				read: async () => ({}),
+			},
+		};
+	}
+}

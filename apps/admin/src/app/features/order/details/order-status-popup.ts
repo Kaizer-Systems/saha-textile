@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 
@@ -184,8 +184,8 @@ export class OrderStatusPopup {
 	/** The parcel's own days: each box starts on today by the API's clock and keeps to the days that work (Q0). */
 	readonly shippedOn = signal('');
 	readonly deliveredOn = signal('');
-	/** The one day box on the screen: Shipped on or Delivered on. */
-	private readonly dayBox = viewChild(DateBox);
+	/** The day boxes on the screen: Shipped on, with the shipping bill's day for goods going abroad, or Delivered on. */
+	private readonly dayBoxes = viewChildren(DateBox);
 	readonly receivedBy = signal('');
 	readonly podReference = signal('');
 	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
@@ -266,7 +266,7 @@ export class OrderStatusPopup {
 	 */
 	readonly exporting = computed(() => this.shipping() && !!this.detail()?.exportShipment);
 	readonly billNumber = signal('');
-	readonly billDate = signal(indiaToday());
+	readonly billDate = signal('');
 	readonly portCode = signal('');
 	/** The pieces table: shipping a parcel, or cancelling pieces still at the shop (Q2). */
 	readonly choosingPieces = computed(() => this.shipping() || this.mode() === 'cancelPieces');
@@ -1038,13 +1038,15 @@ export class OrderStatusPopup {
 	private exportReady(): boolean {
 		return (
 			!this.exporting() ||
-			(!!this.billNumber().trim() && !!this.billDate() && /^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
+			(!!this.billNumber().trim() &&
+				this.dayReady(this.billDate()) &&
+				/^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
 		);
 	}
 
 	/** A day that is picked and, as far as its box knows the limits, may be saved; the API judges it again. */
 	private dayReady(day: string): boolean {
-		return !!day && !this.dayBox()?.invalid();
+		return !!day && !this.dayBoxes().some((box) => box.invalid());
 	}
 
 	canSave(): boolean {

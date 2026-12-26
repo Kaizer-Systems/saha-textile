@@ -148,7 +148,7 @@ You close only a sheet you opened. A manager may close anyone's.
 
 ## See the day's counter summary
 
-Open **Cash › Counter summary**, choose the **Day** and, when you work at several shops, the **Store**. It lists the day's bills and amounts by cash, UPI and card, returns and exchanges, net sales, the first and last bill, discounts given and the day's cash sheet. **Print** prints it.
+Open **Cash › Counter summary**, pick the **Day** from the calendar and, when you work at several shops, the **Store**. It lists the day's bills and amounts by cash, UPI and card, returns and exchanges, net sales, the first and last bill, discounts given and the day's cash sheet. **Print** prints it.
 
 A cashier sees the cashier's copy, which leaves out the cash amount and the net. A person who holds Cash › Everyone's sheets, differences and claims (`cash.manage`) sees the manager's copy with every figure.
 

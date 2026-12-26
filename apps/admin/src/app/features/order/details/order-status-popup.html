@@ -302,14 +302,14 @@
 						/>
 					</div>
 					<div class="col">
-						<input
-							class="form-control"
-							id="ship_bill_date"
-							type="date"
-							[max]="today"
-							[title]="'ord_export_bill_date' | transloco"
-							[ngModel]="billDate()"
-							(ngModelChange)="billDate.set($event)"
+						<app-date-box
+							boxId="ship_bill_date"
+							field="shippingBill.date"
+							[record]="detail()?.order?.id"
+							[label]="'ord_export_bill_date' | transloco"
+							[required]="true"
+							[filled]="true"
+							[(value)]="billDate"
 						/>
 					</div>
 				</div>

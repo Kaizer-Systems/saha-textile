@@ -21,6 +21,9 @@ import {
 	ChargebackWriteOffApprove,
 	CourierClaimWrite,
 	CreditNote,
+	CreditNoteRefundUndoWrite,
+	EInvoiceWrite,
+	EWayBillWrite,
 	type JournalVoucher,
 	ManualPaymentWrite,
 	MarkPaymentReceivedWrite,
@@ -35,11 +38,13 @@ import {
 	Product,
 	ProductVariant,
 	Shipment,
+	StatusChangeWrite,
 } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminBusinessReceiptsController, AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { CounterController } from '../src/counter/counter.controller';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
@@ -242,6 +247,53 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 		);
 		return id;
 	};
+	/** …and its credit note of ₹2,100, issued on 10 November. */
+	const credited = (id: string, over: Record<string, unknown>) =>
+		new MongoCreditNoteRepository().insert(
+			CreditNote.parse({
+				id: `cn_${id}`,
+				number: `CN/${id}`,
+				status: 'issued',
+				date: TODAY,
+				orderId: id,
+				orderNumber: `ST-${id}`,
+				invoiceId: 'ti_1',
+				invoiceNumber: 'TI/1',
+				invoiceDate: SENT,
+				gstRegistrationId: 'gst_one',
+				locationId: shop.storeId,
+				gstin: ONE_STORE_GSTIN,
+				buyer: { name: 'Priya Sharma', address: '10 Sample Street', stateCode: '19' },
+				placeOfSupply: '19',
+				interState: false,
+				refundTo: 'original_payment',
+				deadline: '2027-11-30',
+				lines: [
+					{
+						lineId: `${id}_1`,
+						title: 'Tant Saree',
+						sku: 'ST-1',
+						hsn: '520852',
+						quantity: 1,
+						unitPriceINR: 2_100,
+						ratePercent: 5,
+						taxableINR: 2_000,
+						cgstINR: 50,
+						sgstINR: 50,
+						igstINR: 0,
+						totalINR: 2_100,
+					},
+				],
+				taxableINR: 2_000,
+				cgstINR: 50,
+				sgstINR: 50,
+				igstINR: 0,
+				roundOffINR: 0,
+				totalINR: 2_100,
+				createdAt: `${TODAY}T06:00:00.000Z`,
+				...over,
+			}),
+		);
 	const pay = (id: string, over: Record<string, unknown>, who: AuthenticatedPrincipal = owner) =>
 		revision(id).then((now) =>
 			at(AdminOrdersController).recordPayment(
@@ -509,53 +561,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 						createdBy: null,
 					}),
 				);
-				await new MongoCreditNoteRepository().insert(
-					CreditNote.parse({
-						id: `cn_${id}`,
-						number: `CN/${id}`,
-						kind: 'lost_in_transit',
-						status: 'issued',
-						date: TODAY,
-						orderId: id,
-						orderNumber: `ST-${id}`,
-						shipmentId: `shp_${id}`,
-						invoiceId: 'ti_1',
-						invoiceNumber: 'TI/1',
-						invoiceDate: SENT,
-						gstRegistrationId: 'gst_one',
-						locationId: shop.storeId,
-						gstin: ONE_STORE_GSTIN,
-						buyer: { name: 'Priya Sharma', address: '10 Sample Street', stateCode: '19' },
-						placeOfSupply: '19',
-						interState: false,
-						refundTo: 'original_payment',
-						deadline: '2027-11-30',
-						lines: [
-							{
-								lineId: `${id}_1`,
-								title: 'Tant Saree',
-								sku: 'ST-1',
-								hsn: '520852',
-								quantity: 1,
-								unitPriceINR: 2_100,
-								ratePercent: 5,
-								taxableINR: 2_000,
-								cgstINR: 50,
-								sgstINR: 50,
-								igstINR: 0,
-								totalINR: 2_100,
-							},
-						],
-						reason: 'Lost',
-						taxableINR: 2_000,
-						cgstINR: 50,
-						sgstINR: 50,
-						igstINR: 0,
-						roundOffINR: 0,
-						totalINR: 2_100,
-						createdAt: `${TODAY}T06:00:00.000Z`,
-					}),
-				);
+				await credited(id, { kind: 'lost_in_transit', shipmentId: `shp_${id}`, reason: 'Lost' });
 				return (receivedOn) =>
 					at(CreditNotesController).courierClaim(
 						`cn_${id}`,
@@ -567,6 +573,133 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 						}),
 						owner,
 					);
+			},
+		},
+		{
+			name: 'a refund the buyer sent back',
+			first: SENT,
+			event: 'refund',
+			source: 'creditNoteRefund',
+			ready: async () => {
+				const id = await placed();
+				await credited(id, {
+					reason: 'Did not suit',
+					refund: {
+						status: 'paid',
+						method: 'bank_transfer',
+						paidAt: `${SENT}T06:00:00.000Z`,
+						reference: 'UTR 55',
+						voucherId: `jv_${id}`,
+					},
+				});
+				return (on) =>
+					at(CreditNotesController).undoRefund(
+						`cn_${id}`,
+						CreditNoteRefundUndoWrite.parse({
+							how: 'came_back',
+							on,
+							ledgerId: shop.bankId,
+							reference: 'UTR 56',
+							reason: 'The account was closed',
+						}),
+						owner,
+					);
+			},
+		},
+	];
+
+	/** The papers of an order that post nothing: the day each follows, what is sent, and what the order then keeps. */
+	const invoiced = async () => {
+		const id = await placed();
+		shop.today(SENT);
+		await shop.invoice(id);
+		shop.today(TODAY);
+		return id;
+	};
+	/** A day in India as the pop-up sends it. */
+	const start = (day: string) => new Date(`${day}T00:00:00+05:30`).toISOString();
+	const end = (day: string) => new Date(`${day}T23:59:59+05:30`).toISOString();
+	const parcel = (id: string, shippedOn: string, shippingBillDate: string) =>
+		revision(id).then((now) =>
+			at(AdminOrdersController).changeStatus(
+				id,
+				StatusChangeWrite.parse({
+					to: 'shipped',
+					shipped: {
+						courierName: 'India Post',
+						trackingNumber: 'EE 1',
+						shippedOn,
+						export: { shippingBillNumber: '5512309', shippingBillDate, portCode: 'INCCU4' },
+					},
+					revision: now,
+				}),
+				owner,
+			),
+		);
+	const PAPERS: {
+		name: string;
+		first: string;
+		event: string;
+		ready: () => Promise<{ send: (day: string) => Promise<unknown>; kept: () => Promise<unknown> }>;
+	}[] = [
+		{
+			name: 'the acknowledgement of an e-invoice',
+			first: SENT,
+			event: 'invoice',
+			ready: async () => {
+				const id = await invoiced();
+				return {
+					send: async (day) =>
+						at(AdminOrdersController).setEInvoice(
+							id,
+							EInvoiceWrite.parse({
+								irn: 'a'.repeat(64),
+								ackNo: '112',
+								ackDate: start(day),
+								revision: await revision(id),
+							}),
+							owner,
+						),
+					kept: async () => (await orders.findById(id))?.eInvoice?.ackDate,
+				};
+			},
+		},
+		{
+			name: 'the day an e-way bill was made, before there is a tax invoice',
+			first: ORDERED,
+			event: 'order',
+			ready: async () => {
+				const id = await placed();
+				return {
+					send: async (day) =>
+						at(AdminOrdersController).setEWayBill(
+							id,
+							EWayBillWrite.parse({
+								number: '123456789012',
+								generatedOn: start(day),
+								validUntil: end(day),
+								revision: await revision(id),
+							}),
+							owner,
+						),
+					kept: async () => (await orders.findById(id))?.eWayBill?.generatedOn,
+				};
+			},
+		},
+		{
+			name: 'the shipping bill of a parcel going abroad',
+			first: ORDERED,
+			event: 'order',
+			ready: async () => {
+				exporting = true;
+				const id = await paidInPaypal({
+					addresses: { billing: address, delivery: { ...address, country: 'GB', countryCode: 'GB' } },
+				});
+				return {
+					send: (day) => parcel(id, TODAY, day),
+					kept: async () =>
+						(await new MongoShipmentRepository().listByOrder(id))[0]?.export?.shippingBillDate,
+				};
 			},
 		},
 	];
@@ -614,6 +747,54 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			expect(posted.map(({ date }) => date)).toEqual([day]);
 			await shop.trial(TODAY);
 		});
+	});
+
+	describe.each(PAPERS)('$name', ({ first, event, ready }) => {
+		it('is never after today, nor before what it is for, and is kept on its day', async () => {
+			const { send, kept } = await ready();
+			for (const day of [TOMORROW, YEAR_ON])
+				expect(await refused(send(day))).toMatchObject({
+					code: 'date_after_today',
+					params: { sent: day, last: TODAY },
+				});
+			const early = new Date(Date.parse(first) - 86_400_000).toISOString().slice(0, 10);
+			expect(await refused(send(early))).toMatchObject({
+				code: 'date_before_event',
+				params: { event, boundary: first, last: TODAY },
+			});
+			expect(await kept()).toBeUndefined();
+			await send(first);
+			expect(new Date((await kept()) as string).getTime()).toBeGreaterThanOrEqual(Date.parse(start(first)));
+			expect(new Date((await kept()) as string).getTime()).toBeLessThan(Date.parse(end(first)));
+		});
+	});
+
+	it('an e-way bill can’t end before it was made, and may end after today', async () => {
+		const id = await placed();
+		const made = async (validUntil: string) =>
+			at(AdminOrdersController).setEWayBill(
+				id,
+				EWayBillWrite.parse({
+					number: '123456789012',
+					generatedOn: start(SENT),
+					validUntil: end(validUntil),
+					revision: await revision(id),
+				}),
+				owner,
+			);
+		expect(await refused(made(PAID))).toMatchObject({
+			code: 'date_before_start',
+			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT },
+		});
+		await made(TOMORROW);
+		expect((await orders.findById(id))?.eWayBill?.validUntil).toBe(end(TOMORROW));
+	});
+
+	it('the counter’s day is one that has come, back to the day before the books', async () => {
+		const on = (date: string) => at(CounterController).summary({ date, locationId: shop.storeId }, owner);
+		expect(await refused(on(TOMORROW))).toMatchObject({ code: 'date_after_today', params: { last: TODAY } });
+		expect(await refused(on('2026-03-30'))).toMatchObject({ code: 'date_before_books' });
+		expect(await on(TODAY)).toMatchObject({ date: TODAY });
 	});
 
 	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {

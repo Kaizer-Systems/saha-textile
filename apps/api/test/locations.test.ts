@@ -165,10 +165,12 @@ describe('locations (accounts brief K, L)', () => {
 		const repo = new MemoryLocations();
 		const service = new LocationsService(repo, shop, company('19'), roles, assignments);
 		const hours = (from: string, to: string) => [{ day: 1, open: true, from, to }];
-		const refusal = 'location_problem:closes_too_early';
-		await expect(service.create(write({ hours: hours('20:00', '10:00') }), null)).rejects.toThrow(refusal);
+		const refusal = { response: { issues: [{ code: 'closes_too_early' }] } };
+		await expect(service.create(write({ hours: hours('20:00', '10:00') }), null)).rejects.toMatchObject(refusal);
 		const made = await service.create(write({ hours: hours('10:00', '20:00') }), null);
-		await expect(service.update(made.id, write({ hours: hours('10:00', '10:00') }), null)).rejects.toThrow(refusal);
+		await expect(service.update(made.id, write({ hours: hours('10:00', '10:00') }), null)).rejects.toMatchObject(
+			refusal,
+		);
 		expect((await repo.get(made.id))?.hours).toEqual(hours('10:00', '20:00'));
 		// Kept from the time hours were typed: another change of the location goes through, a change of the row doesn't.
 		repo.rows.set(made.id, { ...made, hours: hours('20:00', '10:00') });
@@ -178,7 +180,9 @@ describe('locations (accounts brief K, L)', () => {
 			null,
 		);
 		expect(other).toMatchObject({ phone: '9830011111', hours: hours('20:00', '10:00') });
-		await expect(service.update(made.id, write({ hours: hours('20:00', '10:15') }), null)).rejects.toThrow(refusal);
+		await expect(service.update(made.id, write({ hours: hours('20:00', '10:15') }), null)).rejects.toMatchObject(
+			refusal,
+		);
 	});
 
 	it('shows staff only where they work, with a fixed chip; owners may pick all', async () => {

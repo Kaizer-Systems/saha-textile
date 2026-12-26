@@ -12,6 +12,7 @@ import {
 	type EWayBillActions,
 	type EWayBillActionsQuery,
 	type EWayBillCancelWrite,
+	type EWayBillClosedWhy,
 	type EWayBillEnding,
 	type EWayBillExtendWrite,
 	type EWayBillPartB,
@@ -163,7 +164,7 @@ export class EWayBillActionsService {
 		if (!doc || doc.kind !== 'eWayBill' || !doc.ewbNumber)
 			throw new NotFoundException(accountsRefusal('ewb_not_found'));
 		const state = eWayBillActionsAt(doc, now.toISOString())[action];
-		if (!state.open) throw refuse(`ewb_${action}_closed:${state.why as string}`);
+		if (!state.open) throw refuse(`ewb_${action}_closed:${state.why as EWayBillClosedWhy}`);
 		return doc;
 	}
 

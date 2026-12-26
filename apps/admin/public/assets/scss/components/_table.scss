@@ -242,13 +242,21 @@ table .name-lines,
 			text-wrap: balance;
 		}
 
+		// The most width is said once, on the table's body, and its cells read it there: one rule for a cell to be matched
+		// against instead of one for each kind, and a list of thousands of rows is styled in half the time. A table inside
+		// a cell starts without it.
+		> tbody {
+			--column-#{$place}-most: none;
+		}
+
 		@each $kind, $most in $column-most {
-			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind})
-				~ tbody
-				> tr:not(:has(> [colspan]))
-				> :nth-child(#{$place}) {
-				max-width: $most;
+			> thead:has(> tr > th:nth-child(#{$place}).holds-#{$kind}) ~ tbody {
+				--column-#{$place}-most: #{$most};
 			}
+		}
+
+		> thead ~ tbody > tr:not(:has(> [colspan])) > :nth-child(#{$place}) {
+			max-width: var(--column-#{$place}-most);
 		}
 	}
 
@@ -564,11 +572,14 @@ th {
 }
 
 .theme-table > thead:has(> tr > th:nth-child(10)) > tr > th,
-.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td {
+.theme-table > thead:has(> tr > th:nth-child(10)) ~ tbody > tr > td,
+// The parcels, once they have a column of challan numbers. Asked of the heading: `:has(app-order-parcel-challans)` on the
+// table makes the browser style every row of every compact table again whenever a row is added to it.
+app-details .theme-table.table-sm > thead:has(> tr > th.holds-number) > tr > th,
+app-details .theme-table.table-sm > thead:has(> tr > th.holds-number) ~ tbody > tr > td {
 	@include closest-columns;
 }
 
-.theme-table.table-sm:has(app-order-parcel-challans),
 app-bundle-builder .theme-table.table,
 app-credit-note-page .theme-table.table-sm {
 	> thead > tr > th,

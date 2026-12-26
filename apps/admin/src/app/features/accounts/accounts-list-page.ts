@@ -219,6 +219,7 @@ export class AccountsListPage {
 				title: column.title,
 				dataField: column.field,
 				holds: column.holds,
+				html: true,
 				...(column.align ? { align: column.align } : {}),
 			})),
 			rowActions: [
@@ -350,6 +351,7 @@ export class AccountsListPage {
 			header: CSV_HEAD.map(t),
 			rows: csvRows(rows, t),
 			filters: [{ label: t('al_period'), period: { from, to } }],
+			days: rows.map((row) => row.date),
 			area: 'accounts',
 		};
 	};

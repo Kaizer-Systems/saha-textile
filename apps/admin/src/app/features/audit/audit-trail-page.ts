@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstMomentAfter, firstMomentOf, indiaStampOf } from '@saha-textile/core-domain/days';
+import { firstMomentAfter, firstMomentOf, indiaStampOf, istDay } from '@saha-textile/core-domain/days';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -267,6 +267,7 @@ export class AuditTrailPage {
 				this.record(e),
 				this.changeLine(e),
 			]),
+			days: all.map((e) => istDay(e.createdAt)),
 		};
 	};
 }

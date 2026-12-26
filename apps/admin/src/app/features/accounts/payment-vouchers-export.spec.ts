@@ -63,6 +63,9 @@ describe('payment vouchers for the Export menu (EX1)', () => {
 		expect(source?.header).toHaveLength(8);
 		expect(source?.rows.map((row) => row[0])).toEqual(['PV/26-27/000001', 'PV/26-27/000002', 'PV/26-27/000003']);
 		expect(source?.rows[1]?.[7]).toBeNull();
+		// Too long for a PDF, it is cut after a whole day of the period asked for.
+		expect(source?.days).toEqual(source?.rows.map(([, date]) => date));
+		expect(source?.fileName).toBe(`payment-vouchers-${source?.asked?.from}-${source?.asked?.to}.csv`);
 	});
 
 	it('hands over nothing, with the reason said, when the vouchers cannot be read', async () => {

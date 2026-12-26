@@ -102,13 +102,13 @@ export class SupplierList {
 
 	readonly tableConfig = signal<ITableConfig<SupplierTableRow>>({
 		columns: [
-			{ title: 'supplier', dataField: 'supplier', holds: 'name' },
-			{ title: 'gstin', dataField: 'gstin', holds: 'number' },
-			{ title: 'state', dataField: 'state', holds: 'label' },
-			{ title: 'type', dataField: 'kind', holds: 'label' },
-			{ title: 'supplier_terms', dataField: 'terms', holds: 'label' },
-			{ title: 'supplier_we_owe', dataField: 'owed', holds: 'money', align: 'end' },
-			{ title: 'supplier_last_purchase', dataField: 'last', holds: 'date' },
+			{ title: 'supplier', dataField: 'supplier', holds: 'name', html: true },
+			{ title: 'gstin', dataField: 'gstin', holds: 'number', html: true },
+			{ title: 'state', dataField: 'state', holds: 'label', html: true },
+			{ title: 'type', dataField: 'kind', holds: 'label', html: true },
+			{ title: 'supplier_terms', dataField: 'terms', holds: 'label', html: true },
+			{ title: 'supplier_we_owe', dataField: 'owed', holds: 'money', align: 'end', html: true },
+			{ title: 'supplier_last_purchase', dataField: 'last', holds: 'date', html: true },
 		],
 		rowActions: [
 			{ label: 'view_supplier', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'supplier.index' },

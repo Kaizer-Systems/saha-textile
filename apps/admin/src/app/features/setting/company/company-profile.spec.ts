@@ -312,6 +312,9 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(first.gateway.confirmBooksStart).toHaveBeenCalledWith('2026-04-01', null);
 		for (const [message, words] of [
 			['company_profile_changed', 'co_problem_company_profile_changed'],
+			['company_profile_needed', 'co_problem_company_profile_needed'],
+			['company_edit_needed', 'co_problem_company_edit_needed'],
+			['kind_locked_books_exist', 'co_problem_kind_locked_books_exist'],
 			['something_else', 'company_save_failed'],
 		]) {
 			const refused = setup(profile(), undefined, { start, confirmError: { error: { issues: [{ message }] } } });

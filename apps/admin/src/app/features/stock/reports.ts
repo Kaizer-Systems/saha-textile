@@ -312,6 +312,7 @@ export class Reports {
 				]),
 				[this.t('total'), data.totalUnits, data.totalValueINR, null, 100],
 			],
+			{ total: { sums: [1, 2] } },
 		);
 	}
 
@@ -353,6 +354,7 @@ export class Reports {
 				row.reverseCharge ? 'Y' : 'N',
 				row.entryNumber,
 			]),
+			rows.length ? { days: rows.map((row) => row.billDate), asked: monthRange(this.month()) } : {},
 		);
 	}
 
@@ -384,6 +386,7 @@ export class Reports {
 				row.leftINR,
 				row.days,
 			]),
+			{ days: data.rows.map((row) => row.billDate) },
 		);
 	}
 }

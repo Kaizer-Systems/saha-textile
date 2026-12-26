@@ -223,14 +223,39 @@ describe('a report’s cells and filters', () => {
 	});
 
 	it('writes the table as a spreadsheet: money in rupees, nothing kept as nothing, and the totals last', () => {
-		expect(tableCsv(TABLE as never, (key) => `[${key}]`)).toEqual({
+		expect(tableCsv(TABLE as never, (key) => `[${key}]`, {})).toEqual({
 			header: ['[number]', '[date]', '[taxable]'],
 			rows: [
 				['INV/26-27/000001', '2026-11-02', 1_180],
 				['INV/26-27/000002', null, -50],
 				[null, null, 1_130],
 			],
+			cut: { total: { sums: [2] } },
 		});
+	});
+
+	it('keeps the first grouping’s rows in one file, and adds up in a part only what adds up', () => {
+		const table = {
+			columns: [
+				{ key: 'city', type: 'text' },
+				{ key: 'month', type: 'date' },
+				{ key: 'taxable', type: 'money' },
+				{ key: 'total', type: 'money' },
+				{ key: 'marginPct', type: 'percent' },
+			],
+			rows: [
+				['Kolkata', '2026-11', 100, 300, 12.5],
+				['Kolkata', '2026-12', 100, 100, 10],
+				[null, '2026-12', 50, 50, 5],
+			],
+			totals: [null, null, 250, 150, 10],
+		};
+		const cutOf = (spec: Parameters<typeof tableCsv>[2]) => tableCsv(table as never, String, spec).cut;
+		expect(cutOf({ groupBy: ['city', 'month'], aggregates: { total: 'avg' } })).toEqual({
+			groups: ['Kolkata', 'Kolkata', 'null'],
+			total: { sums: [2] },
+		});
+		expect(cutOf({ groupBy: ['city'], aggregates: {} })).toEqual({ total: { sums: [2, 3] } });
 	});
 });
 
@@ -640,7 +665,7 @@ describe('downloading the whole report', () => {
 	it('runs every row and saves a spreadsheet named after the report, or “report”', async () => {
 		const { fixture, page, calls } = await builder({ run: vi.fn(() => of({ ...TABLE, truncated: false })) });
 		// EX1: the Export menu runs the report through the same code; the CSV still writes it.
-		expect((await page.exportSource())?.area).toBe('accounts');
+		expect(await page.exportSource()).toMatchObject({ area: 'accounts', total: { sums: [2] } });
 		await page.download();
 		await settle(fixture);
 		const { from, to } = page.range();
@@ -653,6 +678,7 @@ describe('downloading the whole report', () => {
 				['INV/26-27/000002', null, -50],
 				[null, null, 1_130],
 			],
+			{ total: { sums: [2] } },
 		]);
 		page.name.set('Sales');
 		await page.download();

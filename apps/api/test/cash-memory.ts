@@ -56,6 +56,9 @@ export class MemoryCash implements CashRepository {
 	async takeTurns(turns: readonly string[]) {
 		this.turns.push(...turns);
 	}
+	async turnsTaken(turn: string) {
+		return this.turns.filter((taken) => taken === turn).length;
+	}
 	async ledgerDays(ledgerId: string, from: string) {
 		const daysBy = (dayOf: (voucher: JournalVoucher) => string) => {
 			const byDay = new Map<string, number>();

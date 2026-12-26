@@ -463,6 +463,8 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 				['Asha Das', '2026-11-02', '10:12', 12],
 				['Asha Das', '2026-11-10', '', 30],
 			],
+			// A person's days stay in one file of a long report.
+			groups: ['emp_1', 'emp_1'],
 		});
 		page.report.set('absences');
 		const absences = page.exportSource();
@@ -473,6 +475,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			['Asha Das', '2026-11-06', 'att_not_marked'],
 			['Asha Das', '2026-11-07', 'att_not_marked'],
 		]);
+		expect(absences?.groups).toEqual(['emp_1', 'emp_1', 'emp_1']);
 		page.report.set('leave');
 		expect(page.exportSource()).toMatchObject({
 			title: 'payroll_attendance: att_report_leave',

@@ -13,6 +13,7 @@ import { GstByMonthService } from '../src/gst/gst-by-month.service';
 import { GstLocations } from '../src/gst/gst-locations';
 import { GstHsnRatesController, GstRatesController } from '../src/gst/gst-rates.controller';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
+import { GstReturnTurns } from '../src/gst/gst-return-turns';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
 import { GstModule } from '../src/gst/gst.module';
@@ -22,6 +23,7 @@ import { GstBillCreditController } from '../src/gst/gst-bill-credit.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { type Gstr3bBooks, Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { IssuedPapers } from '../src/gst/issued-papers';
+import { PaperMonths } from '../src/gst/paper-months';
 import { LateInputClaims } from '../src/gst/late-input-claims';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 import { InputTaxDocuments } from '../src/gst/input-tax-documents';
@@ -381,11 +383,15 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 			originals: [original],
 		});
 		const prepared = await service.prepare(prepare(), accountant, now);
-		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(credit.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
 		expect(debit.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
 		expect(invoices.get.mock.calls.map(([id]) => id)).toEqual(['ti_1', 'ti_gone']);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'prepared' }), null);
+		// A new draft, saved by itself.
+		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'prepared' }), null, undefined);
 		expect(prepared).toMatchObject({
 			gstRegistrationId: 'reg_wb',
 			gstin: GSTIN,
@@ -472,7 +478,10 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 			drafts: [draft('gsr_1', { status: 'checked', checkedBy: 'adm_acc', checkedAt: at, version: 3 })],
 		});
 		const again = await service.prepare(prepare(), undefined);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'gsr_1', version: 3 }), 3);
+		expect(drafts.save.mock.calls[0]?.slice(0, 2)).toEqual([
+			expect.objectContaining({ id: 'gsr_1', version: 3 }),
+			3,
+		]);
 		expect(again).toMatchObject({
 			id: 'gsr_1',
 			status: 'prepared',
@@ -539,7 +548,11 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 			accountant,
 			now,
 		);
-		expect(invoices.listForGstin).toHaveBeenCalledTimes(1);
+		// GSTR-1's own read of the month, then only the papers another return took.
+		expect(invoices.listForGstin.mock.calls.map((call) => (call as unknown[])[3])).toEqual([
+			{ take: 'reportedIn', months: ['2026-11'] },
+			{ take: 'moved', months: ['2026-11'] },
+		]);
 		expect(inputs.collect).toHaveBeenCalledWith('reg_wb', '2026-11');
 		expect(gstr3b).toMatchObject({
 			returnType: 'GSTR-3B',
@@ -588,7 +601,10 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 			invoices: [invoice('ti_1', 'TI/26-27/000001')],
 		});
 		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
-		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(gstr3b.summary.find((row) => row.table === '3.1a')).toMatchObject({ records: 1, tax: 50 });
 		// No 2B imported for the month yet.
 		expect(gstr3b.problems).toEqual([{ table: '4A', problem: 'gstr2b_missing', document: '2026-11' }]);
@@ -1224,6 +1240,7 @@ describe('the GST return routes', () => {
 			['accounts.post'],
 		]);
 		expect(Reflect.getMetadata('providers', GstModule)).toEqual([
+			GstReturnTurns,
 			GstReturnsService,
 			GstSchemesService,
 			CreditReturns,
@@ -1236,6 +1253,7 @@ describe('the GST return routes', () => {
 			GstLocations,
 			IssuedPapers,
 			AssetSales,
+			PaperMonths,
 		]);
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,

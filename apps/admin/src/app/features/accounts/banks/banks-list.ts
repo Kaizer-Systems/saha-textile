@@ -65,11 +65,11 @@ export class BanksListPage {
 		);
 		return {
 			columns: [
-				{ title: 'bank_account', dataField: 'accountHtml', holds: 'name' },
+				{ title: 'bank_account', dataField: 'accountHtml', holds: 'name', html: true },
 				{ title: 'bank_kind', dataField: 'kindText', holds: 'label' },
 				{ title: 'bank_number', dataField: 'numberShown', holds: 'number' },
 				// Brief 26 B6: the locations it is used at, or that it is linked to none.
-				{ title: 'bank_used_at', dataField: 'usedAtHtml', holds: 'text' },
+				{ title: 'bank_used_at', dataField: 'usedAtHtml', holds: 'text', html: true },
 				{ title: 'bank_in_books', dataField: 'balanceText', holds: 'money', align: 'end' },
 				{ title: 'bank_last_statement', dataField: 'statementText', holds: 'date' },
 			],

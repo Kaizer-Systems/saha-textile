@@ -480,6 +480,8 @@ export class BusinessPage {
 				row.balanceINR,
 				row.dueOn ?? null,
 			]),
+			days: entries.map((row) => istDay(row.at)),
+			balance: { column: 4, words: 1 },
 			kinds: { 2: 'money', 3: 'money', 4: 'money' },
 			area: 'accounts',
 		};

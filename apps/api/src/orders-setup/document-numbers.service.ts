@@ -1,7 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { DocumentNumberingSettings, NumberHolder, NumberedDocumentType } from '@saha-textile/contracts';
+import type {
+	DocumentNumberingSettings,
+	NumberHolder,
+	NumberedDocumentType,
+	PaperReturnMonth,
+} from '@saha-textile/contracts';
 import {
 	COMPANY_NUMBER_SCOPE,
 	DuplicateOrderKeyError,
@@ -69,6 +74,8 @@ export type NumberFor<Type extends NumberedDocumentType> = {
 	holder?: NumberHolder;
 	/** Who takes the number. */
 	by?: string | null;
+	/** The GSTR-1 whose table 13 lists a paper entered late (`PaperMonths.monthsFor`), for the register. */
+	reportedIn?: PaperReturnMonth;
 } & (Type extends RegistrationSeriesType | VoucherType
 	? { gstRegistrationId: string | null }
 	: { gstRegistrationId?: never });
@@ -213,7 +220,13 @@ export class DocumentNumbersService {
 				this.allocator.issue(
 					key,
 					(count) => renderSeriesNumber(format, year, count),
-					{ day, holder: on.holder ?? null, by: on.by ?? null, at: new Date().toISOString() },
+					{
+						day,
+						holder: on.holder ?? null,
+						by: on.by ?? null,
+						at: new Date().toISOString(),
+						reportedIn: on.reportedIn,
+					},
 					context,
 				),
 			type,

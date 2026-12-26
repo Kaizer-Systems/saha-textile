@@ -70,7 +70,9 @@ document's own collection. For the GSTIN and the period it lists, per row of the
 first and last number, how many were issued, how many of those papers were cancelled since, and the net. A number
 that was refused or never issued has no line in the register, so it is never counted; a cancelled paper keeps its line
 and counts as cancelled. A paper of last year dated in this period is a series of its own, and a series that carried
-on from another system (an opening number) starts at the first number issued here.
+on from another system (an opening number) starts at the first number issued here. A paper invoice book is a series of
+its own too (`IssuedPaper.book`), with a line for each book. A paper entered after its own month's GSTR-1 was closed is
+listed by the return that reports it ([A sale entered late](#a-sale-entered-late)).
 
 A number staff typed (the invoice or credit note of a fixed asset's sale) belongs to no series counted here, so it stands
 on a line of its own, from and to the same number. When the app numbers such a paper, the register holds it under the
@@ -173,7 +175,8 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
   never below nil). The interest goes into the portal file (`intr_ltfee.intr_details`) and the
   set-off (`interest`), is paid in cash with the challan and posts to the "Interest on GST" ledger (role
   `gst_interest`, indirect expenses, made the first time it is needed); table 6 counts it. With reversals but no due date or no rate for
-  some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`).
+  some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`). The row also holds the interest
+  on tax paid with a later return than its own ([A sale entered late](#a-sale-entered-late)).
 
 **GSTR-2B** (Accounts › Input credit check) matches the imported file to the GSTIN's bills: purchase entries received
 at its locations, expense bills billed to them, and branch invoices another GSTIN of the company issued to it. A branch
@@ -391,16 +394,17 @@ Recording it posts nothing: the opening balances in the books stay as they were 
 Every GST law value the returns use is an entry of the RS-GST rule set (Settings › Accounts templates), read by the
 date the law tests; a change in law is a new dated entry, never a code change:
 
-| Entry                     | Read by                     | Used for                                                        |
-| ------------------------- | --------------------------- | --------------------------------------------------------------- |
-| `itc_claim_deadline`      | the supplier's invoice date | section 16(4): the bills 2B looks for, the look-back            |
-| `credit_note_deadline`    | the original invoice's date | section 34(2): a credit note's `deadline`                       |
-| `itc_unpaid_days`         | the bill's date             | rule 37's reversal month                                        |
-| `non_gst_goods`           | the bill's date             | table 5's non-GST column (untaxed lines only)                   |
-| `gst_rate`                | the bill's date             | `GET /admin/accounts/gst/rates?on=`: the rates a line can carry |
-| `b2cl_invoice_limit`      | the invoice's date          | GSTR-1 table 5 (B2CL)                                           |
-| `iff_month_limit`         | the month                   | IFF's `iff_over_limit`                                          |
-| `pmt06_fixed_sum_percent` | the month                   | PMT-06 by fixed sum                                             |
+| Entry                                                     | Read by                     | Used for                                                                                     |
+| --------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
+| `itc_claim_deadline`                                      | the supplier's invoice date | section 16(4): the bills 2B looks for, the look-back                                         |
+| `credit_note_deadline`                                    | the original invoice's date | section 34(2): a credit note's `deadline`                                                    |
+| `sales_correction_deadline`, `return_correction_deadline` | the sale's date             | sections 37(3) and 39(9): until when a sale left out of a filed return goes into a later one |
+| `itc_unpaid_days`                                         | the bill's date             | rule 37's reversal month                                                                     |
+| `non_gst_goods`                                           | the bill's date             | table 5's non-GST column (untaxed lines only)                                                |
+| `gst_rate`                                                | the bill's date             | `GET /admin/accounts/gst/rates?on=`: the rates a line can carry                              |
+| `b2cl_invoice_limit`                                      | the invoice's date          | GSTR-1 table 5 (B2CL)                                                                        |
+| `iff_month_limit`                                         | the month                   | IFF's `iff_over_limit`                                                                       |
+| `pmt06_fixed_sum_percent`                                 | the month                   | PMT-06 by fixed sum                                                                          |
 
 What the returns read of the form itself and of the portal (table 4(B)'s rows, supplier notes, the day that puts
 reverse-charge tax in a return) is a rule set of its own, `RS-GST-RETURNS`, read by the return's period.
@@ -427,6 +431,38 @@ A bill dated in a month whose GSTR-3B is filed posts on its true day with its in
 - **Credit lost.** The bill reads as claimed in the month of the return whose list holds it, and as not claimed while none does.
 
 A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel does not count.
+
+## A sale entered late
+
+A sale has a paper before the app knows of it when a leaf of the paper invoice book is written in a power cut and entered days
+later. The paper keeps its true day. The returns that take it are decided once, in the transaction that enters it, and kept
+on it (`PaperReturnMonths` on the tax invoice):
+
+| Field        | Return                                                              | Empty means                       |
+| ------------ | ------------------------------------------------------------------- | --------------------------------- |
+| `reportedIn` | GSTR-1 and its table 13 (also on the number's line in the register) | the GSTR-1 of the paper's own day |
+| `taxIn`      | GSTR-3B, or the CMP-08 of a composition GSTIN                       | the return of the paper's own day |
+
+Each names the GSTIN's first return of that kind that was still open, a quarterly filer's by the quarter's last month. A return is
+closed once it is approved here, or marked filed. The two are decided apart, because GSTR-1 is filed some days before
+GSTR-3B: with a leaf of 28 November entered on 14 December, after November's GSTR-1 was filed and before its GSTR-3B,
+December's GSTR-1 lists the sale and November's GSTR-3B pays its tax, on time. `none` stands in a field when the last day of
+section 37(3) or 39(9) has passed (30 November after the sale's GST year, or the annual return's filing if earlier), or when no
+return that could still be filed by then is open.
+
+- **GSTR-3B** starts from its period's GSTR-1. It adds the supplies another GSTR-1 lists whose tax it pays (`outwardToo`), and
+  leaves out those whose tax another return pays (`outwardElsewhere`).
+- **Interest.** Tax paid with a later GSTR-3B than its own gets a suggestion in table 5.1 at RS-GST's `interest_late_payment`
+  rate, from the day after its own return's due day to the due day of the return that pays it (section 50(1)). It is on the whole
+  tax: rule 88B counts only the part paid in cash for a return of the supply's own period filed late, not for a supply declared
+  in a later one. 250.00 of tax due on 20 December and paid with the return due on 20 January: 31 days, 3.82.
+- **GSTR-9** sets the year's books beside the year's returns by the sale's own day.
+- **Turns.** Entering a late paper and closing a return of the same GSTIN take turns (`GstReturnTurns`, one small row a GSTIN). A
+  paper entered while a return is being approved is either in its figures, which then differ from the draft's and stop the
+  approval (`gst_return_figures_changed`), or told that the return is closed to it.
+
+`PaperMonths.monthsFor` gives the two months inside the transaction that enters the paper. `PaperMonths.preview` gives the same
+answer to a screen before anything is saved, with the day the month's own GSTR-1 was filed.
 
 ## Undoing a return's postings
 
@@ -582,6 +618,7 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 
 ## Limitations
 
+- A CMP-08 that takes a sale entered late counts its turnover; the interest on that tax is not worked out.
 - Table 5.1's interest is a suggestion on the whole of rule 37's reversals; how much of the credit was used (rule
   88B) is not worked out. A late claim found in the lost-credit list is not reversed in a GSTR-3B by itself.
 - Credit taken back in 4(B) for unpaid bills or by a typed line, and its claim again, is in the return and not posted in

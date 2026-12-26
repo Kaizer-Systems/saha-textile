@@ -33,7 +33,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
-import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ExportMenu, type CsvWriter, type ExportCut, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import {
 	ACCOUNTS_PRESETS,
@@ -118,7 +118,8 @@ export function filterValues(op: ReportFilter['op'], typed: string): string[] {
 export function tableCsv(
 	table: ReportTable,
 	label: (key: string) => string,
-): { header: string[]; rows: (string | number | null)[][] } {
+	spec: Pick<ReportSpecInput, 'groupBy' | 'aggregates'>,
+): { header: string[]; rows: (string | number | null)[][]; cut: ExportCut } {
 	const out = (value: string | number | null, type: ReportFieldType) =>
 		value === null ? null : type === 'money' ? Number(value) / 100 : value;
 	return {
@@ -127,6 +128,18 @@ export function tableCsv(
 			...table.rows.map((row) => row.map((v, i) => out(v, (table.columns[i] as { type: ReportFieldType }).type))),
 			table.totals.map((v, i) => out(v, (table.columns[i] as { type: ReportFieldType }).type)),
 		],
+		cut: {
+			// Under several groupings the rows of the first one stay together.
+			...((spec.groupBy ?? []).length > 1 ? { groups: table.rows.map((row) => String(row[0])) } : {}),
+			// A percentage, an average or a highest value of a part is not the sum of its rows.
+			total: {
+				sums: table.columns.flatMap(({ key, type }, i) =>
+					table.totals[i] !== null && type !== 'percent' && (spec.aggregates?.[key] ?? 'sum') === 'sum'
+						? [i]
+						: [],
+				),
+			},
+		},
 	};
 }
 
@@ -654,13 +667,14 @@ export class ReportBuilderPage {
 	/** EX1: the whole report for the Export menu, run by the same code as its CSV. */
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
-		await this.download((fileName, header, rows) => {
+		await this.download((fileName, header, rows, cut) => {
 			out = {
 				fileName,
 				title: this.name() || this.transloco.translate('reports_title'),
 				header,
 				rows,
 				area: 'accounts',
+				...cut,
 			};
 		});
 		return out;
@@ -674,8 +688,8 @@ export class ReportBuilderPage {
 				this.gateway.run({ spec: this.spec(), ...this.range(), preview: false }),
 			);
 			if (table.truncated) throw new ExportRefusal('report_too_large');
-			const { header, rows } = tableCsv(table, (key) => this.label(key));
-			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows);
+			const { header, rows, cut } = tableCsv(table, (key) => this.label(key), this.spec());
+			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows, cut);
 		} catch (error) {
 			this.problem(error);
 		} finally {

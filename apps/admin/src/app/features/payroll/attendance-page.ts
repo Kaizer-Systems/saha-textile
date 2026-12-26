@@ -464,31 +464,35 @@ export class AttendancePage {
 				header: [t('payroll_col_name'), ...this.days().map((d) => String(this.dayNumber(d)))],
 				rows: grid.people.map((p) => [p.name, ...this.days().map((d) => this.cell(p, d).letter)]),
 			};
-		if (report === 'late')
+		if (report === 'late') {
+			const late = grid.people.flatMap((p) =>
+				p.days.filter((d) => d.lateMinutes > 0).map((d) => ({ ...d, person: p.employeeId, name: p.name })),
+			);
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_in'), t('att_late_minutes')],
-				rows: grid.people.flatMap((p) =>
-					p.days
-						.filter((d) => d.lateMinutes > 0)
-						.map((d) => [p.name, d.day, d.inAt ? istTime(d.inAt) : '', d.lateMinutes]),
-				),
+				rows: late.map((d) => [d.name, d.day, d.inAt ? istTime(d.inAt) : '', d.lateMinutes]),
+				groups: late.map((d) => d.person),
 			};
+		}
 		if (report === 'absences') {
 			// Days marked absent, and days on the person's roll nobody marked, up to today (none still to come).
 			const today = todayInIndia();
+			const missed = grid.people.flatMap((p) =>
+				this.days()
+					.filter((d) => this.cell(p, d).kind === 'absent' || (p.unmarkedDays.includes(d) && d <= today))
+					.map((day) => ({
+						person: p.employeeId,
+						name: p.name,
+						day,
+						absent: this.cell(p, day).kind === 'absent',
+					})),
+			);
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_day')],
-				rows: grid.people.flatMap((p) =>
-					this.days()
-						.filter((d) => this.cell(p, d).kind === 'absent' || (p.unmarkedDays.includes(d) && d <= today))
-						.map((d) => [
-							p.name,
-							d,
-							this.cell(p, d).kind === 'absent' ? t('att_status_absent') : t('att_not_marked'),
-						]),
-				),
+				rows: missed.map((d) => [d.name, d.day, d.absent ? t('att_status_absent') : t('att_not_marked')]),
+				groups: missed.map((d) => d.person),
 			};
 		}
 		return {

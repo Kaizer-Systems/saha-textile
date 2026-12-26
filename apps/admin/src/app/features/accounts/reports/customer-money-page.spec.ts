@@ -157,6 +157,7 @@ describe('the Customer money we hold page', () => {
 				['Kaberi Dutta', 3_150, 500, 750, 4_400],
 				['total', 3_150, 2_600, 750, 6_500],
 			],
+			{ total: { sums: [1, 2, 3, 4] } },
 		);
 		expect(page.exportSource(r)()).toBeTruthy();
 	});

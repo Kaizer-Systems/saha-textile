@@ -143,6 +143,21 @@ describe('the day an entry with no GST is dated when its month is shut (audit A-
 		expect(await day([locked('2026-10')], false, '2026-10-30')).toEqual({ postOn: null, why: 'period_locked' });
 	});
 
+	it('is asked ahead of a step the posting follows: why the books would take no entry, or nothing', async () => {
+		const hold = (options: BenchOptions, ...more: [boolean?, string?]) =>
+			ledgerBench(options).service.postingHold('2026-10-31', 'payroll', ...more);
+		const locked = { locks: [lock('2026-10', 'payroll', 'locked')] };
+		const closed = { locks: [lock('2026-10', 'payroll', 'closed_for_staff')] };
+		expect(await hold({})).toBeNull();
+		expect(await hold(locked, false, '2026-10-31')).toBe('voucher_problem:period_locked');
+		// From November on it goes to the first open day, as the posting itself does.
+		expect(await hold(locked, false, '2026-11-02')).toBeNull();
+		expect(await hold(closed, false, '2026-10-31')).toBe('voucher_problem:period_closed_for_staff');
+		expect(await hold(closed, true, '2026-10-31')).toBeNull();
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		expect(await hold({ profile })).toBe('voucher_problem:before_books_start');
+	});
+
 	it('is open for a source that restates nothing a return reported, though the month’s return is filed', async () => {
 		const { service } = ledgerBench({
 			filings: [filed('GSTR-3B', '2026-10')],

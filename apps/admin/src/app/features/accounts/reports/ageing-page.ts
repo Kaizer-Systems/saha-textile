@@ -64,6 +64,7 @@ export class AgeingPage {
 				row.name,
 				...AGEING_BUCKETS.map((b) => row[b] / 100),
 			]),
+			{ total: { sums: AGEING_BUCKETS.map((_, i) => i + 1) } },
 		);
 	}
 }

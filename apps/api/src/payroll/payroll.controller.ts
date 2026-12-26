@@ -133,8 +133,11 @@ export class PayrollController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('payroll.index')
 	@ApiOperation({ operationId: 'payrollRun', summary: 'A month’s payroll run, or null' })
-	run(@Param('month', new ZodValidationPipe(YearMonth)) month: string) {
-		return this.payroll.getRun(month);
+	run(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.payroll.getRun(month, principal);
 	}
 
 	@Post('runs/:month')

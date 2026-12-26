@@ -8,9 +8,9 @@ import { RouteConfig } from '@nestjs/platform-fastify';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	EXPORT_BODY_MAX_BYTES,
-	EXPORT_PDF_CELLS_MAX,
-	EXPORT_PDF_ROWS_MAX_BYTES,
 	ExportRequest,
+	exportParts,
+	exportRoom,
 	type ExportColumn,
 } from '@saha-textile/contracts';
 import { csvText, type AdminUserRepository, type AuditLogRepository } from '@saha-textile/core-domain';
@@ -54,11 +54,17 @@ export function shownCell(value: Cell, column: ExportColumn): string {
 	return String(value);
 }
 
+/** The table's rows from top to bottom: the balance a part begins with, the entries, and the totals. */
+const tableRows = ({ opening, rows, totals }: ExportRequest): Record<string, Cell>[] => [
+	...(opening ? [opening] : []),
+	...rows,
+	...(totals ? [totals] : []),
+];
+
 /** CSV keeps amounts as plain numbers and dates as written (ISO), UTF-8 with a byte-order mark so Excel reads Bengali. */
 export function exportCsv(request: ExportRequest): string {
 	const row = (r: Record<string, Cell>) => request.columns.map((c) => r[c.key] ?? '');
-	const lines = request.rows.map(row);
-	if (request.totals) lines.push(row(request.totals));
+	const lines = tableRows(request).map(row);
 	return `${BOM}${csvText(
 		request.columns.map((c) => c.label),
 		lines,
@@ -81,8 +87,14 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 		useSharedStrings: true,
 	});
 	book.creator = company;
-	// The company, the title, the filters and an empty row stand above the header.
-	const headerAt = request.filters.length + 4;
+	const table = tableRows(request);
+	const above = [
+		...request.filters.map((f) => `${f.label}: ${f.value}`),
+		// One of several files says which it is, and what it holds.
+		...(request.part ? [request.part.line] : []),
+	];
+	// The company, the title, those lines and an empty row stand above the header.
+	const headerAt = above.length + 4;
 	const sheet = book.addWorksheet(request.title.slice(0, 31).replace(/[\\/?*[\]:]/g, ' '), {
 		views: [{ state: 'frozen', ySplit: headerAt }],
 	});
@@ -94,7 +106,7 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 	request.columns.forEach((column, i) => {
 		const col = sheet.getColumn(i + 1);
 		// Wide enough for the heading and the longest value as it shows (browser check, 2 Dec: "RC/26-27/000001" was cut).
-		const longest = [...request.rows, ...(request.totals ? [request.totals] : [])].reduce(
+		const longest = table.reduce(
 			(most, r) => Math.max(most, shownCell(r[column.key] ?? null, column).length),
 			column.label.length,
 		);
@@ -109,7 +121,7 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 	};
 	write([company], { bold: true });
 	write([request.title], { bold: true, size: 13 });
-	for (const f of request.filters) write([`${f.label}: ${f.value}`]);
+	for (const line of above) write([line]);
 	write([]);
 	write(
 		request.columns.map((c) => c.label),
@@ -122,6 +134,7 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 				? new Date(`${cell}T00:00:00Z`)
 				: cell;
 		});
+	if (request.opening) write(cells(request.opening));
 	for (const [at, row] of request.rows.entries()) {
 		write(cells(row));
 		if (at % ROWS_AT_ONCE === ROWS_AT_ONCE - 1) await new Promise(setImmediate);
@@ -147,8 +160,8 @@ export function printedAt(at: Date): string {
 }
 
 /**
- * PDF: A4, landscape past six columns; the company, the report and its filters on top, who printed it and when (in
- * India's time) below the table, page x of y at the foot.
+ * PDF: A4, landscape past six columns; the company, the report, its filters and (one of several files) what this part holds
+ * on top, who printed it and when (in India's time) below the table, page x of y at the foot.
  */
 export function exportHtml(
 	request: ExportRequest,
@@ -168,21 +181,19 @@ body{font-family:${DOCUMENT_FONT};font-size:9pt;color:#1b1f22;margin:0}h1{font-s
 .f{color:#5b6b72;margin:0 0 8px}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #d6e0de;padding:3px 5px;text-align:left;vertical-align:top}
 th{font-size:8pt;color:#3d4a4f;background:#eef3f2}.n{text-align:right;white-space:nowrap}tr.t td{font-weight:700;border-top:2px solid #1b1f22}
 .by{color:#5b6b72;font-size:8pt;margin-top:6px}thead{display:table-header-group}</style></head><body>
-<div class="co">${e(company)}</div><h1>${e(request.title)}</h1><p class="f">${filters}</p>
+<div class="co">${e(company)}</div><h1>${e(request.title)}</h1><p class="f">${filters}</p>${request.part ? `<p class="f"><b>${e(request.part.line)}</b></p>` : ''}
 <table><thead><tr>${request.columns.map((c) => `<th class="${numeric(c) ? 'n' : ''}">${e(c.label)}</th>`).join('')}</tr></thead>
-<tbody>${request.rows.map((r) => `<tr>${cells(r)}</tr>`).join('')}${request.totals ? `<tr class="t">${cells(request.totals)}</tr>` : ''}</tbody></table>
+<tbody>${[...(request.opening ? [request.opening] : []), ...request.rows].map((r) => `<tr>${cells(r)}</tr>`).join('')}${request.totals ? `<tr class="t">${cells(request.totals)}</tr>` : ''}</tbody></table>
 <p class="by">Printed by ${e(printedBy)} at ${e(printedAt(at))}</p></body></html>`;
 }
 
 /**
- * How many of an export's rows one PDF takes: the browser that draws it needs memory by the cell and by the length of its
- * text. Counted on the whole list, so rows of uneven length give an even answer.
+ * How many of an export's rows, from its first, one PDF takes: the browser that draws it needs memory by the cell and by the
+ * length of its text. It is the rule the screen cuts a long list by, so a part it sends always goes through.
  */
 export function pdfRowsMax(request: Pick<ExportRequest, 'columns' | 'rows'>): number {
-	const byCells = Math.floor(EXPORT_PDF_CELLS_MAX / request.columns.length);
-	const bytes = Buffer.byteLength(JSON.stringify(request.rows));
-	if (bytes <= EXPORT_PDF_ROWS_MAX_BYTES) return byCells;
-	return Math.min(byCells, Math.floor((request.rows.length * EXPORT_PDF_ROWS_MAX_BYTES) / bytes));
+	const room = exportRoom('pdf', request.columns.length);
+	return exportParts(request.rows, room)[0]?.to ?? room.rows;
 }
 
 const TYPES = {
@@ -251,6 +262,8 @@ export class ExportsService {
 					format: request.format,
 					rows: request.rows.length,
 					filters: request.filters.map((f) => `${f.label}: ${f.value}`).join(' · '),
+					// One of several files: which one, and the days or rows in it.
+					...(request.part ? { part: request.part.line } : {}),
 				},
 				requestId: null,
 				ipHash: null,

@@ -120,7 +120,10 @@ describe('a QRMP quarter’s GSTR-1', () => {
 		const { service, schemes, invoices } = build();
 		const prepared = await service.prepare(prepare('reg_q', 'GSTR-1', '2026-12'), accountant, new Date(at));
 		expect(schemes.quarterGstr1).toHaveBeenCalledWith(REGISTRATIONS['reg_q'], '2026-12', expect.any(Function));
-		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACQ1234A1Z5', '2026-10-01', '2026-12-31');
+		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACQ1234A1Z5', '2026-10-01', '2026-12-31', {
+			take: 'reportedIn',
+			months: ['2026-10', '2026-11', '2026-12'],
+		});
 		expect(prepared).toMatchObject({ returnType: 'GSTR-1', status: 'prepared', setOff: null, isdShares: null });
 	});
 });
@@ -160,7 +163,10 @@ describe('the other kinds of return', () => {
 			expect.any(Function),
 		);
 		// The month GSTR-1 it asked for went through the service's own.
-		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACI1234A1Z5', '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACI1234A1Z5', '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(drafts.save).toHaveBeenCalledWith(
 			expect.objectContaining({
 				id: 'gsr_isd',
@@ -170,6 +176,7 @@ describe('the other kinds of return', () => {
 				adjustments: [],
 			}),
 			2,
+			undefined,
 		);
 		expect(prepared.version).toBe(3);
 	});

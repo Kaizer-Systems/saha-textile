@@ -188,6 +188,7 @@ describe('picking parcels by hand (DB1)', () => {
 describe('the delivery words', () => {
 	it('names a refusal’s words and a day as “30 Nov”', () => {
 		expect(deliveryProblemKey('bill_parcels_changed')).toBe('bp_problem_bill_parcels_changed');
+		expect(deliveryProblemKey('expense_bill_not_found')).toBe('eb_problem_expense_bill_not_found');
 		expect(deliveryProblemKey('something_else')).toBeNull();
 		expect(dayMonth('2026-11-30')).toBe('30 Nov');
 	});

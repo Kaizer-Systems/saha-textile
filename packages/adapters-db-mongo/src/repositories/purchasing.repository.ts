@@ -1296,6 +1296,7 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			number: print(count),
 			day: facts.day,
 			holder: facts.holder,
+			...(facts.reportedIn ? { reportedIn: facts.reportedIn } : {}),
 			issuedBy: facts.by,
 			issuedAt: facts.at,
 			source: 'issued',
@@ -1433,15 +1434,19 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		scopes: readonly string[];
 		from: string;
 		to: string;
+		months?: readonly string[];
 	}): Promise<IssuedNumber[]> {
 		// A line without a day (found by release step 0039) keeps the paper's date or moment in `issuedAt`.
 		const [firstMoment, afterLastMoment] = istDayBounds(query.from, query.to);
+		// A return's table 13 leaves a paper that carries a month to the return of that month.
+		const byItsDay = query.months ? { reportedIn: null } : {};
 		const docs = await IssuedNumberModel.find({
 			series: { $in: [...query.series] },
 			scope: { $in: [...query.scopes] },
 			$or: [
-				{ day: { $gte: query.from, $lte: query.to } },
-				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment } },
+				{ day: { $gte: query.from, $lte: query.to }, ...byItsDay },
+				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment }, ...byItsDay },
+				...(query.months ? [{ reportedIn: { $in: [...query.months] } }] : []),
 			],
 		})
 			.sort({ series: 1, year: 1, count: 1 })

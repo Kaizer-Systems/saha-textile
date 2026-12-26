@@ -215,6 +215,9 @@ describe('GSTR-9 against the books (G9)', () => {
 			'2026-04-01',
 			'2027-03-31',
 			'2027-03',
+			undefined,
+			// The books' side of the year goes by each paper's own day, whichever return took it.
+			'day',
 		);
 		expect(inputs.reversedFor).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(inputs.creditTaken).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');

@@ -140,4 +140,5 @@ The bottom of every page shows the logos of everything the shop accepts, the sam
 - Chrome does not pass the reduce-motion setting into a picture, so an animated loader file cannot calm itself; the still seal stands in for it (see Reduce motion), and with no seal in the Brand Kit the file keeps moving.
 - Whether Instagram offers Stories for a shared picture depends on the phone and app version.
 - A picture processed without a sharing size gets it only when it is reprocessed.
+- **A server started without its storage keys** (see `RELEASE_ALLOWED_BLANK`) shows no payment logos. Everything else of the brand still comes.
 - The payment logos do not follow the payment settings: a method switched off at the gateway keeps its logo until its line is taken out.

@@ -19475,6 +19475,7 @@
 	"date_field_shippingBill_date": "Shipping bill date",
 	"date_field_refundUndo_cameBackOn": "Date it came back",
 	"date_field_counterSummary_date": "Day",
+	"date_field_edocs_eInvoiceEnabledFrom": "E-invoice enabled from",
 	"date_field_transfer_neededBy": "Needed by",
 	"date_field_transfer_claimReceivedOn": "Received on",
 	"date_event_order": "the order day",

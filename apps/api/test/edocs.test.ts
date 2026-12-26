@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
 const GSTIN = '19DBYPS6736R1ZZ';
@@ -175,6 +176,7 @@ function setup(
 		factory,
 		EINVOICE_LAW as never,
 		companyWithTurnover(options.turnoverINR) as never,
+		dateRulesOver(),
 	);
 	const sent: Record<string, unknown>[] = [];
 	const bridge = new EDocsOrderBridge(
@@ -257,6 +259,29 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		const view = await service.test('irpDirect', 'usr_1');
 		expect(view.settings?.keys[0]).toMatchObject({ testOk: false, testMessage: 'edoc_network' });
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'test', ok: false, code: 'unavailable' });
+	});
+
+	it('keeps the day the portal enabled the GSTIN, gone by or ahead, or none, and refuses what is no day', async () => {
+		const { service } = setup();
+		const write = (eInvoiceEnabledFrom: string | null) => ({
+			eInvoicePath: 'manual' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom,
+			eWayBillThresholdINR: 50_000,
+		});
+		const read = async () => (await service.view()).settings;
+		for (const day of ['2026-04-01', '2027-04-01', null]) {
+			await service.saveSettings(write(day), (await read())?.updatedAt ?? null, 'usr_1');
+			expect((await read())?.eInvoiceEnabledFrom).toBe(day);
+		}
+		const answer = await refusedDay(service.saveSettings(write('2026-02-30'), null, 'usr_1'));
+		expect(answer).toMatchObject({
+			code: 'date_not_a_day',
+			field: 'edocs.eInvoiceEnabledFrom',
+			sent: '2026-02-30',
+		});
+		expect((await read())?.eInvoiceEnabledFrom).toBeNull();
 	});
 
 	it('shows Rule 138’s limit from RS-GST, and a threshold typed on the page decides nothing (owner lock)', async () => {

@@ -233,6 +233,8 @@ const PAYROLL_MONEY_FIELDS = {
  */
 const PORTAL_PAPER = { meaning: 'theirdoc', grain: 'day', shut: null } as const satisfies DateField;
 const ORDER_PAPER_FIELDS = {
+	// The day the portal enabled the GSTIN, or will: it posts nothing, and it may lie ahead.
+	'edocs.eInvoiceEnabledFrom': { meaning: 'validity', grain: 'day' },
 	'eInvoice.ackDate': PORTAL_PAPER,
 	'eWayBill.generatedOn': PORTAL_PAPER,
 	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },

@@ -61,6 +61,13 @@ export class OrderPaperDateRecords {
 			},
 		};
 		this.readers = {
+			// One day for the shop's GSTIN, on a page of the whole company's.
+			'edocs.eInvoiceEnabledFrom': {
+				ask: ['setting.index', 'edocs.settings'],
+				enter: 'edocs.settings',
+				place: null,
+				read: async () => ({}),
+			},
 			'eInvoice.ackDate': {
 				...portal,
 				read: async ({ record }) => {

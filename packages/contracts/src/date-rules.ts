@@ -175,8 +175,9 @@ export const PAYROLL_MONEY_DATE_FIELDS = [
 	'payroll.advanceGivenOn',
 	'payroll.advanceSettledOn',
 ] as const;
-/** Papers from the government's portals or for them, a refund the buyer sent back, and the counter's day. */
+/** Papers from the government's portals or for them, the day e-invoices start, a refund the buyer sent back, and the counter's day. */
 export const ORDER_PAPER_DATE_FIELDS = [
+	'edocs.eInvoiceEnabledFrom',
 	'eInvoice.ackDate',
 	'eWayBill.generatedOn',
 	'eWayBill.validUntil',

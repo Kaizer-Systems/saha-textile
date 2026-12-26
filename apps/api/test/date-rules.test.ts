@@ -736,6 +736,14 @@ describe('the papers of an order, a refund that came back and the counter’s da
 		await expect(back()).rejects.toBeInstanceOf(NotFoundException);
 	});
 
+	it('the day e-invoices start has no limit, and opens for who may see its page', async () => {
+		const day = (who: AuthenticatedPrincipal) =>
+			setup().service.bounds({ field: 'edocs.eInvoiceEnabledFrom' }, who, everywhere, NOW);
+		for (const right of ['setting.index', 'edocs.settings'] as const)
+			expect(await day(person(right))).toMatchObject({ meaning: 'validity', first: null, last: null, shut: [] });
+		await expect(day(person('order.ship'))).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
 	it('the counter’s day goes back to the day before the books', async () => {
 		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
 	});

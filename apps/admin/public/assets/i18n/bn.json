@@ -19475,6 +19475,7 @@
 	"date_field_shippingBill_date": "শিপিং বিলের তারিখ",
 	"date_field_refundUndo_cameBackOn": "ফিরে আসার তারিখ",
 	"date_field_counterSummary_date": "দিন",
+	"date_field_edocs_eInvoiceEnabledFrom": "ই-ইনভয়েস চালুর তারিখ",
 	"date_field_transfer_neededBy": "কবের মধ্যে লাগবে",
 	"date_field_transfer_claimReceivedOn": "পাওয়ার তারিখ",
 	"date_event_order": "অর্ডারের দিন",

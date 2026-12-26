@@ -237,6 +237,16 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
 }
 
+/**
+ * The place a supplier's bill is entered for: the first of the form's list that bills under a GSTIN. The list goes by
+ * name, and another spec's place with no registration may stand first in it; the credit of a bill is claimed under a GSTIN.
+ */
+export function billedAt(form: { locations: { id: string; gstin: string | null }[] }): string {
+	const place = form.locations.find((location) => location.gstin);
+	if (!place) throw new Error('No place of the bill form has a GSTIN');
+	return place.id;
+}
+
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
 	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');

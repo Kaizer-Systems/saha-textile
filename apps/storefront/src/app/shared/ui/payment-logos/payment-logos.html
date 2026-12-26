@@ -1,6 +1,7 @@
 @for (logo of logos(); track logo.name) {
 <div class="overflow-hidden rounded border">
 	<img
+		#picture
 		class="d-block"
 		loading="lazy"
 		[src]="logo.url"
@@ -8,6 +9,7 @@
 		[alt]="logo.name"
 		[width]="logo.width"
 		[height]="logo.height"
+		(error)="missing.add(logo.url)"
 	/>
 </div>
 }

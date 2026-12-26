@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SettingStore } from '@core/state/setting.store';
 
-import { injectPaymentLogos } from './payment-logos';
+import { injectPaymentLogos, MissingPaymentLogos } from './payment-logos';
 
 const brand = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock('@data-access/queries/brand.queries', () => ({
@@ -40,5 +40,12 @@ describe('injectPaymentLogos', () => {
 		expect(names(null)).toEqual([]);
 		brand.data = { shopName: 'Shop' };
 		expect(names(null)).toEqual([]);
+	});
+
+	it('leaves out a logo whose file is missing, wherever it is shown', () => {
+		names({ code: 'INR' });
+		const shown = TestBed.runInInjectionContext(() => injectPaymentLogos());
+		TestBed.inject(MissingPaymentLogos).add('RuPay.webp');
+		expect(shown().map((row) => row.name)).toEqual(['Visa']);
 	});
 });

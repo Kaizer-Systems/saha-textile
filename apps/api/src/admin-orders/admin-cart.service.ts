@@ -180,7 +180,11 @@ export class AdminCartService {
 		const priced = input.lines.map((line, index) => {
 			const page = reads[index]?.page ?? null;
 			const result = page ? priceCartLine(page, line) : null;
-			return { line, page, title: reads[index]?.title ?? '', row: result?.ok ? result.line : null };
+			const row = result?.ok ? result.line : null;
+			// Only what is on sale has a page: at a counter, an item with none free at any location is out of stock, and
+			// keeps its price, since a sale written on a paper leaf is entered all the same.
+			const soldOut = !!at && !!row && row.available !== null && row.available <= 0;
+			return { line, page, title: reads[index]?.title ?? '', row, soldOut };
 		});
 		if (at) await this.narrowToStore(at, priced);
 		// A set keeps its own price method; zone prices apply to products sold on their own.
@@ -235,7 +239,7 @@ export class AdminCartService {
 				setHeading: page?.bundle?.heading ?? null,
 				setOnSale: row?.setOnSale ?? false,
 			};
-			if (!row || !row.buyable) {
+			if (!row || !(row.buyable || entry.soldOut)) {
 				return {
 					...base,
 					unitPriceINR: 0,

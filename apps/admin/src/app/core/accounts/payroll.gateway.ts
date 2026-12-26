@@ -49,6 +49,8 @@ import type {
 	StatutoryReturn,
 	StructurePreview,
 	StructurePreviewInputValue,
+	WageNoticeView,
+	WageNoticeWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -146,6 +148,19 @@ export class PayrollGateway {
 
 	acceptIncrements(input: IncrementRowsInputValue): Observable<IncrementRowResult[]> {
 		return this.http.post<IncrementRowResult[]>(this.api('increments/accept'), input, QUIET);
+	}
+
+	/** A State's minimum-wage notice: who is below it before it is saved, saved, and as it stands now. */
+	wageNoticePreview(write: WageNoticeWrite): Observable<WageNoticeView> {
+		return this.http.post<WageNoticeView>(this.api('wage-notices/preview'), write);
+	}
+
+	saveWageNotice(write: WageNoticeWrite): Observable<WageNoticeView> {
+		return this.http.post<WageNoticeView>(this.api('wage-notices'), write, QUIET);
+	}
+
+	wageNotice(id: string): Observable<WageNoticeView> {
+		return this.http.get<WageNoticeView>(this.api(`wage-notices/${encodeURIComponent(id)}`));
 	}
 
 	/** Brief 26 SR2: a revision worked out, and accepted. */

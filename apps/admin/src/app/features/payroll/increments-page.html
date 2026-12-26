@@ -21,6 +21,14 @@
 			</button>
 		</div>
 	</div>
+	@if (noticeWords(); as n) {
+	<div
+		class="alert alert-info py-2"
+		id="inc_notice"
+	>
+		{{ n.key | transloco: n.words }} @if (n.byHand) { {{ 'inc_notice_by_hand' | transloco: { names: n.byHand } }} }
+	</div>
+	}
 	<div class="row g-3 theme-form theme-form-2 mb-3">
 		<div class="col-md-6 col-xl-3">
 			<label
@@ -135,7 +143,7 @@
 				class="form-select"
 				id="inc_kind"
 				[ngModel]="kind()"
-				(ngModelChange)="kind.set($event)"
+				(ngModelChange)="setKind($event)"
 			>
 				<option value="rating">{{ 'inc_kind_rating' | transloco }}</option>
 				<option value="percent">{{ 'inc_kind_percent' | transloco }}</option>
@@ -155,7 +163,7 @@
 				type="number"
 				id="inc_pct"
 				[ngModel]="pct()"
-				(ngModelChange)="pct.set(+$event)"
+				(ngModelChange)="setPlanPct($event)"
 			/>
 		</div>
 		} @if (kind() === 'amount') {
@@ -289,6 +297,9 @@
 						>
 							{{ e.name }}
 						</span>
+						@if (ownStart(e.id); as own) {
+						<small class="text-muted d-block">{{ 'wn_starts' | transloco: { date: day(own) } }}</small>
+						}
 					</td>
 					<td>
 						@if (kind() === 'rating') {

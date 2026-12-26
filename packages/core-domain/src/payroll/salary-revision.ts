@@ -6,6 +6,7 @@
  * throughout; heads in whole rupees, the rest taking the rounding.
  */
 
+import { dayAfter, daysBetween, daysInMonth, monthEnd } from '../days/days';
 import { extraDayPaise, type ExtraRule } from './attendance-days';
 import type { SalaryStructure, WageHead } from './payroll-rules';
 
@@ -157,6 +158,14 @@ export interface MinimumWages {
 	levels: Partial<Record<SkillLevel, number>>;
 }
 
+/** The minimum wages in force on a day: the last ones that start on or before it. */
+export function wagesInForce(wages: readonly MinimumWages[] | undefined, on: string): MinimumWages | undefined {
+	return [...(wages ?? [])]
+		.filter((w) => w.from <= on)
+		.sort((a, b) => a.from.localeCompare(b.from))
+		.at(-1);
+}
+
 /**
  * SR4, SR-D5: a structure under the State's minimum wage for the person's skill level: basic and DA (the minimum
  * rates of wages) against the figure in force; the shortfall, or 0. A State or level without a figure checks nothing.
@@ -168,11 +177,7 @@ export function minimumWageShortfall(
 	on: string,
 ): number {
 	if (!level) return 0;
-	const inForce = [...(wages ?? [])]
-		.filter((w) => w.from <= on)
-		.sort((a, b) => a.from.localeCompare(b.from))
-		.at(-1);
-	const least = inForce?.levels[level];
+	const least = wagesInForce(wages, on)?.levels[level];
 	if (!least) return 0;
 	return Math.max(0, least - structure.basic - structure.da);
 }
@@ -198,6 +203,52 @@ export function structureOn(
 		if (v.from <= day) at = i;
 	});
 	return at === history.length - 1 ? current : (history[at] as DatedStructure).structure;
+}
+
+/** A pay change from inside a month, against the month's days. */
+export interface PayInsideMonth {
+	/** The new pay is lower: it can't start here, as it would lower the days before it too. */
+	cut: boolean;
+	/** The month's days on the payroll before the change. */
+	daysBefore: number;
+	/** What the month is paid: every day of it on the new pay. */
+	fullPaise: number;
+	/** What the days would give: the old pay up to the day before, the new one from the day on. */
+	byDaysPaise: number;
+	/** The first days of a month the change may start on instead: this month's, then the next one's. */
+	starts: string[];
+}
+
+/**
+ * A pay change that starts inside a month (developer, 26 Dec 2026: a cut starts only on the 1st; a rise any day, and the
+ * screen says that the whole month is paid on it). A month is paid whole on the salary of its last day, so the days
+ * before the change are paid on the new pay as well. Null when there is nothing to say: a change from the 1st, or from
+ * the person's first day, and one that leaves the month's pay as it is. `after`: the last pay change's day, or the
+ * joining day; a change starts later than that.
+ */
+export function payInsideMonth(change: {
+	from: string;
+	now: SalaryStructure;
+	next: SalaryStructure;
+	joinedOn: string;
+	leftOn: string | null | undefined;
+	after: string;
+}): PayInsideMonth | null {
+	const { from, joinedOn, after } = change;
+	const [now, next] = [gross(change.now), gross(change.next)];
+	const [first, end] = [`${from.slice(0, 7)}-01`, monthEnd(from)];
+	const last = change.leftOn && change.leftOn < end ? change.leftOn : end;
+	const daysBefore = daysBetween(joinedOn > first ? joinedOn : first, from);
+	const daysFrom = daysBetween(from, last) + 1;
+	if (now === next || daysBefore <= 0 || daysFrom <= 0) return null;
+	const share = (paise: number) => Math.round(paise / daysInMonth(from));
+	return {
+		cut: next < now,
+		daysBefore,
+		fullPaise: share(next * (daysBefore + daysFrom)),
+		byDaysPaise: share(now * daysBefore + next * daysFrom),
+		starts: [first, dayAfter(end)].filter((day) => day > after && (!change.leftOn || day <= change.leftOn)),
+	};
 }
 
 /**

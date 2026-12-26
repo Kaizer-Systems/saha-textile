@@ -213,6 +213,11 @@ export interface PostingRequest {
 	 * never moved or offered another day, and is refused plainly when that day is shut.
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
+	/**
+	 * The source of another voucher made at the same moment, which has to carry the same day (pieces found so that a
+	 * paper leaf could be sold): a month shut for its part of the books is then no month for this one either.
+	 */
+	alongside?: VoucherSourceType;
 	/** The day newly keyed and how late: the voucher's line in the edit log says it, and Accounts › Keyed late reads it there. */
 	stamp?: DateStamp | null;
 	/** Who the entry is with, and why it was made, for that list. */
@@ -935,10 +940,12 @@ export class LedgerService {
 		const filings = await this.gstReturns.list();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const part = bookPartOf(kind, classesOf(lines, ledgers, chart.groups), request.source.type);
+		const alongside = request.alongside ? bookPartOf('document', [], request.alongside) : part;
 		const plan = lateDocumentPlan({
 			day: request.date,
 			today: istDay(new Date()),
 			part,
+			alongside,
 			lines,
 			ledgers,
 			locks,
@@ -952,7 +959,8 @@ export class LedgerService {
 				request.late === 'automatic' ||
 				(typeof request.late === 'object' && request.late.bookOn === plan.postOn);
 			if (!accepted) {
-				const state = periodStateOf(locks, monthOf(request.date), part);
+				const own = periodStateOf(locks, monthOf(request.date), part);
+				const state = own === 'open' ? periodStateOf(locks, monthOf(request.date), alongside) : own;
 				const why =
 					state === 'locked' ? 'period_locked' : state === 'open' ? 'gst_filed' : 'period_closed_for_staff';
 				throw new BadRequestException(accountsRefusal(`voucher_problem:${why}`, { bookOn: plan.postOn }));
@@ -1676,15 +1684,45 @@ export class LedgerService {
 		gstRegistrationId: string | null = null,
 		mayPostWhenClosed = false,
 	): Promise<boolean> {
+		return !(await this.shutBy(gstRegistrationId, mayPostWhenClosed))(monthOf(day), sourceType);
+	}
+
+	/** What shuts a month for a document of a source, on one read of the locks and the filed returns; null: nothing. */
+	private async shutBy(gstRegistrationId: string | null, mayPostWhenClosed: boolean) {
 		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
-		const part = bookPartOf('document', [], sourceType);
-		const month = day.slice(0, 7);
-		if (!monthTakes(locks, month, part, mayPostWhenClosed)) return false;
-		if (voucherSourceRule(sourceType)?.outsideGstFiling) return true;
-		return !filedGstMonths(filings).some(
-			(filed) =>
-				filed.gstRegistrationId === gstRegistrationId && filed.month === month && filed.parts.includes(part),
-		);
+		const returns = filedGstMonths(filings).filter((filed) => filed.gstRegistrationId === gstRegistrationId);
+		return (
+			month: string,
+			sourceType: string,
+		): 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null => {
+			const part = bookPartOf('document', [], sourceType);
+			if (!monthTakes(locks, month, part, mayPostWhenClosed))
+				return periodStateOf(locks, month, part) === 'locked' ? 'period_locked' : 'period_closed_for_staff';
+			if (voucherSourceRule(sourceType)?.outsideGstFiling) return null;
+			return returns.some((filed) => filed.month === month && filed.parts.includes(part)) ? 'gst_filed' : null;
+		};
+	}
+
+	/**
+	 * The day the books take documents of one moment that all carry one day (a sale from a paper leaf, and the pieces
+	 * found for it): their own day while its month takes every one of them, else the first day of the first later month,
+	 * up to today's, that does (core `lateDocumentPlan`, asked before the lines are known), with why the month is shut.
+	 * `postOn` is null when no month up to today's takes them.
+	 */
+	async bookDayFor(
+		day: string,
+		sourceTypes: readonly VoucherSourceType[],
+		gstRegistrationId: string | null,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<{ postOn: string | null; why: 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null }> {
+		const shut = await this.shutBy(gstRegistrationId, mayPostWhenClosed);
+		const why = (month: string) => sourceTypes.map((type) => shut(month, type)).find((reason) => reason) ?? null;
+		const [own, ...later] = monthsBetween(monthOf(day), monthOf(today)) as [string, ...string[]];
+		const shutOwn = why(own);
+		if (!shutOwn) return { postOn: day, why: null };
+		const month = later.find((one) => !why(one));
+		return { postOn: month ? `${month}-01` : null, why: shutOwn };
 	}
 
 	/**

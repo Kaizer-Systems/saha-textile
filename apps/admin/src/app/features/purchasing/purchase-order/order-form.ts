@@ -205,7 +205,12 @@ export class OrderForm {
 		const chosen = this.supplier();
 		const list = rows.filter((row) => row.active || row.id === this.supplierId());
 		if (chosen && !list.some((row) => row.id === chosen.id)) list.unshift(chosen);
-		return list.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		const options: Select2Data = list.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
+		// A draft opens before its supplier is in the list; without its option the box would read "Pick a supplier".
+		const saved = this.order();
+		if (saved && saved.supplierId === this.supplierId() && !list.some((row) => row.id === saved.supplierId))
+			options.unshift({ value: saved.supplierId, label: saved.supplierName });
+		return options;
 	});
 	/** The address printed on the order for the chosen location. */
 	readonly deliverAddress = computed(() => this.places.addressOf(this.deliverToLocationId()));

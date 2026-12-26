@@ -46,6 +46,7 @@ export const PLACE_KINDS = [
 	'voucher',
 	'employee',
 	'settlement',
+	'paperBook',
 ] as const;
 export type PlaceKind = (typeof PLACE_KINDS)[number];
 

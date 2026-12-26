@@ -337,12 +337,19 @@ describe('Publish (PE1, PE3, PE4)', () => {
 			expect(asked[0]).toEqual({
 				icon: 'ri-file-list-3-line',
 				title: 'pe_publish_title',
-				body: 'pe_publish_body',
+				body: 'pe_publish_body_one',
 				params: { n: 1 },
 				yes: 'pe_ok',
 				items: page.changes(asRun(editedRun())),
 			});
 		}
+	});
+
+	it('counts the payslips whose figures changed: one has a sentence of its own', async () => {
+		const both = run({ rows: [editedRow(), { ...editedRow(), employeeId: 'e2', name: 'Rafiq Ali' }] });
+		const { page, asked } = await opened(both, { answers: [false] });
+		await page.publish(asRun(both));
+		expect(asked[0]).toMatchObject({ body: 'pe_publish_body', params: { n: 2 } });
 	});
 
 	it('publishes as edited on No, and keeps the new figures from next month on Yes, naming anyone refused', async () => {

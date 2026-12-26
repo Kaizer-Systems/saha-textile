@@ -114,6 +114,24 @@ describe('a document saved after its month was shut (owner, 23 Dec 2026)', () =>
 		);
 	});
 
+	it('waits for a month that takes the voucher it goes with, and says that part is shut', async () => {
+		const sale = {
+			source: { type: 'taxInvoice', id: 'ti_1', number: 'HB/0041' },
+			alongside: 'stockAdjustment',
+		} as const;
+		// October's sales are open; the pieces found for the sale can't go into its stock.
+		const locks = [lock('2026-10', 'stock', 'locked'), lock('2026-11', 'stock', 'closed_for_staff')];
+		expect((await post({ locks }, sale)).answer).toEqual([
+			'voucher_problem:period_locked',
+			{ bookOn: '2026-12-01' },
+		]);
+		const { answer, vouchers } = await post({ locks }, { ...sale, late: { bookOn: '2026-12-01' } });
+		expect(answer).toBe('done');
+		expect(vouchers.map((v) => [v.date, v.ownDate])).toEqual([['2026-12-01', '2026-10-05']]);
+		// The sale alone asks nothing of the stock's months.
+		expect((await post({ locks }, { source: sale.source })).vouchers[0]?.date).toBe('2026-10-05');
+	});
+
 	it('is refused as before when no month up to today’s takes it, and returns its first voucher when sent again', async () => {
 		const locks = ['2026-10', '2026-11', '2026-12'].map((month) => lock(month, 'purchases', 'locked'));
 		expect((await post({ locks }, { late: 'automatic' })).answer).toBe('voucher_problem:period_locked');
@@ -167,6 +185,34 @@ describe('the day an entry with no GST is dated when its month is shut (audit A-
 		expect(await service.dayOpenFor('2026-09-30', 'gstSetOff', 'reg_wb')).toBe(false);
 		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_wb')).toBe(false);
 		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_other')).toBe(true);
+	});
+});
+
+describe('the day the books take a sale from a paper book, and the pieces found for it', () => {
+	const day = (options: BenchOptions, sources = ['taxInvoice'], ...more: [boolean?, string?]) =>
+		ledgerBench(options).service.bookDayFor('2026-10-14', sources as never, 'reg_wb', ...more);
+
+	it('is the day on the paper, or the first day of the first later month that takes them all', async () => {
+		const found = ['taxInvoice', 'stockAdjustment'];
+		expect(await day({})).toEqual({ postOn: '2026-10-14', why: null });
+		// October's GSTR-1 is filed, and November's sales are closed for staff.
+		const filings = [filed('GSTR-1', '2026-10')];
+		const locks = [lock('2026-11', 'sales', 'closed_for_staff'), lock('2026-10', 'stock', 'locked')];
+		expect(await day({ filings, locks })).toEqual({ postOn: '2026-12-01', why: 'gst_filed' });
+		expect(await day({ filings, locks }, undefined, true)).toEqual({ postOn: '2026-11-01', why: 'gst_filed' });
+		// The stock's month counts only when pieces were found.
+		expect(await day({ locks })).toEqual({ postOn: '2026-10-14', why: null });
+		expect(await day({ locks }, found)).toEqual({ postOn: '2026-12-01', why: 'period_locked' });
+		expect(await day({ locks: [lock('2026-10', 'sales', 'closed_for_staff')] })).toEqual({
+			postOn: '2026-11-01',
+			why: 'period_closed_for_staff',
+		});
+		// Another GSTIN's return is none of this sale's, and in October itself there is no later month yet.
+		expect(await ledgerBench({ filings }).service.bookDayFor('2026-10-14', ['taxInvoice'], 'reg_other')).toEqual({
+			postOn: '2026-10-14',
+			why: null,
+		});
+		expect(await day({ filings }, undefined, false, '2026-10-30')).toEqual({ postOn: null, why: 'gst_filed' });
 	});
 });
 

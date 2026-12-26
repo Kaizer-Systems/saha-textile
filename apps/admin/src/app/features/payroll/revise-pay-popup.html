@@ -129,7 +129,7 @@
 				<small class="text-muted d-block">{{ 'rev_heads_help' | transloco }}</small>
 			</div>
 			<div class="row g-2">
-				<div class="col-6">
+				<div class="col-sm-6">
 					<label
 						class="form-label-title"
 						for="rev_from"
@@ -269,12 +269,12 @@
 					{{ 'rev_lock' | transloco }}
 				</label>
 			</div>
-			} @for (c of p?.checks ?? []; track c.code) {
+			} @for (c of checks(); track c.code) {
 			<div
 				[class]="'alert mt-2 mb-0 ' + (c.blocking ? 'alert-danger' : 'alert-warning')"
 				[id]="'rev_check_' + c.code"
 			>
-				{{ 'rev_check_' + c.code | transloco: { amount: c.inr.toLocaleString('en-IN') } }}
+				{{ c.key | transloco: c.words }}
 			</div>
 			} @if (p?.decrease) {
 			<div class="form-check mt-2">

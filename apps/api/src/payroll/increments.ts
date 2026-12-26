@@ -52,7 +52,7 @@ export class IncrementsService {
 	private revision(input: IncrementRowsInput, row: IncrementRowsInput['rows'][number]) {
 		return {
 			way: row.way,
-			from: input.from,
+			from: row.from ?? input.from,
 			templateId: null,
 			typed: {},
 			lockCtc: true,

@@ -1107,6 +1107,18 @@ describe('document numbering (DEC-NUMBERING)', () => {
 		expect(seriesFormatProblems('journal', near, numbering, numbering.series.journal)).toContain(
 			'not_unique_without_separators',
 		);
+		// A paper invoice book is a series of its own: its prefix is taken too, with or without its slash.
+		const beside = (prefix: string) =>
+			seriesFormatProblems(
+				'taxInvoice',
+				{ ...numbering.series.taxInvoice, prefix },
+				numbering,
+				numbering.series.taxInvoice,
+				['HB/'],
+			);
+		expect(beside('HB')).toEqual(['prefix_clash']);
+		expect(beside('HB2')).toEqual(['not_unique_without_separators']);
+		expect(beside('TI')).toEqual([]);
 		const locked = { ...numbering, lockedTypes: ['taxInvoice' as const] };
 		const changed = { ...numbering.series.taxInvoice, digits: 5 };
 		expect(seriesFormatProblems('taxInvoice', changed, locked, numbering.series.taxInvoice)).toContain(

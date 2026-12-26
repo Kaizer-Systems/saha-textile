@@ -4,7 +4,7 @@ description: Bill a customer who is standing in the shop, take cash, UPI or card
 status: implemented
 audience: [beginner, operator]
 last_verified: '2026-12-26'
-search_keywords: counter sale shop bill walk-in customer scan sku barcode take payment cash upi card change tax invoice 80 mm roll a4 sold by salesman exchange return refund counter summary cash sheet till
+search_keywords: counter sale shop bill walk-in customer scan sku barcode take payment cash upi card change tax invoice 80 mm roll a4 sold by salesman exchange return refund counter summary cash sheet till paper book leaf handwritten bill system down
 source_of_truth:
     - apps/admin/src/app/features/order/create-order
     - apps/admin/src/app/features/cash/counter-exchange.html
@@ -114,6 +114,20 @@ A small bill to a walk-in customer needs neither. The **Billing address** box ap
 
 A walk-in customer is then not enough. The screen says "This bill needs the buyer's name: find them by phone, or + Add customer." A buyer found on file has their saved address filled in.
 
+### Enter a sale from the paper book
+
+When the system is down, the shop writes its bills by hand in its printed paper book. Enter each leaf once the system is back.
+
+1. Open **Orders › Create Order**, switch on **Sold at the counter**, then **From a paper book**. The second switch shows only at a shop that has a book. From the book's own page, **Enter this leaf** beside a missing leaf opens the same screen with the number filled in.
+2. In **The paper invoice**, choose the book when the shop has several, type the **Leaf number**, and pick the **Day on the leaf** from the calendar.
+3. Read what the card says. **Where this leaf goes** appears when the month of the sale is shut, with the day the books take it and the GST return it goes into. **Is this sale already entered?** names another bill of the same shop, day and amount: look at that bill before you go on.
+4. Choose who sold it under **Sold by**, and the buyer if the leaf names one.
+5. Add the items as for any sale. An item can be added even when the shop's stock says none is left.
+6. Type each price as it is written on the leaf, for the whole line, tax included.
+7. Press **Enter how it was paid**, type the amounts under each way of paying, read **What this changes**, and press **Enter leaf …**.
+
+The invoice keeps the number and the day on the paper. Nothing is printed, because the customer has the paper. A leaf that was spoilt is not entered: mark it cancelled on the book's page.
+
 ### If the invoice does not print
 
 The sale is complete even when the printer fails. The screen says "Sold, but the invoice didn't print. Print it from the order's documents." Open the order from **Orders › All Orders** and print the tax invoice from its **Documents** card.
@@ -179,12 +193,15 @@ A cashier sees the cashier's copy, which leaves out the cash amount and the net.
 | "… was sold as not returnable. It's taken back only if it came damaged, is the wrong item or isn't as described."                                                       | The product was marked as not returnable on the day it was sold, and the reason is the buyer's own choice.          | Leave it out. If the piece has a fault, choose the reason that says so.                         |
 | "You can find a bill and look at it here. Making an exchange needs the "Returns and exchanges" permission."                                                             | You may look, and may not exchange.                                                                                 | Ask a colleague who holds the permission.                                                       |
 | "This exchange hands money back to the buyer, which needs the "Give money back" permission."                                                                            | The shop owes the buyer the difference.                                                                             | Ask a colleague who holds the permission to make the exchange.                                  |
+| "… is already entered …" beside the leaf's number                                                                                                                       | The leaf has its bill.                                                                                              | Check the number on the paper. The same leaf is never entered twice.                            |
+| "The books take this leaf on … now, not on the day shown before."                                                                                                       | A month was closed, or opened again, while you were typing.                                                         | Close the pop-up, read **Where this leaf goes** again, and enter the leaf.                      |
 | "That location isn't one you work at."                                                                                                                                  | The shop is one you can only look at.                                                                               | Ask the Administrator to set the shop as one you work at.                                       |
 
 ## Behind this guide
 
 - [Counter sales](../accounts/counter.md): the rules, the routes and every refusal code.
 - [Cash](../accounts/cash.md): cash boxes, the day's sheet, counts and differences.
+- [Document numbering](../admin/document-numbering.md#paper-invoice-books): the paper books, how one is set up, and a book's leaves.
 - [Payment methods](../accounts/payment-methods.md): the ways of paying a counter offers and the bank behind each.
 - [Tax invoices](../accounts/tax-invoices.md): what the invoice carries and how it is numbered.
 - [Returns and credit notes](../accounts/returns-and-credit-notes.md): the credit note an exchange makes.

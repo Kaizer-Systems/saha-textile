@@ -1,0 +1,253 @@
+<div
+	class="card"
+	id="pbk_card"
+>
+	<div class="card-body">
+		<div class="title-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+			<h5>{{ 'pbk_title' | transloco }}</h5>
+			@if (query.data()?.canEdit) {
+			<button
+				type="button"
+				class="btn btn-theme btn-sm"
+				id="pbk_add"
+				(click)="open(bookModal, null)"
+			>
+				<i class="ri-add-line me-1"></i>
+				{{ 'pbk_add' | transloco }}
+			</button>
+			}
+		</div>
+		<p class="help-text">{{ 'pbk_help' | transloco }}</p>
+		@if (query.isError()) {
+		<div class="alert alert-warning d-flex align-items-center justify-content-between mb-0 flex-wrap gap-2 py-2">
+			<span>{{ 'pbk_read_failed' | transloco }}</span>
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="query.refetch()"
+			>
+				{{ 'try_again' | transloco }}
+			</button>
+		</div>
+		} @if (query.data()?.books; as books) { @if (books.length) {
+		<div class="d-none d-lg-block table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="holds-text text-start">{{ 'pbk_col_leaves' | transloco }}</th>
+						<th class="holds-name">{{ 'pbk_col_shop' | transloco }}</th>
+						<th class="holds-count text-end">{{ 'pbk_used' | transloco }}</th>
+						<th class="holds-count text-end">{{ 'pbk_cancelled' | transloco }}</th>
+						<th class="holds-label">{{ 'pbk_missing' | transloco }}</th>
+						<th class="holds-count text-end">{{ 'pbk_left' | transloco }}</th>
+						<th class="holds-actions"></th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (book of books; track book.id) {
+					<tr>
+						<td class="text-start text-nowrap">
+							{{ 'pbk_from_to' | transloco: { first: book.firstNumber, last: book.lastNumber } }}
+						</td>
+						<td>
+							{{ book.locationName }}
+							<small class="d-block text-muted text-nowrap">GSTIN {{ book.gstin }}</small>
+						</td>
+						<td class="text-end">{{ book.used }}</td>
+						<td class="text-end">{{ book.cancelled }}</td>
+						<td>
+							@if (book.missing) {
+							<div class="status-pending">
+								<span>{{ book.missing }}</span>
+							</div>
+							} @else { 0 }
+						</td>
+						<td class="text-end">{{ book.unused }}</td>
+						<td>
+							<ng-container *ngTemplateOutlet="actions; context: { $implicit: book }" />
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<div class="d-lg-none">
+			@for (book of books; track book.id) {
+			<div class="mb-2 rounded border p-2">
+				<div class="d-flex justify-content-between align-items-start gap-2">
+					<span>
+						{{ 'pbk_from_to' | transloco: { first: book.firstNumber, last: book.lastNumber } }}
+						<small class="d-block text-muted">{{ book.locationName }} · GSTIN {{ book.gstin }}</small>
+					</span>
+					<ng-container *ngTemplateOutlet="actions; context: { $implicit: book }" />
+				</div>
+				<div class="row small g-2 mt-0">
+					<div class="col-6">
+						<span class="d-block text-muted">{{ 'pbk_used' | transloco }}</span>
+						{{ book.used }}
+					</div>
+					<div class="col-6">
+						<span class="d-block text-muted">{{ 'pbk_cancelled' | transloco }}</span>
+						{{ book.cancelled }}
+					</div>
+					<div class="col-6">
+						<span class="d-block text-muted">{{ 'pbk_missing' | transloco }}</span>
+						@if (book.missing) {
+						<span class="status-pending d-inline-block"><span>{{ book.missing }}</span></span>
+						} @else { 0 }
+					</div>
+					<div class="col-6">
+						<span class="d-block text-muted">{{ 'pbk_left' | transloco }}</span>
+						{{ book.unused }}
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+		} }
+	</div>
+</div>
+
+<ng-template
+	#actions
+	let-book
+>
+	<span class="d-inline-flex gap-3">
+		<a
+			[routerLink]="['/setting/document-numbering/paper-book', book.id]"
+			[title]="'pbk_see_leaves' | transloco"
+			[attr.aria-label]="'pbk_see_leaves' | transloco"
+		>
+			<i class="ri-eye-line"></i>
+		</a>
+		@if (query.data()?.canEdit) {
+		<a
+			href="javascript:void(0)"
+			[title]="'edit' | transloco"
+			[attr.aria-label]="'edit' | transloco"
+			(click)="open(bookModal, book)"
+		>
+			<i class="ri-pencil-line"></i>
+		</a>
+		}
+	</span>
+</ng-template>
+
+<ng-template
+	#bookModal
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">{{ (editing() ? 'pbk_edit' : 'pbk_add') | transloco }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="row g-3">
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="pbk_shop"
+				>
+					{{ 'pbk_col_shop' | transloco }}
+				</label>
+				<select2
+					class="custom-select keep-case d-block"
+					id="pbk_shop"
+					[data]="shopData()"
+					[value]="locationId()"
+					(update)="pickShop($event)"
+				/>
+				@if (gstin(); as number) {
+				<small class="help-text d-block">GSTIN {{ number }}</small>
+				}
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="pbk_prefix"
+				>
+					{{ 'dn_prefix' | transloco }}
+				</label>
+				<input
+					class="form-control text-uppercase"
+					id="pbk_prefix"
+					autocomplete="off"
+					maxlength="15"
+					[disabled]="!!editing()?.started"
+					[ngModel]="prefix()"
+					(ngModelChange)="prefix.set($event)"
+				/>
+				<small class="help-text d-block">{{ 'pbk_prefix_help' | transloco }}</small>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="pbk_first"
+				>
+					{{ 'pbk_first' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="pbk_first"
+					inputmode="numeric"
+					autocomplete="off"
+					maxlength="8"
+					[disabled]="!!editing()?.started"
+					[ngModel]="first()"
+					(ngModelChange)="first.set($event)"
+				/>
+				<small class="help-text d-block">{{ 'pbk_first_help' | transloco }}</small>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="pbk_last"
+				>
+					{{ 'pbk_last' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="pbk_last"
+					inputmode="numeric"
+					autocomplete="off"
+					maxlength="8"
+					[disabled]="!!editing()?.started"
+					[ngModel]="last()"
+					(ngModelChange)="last.set($event)"
+				/>
+			</div>
+			@if (numbers(); as printed) {
+			<div class="col-12">
+				<span class="form-label-title d-block">{{ 'pbk_numbers' | transloco }}</span>
+				{{ 'pbk_from_to' | transloco: printed }}
+			</div>
+			}
+			<div class="col-12">
+				<div class="alert alert-info mb-0 py-2">{{ 'pbk_print_note' | transloco }}</div>
+			</div>
+		</div>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="pbk_save"
+			[disabled]="busy() || !locationId() || !numbers()"
+			(click)="save()"
+		>
+			{{ 'save' | transloco }}
+		</button>
+	</div>
+</ng-template>

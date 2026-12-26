@@ -22,13 +22,13 @@ source_of_truth:
 
 ## What is listed
 
-| Chip                      | Its level starts at | Entries                                                                                                                                                                 |
-| ------------------------- | ------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shipped and delivered** |              2 days | A parcel's shipped day and its delivered day                                                                                                                            |
-| **Money**                 |              7 days | Money received and refunded; payments to suppliers, staff and the government; bank transfers and cash deposits; PayPal disputes and claims paid by a courier or carrier |
-| **Stock**                 |              7 days | None: stock is adjusted, moved and counted on the day it is keyed, and goods bought are a supplier bill                                                                 |
-| **Supplier bills**        |             30 days | Purchase entries by the day the goods came, purchase returns settled, expense bills, credit notes received, provider fee invoices, self-invoices and petty expenses     |
-| **Journals**              |              7 days | Vouchers typed by hand and their reversals, a business's set-off, and assets sold, scrapped or corrected                                                                |
+| Chip                      | Its level starts at | Entries                                                                                                                                                                                                                             |
+| ------------------------- | ------------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shipped and delivered** |              2 days | A parcel's shipped day and its delivered day                                                                                                                                                                                        |
+| **Money**                 |              7 days | Money received, also for a sale entered from a [paper leaf](./counter.md), and refunded; payments to suppliers, staff and the government; bank transfers and cash deposits; PayPal disputes and claims paid by a courier or carrier |
+| **Stock**                 |              7 days | None: stock is adjusted, moved and counted on the day it is keyed, and goods bought are a supplier bill                                                                                                                             |
+| **Supplier bills**        |             30 days | Purchase entries by the day the goods came, purchase returns settled, expense bills, credit notes received, provider fee invoices, self-invoices and petty expenses                                                                 |
+| **Journals**              |              7 days | Vouchers typed by hand and their reversals, a business's set-off, and assets sold, scrapped or corrected                                                                                                                            |
 
 - The levels are read each time the list is opened. A new level counts for what was keyed before it too.
 - **A parcel that left before its tax invoice was made is always listed**, whatever the level, with the invoice, its day and the GST of the parcel's pieces on it.

@@ -595,6 +595,9 @@ describe('the read a calendar makes when it opens', () => {
 		]);
 		const notice = await ask({ field: 'payrollRules.wagesFrom' }, everywhere, locker);
 		expect([notice.first, notice.last, notice.opensOn]).toEqual([null, null, '2026-05-08']);
+		// The day printed on the State's paper: any day up to today.
+		const printed = await ask({ field: 'payrollRules.noticeDated' }, everywhere, locker);
+		expect([printed.first, printed.last]).toEqual([null, { on: '2026-05-08', why: 'after_today' }]);
 		const holiday = await ask({ field: 'payrollRules.holiday' }, everywhere, locker);
 		expect([holiday.first, holiday.last]).toEqual([null, { on: '2027-12-31', why: 'beyond_next_year' }]);
 		const example = await ask({ field: 'payrollRules.triedJoiningOn' }, everywhere, locker);
@@ -1178,6 +1181,23 @@ describe('the papers of an order, a refund that came back and the counter’s da
 
 	it('the counter’s day goes back to the day before the books', async () => {
 		expect(await first('counterSummary.date', {})).toEqual({ on: '2025-03-31', why: 'before_books' });
+	});
+
+	it('a paper leaf’s day is the paper’s own, for whoever sells: however old, whatever month is shut, never ahead', async () => {
+		const { service } = setup({ locks: [lock('2026-04')], filings: [filed('2026-04')] });
+		const day = (who: AuthenticatedPrincipal) => service.bounds({ field: 'paperLeaf.day' }, who, everywhere, NOW);
+		expect(await day(person('cash.count'))).toMatchObject({
+			first: { on: '2025-04-01', why: 'before_books' },
+			last: { on: '2026-05-08', why: 'after_today' },
+			shut: [],
+		});
+		await expect(day(person('order.ship'))).rejects.toBeInstanceOf(ForbiddenException);
+		// Keyed late as money is: it was taken that day.
+		expect(await service.check('paperLeaf.day', '2026-04-30', { person: null, now: NOW })).toEqual({
+			date: '2026-04-30',
+			keyedLate: 8,
+			kind: 'money',
+		});
 	});
 });
 

@@ -283,6 +283,8 @@ export const COLLECTION_NAMES = {
 	PayrollRun: 'payrollRuns',
 	/** Dated payroll rule versions (S1), salary structure templates (S4), returns marked filed (S7), advances (S9). */
 	PayrollRules: 'payrollRules',
+	/** A State's minimum-wage notice, `wn_<State>_<starting day>`; it may start in a month already paid. */
+	WageNotice: 'wageNotices',
 	SalaryTemplate: 'salaryTemplates',
 	/** Brief 26 SR3: increment plans saved by name. */
 	IncrementPlan: 'incrementPlans',
@@ -309,6 +311,9 @@ export const COLLECTION_NAMES = {
 	Sequence: 'sequences',
 	/** The register of issued numbers (numbering review, 23 Dec 2026): one line per document number given out. */
 	IssuedNumber: 'issuedNumbers',
+	/** Paper invoice books for sales while the system is down, and one line per leaf entered or cancelled. */
+	PaperBook: 'paperBooks',
+	PaperLeaf: 'paperLeaves',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',

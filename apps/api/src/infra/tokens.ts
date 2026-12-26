@@ -206,6 +206,8 @@ export const STOCK_OUT_NOTE_REPOSITORY = Symbol('StockOutNoteRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 /** Brief 26 revision 9: Settings › Payment methods. */
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
+/** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
+export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');
@@ -224,6 +226,8 @@ export const CALENDAR_DAY_REPOSITORY = Symbol('CalendarDayRepository');
 export const ISSUED_DOCUMENT_REPOSITORY = Symbol('IssuedDocumentRepository');
 export const PAYROLL_RUN_REPOSITORY = Symbol('PayrollRunRepository');
 export const PAYROLL_RULES_REPOSITORY = Symbol('PayrollRulesRepository');
+/** The States' minimum-wage notices, which may start in a month already paid. */
+export const WAGE_NOTICE_REPOSITORY = Symbol('WageNoticeRepository');
 export const SALARY_TEMPLATE_REPOSITORY = Symbol('SalaryTemplateRepository');
 export const STATUTORY_FILING_REPOSITORY = Symbol('StatutoryFilingRepository');
 export const PAYROLL_ADVANCE_REPOSITORY = Symbol('PayrollAdvanceRepository');

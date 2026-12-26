@@ -30,6 +30,7 @@ import { CounterGateway } from '@core/counter/counter.gateway';
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
 import { LOCATION_KEYS } from '@core/locations/locations.gateway';
 import { NumberingGateway, numberingProblem } from '@core/orders/numbering.gateway';
+import { PaperBooksGateway } from '@core/orders/paper-books.gateway';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { ProductTagService } from '@data-access/services/product-tag.service';
 
@@ -162,6 +163,7 @@ const TABLES = [
 		['a shop’s staff', (g) => g.salesmen('loc_1', ''), 'GET', '/salesmen?locationId=loc_1'],
 		['a shop’s staff by name', (g) => g.salesmen('loc_1', 'ra'), 'GET', '/salesmen?locationId=loc_1&q=ra'],
 		['whether commission is on', (g) => g.commission('loc_1'), 'GET', '/commission?locationId=loc_1'],
+		['a leaf of a paper book', (g) => g.leaf(write), 'POST', '/quote', write],
 	),
 	table(
 		TransfersGateway,
@@ -176,6 +178,19 @@ const TABLES = [
 		['a number tried', (g) => g.preview(write), 'POST', '/numbering/preview', write],
 		['an opening number', (g) => g.setOpeningNumber(write), 'POST', '/numbering/opening-number', write],
 		['opening numbers confirmed', (g) => g.confirmOpening(write), 'POST', '/numbering/opening-confirmed', write],
+	),
+	table(
+		PaperBooksGateway,
+		['the books', (g) => g.list(), 'GET', '/admin/paper-books'],
+		['one added', (g) => g.save(null, write), 'POST', '/admin/paper-books', write],
+		['one changed', (g) => g.save(ID, write), 'POST', '/admin/paper-books/a%2F1', write],
+		[
+			'its leaves',
+			(g) => g.leaves(ID, { tab: 'missing', page: 2, pageSize: 20 }),
+			'GET',
+			'/paper-books/a%2F1/leaves?tab=missing&page=2&pageSize=20',
+		],
+		['a leaf cancelled', (g) => g.cancel(ID, 42, write), 'POST', '/a%2F1/leaves/42/cancel', write],
 	),
 	table(
 		CommissionGateway,

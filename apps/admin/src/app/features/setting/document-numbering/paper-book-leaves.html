@@ -1,0 +1,190 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'pbl_title'"
+>
+	<a
+		button
+		*hasPermission="'setting.index'"
+		class="btn btn-outline btn-sm"
+		routerLink="/setting/document-numbering"
+	>
+		{{ 'back' | transloco }}
+	</a>
+	@if (query.isError()) {
+	<div class="alert alert-warning d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+		<span>{{ 'pbl_read_failed' | transloco }}</span>
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			(click)="query.refetch()"
+		>
+			{{ 'try_again' | transloco }}
+		</button>
+	</div>
+	} @else if (query.isPending()) {
+	<p class="text-muted">{{ 'loading' | transloco }}</p>
+	} @if (query.data(); as v) {
+	<p class="mb-1">
+		<b>{{ 'pbk_from_to' | transloco: { first: v.book.firstNumber, last: v.book.lastNumber } }}</b>
+		· {{ v.book.locationName }}
+	</p>
+	<p class="small text-muted mb-3">{{ 'pbl_sub' | transloco }}</p>
+	<ul class="nav nav-tabs mb-3">
+		@for (item of tabs; track item.key) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				href="javascript:void(0)"
+				[id]="'pbl_tab_' + item.key"
+				[class.active]="tab() === item.key"
+				(click)="show(item.key)"
+			>
+				{{ item.label | transloco }} ({{ v.tabs[item.key] }})
+			</a>
+		</li>
+		}
+	</ul>
+	<div class="d-none d-lg-block table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-number">{{ 'pbl_leaf' | transloco }}</th>
+					<th class="holds-pill">{{ 'status' | transloco }}</th>
+					<th class="holds-date">{{ 'cp_day' | transloco }}</th>
+					<th class="holds-person">{{ 'pbl_buyer' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_amount' | transloco }}</th>
+					<th class="holds-date">{{ 'pbl_books' | transloco }}</th>
+					<th class="holds-text">{{ 'pbl_return' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of v.leaves; track row.leaf) {
+				<tr>
+					<td class="text-nowrap">{{ row.number }}</td>
+					<td><ng-container *ngTemplateOutlet="state; context: { $implicit: row }" /></td>
+					@if (row.state === 'used') {
+					<td class="text-nowrap">{{ row.day | date: 'd MMM y' }}</td>
+					<td>{{ row.buyer ?? ('counter_walk_in' | transloco) }}</td>
+					<td class="text-end text-nowrap">{{ rupees(row.amountINR) }}</td>
+					<td class="text-nowrap">{{ row.booksOn | date: 'd MMM y' }}</td>
+					<td><ng-container *ngTemplateOutlet="gst; context: { $implicit: row }" /></td>
+					} @else {
+					<td
+						colspan="5"
+						class="text-start"
+					>
+						<ng-container *ngTemplateOutlet="other; context: { $implicit: row, canAct: v.canAct }" />
+					</td>
+					}
+				</tr>
+				} @empty {
+				<tr>
+					<td colspan="7">{{ 'no_data_found' | transloco }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<div class="d-lg-none">
+		@for (row of v.leaves; track row.leaf) {
+		<div class="mb-2 rounded border p-2">
+			<div class="d-flex justify-content-between align-items-start gap-2">
+				<b>{{ row.number }}</b>
+				<ng-container *ngTemplateOutlet="state; context: { $implicit: row }" />
+			</div>
+			@if (row.state === 'used') {
+			<div class="row small g-2 mt-0">
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'cp_day' | transloco }}</span>
+					{{ row.day | date: 'd MMM y' }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'accounts_amount' | transloco }}</span>
+					{{ rupees(row.amountINR) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'pbl_buyer' | transloco }}</span>
+					{{ row.buyer ?? ('counter_walk_in' | transloco) }}
+				</div>
+				<div class="col-6">
+					<span class="d-block text-muted">{{ 'pbl_books' | transloco }}</span>
+					{{ row.booksOn | date: 'd MMM y' }}
+				</div>
+				<div class="col-12">
+					<span class="d-block text-muted">{{ 'pbl_return' | transloco }}</span>
+					<ng-container *ngTemplateOutlet="gst; context: { $implicit: row }" />
+				</div>
+			</div>
+			} @else {
+			<div class="small mt-1">
+				<ng-container *ngTemplateOutlet="other; context: { $implicit: row, canAct: v.canAct }" />
+			</div>
+			}
+		</div>
+		} @empty {
+		<p class="mb-0">{{ 'no_data_found' | transloco }}</p>
+		}
+	</div>
+	@if (v.total > v.pageSize) {
+	<nav class="custom-pagination">
+		<app-pagination
+			[total]="v.total"
+			[currentPage]="v.page"
+			[pageSize]="v.pageSize"
+			(setPage)="page.set($event)"
+		/>
+	</nav>
+	} @if (v.rest; as rest) {
+	<p class="help-text mt-3 mb-0">{{ (rest.count === 1 ? 'pbl_rest_one' : 'pbl_rest') | transloco: rest }}</p>
+	} }
+</app-page-wrapper>
+
+<ng-template
+	#state
+	let-row
+>
+	<div
+		[class.status-success]="row.state === 'used'"
+		[class.status-danger]="row.state === 'cancelled'"
+		[class.status-pending]="row.state === 'missing'"
+	>
+		<span>{{ 'pbl_state_' + row.state | transloco }}</span>
+	</div>
+</ng-template>
+
+<ng-template
+	#gst
+	let-row
+>
+	{{ row.returnMonth ? (row.returnMonth | date: 'MMMM y') : ('pbl_no_return' | transloco) }} @if (row.returnMonth &&
+	row.reportedLater) {
+	<small class="d-block text-muted">{{ 'pbl_missed' | transloco: { day: row.day | date: 'd MMM y' } }}</small>
+	}
+</ng-template>
+
+<ng-template
+	#other
+	let-row
+	let-canAct="canAct"
+>
+	@if (row.state === 'missing') { {{ 'pbl_missing_after_' + row.later.state | transloco: { number: row.later.number }
+	}} @if (canAct) {
+	<span class="d-block mt-1">
+		<a
+			class="fw-bold me-3"
+			routerLink="/order/create"
+			[queryParams]="{ paperBook: id(), leaf: row.leaf }"
+		>
+			{{ 'pbl_enter' | transloco }}
+		</a>
+		<a
+			class="fw-bold"
+			href="javascript:void(0)"
+			(click)="cancel(row)"
+		>
+			{{ 'pbl_cancel' | transloco }}
+		</a>
+	</span>
+	} } @else { {{ (row.byName ? 'pbl_cancelled_by' : 'pbl_cancelled_on') | transloco: { reason: reasonSaid(row.reason),
+	name: row.byName, day: row.at | date: 'd MMM y' } }} }
+</ng-template>

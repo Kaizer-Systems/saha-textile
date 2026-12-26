@@ -18,7 +18,7 @@ export async function auditOrdersChange(
 	entityId: string | null,
 	metadata: Record<string, unknown>,
 	/** The change's own transaction: the row stands or falls with it, and a step run again leaves one. */
-	...transaction: [context?: TransactionContext]
+	context?: TransactionContext,
 ): Promise<void> {
 	if (!audit) return;
 	const entry: AuditLog = {
@@ -38,7 +38,7 @@ export async function auditOrdersChange(
 		userAgentHash: null,
 		createdAt: new Date().toISOString(),
 	};
-	await audit.append(entry, ...transaction);
+	await (context ? audit.append(entry, context) : audit.append(entry));
 }
 
 /** A save over a newer one becomes the coded refusal the admin explains (`stale_revision`). */

@@ -304,6 +304,8 @@ export class BooksPostingService {
 			at: string;
 			/** Where the stock changed (§1); left out, the stock location. */
 			locationId?: string | null;
+			/** The person waiting on it may post into a month closed for staff (`mayPostWhenClosed`). */
+			mayPostWhenClosed?: boolean;
 		},
 		context: TransactionContext,
 		by: string | null,
@@ -335,6 +337,7 @@ export class BooksPostingService {
 						source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
 						key: `stockAdjustment:${adjustment.id}`,
 						yearEndAdjustment: yearEnd?.yearEndAdjustment,
+						mayPostWhenClosed: adjustment.mayPostWhenClosed,
 					},
 					place,
 					context,

@@ -23,11 +23,13 @@ import {
 import {
 	buyerPhoneFrom,
 	cashBuyerOf,
+	firstMomentOf,
 	GST_LAW_SET,
 	istDay,
 	orderBalance,
 	rolesOf,
 	type AdminOrderRepository,
+	type AuditLogRepository,
 	type CashRepository,
 	type CustomerRepository,
 	type LocationRepository,
@@ -50,22 +52,27 @@ import { CommissionEntriesService } from '../commission/commission-entries.servi
 import { paidByOf } from '../commission/commission-sale';
 import {
 	ADMIN_ORDER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	CASH_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { stamped } from '../date-rules/date-stamp';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService, isOrderNumberClash } from '../orders-setup/document-numbers.service';
+import { auditOrdersChange } from '../orders-setup/orders-audit';
 import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { saleOnLine } from '../orders/sale-on-line';
+import { CounterPaperService, type SaleLeaf } from './counter-paper.service';
 import { counterSaleKey, isSameSale } from './counter-repeat';
+import { atLeafPrices } from './leaf-prices';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
@@ -175,6 +182,13 @@ interface CounterPick {
 	methods: Pick<PaymentMethodsService, 'markUsed'>;
 }
 
+/** A sale from a paper book: its leaf, the day the screen said the books take it, and the leaf's own rules. */
+interface OnPaper {
+	paper: CounterPaperService;
+	booksOn: string;
+	leaf: SaleLeaf;
+}
+
 /**
  * Counter mode (accounts brief P1, P2): a store sells over the counter. The sale is priced as Create order prices,
  * handed over at once (status delivered), its stock leaves the store at once, its tax invoice is issued now, and each
@@ -229,6 +243,12 @@ export class CounterSalesService {
 		/** Whether each line can be returned, as on the day of the sale. Always wired: a missing provider stops the start. */
 		@Inject(ReturnableAtSale)
 		private readonly returnable: Pick<ReturnableAtSale, 'onLines'> | null = null,
+		/**
+		 * A sale entered from a paper book (date rules, version 2, pictures 3 and 4). Always wired; a service built by hand
+		 * without it refuses a leaf.
+		 */
+		@Inject(CounterPaperService) private readonly paper: CounterPaperService | null = null,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/**
@@ -330,13 +350,29 @@ export class CounterSalesService {
 		const made = await this.madeBefore(write);
 		if (made) return made;
 		try {
-			return await this.make(write, access.userId, now, exchangeOf, fromCreditINR, firstBuyer);
+			const onPaper = write.paper ? await this.onPaper(write.paper, write.locationId, principal, now) : null;
+			return await this.make(write, access.userId, now, exchangeOf, fromCreditINR, firstBuyer, onPaper);
 		} catch (error) {
 			// An exchange's bill is undone with the exchange, which answers its own repeat.
 			const first = exchangeOf ? null : await this.madeBefore(write);
 			if (first) return first;
 			throw error;
 		}
+	}
+
+	/** The leaf a bill is entered from, once it may be. */
+	private async onPaper(
+		paper: NonNullable<CounterSaleWrite['paper']>,
+		locationId: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<OnPaper> {
+		if (!this.paper) throw refuse('paper_book_not_found');
+		return {
+			paper: this.paper,
+			booksOn: paper.booksOn,
+			leaf: await this.paper.open(paper, locationId, principal, now),
+		};
 	}
 
 	private async make(
@@ -346,31 +382,49 @@ export class CounterSalesService {
 		exchangeOf: string | null,
 		fromCreditINR: number,
 		firstBuyer: Order['buyer'] | null,
+		/** The leaf the sale was written on: every rule of the bill is then its day's, never today's. */
+		onPaper: OnPaper | null,
 	): Promise<CounterSale> {
+		const leaf = onPaper?.leaf ?? null;
+		const today = istDay(now);
+		const day = leaf?.day ?? today;
 		const store = (await this.locations.list()).find((l) => l.id === write.locationId);
 		if (!store?.active) throw refuse('location_unknown');
 		// Sold by (S4, the owner's note on R3-2): required on every counter sale, commission on or off, and only one of
 		// this shop's own staff on the payroll today.
 		if (!this.commission) throw refuse('counter_salesman_needed');
 		const commission = this.commission;
-		const salesman = await commission.salesmanAt(write.salesmanEmployeeId, write.locationId, istDay(now));
+		const salesman = await commission.salesmanAt(write.salesmanEmployeeId, write.locationId, day);
 		// Part 7 (locations brief §8, approved 7 Dec 2026): a counter sells only what this store holds.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
 			write.locationId,
 		);
+		// A leaf's pieces left the shop on its day: what stock says today stops nothing, and what is missing comes in first.
 		for (const { problem, sku } of priced.lines)
-			if (problem && problem !== 'limited') throw refuse(`counter_line_problem:${problem}:${sku}`);
+			if (problem && problem !== 'limited' && !(leaf && problem === 'out_of_stock'))
+				throw refuse(`counter_line_problem:${problem}:${sku}`);
+		const at = now.toISOString();
+		const cartRows = counterLines(priced.lines, at, actorId);
+		// The contract gives every line of a leaf its own price.
+		const rows = leaf
+			? atLeafPrices(
+					cartRows,
+					priced.lines,
+					write.lines.map((line) => line.priceINR as number),
+				)
+			: cartRows;
 		// The whole-rupee rule (owner, 19 Dec 2026): what the counter takes is a whole rupee, half up; the paise are
 		// the tax invoice's own Round off, posted to Rounding off with it.
-		const goodsINR = round2(priced.subtotalINR);
+		const goodsINR = round2(leaf ? rows.reduce((sum, row) => sum + row.lineTotalINR, 0) : priced.subtotalINR);
 		const { totalINR } = wholeRupees(goodsINR);
 		if (Math.abs(totalINR - write.expectedTotalINR) > 0.005)
 			throw new ConflictException(accountsRefusal('counter_price_changed'));
 		const paidINR = round2(write.payments.reduce((sum, p) => sum + p.amountINR, 0));
 		if (Math.abs(paidINR - totalINR) > 0.005) throw refuse('counter_payments_dont_add_up');
-		const addressLimit = await this.buyerAddressLimit(istDay(now));
+		await onPaper?.paper.refuseBusiness(onPaper.leaf, write.buyer.gstin);
+		const addressLimit = await this.buyerAddressLimit(day);
 		// The refusal carries the limit in force (rule data), so the screen's words never spell a figure of their own;
 		// none is sent when no limit is in force and only the GSTIN asks for the address.
 		if (buyerAddressNeeded(write.buyer.gstin, totalINR, addressLimit) && !write.buyer.address)
@@ -390,11 +444,15 @@ export class CounterSalesService {
 		);
 		/** A-65: cash the buyer hands over now, which is what the income-tax limit is about. */
 		const receivedINR = Math.max(0, round2(cashINR - fromCreditINR));
-		const cashLimit = await this.templates.limitOn('cash_receipt_one_person', istDay(now));
+		const cashLimit = await this.templates.limitOn('cash_receipt_one_person', day);
 		if (cashLimit !== null && receivedINR >= cashLimit)
 			throw new BadRequestException(accountsRefusal('cash_receipt_over_limit', { limitINR: cashLimit }));
-		if (cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
-		const tillLedger = cashINR > 0 ? await this.openTill(write.locationId) : null;
+		// What a leaf's buyer handed over, and the change, stayed on that day.
+		if (!leaf && cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
+		// A leaf of today is paid into today's open sheet, as any bill is; an earlier one's cash is its own day's.
+		const tillOf = () =>
+			onPaper && day < today ? onPaper.paper.till(write.locationId, day) : this.openTill(write.locationId);
+		const tillLedger = cashINR > 0 ? await tillOf() : null;
 		const picks = await this.picks(write, actorId);
 		const chart = await this.ledger.chart();
 		const clearing = chart.ledgers.find((l) => l.active && rolesOf(l).includes('upi_card_clearing'))?.id ?? null;
@@ -402,12 +460,16 @@ export class CounterSalesService {
 		if (write.payments.some((p, i) => p.method !== 'cash' && !picks[i]?.ledgerId) && !clearing)
 			throw refuse('voucher_problem:role_not_mapped:upi_card_clearing');
 		const customer = await this.accountOf(write.buyer.phone, firstBuyer);
-		const at = now.toISOString();
-		const sold = await commission.withCategories(counterLines(priced.lines, at, actorId));
+		const sold = await commission.withCategories(rows);
 		const lines = (await this.returnable?.onLines(sold)) ?? sold;
 		// The commission ledgers are made at first use, before the sale's transaction.
 		const commissionLedgers = await commission.ready(actorId);
 		const address = counterAddress(write.buyer.name, write.buyer.address, store);
+		const soldPieces = onPaper ? await onPaper.paper.piecesOf(lines) : [];
+		const moneyBooksOn = onPaper ? await onPaper.paper.moneyBooksOn(onPaper.leaf, now) : null;
+		// A sale entered on a later day keeps the day it was made, as an order keyed later does.
+		const orderedOn = day === today ? null : day;
+		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: customer?.id ?? null,
 			currency: 'INR',
@@ -429,7 +491,7 @@ export class CounterSalesService {
 			totalINR,
 			totalPaid: totalINR,
 			status: 'delivered',
-			statusTimeline: [{ status: 'delivered', at }],
+			statusTimeline: [{ status: 'delivered', at: createdAt }],
 			channel: 'counter',
 			createdBy: actorId,
 			buyer: {
@@ -480,21 +542,22 @@ export class CounterSalesService {
 			history: [
 				historyEntry({ id: actorId, name: null }, at, 'created', {
 					comment: null,
-					detail: exchangeOf ? { counter: 'exchange', creditNoteId: exchangeOf } : { counter: 'sold' },
+					detail: {
+						...(exchangeOf ? { counter: 'exchange', creditNoteId: exchangeOf } : { counter: 'sold' }),
+						...(leaf ? { paperBookId: leaf.book.id, paperLeaf: leaf.leaf } : {}),
+					},
 				}),
 			],
 			revision: 0,
-			createdAt: at,
+			...(orderedOn ? { orderedOn } : {}),
+			createdAt,
 			updatedAt: at,
 			shipsFromLocationId: write.locationId,
 		};
 		const sell = async (context: TransactionContext) => {
 			// A-65: this bill's cash beside the same buyer's other cash today, added up in the sale's own transaction.
-			await this.cashReceipts?.refuseOver(
-				{ day: istDay(now), buyer: cashBuyerOf(base), cashINR: receivedINR },
-				context,
-			);
-			const orderNumber = await this.numbers.orderNumber(context, now);
+			await this.cashReceipts?.refuseOver({ day, buyer: cashBuyerOf(base), cashINR: receivedINR }, context);
+			const orderNumber = await this.numbers.orderNumber(context, now, day);
 			// Whether commission is worked out for this bill is read inside the transaction, never before it.
 			const decision = await commission.decide(salesman, write.locationId, context);
 			let order: Order = {
@@ -510,12 +573,19 @@ export class CounterSalesService {
 					commissionOn: decision.on,
 				},
 			};
-			// §8: the pieces are taken at the store, and only while the store itself holds them free.
-			await this.stock.reserve(order, order.lines, actorId, context, at, { guardLocation: true });
+			// Read in the sale's own transaction: what is missing now is what comes in, and the day is judged with it.
+			const books = onPaper ? await onPaper.paper.booksFor(onPaper.leaf, soldPieces, now, context) : null;
+			if (onPaper && books) {
+				onPaper.paper.agreed(books, onPaper.booksOn);
+				await onPaper.paper.bringIn(onPaper.leaf, books, onPaper.booksOn, actorId, context, now);
+			}
+			// §8: the pieces are taken at the store, and only while the store itself holds them free. A leaf's pieces are
+			// gone already: a store that shows too few is short, and says so on the Worklist.
+			await this.stock.reserve(order, order.lines, actorId, context, at, { guardLocation: !onPaper });
 			order = { ...order, lines: order.lines.map((line) => ({ ...line, held: line.role !== 'bundle' })) };
 			// The pieces leave at once, costed from the oldest layers; the invoice posts that cost (found by the full
 			// accounts run: without it the counter sale booked no cost of goods and left the stock in the books).
-			const costs = await this.stock.sell(order, order.lines, actorId, context, at);
+			const costs = await this.stock.sell(order, order.lines, actorId, context, at, onPaper?.booksOn);
 			order = {
 				...order,
 				lines: order.lines.map((line) => ({
@@ -525,7 +595,35 @@ export class CounterSalesService {
 				})),
 			};
 			const saved = await this.orders.create(order, counterSaleKey(write.requestKey), context, metaOf(order));
-			const invoice = await this.invoices.issueAtCounter(saved, actorId, at, context);
+			const invoice = await this.invoices.issueAtCounter(
+				saved,
+				actorId,
+				at,
+				context,
+				onPaper && books
+					? await onPaper.paper.invoiceOf(onPaper.leaf, books, onPaper.booksOn, context, now)
+					: null,
+			);
+			if (onPaper && books)
+				await onPaper.paper.entered(
+					onPaper.leaf,
+					books,
+					{ orderId: saved.id, orderNumber, invoiceId: invoice.id, reportedIn: invoice.reportedIn },
+					actorId,
+					at,
+					context,
+				);
+			// Who keyed it and when, beside the day it was made: the row is this moment's own.
+			if (leaf?.stamp && this.audit)
+				await auditOrdersChange(
+					this.audit,
+					actorId,
+					'order.ordered_on',
+					'order',
+					saved.id,
+					stamped({ orderNumber }, leaf.stamp),
+					context,
+				);
 			// S6: commission is earned on the bill, in the sale's own transaction (nothing while it is off).
 			await commission.earn(
 				{
@@ -546,16 +644,19 @@ export class CounterSalesService {
 				const paymentId = `pay_${randomUUID()}`;
 				// N4: money taken at the counter as its bill is made is received against that bill, so a money receipt
 				// (core `MONEY_PAPERS`), not the GST receipt voucher an advance takes.
-				const receiptNumber = await this.numbers.issue(
-					{ money: 'counterSale' },
-					{
-						date: now,
-						locationId: write.locationId,
-						holder: { kind: 'payment', id: paymentId },
-						by: actorId,
-					},
-					context,
-				);
+				// A leaf is the receipt its customer has: no paper is made out again, so no number is taken.
+				const receiptNumber = onPaper
+					? null
+					: await this.numbers.issue(
+							{ money: 'counterSale' },
+							{
+								date: now,
+								locationId: write.locationId,
+								holder: { kind: 'payment', id: paymentId },
+								by: actorId,
+							},
+							context,
+						);
 				const payment = {
 					id: paymentId,
 					orderId: saved.id,
@@ -569,7 +670,7 @@ export class CounterSalesService {
 					paypal: null,
 					collector: null,
 					collectedBy: null,
-					receivedOn: istDay(now),
+					receivedOn: day,
 					receiptNumber,
 					ledgerId: pay.method === 'cash' ? tillLedger : (picked?.ledgerId ?? clearing),
 					note: null,
@@ -592,7 +693,19 @@ export class CounterSalesService {
 				taken.push(payment);
 				if (picked)
 					await this.paymentMethods?.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
-				await this.books.paymentReceived(payment, saved, context, actorId, { keepCustomerPayment: false });
+				await this.books.paymentReceived(payment, saved, context, actorId, {
+					keepCustomerPayment: false,
+					// A leaf's money is what Accounts › Keyed late lists of it, once for each way it was paid: its entry says the
+					// day and how late it was keyed.
+					...(leaf
+						? {
+								bookOn: moneyBooksOn,
+								mayPostWhenClosed: leaf.mayPostWhenClosed,
+								stamp: leaf.stamp,
+								party: saved.buyer?.name,
+							}
+						: {}),
+				});
 			}
 			return this.answerOf(saved, invoice, taken, write);
 		};
@@ -603,8 +716,9 @@ export class CounterSalesService {
 			try {
 				return await this.tx.withTransaction(sell);
 			} catch (error) {
-				if (!isOrderNumberClash(error) || attempt === ORDER_NUMBER_TRIES) throw error;
-				await this.numbers.skipOrderNumber(now);
+				if (!isOrderNumberClash(error) || attempt === ORDER_NUMBER_TRIES)
+					throw onPaper ? await onPaper.paper.refusal(error, onPaper.leaf) : error;
+				await this.numbers.skipOrderNumber(now, day);
 			}
 		}
 	}

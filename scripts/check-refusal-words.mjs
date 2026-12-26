@@ -267,6 +267,13 @@ export const SCREENS = [
 		prefix: 'doc_numbering_err_',
 		listed: [`${ADMIN}/core/orders/numbering.gateway.ts`, 'KNOWN_REFUSALS'],
 	},
+	// The paper invoice books beside the number series, and a book's leaves (`pageProblem`, core/accounts/page-refusals.ts).
+	{
+		file: 'orders-setup/paper-books.service.ts',
+		prefix: 'pbk_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAPER_BOOKS_NAMED'],
+		contracts: { files: ['paper-book.ts'], start: /^(prefix|leaf)_/ },
+	},
 	// `pageProblem` (core/accounts/page-refusals.ts) on the pages of businesses, price zones, coupons and order settings.
 	{
 		file: 'orders-setup/',
@@ -340,6 +347,13 @@ export const SCREENS = [
 		prefix: 'tr_problem_',
 		named: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_NAMED'],
 		listed: [`${ADMIN}/core/transfers/transfers.gateway.ts`, 'TRANSFER_CODES'],
+	},
+	// A leaf of a paper book, refused at the till in the words of the book's own page (`counterProblem`).
+	{
+		file: 'counter/counter-sales.service.ts',
+		by: ['onPaper'],
+		prefix: 'pbk_problem_',
+		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAPER_BOOKS_NAMED'],
 	},
 	{
 		file: 'counter/',

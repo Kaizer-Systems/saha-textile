@@ -58,6 +58,13 @@
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
 		},
+		"POST /admin/counter/quote": {
+			"paper.day": "paperLeaf.day"
+		},
+		"POST /admin/counter/sales": {
+			"paper.day": "paperLeaf.day",
+			"paper.booksOn": "free: offered"
+		},
 		"POST /admin/orders": {
 			"orderedOn": "order.orderedOn",
 			"payment.payment.receivedOn": "payment.receivedOn",
@@ -367,7 +374,8 @@
 			"columns.day": "free: column"
 		},
 		"POST /admin/payroll/increments/preview": {
-			"from": "free: try"
+			"from": "free: try",
+			"rows[].from": "free: try"
 		},
 		"POST /admin/payroll/employees/:id/revision/preview": {
 			"from": "free: try"
@@ -726,7 +734,16 @@
 			":month": "attendance.month"
 		},
 		"POST /admin/payroll/increments/accept": {
-			"from": "payChange.from"
+			"from": "payChange.from",
+			"rows[].from": "payChange.from"
+		},
+		"POST /admin/payroll/wage-notices/preview": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
+		},
+		"POST /admin/payroll/wage-notices": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
 		},
 		"POST /admin/attendance/me/leave/requests": {
 			"days[].day": "attendance.leaveDay"

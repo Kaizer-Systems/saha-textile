@@ -17,6 +17,12 @@ export const SETUP_NAMED: Readonly<Record<string, string>> = {
 	welcome_coupon_taken: 'cpn_problem_welcome_coupon_taken',
 };
 
+/** Refusals of the paper invoice books whose words are not under `pbk_problem_<code>`. */
+export const PAPER_BOOKS_NAMED: Readonly<Record<string, string>> = {
+	paper_book_not_found: 'location_problem_not_found',
+	stale_revision: 'ship_err_stale_revision',
+};
+
 /** Refusals of the Insights pages whose words are not under `ins_problem_<code>`. */
 export const INSIGHTS_NAMED: Readonly<Record<string, string>> = {
 	stale_revision: 'ship_err_stale_revision',
@@ -107,6 +113,14 @@ export const SETUP_PAGES: RefusingPages = {
 	also: purchaseWords,
 };
 
+/** Settings › Document numbering › Paper invoice books, and a book's leaves. */
+export const PAPER_BOOK_PAGES: RefusingPages = {
+	prefix: 'pbk_problem_',
+	named: PAPER_BOOKS_NAMED,
+	calls: /\/admin\/paper-books(\/|\?|$)/,
+	failed: 'ord_action_failed',
+};
+
 export const INSIGHTS_PAGES: RefusingPages = {
 	prefix: 'ins_problem_',
 	named: INSIGHTS_NAMED,
@@ -157,6 +171,7 @@ export const MAILBOXES_PAGES: RefusingPages = {
 /** Every group, for a call's address (`pageCallWords`). */
 const PAGES: readonly RefusingPages[] = [
 	SETUP_PAGES,
+	PAPER_BOOK_PAGES,
 	INSIGHTS_PAGES,
 	LOCATIONS_PAGES,
 	PAGE_BUILDER_PAGES,

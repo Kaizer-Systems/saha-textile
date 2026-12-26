@@ -148,12 +148,18 @@ async function bonusForAll(api: AdminApi): Promise<void> {
 	});
 }
 
-/** Someone on the payroll at the warehouse, on ₹18,000 a month. */
-const employed = async (api: AdminApi, name: string, joinedOn: string, userId: string | null = null): Promise<string> =>
+/** Someone on the payroll at the warehouse, or at `locationId`, on ₹18,000 a month. */
+const employed = async (
+	api: AdminApi,
+	name: string,
+	joinedOn: string,
+	userId: string | null = null,
+	locationId?: string,
+): Promise<string> =>
 	(
 		await api.ok('POST', '/admin/payroll/employees', {
 			name,
-			locationId: (await warehouse(api)).id,
+			locationId: locationId ?? (await warehouse(api)).id,
 			joinedOn,
 			userId,
 			pfOn: false,
@@ -393,16 +399,75 @@ test.describe('Money screens', () => {
 		await expect(bonus.locator('#run_bonus_pay')).toBeVisible();
 		expect(behind).toEqual({ errors: [], refused: [] });
 
+		const kept = async () =>
+			listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find((row) => row['id'] === person) as Json;
+		/** The record as the form sends it back. */
+		const record = ({ masked: _shown, payByRevision: _said, ...rest }: Json): Json => rest;
+
+		await test.step('a minimum-wage notice of the month already paid raises who is below it from its day', async () => {
+			const hired = await kept();
+			const { stateCode } = listOf(await api.ok<Json[]>('GET', '/admin/locations')).find(
+				({ id }) => id === hired['locationId'],
+			) as Json;
+			await api.ok('PUT', `/admin/payroll/employees/${person}`, { ...record(hired), skillLevel: 'skilled' });
+			const posted = await api.ok('GET', `/admin/payroll/runs/${lastMonth}`);
+			const from = `${lastMonth}-03`;
+			const number = `MW-${run}`;
+			try {
+				await page.goto(`${ADMIN}/setting/payroll-rules`);
+				await page.locator('#rules_wage_notice').click();
+				await page.locator('#wn_state').selectOption(String(stateCode));
+				await pickDay(page, page.locator('#wn_dated'), today);
+				await pickDay(page, page.locator('#wn_from'), from);
+				await page.locator('#wn_number').fill(number);
+				await page.locator('#wn_skilled').fill('13500');
+				// Tomorrow written into the page is no day picked: the notice stays dated today.
+				await tamper(page, '#wn_dated', indianDay(1));
+				const row = page.locator('#wn_below tbody tr', { hasText: 'Mala Dey' });
+				await expect(row).toContainText('₹13,000');
+				await expect(row.locator('td').last()).toHaveText('₹500');
+				await readsRight(page);
+				const answered = page.waitForResponse((r) => r.url().endsWith('/admin/payroll/wage-notices'));
+				await page.locator('#wn_save').click();
+				expect(await (await answered).json()).toMatchObject({ dated: today, from, number, owedINR: 500 });
+
+				await expect(page.locator('#inc_notice')).toContainText('is already paid, so ₹500 goes with');
+				await expect(page.locator('#inc_from')).toHaveValue(dayInWords(from));
+				await expect(page.locator('tbody tr')).toHaveCount(1);
+				await expect(page.locator('tbody tr')).toContainText('Mala Dey');
+				await readsRight(page);
+				expect((await kept())['structure']).toEqual(hired['structure']);
+				await page.locator('#inc_accept').click();
+				await expect(page.locator('#inc_notice')).toContainText('People below it: 0.');
+				const raised = await kept();
+				expect(raised['structure']).toMatchObject({ basic: 13_500, special: 6_500 });
+				expect((raised['salaryHistory'] as Json[]).at(-1)).toMatchObject({ from });
+				// The month already paid keeps its run as it was posted.
+				expect(await api.ok('GET', `/admin/payroll/runs/${lastMonth}`)).toEqual(posted);
+
+				const sent = await api.try('POST', '/admin/payroll/wage-notices', {
+					stateCode,
+					dated: indianDay(1),
+					number,
+					from,
+					levels: { skilled: 1_350_000 },
+				});
+				expect([sent.status, sent.body]).toMatchObject([
+					400,
+					{ error: { issues: [{ code: 'date_after_today', path: ['dated'] }] } },
+				]);
+				expect(behind).toEqual({ errors: [], refused: [] });
+			} finally {
+				await withDatabase((db) => db.collection('wageNotices').deleteOne({ number }));
+			}
+		});
+
 		await test.step('a pay the month was worked on changes only by Revise pay', async () => {
-			const kept = async () =>
-				listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).find(
-					(row) => row['id'] === person,
-				) as Json;
 			const before = await kept();
 			await page.goto(`${ADMIN}/payroll/employees`);
 			await page.locator('tbody tr', { hasText: 'Mala Dey' }).getByTitle('Edit', { exact: true }).click();
 			const basic = page.locator('#emp_s_basic');
-			await expect(basic).toHaveValue('13000');
+			await expect(basic).toHaveValue('13500');
 			await expect(page.locator('[id^="emp_s_"]:enabled')).toHaveCount(0);
 			await expect(page.locator('#emp_template')).toHaveCount(0);
 			await readsRight(page);
@@ -412,9 +477,8 @@ test.describe('Money screens', () => {
 			await basic.fill('15000');
 			await page.locator('#emp_save').click();
 			await expect(page.locator('body')).toContainText('payroll is already approved on this pay');
-			const { masked: _shown, payByRevision: _said, ...record } = before;
 			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, {
-				...record,
+				...record(before),
 				structure: { ...(before['structure'] as Json), basic: 15_000 },
 			});
 			expect([sent.status, JSON.stringify(sent.body)]).toEqual([
@@ -431,6 +495,51 @@ test.describe('Money screens', () => {
 				errors: [],
 				refused: [`400 PUT /admin/payroll/employees/${person}`],
 			});
+		});
+
+		await test.step('a rise inside a month says the whole month is paid on it; a cut starts on the 1st', async () => {
+			const nextMonth = (day: number) =>
+				new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), day))
+					.toISOString()
+					.slice(0, 10);
+			const [first, middle] = [nextMonth(1), nextMonth(16)];
+			const from = page.locator('#rev_from');
+			const accept = page.locator('#rev_accept');
+			await page.locator('#rev_why').fill('Fewer hours, agreed in writing');
+			await page.locator('#rev_kind_amount').check();
+			await page.locator('#rev_amount').fill('1000');
+			await pickDay(page, from, middle);
+			await expect(page.locator('#rev_check_rise_inside_month')).toContainText(
+				/is paid whole on the new pay: ₹[\d,.]+\. By days it would be ₹[\d,.]+/,
+			);
+			await expect(accept).toBeEnabled();
+
+			await page.locator('#rev_amount').fill('-1000');
+			await page.locator('#rev_agreed').check();
+			const refused = page.locator('#rev_check_cut_inside_month');
+			await expect(refused).toContainText('A cut starts on the first day of a month: pick');
+			await expect(refused).toContainText('the 15 days before it');
+			await expect(accept).toBeDisabled();
+			await readsRight(page);
+			// The 1st written into the page is no day picked, and a script is refused by the same rule.
+			await tamper(page, '#rev_from', first);
+			await expect(accept).toBeDisabled();
+			const sent = await api.try('POST', `/admin/payroll/employees/${person}/revision`, {
+				way: { kind: 'amount', monthINR: -1_000 },
+				from: middle,
+				reason: 'Fewer hours, agreed in writing',
+				agreed: true,
+			});
+			expect([sent.status, JSON.stringify(sent.body)]).toEqual([
+				400,
+				expect.stringContaining('revision_cut_inside_month'),
+			]);
+
+			await pickDay(page, from, first);
+			await expect(refused).toHaveCount(0);
+			await accept.click();
+			await expect(page.locator('#rev_title')).toHaveCount(0);
+			expect(((await kept())['salaryHistory'] as Json[]).at(-1)).toMatchObject({ from: first, decrease: true });
 		});
 	});
 
@@ -996,6 +1105,91 @@ test.describe('Money screens', () => {
 		await page.locator('#ret_start_open').click();
 		await expect(popup).toBeVisible();
 		await readsRight(page);
+		expect(behind).toEqual({ errors: [], refused: [] });
+	});
+
+	test('a sale written in a paper book is entered from its missing leaf, at the leaf’s own day and price', async ({
+		page,
+		behind,
+	}) => {
+		const productId = 'prd_1018';
+		await giveHsnAndCost([productId], `paper-${run}`);
+		const sku = await withDatabase(async (db) =>
+			String((await db.collection('productVariants').findOne({ productId }))?.['sku']),
+		);
+		const registration = listOf(
+			await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'),
+		)[0] as Json & { id: string };
+		const letters = run.slice(-3).toUpperCase();
+		const shop = await api.ok<Json & { id: string }>('POST', '/admin/locations', {
+			name: `Paper shop ${run}`,
+			shortCode: `P${letters}`,
+			warehouse: true,
+			store: true,
+			shipsOnline: false,
+			address: '4 Shobhabazar Street',
+			city: 'Kolkata',
+			pin: '700005',
+			stateCode: String(registration['gstin']).slice(0, 2),
+			gstRegistrationId: registration.id,
+		});
+		// Its till has no sheet today, and the shop has no piece on its list: the sale was made while the system was down.
+		await dayTill(api, shop.id, `Paper till ${run}`);
+		await employed(api, `Mitali ${run}`, `${lastMonth}-01`, null, shop.id);
+		const prefix = `P${letters}/`;
+		const book = await api.ok<Json & { id: string }>('POST', '/admin/paper-books', {
+			locationId: shop.id,
+			prefix,
+			first: '0001',
+			last: '0100',
+		});
+		expect(
+			(await api.try('POST', `/admin/paper-books/${book.id}/leaves/2/cancel`, { reason: 'Torn out' })).status,
+		).toBe(204);
+		const day = indianDay(-1);
+		const shortDay = dayInWords(day).split(', ')[1] as string;
+
+		await page.goto(`${ADMIN}/setting/document-numbering/paper-book/${book.id}`);
+		await page.locator('#pbl_tab_missing').click();
+		await page.getByRole('link', { name: 'Enter this leaf' }).click();
+		await expect(page.locator('#cp_leaf')).toHaveValue('1');
+		await expect(page.locator('#cp_card')).toContainText(`Invoice ${prefix}0001`);
+		await pickDay(page, page.locator('#cp_day'), day);
+		await choose(page, page.locator('#counter_sold_by'), `Mitali ${run}`);
+		await page.locator('#order_search').fill(sku);
+		await page.locator('#order_search').press('Enter');
+		const take = page.locator('#counter_take_payment');
+		const price = page.locator('[id^="cp_price_"]');
+		await expect(price).toHaveValue('');
+		await expect(take).toBeDisabled();
+		await price.fill('5250');
+		await expect(take).toHaveText(/Enter how it was paid · ₹5,250/);
+		await expect(take).toBeEnabled();
+		await readsRight(page);
+		await take.click();
+		const popup = page.locator('.modal-content');
+		await expect(popup).toContainText(`How leaf ${prefix}0001 was paid`);
+		await expect(popup).toContainText(`Counts on ${shortDay}, not today`);
+		await expect(popup).toContainText('No new number is given and nothing is printed.');
+		await readsRight(page);
+		await popup.getByRole('button', { name: `Enter leaf ${prefix}0001` }).click();
+		await expect(popup).toHaveCount(0);
+		await expect(page.locator('#cp_leaf')).toHaveValue('');
+
+		await page.goto(`${ADMIN}/setting/document-numbering/paper-book/${book.id}`);
+		const used = page.locator('table tbody tr', { hasText: `${prefix}0001` });
+		await expect(used).toContainText(shortDay);
+		await expect(used).toContainText('₹5,250');
+		// The leaf is used: a script that enters it again is refused, before anything is sold.
+		const again = await api.try('POST', '/admin/counter/quote', {
+			locationId: shop.id,
+			lines: [],
+			paper: { bookId: book.id, leaf: '1', day },
+		});
+		expect(again.status).toBe(409);
+		expect(JSON.stringify(again.body)).toContain('leaf_used');
+		// Another spec counts the shop's locations: this one closes.
+		await api.ok('POST', `/admin/locations/${shop.id}/active`, { active: false });
 		expect(behind).toEqual({ errors: [], refused: [] });
 	});
 

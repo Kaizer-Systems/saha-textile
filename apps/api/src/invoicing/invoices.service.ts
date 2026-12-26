@@ -16,9 +16,11 @@ import {
 	type Order,
 	type OrderLine,
 	type OrderTaxInvoice,
+	type PaperReturnMonths,
 	type Product,
 	TaxInvoice,
 	type TaxInvoiceAccounting,
+	type VoucherSourceType,
 } from '@saha-textile/contracts';
 import {
 	invoiceBuyerName,
@@ -89,6 +91,19 @@ export interface DispatchInput {
 	 * note). Left out: every line of the parcel not on an invoice yet, as before stock-out notes.
 	 */
 	sellNow?: readonly string[];
+}
+
+/** A sale written on a leaf of a paper book: the invoice is that paper, so its number and its day are the paper's own. */
+export interface PaperInvoice {
+	number: string;
+	day: string;
+	/** The day the books take it: its own, or the first open day the person was shown and accepted. */
+	booksOn: string;
+	/** The returns that take it, when its own month's are closed (`PaperMonths.monthsFor`, asked in this transaction). */
+	months: PaperReturnMonths;
+	/** Pieces came in as found with it: their adjustment carries the same day, so a month shut for it is shut for both. */
+	alongside?: VoucherSourceType;
+	mayPostWhenClosed: boolean;
 }
 
 /**
@@ -358,10 +373,12 @@ export class InvoicesService {
 		actorId: string | null,
 		at: string,
 		context: TransactionContext,
+		/** The leaf the sale was written on; left out, the invoice takes the next number of its series, today. */
+		paper: PaperInvoice | null = null,
 	): Promise<TaxInvoice> {
 		if (!(await this.enabled())) throw new BadRequestException(accountsRefusal('tax_invoices_off'));
 		const lineIds = order.lines.flatMap((line) => (line.lineId && line.role !== 'bundle' ? [line.lineId] : []));
-		return this.issue(order, lineIds, null, actorId, at, context);
+		return this.issue(order, lineIds, null, actorId, at, context, 0, { paper });
 	}
 
 	/**
@@ -464,7 +481,10 @@ export class InvoicesService {
 		at: string,
 		context: TransactionContext,
 		extraDeliveryINR = 0,
-		place: { locationId?: string; quantities?: ReadonlyMap<string, number> } = {},
+		{
+			paper = null,
+			...place
+		}: { locationId?: string; quantities?: ReadonlyMap<string, number>; paper?: PaperInvoice | null } = {},
 	): Promise<TaxInvoice> {
 		const shipped = order.lines.flatMap((line) =>
 			line.lineId && lineIds.includes(line.lineId) && line.role !== 'bundle'
@@ -490,7 +510,7 @@ export class InvoicesService {
 		const addresses = await this.addressesOf(order);
 		const placeOfSupply = addresses?.billed.stateCode ?? sellerState;
 		const interState = placeOfSupply !== sellerState;
-		const date = istDay(at);
+		const date = paper?.day ?? istDay(at);
 		// Decision 7: goods going abroad while export is on go out under the GSTIN's LUT in force, without IGST, or
 		// paying IGST without one; nothing changes while export is off.
 		const exported = addresses?.exporting
@@ -531,21 +551,24 @@ export class InvoicesService {
 		const totals = order.wholeRupees ? runningInvoiceTotals(built.totals, earlier) : built.totals;
 		const credit = await this.creditOf(order, date);
 		const id = `ti_${randomUUID()}`;
-		const number = await this.numbers.issue(
-			'taxInvoice',
-			{
-				date: new Date(at),
-				gstRegistrationId: registration.id,
-				holder: { kind: 'taxInvoice', id },
-				by: actorId,
-			},
-			context,
-		);
+		// A leaf's number is printed on the paper the customer holds: no number of the system's own series is taken.
+		const number =
+			paper?.number ??
+			(await this.numbers.issue(
+				'taxInvoice',
+				{
+					date: new Date(at),
+					gstRegistrationId: registration.id,
+					holder: { kind: 'taxInvoice', id },
+					by: actorId,
+				},
+				context,
+			));
 		const costINR = shipped.reduce((sum, line) => sum + (line.unitCostINR ?? 0) * line.quantity, 0);
 		const voucher = await this.ledger.post(
 			{
 				date,
-				narration: `Tax invoice ${number} · order ${order.orderNumber}`,
+				narration: `Tax invoice ${number}${paper ? ' from a paper book' : ''} · order ${order.orderNumber}`,
 				lines: invoicePosting({
 					totals,
 					advanceINR: await this.books.advanceHeldINR(order.id),
@@ -553,6 +576,13 @@ export class InvoicesService {
 				}).map((row) => ({ ledger: { role: row.role }, locationId: location.id, ...row })),
 				source: { type: 'taxInvoice', id, number },
 				idempotencyKey: `taxInvoice:${id}`,
+				...(paper
+					? {
+							late: { bookOn: paper.booksOn },
+							alongside: paper.alongside,
+							mayPostWhenClosed: paper.mayPostWhenClosed,
+						}
+					: {}),
 			},
 			context,
 			actorId,
@@ -600,6 +630,8 @@ export class InvoicesService {
 			...(exported ? { export: exported } : {}),
 			// Copied values, kept as issued on purpose: the credit days and the due day of the day the invoice is made.
 			...(credit ? { credit } : {}),
+			// Copied values, kept as issued on purpose: a filing taken back afterwards never moves the invoice.
+			...paper?.months,
 			voucherId: voucher.id,
 			createdBy: actorId,
 			createdAt: at,

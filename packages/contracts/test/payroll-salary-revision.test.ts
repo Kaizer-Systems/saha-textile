@@ -17,6 +17,7 @@ import {
 	SkillLevel,
 	StatePayrollRules,
 	StructureComponentWrite,
+	WageNoticeWrite,
 } from '../src/payroll';
 
 /** Revising pay (brief 26 SR1–SR4): CTC structures, dated salaries, minimum wages by skill, and a revision's breakup. */
@@ -145,14 +146,16 @@ describe('minimum wages by skill (SR4)', () => {
 		refused(MinimumWagesSet.safeParse({ levels: set.levels }).success);
 	});
 
-	it('keeps up to 20 dated sets on a State, none on one saved before', () => {
+	it('keeps up to 100 dated sets on a State, none on one saved before', () => {
 		const state = { stateCode: '19', ptSlabs: [{ upToPaise: null, taxPaise: 200_00 }] };
 		expect(StatePayrollRules.parse(state)).not.toHaveProperty('minimumWages');
 		const set = { from: '2026-07-01', levels: { unskilled: 9_826_00 } };
 		accepted(
-			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 20 }, () => set) }).success,
+			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 100 }, () => set) }).success,
 		);
-		refused(StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 21 }, () => set) }).success);
+		refused(
+			StatePayrollRules.safeParse({ ...state, minimumWages: Array.from({ length: 101 }, () => set) }).success,
+		);
 	});
 });
 
@@ -259,6 +262,8 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 	it('checks for a day not after the last revision, a rest below nothing, pay under the minimum wage, a decrease without agreement and wages under half', () => {
 		for (const code of [
 			'not_after_last',
+			'cut_inside_month',
+			'rise_inside_month',
 			'rest_below_zero',
 			'below_minimum_wage',
 			'decrease_needs_agreement',
@@ -273,6 +278,20 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 		);
 		refused(SalaryRevisionPreview.safeParse({ ...preview, arrears: undefined }).success);
 		refused(SalaryRevisionPreview.safeParse({ ...preview, next: { ...side, takeHomeINR: undefined } }).success);
+	});
+
+	it('names the month a change starts inside, with the days to start on instead; nothing for one from the 1st', () => {
+		const insideMonth = {
+			from: '2026-04-16',
+			daysBefore: 15,
+			fullINR: 25_488,
+			byDaysINR: 24_544,
+			starts: ['2026-04-01', '2026-05-01'],
+		};
+		expect(SalaryRevisionPreview.parse(preview).insideMonth).toBeNull();
+		expect(SalaryRevisionPreview.parse({ ...preview, insideMonth }).insideMonth).toEqual(insideMonth);
+		for (const over of [{ from: '2026-04' }, { daysBefore: 0 }, { starts: ['1 May 2026'] }])
+			refused(SalaryRevisionPreview.safeParse({ ...preview, insideMonth: { ...insideMonth, ...over } }).success);
 	});
 });
 
@@ -387,5 +406,24 @@ describe('increments, many at once (brief 26 SR3)', () => {
 			'employee_changed',
 		);
 		refused(IncrementRowResult.safeParse({ employeeId: 'emp_2', ok: false }).success);
+	});
+});
+
+describe('a minimum-wage notice as it is sent', () => {
+	const notice = {
+		stateCode: '19',
+		dated: '2027-02-20',
+		number: '12/MW/2W-1/2027',
+		from: '2027-01-01',
+		levels: { unskilled: 10_400_00 },
+	};
+
+	it('takes a level left out, and refuses one without any least pay or without its number', () => {
+		expect(WageNoticeWrite.parse(notice)).toEqual(notice);
+		for (const levels of [{}, { unskilled: 0 }])
+			expect(WageNoticeWrite.safeParse({ ...notice, levels }).error?.issues[0]?.message).toBe(
+				'wage_notice_needs_a_level',
+			);
+		refused(WageNoticeWrite.safeParse({ ...notice, number: ' ' }).success);
 	});
 });

@@ -318,6 +318,8 @@ export const ORDER_PAPER_DATE_FIELDS = [
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
+	/** The day written on a leaf of a paper invoice book, entered at the counter. */
+	'paperLeaf.day',
 ] as const;
 /** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
 export const TRANSFER_DATE_FIELDS = [
@@ -346,6 +348,7 @@ export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore
 export const PAYROLL_RULES_DATE_FIELDS = [
 	'payrollRules.from',
 	'payrollRules.wagesFrom',
+	'payrollRules.noticeDated',
 	'payrollRules.holiday',
 	'payrollRules.triedJoiningOn',
 ] as const;

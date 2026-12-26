@@ -32,3 +32,4 @@ export * from './kept-pieces';
 export * from './replaced-order';
 export * from './money-on';
 export * from './rupee-order';
+export * from './paper-books';

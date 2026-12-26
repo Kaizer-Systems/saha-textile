@@ -79,6 +79,7 @@ function pageWords(source) {
 function portalWords({ round, questions }) {
 	const block = (one) => {
 		if (one.kind === 'paragraph') return [one.text];
+		if (one.kind === 'picture') return [one.alt, one.text];
 		if (one.kind === 'list') return one.items.map((item) => item.text);
 		return [...one.head, ...one.rows.flat()];
 	};

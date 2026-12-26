@@ -27,11 +27,13 @@ import {
 	named,
 	optionName,
 	roleLabel,
+	rowOf,
 	statusLabel,
 	tick,
 	when,
 	wordsMissing,
 } from './logic';
+import Pictures from './Pictures';
 import styles from './styles.module.css';
 
 const Html = ({
@@ -165,7 +167,16 @@ function Body({
 			return;
 		}
 		flush(at);
-		if (block.kind === 'paragraph') {
+		if (block.kind === 'picture') {
+			const row = rowOf(question.blocks, at);
+			if (row.length)
+				out.push(
+					<Pictures
+						key={at}
+						row={row}
+					/>,
+				);
+		} else if (block.kind === 'paragraph') {
 			out.push(
 				<Html
 					as="p"

@@ -42,6 +42,7 @@ import {
 	spotOf,
 	withBoxes,
 } from './logic';
+import Pictures from './Pictures';
 import styles from './styles.module.css';
 import { setPageToc } from './toc';
 
@@ -87,6 +88,7 @@ const BlockText = ({ block }: { block: Block }): ReactNode => {
 			</Tag>
 		);
 	}
+	if (block.kind === 'picture') return <Pictures row={[block]} />;
 	return (
 		<div className={styles.table}>
 			<table>

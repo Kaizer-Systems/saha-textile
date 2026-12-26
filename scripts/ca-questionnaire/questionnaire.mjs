@@ -6,12 +6,17 @@
  * A question starts with a bold id at the head of a paragraph (**A1.1**, **A2.9, question 5**, **D1.1–D1.2**, **F3**).
  * An option is a list item starting with a bold letter in brackets (**(a) …**). A paragraph "(i) …" starts a part: the
  * options under it belong to that part, so one question can ask two things (B4.3).
+ *
+ * A picture is a paragraph whose first line is an image linked to itself; the lines under it are what it shows
+ * (W1.18). Its files and their names are in pictures.mjs.
  */
+import { PICTURE } from './pictures.mjs';
 
 const QUESTION =
 	/^\*\*([A-Z][0-9]+(?:\.[0-9]+)?(?:[–-][A-Z]?[0-9]+(?:\.[0-9]+)?)?(?:, (?:[A-Z][0-9]+(?:\.[0-9]+)?|question [0-9]+))?)\*\*\s*/;
 const OPTION = /^\*\*\(([a-z])\)\s*/;
 const PART = /^\(([ivx]+)\)\s+/;
+const IMAGE = /^\[!\[([^\]]*)\]\(([^)\s]+)\)\]\(\2\)$/;
 
 /** The page without its header and hidden notes. */
 export function visibleText(source) {
@@ -20,7 +25,7 @@ export function visibleText(source) {
 	return text;
 }
 
-/** Splits the page into blocks: headings, rules, tables, lists and paragraphs. */
+/** Splits the page into blocks: headings, rules, tables, lists, pictures and paragraphs. */
 export function blocks(text) {
 	const lines = text.split('\n');
 	const out = [];
@@ -68,7 +73,9 @@ export function blocks(text) {
 			!lines[index].startsWith('|')
 		)
 			paragraph.push(lines[index++].trim());
-		out.push({ kind: 'paragraph', text: paragraph.join(' ') });
+		const image = IMAGE.exec(paragraph[0]);
+		if (image) out.push({ kind: 'picture', alt: image[1], src: image[2], text: paragraph.slice(1).join(' ') });
+		else out.push({ kind: 'paragraph', text: paragraph.join(' ') });
 	}
 	return out;
 }
@@ -160,12 +167,27 @@ export function optionsOf(question) {
 		.map((item) => ({ part: item.part, letter: item.option }));
 }
 
+/** Every picture in reading order. */
+export function picturesOf(questionnaire) {
+	return [
+		...questionnaire.intro,
+		...questionnaire.sections.flatMap((section) =>
+			section.items.flatMap((item) => (item.kind === 'question' ? item.blocks : [item])),
+		),
+	].filter((block) => block.kind === 'picture');
+}
+
 /**
  * What would make the form unreliable to read back: a question id used twice, or two options with the same part and
- * letter in one question. An empty list means the form can be built.
+ * letter in one question; and a picture that some reader would not get: a name its other sizes can't be found by, or
+ * no words for someone who can't see it. An empty list means the form can be built.
  */
 export function problemsOf(questionnaire) {
 	const problems = [];
+	for (const picture of picturesOf(questionnaire)) {
+		if (!PICTURE.test(picture.src)) problems.push(`picture ${picture.src} is not named as pictures.mjs asks`);
+		if (!picture.alt || !picture.text) problems.push(`picture ${picture.src} has no words for what it shows`);
+	}
 	const seen = new Set();
 	for (const question of questionsOf(questionnaire)) {
 		if (seen.has(question.id)) problems.push(`question ${question.id} appears twice`);

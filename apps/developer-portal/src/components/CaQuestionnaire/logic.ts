@@ -18,10 +18,18 @@ export interface ListItem {
 	option?: string;
 	part?: string | null;
 }
+/** A picture and the line of what it shows. `src` is its desktop file; its other sizes are found by name. */
+export interface Picture {
+	kind: 'picture';
+	src: string;
+	alt: string;
+	text: string;
+}
 export type Block =
 	| { kind: 'paragraph'; text: string }
 	| { kind: 'list'; items: ListItem[] }
-	| { kind: 'table'; head: string[]; rows: string[][] };
+	| { kind: 'table'; head: string[]; rows: string[][] }
+	| Picture;
 export interface Option {
 	key: string;
 	part: string | null;
@@ -343,6 +351,22 @@ export function when(iso: string): string {
 /** The day only: "18 Dec". */
 export function day(iso: string): string {
 	return when(iso).replace(/,.*$/, '');
+}
+
+/** The same picture for a smaller screen (its files: scripts/ca-questionnaire/pictures.mjs). */
+export function pictureFor(size: 'tablet' | 'phone', src: string): string {
+	return src.replace(/-desktop\.webp$/, `-${size}.webp`);
+}
+
+/** The picture at `at` with those right after it, which are drawn as one row; none when the one before began the row. */
+export function rowOf(blocks: Block[], at: number): Picture[] {
+	if (blocks[at - 1]?.kind === 'picture') return [];
+	const row: Picture[] = [];
+	for (const block of blocks.slice(at)) {
+		if (block.kind !== 'picture') break;
+		row.push(block);
+	}
+	return row;
 }
 
 /** The questionnaire's inline marks as HTML, everything else escaped: **bold**, `code`, [text](link) as its text. */

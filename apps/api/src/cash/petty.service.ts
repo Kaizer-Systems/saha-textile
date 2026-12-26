@@ -153,8 +153,9 @@ export class PettyService {
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
-		if (write.gst)
-			await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' });
+		const stamp = write.gst
+			? await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' })
+			: null;
 		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId, head.id) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;
@@ -215,6 +216,8 @@ export class PettyService {
 					narration: `Petty expense · ${head.name} · ${write.paidTo}`,
 					source: { type: 'pettyExpense', id, number },
 					key: `pettyExpense:${id}`,
+					stamp,
+					party: write.paidTo,
 					kind: 'payment',
 					by: access.userId,
 					context,

@@ -1175,6 +1175,19 @@
 			"references": ["customers", "adminUsers"]
 		},
 		{
+			"id": "keyedLateMarks",
+			"label": "keyedLateMarks",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Who looked at a line of Accounts › Keyed late, and when: one mark for each audit line.",
+			"source": "decisions § accounts, orders and wallet (date rules, 26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/governance.model.ts",
+			"references": ["auditLogs", "adminUsers"]
+		},
+		{
 			"id": "notificationChannelSettings",
 			"label": "notificationChannelSettings",
 			"cluster": "governance-messaging",

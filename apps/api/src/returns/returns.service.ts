@@ -1223,7 +1223,7 @@ export class ReturnsService {
 			throw new ConflictException(accountsRefusal('credit_note_courier_claim_not_open'));
 		if (note.courierClaim) throw new ConflictException(accountsRefusal('credit_note_courier_claim_recorded'));
 		// Whoever records it posts by hand already, so nobody's rights change its day.
-		await this.dates?.check('courierClaim.receivedOn', write.receivedOn, {
+		const stamp = await this.dates?.check('courierClaim.receivedOn', write.receivedOn, {
 			person: null,
 			record: courierClaimFacts(note, await this.shipments.listByOrder(note.orderId)),
 			now,
@@ -1247,6 +1247,8 @@ export class ReturnsService {
 					source: { type: 'courierClaim', id: note.id, number: note.number },
 					idempotencyKey: `courierClaim:${note.id}`,
 					mayPostWhenClosed,
+					stamp,
+					about: { party: note.buyer.name },
 					...(bookOn ? { late: { bookOn } } : {}),
 				},
 				context,
@@ -1980,13 +1982,15 @@ export class ReturnsService {
 		const refund = note.refund;
 		if (!refund || refund.status !== 'paid')
 			throw new ConflictException(accountsRefusal('credit_note_refund_undo_not_paid'));
-		if (write.how === 'came_back')
-			await this.dates?.check('refundUndo.cameBackOn', on, {
-				person,
-				record: cameBackFacts(note),
-				now,
-				path: 'on',
-			});
+		const stamp =
+			write.how === 'came_back'
+				? await this.dates?.check('refundUndo.cameBackOn', on, {
+						person,
+						record: cameBackFacts(note),
+						now,
+						path: 'on',
+					})
+				: null;
 		const checks = await this.undoChecksFor(note, on, mayPostWhenClosed);
 		if (!checks.offered.includes(write.how)) {
 			const why = checks.debitNote
@@ -2097,6 +2101,8 @@ export class ReturnsService {
 						source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 						idempotencyKey: `creditNoteRefund:${note.id}:back~${round}`,
 						mayPostWhenClosed,
+						stamp,
+						about: { party: note.buyer.name, reason: write.reason },
 					},
 					context,
 					actorId,

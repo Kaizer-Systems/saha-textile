@@ -93,6 +93,8 @@ export const SAVED_BLOCK_REPOSITORY = Symbol('SavedBlockRepository');
 export const CONTENT_BLOCK_REPOSITORY = Symbol('ContentBlockRepository');
 export const SITE_SETTINGS_REPOSITORY = Symbol('SiteSettingsRepository');
 export const DATE_RULES_REPOSITORY = Symbol('DateRulesRepository');
+/** Accounts › Keyed late: the audit log's lines of entries keyed late, and who has seen them. */
+export const KEYED_LATE_REPOSITORY = Symbol('KeyedLateRepository');
 export const SEARCH_ANALYTICS_REPOSITORY = Symbol('SearchAnalyticsRepository');
 export const SEARCH_TERM_REPOSITORY = Symbol('SearchTermRepository');
 /** Staff's tags on products, for staff only. */

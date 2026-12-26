@@ -142,7 +142,7 @@ import { payingChart } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
+import { type LateFacts, stamped } from '../date-rules/date-stamp';
 import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -212,8 +212,16 @@ export interface PostingRequest {
 	 * never moved or offered another day, and is refused plainly when that day is shut.
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
-	/** The day newly keyed and how late, for a document with no line of its own in the edit log: the voucher's line says it. */
+	/** The day newly keyed and how late: the voucher's line in the edit log says it, and Accounts › Keyed late reads it there. */
 	stamp?: DateStamp | null;
+	/** Who the entry is with, and why it was made, for that list. */
+	about?: LateAbout;
+}
+
+/** What only the document knows of an entry keyed late. */
+export interface LateAbout {
+	party?: string | null;
+	reason?: string | null;
 }
 
 /** What each line moves for the period locks: cash, a bank, or (a ledger the chart no longer has too) something else. */
@@ -226,6 +234,23 @@ const classesOf = (
 		const ledger = ledgers.get(line.ledgerId);
 		return ledger ? ledgerClass(ledger, groups) : 'other';
 	});
+
+/** Why a document undoes its own entry and, where the person typed the day of the undo, that day's stamp and with whom. */
+interface DocumentUndo {
+	reason: string;
+	stamp?: DateStamp | null;
+	party?: string | null;
+}
+
+/** What the list of late entries calls an entry: its document, or the voucher itself when typed (or turned round) by hand. */
+const lateDocumentOf = (voucher: JournalVoucher): Pick<LateFacts, 'what' | 'documentId' | 'number'> =>
+	voucher.source && !voucher.reversalOfId
+		? {
+				what: voucher.source.type,
+				documentId: voucher.source.id,
+				number: voucher.source.number ?? voucher.number,
+			}
+		: { what: voucher.reversalOfId ? 'reversal' : voucher.kind, documentId: null, number: voucher.number };
 
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
@@ -652,6 +677,7 @@ export class LedgerService {
 			undone?: JournalVoucher;
 			/** The day newly keyed and how late, for the voucher's own line in the edit log. */
 			stamp?: DateStamp | null;
+			about?: LateAbout;
 		},
 		check: {
 			byHand: boolean;
@@ -748,6 +774,14 @@ export class LedgerService {
 			stamped(
 				{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
 				input.stamp ?? null,
+				{
+					...lateDocumentOf(voucher),
+					party: input.about?.party ?? null,
+					amountPaise: voucher.totalPaise,
+					locationId: (voucher.lines[0] as JournalLine).locationId,
+					voucherId: voucher.id,
+					reason: input.about?.reason ?? null,
+				},
 			),
 			context,
 		);
@@ -1383,6 +1417,7 @@ export class LedgerService {
 						undoes: original.date,
 						idempotencyKey: write.idempotencyKey,
 						stamp,
+						about: { reason: write.reason },
 					},
 					{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
 					principal.userId,
@@ -1413,7 +1448,7 @@ export class LedgerService {
 	 */
 	async reverseForDocument(
 		id: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing it may post into a month closed for staff. */
@@ -1442,6 +1477,8 @@ export class LedgerService {
 				source: original.source,
 				reversalOfId: original.id,
 				idempotencyKey: write.idempotencyKey,
+				stamp: write.stamp ?? null,
+				about: { party: write.party ?? null, reason: write.reason },
 			},
 			{ byHand: false, mayPostWhenClosed, yearEndAdjustment: !!options.yearEndStep },
 			by,
@@ -1472,7 +1509,7 @@ export class LedgerService {
 	 */
 	async reverseByKey(
 		documentKey: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1540,7 +1577,7 @@ export class LedgerService {
 	 */
 	async undoByKeys(
 		keys: readonly string[],
-		write: { on: string; reason: string },
+		write: DocumentUndo & { on: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1551,7 +1588,13 @@ export class LedgerService {
 			last =
 				(await this.reverseByKey(
 					key,
-					{ date: write.on, reason: write.reason, idempotencyKey: `${key}:undo` },
+					{
+						date: write.on,
+						reason: write.reason,
+						stamp: write.stamp ?? null,
+						party: write.party ?? null,
+						idempotencyKey: `${key}:undo`,
+					},
 					context,
 					by,
 					mayPostWhenClosed,

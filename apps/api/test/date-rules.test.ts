@@ -1274,6 +1274,25 @@ describe('the check a write makes', () => {
 		expect(stamped({ parcel: 'P1' }, stamp)).toEqual({ ...row, lateKind: 'delivery' });
 		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, kind: null })).toEqual(row);
 		expect(stamped({ parcel: 'P1' }, null)).toEqual({ parcel: 'P1' });
+		// What the list of late entries shows goes along only when the day has a level and was keyed after it.
+		const late = {
+			what: 'shipped',
+			documentId: 'ord_1',
+			number: 'P1',
+			party: 'Ananya Das',
+			amountPaise: null,
+			locationId: null,
+			voucherId: null,
+			reason: null,
+		};
+		expect(stamped({ parcel: 'P1' }, stamp, late)).toEqual({ ...row, lateKind: 'delivery', late });
+		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, kind: null }, late)).toEqual(row);
+		expect(stamped({ parcel: 'P1' }, stamp && { ...stamp, keyedLate: 0 }, late)).toEqual({
+			...row,
+			keyedLate: 0,
+			lateKind: 'delivery',
+		});
+		expect(stamped({ parcel: 'P1' }, null, late)).toEqual({ parcel: 'P1' });
 	});
 
 	it('takes an unchanged day whatever the limits say now, with no stamp: nothing was keyed', async () => {

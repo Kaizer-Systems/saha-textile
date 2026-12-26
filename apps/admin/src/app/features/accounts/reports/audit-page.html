@@ -46,7 +46,20 @@
 			/>
 		</div>
 	</div>
-	@if (report.error()) {
+	@if (chip() === 'backdated') {
+	<p
+		class="small text-muted mb-2"
+		id="audit_backdated_levels"
+	>
+		{{ 'audit_backdated_levels' | transloco }}
+		<a
+			class="theme-color"
+			routerLink="/setting/date-rules"
+		>
+			{{ 'kl_levels' | transloco }}
+		</a>
+	</p>
+	} @if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
 	} @if (report.data(); as r) { @if (r.complete === false) {
 	<div

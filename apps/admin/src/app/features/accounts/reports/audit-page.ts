@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { indiaStampOf, istDay } from '@saha-textile/core-domain/days';
@@ -49,7 +50,7 @@ export function whenText(at: string): string {
  */
 @Component({
 	selector: 'app-audit-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
+	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
 	templateUrl: './audit-page.html',
 })
 export class AuditPage {

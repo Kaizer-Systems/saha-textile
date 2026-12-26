@@ -680,7 +680,7 @@ export class TdsService {
 		now = new Date(),
 	): Promise<TdsChallan> {
 		await checkDay(this.dates, 'tdsChallan.month', write.month, principal, { now });
-		await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
+		const stamp = await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
 			record: taxPaidFacts(write.month),
 			now,
 		});
@@ -737,6 +737,7 @@ export class TdsService {
 						),
 						source: { type: 'tdsChallan', id, number: write.cin },
 						idempotencyKey: `tdsChallan:${id}`,
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					},
 					context,

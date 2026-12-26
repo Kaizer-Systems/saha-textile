@@ -395,6 +395,65 @@ test.describe('The days of the books', () => {
 		expect(JSON.stringify(refused.body)).toContain('date_not_ended');
 	});
 
+	test('Accounts › Keyed late: an entry typed ten days after its day waits there until somebody presses Seen', async ({
+		page,
+	}) => {
+		const [warehouse, happened] = [await placeId(api), indianDay(-10)];
+		const journal = (what: string, date: string) =>
+			api.ok<{ id: string; number: string }>('POST', '/admin/accounts/vouchers', {
+				kind: 'receipt',
+				date,
+				narration: `${what} ${run}`,
+				idempotencyKey: `e2e-late-${what}-${run}`,
+				lines: [
+					{ ledgerId: 'led_cash', locationId: warehouse, debitPaise: 100_00, creditPaise: 0, narration: '' },
+					{
+						ledgerId: 'led_capital',
+						locationId: warehouse,
+						debitPaise: 0,
+						creditPaise: 100_00,
+						narration: '',
+					},
+				],
+			});
+		const late = await journal('late', happened);
+		const inTime = await journal('intime', yesterday);
+
+		await page.goto(`${ADMIN}/accounts/keyed-late`);
+		const search = page.locator('#role-search');
+		const row = page.locator('tbody tr', { hasText: late.number });
+		await expect(row).toContainText('10');
+		await search.fill(inTime.number);
+		await expect(page.locator('#kl_none')).toBeVisible();
+		await search.fill(late.number);
+		await expect(row).toHaveCount(1);
+		// Seen, once: it leaves the list to look at, and says by whom under Seen.
+		const answered = page.waitForResponse((r) => r.url().endsWith('/admin/accounts/keyed-late/seen'));
+		await row.getByRole('link', { name: 'Seen' }).click();
+		expect(await (await answered).json()).toEqual({ marked: 1 });
+		await expect(row).toHaveCount(0);
+		await page.locator('#kl_chip_seen').click();
+		await expect(row).toContainText('Seen by');
+
+		const list = `/admin/accounts/keyed-late?from=${happened}&to=${today}&chip=all&search=${encodeURIComponent(late.number)}`;
+		const { items } = await api.ok<{ items: Json[] }>('GET', list);
+		expect(items).toMatchObject([{ number: late.number, happenedOn: happened, daysLate: 10, status: 'seen' }]);
+		const again = await api.ok('POST', '/admin/accounts/keyed-late/seen', { ids: [items[0]?.id] });
+		expect(again).toEqual({ marked: 0 });
+		// Reversed, it is nothing to look at any more.
+		await api.ok('POST', `/admin/accounts/vouchers/${late.id}/reverse`, {
+			date: today,
+			reason: 'Entered twice by mistake',
+			idempotencyKey: `e2e-late-back-${run}`,
+		});
+		expect((await api.ok<{ items: Json[] }>('GET', list)).items).toMatchObject([{ status: 'undone' }]);
+		const backwards = await api.try('GET', `/admin/accounts/keyed-late?from=${today}&to=${yesterday}`);
+		expect([backwards.status, JSON.stringify(backwards.body)]).toEqual([
+			400,
+			expect.stringContaining('period_backwards'),
+		]);
+	});
+
 	test('A report’s day: no day to come is shown, on its page or to a script', async ({ page }) => {
 		await page.goto(`${ADMIN}/accounts/reports/trial-balance`);
 		const box = page.locator('#tb_as_at');

@@ -423,7 +423,22 @@ describe('the day of a voucher typed by hand', () => {
 		expect(books.vouchers).toEqual([]);
 		// Yesterday's is taken, and its line in the log says it was entered a day late.
 		const paid = await service.postByHand(rentPaid({ idempotencyKey: 'day-by-hand-1' }), owner);
-		expect(audit.at(-1)?.metadata).toMatchObject({ date: '2026-11-05', keyedLate: 1, lateKind: 'journals' });
+		expect(audit.at(-1)?.metadata).toMatchObject({
+			date: '2026-11-05',
+			keyedLate: 1,
+			lateKind: 'journals',
+			// What the list of late entries shows of it: a voucher typed by hand is its own document.
+			late: {
+				what: paid.kind,
+				documentId: null,
+				number: paid.number,
+				party: null,
+				amountPaise: paid.totalPaise,
+				locationId: paid.lines[0]?.locationId,
+				voucherId: paid.id,
+				reason: null,
+			},
+		});
 		await expect(service.edit(paid.id, toRepairs({ date: TOMORROW }), owner)).rejects.toMatchObject(
 			dayRefusal('date_after_today'),
 		);

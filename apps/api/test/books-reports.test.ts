@@ -1,3 +1,4 @@
+import { DateRulesSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksReportsService } from '../src/reports/books-reports.service';
@@ -223,6 +224,7 @@ function build(
 		selfInvoices as never,
 		{ forSupplier: async (id: string) => options.vouchers?.[id] ?? [] } as never,
 		{ standingPayables: async () => options.openings ?? [] } as never,
+		{ get: async () => DateRulesSettings.parse({}) },
 	);
 	return { service, businesses, accounts, audit, admins, roles, entries, selfInvoices, expenseBills };
 }

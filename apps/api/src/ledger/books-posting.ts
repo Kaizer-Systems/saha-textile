@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nest
 import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
+	DateStamp,
 	InventoryReasonCode,
 	JournalVoucher,
 	MoneyLanding,
@@ -101,6 +102,9 @@ interface Posting {
 	bookOn?: string | null;
 	/** A-27: a year-end adjustment allowed into a month locked for ordinary entries (the caller checked who and when). */
 	yearEndAdjustment?: boolean;
+	/** The day a person typed and how late, with who it is with: for Accounts › Keyed late, on the voucher's own line. */
+	stamp?: DateStamp | null;
+	party?: string | null;
 }
 
 type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
@@ -248,6 +252,7 @@ export class BooksPostingService {
 				...(at.yearEndAdjustment ? { yearEndAdjustment: true } : {}),
 				...(at.automatic ? { late: 'automatic' as const } : at.bookOn ? { late: { bookOn: at.bookOn } } : {}),
 				...(at.mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+				...(at.stamp ? { stamp: at.stamp, about: { party: at.party ?? null } } : {}),
 			},
 			context,
 			by,
@@ -405,7 +410,7 @@ export class BooksPostingService {
 		 * The late-document rule: whether the person posting may post into a month closed for staff, and the first open
 		 * day they accepted when the goods-received month is shut (the entry and its stock keep their true dates).
 		 */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		return this.post(
@@ -417,6 +422,8 @@ export class BooksPostingService {
 				key: `purchaseEntry:${entry.id}`,
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
+				stamp: how.stamp ?? null,
+				party: entry.supplierName,
 			},
 			await this.placeOf(entry.locationId),
 			context,
@@ -463,7 +470,7 @@ export class BooksPostingService {
 		 * The late-document rule: whether the person paying may post into a month closed for staff, and the first open
 		 * day they accepted when the month the money left in is shut (the payment keeps its own day).
 		 */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		const from = payment.paidFromLedgerId
@@ -478,6 +485,8 @@ export class BooksPostingService {
 				key: `supplierPayment:${payment.id}`,
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
+				stamp: how.stamp ?? null,
+				party: entry.supplierName,
 			},
 			await this.stockLocation(),
 			context,
@@ -598,6 +607,7 @@ export class BooksPostingService {
 		settlement: PurchaseReturn['settlements'][number],
 		context: TransactionContext,
 		by: string | null,
+		stamp: DateStamp | null = null,
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (settlement.how !== 'refund') return null;
@@ -611,6 +621,8 @@ export class BooksPostingService {
 				narration: `Refund from ${doc.supplierName} on debit note ${doc.number}`,
 				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
 				key: `purchaseReturn:${doc.id}:refund:${settlement.id}`,
+				stamp,
+				party: doc.supplierName,
 			},
 			await this.placeOf(doc.locationId),
 			context,
@@ -639,7 +651,14 @@ export class BooksPostingService {
 		 * "Post them" wants every failure back, to list it. A payment a person typed in also says who is waiting on
 		 * it: their right to post into a month closed for staff, and the first open day they accepted (`bookOn`).
 		 */
-		options: { keepCustomerPayment: boolean; mayPostWhenClosed?: boolean; bookOn?: string | null } = {
+		options: {
+			keepCustomerPayment: boolean;
+			mayPostWhenClosed?: boolean;
+			bookOn?: string | null;
+			/** The day typed and how late, with who paid, for the list of late entries. */
+			stamp?: DateStamp | null;
+			party?: string | null;
+		} = {
 			keepCustomerPayment: true,
 		},
 	) {
@@ -682,6 +701,8 @@ export class BooksPostingService {
 					automatic: payment.method === 'gateway',
 					mayPostWhenClosed: !!options.mayPostWhenClosed,
 					bookOn: options.bookOn ?? null,
+					stamp: options.stamp ?? null,
+					party: options.party ?? null,
 				},
 				locationId,
 				context,
@@ -791,7 +812,7 @@ export class BooksPostingService {
 		context: TransactionContext,
 		by: string | null,
 		/** A-21, A-22: the person's right to post into a month closed for staff, and the first open day they accepted. */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
@@ -810,6 +831,8 @@ export class BooksPostingService {
 				key: businessReceiptKey(receipt.id),
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
+				stamp: how.stamp ?? null,
+				party: receipt.businessName,
 			},
 			await this.stockLocation(),
 			context,

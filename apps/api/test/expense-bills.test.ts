@@ -602,10 +602,11 @@ describe('paying a bill (EB2)', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
 			number: 'SP/26-27/000011',
 			against: 'EB/26-27/000003',
-			// Paid the day before it was entered.
-			date: '2026-11-24',
-			keyedLate: 1,
-			lateKind: 'money',
+		});
+		// Paid the day before it was entered: the books' own line of the log says so.
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			stamp: { date: '2026-11-24', keyedLate: 1, kind: 'money' },
+			about: { party: 'Kolkata Rentals' },
 		});
 	});
 

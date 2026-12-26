@@ -170,6 +170,17 @@ function build(invoices: Partial<TaxInvoice>[] = [], atDispatch: Partial<TaxInvo
 			),
 	};
 }
+/** What the list of late entries shows of the first parcel. */
+const late = (what: 'shipped' | 'delivered') => ({
+	what,
+	documentId: 'ord_1',
+	number: 'ST-2605-000018/P1',
+	party: 'Ananya Das',
+	amountPaise: null,
+	locationId: order().shipsFromLocationId ?? null,
+	voucherId: null,
+	reason: null,
+});
 const refusal = (code: string, path: string, more: object = {}) => ({
 	response: { issues: [expect.objectContaining({ code, path, ...more })] },
 });
@@ -206,6 +217,7 @@ describe('the day a parcel left', () => {
 				date: '2026-05-04',
 				keyedLate: 4,
 				lateKind: 'delivery',
+				late: late('shipped'),
 			},
 		]);
 	});
@@ -226,10 +238,12 @@ describe('the day a parcel left', () => {
 			orderNumber: 'ST-2605-000018',
 			parcel: 'ST-2605-000018/P1',
 			invoices: 'INV/26-27/000007 (2026-05-07)',
+			later: [{ number: 'INV/26-27/000007', date: '2026-05-07' }],
 			taxINR: 47.62,
 			date: '2026-05-05',
 			keyedLate: 3,
 			lateKind: 'delivery',
+			late: late('shipped'),
 		};
 		const { ship, another, parcels, listed } = build([invoice]);
 		await ship('2026-05-05', ['a']);
@@ -243,7 +257,13 @@ describe('the day a parcel left', () => {
 		const made = { ...invoice, id: 'inv_8', number: 'INV/26-27/000008', date: '2026-05-08' };
 		const older = build([], made);
 		await older.ship('2026-05-05', ['a']);
-		expect(older.listed()).toEqual([{ ...row, invoices: 'INV/26-27/000008 (2026-05-08)' }]);
+		expect(older.listed()).toEqual([
+			{
+				...row,
+				invoices: 'INV/26-27/000008 (2026-05-08)',
+				later: [{ number: 'INV/26-27/000008', date: '2026-05-08' }],
+			},
+		]);
 		// The invoice it hands back is one of the order's own already: named once.
 		const tied = build([invoice], invoice);
 		await tied.ship('2026-05-05', ['a']);

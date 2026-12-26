@@ -110,3 +110,4 @@ export * from './critical-css-store.port';
 export * from './server-watch.port';
 export * from './stock-out-note.repository';
 export * from './date-rules.repository';
+export * from './keyed-late.repository';

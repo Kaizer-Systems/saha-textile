@@ -15,6 +15,7 @@ import {
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
+	type DateStamp,
 	type DisputeHoldReleaseWrite,
 	type CreditNote,
 	type CustomerOwedRow,
@@ -201,13 +202,23 @@ export class PaymentDisputesService {
 	async open(orderId: string, write: PaymentDisputeOpenWrite, actorId: string | null, now = new Date()) {
 		const order = await this.order(orderId);
 		const payment = await this.gatewayPayment(order);
-		await this.checkOpened(write.openedOn, payment, now);
+		const stamp = await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
 		const money = await this.moneyOf(write, 'paypal', actorId);
 		const id = `pdp_${randomUUID()}`;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const voucher = await this.postOpen(id, write.caseId, order, write, money, locationId, actorId, context);
+			const voucher = await this.postOpen(
+				id,
+				write.caseId,
+				order,
+				write,
+				money,
+				locationId,
+				actorId,
+				context,
+				stamp,
+			);
 			const record = PaymentDispute.parse({
 				...write,
 				id,
@@ -289,7 +300,7 @@ export class PaymentDisputesService {
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
 		const payment = (await this.payments.listByOrder(order.id)).find(({ id }) => id === record.paymentId);
-		await this.checkOpened(record.openedOn, payment, now);
+		const stamp = await this.checkOpened(record.openedOn, payment, now);
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -302,6 +313,7 @@ export class PaymentDisputesService {
 				record.locationId,
 				actorId,
 				context,
+				stamp,
 			);
 			const next = PaymentDispute.parse({
 				...record,
@@ -370,8 +382,9 @@ export class PaymentDisputesService {
 	async close(id: string, write: PaymentDisputeCloseWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
-		await this.checkStep('dispute.closedOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
+		const keyed = { stamp, party: order.buyer?.name };
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
@@ -385,6 +398,7 @@ export class PaymentDisputesService {
 					disputeWonPosting({ heldINR: held, money, ...write }),
 					actorId,
 					context,
+					keyed,
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
 				await this.noteOnOrder(
@@ -434,6 +448,7 @@ export class PaymentDisputesService {
 				disputeLostPosting({ heldINR: held, split, walletLedger }),
 				actorId,
 				context,
+				keyed,
 			);
 			await this.noteOnOrder(
 				order,
@@ -527,7 +542,8 @@ export class PaymentDisputesService {
 	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
-		await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const { buyer } = await this.order(record.orderId);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
@@ -551,6 +567,7 @@ export class PaymentDisputesService {
 				chargebackRecoveryPosting(write.amountINR, { id: landed.ledgerId }),
 				actorId,
 				context,
+				{ stamp, party: buyer?.name },
 				'chargebackRecovery',
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
@@ -764,8 +781,8 @@ export class PaymentDisputesService {
 			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
 		const record = await this.get(id);
 		if (!record.writeOff || record.writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
-		await this.checkStep('dispute.writtenOffOn', write.on, record, now);
-		return this.approved(record, write.version, write.on, by, now.toISOString());
+		const stamp = await this.checkStep('dispute.writtenOffOn', write.on, record, now);
+		return this.approved(record, write.version, write.on, by, now.toISOString(), stamp);
 	}
 
 	/**
@@ -886,9 +903,18 @@ export class PaymentDisputesService {
 		});
 	}
 
-	private approved(record: PaymentDispute, version: number, on: string, by: string | null, at: string) {
+	private approved(
+		record: PaymentDispute,
+		version: number,
+		on: string,
+		by: string | null,
+		at: string,
+		/** The day a super admin typed; one approved as it is asked is dated today. */
+		stamp: DateStamp | null = null,
+	) {
 		const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
 		return this.tx.withTransaction(async (context) => {
+			const order = await this.order(record.orderId);
 			const voucher = await this.post(
 				record,
 				'writeOff',
@@ -896,17 +922,10 @@ export class PaymentDisputesService {
 				chargebackWriteOffPosting(writeOff.amountINR),
 				by,
 				context,
+				{ stamp, party: order.buyer?.name },
 				'chargebackWriteOff',
 			);
-			await this.noteOnOrder(
-				await this.order(record.orderId),
-				record,
-				'writtenOff',
-				{ amountINR: writeOff.amountINR },
-				by,
-				at,
-				context,
-			);
+			await this.noteOnOrder(order, record, 'writtenOff', { amountINR: writeOff.amountINR }, by, at, context);
 			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
 				caseId: record.caseId,
 				amountINR: writeOff.amountINR,
@@ -1019,6 +1038,7 @@ export class PaymentDisputesService {
 		locationId: string,
 		actorId: string | null,
 		context: TransactionContext,
+		stamp: DateStamp | null,
 	): Promise<string> {
 		return this.post(
 			{ id, caseId, orderNumber: order.orderNumber, locationId },
@@ -1027,6 +1047,7 @@ export class PaymentDisputesService {
 			disputeOpenPosting({ heldINR: write.heldINR, money, feeINR: write.feeINR, feeGstINR: write.feeGstINR }),
 			actorId,
 			context,
+			{ stamp, party: order.buyer?.name },
 		);
 	}
 
@@ -1037,6 +1058,8 @@ export class PaymentDisputesService {
 		lines: { ledger: Ref; debitPaise?: number; creditPaise?: number }[],
 		actorId: string | null,
 		context: TransactionContext,
+		/** The day typed and how late, and whose payment it is, for Accounts › Keyed late. */
+		keyed: { stamp: DateStamp | null; party: string | undefined },
 		type: VoucherSourceType = 'paymentDispute',
 	): Promise<string> {
 		const voucher = await this.ledger.post(
@@ -1048,6 +1071,8 @@ export class PaymentDisputesService {
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
 				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 				late: 'automatic',
+				stamp: keyed.stamp,
+				about: { party: keyed.party },
 			},
 			context,
 			actorId,
@@ -1069,8 +1094,13 @@ export class PaymentDisputesService {
 	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
 	 * nobody's rights change them.
 	 */
-	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
-		await this.dates?.check('dispute.openedOn', openedOn, {
+	private async checkOpened(
+		openedOn: string,
+		payment: OrderPayment | undefined,
+		now: Date,
+	): Promise<DateStamp | null> {
+		if (!this.dates) return null;
+		return this.dates.check('dispute.openedOn', openedOn, {
 			person: null,
 			record: afterPaymentFacts(payment),
 			now,
@@ -1082,8 +1112,9 @@ export class PaymentDisputesService {
 		on: string,
 		record: PaymentDispute,
 		now: Date,
-	): Promise<void> {
-		await this.dates?.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+	): Promise<DateStamp | null> {
+		if (!this.dates) return null;
+		return this.dates.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
 	}
 
 	private async gatewayPayment(order: Order): Promise<OrderPayment> {

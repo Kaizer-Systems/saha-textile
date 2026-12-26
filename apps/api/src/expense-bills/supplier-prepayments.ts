@@ -33,7 +33,6 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { prepaidUseFacts, setOffFacts } from '../date-rules/records-books';
 import {
 	EXPENSE_BILL_REPOSITORY,
@@ -233,6 +232,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: supplier.legalName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -281,7 +282,9 @@ export class SupplierPrepaymentsService {
 			return voucher;
 		}
 		await this.log.append(by, 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
-			...stamped({ number: voucher.number, supplier: supplier.legalName, amountINR: voucher.amountINR }, stamp),
+			number: voucher.number,
+			supplier: supplier.legalName,
+			amountINR: voucher.amountINR,
 			...overLimitFacts(voucher.cashOverLimit),
 		});
 		return voucher;
@@ -322,6 +325,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'advanceSetOff', id: bill.id, number: bill.number },
 					idempotencyKey: `advanceSetOff:${bill.id}:${bill.version}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -343,14 +348,10 @@ export class SupplierPrepaymentsService {
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
 			return kept;
 		});
-		await this.log.append(
-			by,
-			'expenseBill.setOff',
-			'expenseBill',
-			bill.id,
-			[],
-			stamped({ number: bill.number, amountINR: write.amountINR }, stamp),
-		);
+		await this.log.append(by, 'expenseBill.setOff', 'expenseBill', bill.id, [], {
+			number: bill.number,
+			amountINR: write.amountINR,
+		});
 		return saved;
 	}
 
@@ -467,6 +468,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'prepaidUse', id, number: null },
 					idempotencyKey: `prepaidUse:${id}`,
+					stamp,
+					about: { party: supplier.legalName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -490,14 +493,7 @@ export class SupplierPrepaymentsService {
 				});
 			return this.view(supplierId);
 		}
-		await this.log.append(
-			by,
-			'supplier.prepaidUse',
-			'supplier',
-			supplierId,
-			[],
-			stamped({ amountINR: write.amountINR }, stamp),
-		);
+		await this.log.append(by, 'supplier.prepaidUse', 'supplier', supplierId, [], { amountINR: write.amountINR });
 		return this.view(supplierId);
 	}
 

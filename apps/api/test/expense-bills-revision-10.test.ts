@@ -241,10 +241,11 @@ describe('H4: the supplier’s credit and debit notes', () => {
 		expect(log.append).toHaveBeenCalledWith('adm_ca', 'expenseBill.creditNote', 'expenseBill', 'eb_1', [], {
 			number: 'CN/2026/0912',
 			totalINR: 1_180,
-			// Dated the 12th and keyed on the 30th.
-			date: '2026-11-12',
-			keyedLate: 18,
-			lateKind: 'supplierBills',
+		});
+		// Dated the 12th and keyed on the 30th: the books' own line of the log says so, with whose note it is.
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			stamp: { date: '2026-11-12', keyedLate: 18, kind: 'supplierBills' },
+			about: { party: bill().supplierName },
 		});
 		// A second note on a bill credited before adds to it; an unnumbered bill's own number is used.
 		const again = build({

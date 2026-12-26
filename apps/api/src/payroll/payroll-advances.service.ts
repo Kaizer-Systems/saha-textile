@@ -333,6 +333,7 @@ export class PayrollAdvancesService {
 						source: { type: 'payrollOverpaymentSettle', id, number: null },
 						idempotencyKey: `payrollOverpaymentSettle:${id}`,
 						stamp,
+						about: { party: employee.name, reason: write.reason },
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [
@@ -415,6 +416,7 @@ export class PayrollAdvancesService {
 						source: { type: 'payrollAdvance', id, number: null },
 						idempotencyKey: advanceKey(id),
 						stamp,
+						about: { party: employee.name },
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 						lines: [

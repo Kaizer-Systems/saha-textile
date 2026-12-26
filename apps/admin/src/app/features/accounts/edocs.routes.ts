@@ -40,6 +40,7 @@ export default [
 		data: { list },
 		loadComponent: () => import('./accounts-list-page').then((m) => m.AccountsListPage),
 	})),
+	{ path: 'keyed-late', loadComponent: () => import('./keyed-late-page').then((m) => m.KeyedLatePage) },
 	{ path: 'overview', loadComponent: () => import('./accounts-overview').then((m) => m.AccountsOverviewPage) },
 	// Accounts › Sales and purchases (Q8): tax invoices and purchase bills.
 	{ path: 'sales-and-purchases', pathMatch: 'full', redirectTo: 'sales-and-purchases/taxInvoices' },

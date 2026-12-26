@@ -28,6 +28,7 @@ import {
 	type CashSheetList,
 	type CashSheetListQuery,
 	type CashSheetView,
+	type DateStamp,
 	type CashCountWrite,
 	type CloseCountResult,
 	type Employee,
@@ -750,6 +751,9 @@ export class CashService implements OnModuleInit {
 			context: TransactionContext;
 			/** A-22: the signed-in person may post into a month closed for staff (a sheet settled after its day). */
 			mayPostWhenClosed?: boolean;
+			/** The day typed and how late, with who it is with, for Accounts › Keyed late. */
+			stamp?: DateStamp | null;
+			party?: string;
 		},
 	): Promise<JournalVoucher> {
 		return this.ledger.post(
@@ -761,6 +765,8 @@ export class CashService implements OnModuleInit {
 				source: meta.source,
 				idempotencyKey: meta.key,
 				mayPostWhenClosed: !!meta.mayPostWhenClosed,
+				stamp: meta.stamp ?? null,
+				about: { party: meta.party ?? null },
 			},
 			meta.context,
 			meta.by,
@@ -1085,11 +1091,12 @@ export class CashService implements OnModuleInit {
 			throw new ForbiddenException(accountsRefusal('cash_owner_settles'));
 		if (sheet.status !== 'difference') throw conflict('cash_nothing_to_settle');
 		if (write.bankLedgerId) await this.bankHere(box, write.bankLedgerId);
-		if (write.depositDate)
-			await checkDay(this.dates, 'cashSheet.depositDate', write.depositDate, principal, {
-				record: depositFacts(sheet),
-				now,
-			});
+		const stamp = write.depositDate
+			? await checkDay(this.dates, 'cashSheet.depositDate', write.depositDate, principal, {
+					record: depositFacts(sheet),
+					now,
+				})
+			: null;
 		const today = istDay(now);
 		const input = {
 			how: write.how,
@@ -1119,6 +1126,7 @@ export class CashService implements OnModuleInit {
 						narration: `Cash ${(sheet.differencePaise as number) < 0 ? 'short' : 'over'} settled · ${box.name} · ${sheet.date}${write.note ? ` · ${write.note}` : ''}`,
 						source: { type: 'cashSettlement', id: sheet.id, number: null },
 						key: `cashSettlement:${sheet.id}`,
+						stamp,
 						kind: 'journal',
 						by: access.userId,
 						context,

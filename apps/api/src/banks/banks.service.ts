@@ -372,7 +372,7 @@ export class BanksService {
 		const [from, to] = await Promise.all([this.repo.get(write.fromId), this.repo.get(write.toId)]);
 		if (!from || !to) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
 		if (!from.active || !to.active) throw refuse('bank_account_off');
-		await checkDay(this.dates, 'bankTransfer.date', write.date, principal);
+		const stamp = await checkDay(this.dates, 'bankTransfer.date', write.date, principal);
 		const locationId = from.locationId ?? to.locationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) throw refuse('books_need_a_location');
 		const id = `btr_${write.requestKey}`;
@@ -390,6 +390,7 @@ export class BanksService {
 					})),
 					source: { type: 'bankTransfer', id, number: write.reference || null },
 					idempotencyKey: `bankTransfer:${id}`,
+					stamp,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,

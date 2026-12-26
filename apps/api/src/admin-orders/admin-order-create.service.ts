@@ -502,13 +502,14 @@ export class AdminOrderCreateService {
 		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
 		const orderDay = orderedOn ?? istDay(now);
 		// One still on its way has no day yet: "Mark received" gives it one.
-		if (typed?.received)
-			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
-				person: actor.dates ?? null,
-				record: paymentFacts({ createdAt }),
-				now,
-				path: 'payment.payment.receivedOn',
-			});
+		const receivedStamp = typed?.received
+			? await this.dates?.check('payment.receivedOn', typed.receivedOn, {
+					person: actor.dates ?? null,
+					record: paymentFacts({ createdAt }),
+					now,
+					path: 'payment.payment.receivedOn',
+				})
+			: null;
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const heldTakes = quote.held?.takesINR ?? 0;
@@ -860,7 +861,9 @@ export class AdminOrderCreateService {
 						await this.books?.paymentReceived(payment, saved, context, actor.id, {
 							keepCustomerPayment: true,
 							mayPostWhenClosed: actor.mayPostWhenClosed,
-							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+							...(payment.method === typed?.method
+								? { bookOn: typed.bookOn, stamp: receivedStamp, party: saved.buyer?.name ?? null }
+								: {}),
 						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);
@@ -873,6 +876,7 @@ export class AdminOrderCreateService {
 							'order',
 							saved.id,
 							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+							context,
 						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);

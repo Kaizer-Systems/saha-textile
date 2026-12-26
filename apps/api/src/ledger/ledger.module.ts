@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
-import { MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
+import { MongoKeyedLateRepository, MongoPayrollAdvanceRepository } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
-import { EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
+import { EMPLOYEE_REPOSITORY, KEYED_LATE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
@@ -22,6 +22,7 @@ import { DocumentLockAsksController, EditLogService } from './edit-log';
 import { DocumentLocksController, LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
 import { VoucherReversalsService } from './voucher-reversals';
+import { KeyedLateController, KeyedLateService } from './keyed-late';
 import { MoneyLandingController, MoneyLandingService } from './money-landing';
 import { ReportPreviewController, ReportPreviewService } from './report-preview';
 import { RolesController, RolesService } from './roles';
@@ -57,6 +58,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		ReportPreviewController,
 		TemplateUpdatesController,
 		AccountsListsController,
+		KeyedLateController,
 		AccountsOverviewController,
 		YearCloseController,
 		BooksImportController,
@@ -75,6 +77,8 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		ReportPreviewService,
 		TemplateUpdatesService,
 		AccountsListsService,
+		KeyedLateService,
+		{ provide: KEYED_LATE_REPOSITORY, useClass: MongoKeyedLateRepository },
 		AccountsPrints,
 		AccountsOverviewService,
 		YearCloseService,

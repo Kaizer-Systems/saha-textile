@@ -567,13 +567,20 @@ export function decodeSignedQr(jws: string): SignedQrData | null {
 }
 
 export type SignedFileProblem =
-	'not_json' | 'no_irn' | 'no_signed_qr' | 'other_document' | 'other_seller' | 'other_buyer' | 'other_total';
+	| 'not_json'
+	| 'no_irn'
+	| 'no_signed_qr'
+	| 'other_document'
+	| 'other_seller'
+	| 'other_buyer'
+	| 'other_total'
+	/** Neither the file nor its QR gives a time of acknowledgement that can be read. */
+	| 'no_ack_date';
 
 export interface SignedEInvoice {
 	irn: string;
 	ackNo: string;
-	/** Null when the file gives no time that can be read. */
-	ackDate: string | null;
+	ackDate: string;
 	signedQr: string;
 	signedInvoice: string | null;
 	ewb: { number: string; generatedAt: string | null; validUntil: string | null } | null;
@@ -621,13 +628,15 @@ export function readSignedEInvoiceFile(
 			if (typeof qr.TotInvVal === 'number' && !withinGovTolerance(qr.TotInvVal, sale.totals.totalINR))
 				return { ok: false, problem: 'other_total' };
 		}
+		const ackDate = fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ?? fromGovDateTime(qr?.IrnDt);
+		if (!ackDate) return { ok: false, problem: 'no_ack_date' };
 		const ewbNo = pick(c, 'EwbNo', 'ewbNo');
 		return {
 			ok: true,
 			value: {
 				irn: irn.toLowerCase(),
 				ackNo: pick(c, 'AckNo', 'ackNo') ?? '',
-				ackDate: fromGovDateTime(pick(c, 'AckDt', 'ackDt')) ?? fromGovDateTime(qr?.IrnDt),
+				ackDate,
 				signedQr,
 				signedInvoice: pick(c, 'SignedInvoice', 'signedInvoice'),
 				ewb: ewbNo

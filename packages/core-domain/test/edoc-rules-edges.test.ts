@@ -347,6 +347,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			DocTyp: 'INV',
 			DocDt: '22/11/2026',
 			TotInvVal: 52500,
+			IrnDt: '2026-11-22 16:00:00',
 			...data,
 		});
 
@@ -364,7 +365,7 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 			{
 				data: {
 					irn: IRN,
-					SignedQRCode: qr({ IrnDt: '2026-11-22 16:00:00' }),
+					SignedQRCode: qr({}),
 					ackNo: '9',
 					EwbNo: '341',
 					EwbDt: '2026-11-22 17:00:00',
@@ -381,10 +382,26 @@ describe('signed QR codes and the portal’s e-invoice file', () => {
 				ewb: { number: '341', validUntil: null },
 			},
 		});
-		const bare = readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x' }), sale());
+		const bare = readSignedEInvoiceFile(
+			JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', AckDt: '2026-11-22 00:10:00' }),
+			sale(),
+		);
 		expect(bare).toMatchObject({
 			ok: true,
-			value: { ackNo: '', ackDate: null, ewb: null, signedInvoice: null },
+			value: { ackNo: '', ackDate: '2026-11-21T18:40:00.000Z', ewb: null, signedInvoice: null },
+		});
+	});
+
+	it('refuses a file with no time of acknowledgement, or one that is no real day, instead of guessing one', () => {
+		const at = (fields: Record<string, unknown>) =>
+			readSignedEInvoiceFile(JSON.stringify({ Irn: IRN, SignedQRCode: 'not.a-jws.x', ...fields }), sale());
+		expect(at({})).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: '2027-02-29 10:00:00' })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ SignedQRCode: qr({ IrnDt: '' }) })).toEqual({ ok: false, problem: 'no_ack_date' });
+		expect(at({ AckDt: 'yesterday', SignedQRCode: qr({}) })).toMatchObject({
+			ok: true,
+			value: { ackDate: '2026-11-22T10:30:00.000Z' },
 		});
 	});
 

@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -16,6 +16,7 @@ import {
 	injectSetOffSwitchQuery,
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
+import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
@@ -35,6 +36,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { setOffProblem } from './business-setoff-words';
@@ -78,6 +80,7 @@ const RETAIL_ZONE = 'zone_retail';
 	selector: 'app-business-form',
 	templateUrl: './business-form.html',
 	imports: [
+		DateBox,
 		NumberDirective,
 		FormFields,
 		HasPermissionDirective,
@@ -257,6 +260,7 @@ export class BusinessForm {
 		this.setOffMode.set(setOff.mode);
 		this.setOffKept.set(setOff.mode === 'agreement');
 		if (setOff.mode === 'agreement') {
+			this.setOffDays.set(setOff);
 			this.setOffReference.set(setOff.reference);
 			this.setOffSignedOn.set(setOff.signedOn);
 			this.setOffValidUntil.set(setOff.validUntil ?? '');
@@ -279,6 +283,13 @@ export class BusinessForm {
 	readonly setOffSignedOn = signal('');
 	readonly setOffValidUntil = signal('');
 	readonly setOffCopy = signal<{ assetId: string; name: string } | null>(null);
+	/** The agreement's days as saved: they may stay, the last one only while the day it was signed does too. */
+	readonly setOffDays = signal<{ signedOn: string; validUntil: string | null } | null>(null);
+	readonly setOffEndSaved = computed(() => {
+		const saved = this.setOffDays();
+		return saved?.signedOn === this.setOffSignedOn() ? saved.validUntil : null;
+	});
+	private readonly dateBoxes = viewChildren(DateBox);
 
 	/** The setting as the API takes it, or null while an agreement is missing a part. */
 	setOffSetting(): SetOffSettingWrite | null {
@@ -463,6 +474,7 @@ export class BusinessForm {
 		if (this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (!value.buysFromUs && !value.sellsToUs) return false;
+		if (this.dateBoxes().some((box) => box.invalid())) return false;
 		return this.form.valid || this.form.disabled;
 	}
 
@@ -562,9 +574,10 @@ export class BusinessForm {
 			this.serverErrors.set(errors);
 			// The set-off setting is saved after the business: its refusal has words of its own.
 			this.notifier.showError(
-				refusalCode(error).startsWith('setoff_')
-					? setOffProblem(this.transloco, error)
-					: apiProblem(error, this.transloco.translate('ord_action_failed')),
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					(refusalCode(error).startsWith('setoff_')
+						? setOffProblem(this.transloco, error)
+						: apiProblem(error, this.transloco.translate('ord_action_failed'))),
 			);
 		} finally {
 			this.saving.set(false);

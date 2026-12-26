@@ -57,6 +57,10 @@ import {
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { datePersonOf } from '../date-rules/date-person';
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { agreementEnd } from '../date-rules/records-business';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 import {
@@ -145,6 +149,7 @@ export class BusinessesService {
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 		/** Settings › Countries we don't offer: a business in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 	) {}
 
 	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
@@ -591,12 +596,18 @@ export class BusinessesService {
 	 * Set-off for one business (so01): never, or under its written agreement. An agreement can be recorded only while the
 	 * company's switch is on; "never" always can, so an agreement withdrawn is always taken off.
 	 */
-	async setSetOff(id: string, input: SetOffSetting, actor: string | null): Promise<Business> {
+	async setSetOff(
+		id: string,
+		input: SetOffSetting,
+		actor: string | null,
+		principal?: AuthenticatedPrincipal,
+	): Promise<Business> {
 		const current = await this.get(id);
 		if (input.mode === 'agreement' && !(await this.setOffOpen()))
 			throw new ConflictException(
 				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
 			);
+		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
 		const saved = await refuseStale(
 			() =>
 				this.businesses.save(
@@ -607,6 +618,31 @@ export class BusinessesService {
 		);
 		await auditOrdersChange(this.audit, actor, 'business.setoff_setting', 'business', id, { mode: input.mode });
 		return saved;
+	}
+
+	/**
+	 * The days of an agreement, by the rules its two calendars show. A saved day stays as it is; the last day it holds is
+	 * judged again when the signing day moves, since it may lie before the new one.
+	 */
+	private async judgeAgreement(
+		next: Extract<SetOffSetting, { mode: 'agreement' }>,
+		current: SetOffSetting,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<void> {
+		const saved = current.mode === 'agreement' ? current : null;
+		const person = datePersonOf(principal);
+		await this.dates?.check('businessAgreement.signedOn', next.signedOn, {
+			person,
+			saved: saved?.signedOn,
+			path: 'signedOn',
+		});
+		if (!next.validUntil) return;
+		await this.dates?.check('businessAgreement.validUntil', next.validUntil, {
+			person,
+			record: agreementEnd(next.signedOn),
+			saved: saved?.signedOn === next.signedOn ? saved.validUntil : null,
+			path: 'validUntil',
+		});
 	}
 
 	private async zoneFor(zoneId: string, mayAssign: boolean): Promise<string> {

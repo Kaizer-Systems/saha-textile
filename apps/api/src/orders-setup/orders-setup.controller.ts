@@ -466,7 +466,7 @@ export class AdminBusinessesController {
 		@Body(new ZodValidationPipe(SetOffSettingWrite)) body: SetOffSettingWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.businesses.setSetOff(id, body, actor(principal));
+		return this.businesses.setSetOff(id, body, actor(principal), principal);
 	}
 
 	// Set-offs (so02–so04) live in the business-set-off module, which settles the bills and orders they pay.

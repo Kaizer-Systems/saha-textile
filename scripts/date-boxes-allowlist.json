@@ -32,7 +32,6 @@
 		"apps/admin/src/app/features/accounts/voucher-view.html",
 		"apps/admin/src/app/features/accounts/year-close-page.html",
 		"apps/admin/src/app/features/blog/form-blog/form-blog.html",
-		"apps/admin/src/app/features/business/business-form.html",
 		"apps/admin/src/app/features/business/business-receipt-popup.ts",
 		"apps/admin/src/app/features/business/business-setoff-popup.ts",
 		"apps/admin/src/app/features/business/money-ahead-popup.ts",

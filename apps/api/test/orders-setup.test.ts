@@ -14,6 +14,7 @@ import { OrderSettingsService } from '../src/orders-setup/order-settings.service
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ZonesService } from '../src/orders-setup/zones.service';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { NO_OPENINGS } from './no-openings';
 
 const coupon = (id: string, enabled = true): Coupon =>
@@ -462,6 +463,38 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		expect((await service.setSetOff('x', agreement, 'adm')).setOff).toEqual(agreement);
 		on = undefined;
 		expect(await service.setOffOpen()).toBe(false);
+	});
+
+	it('judges the days of an agreement whoever sends them, and leaves the saved ones alone', async () => {
+		const { service } = await setup();
+		await service.create(write, 'adm', true, true);
+		Object.assign(service, {
+			company: { getFeatures: async () => ({ on: { business_set_off: true } }) },
+			dates: dateRulesOver(),
+		});
+		const sent = (signedOn: string, validUntil: string | null) =>
+			refusedDay(
+				service.setSetOff(
+					'x',
+					{ mode: 'agreement', reference: 'SO-1', signedOn, validUntil, mediaId: 'med_1' },
+					'adm',
+				),
+			);
+		expect(await sent('2999-01-01', null)).toMatchObject({ code: 'date_after_today', path: 'signedOn' });
+		// Older than the books and than any paper that must be kept: it is still the agreement both signed.
+		expect(await sent('1998-04-01', '1998-03-31')).toMatchObject({
+			code: 'date_before_event',
+			path: 'validUntil',
+			field: 'businessAgreement.validUntil',
+			sent: '1998-03-31',
+			first: '1998-04-01',
+		});
+		expect(await sent('1998-04-01', '1998-04-01')).toBe('taken');
+		// Sent again as saved.
+		expect(await sent('1998-04-01', '1998-04-01')).toBe('taken');
+		// A new signing day past the saved end: the end is judged again.
+		expect(await sent('2026-04-01', '1998-04-01')).toMatchObject({ code: 'date_before_event', path: 'validUntil' });
+		expect(await sent('2026-04-01', null)).toBe('taken');
 	});
 });
 

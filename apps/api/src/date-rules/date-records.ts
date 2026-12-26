@@ -4,6 +4,7 @@ import type { DateRecordFacts } from '@saha-textile/core-domain';
 
 import type { PlaceKind } from '../locations/place.decorator';
 import { BooksDateRecords } from './records-books';
+import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { SaleEventDateRecords } from './records-sale-events';
@@ -37,8 +38,15 @@ export class DateRecords {
 		@Inject(SaleEventDateRecords) saleEvents: Pick<SaleEventDateRecords, 'readers'>,
 		@Inject(MoneyDateRecords) money: Pick<MoneyDateRecords, 'readers'>,
 		@Inject(BooksDateRecords) books: Pick<BooksDateRecords, 'readers'>,
+		@Inject(BusinessDateRecords) businesses: Pick<BusinessDateRecords, 'readers'>,
 	) {
-		this.byField = { ...orders.readers, ...saleEvents.readers, ...money.readers, ...books.readers };
+		this.byField = {
+			...orders.readers,
+			...saleEvents.readers,
+			...money.readers,
+			...books.readers,
+			...businesses.readers,
+		};
 	}
 
 	of(id: DateFieldId): DateReader {

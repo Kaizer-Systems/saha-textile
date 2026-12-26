@@ -24,6 +24,7 @@ import { DateRulesController } from '../src/date-rules/date-rules.controller';
 import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { stamped } from '../src/date-rules/date-stamp';
 import { BooksDateRecords } from '../src/date-rules/records-books';
+import { BusinessDateRecords } from '../src/date-rules/records-business';
 import { MoneyDateRecords } from '../src/date-rules/records-money';
 import { deliveredOnFacts, OrderDateRecords, orderedOnFacts, shippedOnFacts } from '../src/date-rules/records-orders';
 import { SaleEventDateRecords } from '../src/date-rules/records-sale-events';
@@ -135,6 +136,7 @@ function setup(
 			{ getVoucher: async (id) => (VOUCHER_DAYS[id] ? ({ date: VOUCHER_DAYS[id] } as JournalVoucher) : null) },
 			{ sheet: async (id) => (id === 'cs_1' ? ({ date: '2026-05-05' } as CashSheet) : null) },
 		),
+		new BusinessDateRecords(),
 	);
 	const locate = vi.fn(async (id: string) => (id === ORDER.id ? ['loc_k'] : undefined));
 	const holders = over.holders ?? {};

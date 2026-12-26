@@ -539,7 +539,7 @@
 				[for]="'setoff_reference'"
 			>
 				<div class="row g-2">
-					<div class="col-md-5">
+					<div class="col-xl-4 col-12">
 						<input
 							class="form-control"
 							id="setoff_reference"
@@ -550,24 +550,32 @@
 							(input)="setOffReference.set($any($event.target).value)"
 						/>
 					</div>
-					<div class="col-md-3">
-						<input
-							class="form-control"
-							type="date"
-							[attr.aria-label]="'biz_setoff_signed_on' | transloco"
-							[title]="'biz_setoff_signed_on' | transloco"
+					<div
+						class="col-sm-6 col-xl-4"
+						[title]="'biz_setoff_signed_on' | transloco"
+					>
+						<app-date-box
+							boxId="setoff_signed_on"
+							field="businessAgreement.signedOn"
+							[label]="'biz_setoff_signed_on' | transloco"
+							[required]="true"
+							[saved]="setOffDays()?.signedOn"
 							[value]="setOffSignedOn()"
-							(input)="setOffSignedOn.set($any($event.target).value)"
+							(valueChange)="setOffSignedOn.set($event)"
 						/>
 					</div>
-					<div class="col-md-4">
-						<input
-							class="form-control"
-							type="date"
-							[attr.aria-label]="'biz_setoff_valid_until' | transloco"
-							[title]="'biz_setoff_valid_until' | transloco"
+					<div
+						class="col-sm-6 col-xl-4"
+						[title]="'biz_setoff_valid_until' | transloco"
+					>
+						<app-date-box
+							boxId="setoff_valid_until"
+							field="businessAgreement.validUntil"
+							[label]="'biz_setoff_valid_until' | transloco"
+							[saved]="setOffEndSaved()"
+							[follows]="[{ event: 'agreementSigned', on: setOffSignedOn() }]"
 							[value]="setOffValidUntil()"
-							(input)="setOffValidUntil.set($any($event.target).value)"
+							(valueChange)="setOffValidUntil.set($event)"
 						/>
 					</div>
 				</div>

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
+import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { BusinessDocuments } from './business-documents';
@@ -26,7 +27,8 @@ import { ZonesService } from './zones.service';
 @Module({
 	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
-	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule],
+	// DateRulesModule: the days of the agreement a business's set-offs stand on.
+	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule],
 	controllers: [
 		AdminCouponsController,
 		AdminZonesController,

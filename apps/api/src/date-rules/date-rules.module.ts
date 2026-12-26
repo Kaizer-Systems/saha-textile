@@ -11,6 +11,7 @@ import { DateRulesController, DateRulesSettingsController } from './date-rules.c
 import { DateRulesSettingsService } from './date-rules-settings.service';
 import { DateRulesService } from './date-rules.service';
 import { BooksDateRecords } from './records-books';
+import { BusinessDateRecords } from './records-business';
 import { MoneyDateRecords } from './records-money';
 import { OrderDateRecords } from './records-orders';
 import { SaleEventDateRecords } from './records-sale-events';
@@ -24,6 +25,7 @@ import { SaleEventDateRecords } from './records-sale-events';
 	controllers: [DateRulesController, DateRulesSettingsController],
 	providers: [
 		BooksDateRecords,
+		BusinessDateRecords,
 		DateFactsReader,
 		DateRecords,
 		DateRulesService,

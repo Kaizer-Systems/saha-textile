@@ -30,6 +30,9 @@ const inBengali = <T>(said: (say: Say) => T): T => {
 };
 afterEach(() => setDateLanguage('en'));
 
+/** Never offered as a quick row: the day an agreement was signed, since none ends on it. */
+const NO_ROW = new Set<DateEvent>(['agreementSigned']);
+
 describe('every date has its words', () => {
 	it('in English and in Bengali: each field, reason and thing a day follows', () => {
 		const keys = [
@@ -37,7 +40,7 @@ describe('every date has its words', () => {
 			...DateWhy.options.flatMap((why) => [`date_why_${why}`, `date_refused_${why}`]),
 			...DateEvent.options.flatMap((event) => [
 				`date_event_${event}`,
-				`date_quick_${event}`,
+				...(NO_ROW.has(event) ? [] : [`date_quick_${event}`]),
 				`date_happened_${event}`,
 			]),
 			...DateGrain.options.map((grain) => `date_what_${grain}`),

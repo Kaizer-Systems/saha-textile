@@ -93,6 +93,8 @@ export const DateEvent = z.enum([
 	'tax_month',
 	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
 	'taken',
+	/** The day a written agreement was signed. */
+	'agreementSigned',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -138,11 +140,14 @@ export const BOOKS_DATE_FIELDS = [
 	'asset.putToUseOn',
 	'depreciation.month',
 ] as const;
+/** The written agreement a business's set-offs stand on: the day it was signed, and the last day it holds. */
+export const AGREEMENT_DATE_FIELDS = ['businessAgreement.signedOn', 'businessAgreement.validUntil'] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
 	...MONEY_DATE_FIELDS,
 	...BOOKS_DATE_FIELDS,
+	...AGREEMENT_DATE_FIELDS,
 ] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
 export type DateFieldId = z.infer<typeof DateFieldId>;

@@ -192,12 +192,22 @@ const BOOKS_FIELDS = {
 	},
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
+/**
+ * An agreement with a business is a paper of both, as old as it is: it posts nothing, and each set-off made under it has
+ * a day of its own. It may have ended already.
+ */
+const AGREEMENT_FIELDS = {
+	'businessAgreement.signedOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
+	'businessAgreement.validUntil': { meaning: 'validity', grain: 'day' },
+} as const satisfies Partial<Record<DateFieldId, DateField>>;
+
 /** Every date field and its rule. A field id with no rule here does not compile. */
 export const DATE_FIELDS = {
 	...ORDER_FIELDS,
 	...SALE_EVENT_FIELDS,
 	...MONEY_FIELDS,
 	...BOOKS_FIELDS,
+	...AGREEMENT_FIELDS,
 } as const satisfies Record<DateFieldId, DateField>;
 
 /** What a box has to know of its field before it asks for the limits: its grain, and whether it ends a range. */

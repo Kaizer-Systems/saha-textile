@@ -10,8 +10,8 @@ import type { SetOffView } from '@saha-textile/contracts';
 /**
  * Wallet brief W24 (approved 30 Nov), shared by Refund now and Cancel and refund: the unpaid invoices the customer
  * still owes on, oldest first, and where the money goes. Set-off is preselected; a PayPal refund has it greyed, with
- * why in red, until a super admin turns "Set-off of PayPal refunds" on. The other choice is the popup's usual one:
- * the wallet for PayPal money, otherwise "Refund it".
+ * why in red, until someone with `company.edit` turns "Set-off of PayPal refunds" on. The other choice is the popup's
+ * usual one: the wallet for PayPal money, otherwise "Refund it".
  */
 @Component({
 	selector: 'app-set-off-choice',

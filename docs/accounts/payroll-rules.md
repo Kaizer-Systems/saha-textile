@@ -77,7 +77,8 @@ Three parts of a version's income tax are optional, and a version without them u
   parents', each higher when someone in the group is 60 or over, and preventive check-ups within those, held to their
   own cap across both groups. An employee declares the family's premium and check-ups, the parents' premium and
   check-ups, whether the spouse or a parent is 60 or over (the employee's own age comes from the date of birth), and
-  an uninsured senior parent's medical bills; the parents' group has its own proof. A declaration without these
+  the medical bills of an uninsured senior: the employee or spouse in the family's group, a parent in the parents'.
+  The parents' group has its own proof. A declaration without these
   has only the family's figure (`s80dINR`).
 - **Rounding** (`rounding`): taxable income and the tax to the nearest ₹10 (`ten`, section 516, the default) or to
   the rupee.

@@ -185,7 +185,7 @@
 						(ngModelChange)="party.set($event)"
 					/>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_kind"
@@ -202,7 +202,7 @@
 						<option value="payment">{{ 'recurring_makes_payment' | transloco }}</option>
 					</select>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_every"
@@ -220,7 +220,7 @@
 					</select>
 				</div>
 				@if (every() === 'monthDay') {
-				<div class="col-md-2">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_day"
@@ -239,7 +239,7 @@
 					/>
 				</div>
 				}
-				<div class="col-md-2">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_start"
@@ -256,7 +256,7 @@
 						#startDay
 					/>
 				</div>
-				<div class="col-md-2">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_end"

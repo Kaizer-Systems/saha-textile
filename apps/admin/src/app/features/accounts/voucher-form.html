@@ -87,7 +87,7 @@
 						<h5>{{ 'details' | transloco }}</h5>
 					</div>
 					<div class="row g-3">
-						<div class="col-md-3">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="voucher_date"
@@ -104,7 +104,7 @@
 								[(value)]="date"
 							/>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="voucher_reverse_on"
@@ -121,7 +121,7 @@
 							/>
 							<small class="help-text d-block">{{ 'accounts_reverse_on_help' | transloco }}</small>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-4">
 							<span class="form-label-title d-block">{{ 'accounts_attach' | transloco }}</span>
 							@for (file of attachments(); track file.assetId) {
 							<div class="d-flex align-items-center small mb-1 gap-2">

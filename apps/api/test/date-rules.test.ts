@@ -32,7 +32,7 @@ const PARCELS = [
 ];
 const person = (...permissions: string[]): AuthenticatedPrincipal =>
 	({ userId: 'usr_1', sessionId: 's', audience: 'admin', role: 'staff', permissions }) as AuthenticatedPrincipal;
-const everywhere: PlaceReach = { see: { every: true, ids: [] }, act: { every: true, ids: [] } };
+const everywhere: PlaceReach = { see: { every: true }, act: { every: true } };
 const at = (...ids: string[]): PlaceReach => ({ see: { every: false, ids }, act: { every: false, ids: [] } });
 
 const filed = (month: string): Partial<GstReturnFiling> => ({

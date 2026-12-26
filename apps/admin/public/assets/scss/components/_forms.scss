@@ -902,6 +902,11 @@
 		i {
 			font-size: 18px;
 		}
+
+		// White on this pale ground can't be seen; a button that is off only fades.
+		&:disabled {
+			color: #6c757d !important;
+		}
 	}
 }
 
@@ -934,6 +939,12 @@
 			border: 0 !important;
 			padding: 8px 5px !important;
 			margin: 0 0.5rem !important;
+
+			// No month that way: the arrow fades, it doesn't turn into a green button.
+			&:disabled {
+				color: #4a5568 !important;
+				background-color: transparent;
+			}
 		}
 	}
 

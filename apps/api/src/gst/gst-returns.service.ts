@@ -500,6 +500,7 @@ export class GstReturnsService {
 			month,
 			today,
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			terms: registration.terms,
 			termsOn: (m) => termsOn(registration, `${m}-01`),
 			filings: done,
 		});
@@ -663,6 +664,7 @@ export class GstReturnsService {
 						month: draft.month,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						terms: registration.terms,
 						termsOn: (month) => termsOn(registration, `${month}-01`),
 						filings: own,
 					}) ?? (figuresNeeded && draft.status !== 'approved' ? 'gst_return_not_approved' : null),

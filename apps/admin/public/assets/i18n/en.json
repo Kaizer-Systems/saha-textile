@@ -14481,6 +14481,7 @@
 	"undo_problem_gst_filing_not_found": "This filing was already taken back. Reload the page.",
 	"undo_problem_gst_filing_later_first": "{{returnType}} of {{month}} is marked filed after it. Take that one back first.",
 	"gst_problem_filing_quarter_month": "This GSTIN files that return by the quarter: mark it under {{month}}, the quarter's last month.",
+	"gst_problem_period_before_registration": "This GSTIN is registered from {{month}}, so it files no return for a time before that.",
 	"gst_problem_period_not_over": "{{month}} is not over yet. A return is approved and marked filed after its period's last day.",
 	"gst_problem_return_not_approved": "Its figures are needed first. Open the return from Accounts › GST returns and have it approved, or record there the figures that were filed outside this app.",
 	"gst_problem_earlier_figures_missing": "The GSTR-3B of {{month}} is marked filed without its figures, so the credit it left isn't known. An Administrator takes back that filing, its figures are recorded, and it is marked filed again.",

@@ -57,6 +57,7 @@ export const filingMonthOf = (returnType: string, month: string, scheme: 'monthl
 /**
  * Why a period can't be marked filed as asked, or null. A code with a month after a colon names the month it is about:
  *
+ * - `gst_period_before_registration:<month>`: the GSTIN is registered from that month, later than the period;
  * - `gst_return_not_for_this_gstin`: the GSTIN doesn't file this return in that month (its kind or its scheme);
  * - `gst_filing_quarter_month:<month>`: a quarterly return is filed under its quarter's last month;
  * - `gst_period_not_over:<month>`: the month, or the quarter that ends with it, is still running;
@@ -69,11 +70,15 @@ export function markFiledProblem(input: {
 	month: string;
 	today: string;
 	booksStartMonth: string | null;
+	/** The GSTIN's terms, in any order: its first are from the day it is registered. */
+	terms: readonly { from: string }[];
 	termsOn: TermsOn;
 	/** The GSTIN's filings. */
 	filings: readonly FiledPeriod[];
 }): string | null {
 	const { returnType, month, today } = input;
+	const registered = input.terms.map((terms) => terms.from.slice(0, 7)).sort()[0];
+	if (registered && month < registered) return `gst_period_before_registration:${registered}`;
 	const terms = input.termsOn(month);
 	const yearly = returnType === 'GSTR-4' || returnType === 'GSTR-9';
 	if (terms && !yearly && !returnsFor(terms.kind, terms.scheme).some((type) => type === returnType))

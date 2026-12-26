@@ -1943,6 +1943,7 @@ export class LedgerService {
 						month,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						terms: registration.terms,
 						termsOn: (m) => termsOn(registration, `${m}-01`),
 						filings: own,
 					});
@@ -2163,6 +2164,7 @@ export class LedgerService {
 			month: write.month,
 			today: istDay(now),
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			terms: registration.terms,
 			termsOn: (month) => termsOn(registration, `${month}-01`),
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});

@@ -56,4 +56,10 @@ describe('every list table names what each column holds', () => {
 		);
 		expect(bare).toEqual([]);
 	});
+
+	it('looks for a heading from the `thead`, never from the whole table, which made a long table take seconds', () => {
+		const rules = readFileSync(STYLES, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+		expect(rules).toMatch(/> thead:has\(\s*> tr/);
+		expect(rules).not.toMatch(/:has\(\s*> thead\s*>/);
+	});
 });

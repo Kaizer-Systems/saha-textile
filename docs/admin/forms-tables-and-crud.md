@@ -72,7 +72,7 @@ A page's own filters go in the `tableFilters` slot beside **Show**; on a phone t
 
 ## Column widths
 
-Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`.
+Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`. A rule there finds a heading from the `thead` (`> thead:has(> tr > th…) ~ tbody`), never from the table (`.theme-table:has(> thead …)`): the browser would look through every row again for each cell, and a list of 400 rows would take seconds to draw.
 
 | Kind      | What it holds                                | Width in pixels | Lines                         |
 | --------- | -------------------------------------------- | --------------- | ----------------------------- |

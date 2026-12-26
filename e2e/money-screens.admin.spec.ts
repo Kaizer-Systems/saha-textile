@@ -649,9 +649,8 @@ test.describe('Money screens', () => {
 		await page.goto(`${ADMIN}/order`);
 		await page.locator('#role-search').fill(phone);
 		const row = page.locator('tbody tr');
-		await expect(row).toHaveCount(1);
-		await expect(row).toContainText('Shreya Ghosh');
-		await expect(row).toContainText('Counter');
+		// One row, and this buyer's: a list still loading has one row too, and the whole list may answer before the search.
+		await expect(row).toHaveText([/Counter.*Shreya Ghosh|Shreya Ghosh.*Counter/s]);
 		await readsRight(page);
 		await row.getByTitle('View').click();
 		await expect(page.locator('body')).toContainText(`+91 ${phone}`);

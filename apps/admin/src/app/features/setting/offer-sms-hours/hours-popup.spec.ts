@@ -310,7 +310,7 @@ describe('Offer SMS hours: add or change', () => {
 		);
 	});
 
-	it('opens India’s row and a season as they were written, and names no default on a day without one', async () => {
+	it('opens India’s row as it was written', async () => {
 		const india = await setup(
 			row({ key: 'IN-1', country: 'IN', locked: true, basis: null, sourceTitle: null, sourceLink: null }),
 		);
@@ -318,6 +318,9 @@ describe('Offer SMS hours: add or change', () => {
 		expect(india.popup.source()).toBe('The whole source text');
 		expect(india.popup.link()).toBe('');
 		expect(india.text('.alert-info')).toContain('Used as written: these hours are set by law.');
+	});
+
+	it('opens a season as it was written, and names no default on a day without one', async () => {
 		const season = await setup(row({ season: 'Ramadan', from: '2027-02-07', to: '2027-03-09' }), {
 			page: { ...page, rows: [row({ key: 'default-0', country: null, to: '2026-12-31' })] },
 		});

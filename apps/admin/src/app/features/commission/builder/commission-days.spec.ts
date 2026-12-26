@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { CommissionRuleSetBody } from '@saha-textile/contracts';
+import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
@@ -67,7 +68,12 @@ it('takes a version’s days within the planning horizon, and makes none live wi
 	const late = refusedDay('commissionRule.to', '2099-10-20', 'beyond_horizon', { last: '2027-12-26' });
 	const activate = vi.fn(() => throwError(() => late));
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const gateway = { ruleSet: () => of(detail), where: () => of({ shops: [], designations: [] }), save, activate };
+	const gateway = {
+		ruleSet: () => of(detail),
+		where: () => of({ shops: [], designations: [], settings: { enabled: true } }),
+		save,
+		activate,
+	};
 	const paramMap = convertToParamMap({ id: 'crs_1' });
 	TestBed.configureTestingModule({
 		imports: [words],
@@ -127,7 +133,10 @@ it('picks the days a condition names, any at all, and asks for no limits before 
 		providers: [provider, { provide: CommissionPicks, useValue: { kindOf: () => null } }],
 	});
 	TestBed.overrideComponent(CrbGroup, {
-		set: { imports: [TranslocoTestingModule, FormsModule, DateBox], schemas: [NO_ERRORS_SCHEMA] },
+		set: {
+			imports: [TranslocoTestingModule, FormsModule, DateBox, NgbDropdownModule],
+			schemas: [NO_ERRORS_SCHEMA],
+		},
 	});
 	const fixture = TestBed.createComponent(CrbGroup);
 	const { shown, at, pick } = page(fixture);

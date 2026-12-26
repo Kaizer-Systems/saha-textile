@@ -33,10 +33,20 @@ class Form {
 	readonly off = signal(false);
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+	vi.useFakeTimers();
+	// jsdom lays nothing out, so it has no innerText; the theme's list looks for its row by it as it opens.
+	Object.defineProperty(HTMLElement.prototype, 'innerText', {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.textContent;
+		},
+	});
+});
 afterEach(() => {
 	TestBed.resetTestingModule();
 	vi.useRealTimers();
+	Reflect.deleteProperty(HTMLElement.prototype, 'innerText');
 });
 
 function setup(with_: { time?: string; exact?: boolean; after?: string } = {}, language: 'en' | 'bn' = 'en') {
@@ -64,7 +74,7 @@ function setup(with_: { time?: string; exact?: boolean; after?: string } = {}, l
 	const find = (selector: string) => page.querySelector(selector) as HTMLElement;
 	/** The rows of an open list, opened by a click as anyone does. */
 	const rows = (list: string) => {
-		if (!find(`${list} li[role=option]`)) find(`${list} .selection`).click();
+		if (!find(`${list} .select2-container--open`)) find(`${list} .selection`).click();
 		draw();
 		return [...page.querySelectorAll<HTMLElement>(`${list} li[role=option]`)];
 	};
@@ -82,7 +92,7 @@ describe('a time in steps of a quarter hour', () => {
 	it('is picked from every quarter hour of the day, in the words of a clock, and holds nothing until then', () => {
 		const { form, page, find, rows, click, shown } = setup();
 		expect(page.querySelector('input[type=time]')).toBeNull();
-		expect(find('#at').title).toBe('From');
+		expect(find('#at .selection').title).toBe('From');
 		const all = rows('#at').map((row) => row.textContent?.trim());
 		expect([all.length, all[0], all[1], all[42], all.at(-1)]).toEqual([
 			96,
@@ -128,18 +138,25 @@ describe('a time in steps of a quarter hour', () => {
 
 	it('opens no list while it is off', () => {
 		const { form, draw, find, page } = setup({ time: '11:00' });
+		find('#at .selection').click();
+		draw();
+		expect(page.querySelector('.select2-container--open')).not.toBeNull();
+		find('#at .selection').click();
 		form.off.set(true);
 		draw();
 		find('#at .selection').click();
 		draw();
-		expect(page.querySelector('li[role=option]')).toBeNull();
+		expect(page.querySelector('.select2-container--open')).toBeNull();
 	});
 });
 
 describe('a time to the minute', () => {
 	it('is the hour and the minute beside each other; the minute waits for its hour', () => {
 		const { form, find, rows, click, shown } = setup({ exact: true });
-		expect([find('#at').title, find('#at_minute').title]).toEqual(['From: hour', 'From: minute']);
+		expect([find('#at .selection').title, find('#at_minute .selection').title]).toEqual([
+			'From: hour',
+			'From: minute',
+		]);
 		expect(shown('#at')).toBe('—');
 		pickRow(find('#at_minute'), '42');
 		expect(form.time()).toBe('');
@@ -173,6 +190,9 @@ describe('a time to the minute', () => {
 
 	it('says its two lists in Bengali', () => {
 		const { find } = setup({ exact: true }, 'bn');
-		expect([find('#at').title, find('#at_minute').title]).toEqual(['From: ঘণ্টা', 'From: মিনিট']);
+		expect([find('#at .selection').title, find('#at_minute .selection').title]).toEqual([
+			'From: ঘণ্টা',
+			'From: মিনিট',
+		]);
 	});
 });

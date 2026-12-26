@@ -316,6 +316,7 @@ const EN = {
 	ins_menu_add_board: 'Add to a board',
 	ins_load_failed: 'Could not load',
 	ins_save_failed: 'Could not save',
+	date_refused_before_books: '{{sent}} is before the books start ({{day}}).',
 	ins_order_failed: 'Could not order',
 	ins_not_allowed: 'Not allowed',
 	ins_nothing_to_show: 'Nothing to show for these dates',
@@ -927,7 +928,7 @@ describe('InsCard', () => {
 			gateway.addNote.mockReturnValueOnce(throwError(() => early));
 			component.saveNote('Diwali');
 			await settle();
-			expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('date_refused_before_books'));
+			expect(notifier.showError).toHaveBeenLastCalledWith(expect.stringContaining('is before the books start'));
 			const cancel = [...el.querySelectorAll('.ins-note-form button')].at(-1) as HTMLButtonElement;
 			cancel.click();
 			await settle();

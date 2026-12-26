@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -19,6 +21,7 @@ const YEAR_AHEAD: Partial<DateBoundsView> = {
 	meaning: 'validity',
 	last: { on: '2027-12-26', why: 'beyond_horizon' },
 };
+const WORDS = { date_why_beyond_horizon: 'past the horizon', date_refused_beyond_horizon: '{{sent}} is too far ahead' };
 const LIMITS = dayLimits('2026-12-26', YEAR_AHEAD).provider;
 
 function render(value: GiftCardSeason | null = null, limits: object = LIMITS) {
@@ -27,7 +30,7 @@ function render(value: GiftCardSeason | null = null, limits: object = LIMITS) {
 		imports: [
 			SeasonPicker,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: WORDS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -135,7 +138,7 @@ describe('the season picker', () => {
 		expect(text()).toContain('date_line_ending');
 		expect(cell(26)?.classList).not.toContain('text-muted');
 		expect(cell(27)?.classList).toContain('text-muted');
-		expect(cell(27)?.parentElement?.title).toContain('date_why_beyond_horizon');
+		expect(cell(27)?.parentElement?.title).toContain('past the horizon');
 		(cell(20) as HTMLElement).click();
 		await settled();
 		expect(button.disabled).toBe(false);
@@ -158,7 +161,7 @@ describe('the season picker', () => {
 		expect(button.disabled).toBe(false);
 		picker.everyYear.set(false);
 		await settled();
-		expect(el.querySelector('#gd_season_refused')?.textContent).toContain('date_refused_beyond_horizon');
+		expect(el.querySelector('#gd_season_refused')?.textContent).toContain('is too far ahead');
 		expect(button.disabled).toBe(true);
 		// The button made to work again in the page's own HTML.
 		button.disabled = false;

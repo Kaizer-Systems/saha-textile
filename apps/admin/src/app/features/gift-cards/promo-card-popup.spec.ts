@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -31,7 +33,7 @@ function render() {
 		imports: [
 			PromoCardPopup,
 			TranslocoTestingModule.forRoot({
-				langs: { en: GIFT_CARD_REFUSALS.en },
+				langs: { en: { ...GIFT_CARD_REFUSALS.en, date_refused_before_now: '{{sent}} has already passed.' } },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -104,7 +106,7 @@ describe('Issue a promotional card', () => {
 		pickDay(box, '2026-12-25');
 		await settled();
 		expect(popup.ready()).toBe(false);
-		expect(saidBy(box).why).toContain('date_refused_before_now');
+		expect(saidBy(box).why).toContain('25 Dec 2026 has already passed.');
 	});
 
 	it('finds customers from two letters, and says so when the search fails', async () => {

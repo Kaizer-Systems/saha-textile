@@ -51,7 +51,7 @@ async function open() {
 			dayLimits(TODAY, { last: { on: '2027-12-26', why: 'beyond_horizon' } }).provider,
 			{ provide: InsightsGateway, useValue: { access: () => of(access), saveSettings: save } },
 			{ provide: AdminRolesGateway, useValue: { list: () => of({ items: [] }) } },
-			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'] } },
+			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'], isDraft: () => false } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});

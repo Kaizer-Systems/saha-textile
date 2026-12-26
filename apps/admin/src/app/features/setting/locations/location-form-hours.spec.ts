@@ -21,7 +21,7 @@ import type { LocationHours } from '@saha-textile/contracts';
 
 /** A location's days, hours and named shifts (brief 26 N4), on their own tab beside its details. */
 
-async function location(saved?: { id: string; hours: LocationHours[] }) {
+async function location(saved?: { id: string; name: string; shortCode: string; hours: LocationHours[] }) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -162,8 +162,12 @@ describe('a location’s days, hours and shifts (N4)', () => {
 
 	it('lets a row kept from before stand until it is changed, and a time on no quarter hour with it', async () => {
 		const hours = DEFAULT_HOURS.map((h) => (h.day === 1 ? { ...h, from: '20:10', to: '10:00' } : h));
-		const { page, find, pick, settle } = await location({ id: 'loc_1', hours });
-		page.form.update((f) => ({ ...f, name: 'Barasat', shortCode: 'BRS' }));
+		const { page, find, pick, settle } = await location({
+			id: 'loc_1',
+			name: 'Barasat',
+			shortCode: 'BRS',
+			hours,
+		});
 		page.tab.set('hours');
 		await settle();
 		const save = find<HTMLButtonElement>('#location_save') as HTMLButtonElement;

@@ -66,6 +66,7 @@ describe('the first month of use (V-14)', () => {
 	it('is chosen by days or as the whole month, and says why a choice was refused', async () => {
 		const saveAssetFirstMonth = vi.fn((..._args: unknown[]) => of([]) as unknown);
 		const { page, notifier } = open(FirstMonthPolicy, {}, { saveAssetFirstMonth });
+		page.from.set(page.today);
 		page.pick({ value: 'by_days' } as never);
 		expect(page.basis()).toBe('by_days');
 		saveAssetFirstMonth.mockReturnValueOnce(throwError(() => refused('unheard_of')));

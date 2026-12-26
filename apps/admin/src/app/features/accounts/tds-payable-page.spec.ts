@@ -517,7 +517,8 @@ describe('TDS payable (B3)', () => {
 		expect(gateway.interestRates).toHaveBeenLastCalledWith('2026-11-28');
 		expect(modal('#tds_challan_interest_rates')?.textContent?.trim()).toBe('1.5% paid late, 1% deducted late.');
 		await enter('#tds_challan_cin', '0510308 27112026 00007');
-		await enter('#tds_challan_on', '2026-11-27');
+		pickDay(modal('#tds_challan_on'), '2026-11-27');
+		await settle();
 		expect(gateway.interestRates).toHaveBeenLastCalledWith('2026-11-27');
 		await enter('#tds_challan_interest', '45');
 		modal<HTMLButtonElement>('#tds_challan_save')?.click();

@@ -203,20 +203,18 @@ describe('a receipt that bounced', () => {
 		...over,
 	});
 
-	it('needs a day between the receipt and today, a reason, and both parts of a charge passed on', () => {
+	it('needs a day, a reason, and both parts of a charge passed on', () => {
 		const { c } = open(ReceiptBouncedPopup);
 		c.reason.set('Not enough money');
 		expect([c.canConfirm(), c.ledgerOptions()]).toEqual([false, []]);
 		c.start(ask(async () => true));
+		// The box fills the day in and judges it (receipt-bounced-popup.spec); with none there is nothing to send.
 		expect([c.canConfirm(), c.ledgerOptions()]).toEqual([
-			true,
+			false,
 			[{ value: 'led_1', label: 'Bank charges recovered' }],
 		]);
-		const day = (value: string) => {
-			c.returnedOn.set(value);
-			return c.canConfirm();
-		};
-		expect([day('2026-10-31'), day('2999-01-01'), day(''), day('2026-11-02')]).toEqual([false, false, false, true]);
+		c.returnedOn.set('2026-11-02');
+		expect(c.canConfirm()).toBe(true);
 		c.reason.set(' ab ');
 		expect(c.canConfirm()).toBe(false);
 		c.reason.set('Not enough money');

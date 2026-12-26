@@ -126,8 +126,9 @@ describe('a bank’s own invoice', () => {
 	});
 
 	it('reads the suppliers for a bank only, page by page and once', async () => {
-		const { popup, suppliers, settlements } = setup();
+		const { fixture, popup, suppliers, settlements } = setup();
 		await popup.start();
+		fixture.detectChanges();
 		await popup.pick('pine');
 		expect(settlements.feeBooked).toHaveBeenCalledWith('pine', popup.month());
 		expect([suppliers.mock.calls.length, popup.suppliers()]).toEqual([0, []]);

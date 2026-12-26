@@ -1,7 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
-
-import { onEveryClock } from '../../../packages/core-domain/test/every-zone';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { lastMonthDue, PAYROLL_DRAFT_SWEEP_MS, PayrollDraftsService } from '../src/payroll/payroll-drafts';
@@ -30,8 +28,12 @@ function build(
 }
 
 describe('the last month a draft is due for (PE-D1)', () => {
-	onEveryClock(() => {
-		it('is the month just ended, from 06:00 on the 1st in India, and any later day', () => {
+	afterEach(() => void vi.unstubAllEnvs());
+
+	it.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Australia/Lord_Howe'])(
+		'is the month just ended, from 06:00 on the 1st in India, and any later day, on a server in %s',
+		(zone) => {
+			vi.stubEnv('TZ', zone);
 			expect(lastMonthDue(ist('2026-12-01T05:59:59'))).toBe('2026-10');
 			expect(lastMonthDue(ist('2026-12-01T06:00:00'))).toBe('2026-11');
 			// 00:30 to 05:30 on the 2nd in India is still the 1st in UTC.
@@ -41,8 +43,8 @@ describe('the last month a draft is due for (PE-D1)', () => {
 			expect(lastMonthDue(ist('2027-01-01T07:00:00'))).toBe('2026-12');
 			expect(lastMonthDue(ist('2028-02-29T07:00:00'))).toBe('2028-01');
 			expect(lastMonthDue(ist('2028-03-01T07:00:00'))).toBe('2028-02');
-		});
-	});
+		},
+	);
 });
 
 describe('the drafts job (PE1)', () => {

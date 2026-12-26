@@ -1,10 +1,15 @@
-import type { CouponDefinition, ScheduleEntry, ShopEvent, ZoneRule } from '@saha-textile/contracts';
+import type { ScheduleEntry, ShopEvent, ZoneRule } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { heldOfferSmsEventCheck } from '../src/consent/held-offer-sms';
 import { earliestOpenEnd, endMoment, indiaMoment } from '../src/days/days';
 import { dueTransition, nextBoundary, publicShopEvent, saleRunsAt, windowsOverlap } from '../src/events/index';
-import { couponRefusal, welcomeCouponOnOffer, type CouponContext } from '../src/orders/coupon-engine';
+import {
+	couponRefusal,
+	welcomeCouponOnOffer,
+	type CouponContext,
+	type CouponDefinition,
+} from '../src/orders/coupon-engine';
 import { zonePriceFor, type ZoneForPricing, type ZoneLineFacts } from '../src/orders/zone-pricing';
 import { nextContentChangeAt, shopSections } from '../src/page-builder/shop-layout';
 import { layoutStatus, liveEntry, nextSwitchAt } from '../src/page-builder/schedule';
@@ -31,7 +36,7 @@ const sale = (endsAt: string): ShopEvent =>
 		showCountdown: true,
 		popupImageSide: 'right',
 		linkHref: null,
-	}) as ShopEvent;
+	}) as unknown as ShopEvent;
 const coupon = (validUntil: string) =>
 	({
 		enabled: true,

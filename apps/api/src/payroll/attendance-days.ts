@@ -70,6 +70,7 @@ import {
 	shiftToWork,
 	shiftOf,
 	workedShare,
+	monthsBetween,
 	storeCalendar,
 	addDays,
 	dayAfter,
@@ -764,8 +765,8 @@ export class AttendanceDaysService {
 		direct: boolean,
 		now: Date,
 	): Promise<AttendanceDay[]> {
-		await this.refuseLocked(monthOf(ask.from));
-		await this.refuseLocked(monthOf(ask.to));
+		// Every month the leave runs through: a locked one between its first and last month is as shut as those.
+		for (const month of monthsBetween(monthOf(ask.from), monthOf(ask.to))) await this.refuseLocked(month);
 		const today = istDay(now);
 		const context = await this.monthContext(monthOf(today));
 		const asked = (await this.leaveOf(e, today, context.leaveTypes(e.locationId))).find(

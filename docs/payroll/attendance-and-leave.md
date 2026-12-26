@@ -132,7 +132,7 @@ Payroll › My attendance is the person's own page, made for a phone. It shows t
 - **Mark in** (`POST /admin/attendance/me/in`) once a day, at the server's time. The day becomes `incomplete` with its minutes late. A second press is refused with `attendance_already_in`.
 - **Mark out** (`POST /admin/attendance/me/out`) after marking in (`attendance_not_in` otherwise). The status follows the hours. After midnight, for a shift that crosses it, Mark out closes the day begun the evening before while it is still open.
 - A login that is not linked to an employee still on the roll gets `attendance_no_employee` (404).
-- Nothing is marked in a locked month (`attendance_locked`).
+- Nothing is marked in a locked month (`attendance_locked`). Leave is refused the same way when any month it runs through is locked.
 
 ### Changing someone's day
 

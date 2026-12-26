@@ -15065,6 +15065,7 @@
 	"pe_ok": "OK",
 	"pe_publish_title": "The figures have changed",
 	"pe_publish_body": "The figures have changed on {{n}} payslips. Posting will use these figures.",
+	"pe_publish_body_one": "The figures have changed on {{n}} payslip. Posting will use these figures.",
 	"pe_keep_title": "Keep the new figures for next month?",
 	"pe_keep_body": "Save the new figures to these employees' salary from next month? One-off lines are never carried. No publishes the payslips as edited; next month is worked from the salary as it was.",
 	"pe_published": "Payroll published and posted.",

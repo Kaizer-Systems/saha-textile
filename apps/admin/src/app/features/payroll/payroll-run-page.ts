@@ -411,7 +411,7 @@ export class PayrollRunPage {
 		const agreed = await askConfirm(this.modals, {
 			icon: 'ri-file-list-3-line',
 			title: 'pe_publish_title',
-			body: 'pe_publish_body',
+			body: edited.length === 1 ? 'pe_publish_body_one' : 'pe_publish_body',
 			params: { n: edited.length },
 			yes: 'pe_ok',
 			items: this.changes(run),

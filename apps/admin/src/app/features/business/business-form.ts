@@ -9,6 +9,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { refusalCode } from '@core/accounts/books-refusal';
 import {
 	BUSINESSES_KEY,
@@ -16,8 +17,8 @@ import {
 	injectSetOffSwitchQuery,
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
-import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { orderProblem } from '@core/orders/order-refusal';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -212,7 +213,7 @@ export class BusinessForm {
 		try {
 			this.fill(await firstValueFrom(this.gateway.get(id)));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
 	}
 
@@ -398,7 +399,7 @@ export class BusinessForm {
 			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
 			this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -423,7 +424,7 @@ export class BusinessForm {
 			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
 			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
 		} catch (error) {
-			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.notifier.showError(orderProblem(error, this.transloco));
 		}
 	}
 
@@ -577,15 +578,18 @@ export class BusinessForm {
 			const errors: Record<string, string> = {};
 			for (const issue of apiIssues(error)) {
 				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);
-				errors[field] = issue.message;
+				errors[field] = pageProblem(
+					{ error: { issues: [{ ...issue, path: [issue.code] }] } },
+					this.transloco,
+					SETUP_PAGES,
+				);
 			}
 			this.serverErrors.set(errors);
 			// The set-off setting is saved after the business: its refusal has words of its own.
 			this.notifier.showError(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					(refusalCode(error).startsWith('setoff_')
-						? setOffProblem(this.transloco, error)
-						: apiProblem(error, this.transloco.translate('ord_action_failed'))),
+				refusalCode(error).startsWith('setoff_')
+					? setOffProblem(this.transloco, error)
+					: pageProblem(error, this.transloco, SETUP_PAGES),
 			);
 		} finally {
 			this.saving.set(false);

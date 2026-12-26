@@ -5,7 +5,8 @@ import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 
-import { booksWords } from '@core/accounts/books-refusal';
+import { booksRefusalKey, booksWords, refusalCode } from '@core/accounts/books-refusal';
+import { pageCallWords } from '@core/accounts/page-refusals';
 import { cashRefusalKey } from '@core/cash/cash-refusal';
 import { counterRefusalKey } from '@core/counter/counter-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -97,9 +98,13 @@ export class ErrorService {
 		const itsPages =
 			giftCardRefusal(error, transloco) ??
 			purchaseCallWords(error, transloco) ??
-			orderCallWords(error, transloco);
+			orderCallWords(error, transloco) ??
+			pageCallWords(error, transloco);
 		if (itsPages) return itsPages;
-		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2).
+		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2); a refusal that sends
+		// a sentence beside its code is found by the code.
+		const books = booksRefusalKey(refusalCode(error), values);
+		if (books) return transloco.translate(books.key, books.params);
 		return booksWords(message, (key, params) => transloco.translate(key, params), values);
 	}
 

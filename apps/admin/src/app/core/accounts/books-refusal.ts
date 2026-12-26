@@ -29,7 +29,9 @@ import type { TranslocoService } from '@jsverse/transloco';
  * - `payment_needs_a_cash_ledger`, `payment_needs_a_bank_ledger` → a payment from a ledger that is not cash, or not a
  *   bank; `payment_choose_bank_ledger` → the books have several banks and none was named;
  * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
- *   expense bill, a self-invoice): the words of Accounts › TDS payable.
+ *   expense bill, a self-invoice): the words of Accounts › TDS payable;
+ * - `number_…`, `series_full` → a document that could not be given its number, whatever it is: the words of Settings ›
+ *   Document numbering.
  */
 export function booksRefusalKey(
 	message: string,
@@ -81,12 +83,22 @@ export function booksRefusalKey(
 		return { key: `pm_refused_${message}`, params: {} };
 	if (/^tds_[a-z_]+$/.test(message) || message === 'income_tax_year_not_installed')
 		return { key: `tds_problem_${message}`, params: tdsValues(values) };
+	if (/^(number_already_issued|number_year_unknown|numbering_settings_unreadable|series_full)$/.test(message))
+		return { key: `doc_numbering_err_${message}`, params: numberValues(values) };
 	return null;
 }
 
 /** What a challan's month and section still owe, as the refusal of a larger one names it; nothing for any other. */
 function tdsValues(values: Readonly<Record<string, string | number>>): Record<string, string> {
 	return typeof values['owedINR'] === 'number' ? { owed: rupees(values['owedINR']) } : {};
+}
+
+/** The number already taken, or the day no GST year covers, as the numbering refusals name them. */
+function numberValues({ number, day }: Readonly<Record<string, string | number>>): Record<string, string> {
+	return {
+		...(number === undefined ? {} : { number: String(number) }),
+		...(day === undefined ? {} : { day: shortDate(String(day)) }),
+	};
 }
 
 /** A refusal as a word key and its values. */

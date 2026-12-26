@@ -4,8 +4,8 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { MIN_REASON } from '@features/purchasing/shared/reason-popup';
 
 import type { Business, BusinessStanding } from '@saha-textile/contracts';
@@ -140,7 +140,7 @@ export class BusinessStandingPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		} finally {
 			this.busy.set(false);
 		}

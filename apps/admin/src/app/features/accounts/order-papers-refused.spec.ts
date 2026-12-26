@@ -52,9 +52,9 @@ function screen<T>(type: Type<T>, lang: 'en' | 'bn', refusal: unknown): T {
 			{ provide: LocationsGateway, useValue: {} },
 			{ provide: OrdersGateway, useValue: {} },
 			{ provide: InvoicesGateway, useValue: { pdf: step } },
-			{ provide: RefundVouchersGateway, useValue: { retry: step, byHand: step } },
+			{ provide: RefundVouchersGateway, useValue: { retry: step, byHand: step, setOff: step } },
 			{ provide: ReturnsGateway, useValue: { step, saveDraft: step, undoRefund: step, refundSplit: step } },
-			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => lang } },
+			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => lang, langChanges$: of(lang) } },
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: [] } });

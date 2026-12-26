@@ -1,7 +1,7 @@
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 
 const KEYS =
-	/^((ord|ord_request|ord_close|ord_rupees|undo|counter|sn|ret|rf|inv|accounts|location)_problem_|ord_(block|status|method_off|credit_refusal|send_unavailable|delivery_refused)_|ord_(action|quote)_failed$|ord_request_not_sent$|ord_invoice_address_locked$|gb_|books_|country_not_offered$|sn_invoices_off$|cn_undo_(problem_|failed$))/;
+	/^((ord|ord_request|ord_close|ord_rupees|undo|counter|sn|ret|rf|inv|accounts|location)_problem_|ord_(block|status|method_off|credit_refusal|send_unavailable|delivery_refused)_|ord_(action|quote)_failed$|ord_request_not_sent$|ord_invoice_address_locked$|setup_problem_product_variant_missing$|gb_|books_|country_not_offered$|sn_invoices_off$|cn_undo_(problem_|failed$))/;
 
 /** For specs only: the refusals of an order's steps, its papers' and the books', in the sentences the admin ships. */
 export const ORDER_REFUSALS = { en: shippedWords('en', KEYS), bn: shippedWords('bn', KEYS) };

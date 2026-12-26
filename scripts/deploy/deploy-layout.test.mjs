@@ -36,7 +36,7 @@ function bench({ layout, layoutText, tls = true } = {}) {
 	]) {
 		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
 	}
-	cpSync(join(ROOT, 'package.json'), join(repo, 'package.json'));
+	for (const file of ['package.json', 'scripts/india-time.mjs']) cpSync(join(ROOT, file), join(repo, file));
 	if (layout)
 		writeFileSync(
 			join(repo, 'docker/production/layouts/production.yaml'),

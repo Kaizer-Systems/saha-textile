@@ -99,7 +99,10 @@ async function dateLoad(load: UndatedLoad, on: string, at: Date, context: Transa
 		{ _id: load.id },
 		{ $set: { 'rows.$[blank].receivedOn': null } },
 		{ arrayFilters: [{ 'blank.receivedOn': load.keyedOn }], session: sessionFrom(context) },
-	).exec();
+	)
+		// The schema doesn't declare a load's rows, so the row filter is taken as it is written.
+		.setOptions({ strictQuery: false })
+		.exec();
 	await new MongoAuditLogRepository().append(
 		AuditLog.parse({
 			id: `aud_${randomUUID()}`,

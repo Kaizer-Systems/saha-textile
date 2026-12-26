@@ -1154,8 +1154,8 @@ export class MongoOpeningStockRepository implements OpeningStockRepository {
 		const loads = await OpeningStockModel.find(
 			{ on: { $nin: [null, on] } },
 			{ 'rows.receivedOn': 1, 'rows.layerId': 1 },
+			{ session: sessionFrom(context) },
 		)
-			.session(sessionFrom(context) ?? null)
 			.lean<Array<{ _id: string } & Pick<OpeningStockRecord, 'rows'>>>()
 			.exec();
 		await dateOpeningLoads(

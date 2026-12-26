@@ -112,7 +112,9 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('opening stock’s day (integrat
 		const layers = await InventoryCostLayerModel.find({ _id: { $in: ids } })
 			.sort({ _id: 1 })
 			.lean();
-		const moves = await InventoryLedgerModel.find({ referenceId: id }).sort({ _id: 1 }).lean();
+		const moves = await InventoryLedgerModel.find({ referenceType: 'opening_stock', referenceId: id })
+			.sort({ _id: 1 })
+			.lean();
 		return {
 			on: load?.on ?? null,
 			typed: load?.rows.map((row) => row.receivedOn),

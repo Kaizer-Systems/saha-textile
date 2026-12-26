@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopTakesUpi, type Json, UPI_METHOD } from './business-setup';
+import { AdminApi, ensureShopTakesUpi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
-import { checkoutByUpi, paidByUpi, placeOrder } from './order-steps';
+import { checkoutByUpi, paidByUpi, placeOrder, takeByUpi } from './order-steps';
 import { ADMIN, ADMIN_STATE, API_URL } from './support';
 
 /**
@@ -27,6 +27,8 @@ interface MoneyForm {
 	open: (page: Page, api: AdminApi) => Promise<{ save: Locator }>;
 	/** The box that holds its day. */
 	day: string;
+	/** The form's own box of the day this money can't be before. */
+	follows?: string;
 	/** The part of what is sent that holds the day. */
 	holder: (body: Json) => { receivedOn: string };
 	/** A day before the first that works, and why it doesn't. */
@@ -72,7 +74,7 @@ const FORMS: MoneyForm[] = [
 			await page.goto(`${ADMIN}/order/details/${orderId}`);
 			await page.getByRole('button', { name: 'Record payment' }).first().click();
 			const popup = page.locator('.modal-content');
-			await popup.locator(`#pay_method_${UPI_METHOD}`).check();
+			await takeByUpi(popup, 'pay');
 			await popup.locator('#pay_reference').fill(REFERENCE);
 			return { save: popup.locator('.modal-footer .btn-theme') };
 		},
@@ -102,8 +104,10 @@ const FORMS: MoneyForm[] = [
 			return { save: await checkoutByUpi(page, BUYER.customerId, REFERENCE) };
 		},
 		day: '#pay_on_ck',
+		// An order isn't paid before the day it was taken, and it is of today until that day is picked.
+		follows: '#ordered_on',
 		holder: (body) => (body['payment'] as { payment: { receivedOn: string } }).payment,
-		tooEarly: ['2001-04-01', 'date_before_books'],
+		tooEarly: [indianDay(-1), 'date_before_event'],
 	},
 	{
 		what: 'A receipt on a business’s account',
@@ -129,7 +133,7 @@ const FORMS: MoneyForm[] = [
 			await page.goto(`${ADMIN}/businesses/${id}`);
 			await page.getByRole('button', { name: 'Record a receipt' }).first().click();
 			const popup = page.locator('.modal-content');
-			await popup.locator(`#receipt_method_${UPI_METHOD}`).check();
+			await takeByUpi(popup, 'receipt');
 			await popup.locator('#receipt_amount').fill('500');
 			await popup.locator('#receipt_reference').fill(REFERENCE);
 			return { save: popup.locator('.modal-footer .btn-theme') };
@@ -151,6 +155,18 @@ async function saved(page: Page, form: MoneyForm, save: Locator): Promise<string
 	const answer = await answered;
 	expect(answer.status(), await answer.text()).toBeLessThan(300);
 	return form.holder(answer.request().postDataJSON() as Json).receivedOn;
+}
+
+/** A day of the open calendar that can't be chosen: it is grey and says why, or it is on a page that can't be opened. */
+async function cannotBeChosen(page: Page, day: string, why: string): Promise<void> {
+	const cell = calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(day)}"]`);
+	if (await cell.count()) {
+		await expect(cell).toHaveClass(/disabled/);
+		await expect(cell).toHaveAttribute('aria-label', new RegExp(why));
+	} else {
+		const arrows = calendar(page).locator('.ngb-dp-arrow button');
+		await expect(day > indianDay() ? arrows.last() : arrows.first()).toBeDisabled();
+	}
 }
 
 test.describe('The day money came in', () => {
@@ -178,10 +194,14 @@ test.describe('The day money came in', () => {
 				await expect(box).toHaveValue(dayInWords(indianDay()));
 
 				if (!(await calendar(page).count())) await openCalendar(page, box);
-				const tomorrow = calendar(page).locator(`.ngb-dp-day[aria-label^="${dayInWords(indianDay(1))}"]`);
-				// The last day of a month has tomorrow on the next page, which can't be opened.
-				if (await tomorrow.count()) await expect(tomorrow).toHaveClass(/disabled/);
-				else await expect(calendar(page).locator('.ngb-dp-arrow button').last()).toBeDisabled();
+				await cannotBeChosen(page, indianDay(1), 'After today');
+				if (form.follows) {
+					await cannotBeChosen(page, indianDay(-1), 'Before the order day');
+					await page.keyboard.press('Escape');
+					await expect(calendar(page)).toHaveCount(0);
+					await pickDay(page, page.locator(form.follows), indianDay(-1));
+					await openCalendar(page, box);
+				}
 				await expect(await dayCell(page, indianDay(-1))).not.toHaveClass(/disabled/);
 				await page.keyboard.press('Escape');
 				await expect(calendar(page)).toHaveCount(0);

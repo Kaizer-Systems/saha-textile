@@ -136,12 +136,15 @@ test.describe('The day an order was taken, keyed later', () => {
 			await expect(popup).toContainText('Its own month is locked');
 			await expect(book).toBeVisible();
 			await popup.getByRole('button', { name: 'Cancel' }).click();
-			await expect(page.getByRole('alert')).toContainText('Not posted: its month is locked.');
+			await expect(popup).toHaveCount(0);
+			await expect(page.getByRole('alert').filter({ hasText: 'Not posted: its month is locked.' })).toBeVisible();
 			await expect(page.locator('#pay_on_ck')).toHaveValue(dayInWords(taken));
 			await expect(page.locator('#pay_ref_ck')).toHaveValue(REFERENCE);
 			expect(await kept()).toBe(before);
 
+			// Asked again: the first answer is in before the second, which places it, is waited for.
 			await place.click();
+			await expect(book).toBeVisible();
 			const { id } = await placed(page, () => book.click());
 			await expect(page).toHaveURL(new RegExp(`/order/details/${id}$`));
 			expect(await kept()).toBe(before + 1);

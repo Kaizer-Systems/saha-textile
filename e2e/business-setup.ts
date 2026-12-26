@@ -131,6 +131,20 @@ export async function ensureShopDetails(api: AdminApi, gstin: string): Promise<v
 	});
 }
 
+/**
+ * A location of a spec's own, by its short code. Made the first time only: with `fullyParallel` a file's `beforeAll` runs
+ * again for each part of its tests, and the short code is then the location's that stands there already.
+ */
+export async function ensureLocation(api: AdminApi, location: Json & { shortCode: string }): Promise<string> {
+	const there = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['shortCode'] === location.shortCode,
+		);
+	const before = await there();
+	if (before) return String(before.id);
+	return String((await api.ok('POST', '/admin/locations', location)).id);
+}
+
 /** The seeded UPI method of Settings › Payment methods (apps/api/src/payment-methods: SEEDS). */
 export const UPI_METHOD = 'pm_upi';
 

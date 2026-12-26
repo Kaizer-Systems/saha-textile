@@ -88,9 +88,9 @@ export class ProductTags {
 	readonly tableConfig = signal<ITableConfig<ProductTagTableRow>>({
 		columns: [
 			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
-			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'name', dataField: 'name', holds: 'name', html: true, sortable: true, sort_direction: 'desc' },
 			{ title: 'products', dataField: 'productsText', holds: 'count', action: 'products' },
-			{ title: 'tag_used_in', dataField: 'usedIn', holds: 'text' },
+			{ title: 'tag_used_in', dataField: 'usedIn', holds: 'text', html: true },
 			{
 				title: 'created_at',
 				dataField: 'createdAt',

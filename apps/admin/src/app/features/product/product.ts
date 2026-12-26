@@ -112,7 +112,7 @@ export class Product {
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'name', dataField: 'name', holds: 'name', html: true, sortable: true, sort_direction: 'desc' },
 			{ title: 'sku', dataField: 'sku', holds: 'number', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'price',
@@ -122,7 +122,7 @@ export class Product {
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'stock', dataField: 'stock', holds: 'pill' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill', html: true },
 			// Approve and Store came from the marketplace template; removed on the owner's say-so (Q3 = B).
 			{
 				title: 'status',
@@ -133,7 +133,7 @@ export class Product {
 				labelClassField: 'status_class',
 				lockField: 'status_locked',
 			},
-			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill' },
+			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill', html: true },
 		],
 		// Go live, Take off the shop and Discontinue ask Put products live or take them off since 23 Dec 2026 (they asked
 		// Edit products), on a row and for the ticked rows alike.

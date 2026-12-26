@@ -32,9 +32,9 @@ import {
 	ITableConfig,
 	ITablePickView,
 } from '@data-access/interfaces/table.interface';
+import { CellWordsDirective } from '@shared/directives/cell-words.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
-import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { dayShown } from '@shared/ui/date-box/date-box-i18n';
 import { NarrowScreen } from '@shared/util/narrow-screen';
 
@@ -71,6 +71,8 @@ export interface TablePick<T extends IBaseRow = IBaseRow> {
 	at: number;
 }
 
+/** The types of column whose cells the table draws itself. */
+const DRAWN = new Set(['no', 'image', 'switch', 'price', 'date', 'rating']);
 /** How many chips show before "+N more". */
 const CHIP_LIMIT = 6;
 const STORE_PREFIX = 'saha-textile:table-picks:';
@@ -80,7 +82,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 	templateUrl: './table.html',
 	styleUrls: ['./table.scss'],
 	imports: [
-		WholeNumbersPipe,
+		CellWordsDirective,
 		ReactiveFormsModule,
 		NgbInputDatepicker,
 		NgbRating,
@@ -119,14 +121,9 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	}
 	/** Below desktop width each row is a card. */
 	protected readonly narrow = inject(NarrowScreen);
-	/**
-	 * The name in a cell that is a name and nothing else, held to two lines with the whole of it on hover; null for every
-	 * other cell (one with markup of its own holds its name with `nameLines`).
-	 */
-	nameOf(row: IBaseRow, column: ITableColumn | undefined): string | null {
-		if (column?.holds !== 'name' && column?.holds !== 'person') return null;
-		const words = String((row as IBaseRow & Record<string, unknown>)[String(column.dataField)] ?? '');
-		return words.includes('<') ? null : plainText(words);
+	/** Whether a column's cells are words, which `appCellWords` writes; every other cell is drawn by the `cell` template. */
+	isWords(column: ITableColumn): boolean {
+		return !column.action && !DRAWN.has(String(column.type));
 	}
 	/** The columns the list can be sorted by, offered above the cards as the table's headings offer them. */
 	get sortColumns(): ITableColumn[] {
@@ -444,8 +441,14 @@ export class Table<T extends IBaseRow = IBaseRow> {
 		const fromConfig = this.tableConfig?.pickView?.(row);
 		if (fromConfig) return fromConfig;
 		const fields = row as object as Record<string, unknown>;
-		const text = (value: unknown) => (typeof value === 'string' ? value.replace(/<[^>]*>/g, '').trim() : '');
-		return { title: text(fields['name']) || text(fields['title']) || String(row.id) };
+		// As its cell reads: the words of a column of markup, and any other field as it was typed.
+		const text = (field: string) => {
+			const value = fields[field];
+			if (typeof value !== 'string') return '';
+			const html = this.tableConfig?.columns?.find((column) => column.dataField === field)?.html;
+			return (html ? plainText(value.replace(/<[^>]*>/g, '')) : value).trim();
+		};
+		return { title: text('name') || text('title') || String(row.id) };
 	}
 
 	/** Rows on the page refresh their picks, so a status change shows at once. */

@@ -277,6 +277,14 @@ test('a server on another time zone is told; a local release and a machine witho
 	}
 });
 
+test('the proof’s deploys, on a computer or a CI runner that systemd runs, never touch that machine’s clock', () => {
+	const proof = text('scripts/production-proof.sh');
+	assert.match(proof, /\nexport SYSTEMD_RUN="\$PROOF\/no-systemd"\n/);
+	assert.ok(proof.indexOf('export SYSTEMD_RUN=') < proof.indexOf('/bin/deploy.sh"'));
+	// The split-server proof's stand-in servers are Docker's own Alpine image, which has no systemd.
+	assert.match(text('docker/split-server/server.Dockerfile'), /\nFROM docker:[\d.]+-dind/);
+});
+
 test('both deploys check the clock on the server before anything is pulled, saved or started', () => {
 	const deploy = text('docker/production/bin/deploy.sh');
 	const own = deploy.slice(deploy.indexOf('[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0'));

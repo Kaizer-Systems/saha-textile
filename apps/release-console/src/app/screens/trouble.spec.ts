@@ -30,6 +30,10 @@ describe('troubleshooting steps', () => {
 		// The same steps when nothing vouches for the clock: the ports chrony needs, and the timer that reports it.
 		expect(steps).toContain('UDP 123 and TCP 4460');
 		expect(steps).toContain('`systemctl status saha-textile-clock-status.timer`');
+		// The alert's own card shows the first two: where to look, and that a release repairs it.
+		const [look, repair] = TROUBLE_STEPS['server-clock'];
+		expect(look).toContain('`systemctl status chrony`');
+		expect(repair).toContain('The next release puts back whatever is missing');
 		// The watchers' alerts (R3-E d) share their steps.
 		expect([RULE_TROUBLE['server-out'], RULE_TROUBLE['server-kept']]).toEqual([
 			'server-rotation',

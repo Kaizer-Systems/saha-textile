@@ -370,6 +370,8 @@ const numbering = (order: DocumentNumberingSettings['order']): DocumentNumbering
 		stockOutNote: series('SN'),
 		moneyReceipt: series('MR'),
 		supplierPayment: series('SP'),
+		commercialCreditNote: series('CC'),
+		commercialDebitNote: series('CD'),
 	},
 	lockedTypes: [],
 	openingConfirmed: null,

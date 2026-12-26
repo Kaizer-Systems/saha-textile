@@ -1957,12 +1957,13 @@ export class AdminOrdersService implements OnModuleInit {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
 		// One still on its way has no day yet: "Mark received" gives it one.
-		if (input.received)
-			await this.checkMoneyDay('payment.receivedOn', input.receivedOn, {
-				record: paymentFacts(order),
-				actor,
-				now,
-			});
+		const stamp = input.received
+			? await this.checkMoneyDay('payment.receivedOn', input.receivedOn, {
+					record: paymentFacts(order),
+					actor,
+					now,
+				})
+			: null;
 		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
 		if (abroad)
 			await this.checkMoneyDay('payment.firaDate', abroad.firaDate, {
@@ -2055,6 +2056,7 @@ export class AdminOrdersService implements OnModuleInit {
 				keepCustomerPayment: true,
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
+				stamp,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
@@ -2117,14 +2119,17 @@ export class AdminOrdersService implements OnModuleInit {
 		);
 	}
 
-	/** The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it. */
+	/**
+	 * The day an order's money came in, or its certificate was made: the same limits its calendar shows, whoever sends it.
+	 * Answers the day's stamp, which the money's own voucher carries into the edit log.
+	 */
 	private async checkMoneyDay(
 		field: 'payment.receivedOn' | 'payment.firaDate',
 		day: string,
 		how: { record: DateRecordFacts; actor: Actor; now: Date; path?: string },
-	): Promise<void> {
+	): Promise<DateStamp | null> {
 		const { actor, ...rest } = how;
-		await this.dates?.check(field, day, { person: actor.dates ?? null, ...rest });
+		return (await this.dates?.check(field, day, { person: actor.dates ?? null, ...rest })) ?? null;
 	}
 
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
@@ -2139,7 +2144,11 @@ export class AdminOrdersService implements OnModuleInit {
 				codedRefusal('payment_not_pending', 'That payment is not waiting', 'paymentId'),
 			);
 		}
-		await this.checkMoneyDay('payment.receivedOn', input.receivedOn, { record: paymentFacts(order), actor, now });
+		const stamp = await this.checkMoneyDay('payment.receivedOn', input.receivedOn, {
+			record: paymentFacts(order),
+			actor,
+			now,
+		});
 		const at = now.toISOString();
 		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
 		const { saved, received } = await this.transactions.withTransaction(async (context) => {
@@ -2168,6 +2177,7 @@ export class AdminOrdersService implements OnModuleInit {
 				keepCustomerPayment: true,
 				mayPostWhenClosed: actor.mayPostWhenClosed,
 				bookOn: input.bookOn,
+				stamp,
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',

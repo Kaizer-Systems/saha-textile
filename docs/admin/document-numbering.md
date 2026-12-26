@@ -47,43 +47,48 @@ number and no rule of its own.
 
 ## The series
 
-Twenty-four documents have a series of their own. A GST document is counted by each GST registration for itself, in
+Twenty-six documents have a series of their own. A GST document is counted by each GST registration for itself, in
 the GST financial year of the document's own date, and its number fits 16 characters. Every other document is counted
 for the company as a whole, in the books year of Settings › Company. Which of the two a document is comes from one
 table in core (`PAPER_KINDS` in `packages/core-domain/src/orders/numbering.ts`).
 
-| Document on the screen            | Starting prefix | Counted by            | Type key             |
-| --------------------------------- | --------------- | --------------------- | -------------------- |
-| Tax invoice, bill of supply       | `TI`            | Each GST registration | `taxInvoice`         |
-| Credit note                       | `CN`            | Each GST registration | `creditNote`         |
-| Debit note, supplementary invoice | `DN`            | Each GST registration | `debitNote`          |
-| Receipt voucher (advance)         | `RC`            | Each GST registration | `receipt`            |
-| Refund voucher                    | `RF`            | Each GST registration | `refundVoucher`      |
-| Delivery challan                  | `DC`            | Each GST registration | `deliveryChallan`    |
-| Payment voucher (reverse charge)  | `PV`            | Each GST registration | `paymentVoucher`     |
-| Self-invoice                      | `SI`            | Each GST registration | `selfInvoice`        |
-| Money receipt                     | `MR`            | The company           | `moneyReceipt`       |
-| Supplier payment                  | `SP`            | The company           | `supplierPayment`    |
-| Purchase order                    | `PO`            | The company           | `purchaseOrder`      |
-| Purchase entry                    | `PE`            | The company           | `purchaseEntry`      |
-| Purchase return note              | `PR`            | The company           | `purchaseReturnNote` |
-| Expense bill                      | `EB`            | The company           | `expenseBill`        |
-| Petty cash payment                | `PC`            | The company           | `pettyExpense`       |
-| Staff expense claim               | `EC`            | The company           | `expenseClaim`       |
-| Journal voucher                   | `JV`            | The company           | `journal`            |
-| Stock-out note                    | `SN`            | The company           | `stockOutNote`       |
-| Stock transfer                    | `TR`            | The company           | `stockTransfer`      |
-| Stock adjustment                  | `SA`            | The company           | `stockAdjustment`    |
-| Stock count                       | `SC`            | The company           | `stockCount`         |
-| Opening stock                     | `OS`            | The company           | `openingStock`       |
-| Payslip                           | `PS`            | The company           | `payslip`            |
-| Government correction             | `GC`            | The company           | `govCorrection`      |
+| Document on the screen                          | Starting prefix | Counted by            | Type key               |
+| ----------------------------------------------- | --------------- | --------------------- | ---------------------- |
+| Tax invoice, bill of supply                     | `TI`            | Each GST registration | `taxInvoice`           |
+| Credit note                                     | `CN`            | Each GST registration | `creditNote`           |
+| Debit note, supplementary invoice               | `DN`            | Each GST registration | `debitNote`            |
+| Receipt voucher (advance)                       | `RC`            | Each GST registration | `receipt`              |
+| Refund voucher                                  | `RF`            | Each GST registration | `refundVoucher`        |
+| Delivery challan                                | `DC`            | Each GST registration | `deliveryChallan`      |
+| Payment voucher (reverse charge)                | `PV`            | Each GST registration | `paymentVoucher`       |
+| Self-invoice                                    | `SI`            | Each GST registration | `selfInvoice`          |
+| Commercial credit note (after the GST deadline) | `CC`            | The company           | `commercialCreditNote` |
+| Commercial debit note                           | `CD`            | The company           | `commercialDebitNote`  |
+| Money receipt                                   | `MR`            | The company           | `moneyReceipt`         |
+| Supplier payment                                | `SP`            | The company           | `supplierPayment`      |
+| Purchase order                                  | `PO`            | The company           | `purchaseOrder`        |
+| Purchase entry                                  | `PE`            | The company           | `purchaseEntry`        |
+| Purchase return note                            | `PR`            | The company           | `purchaseReturnNote`   |
+| Expense bill                                    | `EB`            | The company           | `expenseBill`          |
+| Petty cash payment                              | `PC`            | The company           | `pettyExpense`         |
+| Staff expense claim                             | `EC`            | The company           | `expenseClaim`         |
+| Journal voucher                                 | `JV`            | The company           | `journal`              |
+| Stock-out note                                  | `SN`            | The company           | `stockOutNote`         |
+| Stock transfer                                  | `TR`            | The company           | `stockTransfer`        |
+| Stock adjustment                                | `SA`            | The company           | `stockAdjustment`      |
+| Stock count                                     | `SC`            | The company           | `stockCount`           |
+| Opening stock                                   | `OS`            | The company           | `openingStock`         |
+| Payslip                                         | `PS`            | The company           | `payslip`              |
+| Government correction                           | `GC`            | The company           | `govCorrection`        |
 
 Each series starts as its prefix, the year and a count of six digits that starts again each year (`SP/26-27/000001`);
 Stock adjustment and Government correction count in four digits.
 
-Two pairs of series split what looks like one paper:
+Three pairs of series split what looks like one paper:
 
+- **A credit note** takes the **Credit note** series (`CN`) while it can lower GST, and the **Commercial credit note** series
+  (`CC`) once the last day for that has passed; the debit note undoing one takes `DN` or `CD` the same way
+  ([A credit note after the GST deadline](../accounts/returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline)).
 - **Money received on an order** takes a **Receipt voucher** (`RC`) while the order has no tax invoice, because it is
   an advance, and a **Money receipt** (`MR`) once it has one
   ([Payment and order lifecycle](../business-flows/payment-and-order-lifecycle.md#document-numbering)).

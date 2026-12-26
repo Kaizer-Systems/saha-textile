@@ -34,7 +34,7 @@ export interface InsightCreditDims extends InsightSalesDims {
 export interface InsightCreditMetrics {
 	/** What the line gives back, GST included. */
 	credited: number;
-	/** The GST inside it, which the shop no longer owes. */
+	/** The GST inside it that the shop no longer owes: none on a commercial credit note, whose GST stays paid. */
 	gst: number;
 	/**
 	 * The cost of pieces that came back to the shelf or are held as damaged, as the books put it back; nothing for
@@ -43,7 +43,7 @@ export interface InsightCreditMetrics {
 	cost: number;
 	/** What the courier paid for a parcel it lost or damaged. */
 	claims: number;
-	/** Delivery charge given back, before GST. */
+	/** Delivery charge given back, before GST; on a commercial credit note with it, since that GST is the shop's cost. */
 	delivery: number;
 }
 
@@ -59,7 +59,8 @@ export interface InsightCreditRow {
 export type InsightCreditNote = Pick<
 	CreditNote,
 	'id' | 'status' | 'kind' | 'reason' | 'date' | 'orderId' | 'debitNoteId' | 'lines' | 'courierClaim'
->;
+> &
+	Partial<Pick<CreditNote, 'commercial'>>;
 
 /**
  * What one piece of a sale row cost. The note carries the cost its invoice recorded; a line sold with no recorded cost
@@ -84,8 +85,9 @@ export function buildCreditRows(
 		let first: InsightSalesRow | null = null;
 		let delivery = 0;
 		for (const line of note.lines) {
+			const gst = note.commercial ? 0 : line.cgstINR + line.sgstINR + line.igstINR;
 			if (line.delivery) {
-				delivery += line.totalINR - line.cgstINR - line.sgstINR - line.igstINR;
+				delivery += line.totalINR - gst;
 				continue;
 			}
 			const sale = sales.get(`${note.orderId}:${line.lineId}`);
@@ -98,7 +100,7 @@ export function buildCreditRows(
 				dims: { ...sale.dims, part },
 				metrics: {
 					credited: line.totalINR,
-					gst: line.cgstINR + line.sgstINR + line.igstINR,
+					gst,
 					cost: back ? (line.unitCostINR ?? costEach(sale)) * line.quantity : 0,
 					claims: 0,
 					delivery: 0,

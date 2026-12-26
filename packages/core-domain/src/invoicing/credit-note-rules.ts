@@ -475,11 +475,32 @@ export function noteTotals(
 	};
 }
 
-export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'past_deadline' | 'too_many_pieces';
+/**
+ * Date rules, QG (developer, 26 Dec 2026): a credit note issued after the last day section 34(2) gives to declare one is
+ * a commercial credit note. It changes what the buyer owes and no GST; before that day it is the GST credit note it
+ * always was. `deadline` comes from the rule data (`creditNoteDeadline`), never from here; none in force, none passed.
+ */
+export const isCommercialNote = (deadline: string | null, issuedOn: string): boolean =>
+	deadline !== null && issuedOn > deadline;
+
+/** The GST a credit or debit note takes off (or puts back on) the shop's output tax: none on a commercial one. */
+export const noteGstINR = (
+	note: Pick<CreditNote, 'commercial' | 'cgstINR' | 'sgstINR' | 'igstINR'>,
+): { cgstINR: number; sgstINR: number; igstINR: number; taxINR: number } =>
+	note.commercial
+		? { cgstINR: 0, sgstINR: 0, igstINR: 0, taxINR: 0 }
+		: {
+				cgstINR: note.cgstINR,
+				sgstINR: note.sgstINR,
+				igstINR: note.igstINR,
+				taxINR: rupees(paise(note.cgstINR) + paise(note.sgstINR) + paise(note.igstINR)),
+			};
+
+export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'too_many_pieces';
 
 /**
- * Before a credit note is saved or issued: something to give back, never more pieces than are left on a line,
- * never more money than the invoice less earlier notes, and not after the s.34 deadline.
+ * Before a credit note is saved or issued: something to give back, never more pieces than are left on a line, and
+ * never more money than the invoice less earlier notes. The s.34 deadline refuses nothing: it decides the note's kind.
  */
 export function creditNoteProblems(input: {
 	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery' | 'piecesKept'>[];
@@ -493,8 +514,6 @@ export function creditNoteProblems(input: {
 	creditedExactINR?: number;
 	creditedPieces: ReadonlyMap<string, number>;
 	kind: CreditNoteKind;
-	deadline: string;
-	today: string;
 }): NoteProblem[] {
 	const problems = new Set<NoteProblem>();
 	const goods = input.lines.filter((l) => !l.delivery);
@@ -504,7 +523,6 @@ export function creditNoteProblems(input: {
 	const before = exactly ? paise(input.creditedExactINR as number) : paise(input.creditedINR);
 	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);
 	if (before + total > invoiced) problems.add('more_than_invoiced');
-	if (input.today > input.deadline) problems.add('past_deadline');
 	for (const line of goods) {
 		// A price cut names no pieces; a price adjustment for our fault names the ones the buyer keeps.
 		const pieces = input.kind === 'price_adjustment' ? (line.piecesKept ?? 0) : line.quantity;
@@ -518,18 +536,37 @@ export function creditNoteProblems(input: {
 type PostingRow = { role: string; debitPaise?: number; creditPaise?: number };
 
 /**
+ * Where the GST in a commercial credit note goes (date rules, QG): the shop gives it back to the buyer and still pays it
+ * to the government, so it is the shop's cost. A role, as every posting: if the accountant wants it elsewhere, the role
+ * is given to another ledger (Settings › Accounts templates › Roles) and nothing here changes. Its ledger is made the
+ * first time such a note is issued.
+ */
+export const CREDIT_NOTE_GST_BORNE = {
+	role: 'gst_borne_on_credit_notes',
+	name: 'GST borne on late credit notes',
+	groupKey: 'indirect_expenses',
+} as const;
+
+/**
  * A credit note's posting (posting rules, "Credit note for a return"): sales returns and the output tax back on the
  * debit side, the customer credited; pieces back in stock (to sell, or held as damaged) leave cost of goods sold.
+ * `commercial`: the output tax stays as it was charged, and the same amount is the shop's cost instead.
  */
-export function creditNotePosting(input: { totals: NoteTotals; restockCostINR: number }): PostingRow[] {
+export function creditNotePosting(input: {
+	totals: NoteTotals;
+	restockCostINR: number;
+	commercial: boolean;
+}): PostingRow[] {
 	const t = input.totals;
 	const rows: PostingRow[] = [{ role: 'sales_returns', debitPaise: paise(t.taxableINR) }];
 	const taxes = [
-		['output_cgst', t.cgstINR],
-		['output_sgst', t.sgstINR],
-		['output_igst', t.igstINR],
+		['output_cgst', paise(t.cgstINR)],
+		['output_sgst', paise(t.sgstINR)],
+		['output_igst', paise(t.igstINR)],
 	] as const;
-	for (const [role, amount] of taxes) if (amount) rows.push({ role, debitPaise: paise(amount) });
+	const borne = taxes.reduce((sum, [, amount]) => sum + amount, 0);
+	for (const [role, amount] of input.commercial ? ([[CREDIT_NOTE_GST_BORNE.role, borne]] as const) : taxes)
+		if (amount) rows.push({ role, debitPaise: amount });
 	rows.push({ role: 'debtors_control', creditPaise: paise(t.totalINR) });
 	const round = paise(t.roundOffINR);
 	if (round > 0) rows.push({ role: 'rounding_off', debitPaise: round });
@@ -542,8 +579,8 @@ export function creditNotePosting(input: { totals: NoteTotals; restockCostINR: n
 	return rows;
 }
 
-/** A debit note undoing a credit note posts its exact opposite, in the month it is made (B9). */
-export function debitNotePosting(input: { totals: NoteTotals; restockCostINR: number }): PostingRow[] {
+/** A debit note undoing a credit note, or its cancelling, posts its exact opposite (B8, B9). */
+export function debitNotePosting(input: Parameters<typeof creditNotePosting>[0]): PostingRow[] {
 	return oppositePosting(creditNotePosting(input));
 }
 

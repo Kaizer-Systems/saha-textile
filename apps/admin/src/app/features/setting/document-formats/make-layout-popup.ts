@@ -17,6 +17,8 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 				'debitNote',
 				// Order to Invoice brief, picture 24: an extra charge's debit note prints as a supplementary invoice.
 				'supplementaryInvoice',
+				// Date rules, QG: a credit note made after the last day to lower GST, and the debit note undoing one.
+				'commercialNote',
 				'receipt',
 				'refundVoucher',
 				'deliveryChallan',

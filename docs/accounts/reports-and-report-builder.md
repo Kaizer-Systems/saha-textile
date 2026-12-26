@@ -94,7 +94,7 @@ Under the groups, the library shows one card per folder of saved reports this pe
 
 The order lines and orders sources have a **Salesman** column, the name a counter bill keeps for its salesman (empty on other orders). **Sales by salesman** is a report on `orders` grouped by Salesman, with Sales, Pieces and the order count as its figures; add Month under Columns to spread it by month, or a condition on the sales channel to keep counter bills only. It is saved, shared and exported like any other report ([Sales commission](./sales-commission.md#reports)).
 
-A credit note's quantities and amounts are negative, so a report of invoices and credit notes nets them. The last seven sources are read from the Insights summaries; how they are kept is in [Insights](../admin/insights.md#the-accounts-report-builder-as-a-pivot). "Insights › Reports" means the person holds `insights.index` and their role sees the Insights **Reports** tab.
+A credit note's quantities and amounts are negative, so a report of invoices and credit notes nets them. A commercial credit note (`commercialCreditNote`, one issued after the last day to lower GST) takes off its value and no tax. The last seven sources are read from the Insights summaries; how they are kept is in [Insights](../admin/insights.md#the-accounts-report-builder-as-a-pivot). "Insights › Reports" means the person holds `insights.index` and their role sees the Insights **Reports** tab.
 
 ### 2 · Columns
 

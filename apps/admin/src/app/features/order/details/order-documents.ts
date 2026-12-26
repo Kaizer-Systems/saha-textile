@@ -46,6 +46,12 @@ export class OrderDocuments {
 		return `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 	}
 
+	/** The document's name: a credit or debit note that lowers no GST is a commercial one (date rules, QG). */
+	kindKey(doc: OrderDocumentRow): string {
+		if (!doc.commercial) return `doc_kind_${doc.kind}`;
+		return doc.kind === 'creditNote' ? 'doc_kind_commercialCreditNote' : 'doc_kind_commercialDebitNote';
+	}
+
 	/** Where the eye goes: the document's own page, or null when it has none (it opens as a PDF instead). */
 	link(doc: OrderDocumentRow): string[] | null {
 		switch (doc.kind) {

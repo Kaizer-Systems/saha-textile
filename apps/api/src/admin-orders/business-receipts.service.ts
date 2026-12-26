@@ -105,7 +105,9 @@ export class BusinessReceiptsService {
 			);
 		const business = await this.businesses.get(businessId);
 		// Money that came before any bill is an advance on the account, so only the books' start and today limit its day.
-		await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, { person: actor.dates ?? null });
+		const stamp = await this.dates?.check('businessReceipt.receivedOn', input.receivedOn, {
+			person: actor.dates ?? null,
+		});
 		// Each paper's part that was cash: the TDS they deducted settles it too, and is no cash.
 		const cashOf = (shareINR: number): number =>
 			input.method === 'cash'
@@ -151,7 +153,7 @@ export class BusinessReceiptsService {
 				context,
 				actor.id,
 				// In a month shut for receipts the books offer the first open day; taken once it is sent back.
-				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn },
+				{ mayPostWhenClosed: actor.mayPostWhenClosed, bookOn: input.bookOn, stamp },
 			);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			if (input.tdsDeducted && this.tds)

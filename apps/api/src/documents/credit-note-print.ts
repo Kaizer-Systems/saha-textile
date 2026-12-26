@@ -114,9 +114,69 @@ const buyerLines = (buyer: Note['buyer']) =>
 		Boolean,
 	);
 
+/** Date rules, QG: what a commercial note says about GST, on the credit note and on the debit note undoing one. */
+export const GST_NOT_REDUCED =
+	'Not reduced: this note was made after the last day a credit note can lower GST. A buyer registered for GST keeps the input tax taken on the invoice.';
+export const GST_NOT_CHANGED = 'Not changed: the commercial credit note this undoes did not reduce it.';
+
+/** What a commercial credit note and the debit note undoing one print alike: the pieces at what was paid, no GST shown. */
+function commercialNoteData(
+	note: CreditNote | DebitNote,
+	seller: { name: string; lines: string[] },
+	own: { title: string; values: Record<string, string>; heading: string; totalLabel: string },
+): DocumentData {
+	const number = note.number ?? 'Draft';
+	return {
+		doc: 'commercialNote',
+		title: own.title,
+		number,
+		date: longDate(note.date),
+		seller,
+		values: {
+			noteNo: number,
+			noteDate: longDate(note.date),
+			originalInvoiceNo: note.invoiceNumber,
+			...(note.invoiceDate ? { originalInvoiceDate: longDate(note.invoiceDate) } : {}),
+			amountInWords: rupeesInWords(note.totalINR),
+			...own.values,
+		},
+		parties: { billTo: { heading: own.heading, lines: buyerLines(note.buyer) } },
+		// A line that gives nothing back (the ₹0 share of the delivery) says nothing here.
+		rows: note.lines
+			.filter((line) => !line.delivery || line.totalINR > 0)
+			.map((line, index) => ({
+				kind: 'line' as const,
+				depth: 0,
+				cells: {
+					index: String(index + 1),
+					item: line.delivery ? 'Delivery charge share' : line.title,
+					qty: line.delivery ? '—' : documentQuantityText(line),
+					rate: money(line.delivery ? line.unitPriceINR : documentUnitPrice(line)),
+					amount: money(line.totalINR),
+				},
+				sku: line.sku,
+			})),
+		totals: {
+			totals: [{ label: own.totalLabel, value: money(note.totalINR) }],
+			roundOff: note.roundOffINR ? [{ label: 'Round off', value: money(note.roundOffINR) }] : [],
+		},
+	};
+}
+
+/** The format a credit note prints on: a commercial one has its own (date rules, QG). */
+export const creditNoteFormat = (note: Pick<CreditNote, 'commercial'>): 'creditNote' | 'commercialNote' =>
+	note.commercial ? 'commercialNote' : 'creditNote';
+
 /** A credit note as its print reads it (Rule 53 particulars): which invoice it quotes, why, and where the money goes. */
 export function creditNoteData(note: CreditNote, seller: { name: string; lines: string[] }): DocumentData {
 	const number = note.number ?? 'Draft';
+	if (note.commercial)
+		return commercialNoteData(note, seller, {
+			title: 'Commercial credit note',
+			heading: 'To',
+			totalLabel: 'Credited',
+			values: { reason: note.reason, refundTo: refundWords(note), gstNote: GST_NOT_REDUCED },
+		});
 	return {
 		doc: 'creditNote',
 		title: 'Credit note',
@@ -140,7 +200,16 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 
 /** A debit note undoing a credit note (B5, B9): the same lines, quoting the invoice and the note it undoes. */
 export function debitNoteData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
-	if (debitNoteFormat(note) === 'supplementaryInvoice') return supplementaryInvoiceData(note, seller);
+	const format = debitNoteFormat(note);
+	if (format === 'supplementaryInvoice') return supplementaryInvoiceData(note, seller);
+	const reason = `${note.reason} (undoes ${note.commercial ? 'commercial ' : ''}credit note ${note.creditNoteNumber})`;
+	if (format === 'commercialNote')
+		return commercialNoteData(note, seller, {
+			title: 'Commercial debit note',
+			heading: 'To',
+			totalLabel: 'Total',
+			values: { reason, gstNote: GST_NOT_CHANGED },
+		});
 	return {
 		doc: 'debitNote',
 		title: 'Debit note',
@@ -151,7 +220,7 @@ export function debitNoteData(note: DebitNote, seller: { name: string; lines: st
 			noteNo: note.number,
 			noteDate: longDate(note.date),
 			originalInvoiceNo: note.invoiceNumber,
-			reason: `${note.reason} (undoes credit note ${note.creditNoteNumber})`,
+			reason,
 			amountInWords: rupeesInWords(note.totalINR),
 		},
 		parties: { party: { heading: 'To', lines: buyerLines(note.buyer) } },
@@ -161,11 +230,15 @@ export function debitNoteData(note: DebitNote, seller: { name: string; lines: st
 
 /**
  * The document format a debit note prints on: an extra charge on an invoice already issued prints as the supplementary
- * invoice it is (Order to Invoice brief, picture 24; owner, 23 Dec 2026: its own format), every other one on the Debit
- * note format. Both keep the debit note's DN number and books.
+ * invoice it is (Order to Invoice brief, picture 24; owner, 23 Dec 2026: its own format), one undoing a commercial
+ * credit note as a commercial note (date rules, QG), every other one on the Debit note format.
  */
-export const debitNoteFormat = (note: Pick<DebitNote, 'kind'>): 'debitNote' | 'supplementaryInvoice' =>
-	note.kind === 'extra_charge' ? 'supplementaryInvoice' : 'debitNote';
+export const debitNoteFormat = (
+	note: Pick<DebitNote, 'kind' | 'commercial'>,
+): 'debitNote' | 'supplementaryInvoice' | 'commercialNote' => {
+	if (note.kind === 'extra_charge') return 'supplementaryInvoice';
+	return note.commercial ? 'commercialNote' : 'debitNote';
+};
 
 /**
  * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) as its supplementary invoice prints

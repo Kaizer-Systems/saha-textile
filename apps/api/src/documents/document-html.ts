@@ -76,6 +76,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	reason: 'Reason',
 	noteToSupplier: 'Note to the supplier',
 	rcmNote: 'Reverse charge',
+	// Date rules, QG: a commercial note's statement that it reduces no GST.
+	gstNote: 'GST',
 	narration: 'Narration',
 	// Brief 25 PS2: a payslip's facts and its attendance strip.
 	employeeName: 'Employee',

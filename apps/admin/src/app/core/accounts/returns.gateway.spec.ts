@@ -24,7 +24,7 @@ describe('returns gateway (accounts brief B)', () => {
 			[gateway.creditNote('c1'), 'GET', '/admin/accounts/credit-notes/c1'],
 			[gateway.saveDraft('c1', { version: 0, lines: [] }), 'PUT', '/admin/accounts/credit-notes/c1'],
 			[gateway.deleteDraft('c1'), 'DELETE', '/admin/accounts/credit-notes/c1'],
-			[gateway.issue('c1', 2), 'POST', '/admin/accounts/credit-notes/c1/issue'],
+			[gateway.issue('c1', 2, false), 'POST', '/admin/accounts/credit-notes/c1/issue'],
 			[gateway.cancelChecks('c1'), 'GET', '/admin/accounts/credit-notes/c1/cancel-checks'],
 			[gateway.cancel('c1', 'why'), 'POST', '/admin/accounts/credit-notes/c1/cancel'],
 			[gateway.refundUndoChecks('c1', '2026-12-26'), 'GET', '/admin/accounts/credit-notes/c1/refund-undo'],

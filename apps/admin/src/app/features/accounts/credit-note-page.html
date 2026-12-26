@@ -6,7 +6,7 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
-				{{ n.number ?? ('cn_title' | transloco) }}
+				{{ n.number ?? (kindWord('cn_title', n) | transloco) }}
 				<div
 					class="d-inline-block ms-2"
 					[class.status-pending]="n.status === 'draft'"
@@ -18,8 +18,8 @@
 			</h5>
 			<small class="text-muted">
 				@if (draft()) { {{ 'cn_against' | transloco: { invoice: n.invoiceNumber, date: day(n.invoiceDate) } }} }
-				@else { {{ 'cn_issued_line' | transloco: { date: day(n.date), invoice: n.invoiceNumber, buyer:
-				n.buyer.name } }} } ·
+				@else { {{ kindWord('cn_issued_line', n) | transloco: { date: day(n.date), invoice: n.invoiceNumber,
+				buyer: n.buyer.name } }} } ·
 				<a [routerLink]="['/order/details', n.orderId]">{{ n.orderNumber }}</a>
 				@if (n.returnId) { ·
 				<a [routerLink]="['/accounts/returns', n.returnId]">
@@ -62,7 +62,7 @@
 				(click)="issue(n)"
 			>
 				<i class="ri-check-line"></i>
-				{{ 'cn_issue' | transloco }}
+				{{ kindWord('cn_issue', n) | transloco }}
 			</button>
 			} @else if (n.status === 'issued') {
 			<button
@@ -134,6 +134,14 @@
 		[documentId]="n.id"
 		(editable)="editable.set($event)"
 	/>
+	} @if (n.commercial) {
+	<!-- Date rules, QG: made after the last day a credit note can lower GST, so it lowers none, and says so. -->
+	<div
+		[class]="draft() ? 'alert alert-warning' : 'alert alert-light border'"
+		id="cn_commercial"
+	>
+		{{ (draft() ? 'cn_commercial_draft' : 'cn_commercial_issued') | transloco: { date: day(n.deadline) } }}
+	</div>
 	} @if (n.debitNoteId) {
 	<div class="alert alert-light border">
 		{{ 'cn_undone_by' | transloco }}
@@ -181,7 +189,7 @@
 						</div>
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'cn_kind' | transloco }}</span>
-							<b>{{ 'cn_kind_' + n.kind | transloco }}</b>
+							<b>{{ kindWord('cn_kind_' + n.kind, n) | transloco }}</b>
 						</div>
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'ret_why' | transloco }}</span>
@@ -422,7 +430,8 @@
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
 								<span class="d-block">
-									{{ 'cn_effect_number' | transloco: { number: n.number ?? 'CN/…' } }}
+									{{ 'cn_effect_number' | transloco: { number: n.number ?? (n.commercial ? 'CC/…' :
+									'CN/…') } }}
 								</span>
 							</div>
 						</li>
@@ -444,11 +453,12 @@
 									<span>
 										<b>{{ 'cn_effect_tax_title' | transloco }}</b>
 									</span>
-									<b class="text-nowrap">−{{ inr(taxOf(n)) }}</b>
+									<b class="text-nowrap">{{ n.commercial ? inr(0) : '−' + inr(taxOf(n)) }}</b>
 								</div>
 								<span class="d-block">
-									{{ (n.buyer.gstin ? 'cn_effect_tax_registered' : 'cn_effect_tax_unregistered') |
-									transloco: { amount: inr(taxOf(n)), month: month() } }}
+									{{ (n.commercial ? 'cn_effect_tax_commercial' : n.buyer.gstin ?
+									'cn_effect_tax_registered' : 'cn_effect_tax_unregistered') | transloco: { amount:
+									inr(taxOf(n)), month: month() } }}
 								</span>
 							</div>
 						</li>
@@ -636,8 +646,9 @@
 					<div>
 						<b>{{ 'cn_effect_tax_title' | transloco }}</b>
 						<span class="d-block">
-							{{ 'cn_cancel_tax' | transloco: { amount: inr(taxOf(n)), month: month() } }} @if (inputTax()
-							> 0) { {{ 'cn_cancel_input_tax' | transloco: { amount: inr(inputTax()) } }} }
+							{{ kindWord('cn_cancel_tax', n) | transloco: { amount: inr(taxOf(n)), month: month() } }}
+							@if (inputTax() > 0) { {{ 'cn_cancel_input_tax' | transloco: { amount: inr(inputTax()) } }}
+							}
 						</span>
 					</div>
 				</li>
@@ -890,7 +901,7 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			<p>{{ 'cn_debit_info' | transloco }}</p>
+			<p>{{ kindWord('cn_debit_info', n) | transloco }}</p>
 			@if (wentBackINR() > 0) {
 			<div
 				class="alert alert-warning py-2"

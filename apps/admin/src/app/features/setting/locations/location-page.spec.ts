@@ -136,10 +136,6 @@ function setup(
 			{ provide: ReportsGateway, useValue: reports },
 			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: NotificationService, useValue: notifier },
-			{
-				provide: AuthStore,
-				useValue: { permissions: () => ['stock.cost', 'cash.index', 'accounts.index', 'location.edit'] },
-			},
 		],
 	});
 	const fixture = TestBed.createComponent(LocationPageView);

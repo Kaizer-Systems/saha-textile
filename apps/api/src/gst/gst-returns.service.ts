@@ -47,6 +47,8 @@ import {
 	gstr3bFiledOutside,
 	istDay,
 	markFiledProblem,
+	monthEnd,
+	monthPlus,
 	quarterOf,
 	reclaimBalance,
 	reversalGrounds,
@@ -88,16 +90,6 @@ import { sameReturnFigures } from './return-figures';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
-/** The last day of a `YYYY-MM` month. */
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-const addMonths = (month: string, n: number) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const at = new Date(Date.UTC(y, m - 1 + n, 1));
-	return at.toISOString().slice(0, 7);
-};
 /** GSTR-1's portal lists that carry a document's own number, and the table each is (copy check 6, round 4 G4a). */
 const PORTAL_TABLES: ReadonlyArray<readonly [string, string]> = [
 	['b2b', '4A'],
@@ -850,7 +842,7 @@ export class GstReturnsService {
 		const rows: GstCalendarRow[] = [];
 		const years = new Map<string, { label: string; lastMonth: string }>();
 		for (let back = CALENDAR_MONTHS; back >= 1; back--) {
-			const month = addMonths(thisMonth, -back);
+			const month = monthPlus(thisMonth, -back);
 			const terms = termsOn(registration, `${month}-01`);
 			if (!terms) continue;
 			for (const returnType of returnsFor(terms.kind, terms.scheme)) {

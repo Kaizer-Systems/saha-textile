@@ -37,7 +37,7 @@ import {
 	filterForm,
 	filterMatch,
 	filterWrite,
-	istDay,
+	firstDay,
 	lastDay,
 } from './mailbox-settings-form';
 
@@ -77,7 +77,7 @@ export class MailboxSettingsPanel {
 	readonly problem = signal<RefusalWords | null>(null);
 	readonly busy = signal(false);
 	readonly filterMatch = filterMatch;
-	readonly istDay = istDay;
+	readonly firstDay = firstDay;
 	readonly lastDay = lastDay;
 
 	private readonly query = injectQuery(() => {
@@ -162,7 +162,7 @@ export class MailboxSettingsPanel {
 		const saved = this.settings()?.vacation;
 		const kept = !reply.enabled ? reply : saved?.enabled ? saved : null;
 		if (!kept) return '';
-		return field === 'startTime' ? istDay(kept.startTime) : lastDay(kept.endTime);
+		return field === 'startTime' ? firstDay(kept.startTime) : lastDay(kept.endTime);
 	}
 
 	setDay(field: 'startTime' | 'endTime', day: string) {

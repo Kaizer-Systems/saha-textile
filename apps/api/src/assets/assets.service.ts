@@ -38,6 +38,7 @@ import {
 	correctionKey,
 	correctionLines,
 	creditNoteDeadline,
+	dayBefore,
 	depreciationToDay,
 	disposalFigures,
 	disposalKey,
@@ -47,6 +48,7 @@ import {
 	FIXED_ASSETS_GROUP,
 	istDay,
 	mistakenAssetLedgers,
+	monthEnd,
 	monthPlus,
 	monthsBehind,
 	monthsFrom,
@@ -106,13 +108,6 @@ import {
 const refuse = (code: string, params?: Record<string, string>) =>
 	new BadRequestException(accountsRefusal(code, params));
 const previousMonth = (month: string) => monthPlus(month, -1);
-const monthEnd = (month: string) => {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
-
-/** "2026-04-01" → "2026-03-31". */
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /** Whether a group is Fixed assets or sits within it (by the chart's system key, never a name). */
 const underFixedAssets = (chart: Pick<ChartOfAccounts, 'groups'>) => {

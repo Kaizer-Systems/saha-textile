@@ -21,7 +21,7 @@ import {
 	filterForm,
 	filterMatch,
 	filterWrite,
-	istDay,
+	firstDay,
 } from './mailbox-settings-form';
 
 interface Result {
@@ -199,8 +199,8 @@ describe('filter form helpers (G1)', () => {
 		expect(lastDay(null)).toBe('');
 		expect(dayStart('')).toBeNull();
 		expect(dayEnd('')).toBeNull();
-		expect(istDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');
-		expect(istDay(null)).toBe('');
+		expect(firstDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');
+		expect(firstDay(null)).toBe('');
 	});
 });
 

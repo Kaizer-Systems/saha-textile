@@ -46,6 +46,8 @@ export const DateWhy = z.enum([
 	/** Closed for staff: somebody who may post there still can. */
 	'month_closed',
 	'gst_filed',
+	/** The month's payroll was run, so nothing in it that the pay was worked out from changes. */
+	'payroll_run',
 	/** Before the thing it follows: shipped before the order. */
 	'before_event',
 	/** After the thing that must come later. */
@@ -75,7 +77,7 @@ export const DateEvent = z.enum(['order', 'shipped', 'delivered']);
 export type DateEvent = z.infer<typeof DateEvent>;
 
 /** The date fields of an area, one list each. Core gives every one a rule, the API a reader, the admin its words. */
-export const ORDER_DATE_FIELDS = ['order.shippedOn', 'order.deliveredOn'] as const;
+export const ORDER_DATE_FIELDS = ['order.orderedOn', 'order.shippedOn', 'order.deliveredOn'] as const;
 export const SALE_EVENT_DATE_FIELDS = ['saleEvent.startsAt', 'saleEvent.endsAt'] as const;
 export const DATE_FIELD_IDS = [...ORDER_DATE_FIELDS, ...SALE_EVENT_DATE_FIELDS] as const;
 export const DateFieldId = z.enum(DATE_FIELD_IDS);
@@ -134,6 +136,12 @@ export const DateBoundsQuery = z.object({
 	field: DateFieldId,
 	/** The record the date belongs to; left out for a new one. */
 	record: Id.optional(),
+	/** One row of it: a parcel of an order. */
+	row: Id.optional(),
+	/** Where a new record is made: a filed GST return shuts the months of its own registration only. */
+	location: Id.optional(),
+	/** Who a new record is about, when the limits are theirs: the employee a claim or a pay change is for. */
+	about: Id.optional(),
 });
 export type DateBoundsQuery = z.infer<typeof DateBoundsQuery>;
 
@@ -145,8 +153,26 @@ export const DateBoundsView = DateBounds.extend({
 	/** The company's numbers the calendar's line names. */
 	horizonMonths: z.number().int(),
 	staffBackDays: z.number().int(),
+	/** The day (month, year) an empty box opens its calendar on: today, or where the answer most likely lies. */
+	opensOn: DateValue,
 });
 export type DateBoundsView = z.infer<typeof DateBoundsView>;
+
+/** The five levels a day keyed late is judged by; each date field that has one names it. */
+export const DateLateKind = z.enum(['delivery', 'money', 'stock', 'supplierBills', 'journals']);
+export type DateLateKind = z.infer<typeof DateLateKind>;
+
+/**
+ * The true day a write recorded and how many days later it was keyed, both in India: what the write puts into its own
+ * audit row, and what the accountant's list of late entries reads.
+ */
+export const DateStamp = z.object({
+	date: IsoDate,
+	keyedLate: z.number().int().nonnegative(),
+	/** Null: a day the list has no level for. */
+	kind: DateLateKind.nullable(),
+});
+export type DateStamp = z.infer<typeof DateStamp>;
 
 const Days = z.number().int().min(0).max(365);
 

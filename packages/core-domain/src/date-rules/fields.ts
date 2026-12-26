@@ -1,4 +1,4 @@
-import type { BookPart, DateFieldId, DateGrain, DateMeaning, DateWhy } from '@saha-textile/contracts';
+import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateWhy } from '@saha-textile/contracts';
 
 /**
  * Where a field's first day comes from, apart from the record itself. `books`: the day the books start. `books_eve`:
@@ -12,7 +12,10 @@ export type DateCeiling = 'now' | 'horizon' | 'ended';
 export interface DateMeaningRule {
 	floor: DateFloor | null;
 	ceiling: DateCeiling | null;
-	/** Whether somebody below the accountant may date it back only so many days (QF). */
+	/**
+	 * Whether somebody below the accountant may date it back only so many days (QF). Only on a field that somebody who
+	 * posts by hand (`accounts.post`) can also enter: for any other, nobody could enter the older day instead.
+	 */
 	roleLimit: boolean;
 	/**
 	 * What a shut month does to it. `refuses`: the day can't be chosen (the company's own vouchers, whose date is their
@@ -40,6 +43,10 @@ export interface DateField extends Partial<DateMeaningRule> {
 	grain: DateGrain;
 	/** A claim: no older than the company's own policy for the person claiming (Q10). */
 	claim?: true;
+	/** The level that says when it was keyed late (Settings › Date rules). */
+	late?: DateLateKind;
+	/** An empty box opens this many years back: a birth, so nobody pages through forty years. */
+	opensYearsBack?: number;
 	/** A plan's end: it must still lie ahead at the check, where a start of "now" may be a few minutes old by then. */
 	ends?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
@@ -48,18 +55,27 @@ export interface DateField extends Partial<DateMeaningRule> {
 	codes?: Partial<Record<DateWhy, string>>;
 }
 
-/** Orders: the parcel's own days. Dispatch makes no invoice and moves no books, so no month lock touches them. */
+/**
+ * Orders. The day an order was taken is ours to choose, so it goes into no shut month. A parcel's own days are what
+ * happened: dispatch makes no invoice and moves no books, so no month lock touches them, and nobody's rights shorten
+ * them, since no accountant could enter them instead.
+ */
 const ORDER_FIELDS = {
+	'order.orderedOn': { meaning: 'event', grain: 'day', roleLimit: false, shut: 'refuses', part: 'sales' },
 	'order.shippedOn': {
 		meaning: 'event',
 		grain: 'day',
+		roleLimit: false,
 		shut: null,
+		late: 'delivery',
 		codes: { before_event: 'shipped_on_before_order', after_today: 'shipped_on_after_today' },
 	},
 	'order.deliveredOn': {
 		meaning: 'event',
 		grain: 'day',
+		roleLimit: false,
 		shut: null,
+		late: 'delivery',
 		codes: { before_event: 'delivered_before_shipped' },
 	},
 } as const satisfies Partial<Record<DateFieldId, DateField>>;

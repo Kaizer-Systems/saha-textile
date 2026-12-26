@@ -9,6 +9,7 @@ import type {
 	PeriodLock,
 } from '@saha-textile/contracts';
 
+import { addDays, addMonths, istDay, monthEnd } from '../days/days';
 import {
 	booksEve,
 	type FiledGstMonth,
@@ -19,9 +20,9 @@ import {
 	periodStateOf,
 } from '../ledger/ledger-rules';
 import type { YearStanding } from '../ledger/year-close';
-import { addDays, financialYearOfDay, istDay, plusMonths } from './calendar';
+import { financialYearOfDay } from '../purchasing/fiscal-year';
 import { earliest, latest, NOW_STAYS_GOOD_MINUTES, neighbourLimits, type DateNeighbours } from './check';
-import { atGrain, beside, lastDayOfThe } from './days';
+import { atGrain, beside } from './values';
 import { DATE_MEANING_RULES, type DateField, type DateMeaningRule } from './fields';
 
 /** What the limits of a date are worked out from, gathered by the server at the moment they are asked for. */
@@ -58,6 +59,8 @@ export interface DateRecordFacts extends DateNeighbours {
 	gst?: { registrationId: string | null; sides: readonly BookPart[] };
 	/** The voucher it would post, for where the books take it when its month is shut. */
 	voucher?: Pick<Parameters<typeof lateDocumentPlan>[0], 'lines' | 'ledgers' | 'sourceType'>;
+	/** A claim somebody who may do so enters for another person: the claimant's own limit isn't theirs (Q10). */
+	forAnother?: boolean;
 	/** The oldest record a list shows, which may be older than the books. */
 	oldestOn?: string | null;
 }
@@ -124,7 +127,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			const year = financialYearOfDay(today, yearStartMonth);
 			return year.to <= today ? today : addDays(year.from, -1);
 		}
-		return lastDayOfThe(month) <= today ? today : addDays(`${month}-01`, -1);
+		return monthEnd(month) <= today ? today : addDays(`${month}-01`, -1);
 	};
 	const eve = facts.booksStartOn && booksEve(facts.booksStartOn);
 	const floors: Record<NonNullable<DateMeaningRule['floor']>, () => Limits> = {
@@ -148,13 +151,13 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 					}
 				: { on: first(today), why: 'before_now' },
 		records: () => ({
-			on: facts.recordsKeptMonths === null ? null : first(plusMonths(today, -facts.recordsKeptMonths)),
+			on: facts.recordsKeptMonths === null ? null : first(addMonths(today, -facts.recordsKeptMonths)),
 			why: 'before_records',
 		}),
 	};
 	const ceilings: Record<NonNullable<DateMeaningRule['ceiling']>, () => Limits> = {
 		now: () => ({ on: last(grain === 'moment' ? facts.now : today), why: 'after_today' }),
-		horizon: () => ({ on: last(plusMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
+		horizon: () => ({ on: last(addMonths(today, settings.horizonMonths)), why: 'beyond_horizon' }),
 		ended: () => ({ on: last(ended()), why: 'not_ended' }),
 	};
 	const near = neighbourLimits(record, grain, yearStartMonth);
@@ -164,7 +167,7 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 	const shutRows = rule.shut ? shutMonths(facts, today, record, part) : [];
 	const asRow = <T extends object>(m: string, rest: T) => ({
 		from: first(`${m}-01`),
-		to: last(lastDayOfThe(m)),
+		to: last(monthEnd(m)),
 		...rest,
 	});
 	const posts: DatePosting[] = [];
@@ -196,7 +199,9 @@ export function dateBounds(field: DateField, facts: DateFacts, record: DateRecor
 			...near.first,
 			...(record.first ?? []),
 			...given([
-				...(field.claim ? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }] : []),
+				...(field.claim && !record.forAnother
+					? [{ on: back(settings.claimBackDays), why: 'past_claim_limit' as const }]
+					: []),
 				...(rule.roleLimit && !facts.accountant
 					? [{ on: back(settings.staffBackDays), why: 'past_role_limit' as const }]
 					: []),

@@ -11,12 +11,13 @@ import {
 	dateBounds,
 	dateProblem,
 	dateRefusalCode,
+	dateStamp,
 	dayOf,
 	isDateValue,
-	isRealDay,
 	noDayWhy,
 	openDays,
 	openNear,
+	opensOn,
 	rangeProblem,
 	withForm,
 	youngestAgeFor,
@@ -55,15 +56,9 @@ const day = (meaning: DateField['meaning'], over: Partial<DateFacts> = {}, recor
 	dateBounds(field({ meaning }), facts(over), record);
 
 describe('days, moments, months and years', () => {
-	it('knows a real day from one the calendar does not have', () => {
-		expect(['2026-05-08', '2028-02-29'].map(isRealDay)).toEqual([true, true]);
-		expect(
-			['2026-02-29', '2026-02-30', '2026-13-01', '2026-00-10', '2026-05-32', '8 May', ''].map(isRealDay),
-		).toEqual(Array(7).fill(false));
-	});
-
 	it('knows a value of each grain', () => {
 		expect(isDateValue('2026-05-08', 'day')).toBe(true);
+		expect(isDateValue('2026-02-29', 'day')).toBe(false);
 		expect(isDateValue('2026-05', 'month')).toBe(true);
 		expect(isDateValue('2026-13', 'month')).toBe(false);
 		expect(isDateValue('2026-27', 'year')).toBe(true);
@@ -181,17 +176,44 @@ describe('the latest start and the earliest end win', () => {
 	});
 
 	it('the role’s limit over an older order, for people below the accountant only', () => {
+		const paid = field({ meaning: 'event' });
 		const record = { follows: [{ event: 'order' as const, on: '2026-04-01' }] };
-		expect(dateBounds(shipped, facts({ accountant: false }), record).first).toEqual({
+		expect(dateBounds(paid, facts({ accountant: false }), record).first).toEqual({
 			on: '2026-05-01',
 			why: 'past_role_limit',
 		});
-		expect(dateBounds(shipped, facts(), record).first?.on).toBe('2026-04-01');
+		expect(dateBounds(paid, facts(), record).first?.on).toBe('2026-04-01');
 	});
 
 	it('names the thing followed when it falls on the same day as a number', () => {
 		const record = { follows: [{ event: 'order' as const, on: '2026-05-01' }] };
-		expect(dateBounds(shipped, facts({ accountant: false }), record).first?.why).toBe('before_event');
+		const paid = dateBounds(field({ meaning: 'event' }), facts({ accountant: false }), record);
+		expect(paid.first?.why).toBe('before_event');
+	});
+
+	it('a parcel’s days have no limit counted back from today, whoever types them', () => {
+		const record = { follows: [{ event: 'order' as const, on: '2025-11-03' }] };
+		for (const id of ['order.shippedOn', 'order.deliveredOn'] as const)
+			expect(dateBounds(DATE_FIELDS[id], facts({ accountant: false }), record).first?.on).toBe('2025-11-03');
+	});
+
+	it('an order is dated into no shut month: a closed year, sales locked, or GSTR-1 filed for its registration', () => {
+		const ordered = dateBounds(
+			DATE_FIELDS['order.orderedOn'],
+			facts({
+				accountant: false,
+				years: [{ from: '2025-04-01', to: '2026-03-31', standing: 'closed' }],
+				locks: [lock('2026-04', 'locked', { part: 'sales' }), lock('2026-05')],
+				filedGst: [{ gstRegistrationId: 'gst_1', month: '2026-05', parts: ['sales'] }],
+			}),
+			{ gst: { registrationId: 'gst_2', sides: ['sales'] } },
+		);
+		expect(ordered.shut.map((row) => [row.from, row.why])).toEqual([
+			['2025-04-01', 'year_closed'],
+			['2026-04-01', 'month_locked'],
+		]);
+		expect(ordered.first?.why).toBe('before_books');
+		expect(openDays(ordered)).toEqual([{ first: '2026-05-01', last: '2026-05-08' }]);
 	});
 
 	it('leaves out what has not happened yet, and an earlier end wins', () => {
@@ -212,6 +234,8 @@ describe('the latest start and the earliest end win', () => {
 			on: '2026-02-07',
 			why: 'past_claim_limit',
 		});
+		// Somebody who may enters it for another person: only the books' start is left.
+		expect(dateBounds(claim, facts(), { forAnother: true }).first?.why).toBe('before_books');
 	});
 });
 
@@ -666,6 +690,41 @@ describe('the two ends of a range', () => {
 				works: { first: '2024-05-07', last: '2026-05-07' },
 			},
 		});
+	});
+});
+
+describe('the stamp a write keeps, and where an empty box opens', () => {
+	it('says the day and how many days later it was keyed, for what happened only', () => {
+		const shipped = DATE_FIELDS['order.shippedOn'];
+		expect(dateStamp(shipped, '2026-05-04', '2026-05-08')).toEqual({
+			date: '2026-05-04',
+			keyedLate: 4,
+			kind: 'delivery',
+		});
+		expect(dateStamp(shipped, '2026-05-08', '2026-05-08')?.keyedLate).toBe(0);
+		// A day a little ahead of a server's clock is not "minus one day late".
+		expect(dateStamp(shipped, '2026-05-09', '2026-05-08')?.keyedLate).toBe(0);
+		const paper = field({ meaning: 'theirdoc', grain: 'moment' });
+		expect(dateStamp(paper, '2026-05-06T20:00:00.000Z', '2026-05-08')).toEqual({
+			date: '2026-05-07',
+			keyedLate: 1,
+			kind: null,
+		});
+		expect(dateStamp(field({ meaning: 'plan' }), '2026-05-20', '2026-05-08')).toBeNull();
+	});
+
+	it('opens on today, on the field’s own years back, or on the nearest day that works', () => {
+		const at = (of: DateField, over: Partial<DateFacts> = {}, record = {}) =>
+			opensOn(of, dateBounds(of, facts(over), record), '2026-05-08', 4);
+		expect(at(DATE_FIELDS['order.shippedOn'])).toBe('2026-05-08');
+		expect(at(field({ meaning: 'identity', opensYearsBack: 25 }))).toBe('2001-05-08');
+		expect(at(field({ meaning: 'period', grain: 'month' }))).toBe('2026-04');
+		expect(at(field({ meaning: 'period', grain: 'year' }))).toBe('2025-26');
+		expect(at(DATE_FIELDS['saleEvent.startsAt'])).toBe('2026-05-08');
+		const later = { first: [{ on: '2026-06-02', why: 'before_event' as const }] };
+		expect(at(field({ meaning: 'plan' }), {}, later)).toBe('2026-06-02');
+		// Nothing can be chosen: it opens on today and says why.
+		expect(at(field({ meaning: 'event' }), { booksStartOn: '2027-04-01' })).toBe('2026-05-08');
 	});
 });
 

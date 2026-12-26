@@ -1,19 +1,16 @@
 import type { DateGrain } from '@saha-textile/contracts';
 
-import { addDays, financialYearOfDay, istDay, istDayBounds, plusMonths } from './calendar';
+import { addDays, firstMomentAfter, firstMomentOf, isRealDay, istDay, monthPlus } from '../days/days';
+import { financialYearOfDay } from '../purchasing/fiscal-year';
 
 /**
  * Days, moments, months and years as the date rules compare them. A day is India's `YYYY-MM-DD`, a moment a UTC
  * instant, a month `YYYY-MM`, a financial year its name (`2026-27`): each compares as text once written one way.
  */
 
-const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const YEAR = /^\d{4}(-\d{2})?$/;
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-
-/** Whether the text is a day the calendar has: no 30 February, no 29 February outside a leap year. */
-export const isRealDay = (text: string): boolean => DAY.test(text) && addDays(text, 0) === text;
 
 /** Whether the text is a value of the grain at all. */
 export function isDateValue(text: string, grain: DateGrain): boolean {
@@ -37,8 +34,7 @@ export const dayOf = (on: string): string => (on.includes('T') ? istDay(on) : on
 export function atGrain(on: string, grain: DateGrain, edge: 'first' | 'last', yearStartMonth: number): string {
 	if (grain === 'moment') {
 		if (on.includes('T')) return new Date(on).toISOString();
-		const [from, after] = istDayBounds(on, on);
-		return edge === 'first' ? from : new Date(Date.parse(after) - 1).toISOString();
+		return edge === 'first' ? firstMomentOf(on) : new Date(Date.parse(firstMomentAfter(on)) - 1).toISOString();
 	}
 	const day = dayOf(on);
 	if (grain === 'day') return day;
@@ -48,11 +44,8 @@ export function atGrain(on: string, grain: DateGrain, edge: 'first' | 'last', ye
 /** The value just before (`-1`) or just after (`1`) one of the grain. */
 export function beside(value: string, grain: DateGrain, step: 1 | -1): string {
 	if (grain === 'day') return addDays(value, step);
-	if (grain === 'month') return plusMonths(`${value}-01`, step).slice(0, 7);
+	if (grain === 'month') return monthPlus(value, step);
 	if (grain === 'moment') return new Date(Date.parse(value) + step).toISOString();
 	const start = Number(value.slice(0, 4)) + step;
 	return value.length === 4 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
-
-/** The last day of a `YYYY-MM` month. */
-export const lastDayOfThe = (month: string): string => addDays(plusMonths(`${month}-01`, 1), -1);

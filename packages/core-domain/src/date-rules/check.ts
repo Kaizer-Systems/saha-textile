@@ -1,7 +1,7 @@
 import type { DateBounds, DateEvent, DateLimit, DateStretch, DateWhy } from '@saha-textile/contracts';
 
-import { plusMonths } from './calendar';
-import { atGrain, beside, comparable, dayOf, isDateValue, lastDayOfThe } from './days';
+import { addMonths, monthEnd } from '../days/days';
+import { atGrain, beside, comparable, dayOf, isDateValue } from './values';
 
 /**
  * A day against its limits (`DateBounds`). The API judges what was sent, and the admin's calendar greys its days, with
@@ -180,7 +180,7 @@ export function dateProblem(value: string, bounds: DateBounds, saved?: string | 
 		why: limit.why,
 		sent,
 		// A month still running opens on its own last day, not on the last day of the month that has ended.
-		boundary: limit.why === 'not_ended' && grain === 'month' ? lastDayOfThe(sent) : limit.on,
+		boundary: limit.why === 'not_ended' && grain === 'month' ? monthEnd(sent) : limit.on,
 		...(limit.event ? { event: limit.event } : {}),
 		...instead(bounds, sent),
 	});
@@ -237,7 +237,7 @@ export function rangeProblem(
 				};
 	}
 	if (maxMonths === undefined) return null;
-	const limit = plusMonths(dayOf(range.from), maxMonths);
+	const limit = addMonths(dayOf(range.from), maxMonths);
 	return dayOf(range.to) > limit
 		? { end: 'to', problem: { why: 'too_long', sent: to, boundary: limit, works: { first: from, last: limit } } }
 		: null;

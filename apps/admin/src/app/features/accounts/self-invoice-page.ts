@@ -14,8 +14,8 @@ import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { dateWords } from '@core/i18n/date-language';
-import { apiIssueParams, apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { wordsOfDay } from '@core/i18n/date-language';
+import { apiIssueParams, apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -187,19 +187,11 @@ export class SelfInvoicePage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	monthName(month: string): string {
-		return dateWords(
-			new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-		);
+		return wordsOfDay(month, { month: 'long', year: 'numeric' });
 	}
 
 	private translateProblem(error: unknown): string {

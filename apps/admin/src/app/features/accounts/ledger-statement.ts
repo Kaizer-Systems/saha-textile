@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -21,7 +22,6 @@ import { drCr, rupees } from './ledger-helpers';
 import type { DashboardPeriodQuery } from '@saha-textile/contracts';
 
 const PAGE = 25;
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Accounts › Ledgers › one ledger (accounts brief Q2, as drawn): opening, every entry with its voucher and a
@@ -50,7 +50,7 @@ export class LedgerStatementPage {
 	/** Starts on the period picker's own default (last 12 months), so the picker and the rows agree. */
 	readonly range = signal<{ from: string; to: string }>({
 		from: periodRange({ period: 'last_12_months' }).from as string,
-		to: today(),
+		to: todayInIndia(),
 	});
 	readonly locationId = signal('');
 	readonly search = signal('');
@@ -94,7 +94,7 @@ export class LedgerStatementPage {
 
 	setPeriod(q: DashboardPeriodQuery): void {
 		const r = periodRange(q);
-		this.range.set({ from: r.from ?? `${today().slice(0, 8)}01`, to: r.to ?? today() });
+		this.range.set({ from: r.from ?? `${todayInIndia().slice(0, 8)}01`, to: r.to ?? todayInIndia() });
 		this.page.set(1);
 	}
 

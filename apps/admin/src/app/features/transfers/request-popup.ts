@@ -3,10 +3,10 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
-import { istToday } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { TransfersGateway, transferProblem } from '@core/transfers/transfers.gateway';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
@@ -51,7 +51,9 @@ export class RequestPopup {
 	readonly quantity = signal(1);
 	readonly neededBy = signal('');
 	/** Part 7 (§8b): Needed by from today up to 30 days ahead, as the server takes it. */
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly lastDay = addDays(this.today, NEEDED_BY_DAYS);
 	readonly note = signal('');
 	readonly busy = signal(false);

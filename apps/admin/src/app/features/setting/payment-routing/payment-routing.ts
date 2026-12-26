@@ -3,11 +3,11 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { istToday } from '@core/counter/counter.gateway';
 import { FxGateway, LAUNCH_SYMBOLS, PAYMENT_ROUTING_KEY, injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -132,7 +132,7 @@ export class PaymentRouting {
 	}
 
 	fromOf(id: PaymentGatewayId): string {
-		return this.bankFrom()[id] ?? istToday();
+		return this.bankFrom()[id] ?? todayInIndia();
 	}
 
 	setBank(id: PaymentGatewayId, bankAccountId: string) {

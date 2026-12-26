@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { formatCode } from '@saha-textile/core-domain/gift-cards';
 import { firstValueFrom } from 'rxjs';
 
@@ -10,7 +11,6 @@ import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -44,7 +44,9 @@ export class PromoCardPopup {
 	readonly busy = signal(false);
 	readonly problem = signal('');
 	readonly issued = signal<PromotionalGiftCardIssued | null>(null);
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly dayShown = (from: string): string => shortDate(from);
 

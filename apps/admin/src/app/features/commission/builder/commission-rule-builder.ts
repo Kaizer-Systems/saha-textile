@@ -17,6 +17,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule, NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { validateCommissionRuleSet } from '@saha-textile/core-domain/commission';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
@@ -83,8 +84,6 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 	'round_down_zero',
 	'in_force_backwards',
 ]);
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Commission rules › a rule set (Salesman and commission brief, pictures c1 and c2; owner 23 Dec 2026): the
@@ -280,7 +279,7 @@ export class CommissionRuleBuilder {
 								.tryIt({
 									body,
 									locationId,
-									saleDate: sale.saleDate ?? istToday(),
+									saleDate: sale.saleDate ?? todayInIndia(),
 									employeeId: sale.employeeId,
 									lines: sale.lines,
 									paidBy: ['cash'],

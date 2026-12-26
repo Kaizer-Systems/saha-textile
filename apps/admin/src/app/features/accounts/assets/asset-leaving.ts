@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -27,8 +28,6 @@ import { translatedOptions } from '@shared/ui/select/translated-options';
 import { assetProblem } from './asset-problem';
 
 import type { AssetDisposalInput, ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 /** The GST choice for a sale without GST: no rate, so no tax invoice. */
 const NO_GST = '';
 
@@ -74,7 +73,9 @@ export class AssetLeaving {
 
 	readonly asset = input.required<FixedAsset>();
 	readonly money = rupees;
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly busy = signal(false);
 
 	readonly on = signal(this.today);

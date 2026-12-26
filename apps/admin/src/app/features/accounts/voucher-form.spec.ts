@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -184,7 +185,7 @@ describe('the voucher form', () => {
 	});
 
 	it('edits journal lines, checks them, and refuses to post into a locked month', async () => {
-		const month = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const month = todayInIndia().slice(0, 7);
 		const { page } = await ready({ locks: [{ month, part: 'journal', state: 'locked' }], locations: [] });
 		page.setRow(0, { ledgerId: 'rent', locationId: 'loc', debit: '100' });
 		page.setRow(1, { ledgerId: 'cash', locationId: 'loc', credit: '100' });

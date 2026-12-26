@@ -1,3 +1,5 @@
+import { istDay } from '@saha-textile/core-domain/days';
+
 import { escapeHtml, nameLines, pill, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 
 import type {
@@ -99,13 +101,12 @@ export function paymentLine(detail: OrderListRow['paymentDetail'], t: Translate)
 
 /** "18:44" today, "19 Nov, 18:44" on another day (ol03's reason sentences). */
 function whenShort(at: string, now: Date): string {
-	const day = (value: Date) => new Date(value.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 	const time = new Date(at).toLocaleTimeString('en-GB', {
 		hour: '2-digit',
 		minute: '2-digit',
 		timeZone: 'Asia/Kolkata',
 	});
-	return day(new Date(at)) === day(now) ? time : shortDateTime(at);
+	return istDay(at) === istDay(now) ? time : shortDateTime(at);
 }
 
 /** One reason under Needs attention (ol03): a bold lead and the sentence, dated when the server knows when. */

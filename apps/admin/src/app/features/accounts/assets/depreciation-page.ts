@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -19,7 +20,7 @@ import { FirstMonthPolicy } from './first-month-policy';
 
 /** This month in India, `YYYY-MM`. */
 export function thisMonth(now = new Date()): string {
-	return new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+	return istDay(now).slice(0, 7);
 }
 
 /**

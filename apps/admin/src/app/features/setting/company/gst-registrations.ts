@@ -9,7 +9,7 @@ import {
 	type GstTaxpayerKind,
 } from '@saha-textile/contracts';
 import { gstStateName, gstinProblem, termsOn, termsProblems, turnoverChecks } from '@saha-textile/core-domain/company';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -37,8 +37,6 @@ interface Draft {
 	lutArn: string;
 	lutValidTill: string;
 }
-
-const today = (): string => istDay(new Date());
 
 /**
  * Settings › GST registrations (accounts brief J2, G1, G2; owner-approved 2026-11-23). One row per
@@ -68,7 +66,7 @@ export class GstRegistrationsSettings {
 	readonly rows = computed(() =>
 		(this.query.data() ?? []).map((registration) => ({
 			registration,
-			terms: termsOn(registration, today()) ?? registration.terms[0] ?? null,
+			terms: termsOn(registration, todayInIndia()) ?? registration.terms[0] ?? null,
 		})),
 	);
 	/**
@@ -114,7 +112,7 @@ export class GstRegistrationsSettings {
 			gstin: '',
 			legalName: '',
 			tradeName: '',
-			from: today(),
+			from: todayInIndia(),
 			kind: 'regular',
 			scheme: 'monthly',
 			compositionRatePercent: null,
@@ -127,14 +125,14 @@ export class GstRegistrationsSettings {
 	}
 
 	edit(registration: GstRegistration): void {
-		const terms = termsOn(registration, today()) ?? registration.terms[0];
+		const terms = termsOn(registration, todayInIndia()) ?? registration.terms[0];
 		if (!terms) return;
 		this.draft.set({
 			id: registration.id,
 			gstin: registration.gstin,
 			legalName: registration.legalName,
 			tradeName: registration.tradeName,
-			from: today(),
+			from: todayInIndia(),
 			kind: terms.kind,
 			scheme: terms.scheme,
 			compositionRatePercent: terms.compositionRatePercent,

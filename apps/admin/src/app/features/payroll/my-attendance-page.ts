@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -16,7 +17,7 @@ import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { monthChoices, weekdayDate, weekdayShort } from './attendance-words';
-import { daysBetween, leaveLook, leaveRank } from './calendars/calendar-model';
+import { daysThrough, leaveLook, leaveRank } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
 import { monthLabel, payrollRefusal } from './payroll-format';
 
@@ -32,9 +33,6 @@ const PILL: Record<DayStatus, string> = {
 	holiday: 'bg-light text-info border border-info',
 	incomplete: 'bg-warning text-dark',
 };
-
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * My attendance (brief 26 AT1, approved 2026-11-26): on the person's own phone, Mark in and Mark out at the server's
@@ -182,13 +180,13 @@ export class MyAttendancePage {
 	}
 
 	/** K A: the day My calendar shows (today, until moved). */
-	readonly calendarDay = signal(istToday());
+	readonly calendarDay = signal(todayInIndia());
 	/** K A (P09): each leave type's badge in its calendar colour. */
 	readonly leaveClass = (key: string) => leaveLook(key).cls;
 
 	/** L A: Ask for leave (P11), a page of its own; from a day of My calendar, that day filled in. */
 	openAsk(days?: PickedDays): void {
-		const list = days ? (days.days ?? daysBetween(days.from, days.to)) : [];
+		const list = days ? (days.days ?? daysThrough(days.from, days.to)) : [];
 		void this.router.navigate(
 			['/payroll/my-attendance/leave'],
 			list.length ? { queryParams: { days: list.join(',') } } : {},

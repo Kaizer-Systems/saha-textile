@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { addDays, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -26,11 +27,9 @@ export function entryAmount(entry: Pick<RecurringEntry, 'lines'>): number {
 
 /** Whether an entry's next day falls within a week of `today`. */
 export function dueThisWeek(entry: Pick<RecurringEntry, 'nextOn' | 'active'>, today: string): boolean {
-	const week = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
-	return entry.active && entry.nextOn <= week;
+	return entry.active && entry.nextOn <= addDays(today, 7);
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', credit: '', narration: '' });
 
 /**
@@ -53,7 +52,9 @@ export class RecurringPage {
 
 	readonly money = rupees;
 	readonly amount = entryAmount;
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly chip = signal<'all' | 'week'>('all');
 	readonly entries = injectQuery(() => ({
 		queryKey: ASSET_KEYS.recurring,
@@ -84,7 +85,7 @@ export class RecurringPage {
 	readonly every = signal<'monthDay' | 'monthEnd'>('monthDay');
 	readonly day = signal(1);
 	readonly reverseNextDay = signal(false);
-	readonly startOn = signal(istToday());
+	readonly startOn = signal(todayInIndia());
 	readonly endOn = signal('');
 	readonly active = signal(true);
 	readonly lines = signal<JournalRow[]>([blank(), blank()]);
@@ -103,7 +104,7 @@ export class RecurringPage {
 		this.every.set(entry?.every ?? 'monthDay');
 		this.day.set(entry?.day ?? 1);
 		this.reverseNextDay.set(entry?.reverseNextDay ?? false);
-		this.startOn.set(entry?.startOn ?? istToday());
+		this.startOn.set(entry?.startOn ?? todayInIndia());
 		this.endOn.set(entry?.endOn ?? '');
 		this.active.set(entry?.active ?? true);
 		this.lines.set(

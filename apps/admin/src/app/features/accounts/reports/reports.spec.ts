@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,7 +35,6 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 function mount<T>(component: Type<T>, providers: unknown[], route: Record<string, string> = {}) {
 	TestBed.resetTestingModule();
@@ -379,7 +379,7 @@ describe('the trial balance page (U4)', () => {
 		const { fixture, page, balances } = open();
 		expect(page.rows()).toEqual([]);
 		await settle(fixture);
-		expect(balances).toHaveBeenCalledWith(istToday());
+		expect(balances).toHaveBeenCalledWith(todayInIndia());
 		expect(page.totals()).toEqual({ debit: 520_000, credit: 520_000 });
 		expect([page.money(0), page.money(520_000)]).toEqual(['', '₹5,200.00']);
 		const rows = all(fixture, 'tbody tr');
@@ -394,13 +394,16 @@ describe('the trial balance page (U4)', () => {
 		expect(el(fixture, '#tb_export')).not.toBeNull();
 		const source = page.exportSource();
 		expect([source.fileName, source.header, source.area]).toEqual([
-			`trial-balance-${istToday()}`,
+			`trial-balance-${todayInIndia()}`,
 			['', 'accounts_debit', 'accounts_credit'],
 			'accounts',
 		]);
 		page.download();
 		const [name, header, csv] = vi.mocked(downloadCsv).mock.lastCall as [string, string[], unknown[][]];
-		expect([name, header]).toEqual([`trial-balance_${istToday()}.csv`, ['', 'accounts_debit', 'accounts_credit']]);
+		expect([name, header]).toEqual([
+			`trial-balance_${todayInIndia()}.csv`,
+			['', 'accounts_debit', 'accounts_credit'],
+		]);
 		expect(source.rows.slice(0, 3)).toEqual(csv.slice(0, 3));
 		expect(csv.slice(0, 3)).toEqual([
 			['Assets', null, null],
@@ -408,7 +411,7 @@ describe('the trial balance page (U4)', () => {
 			['    Cash', 5_000, null],
 		]);
 		expect(csv[4]).toEqual(['  Capital', null, 5_200]);
-		expect(page.day(istToday())).toBeTruthy();
+		expect(page.day(todayInIndia())).toBeTruthy();
 	});
 
 	it('reads no balances for a day not filled in', async () => {

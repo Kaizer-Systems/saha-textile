@@ -19,7 +19,7 @@ import { CountPage, changedEntries } from './count-page';
 import { Held } from './held';
 import { OpeningStock, openingRows } from './opening-stock';
 import { orderLines } from './reorder';
-import { Reports, monthRange } from './reports';
+import { Reports } from './reports';
 import { toStockRow } from './stock-list';
 
 import type { StockCount, StockListRow } from '@saha-textile/contracts';
@@ -366,8 +366,7 @@ describe('stock screens: the last cases', () => {
 		).toEqual([]);
 	});
 
-	it('reports: a month with no month part, no value date, and a write-off closed without acting', async () => {
-		expect(monthRange('2026')).toEqual({ from: '2026-01', to: '2026-31' });
+	it('reports: no value date, and a write-off closed without acting', async () => {
 		answer = new Error('closed');
 		const { c } = make(Reports, { query: { tab: 'value' } });
 		c.asOn.set('');

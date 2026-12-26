@@ -2,10 +2,11 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { COUNTER_KEYS, CounterGateway, istToday } from '@core/counter/counter.gateway';
+import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -29,7 +30,7 @@ export class CounterSummaryPage {
 		queryKey: COUNTER_KEYS.here,
 		queryFn: () => firstValueFrom(this.gateway.here()),
 	}));
-	readonly date = signal(istToday());
+	readonly date = signal(todayInIndia());
 	readonly picked = signal<string | null>(null);
 	readonly locationId = computed(() => {
 		const data = this.here.data();

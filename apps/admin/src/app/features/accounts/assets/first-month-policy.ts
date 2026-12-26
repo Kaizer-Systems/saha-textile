@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -16,8 +17,6 @@ import { translatedOptions } from '@shared/ui/select/translated-options';
 import { assetProblem } from './asset-problem';
 
 import type { AssetFirstMonthBasis, AssetFirstMonthChoice } from '@saha-textile/contracts';
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** What an asset put to use on a day is charged for its first month: the latest choice by that day, else all of it. */
 export function firstMonthOn(choices: readonly AssetFirstMonthChoice[], day: string): AssetFirstMonthBasis {
@@ -39,7 +38,9 @@ export class FirstMonthPolicy {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly from = signal(this.today);
 	private readonly picked = signal<AssetFirstMonthBasis | null>(null);
 	readonly busy = signal(false);

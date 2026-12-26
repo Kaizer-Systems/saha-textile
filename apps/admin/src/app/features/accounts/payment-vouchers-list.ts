@@ -3,13 +3,12 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, downloadCsv, openPdf } from '@core/purchasing/purchasing-format';
+import { apiProblem, downloadCsv, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
@@ -38,7 +37,9 @@ export class PaymentVouchersListPage {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly chips: readonly PaymentVoucherListFilter[] = ['all', 'reverse_charge', 'supplier_bills', 'cancelled'];
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly filter = signal<PaymentVoucherListFilter>('all');
 	readonly search = signal('');
 	readonly range = signal(periodRange({ period: 'last_12_months' }));
@@ -84,13 +85,7 @@ export class PaymentVouchersListPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	private async run(work: () => Promise<void>): Promise<void> {

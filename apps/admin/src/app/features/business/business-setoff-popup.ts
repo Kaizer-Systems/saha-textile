@@ -2,13 +2,13 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, requestKey, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { TdsDeduct, tdsWriteOf, type TdsPicked, type TdsWait } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -438,8 +438,10 @@ export class BusinessSetOffPopup {
 	readonly choices = signal<SetOffChoices | null>(null);
 	readonly loaded = computed(() => this.choices() !== null);
 	readonly amount = signal('');
-	readonly today = indiaToday();
-	readonly on = signal(indiaToday());
+	get today(): string {
+		return todayInIndia();
+	}
+	readonly on = signal(todayInIndia());
 	readonly letter = signal('');
 	/** The day the one-off agreement was signed. */
 	readonly signedOn = signal('');

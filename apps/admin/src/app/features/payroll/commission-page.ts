@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -34,12 +35,6 @@ const PILL: Record<CommissionEntryStatus, string> = {
 export function commissionMoney(amountINR: number): string {
 	const text = Math.abs(amountINR).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	return `${amountINR < 0 ? '−' : ''}₹${text}`;
-}
-
-/** The last day of a month, `YYYY-MM-DD`. */
-export function monthEnd(month: string): string {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 }
 
 /** A statement line that earned on a bill and was cut to nothing before it was paid (a return, a changed salesman). */

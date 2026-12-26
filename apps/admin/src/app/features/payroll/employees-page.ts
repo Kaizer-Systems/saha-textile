@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
@@ -50,8 +51,6 @@ export function structureCheck(s: SalaryStructureWrite): { total: number; basicS
 	return { total, basicShare, meetsHalf: !total || s.basic + s.da >= total / 2 };
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * A rules version's leave type as the core reads it. The API parsed it against the contract, so it is complete; the
  * admin's compiler only reads the contract's nested fields as optional.
@@ -77,7 +76,7 @@ const blank = (): EmployeeWriteInput => ({
 	designation: '',
 	department: '',
 	locationId: '',
-	joinedOn: istToday(),
+	joinedOn: todayInIndia(),
 	pan: '',
 	aadhaar: '',
 	uan: '',
@@ -302,7 +301,9 @@ export class EmployeesPage {
 	readonly taxYear = yearOf(currentMonth());
 	readonly metroBefore = METRO_BEFORE;
 	/** The day leave is worked out to (the day the person is added). */
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	/** TX3: section 126's rows, each group's proof and "Counts" spanning its rows. */
 	readonly healthRows = [
 		{ key: 'health_self', field: 's80dINR', group: 'self', proof: 's80d', groupStart: true, rows: 3 },
@@ -383,13 +384,13 @@ export class EmployeesPage {
 		queryKey: PAYROLL_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
-	private readonly taxRules = computed(() => inForce(this.rules.data() ?? [], istToday())?.incomeTax ?? null);
+	private readonly taxRules = computed(() => inForce(this.rules.data() ?? [], todayInIndia())?.incomeTax ?? null);
 	readonly rentCities = computed(() => this.taxRules()?.rentCities ?? RENT_CITIES_2026);
 
 	/* ------------------------------------------------------------------ brief 26 PN2: shift and penalty rules */
 
 	readonly weekdays = [0, 1, 2, 3, 4, 5, 6] as const;
-	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], istToday()));
+	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], todayInIndia()));
 	/** PN2: the shift of the store the person works at (the default one until it is set). */
 	readonly storeShift = computed(() => {
 		const locationId = this.form().locationId;
@@ -712,7 +713,7 @@ export class EmployeesPage {
 	 */
 	readonly openingRows = computed(() => {
 		const f = this.form();
-		const today = istToday();
+		const today = todayInIndia();
 		const state = this.locations.data()?.find((l) => l.id === f.locationId)?.stateCode;
 		const version = inForce(this.rules.data() ?? [], today);
 		const types = (version?.states?.find((st) => st.stateCode === state)?.leaveTypes ?? []).filter((t) => t.active);

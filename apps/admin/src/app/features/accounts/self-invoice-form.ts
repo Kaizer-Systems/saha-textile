@@ -6,15 +6,14 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstStateName } from '@saha-textile/core-domain/company';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiIssueParams, apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -57,7 +56,9 @@ export class SelfInvoiceFormPage {
 	private readonly auth = inject(AuthStore);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly reach = injectLocationReach();
 	/** What staff picked, or a draft's own location; null until then, when the form starts where the person is. */
 	private readonly pickedLocation = signal<string | null>(null);
@@ -160,13 +161,7 @@ export class SelfInvoiceFormPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	private write(): SelfInvoiceWrite {

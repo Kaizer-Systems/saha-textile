@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -20,7 +21,6 @@ import { newKey } from './template-builder';
 import type { BusinessKind, TaxRuleEntry, TaxRuleList, TaxRuleSetContent } from '@saha-textile/contracts';
 
 const ROLE = /^[a-z][a-z0-9_]{1,59}$/;
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Accounts templates › a tax rule set (accounts templates plan AT5): its entries as the drawn table
@@ -66,7 +66,7 @@ export class RuleSetBuilderPage {
 	}));
 
 	readonly content = signal<TaxRuleSetContent | null>(null);
-	readonly validFrom = signal(today());
+	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
 	/**
@@ -120,7 +120,7 @@ export class RuleSetBuilderPage {
 				this.content.set(start?.kind === 'taxRules' ? start : null);
 				// A save made elsewhere may have moved the rows: the form stays open only on the entry it was on.
 				if (this.place() !== open) this.selected.set(null);
-				this.validFrom.set(template.draft?.validFrom ?? today());
+				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);

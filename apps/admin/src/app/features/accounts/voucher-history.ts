@@ -1,4 +1,5 @@
 import { dateWords } from '@core/i18n/date-language';
+import { shortDate } from '@core/purchasing/purchasing-format';
 
 import type { EditLogEntry, JournalVoucher, VoucherHistory } from '@saha-textile/contracts';
 
@@ -46,9 +47,7 @@ export function historyWhen(iso: string): string {
 
 /** "18 Dec 2026" for a day ("2026-12-18"). */
 export function historyDay(day: string): string {
-	return dateWords(
-		new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-	);
+	return shortDate(day);
 }
 
 /** "19 Dec" for a moment, as the books line of an edit says it. */

@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -83,8 +84,6 @@ export function payingFrom(
 		.map((l) => ({ id: l.id, name: l.name }));
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /** Payfix (T A, bug 4): the month a link names (`YYYY-MM`), else this month. */
 export function monthAsked(asked: string | null): string {
 	return asked && /^\d{4}-\d{2}$/.test(asked) ? asked : currentMonth();
@@ -128,7 +127,7 @@ export class PayrollRunPage {
 	readonly monthWords = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly busy = signal(false);
 	readonly bankLedgerId = signal('');
-	readonly paidOn = signal(istToday());
+	readonly paidOn = signal(todayInIndia());
 	readonly run = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.run(this.month()),
 		queryFn: () => firstValueFrom(this.gateway.run(this.month())),
@@ -191,7 +190,7 @@ export class PayrollRunPage {
 		enabled: /^\d{4}-\d{2}$/.test(this.month()),
 	}));
 	readonly bonusBank = signal('');
-	readonly bonusPaidOn = signal(istToday());
+	readonly bonusPaidOn = signal(todayInIndia());
 	/** People whose rest is more than what the runs set aside for them: the difference is this payment's expense. */
 	readonly bonusShort = computed(() =>
 		(this.bonus.data()?.rows ?? []).filter((r) => r.restPaise > 0 && r.providedPaise < r.duePaise),

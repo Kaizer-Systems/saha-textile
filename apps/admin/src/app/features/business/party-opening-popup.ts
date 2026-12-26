@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayBefore } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
@@ -13,10 +14,6 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { openingProblem } from './opening-words';
 
 import type { LedgerSide, PartyOpeningKind, PartyOpenings } from '@saha-textile/contracts';
-
-/** The day before a day. */
-const dayBefore = (day: string): string =>
-	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 /**
  * "Add an opening balance" on a supplier's or a customer's page: one bill still unpaid, or money paid ahead, when the

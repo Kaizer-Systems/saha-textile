@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { addDays } from '@saha-textile/core-domain/days';
 import { injectMutation, injectQuery, injectQueryClient, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
@@ -11,7 +12,6 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import {
-	addDays,
 	clock,
 	countryName,
 	dayWords,

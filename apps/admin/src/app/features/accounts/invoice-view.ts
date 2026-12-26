@@ -9,9 +9,9 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, INVOICE_PRINTS, type InvoicePrint, InvoicesGateway } from '@core/accounts/invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
+import { dateWords, wordsOfDay } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
-import { apiProblem, openPdf, saveBlob, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { apiProblem, openPdf, saveBlob, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -71,13 +71,7 @@ export class InvoiceViewPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	when(iso: string): string {
@@ -92,9 +86,7 @@ export class InvoiceViewPage {
 
 	/** "Nov 2026" for the period check. */
 	month(yearMonth: string): string {
-		return dateWords(
-			new Date(`${yearMonth}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }),
-		);
+		return wordsOfDay(yearMonth, { month: 'short', year: 'numeric' });
 	}
 
 	/** Each check's line under its name, in words. */

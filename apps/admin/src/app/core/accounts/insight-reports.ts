@@ -1,3 +1,5 @@
+import { addDays, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
+
 import { yearStartMonth } from '@core/accounts/company-year';
 import { BUILDER_DIMENSIONS } from '@core/insights/insights-constants';
 
@@ -101,28 +103,19 @@ export function alignRows(
 	);
 }
 
-/* ------------------------------------------------------------ rows behind ---- */
-
-const dayAfter = (day: string, days: number) => {
-	const date = new Date(`${day}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + days);
-	return date.toISOString().slice(0, 10);
-};
-
 /**
  * The days a date group covers: a day, a week from Monday, a month, or a quarter or year of the company's books year
  * (owner lock, 12 Dec 2026: from Settings › Company's year start as `/me` sent it; `2026` is the year starting in 2026).
  */
 export function bucketRange(value: string, bucket: ReportBucket, startMonth = yearStartMonth()): [string, string] {
 	if (bucket === 'day') return [value, value];
-	if (bucket === 'week') return [value, dayAfter(value, 6)];
-	if (bucket === 'month') return [`${value}-01`, dayAfter(`${dayAfter(`${value}-28`, 4).slice(0, 7)}-01`, -1)];
+	if (bucket === 'week') return [value, addDays(value, 6)];
+	if (bucket === 'month') return [`${value}-01`, monthEnd(value)];
 	const fy = Number(value.slice(0, 4));
-	const monthStart = (months: number) =>
-		new Date(Date.UTC(fy, startMonth - 1 + months, 1)).toISOString().slice(0, 10);
-	if (bucket === 'fy') return [monthStart(0), dayAfter(monthStart(12), -1)];
+	const month = (months: number) => monthPlus(`${fy}-01`, startMonth - 1 + months);
+	if (bucket === 'fy') return [`${month(0)}-01`, monthEnd(month(11))];
 	const quarter = Number(value.slice(-1));
-	return [monthStart((quarter - 1) * 3), dayAfter(monthStart(quarter * 3), -1)];
+	return [`${month((quarter - 1) * 3)}-01`, monthEnd(month(quarter * 3 - 1))];
 }
 
 /** A condition that keeps rows whose field reads as a group's value. */

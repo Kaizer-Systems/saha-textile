@@ -3,9 +3,9 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 
-import { istToday } from '@core/counter/counter.gateway';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 
 import { quantityText } from './transfer-format';
@@ -216,7 +216,9 @@ export class RequestReviewPopup {
 	private readonly gateway = inject(TransfersGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly today = istToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly lastDay = addDays(this.today, NEEDED_BY_DAYS);
 	readonly start = signal<ReviewStart | null>(null);
 	/** The stores still to send: a sent one leaves the popup. */

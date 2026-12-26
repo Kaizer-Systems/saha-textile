@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
@@ -97,7 +98,9 @@ export class PaymentPopup {
 	readonly error = signal<string | null>(null);
 	readonly saving = signal(false);
 	readonly modes = PAYMENT_MODES;
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	/** Only a purchase entry's payment keeps a proof file. */
 	readonly takesProof = computed(() => {

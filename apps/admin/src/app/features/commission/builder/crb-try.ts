@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, effect, inject, input, output, signal 
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 
@@ -32,9 +33,6 @@ interface TryLine {
 	quantity: number;
 }
 
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Try it on a sale (picture c1, mark 5): real products at a shop on a sale date, worked out on the server with the
  * blocks as they stand, nothing saved. Each line shows its amount, the rule it took and the payroll month it reaches;
@@ -64,7 +62,7 @@ export class CrbTry {
 	/** The shop picked; the first shop until one is. */
 	private readonly pickedShop = signal('');
 	readonly locationId = computed(() => this.pickedShop() || String(this.shops()[0]?.value ?? ''));
-	readonly saleDate = signal(istToday());
+	readonly saleDate = signal(todayInIndia());
 	/** The salesman, for the salesman's conditions; the list is the counter's, so it needs the counter's permission. */
 	readonly canPickSalesman = computed(() => this.auth.permissions().includes('cash.count'));
 	readonly salesman = signal<CounterSalesman | null>(null);

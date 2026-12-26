@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -36,8 +37,7 @@ export const GSTR2B_MAX_BYTES = 1_000_000;
 
 /** Last month in India, `YYYY-MM`: the month whose 2B is out on the 14th. */
 export function lastMonth(now = new Date()): string {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+	return monthPlus(istDay(now), -1);
 }
 
 /** A row's taxable value and tax, as "₹2,420.00 + ₹121.00"; a dash when the side has none. */

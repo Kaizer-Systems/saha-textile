@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { monthEnd, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -45,10 +45,7 @@ export function reportTabFrom(fromRoute: unknown, fromQuery: string | null): Rep
 
 /** The first and last day of a month as `YYYY-MM-DD`, from `YYYY-MM`. */
 export function monthRange(month: string): { from: string; to: string } {
-	// Never-run fallback removed: split() always gives a first part, so the year is always there.
-	const [year, mon] = month.split('-').map(Number) as [number, number | undefined];
-	const last = new Date(Date.UTC(year, mon ?? 1, 0)).getUTCDate();
-	return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+	return { from: `${month}-01`, to: monthEnd(month) };
 }
 
 /** Enough of a stock row for the adjust popup, from an ageing row (i08 Write off). */
@@ -114,7 +111,9 @@ export class Reports {
 		reportTabFrom(this.route.snapshot.data['tab'], this.route.snapshot.queryParamMap.get('tab')),
 	);
 	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	/* ageing (i08) */
 	readonly band = signal<number | null>(null);

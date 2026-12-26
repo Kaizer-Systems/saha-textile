@@ -9,8 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
-import { dateWords } from '@core/i18n/date-language';
-import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
+import { apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
@@ -115,13 +114,7 @@ export class PaymentVoucherPage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return shortDate(iso);
 	}
 
 	async print(): Promise<void> {

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -46,8 +47,6 @@ export async function askTakeBackFiling(
 	return true;
 }
 
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * G8 Mark filed and lock, as a pop-up any return page opens: the ARN and day from the portal and its acknowledgement;
  * what it changes is listed (the month's books lock for the GSTIN, the filed figures are kept, the edit log). Closes
@@ -68,7 +67,7 @@ export class MarkFiledPopup {
 
 	readonly about = signal<MarkFiledStart | null>(null);
 	readonly arn = signal('');
-	readonly filedOn = signal(today());
+	readonly filedOn = signal(todayInIndia());
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly busy = signal(false);
 

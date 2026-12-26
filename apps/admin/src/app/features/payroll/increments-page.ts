@@ -3,9 +3,12 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, istDay } from '@saha-textile/core-domain/days';
+import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { yearStartMonth } from '@core/accounts/company-year';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -22,11 +25,9 @@ import type { ArrearsOn, EmployeeView, IncrementPlan, IncrementRowsInputValue } 
 
 type PlanKind = IncrementPlan['kind'];
 
-/** 1 April of the coming financial year, in India: where a cycle usually starts. */
+/** The first day of the company's coming books year, in India: where a cycle usually starts. */
 export function nextCycleStart(now = new Date()): string {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	const year = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() + 1 : ist.getUTCFullYear();
-	return `${year}-04-01`;
+	return dayAfter(financialYearOfDay(istDay(now), yearStartMonth()).to);
 }
 
 /** The brief's example bands (TCS's FY26 cycle as reported, rounded): a starting point, edited freely. */

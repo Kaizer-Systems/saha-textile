@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,6 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refusal = (code: string) => ({ error: { issues: [{ code, message: code }] } });
-const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const daysFrom = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -50,7 +50,7 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 		{ ledgerId: 'rent', locationId: 'l1', debitPaise: 2_500_000, creditPaise: 0, narration: 'Rent' },
 		{ ledgerId: 'cash', locationId: 'l1', debitPaise: 0, creditPaise: 2_500_000, narration: '' },
 	],
-	nextOn: daysFrom(istToday(), 3),
+	nextOn: daysFrom(todayInIndia(), 3),
 	lastMadeOn: null,
 	lastDraftId: null,
 	missedOn: [] as string[],
@@ -71,9 +71,9 @@ const ENTRIES = [
 		kind: 'payment',
 		every: 'monthEnd',
 		lines: unfilled,
-		nextOn: daysFrom(istToday(), 20),
+		nextOn: daysFrom(todayInIndia(), 20),
 	}),
-	entry('r3', { what: 'Accrued wages', reverseNextDay: true, active: false, nextOn: daysFrom(istToday(), 1) }),
+	entry('r3', { what: 'Accrued wages', reverseNextDay: true, active: false, nextOn: daysFrom(todayInIndia(), 1) }),
 ];
 const CHART = {
 	groups: [],
@@ -265,7 +265,7 @@ describe('adding and changing an entry', () => {
 			1,
 		]);
 		expect([recurring.reverseNextDay(), recurring.endOn(), recurring.active()]).toEqual([false, '', true]);
-		expect(recurring.startOn()).toBe(istToday());
+		expect(recurring.startOn()).toBe(todayInIndia());
 		expect(recurring.lines()).toHaveLength(2);
 		expect(modal('#rec_day')).not.toBeNull();
 		expect(modal('#rec_reverse')).not.toBeNull();
@@ -338,7 +338,7 @@ describe('adding and changing an entry', () => {
 			every: 'monthDay',
 			day: 1,
 			reverseNextDay: false,
-			startOn: istToday(),
+			startOn: todayInIndia(),
 			endOn: null,
 			active: true,
 			lines: [

@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { addDays } from '@saha-textile/core-domain/days';
 import { describe, expect, it } from 'vitest';
 
 import {
 	acrossZonesWords,
-	addDays,
 	cityOf,
 	clock,
 	clockName,

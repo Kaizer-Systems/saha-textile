@@ -4,6 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
+import { addDays } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +14,7 @@ import { InsightsGateway } from '@core/insights/insights.gateway';
 import { AuthStore } from '@core/state/auth.store';
 
 import { CalHeader } from './cal-header';
-import { addDays, daysBetween, monthOf, weekdayOf } from './calendar-model';
+import { daysThrough, monthOf, weekdayOf } from './calendar-model';
 import { OrgCalendar, type RosterPick, byCode, byRow, quarterMonths, unmarkedFirst } from './org-calendar';
 
 import type { AttendanceDay, AttendanceMonthGrid, AttendanceOverview } from '@saha-textile/contracts';
@@ -77,7 +78,7 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 			{ key: 'ML', name: 'Maternity leave', onRequest: true },
 		],
 		seasons: SEASONS,
-		days: daysBetween(ask.from, ask.to).map((day) => {
+		days: daysThrough(ask.from, ask.to).map((day) => {
 			const sunday = weekdayOf(day) === 6;
 			return {
 				day,
@@ -95,7 +96,7 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 				leave: day === '2026-10-07' ? { CL: 1 } : {},
 			};
 		}),
-		months: [...new Set(daysBetween(ask.from, ask.to).map(monthOf))].map((month) => ({
+		months: [...new Set(daysThrough(ask.from, ask.to).map(monthOf))].map((month) => ({
 			month,
 			locked: month <= '2026-11',
 			run: month === '2026-10' ? ('paid' as const) : month === '2026-11' ? ('posted' as const) : null,
@@ -107,7 +108,7 @@ function overview(ask: OverviewAsk): AttendanceOverview {
 const SHIFT = { key: 'DAY', name: 'Day shift', start: '10:30', end: '19:30', graceMinutes: 10 };
 /** A store's month: Rina in on the days she marked, Moumita without marks, Tapas on sick leave on 2 Dec. */
 function grid(month: string, locationId: string): AttendanceMonthGrid {
-	const days = daysBetween(`${month}-01`, `${month}-${month === '2026-11' ? '30' : '31'}`);
+	const days = daysThrough(`${month}-01`, `${month}-${month === '2026-11' ? '30' : '31'}`);
 	return {
 		month,
 		locationId,

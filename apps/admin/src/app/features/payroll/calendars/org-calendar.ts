@@ -17,6 +17,7 @@ import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia, addDays, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { tallyDay } from '@saha-textile/core-domain/payroll-rules';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -30,17 +31,15 @@ import { monthLabel, monthShortLabel } from '../payroll-format';
 import { CalHeader, type CalPerson, type CalView } from './cal-header';
 import { CalLegend, dimmed } from './cal-legend';
 import {
-	addDays,
 	dayChips,
 	dayOf,
 	dayRow,
-	daysBetween,
+	daysThrough,
 	firstOf,
 	frameFromGrid,
 	fyMonths,
 	istClock,
 	istMinutes,
-	lastOf,
 	legendChip,
 	legendLeave,
 	legendRows,
@@ -52,7 +51,6 @@ import {
 	rateDot,
 	recordOf,
 	shiftLine,
-	shiftMonth,
 	shortDay,
 	shortMonth,
 	shortSeason,
@@ -100,14 +98,12 @@ export const byRow = (a: DayRow, b: DayRow) =>
 	a.order - b.order || a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name);
 /** The panel's stores: those with days to answer first. */
 export const unmarkedFirst = (a: { unmarked: number }, b: { unmarked: number }) => b.unmarked - a.unmarked;
-
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 /** The financial year's quarter a day is in (April to June first), as its three months. */
 export function quarterMonths(day: string): string[] {
 	const m = Number(day.slice(5, 7));
 	const into = (m + 8) % 12;
-	const first = shiftMonth(monthOf(day), -(into % 3));
-	return [first, shiftMonth(first, 1), shiftMonth(first, 2)];
+	const first = monthPlus(monthOf(day), -(into % 3));
+	return [first, monthPlus(first, 1), monthPlus(first, 2)];
 }
 
 /** The quarter's and year's dots by the share who came in, and by the share on leave (P05, P06). */
@@ -180,7 +176,7 @@ export class OrgCalendar {
 	readonly t: Translate = (key, params) => this.transloco.translate(key, params);
 
 	readonly view = signal<CalView>('month');
-	readonly anchor = signal(istToday());
+	readonly anchor = signal(todayInIndia());
 	readonly picked = signal<string[]>([]);
 	readonly team = signal('');
 	/** The season picked: an id, '' for every season, null until one is picked (the season of the dates shown). */
@@ -200,7 +196,7 @@ export class OrgCalendar {
 			if (!/^\d{4}-\d{2}$/.test(month)) return;
 			untracked(() => {
 				if (monthOf(this.anchor()) !== month)
-					this.anchor.set(month === monthOf(istToday()) ? istToday() : firstOf(month));
+					this.anchor.set(month === monthOf(todayInIndia()) ? todayInIndia() : firstOf(month));
 			});
 		});
 		const tick = setInterval(() => this.now.set(new Date()), 60_000);
@@ -221,14 +217,14 @@ export class OrgCalendar {
 			}
 			case 'quarter': {
 				const [first, , last] = quarterMonths(a) as [string, string, string];
-				return { from: firstOf(first), to: lastOf(last) };
+				return { from: firstOf(first), to: monthEnd(last) };
 			}
 			case 'year': {
 				const months = fyMonths(a);
-				return { from: firstOf(months[0] as string), to: lastOf(months[11] as string) };
+				return { from: firstOf(months[0] as string), to: monthEnd(months[11] as string) };
 			}
 			case 'custom':
-				return this.custom() ?? { from: firstOf(monthOf(a)), to: lastOf(monthOf(a)) };
+				return this.custom() ?? { from: firstOf(monthOf(a)), to: monthEnd(monthOf(a)) };
 			default: {
 				const weeks = monthWeeks(monthOf(a));
 				return { from: (weeks[0] as string[])[0] as string, to: (weeks.at(-1) as string[])[6] as string };
@@ -277,7 +273,7 @@ export class OrgCalendar {
 		enabled: this.salesShown(),
 	}));
 
-	readonly today = computed(() => this.overview.data()?.today ?? istToday());
+	readonly today = computed(() => this.overview.data()?.today ?? todayInIndia());
 	readonly places = computed(() => new Map((this.stores.data() ?? []).map((s) => [s.id, s.name] as const)));
 	readonly leaveNames = computed(
 		() => new Map((this.overview.data()?.leaveTypes ?? []).map((l) => [l.key, l.name] as const)),
@@ -445,7 +441,7 @@ export class OrgCalendar {
 			};
 		});
 	});
-	readonly weekDays = computed(() => daysBetween(this.range().from, this.range().to));
+	readonly weekDays = computed(() => daysThrough(this.range().from, this.range().to));
 	readonly weekRows = computed(() => {
 		this.words();
 		const days = this.weekDays();
@@ -649,7 +645,7 @@ export class OrgCalendar {
 
 	/** Under a small month's name, the month's own season, whichever is picked (P05, P06). */
 	private seasonLine(month: string): Season | null {
-		return this.seasons().find((s) => s.to >= firstOf(month) && s.from <= lastOf(month)) ?? null;
+		return this.seasons().find((s) => s.to >= firstOf(month) && s.from <= monthEnd(month)) ?? null;
 	}
 
 	private dots(month: string) {
@@ -684,14 +680,14 @@ export class OrgCalendar {
 			const view = this.view();
 			if (view === 'day') this.anchor.set(addDays(a, step));
 			else if (view === 'week') this.anchor.set(addDays(a, 7 * step));
-			else if (view === 'quarter') this.anchor.set(firstOf(shiftMonth(monthOf(a), 3 * step)));
-			else if (view === 'year') this.anchor.set(firstOf(shiftMonth(monthOf(a), 12 * step)));
+			else if (view === 'quarter') this.anchor.set(firstOf(monthPlus(monthOf(a), 3 * step)));
+			else if (view === 'year') this.anchor.set(firstOf(monthPlus(monthOf(a), 12 * step)));
 			else if (view === 'custom') {
 				const { from, to } = this.range();
-				const length = daysBetween(from, to).length;
+				const length = daysThrough(from, to).length;
 				this.custom.set({ from: addDays(from, length * step), to: addDays(to, length * step) });
 				this.anchor.set(addDays(from, length * step));
-			} else this.anchor.set(firstOf(shiftMonth(monthOf(a), step)));
+			} else this.anchor.set(firstOf(monthPlus(monthOf(a), step)));
 		}
 		this.monthChange.emit(monthOf(this.anchor()));
 	}

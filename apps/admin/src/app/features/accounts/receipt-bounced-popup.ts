@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
@@ -189,7 +190,9 @@ export class ReceiptBouncedPopup {
 
 	readonly ask = signal<BouncedAsk | null>(null);
 	/** Today in India: a cheque is never returned after it. */
-	readonly today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly returnedOn = signal(this.today);
 	readonly reason = signal('');
 	readonly charging = signal(false);

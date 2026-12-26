@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -28,9 +29,6 @@ import type {
 	PaymentTakenAt,
 	SupplierListResponse,
 } from '@saha-textile/contracts';
-
-/** The day in India, for a bank's "from" date. */
-const indiaToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** The kinds staff can give a new method (R9-D1); gateways live on their own tab. */
 export const NEW_METHOD_KINDS: readonly PaymentMethodKind[] = ['cash', 'bankTransfer', 'upi', 'card', 'cashOnDelivery'];
@@ -94,11 +92,11 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
 	ownCharges: false,
 	charges: {},
 	bankId: '',
-	bankFrom: indiaToday(),
+	bankFrom: todayInIndia(),
 	used: false,
 	system: false,
 	isDefault: false,
-	movesOn: indiaToday(),
+	movesOn: todayInIndia(),
 });
 
 /**
@@ -366,7 +364,7 @@ export class PaymentMethodsPage {
 
 	/** A bank of its own, from today unless another day is typed (a change asks the day it applies from). */
 	chooseOwnBank(): void {
-		this.newBank.set({ bankId: '', from: indiaToday() });
+		this.newBank.set({ bankId: '', from: todayInIndia() });
 	}
 
 	edit(row: PaymentMethodRowView): void {
@@ -392,11 +390,11 @@ export class PaymentMethodsPage {
 			ownCharges: !!row.charges,
 			charges: { ...(row.charges ?? {}) },
 			bankId: '',
-			bankFrom: indiaToday(),
+			bankFrom: todayInIndia(),
 			used: row.used,
 			system: !!row.systemKey,
 			isDefault: !!row.defaultAt?.length,
-			movesOn: indiaToday(),
+			movesOn: todayInIndia(),
 		});
 		revealOpened(document, 'pm_form_name');
 	}

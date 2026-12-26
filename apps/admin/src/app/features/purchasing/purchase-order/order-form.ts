@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays, billRateFor, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
@@ -186,7 +187,9 @@ export class OrderForm {
 	readonly dirty = signal(false);
 	readonly touched = signal(false);
 	readonly conflict = signal<string | null>(null);
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 	/** The GST rate of each HSN today, for the estimate (the entry form reads the same list on the bill's date). */
 	private readonly hsnRates = injectQuery(() => ({
 		queryKey: ['gst-hsn-rates', this.today],

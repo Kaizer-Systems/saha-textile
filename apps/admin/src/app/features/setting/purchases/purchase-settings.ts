@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -111,7 +112,9 @@ export class PurchaseSettings {
 
 	readonly steps = PURCHASE_STEPS;
 	readonly limits = NUMBER_LIMITS;
-	readonly today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: STOCK_KEYS.settings,

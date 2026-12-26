@@ -3,11 +3,11 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { requestKey, rupees } from '@core/purchasing/purchasing-format';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -152,7 +152,9 @@ export class MoneyAheadPopup {
 	private readonly gateway = inject(PartyOpeningsGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	private readonly businessId = signal('');
 	readonly name = signal('');
 	readonly side = signal<'payable' | 'receivable'>('payable');
@@ -161,7 +163,7 @@ export class MoneyAheadPopup {
 	readonly papers = signal<readonly AheadPaper[]>([]);
 	readonly paperId = signal('');
 	readonly amount = signal('');
-	readonly date = signal(indiaToday());
+	readonly date = signal(todayInIndia());
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	/** This form's own key, sent with every press: the money is used once. */

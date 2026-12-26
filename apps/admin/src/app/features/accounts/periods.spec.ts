@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -234,7 +235,7 @@ describe('Accounts › Periods and locks', () => {
 		await Promise.resolve();
 		expect(page.modalOpen()).toBe(false);
 		page.open(template);
-		const current = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const current = todayInIndia().slice(0, 7);
 		expect(page.lockMonth()).toBe(months.slice(12).includes(current) ? current : '2026-04');
 		page.year.set('last');
 		page.open(template);

@@ -3,7 +3,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { daysBetween, istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
+import { daysBetween } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -80,7 +81,9 @@ export class OrderView {
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<'lines' | 'activity'>('lines');
 	readonly steps = ORDER_STEPS;
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.orders, 'one', this.id()],

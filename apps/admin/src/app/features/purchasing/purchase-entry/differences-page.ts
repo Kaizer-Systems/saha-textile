@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -11,11 +12,6 @@ import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-/**
- * India's date today, and the first day of the books year a day falls in: the year starts in the company's own month
- * (Settings › Company, as `/me` sent it); no month is written here.
- */
-const today = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 export function yearStart(day: string, startMonth = yearStartMonth()): string {
 	return financialYearOfDay(day, startMonth).from;
 }
@@ -33,8 +29,8 @@ export class DifferencesPage {
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly to = signal(today());
-	readonly from = signal(yearStart(today()));
+	readonly to = signal(todayInIndia());
+	readonly from = signal(yearStart(todayInIndia()));
 	readonly rows = injectQuery(() => {
 		const query = { from: this.from(), to: this.to() };
 		return {

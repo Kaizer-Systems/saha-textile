@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -14,9 +15,6 @@ import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import type { Ledger, TransferView } from '@saha-textile/contracts';
-
-/** The day of a moment in India, `YYYY-MM-DD`. */
-const istDayOf = (at: number): string => new Date(at + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * "Carrier paid", on a transfer received short with a claim on the carrier: how much of the claim still open came in,
@@ -37,7 +35,7 @@ export class ClaimPaidPopup {
 
 	readonly transfer = signal<TransferView | null>(null);
 	readonly amount = signal('');
-	readonly receivedOn = signal(istDayOf(Date.now()));
+	readonly receivedOn = signal(todayInIndia());
 	readonly ledgerId = signal('');
 	readonly reference = signal('');
 	readonly into = signal<readonly Ledger[]>([]);
@@ -45,13 +43,15 @@ export class ClaimPaidPopup {
 	readonly noLedgers = signal<NoLedgers | null>(null);
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
-	readonly today = istDayOf(Date.now());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly open = computed(() => this.transfer()?.carrierClaim?.openINR ?? 0);
 	/** The day the pieces were found missing: the carrier can't have paid before it. */
 	readonly from = computed(() => {
 		const step = this.transfer()?.timeline.find((s) => s.status === 'received_short');
-		return step ? istDayOf(Date.parse(step.at)) : '';
+		return step ? istDay(step.at) : '';
 	});
 	private readonly value = computed(() => parseRupees(this.amount()));
 	readonly amountProblem = computed(() => {

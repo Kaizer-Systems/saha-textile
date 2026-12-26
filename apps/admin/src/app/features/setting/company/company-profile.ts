@@ -9,6 +9,7 @@ import {
 	kindEffects,
 	partnerRemunerationLimitINR,
 } from '@saha-textile/core-domain/company';
+import { dayBefore } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -197,7 +198,7 @@ export class CompanyProfileSettings {
 		if (!form || !day || (form.deedFrom !== null && day <= form.deedFrom)) return;
 		const kept: PartnerDeed = {
 			from: form.deedFrom,
-			to: new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10),
+			to: dayBefore(day),
 			interestBasis: form.interestBasis,
 			lossYearCharges: form.lossYearCharges,
 			partners: form.partners.map((p) => ({

@@ -799,7 +799,6 @@ describe('Stock reports (i08–i10)', () => {
 		expect(reportTabFrom(undefined, 'nope')).toBe('ageing');
 		expect(reportTabFrom(undefined, null)).toBe('ageing');
 		expect(monthRange('2026-02')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
-		expect(monthRange('bad').to).toMatch(/^bad-/);
 	});
 
 	it('ticks ageing rows into a sale, writes off and returns, and exports each report', async () => {

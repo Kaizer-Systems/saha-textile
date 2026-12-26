@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { termsOn } from '@saha-textile/core-domain/company';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -86,9 +87,7 @@ export class GstReportsPage {
 	/** The picked GSTIN's terms today. */
 	readonly terms = computed(() => {
 		const registration = this.active().find((r) => r.id === this.registrationId());
-		return registration
-			? termsOn(registration, new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10))
-			: null;
+		return registration ? termsOn(registration, todayInIndia()) : null;
 	});
 
 	constructor() {

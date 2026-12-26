@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -12,7 +13,6 @@ import { apiIssueParams, apiProblem, requestKey } from '@core/purchasing/purchas
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -192,14 +192,16 @@ export class SupplierPrepayPopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly modes = PAYMENT_MODES;
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly step = signal<PrepayStep>('advance');
 	readonly supplierId = signal('');
 	readonly name = signal('');
 	/** "Used this month": what is still prepaid, the most that can be moved. */
 	readonly left = signal(0);
 	readonly amount = signal('');
-	readonly date = signal(indiaToday());
+	readonly date = signal(todayInIndia());
 	readonly mode = signal<PaymentMode>('bank_transfer');
 	readonly paidFrom = signal('');
 	readonly reference = signal('');

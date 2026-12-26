@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayAfter, istDay, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -20,8 +21,7 @@ export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
 
 /** The first day of next month in India: where a revision usually starts. */
 export function nextMonthStart(now = new Date()): string {
-	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
-	return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+	return dayAfter(monthEnd(istDay(now)));
 }
 
 /**

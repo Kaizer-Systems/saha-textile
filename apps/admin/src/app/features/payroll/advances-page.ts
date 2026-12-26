@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { hasLeft, wasGiven } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
@@ -25,8 +26,6 @@ import { monthLabel, payrollRefusal } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
 
 import type { AdvanceSchedule, PayrollOverpayment } from '@saha-textile/contracts';
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * What was paid over, as a first figure for the form: the month's net pay for the days paid beyond the days employed,
@@ -94,7 +93,7 @@ export class AdvancesPage {
 		const chart = this.chart.data();
 		return chart ? payingFrom(chart) : [];
 	});
-	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !hasLeft(e, istToday())));
+	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !hasLeft(e, todayInIndia())));
 
 	/** The list's two tabs: advances given, and money paid over for months already run. */
 	readonly tab = signal<'advances' | 'paid_over'>('advances');
@@ -109,7 +108,7 @@ export class AdvancesPage {
 	readonly settle = signal({
 		how: 'collected' as 'collected' | 'written_off',
 		amountINR: 0,
-		on: istToday(),
+		on: todayInIndia(),
 		ledgerId: '',
 		reason: '',
 	});
@@ -130,7 +129,7 @@ export class AdvancesPage {
 	/** Whether a person's last day is behind them; someone working their notice is paid and recovered from as before. */
 	gone(employeeId: string): boolean {
 		const e = this.person(employeeId);
-		return !!e && hasLeft(e, istToday());
+		return !!e && hasLeft(e, todayInIndia());
 	}
 
 	/** What someone who has left still owes (an advance, a loan or money paid over): received back or written off. */
@@ -168,7 +167,7 @@ export class AdvancesPage {
 		const left = this.owedAfterLeaving(o.employeeId);
 		this.settling.set({ employeeId: o.employeeId, name: o.name, left: left > 0 });
 		const amountINR = (left || this.owedInCash(o.employeeId)) / 100;
-		this.settle.set({ how: 'collected', amountINR, on: istToday(), ledgerId: '', reason: '' });
+		this.settle.set({ how: 'collected', amountINR, on: todayInIndia(), ledgerId: '', reason: '' });
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
@@ -232,7 +231,7 @@ export class AdvancesPage {
 	readonly form = signal({
 		employeeId: '',
 		amountINR: 0,
-		givenOn: istToday(),
+		givenOn: todayInIndia(),
 		ledgerId: '',
 		perMonthINR: 0,
 		note: '',
@@ -260,7 +259,7 @@ export class AdvancesPage {
 		this.form.set({
 			employeeId: this.employeeId(),
 			amountINR: 0,
-			givenOn: istToday(),
+			givenOn: todayInIndia(),
 			ledgerId: '',
 			perMonthINR: 0,
 			note: '',

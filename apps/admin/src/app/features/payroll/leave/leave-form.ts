@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia, addDays, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -13,13 +14,11 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { weekdayShort } from '../attendance-words';
 import {
-	addDays,
 	frameOf,
 	istMinutes,
 	leaveLook,
 	monthOf,
 	monthWeeks,
-	shiftMonth,
 	shortDay,
 	type Translate,
 } from '../calendars/calendar-model';
@@ -45,7 +44,6 @@ import {
 
 import type { LeaveFormType, LeaveFormView, LeavePart, LeavePick } from '@saha-textile/contracts';
 
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const daysFrom = (from: string, to: string) => {
 	const [a, b] = from <= to ? [from, to] : [to, from];
 	const out: string[] = [];
@@ -104,7 +102,7 @@ export class LeaveForm {
 	readonly picks = signal<readonly LeavePick[]>([]);
 	readonly leaveKey = signal('');
 	readonly reason = signal('');
-	readonly month = signal(monthOf(istToday()));
+	readonly month = signal(monthOf(todayInIndia()));
 	/** A whole-day type picked after halves were: the halves turned into whole days, and the line says why. */
 	readonly halvesReset = signal(false);
 
@@ -240,7 +238,7 @@ export class LeaveForm {
 
 	readonly monthName = computed(() => monthLabel(this.month(), this.lang()));
 	moveMonth(step: -1 | 1): void {
-		this.month.set(shiftMonth(this.month(), step));
+		this.month.set(monthPlus(this.month(), step));
 	}
 	readonly weekdays = [1, 2, 3, 4, 5, 6, 0] as const;
 
@@ -471,7 +469,7 @@ export class LeaveForm {
 		const mine = data.outcome === 'self';
 		return data.requests.map((r) => {
 			const days = r.days.reduce((sum, d) => sum + (d.part === 'full' ? 1 : 0.5), 0);
-			const on = shortDay(istToday(new Date(r.askedAt)));
+			const on = shortDay(todayInIndia(new Date(r.askedAt)));
 			return {
 				id: r.id,
 				key: r.leaveKey,

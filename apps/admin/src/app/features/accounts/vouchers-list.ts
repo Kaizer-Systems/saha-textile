@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -23,8 +24,6 @@ import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
 
 import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts';
-
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** Accounts › Vouchers (accounts brief A, Q3, Q4): every voucher in a period, by kind, with a search. */
 @Component({
@@ -68,7 +67,7 @@ export class VouchersListPage {
 			firstValueFrom(
 				this.gateway.vouchers({
 					from: this.range().from ?? '2000-01-01',
-					to: this.range().to ?? today(),
+					to: this.range().to ?? todayInIndia(),
 					kinds: this.kind() ? [this.kind() as VoucherKind] : [],
 					search: this.search().trim(),
 					page: this.page(),

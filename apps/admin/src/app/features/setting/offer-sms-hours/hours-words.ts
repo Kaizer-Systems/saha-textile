@@ -1,6 +1,8 @@
 import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { addDays } from '@saha-textile/core-domain/days';
+
 import { dateWords } from '@core/i18n/date-language';
 
 import type {
@@ -41,11 +43,6 @@ export function dayWords(date: string, format = 'd MMM y'): string {
 	return dateWords(
 		formatDate(date.length === 7 ? `${date}-01` : date, date.length === 7 ? 'MMM y' : format, 'en-US'),
 	);
-}
-
-/** The day after (or some days from) an ISO date. */
-export function addDays(date: string, days: number): string {
-	return new Date(Date.parse(`${date}T00:00:00.000Z`) + days * DAY * MINUTE_MS).toISOString().slice(0, 10);
 }
 
 /** A country's name in the admin's language, by its own list of names. */

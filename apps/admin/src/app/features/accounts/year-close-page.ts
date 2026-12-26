@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
@@ -230,7 +231,9 @@ export class YearClosePage {
 	readonly finalOn = signal('');
 	readonly finalReference = signal('');
 	/** Today in India: a finalising paper is never dated after it. */
-	readonly today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly basisOptions = computed<Select2Data>(() =>
 		FINAL_BASES.map((basis) => ({
 			value: basis,

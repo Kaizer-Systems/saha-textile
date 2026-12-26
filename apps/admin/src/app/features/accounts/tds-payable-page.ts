@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -28,9 +29,6 @@ const INSTALL_FIXES = new Set([
 	'tds_salary_section_not_installed',
 	'income_tax_year_not_installed',
 ]);
-
-/** India's date today. */
-const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /**
  * The TDS return period today falls in (`2026-Q3`), among the periods the API offers: it reads income tax's year and
@@ -73,7 +71,9 @@ export class TdsPayablePage {
 	/** A row by its month, section, line and payees: one month and section can have several. */
 	readonly rowKey = (row: TdsPayableRow) =>
 		[row.month, row.code, row.line?.code, row.payee, row.unplaced && 'unplaced'].filter(Boolean).join('_');
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly rows = injectQuery(() => ({
 		queryKey: TDS_KEYS.payable,
 		queryFn: () => firstValueFrom(this.gateway.payable()),

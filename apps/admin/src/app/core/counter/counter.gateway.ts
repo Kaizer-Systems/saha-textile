@@ -30,11 +30,6 @@ export const COUNTER_KEYS = {
 	commission: (locationId: string | null) => ['counter', 'commission', locationId] as const,
 };
 
-/** Today in India, as the counter's day. */
-export function istToday(now = new Date()): string {
-	return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-}
-
 /** Counter mode (accounts brief P1, P2): where a person sells, scans, the priced items, the sale and its print. */
 @Injectable({ providedIn: 'root' })
 export class CounterGateway {

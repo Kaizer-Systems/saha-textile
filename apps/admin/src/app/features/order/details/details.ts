@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { smsDestination } from '@saha-textile/core-domain/order-rules';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
@@ -1619,7 +1620,7 @@ export class Details {
 						firstValueFrom(
 							this.gateway.markReceived(order.id, payment.id, {
 								reference,
-								receivedOn: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
+								receivedOn: todayInIndia(),
 								bookOn,
 								revision: order.revision,
 							}),

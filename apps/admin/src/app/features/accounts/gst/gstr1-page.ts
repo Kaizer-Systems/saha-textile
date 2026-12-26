@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -40,7 +41,6 @@ export type GstStep = (typeof GST_STEPS)[number];
 const REACHED: Record<GstReturnDraft['status'], number> = { prepared: 0, checked: 1, approved: 2, filed: 4 };
 /** Tables whose tick says what was checked (G4's Checks column). */
 const TICKS = new Set(['4A', '12', '13']);
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** A step pill's icon: done, the one being waited for, or still ahead. */
 export function stepIcon(status: GstReturnDraft['status'], index: number): string {
@@ -102,7 +102,7 @@ export class Gstr1Page {
 		),
 	);
 	readonly arn = signal('');
-	readonly filedOn = signal(today());
+	readonly filedOn = signal(todayInIndia());
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	/** The month as words, "November 2026". */
 	readonly monthName = computed(() => {
@@ -198,7 +198,7 @@ export class Gstr1Page {
 		enabled: this.payOpen(),
 	}));
 	readonly payFrom = signal('');
-	readonly paidOn = signal(today());
+	readonly paidOn = signal(todayInIndia());
 	readonly challan = signal('');
 	private payModal: NgbModalRef | null = null;
 	/** A payment return, approved, not yet paid here. */
@@ -294,7 +294,7 @@ export class Gstr1Page {
 	/** G8: the Mark filed pop-up, as on Periods and locks. */
 	openFile(template: TemplateRef<unknown>): void {
 		this.arn.set('');
-		this.filedOn.set(today());
+		this.filedOn.set(todayInIndia());
 		this.acknowledgement.set(null);
 		this.fileModal = this.modals.open(template, { centered: true });
 	}

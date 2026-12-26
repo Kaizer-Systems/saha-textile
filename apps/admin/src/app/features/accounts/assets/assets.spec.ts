@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayBefore } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +26,6 @@ import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './as
 import { AssetsRegisterPage, bookValue } from './assets-register';
 import { DepreciationPage, thisMonth } from './depreciation-page';
 import { firstMonthOn } from './first-month-policy';
-import { dayBefore } from './register-tie';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 

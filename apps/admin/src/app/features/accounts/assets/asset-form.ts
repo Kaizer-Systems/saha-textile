@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { dayBefore, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -23,7 +24,6 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
 import { AssetLeaving } from './asset-leaving';
 import { assetProblem } from './asset-problem';
-import { dayBefore } from './register-tie';
 
 import type { ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
 
@@ -61,8 +61,6 @@ export function assetCostLedgers(chart: ChartOfAccounts): { value: string; label
 export function monthlySlm(costINR: number, residualINR: number, lifeMonths: number): number {
 	return lifeMonths > 0 ? Math.round(((costINR - residualINR) * 100) / lifeMonths) : 0;
 }
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Add or change a fixed asset (accounts brief R2, R4): the kind sets the presets (Schedule II life, 5% residual, the
@@ -136,7 +134,7 @@ export class AssetFormPage {
 	readonly categoryKey = signal('furniture');
 	readonly locationId = signal('');
 	readonly cost = signal(0);
-	readonly putToUseOn = signal(istToday());
+	readonly putToUseOn = signal(todayInIndia());
 	readonly method = signal<'slm' | 'wdv'>('slm');
 	readonly lifeMonths = signal(120);
 	readonly residual = signal(0);

@@ -1,6 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { addDays } from '@saha-textile/core-domain/days';
 import { daysOfMonth } from '@saha-textile/core-domain/payroll-rules';
 
 import type { AttendanceMonthGrid } from '@saha-textile/contracts';
@@ -89,9 +90,6 @@ export function calendarCells(grid: AttendanceMonthGrid | undefined, month: stri
 	});
 }
 
-const shifted = (day: string, n: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-
 /**
  * N5: the month in weeks, Monday first; payfix: the places before the 1st and after the last day hold the days of the
  * months either side, faded, so no week is half empty.
@@ -103,10 +101,10 @@ export function calendarWeeks(cells: readonly CalendarCell[]): CalendarCell[][] 
 	const lead = (new Date(`${first.day}T00:00:00Z`).getUTCDay() + 6) % 7;
 	const outside = (day: string): CalendarCell => ({ day, number: Number(day.slice(8)), kind: 'outside', label: '' });
 	const all: CalendarCell[] = [
-		...Array.from({ length: lead }, (_, i) => outside(shifted(first.day, i - lead))),
+		...Array.from({ length: lead }, (_, i) => outside(addDays(first.day, i - lead))),
 		...cells,
 	];
-	for (let n = 1; all.length % 7; n += 1) all.push(outside(shifted(last.day, n)));
+	for (let n = 1; all.length % 7; n += 1) all.push(outside(addDays(last.day, n)));
 	return Array.from({ length: all.length / 7 }, (_, w) => all.slice(w * 7, w * 7 + 7));
 }
 

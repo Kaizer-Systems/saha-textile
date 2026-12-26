@@ -2,8 +2,10 @@ import { Component, inject, input, output, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { indiaMoment } from '@saha-textile/core-domain/days';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { utcToIstInput } from '@core/i18n/ist-time';
 import { LanguageNamePipe } from '@shared/pipes/language.pipes';
 
 import {
@@ -219,11 +221,10 @@ export class PbSectionForm {
 
 /** An ISO time as `YYYY-MM-DDTHH:mm` in India time, for a datetime-local field. */
 export function toLocalInput(iso: string): string {
-	const india = new Date(Date.parse(iso) + 330 * 60_000);
-	return india.toISOString().slice(0, 16);
+	return utcToIstInput(iso);
 }
 
 /** A datetime-local value read as India time, as an ISO time in UTC. */
 export function fromLocalInput(value: string): string {
-	return new Date(Date.parse(`${value}:00.000Z`) - 330 * 60_000).toISOString();
+	return indiaMoment(value.slice(0, 10), value.slice(11, 16));
 }

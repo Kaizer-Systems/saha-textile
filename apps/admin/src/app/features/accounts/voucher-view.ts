@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -23,8 +24,6 @@ import { rupees } from './ledger-helpers';
 import { historySteps } from './voucher-history';
 
 import type { JournalVoucher } from '@saha-textile/contracts';
-
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * The admin page of each document that undoes or corrects its own entry (E3, the allow-list in core's
@@ -150,7 +149,7 @@ export class VoucherViewPage {
 	/** The API turns an entry round for an Administrator only, so Reverse shows to nobody else. */
 	readonly canReverse = computed(() => this.canPost() && this.auth.administrator());
 	readonly reversing = signal(false);
-	readonly reverseDate = signal(today());
+	readonly reverseDate = signal(todayInIndia());
 	readonly reason = signal('');
 	readonly busy = signal(false);
 	private readonly key = `rev-${crypto.randomUUID()}`;
@@ -212,7 +211,7 @@ export class VoucherViewPage {
 
 	/** Opens the reversal: on the books' eve for an entry older than the books, today for any other. */
 	startReversal(): void {
-		this.reverseDate.set(this.eve() ?? today());
+		this.reverseDate.set(this.eve() ?? todayInIndia());
 		this.reversing.set(true);
 	}
 

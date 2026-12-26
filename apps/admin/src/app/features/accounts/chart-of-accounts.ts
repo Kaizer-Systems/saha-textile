@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -19,9 +20,6 @@ import { type ChartNode, chartTree, drCr } from './ledger-helpers';
 import { MoneyLandingCard } from './money-landing-card';
 
 import type { Ledger } from '@saha-textile/contracts';
-
-/** The day in India, for "balances today". */
-const indiaToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 type Editing =
 	| { kind: 'group'; name: string; parentId: string }
@@ -53,7 +51,9 @@ export class ChartOfAccountsPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,

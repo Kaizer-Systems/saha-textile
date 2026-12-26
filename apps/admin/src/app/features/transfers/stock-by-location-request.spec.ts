@@ -6,13 +6,13 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { istToday } from '@core/counter/counter.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
@@ -393,7 +393,7 @@ describe('the request review (§8b)', () => {
 		page.open({ toId: 'mad', toName: 'Madhyamgram', stores: stores() });
 		await settle(fixture);
 		expect(fixture.nativeElement.querySelector('#tr_review_bar')).not.toBeNull();
-		expect(page.today).toBe(istToday());
+		expect(page.today).toBe(todayInIndia());
 		expect(NEEDED_BY_DAYS).toBe(30);
 		expect(page.lastDay > page.today).toBe(true);
 		expect(page.blockWords(stores()[0] as AskedStore)).toBe('tr_review_block');
@@ -483,8 +483,8 @@ describe('the request review (§8b)', () => {
 
 	it('keeps the single request popup’s Needed by within the same days', () => {
 		const { page } = mount(RequestPopup, { request: vi.fn() });
-		expect(page.today).toBe(istToday());
-		expect(page.lastDay).toBe(addDays(istToday(), NEEDED_BY_DAYS));
+		expect(page.today).toBe(todayInIndia());
+		expect(page.lastDay).toBe(addDays(todayInIndia(), NEEDED_BY_DAYS));
 	});
 });
 

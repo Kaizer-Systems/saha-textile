@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
@@ -461,7 +462,7 @@ export class Gstr3bPage {
 		enabled: this.postOpen(),
 	}));
 	readonly payFrom = signal('');
-	readonly paidOn = signal(new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10));
+	readonly paidOn = signal(todayInIndia());
 	readonly challan = signal('');
 	private postModal: NgbModalRef | null = null;
 	/** Posting waits for the CA's approval and happens once. */

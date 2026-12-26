@@ -1,3 +1,5 @@
+import { addDays, daysBetween, monthEnd } from '@saha-textile/core-domain/days';
+
 import { type ChartTokens, inkOn, withAlpha } from '@core/insights/chart-tokens';
 import { STATE_TILES } from '@core/insights/insights-constants';
 
@@ -480,13 +482,12 @@ export function stockOuts(
 	lang: string,
 	narrow: boolean,
 ): Option {
-	const start = Date.parse(`${data.from}T00:00:00Z`);
-	const dayOf = (day: string) => Math.round((Date.parse(`${day}T00:00:00Z`) - start) / 86_400_000);
+	const dayOf = (day: string) => daysBetween(data.from, day);
 	const total = dayOf(data.to) + 1;
 	const marks = data.items.flatMap((item, row) =>
 		item.runs.map((run) => ({ value: [row, dayOf(run.from), dayOf(run.to), run.from, run.to] })),
 	);
-	const label = (day: number) => dayLabel(new Date(start + day * 86_400_000).toISOString().slice(0, 10), w);
+	const label = (day: number) => dayLabel(addDays(data.from, day), w);
 	return base(t, {
 		grid: { left: 4, right: 4, top: 24, bottom: 4, containLabel: true },
 		tooltip: tip(t, {
@@ -1026,10 +1027,8 @@ export function monthKindFigures(data: MonthKinds, unit: MonthKindsUnit): number
 
 /** The first and last day of one month within the dates picked (the page may start or end mid-month). */
 export function monthWithin(month: string, range: InsightRange): InsightRange {
-	const year = Number(month.slice(0, 4));
-	const last = new Date(Date.UTC(year, Number(month.slice(5, 7)), 0)).getUTCDate();
 	const from = `${month}-01`;
-	const to = `${month}-${String(last).padStart(2, '0')}`;
+	const to = monthEnd(month);
 	return { from: from < range.from ? range.from : from, to: to > range.to ? range.to : to };
 }
 

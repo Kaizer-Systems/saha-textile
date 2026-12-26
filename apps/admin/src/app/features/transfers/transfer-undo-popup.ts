@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
@@ -13,9 +14,6 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 import { quantityText } from './transfer-format';
 
 import type { StockTransfer, TransferUndoChecks, TransferView } from '@saha-textile/contracts';
-
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * B7-ED5 (brief "Refunds, fees and draft entries", round 7, approved as drawn 22 Dec 2026): Cancel the transfer while it
@@ -35,7 +33,7 @@ export class TransferUndoPopup {
 
 	readonly transfer = signal<TransferView | null>(null);
 	readonly how = signal<'never_left' | 'returned'>('never_left');
-	readonly cameBackOn = signal(istToday());
+	readonly cameBackOn = signal(todayInIndia());
 	readonly vehicle = signal('');
 	readonly reason = signal('');
 	readonly checks = signal<TransferUndoChecks | null>(null);
@@ -44,7 +42,7 @@ export class TransferUndoPopup {
 	readonly dayShown = (day: string): string => shortDate(day);
 
 	/** The day the books date the undo: today when the goods never left, else the day they came back. */
-	readonly day = computed(() => (this.how() === 'never_left' ? istToday() : this.cameBackOn()));
+	readonly day = computed(() => (this.how() === 'never_left' ? todayInIndia() : this.cameBackOn()));
 	/** "+2 ST-SEM-3001-3001-base", one per line. */
 	readonly items = computed(() =>
 		(this.transfer()?.lines ?? []).map((l) => `+${quantityText(l.quantity, l.soldBy)} ${l.sku}`).join(', '),

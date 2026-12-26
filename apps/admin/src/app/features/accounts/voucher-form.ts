@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angul
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	editTaxLines,
 	taxHeadOf,
@@ -35,7 +36,6 @@ import type {
 	VoucherKind,
 } from '@saha-textile/contracts';
 
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blankRow = (locationId = ''): JournalRow => ({ ledgerId: '', locationId, debit: '', credit: '', narration: '' });
 /** Paise as the rupees a box shows: blank for none. */
 const typed = (paise: number): string => (paise ? String(paise / 100) : '');
@@ -62,7 +62,7 @@ export function bankLineStart(
 	const locationId = params.get('location') ?? '';
 	return {
 		kind: into ? 'receipt' : 'payment',
-		date: params.get('date') ?? today(),
+		date: params.get('date') ?? todayInIndia(),
 		narration: params.get('narration') ?? '',
 		rows: [
 			{
@@ -146,7 +146,7 @@ export class VoucherFormPage {
 	readonly kind = signal<HandKind>('journal');
 	/** Q4 Contra: money moving between your own cash and bank, written as its two lines. */
 	readonly contra = signal({ from: '', to: '', amount: '', slip: '' });
-	readonly date = signal(today());
+	readonly date = signal(todayInIndia());
 	readonly reverseOn = signal('');
 	readonly narration = signal('');
 	readonly rows = signal<JournalRow[]>([blankRow(), blankRow()]);

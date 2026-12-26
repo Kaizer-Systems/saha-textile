@@ -52,3 +52,12 @@ const ENGLISH = new RegExp(`\\b(${[...BENGALI.keys()].sort((a, b) => b.length - 
 export function dateWords(text: string): string {
 	return language() === 'bn' ? text.replace(ENGLISH, (word) => BENGALI.get(word) as string) : text;
 }
+
+/**
+ * A day or a month on its own (`2026-11-15`, `2026-11`) in the words asked for: "November 2026", "15 Nov". It has no
+ * time and no zone, so it is read and written in UTC and stays the same day on every computer. A whole date is
+ * `shortDate`'s.
+ */
+export function wordsOfDay(day: string, parts: Intl.DateTimeFormatOptions): string {
+	return dateWords(new Date(day).toLocaleDateString('en-GB', { ...parts, timeZone: 'UTC' }));
+}

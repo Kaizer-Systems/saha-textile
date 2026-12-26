@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -71,7 +72,7 @@ export const blankRule = (): ExtraRuleForm => ({
 
 /** This month in India, `YYYY-MM`. */
 export function currentMonth(now = new Date()): string {
-	return new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+	return istDay(now).slice(0, 7);
 }
 
 type Person = AttendanceMonthGrid['people'][number];
@@ -143,9 +144,6 @@ export interface DayForm {
 	reason: string;
 	was: string;
 }
-
-/** Today in India, `YYYY-MM-DD`. */
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** "10:05" on a day in India, as the instant the API keeps. */
 const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time}:00+05:30`).toISOString() : null);
@@ -283,7 +281,7 @@ export class AttendancePage {
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
 	readonly unmarked = computed(() => (this.grid.data()?.people ?? []).reduce((n, p) => n + p.unmarked, 0));
 	/** Payfix: the day the month was counted to (the server's), else today here. */
-	readonly today = computed(() => this.grid.data()?.today ?? istToday());
+	readonly today = computed(() => this.grid.data()?.today ?? todayInIndia());
 	readonly legend = GRID_LEGEND;
 	/** Payfix (REQUEST-24): a month picked from a list, the newest first: a year back and the month ahead. */
 	readonly monthChoices = computed(() => monthChoices(this.today().slice(0, 7), 12, 1));
@@ -469,7 +467,7 @@ export class AttendancePage {
 			};
 		if (report === 'absences') {
 			// Days marked absent, and days on the person's roll nobody marked, up to today (none still to come).
-			const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+			const today = todayInIndia();
 			return {
 				...base,
 				header: [t('payroll_col_name'), t('date'), t('att_day')],

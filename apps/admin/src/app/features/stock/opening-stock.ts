@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { isRealDay } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -38,10 +39,9 @@ export function sheetDate(text: string): string | null {
 	if (iso) [year, month, day] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
 	else if (indian) [day, month, year] = [Number(indian[1]), Number(indian[2]), Number(indian[3])];
 	else return null;
-	const date = new Date(Date.UTC(year, month - 1, day));
-	// 31/02/2026 rolls into March in Date: refuse it instead of moving the day.
-	if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-	return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	const read = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+	// 31/02/2026 is no day: refused, never moved into March.
+	return isRealDay(read) ? read : null;
 }
 
 export interface OpeningSheet {

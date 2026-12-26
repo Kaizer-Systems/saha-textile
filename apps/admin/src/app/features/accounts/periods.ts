@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -130,7 +131,7 @@ export class PeriodsPage {
 	readonly fileMonth = signal('');
 	readonly fileRegistration = signal('');
 	readonly arn = signal('');
-	readonly filedOn = signal(new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10));
+	readonly filedOn = signal(todayInIndia());
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
 	readonly filing = signal(false);
 	private fileModal: NgbModalRef | null = null;
@@ -222,7 +223,7 @@ export class PeriodsPage {
 	}
 
 	open(template: TemplateRef<unknown>, month?: string): void {
-		const currentMonth = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 7);
+		const currentMonth = todayInIndia().slice(0, 7);
 		this.lockMonth.set(month ?? this.months().find((m) => m === currentMonth) ?? this.months()[0] ?? '');
 		this.everything.set(true);
 		this.chosen.set(new Set());

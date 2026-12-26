@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	CODE_ON_WAGES_FROM,
 	CODE_WAGE_HEADS,
@@ -727,8 +728,6 @@ export function ruleRows(
 	];
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /**
  * Settings › Payroll rules (accounts brief S1): each rule as a dated version, the one in force today shown in words; a
  * law change is added as a new version from the day it applies, and earlier months keep the old one.
@@ -751,12 +750,14 @@ export class PayrollRulesPage {
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
 	/** Today in India, the date a new holiday starts on. */
-	readonly today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly versions = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
-	readonly current = computed(() => inForce(this.versions.data() ?? [], istToday()));
+	readonly current = computed(() => inForce(this.versions.data() ?? [], todayInIndia()));
 	readonly rows = computed(() => {
 		const v = this.current();
 		return v ? ruleRows(v) : [];
@@ -775,7 +776,7 @@ export class PayrollRulesPage {
 	open(template: TemplateRef<unknown>): void {
 		const v = this.current();
 		if (!v) return;
-		this.form.set(toForm(v, istToday()));
+		this.form.set(toForm(v, todayInIndia()));
 		this.stateAt.set(0);
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
 	}
@@ -1362,7 +1363,7 @@ export class PayrollRulesPage {
 	readonly tryCredit = computed(() => {
 		const rule = this.openRule();
 		if (!rule || !this.tryJoined()) return 0;
-		return creditSoFar(rule, { joinedOn: this.tryJoined(), asOf: istToday(), daysWorked: this.tryWorked() });
+		return creditSoFar(rule, { joinedOn: this.tryJoined(), asOf: todayInIndia(), daysWorked: this.tryWorked() });
 	});
 
 	/** BN-D3: a head in or out of the wages. */

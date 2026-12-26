@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -13,12 +14,10 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { rangeWords } from './attendance-words';
 import { CalHeader, type CalPerson, type CalView } from './calendars/cal-header';
-import { firstOf, lastOf, monthOf, shiftLine } from './calendars/calendar-model';
+import { firstOf, monthOf, shiftLine } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
 import { openLeavePanel } from './leave/leave-panel';
 import { monthLabel } from './payroll-format';
-
-const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Employees › a person › Calendar (Portal Animation Brief section 14, K A; P07, P07b, P07c, P08, P10b): the person's
@@ -41,7 +40,7 @@ export class EmployeeCalendarPage {
 	readonly employeeId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), {
 		initialValue: '',
 	});
-	readonly anchor = signal(istToday());
+	readonly anchor = signal(todayInIndia());
 	readonly view = signal<'month' | 'year'>('month');
 	readonly picked = signal<readonly string[]>([]);
 	readonly places = signal<string[] | null>(null);
@@ -53,14 +52,14 @@ export class EmployeeCalendarPage {
 		queryKey: ATTENDANCE_KEYS.person(
 			this.employeeId(),
 			firstOf(monthOf(this.anchor())),
-			lastOf(monthOf(this.anchor())),
+			monthEnd(monthOf(this.anchor())),
 		),
 		queryFn: () =>
 			firstValueFrom(
 				this.gateway.personCalendar(
 					this.employeeId(),
 					firstOf(monthOf(this.anchor())),
-					lastOf(monthOf(this.anchor())),
+					monthEnd(monthOf(this.anchor())),
 				),
 			),
 		enabled: !!this.employeeId(),
@@ -75,7 +74,7 @@ export class EmployeeCalendarPage {
 	readonly org = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.overview({
 			from: firstOf(monthOf(this.anchor())),
-			to: lastOf(monthOf(this.anchor())),
+			to: monthEnd(monthOf(this.anchor())),
 			locationIds: this.picks(),
 			department: this.team(),
 		}),
@@ -83,7 +82,7 @@ export class EmployeeCalendarPage {
 			firstValueFrom(
 				this.gateway.overview({
 					from: firstOf(monthOf(this.anchor())),
-					to: lastOf(monthOf(this.anchor())),
+					to: monthEnd(monthOf(this.anchor())),
 					locationIds: this.picks(),
 					department: this.team(),
 				}),
@@ -134,7 +133,7 @@ export class EmployeeCalendarPage {
 		const picked = this.seasonPick();
 		if (picked !== null) return picked;
 		const month = monthOf(this.anchor());
-		return this.seasons().find((s) => s.from <= lastOf(month) && s.to >= firstOf(month))?.id ?? '';
+		return this.seasons().find((s) => s.from <= monthEnd(month) && s.to >= firstOf(month))?.id ?? '';
 	});
 	readonly label = computed(() => monthLabel(monthOf(this.anchor()), this.lang()));
 
@@ -147,9 +146,8 @@ export class EmployeeCalendarPage {
 	}
 
 	move(step: -1 | 0 | 1): void {
-		const [y, m] = monthOf(this.anchor()).split('-').map(Number) as [number, number];
 		const by = this.view() === 'year' ? 12 : 1;
-		this.anchor.set(step ? new Date(Date.UTC(y, m - 1 + by * step, 1)).toISOString().slice(0, 10) : istToday());
+		this.anchor.set(step ? firstOf(monthPlus(this.anchor(), by * step)) : todayInIndia());
 	}
 
 	/** Another person picked: their calendar; cleared: back to Employees. */
@@ -189,7 +187,7 @@ export class EmployeeCalendarPage {
 	askChange(): void {
 		const p = this.person();
 		if (!p) return;
-		const day = this.picked()[0] ?? istToday();
+		const day = this.picked()[0] ?? todayInIndia();
 		void this.router.navigate(['/payroll/attendance'], {
 			queryParams: { month: monthOf(day), locationId: p.locationId, employeeId: p.id, day },
 		});

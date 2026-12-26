@@ -2,11 +2,11 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 
 import { injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
@@ -38,7 +38,7 @@ export class CustomerWallet {
 	/** W21: a business account's tab is a statement for the financial year so far, from its opening balance. */
 	readonly period = computed((): WalletPeriod | null => {
 		if (!this.embedded() || this.owner()?.kind !== 'business') return null;
-		const today = indiaToday();
+		const today = todayInIndia();
 		return { from: yearStart(today), to: today };
 	});
 	readonly query = injectWalletQuery(

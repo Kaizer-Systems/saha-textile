@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { istDay, settlementOpen } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
@@ -59,7 +60,9 @@ export class SettlePopup {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly hows = SETTLE_HOWS;
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly open = computed(() => {
 		const doc = this.doc();

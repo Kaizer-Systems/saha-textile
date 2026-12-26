@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankInvoiceOf, bankOfFeeInvoice } from '@saha-textile/contracts/values';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -15,7 +16,6 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
@@ -73,7 +73,9 @@ export class FeeInvoicePopup {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly hows: readonly FeeChargeHow[] = ['keptFromPayouts', 'debitedFromBank', 'toBePaid'];
-	readonly today = indiaToday();
+	get today(): string {
+		return todayInIndia();
+	}
 	readonly providers = signal<PaymentMethodRowView[]>([]);
 	readonly banks = signal<Ledger[]>([]);
 	readonly methodRowId = signal('');

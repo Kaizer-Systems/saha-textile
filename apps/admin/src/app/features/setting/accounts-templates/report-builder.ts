@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -46,7 +47,6 @@ const KEY = /^[a-z][a-z0-9_]{1,59}$/;
  * under that group, or the groups below it, that no other line of the layout reads.
  */
 const KINDS: readonly ReportSource['kind'][] = ['role', 'group', 'ledger', 'rest'];
-const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Settings › Accounts templates › a report template (accounts templates plan AT6): its lines as a tree, each with what
@@ -82,14 +82,14 @@ export class ReportBuilderPage {
 	}));
 
 	readonly content = signal<ReportTemplateContent | null>(null);
-	readonly validFrom = signal(today());
+	readonly validFrom = signal(todayInIndia());
 	readonly source = signal('');
 	readonly notes = signal('');
 	readonly selected = signal<string | null>(null);
 	readonly dirty = signal(false);
 	readonly busy = signal(false);
 	readonly problems = signal<string[]>([]);
-	readonly asAt = signal(today());
+	readonly asAt = signal(todayInIndia());
 	readonly preview = signal<ReportPreview | null>(null);
 
 	readonly tree = computed(() => reportTree(this.content()?.lines ?? []));
@@ -117,7 +117,7 @@ export class ReportBuilderPage {
 				const versions = template.versions;
 				const start = template.draft?.content ?? versions[versions.length - 1]?.content ?? null;
 				this.content.set(start?.kind === 'report' ? start : null);
-				this.validFrom.set(template.draft?.validFrom ?? today());
+				this.validFrom.set(template.draft?.validFrom ?? todayInIndia());
 				this.source.set(template.draft?.source ?? '');
 				this.notes.set(template.draft?.notes ?? '');
 				this.dirty.set(false);

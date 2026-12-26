@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { GovCorrectionsGateway, govCorrectionProblemKey } from '@core/accounts/gov-corrections.gateway';
@@ -52,7 +52,9 @@ export class GovCorrectionFormPopup {
 		'Income-tax return',
 	];
 	readonly statuses: readonly Status[] = ['open', 'correction_filed', 'under_appeal', 'closed'];
-	readonly today = istDay(new Date());
+	get today(): string {
+		return todayInIndia();
+	}
 
 	readonly editing = signal<GovCorrection | null>(null);
 	readonly locations = signal<LocationRow[]>([]);

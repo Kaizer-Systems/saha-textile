@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -25,8 +26,6 @@ import { stateName } from './payroll-rules-page';
 import { BANK_GROUPS, payingFrom } from './payroll-run-page';
 
 import type { LateContribution, StatutoryReturn } from '@saha-textile/contracts';
-
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /**
  * Statutory returns (accounts brief S7): PF ECR, ESI, professional tax and the labour welfare fund each month, TDS on
@@ -74,7 +73,7 @@ export class StatutoryReturnsPage {
 	});
 	readonly paying = signal<StatutoryReturn | null>(null);
 	readonly payment = signal({
-		paidOn: istToday(),
+		paidOn: todayInIndia(),
 		reference: '',
 		amountINR: 0,
 		paidFromLedgerId: '',
@@ -103,7 +102,7 @@ export class StatutoryReturnsPage {
 	}));
 	readonly filing = signal<StatutoryReturn | null>(null);
 	readonly reference = signal('');
-	readonly filedOn = signal(istToday());
+	readonly filedOn = signal(todayInIndia());
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
 
@@ -157,7 +156,7 @@ export class StatutoryReturnsPage {
 	openPay(template: TemplateRef<unknown>, r: StatutoryReturn): void {
 		this.paying.set(r);
 		this.payment.set({
-			paidOn: istToday(),
+			paidOn: todayInIndia(),
 			reference: '',
 			amountINR: this.left(r) / 100,
 			paidFromLedgerId: '',
@@ -197,7 +196,7 @@ export class StatutoryReturnsPage {
 	open(template: TemplateRef<unknown>, r: StatutoryReturn): void {
 		this.filing.set(r);
 		this.reference.set('');
-		this.filedOn.set(istToday());
+		this.filedOn.set(todayInIndia());
 		this.modal = this.modals.open(template, { centered: true });
 	}
 

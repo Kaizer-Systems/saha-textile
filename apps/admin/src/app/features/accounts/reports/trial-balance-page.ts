@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -51,8 +52,6 @@ export function trialRows(
 	return rows;
 }
 
-const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-
 /** Trial balance (accounts brief U4): group level, or every ledger under its group, as at a day; debits equal credits. */
 @Component({
 	selector: 'app-trial-balance-page',
@@ -65,7 +64,7 @@ export class TrialBalancePage {
 
 	readonly indent = indent;
 	readonly money = (paise: number) => (paise ? rupees(paise) : '');
-	readonly asAt = signal(istToday());
+	readonly asAt = signal(todayInIndia());
 	readonly level = signal<'group' | 'ledger'>('group');
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,

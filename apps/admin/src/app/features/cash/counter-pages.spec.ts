@@ -5,13 +5,14 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { counterProblemKey } from '@core/counter/counter-refusal';
-import { CounterGateway, istToday } from '@core/counter/counter.gateway';
+import { CounterGateway } from '@core/counter/counter.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -354,7 +355,7 @@ describe('the counter summary (P4)', () => {
 		};
 		const { fixture, page } = mount(CounterSummaryPage, gateway);
 		await settle(fixture);
-		expect(gateway.summary).toHaveBeenCalledWith({ date: istToday(), locationId: 'loc_gar' });
+		expect(gateway.summary).toHaveBeenCalledWith({ date: todayInIndia(), locationId: 'loc_gar' });
 		const text = () => fixture.nativeElement.textContent as string;
 		expect(text()).toContain('counter_summary_manager_copy');
 		expect(text()).toContain('TI/26-27/000153 – TI/26-27/000155');
@@ -416,6 +417,6 @@ describe('the counter gateway’s exchange and summary calls', () => {
 			key: 'ret_problem_return_window_closed',
 			params: { sku: '' },
 		});
-		expect(istToday(new Date('2026-11-23T19:00:00.000Z'))).toBe('2026-11-24');
+		expect(todayInIndia(new Date('2026-11-23T19:00:00.000Z'))).toBe('2026-11-24');
 	});
 });

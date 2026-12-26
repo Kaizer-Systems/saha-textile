@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { monthEnd } from '@saha-textile/core-domain/days';
 import {
 	keptLinesOf,
 	minimumWageShortfall,
@@ -44,8 +45,6 @@ export const EARNING_KINDS = ['taxable', 'exempt', 'reimbursement', 'arrears'] a
 export const DEDUCTION_KINDS = ['after_tax', 'before_tax', 'tax_adjustment'] as const;
 
 const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons: {} };
-const monthEnd = (month: string) =>
-	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
 /**
  * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, its pension and the

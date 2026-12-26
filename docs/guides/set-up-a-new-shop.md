@@ -182,7 +182,7 @@ Opening stock tells the system what is on the shelves and what it cost, so that 
 4. Put the rows right: type a missing cost in the row, or correct the sheet and upload it again.
 5. When every row is **Ready**, press the **Post** button under the table.
 
-Each SKU takes opening stock once. After that its stock moves only through documents: purchase entries, orders, transfers, adjustments and counts.
+Each SKU takes opening stock once. After that its stock moves only through documents: purchase entries, orders, transfers, adjustments and counts. A branch you open later gets its goods by a stock transfer or a purchase entry, not here.
 
 The value of the opening stock reaches the books through the trial balance of step 8, on the stock ledgers. The two should agree.
 

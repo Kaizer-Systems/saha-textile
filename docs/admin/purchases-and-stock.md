@@ -607,6 +607,7 @@ It also never starts for a product's first stock (no units received before) or f
 **Its day.** Opening stock is what the shop held when the books started, so a load stands on the day before the books start (`booksStartOn`, Settings › Company), whenever it is keyed: its stock moves, its cost layers and the year its number counts in. The load's list keeps who posted it and when. With no start day set, checking and posting are refused with a sentence that names Settings › Company.
 
 - **Received on** is the day the goods came, by the [date rule](./date-rules.md) `openingStock.receivedOn`: any day up to that day, with no first day. It places the pieces in the ageing bands and in the order they are sold, oldest first. A later day shows as Date wrong: those goods belong on a purchase entry.
+- **A branch opened later** gets its goods by a stock transfer or a purchase entry, on their real day. An item that has ever had stock or a movement, at any location, is refused here.
 - **When the start moves later or earlier**, every load's day, moves, layers and the rows left blank move with it in the same transaction (`OpeningStockDays`). Numbers already given stay. A start on or before a received day typed on a load is refused, with the number of such rows.
 - **A closed or signed-off first year** takes no more opening stock. Months locked and Books closed up to don't stop a load.
 - **Loads keyed before loads had a day of their own** stand on their keying day until a person runs the [opening stock release step](../deployment/release-steps.md#opening-stocks-day).

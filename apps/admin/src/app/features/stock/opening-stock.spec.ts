@@ -136,6 +136,7 @@ describe('the day opening stock came (owner, 26 Dec 2026)', () => {
 			fixture.detectChanges();
 			const page = fixture.nativeElement as HTMLElement;
 			return {
+				intro: page.querySelector('p.text-muted')?.textContent?.trim(),
 				help: page.querySelector('.help-text')?.textContent?.trim(),
 				alert: page.querySelector('[role="alert"]')?.textContent?.trim() ?? null,
 				rows: [...page.querySelectorAll('tbody tr')].map((line) => line.textContent),
@@ -159,6 +160,16 @@ describe('the day opening stock came (owner, 26 Dec 2026)', () => {
 		const bengali = await read();
 		expect(bengali.rows[1]).toContain('তারিখ ভুল');
 		expect(bengali.alert).toContain('ওই মাল এসেছে 31 মার্চ 2026 তারিখের পরে');
+	});
+
+	it('sends the goods of a branch opened later to a stock transfer or a purchase entry', async () => {
+		const read = setup(answer('ready'));
+		speak('en');
+		const english = (await read()).intro;
+		expect(english).toContain('A branch opened later gets its goods by a stock transfer or a purchase entry.');
+		expect(english).not.toContain('or a new branch');
+		speak('bn');
+		expect((await read()).intro).toContain('পরে খোলা ব্রাঞ্চের মাল আসে স্টক ট্রান্সফারে বা ক্রয়ের বিলে।');
 	});
 
 	it('says nothing of the sort while every day is right', async () => {

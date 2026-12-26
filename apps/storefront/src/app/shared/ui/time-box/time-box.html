@@ -1,0 +1,8 @@
+<select2
+	class="custom-select"
+	[ariaLabelledby]="labelId()"
+	[placeholder]="'time_pick' | transloco"
+	[data]="times()"
+	[value]="value()"
+	(update)="pick($event)"
+/>

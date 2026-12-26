@@ -42,6 +42,12 @@ export interface PaperReturnFacts {
 	annual: ReadonlyMap<string, string>;
 }
 
+/**
+ * The turn (`CashRepository.takeTurns`) that closing a GSTIN's return and giving a paper its month each take, so
+ * neither misses what the other saved.
+ */
+export const gstReturnTurn = (gstRegistrationId: string): string => `gst-returns:${gstRegistrationId}`;
+
 /** A GSTIN's returns that take nothing more: those marked filed, and those approved here. */
 export function closedReturns(
 	gstRegistrationId: string,

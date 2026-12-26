@@ -1,4 +1,4 @@
-import { type DateFacts, dateBounds, dateFieldOf, opensOn } from '@saha-textile/core-domain';
+import { type DateFacts, type DateRecordFacts, dateBounds, dateFieldOf, opensOn } from '@saha-textile/core-domain';
 import { of } from 'rxjs';
 
 import { DateRulesGateway } from './date-rules.gateway';
@@ -7,16 +7,21 @@ import type { DateBoundsQuery, DateBoundsView } from '@saha-textile/contracts';
 
 /**
  * The date rules' answer in a page's test: the real rule of every field, for an accountant and over books that are open,
- * unless `facts` says otherwise. What the record itself says is left out, as the API leaves out what only the form knows.
+ * unless `facts` says otherwise. What the record itself says is left out, as the API leaves out what only the form knows,
+ * unless `record` tells it.
  * `asked` keeps what the page's boxes asked for.
  */
-export function dayRules(today: string, facts: Partial<DateFacts> = {}) {
+export function dayRules(
+	today: string,
+	facts: Partial<DateFacts> = {},
+	record: (query: DateBoundsQuery) => DateRecordFacts = () => ({}),
+) {
 	const asked: DateBoundsQuery[] = [];
 	const asOf = `${today}T04:30:00.000Z`;
 	const bounds = (query: DateBoundsQuery) => {
 		asked.push(query);
 		const field = dateFieldOf(query.field);
-		const read = dateBounds(field, {
+		const known = {
 			now: asOf,
 			booksStartOn: null,
 			yearStartMonth: 4,
@@ -34,7 +39,8 @@ export function dayRules(today: string, facts: Partial<DateFacts> = {}) {
 			mayPostWhenClosed: false,
 			recordsKeptFrom: null,
 			...facts,
-		});
+		};
+		const read = dateBounds(field, known, record(query));
 		return of<DateBoundsView>({
 			...read,
 			field: query.field,

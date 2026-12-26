@@ -15,6 +15,8 @@ source_of_truth:
     - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
     - apps/storefront/src/app/shared/directives/search-from-start.directive.ts
     - apps/storefront/src/app/shared/directives/server-slides.directive.ts
+    - apps/storefront/src/app/shared/ui/day-box/day-box.ts
+    - apps/storefront/src/app/shared/ui/time-box/time-box.ts
     - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
 
@@ -133,6 +135,18 @@ Catalogue option, add-on, attribute, taxonomy and measurement labels are data. R
 
 1. Import `Select2` and, beside it, `SearchFromStartDirective` (`shared/directives/search-from-start.directive.ts`).
 2. Nothing goes in the template: the directive sits on every `select2` of that component. The list opens scrolled to the chosen line, and the directive takes it back to its first line whenever the search words change, so the first match is in sight.
+
+## Recipe: ask for a day or a time
+
+**Use when:** a shopper chooses a day, or a time of day. No date or time is ever typed ([Engineering standards](../governance/engineering-standards.md#dates-are-picked-never-typed)).
+
+1. Import `DayBox` (`shared/ui/day-box/day-box.ts`) or `TimeBox` (`shared/ui/time-box/time-box.ts`) in the page that needs it. Their code and styles load with that page only, so never import them in the layout or the header.
+2. Bind the page's own signal with `[(value)]`: a day is `YYYY-MM-DD`, a time is `HH:MM` in India, every 15 minutes.
+3. Give the day box its `first` and `last` day, and the time box its `first` time when the chosen day is today. They come from the API's answer and from the server's clock (`ShopEvents.now()`), never from the shopper's device. `nextQuarter` (`shared/ui/time-box/quarter-hours.ts`) gives the next time still to come.
+4. Let the form judge the value by the same limits before it is sent, and have the API judge it again with `DateRulesService.check`.
+5. A label names the day box with `for` and its `boxId`; a time list is named by the label's `id` in `labelId`.
+
+The gift card page is the example.
 
 ## Recipe: render a repeated collection
 

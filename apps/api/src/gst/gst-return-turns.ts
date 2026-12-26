@@ -1,13 +1,16 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { CashRepository, TransactionContext, TransactionManagerPort } from '@saha-textile/core-domain';
+import {
+	gstReturnTurn,
+	type CashRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import { CASH_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** How often a return is worked out again when something else of its GSTIN was saved meanwhile. */
 const TRIES = 3;
-
-const turnOf = (gstRegistrationId: string): string => `gst-returns:${gstRegistrationId}`;
 
 /**
  * One GSTIN's turn between closing a return (approving it, or recording it as filed outside) and entering a paper late:
@@ -24,7 +27,7 @@ export class GstReturnTurns {
 
 	/** Takes the GSTIN's turn inside the transaction that issues a paper. */
 	take(gstRegistrationId: string, context: TransactionContext): Promise<void> {
-		return this.turns.takeTurns([turnOf(gstRegistrationId)], null, context);
+		return this.turns.takeTurns([gstReturnTurn(gstRegistrationId)], null, context);
 	}
 
 	/**
@@ -36,7 +39,7 @@ export class GstReturnTurns {
 		gstRegistrationId: string,
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
 	): Promise<T> {
-		const turn = turnOf(gstRegistrationId);
+		const turn = gstReturnTurn(gstRegistrationId);
 		for (let tried = 0; tried < TRIES; tried += 1) {
 			const before = await this.turns.turnsTaken(turn);
 			const save = await work();

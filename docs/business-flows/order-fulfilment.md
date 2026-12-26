@@ -257,6 +257,7 @@ When the pieces of one tax invoice leave in more than one parcel, each of those 
 - It carries the parcel's share of the invoice, line by line. Each figure of an invoice line (taxable value, CGST, SGST, IGST) is shared by pieces cumulatively: the pieces sent so far get the figure × sent ÷ quantity, rounded, and a parcel takes the difference its own pieces add. The challans of a line therefore add up exactly to the line, whatever order the parcels go in.
 - The invoice's delivery charge goes with the invoice's first parcel.
 - The challan is dated the day the parcel left, never before its invoice's day.
+- Table 13 of GSTR-1 lists the challan in the month of its day. When that month's GSTR-1 is closed by the time Shipped is keyed, the next one of the GSTIN that isn't lists it (`reportedIn` on the number's line in the register, from `PaperMonths`, in the parcel's own transaction); the challan keeps its day. See [A sale entered late](../accounts/gst-returns.md#a-sale-entered-late).
 - One invoice in one parcel gets no challan.
 
 ### An extra delivery charge for a split

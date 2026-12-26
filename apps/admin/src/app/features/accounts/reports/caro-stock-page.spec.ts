@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -10,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { yearToDate } from '@features/accounts/books-export-page';
 
@@ -73,6 +76,9 @@ const REPORT = {
 	reportable: 1,
 };
 
+/** Today in India by the API's clock, which the page opens on. */
+const TODAY = '2026-11-24';
+
 function mount(caroStock: ReturnType<typeof vi.fn>) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -87,6 +93,7 @@ function mount(caroStock: ReturnType<typeof vi.fn>) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits(TODAY).provider,
 			{ provide: ReportsGateway, useValue: { caroStock } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 		],
@@ -98,10 +105,6 @@ function mount(caroStock: ReturnType<typeof vi.fn>) {
 
 const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
-const enter = (control: HTMLElement | null, value: string) => {
-	(control as HTMLInputElement).value = value;
-	(control as HTMLInputElement).dispatchEvent(new Event('input'));
-};
 
 describe('the CARO stock route and its place in the library', () => {
 	it('names its key, reads the period, and is listed under stock', () => {
@@ -137,7 +140,7 @@ describe('the CARO stock page', () => {
 		const caroStock = vi.fn(() => of(REPORT));
 		const { fixture, page } = mount(caroStock);
 		await settle(fixture);
-		expect(caroStock).toHaveBeenCalledWith(yearToDate());
+		expect(caroStock).toHaveBeenCalledWith(yearToDate(TODAY));
 		const alert = el(fixture, '.alert') as HTMLElement;
 		expect([alert.classList.contains('alert-warning'), alert.classList.contains('alert-success')]).toEqual([
 			true,
@@ -162,21 +165,17 @@ describe('the CARO stock page', () => {
 		expect(el(fixture, 'tbody td[colspan]')).not.toBeNull();
 	});
 
-	it('reads another period, and nothing while a day is missing or the days are the wrong way round', async () => {
+	it('reads another period, and nothing before the days that work are read or while they are the wrong way round', async () => {
 		const caroStock = vi.fn(() => of(REPORT));
 		const { fixture } = mount(caroStock);
+		expect(caroStock).not.toHaveBeenCalled();
 		await settle(fixture);
-		enter(el(fixture, '#caro_from'), '2026-10-01');
-		enter(el(fixture, '#caro_to'), '2026-10-31');
+		pickDay(el(fixture, '#caro_from'), '2026-10-01');
+		pickDay(el(fixture, '#caro_to'), '2026-10-31');
 		await settle(fixture);
 		expect(caroStock).toHaveBeenLastCalledWith({ from: '2026-10-01', to: '2026-10-31' });
 		const reads = caroStock.mock.calls.length;
-		enter(el(fixture, '#caro_from'), '2026-11-01');
-		await settle(fixture);
-		enter(el(fixture, '#caro_to'), '');
-		await settle(fixture);
-		enter(el(fixture, '#caro_from'), '');
-		enter(el(fixture, '#caro_to'), '2026-10-31');
+		pickDay(el(fixture, '#caro_from'), '2026-11-01');
 		await settle(fixture);
 		expect(caroStock).toHaveBeenCalledTimes(reads);
 	});

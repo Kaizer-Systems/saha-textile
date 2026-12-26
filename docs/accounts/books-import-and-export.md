@@ -133,7 +133,8 @@ Rules that hold for every format:
 - **Locations.** With one location chosen, only lines at that location are written.
 - **The year's closing.** The Tally file leaves out the year-close vouchers, and the trial balance shows the year's figures as the [trial balance](./reports-and-report-builder.md#trial-balance) report does. The year is the company's books year (Settings › Company, **Financial year starts in**): income and expense are counted from its first day.
 - **A whole period or none.** The edit log is exported whole. A period that holds more audit entries than one read takes (10,000) is refused with `export_too_large`; choose a shorter period. The same refusal meets a period with more than 20,000 vouchers in the Tally and ledger-line files.
-- **This year so far.** The page opens on the books year so far: its first day, by the company's own year, to today.
+- **This year so far.** The page opens on the books year so far: its first day, by the company's own year, to today. When the books began inside that year, it opens on their eve.
+- **Days that can be read.** Both days are picked, from the eve of the books (or the oldest entry that still stands) to today in India. The API judges the same two days ([Date rules](../admin/date-rules.md)).
 - **Groups Tally does not have.** A ledger goes under the nearest group above it that Tally has a primary group for; a ledger with none goes under Suspense A/c.
 - **Every export is logged.** `accounts.export` is written to the audit log with the format, the period and the location.
 - **No personal numbers.** Payroll's sealed personal numbers are never part of the books, so no export holds them.

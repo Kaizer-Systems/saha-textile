@@ -63,7 +63,7 @@ export class TdsGateway {
 	}
 
 	challan(write: TdsChallanWrite): Observable<TdsChallan> {
-		return this.http.post<TdsChallan>(this.api('challans'), write);
+		return this.http.post<TdsChallan>(this.api('challans'), write, QUIET);
 	}
 
 	/** NB-01: undo a challan recorded wrongly. */

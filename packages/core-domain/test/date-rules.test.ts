@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	asDays,
+	asksReason,
 	atGrain,
 	beside,
 	DATE_FIELDS,
@@ -441,8 +442,14 @@ describe('the latest start and the earliest end win', () => {
 			on: '2026-02-07',
 			why: 'past_claim_limit',
 		});
-		// Somebody who may enters it for another person: only the books' start is left.
-		expect(dateBounds(claim, facts(), { forAnother: true }).first?.why).toBe('before_books');
+		// Somebody who may enters it for another person: only the books' start is left, and an older day asks a reason.
+		const another = dateBounds(claim, facts(), { forAnother: true });
+		expect(another.first?.why).toBe('before_books');
+		expect(another.needsReason).toEqual({ before: '2026-02-07', days: 90 });
+		expect(['2026-02-06', '2026-02-07', ''].map((day) => asksReason(another, day))).toEqual([true, false, false]);
+		expect(asksReason(dateBounds(claim, facts()), '2026-02-06')).toBe(false);
+		// Only a claim asks one.
+		expect(dateBounds(field({ meaning: 'event' }), facts(), { forAnother: true }).needsReason).toBeUndefined();
 	});
 });
 
@@ -1119,6 +1126,7 @@ describe('fields, names and settings', () => {
 			['assetCorrection.on', 'asset_disposal_in_future'],
 			['booksView.asAt', 'date_after_today'],
 			['stockReport.asOn', 'report_day_in_future'],
+			['purchaseDifference.billedOn', 'date_after_today'],
 		];
 		for (const [id, code] of ahead) {
 			expect(refusal(id, '2026-05-08'), id).toBeNull();
@@ -1167,6 +1175,7 @@ describe('fields, names and settings', () => {
 			'govCorrection.orderDate',
 			'govCorrection.appealOn',
 			'stockReport.asOn',
+			'purchaseDifference.billedOn',
 		] as const)
 			expect(refusal(id, '2025-03-31'), id).toBeNull();
 		// The 2B of March 2025 lists a bill whose goods came in April.
@@ -1243,6 +1252,10 @@ describe('fields, names and settings', () => {
 		expect(refusal('booksView.asAt', '2025-03-31')).toBeNull();
 		expect(refusal('booksView.asAt', '2025-03-30')?.[0]).toBe('before_books');
 		expect(refusal('booksView.asAt', '2024-12-31', { oldestOn: '2024-12-31' })).toBeNull();
+		// By month: from the month of the books' eve to the one that runs.
+		for (const month of ['2025-03', '2026-05']) expect(refusal('booksView.month', month), month).toBeNull();
+		expect(refusal('booksView.month', '2025-02')?.[0]).toBe('before_books');
+		expect(refusal('booksView.month', '2026-06')).toEqual(['after_today', 'date_after_today']);
 	});
 
 	it('the books: a payment, a transfer or a supplier’s bill a day ahead is refused, a year ahead too', () => {

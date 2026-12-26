@@ -68,7 +68,7 @@ export class BooksExportService {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** A day only looked at: not after today, nor before the books and their oldest entry. */
-		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check' | 'checkRange'> | null = null,
 	) {}
 
 	/** The books year a day falls in, by the company's own setting (Settings › Company); no month is written here. */
@@ -137,6 +137,7 @@ export class BooksExportService {
 
 	async export(query: BooksExportQuery, principal: AuthenticatedPrincipal | undefined): Promise<BooksExportFile> {
 		if (query.from > query.to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
+		await this.viewed?.checkRange(query);
 		const only = query.locationId ? [query.locationId] : [];
 		const chart = await this.ledger.chart();
 		const groups = new Map(chart.groups.map((g) => [g.id, g]));

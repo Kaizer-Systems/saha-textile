@@ -764,6 +764,26 @@ describe('approving, posting and paying the run (S5)', () => {
 		expect(attendance.save).toHaveBeenLastCalledWith(S5_ATTENDANCE, S5_ATTENDANCE.version, { session: 'tx' });
 	});
 
+	it('posts a month from its last day in India on, never dated a day to come', async () => {
+		const { service, ledger, runStore } = await prepared();
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		const post = (at: string) =>
+			service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca, new Date(at));
+		// Half past eleven at night on the 29th in India.
+		await expect(post('2026-11-29T18:00:00.000Z')).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'payroll_month_not_over', params: { month: '2026-11' } }] },
+		});
+		expect([ledger.post.mock.calls.length, runStore.get('2026-11')?.status]).toEqual([0, 'approved']);
+		// One minute past midnight on the 30th, though it is still the 29th in London.
+		expect(await post('2026-11-29T18:31:00.000Z')).toMatchObject({ status: 'posted' });
+		expect(ledger.post).toHaveBeenCalledWith(
+			expect.objectContaining({ date: '2026-11-30' }),
+			expect.anything(),
+			'adm_ca',
+		);
+	});
+
 	it('posts one journal per location, making the payroll ledgers it lacks, and takes recovered advances off what is due', async () => {
 		const { service, ledger, people, run } = await prepared();
 		await expect(

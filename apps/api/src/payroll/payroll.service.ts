@@ -1721,6 +1721,9 @@ export class PayrollService {
 		if (!principal?.permissions.includes('payroll.post')) throw refuse('payroll_payer_only');
 		if (write.to === 'posted') {
 			if (run.status !== 'approved') throw refuse('payroll_wrong_step');
+			// Its entry carries the month's last day, and no entry carries a day to come: it waits for that day in India.
+			if (istDay(now) < monthEnd(month))
+				throw new BadRequestException(accountsRefusal('payroll_month_not_over', { month }));
 			const ids = {
 				salaries: await this.ledgerFor('salaries', by),
 				employerPf: await this.ledgerFor('employerPf', by),

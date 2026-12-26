@@ -15920,6 +15920,7 @@
 	"payroll_problem_salary_template_not_found": "This structure isn't there any more.",
 	"payroll_problem_salary_template_changed": "Someone else changed this structure. Reload the page.",
 	"payroll_problem_payslip_not_found": "There's no payslip for this person this month.",
+	"payroll_problem_payroll_month_not_over": "{{month}} isn't over yet. Its payroll can be posted from the month's last day on.",
 	"payroll_problem_payroll_not_posted": "Post the month's payroll first.",
 	"payroll_problem_statutory_return_not_found": "This return isn't due from any posted payroll.",
 	"payroll_problem_statutory_already_filed": "This return is already marked filed.",

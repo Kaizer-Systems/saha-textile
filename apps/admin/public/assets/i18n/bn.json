@@ -15920,6 +15920,7 @@
 	"payroll_problem_salary_template_not_found": "এই কাঠামো আর নেই।",
 	"payroll_problem_salary_template_changed": "অন্য কেউ এই কাঠামো বদলেছেন। পেজটা আবার লোড করুন।",
 	"payroll_problem_payslip_not_found": "এই মাসে এই কর্মীর কোনো বেতন স্লিপ নেই।",
+	"payroll_problem_payroll_month_not_over": "{{month}} এখনও শেষ হয়নি। মাসের শেষ দিন থেকে এর বেতন পোস্ট করা যায়।",
 	"payroll_problem_payroll_not_posted": "আগে মাসের বেতন পোস্ট করুন।",
 	"payroll_problem_statutory_return_not_found": "কোনো পোস্ট করা বেতন থেকে এই রিটার্ন বাকি নেই।",
 	"payroll_problem_statutory_already_filed": "এই রিটার্ন আগেই জমা হয়েছে চিহ্নিত।",

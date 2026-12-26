@@ -48,6 +48,8 @@ With all questions showing, the page holds every word of the round page: its ope
 
 - **One shared answer per question.** Anyone of the three can change it. Each save records the login ID, the role and the time, and nothing is deleted: the card's History lists every save, newest first.
 - **Answered** means a saved answer with an option ticked, a note, or a table cell filled in. Final, Provisional (with a date) and Out of scope (with who should answer) are optional and shown on the card's badge.
+- **An answer is not a go-ahead to build.** The answers are reviewed again with the owner and the CA. Until the developer says that an answer is verified, no application code, setting or rule data follows it, whatever its badge says.
+- **An answer that says nothing goes back to unanswered.** Examples: an option that asks for words was ticked and nothing was written, a question was skipped as not applicable, or only one of its two parts was ticked. The question is rewritten in fuller words, the card says "Rewritten · please answer again", and the old answer stays in History.
 - **Unsaved changes** give the card an orange border and "Not saved yet". The card stays where it is, even with Unanswered on, until it is saved. Leaving the page with unsaved changes asks first.
 - **Two people at once.** Each save carries the version it started from. If someone saved the same question meanwhile, the save is refused and the card offers their answer, or saving this one over it.
 - **Live.** Each save and comment reaches every open page as a server-sent event. The top of the page shows who else has it open.

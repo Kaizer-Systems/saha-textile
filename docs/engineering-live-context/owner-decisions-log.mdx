@@ -3900,3 +3900,27 @@ any-number-of-copies review ("the operations address limit is counted per addres
   own, so a server that loops can't use up another's calls. Nothing that a visitor can reach is loosened.
 - How it works: `docs/backend/readiness-testing-and-observability.md` (Who is counted) and
   `docs/backend/security-and-identity.md` (The servers' own calls).
+
+## Developer decision (2026-12-26) — the CA questionnaire's answers are not built until verified
+
+The developer, word for word: "be careful not to act on actual app code based on the answered questions yet. even the
+answers questions i will get them reviewed again. only accept them once i have told that its verified. till then,
+answered/unanswered all stay without them being acted upon in application logic."
+
+- **Every answer waits.** This covers rounds 2, 3 and 4 on the live page, the filled form of 18 December and any later
+  copy, whether an answer is marked Final, Provisional or nothing. The developer names the questions that are verified;
+  only those may be built.
+- **What was built on our own recommendations stays as it is.** Those parts follow decisions given in the briefs, not
+  the answers on the form.
+- **Fourteen more round 2 questions are unanswered again**: A2.6, A4.2, B1.3, B2.4, B4.3, B8.7, B8.11, C2.4, C2.6, D3.5,
+  D4.3 with D4.5, D7.11, D7.13 and D9.3. They had been skipped as not applicable, answered in part, or ticked without
+  the words the option asks for. Each is rewritten in fuller words with an example, as the 21 questions of 23 December
+  were, and the earlier answer stays in the card's history.
+- **Option names say what they want.** "Your rule", "Your list" and similar names were read as "you decide". They now
+  read "Another rule. Please write it in the box."
+
+## Developer decision (2026-12-26) — chrony always runs, on every server
+
+Asked whether chrony, the program that keeps a server's clock right, should run only twice a day, the developer agreed to
+the advice against it: "okay always running on all servers then." It costs almost no memory or traffic, and a clock that is
+checked only twice a day can be wrong at the very moment a date changes.

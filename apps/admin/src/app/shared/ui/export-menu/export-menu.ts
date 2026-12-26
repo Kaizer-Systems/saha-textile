@@ -12,6 +12,7 @@ import { apiIssues, saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExportRefusal } from './every-row';
+import { cellText, filterText, type ExportFilter, type Translate } from './export-words';
 
 import type { ExportColumn, ExportFormat, ExportRequestInput } from '@saha-textile/contracts';
 
@@ -24,7 +25,7 @@ export interface ExportSource {
 	title: string;
 	header: readonly string[];
 	rows: ReadonlyArray<ReadonlyArray<Cell>>;
-	filters?: ReadonlyArray<{ label: string; value: string }>;
+	filters?: readonly ExportFilter[];
 	/** A column's kind by its place; numbers and `YYYY-MM-DD` dates are found by themselves. */
 	kinds?: Readonly<Record<number, ExportColumn['kind']>>;
 	area?: 'accounts' | 'other';
@@ -87,8 +88,8 @@ export function exportColumns(source: ExportSource): ExportColumn[] {
 	});
 }
 
-/** The export request for a screen's rows in one format. */
-export function exportRequest(source: ExportSource, format: ExportFormat): ExportRequestInput {
+/** The export request for a screen's rows in one format. On a PDF the days are written in the admin's language. */
+export function exportRequest(source: ExportSource, format: ExportFormat, t: Translate): ExportRequestInput {
 	const columns = exportColumns(source);
 	return {
 		format,
@@ -100,9 +101,11 @@ export function exportRequest(source: ExportSource, format: ExportFormat): Expor
 				.replace(/[^a-z0-9]+/g, '-')
 				.replace(/^-+|-+$/g, '')
 				.slice(0, 80) || 'export',
-		filters: [...(source.filters ?? [])],
+		filters: (source.filters ?? []).map((f) => ({ label: f.label, value: filterText(f, format, t) })),
 		columns,
-		rows: source.rows.map((row) => Object.fromEntries(columns.map((c, i) => [c.key, row[i] ?? null]))),
+		rows: source.rows.map((row) =>
+			Object.fromEntries(columns.map((c, i) => [c.key, cellText(row[i] ?? null, format)])),
+		),
 		area: source.area ?? 'other',
 	};
 }
@@ -173,7 +176,7 @@ export class ExportMenu {
 			const source = await this.source()();
 			if (!source) return;
 			if (source.rows.length > EXPORT_ROWS_MAX) throw new ExportRefusal('export_too_large');
-			const request = exportRequest(source, format);
+			const request = exportRequest(source, format, (key, params) => this.transloco.translate(key, params));
 			const blob = await firstValueFrom(
 				this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, { responseType: 'blob' }),
 			);

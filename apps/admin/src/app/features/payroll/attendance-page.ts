@@ -445,7 +445,7 @@ export class AttendancePage {
 			title: `${t('payroll_attendance')}: ${t(`att_report_${report}`)}`,
 			area: 'accounts' as const,
 			filters: [
-				{ label: t('att_month'), value: grid.month },
+				{ label: t('att_month'), date: grid.month },
 				{ label: t('location'), value: this.storeName(grid.locationId) },
 			],
 		};

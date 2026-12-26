@@ -159,10 +159,10 @@ describe('the CARO stock report for the Export menu (EX1)', () => {
 		page.locationId.set('loc_b');
 		expect(page.exportSource()?.filters?.[2]).toEqual({ label: 'caro_location', value: 'Barasat' });
 		page.locationId.set('loc_gone');
-		expect(page.exportSource()?.filters?.[2]?.value).toBe('count_every_location');
+		expect(page.exportSource()?.filters?.[2]).toMatchObject({ value: 'count_every_location' });
 		const unread = mount({ locations: null });
 		await settle(unread.fixture);
 		unread.page.locationId.set('loc_b');
-		expect(unread.page.exportSource()?.filters?.[2]?.value).toBe('count_every_location');
+		expect(unread.page.exportSource()?.filters?.[2]).toMatchObject({ value: 'count_every_location' });
 	});
 });

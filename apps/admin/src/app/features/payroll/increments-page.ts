@@ -305,7 +305,7 @@ export class IncrementsPage {
 			fileName: `increments-${this.from()}`,
 			title: t('payroll_increments'),
 			area: 'accounts',
-			filters: [{ label: t('rev_from'), value: this.from() }],
+			filters: [{ label: t('rev_from'), date: this.from() }],
 			header: [
 				t('payroll_col_name'),
 				t('inc_rating'),

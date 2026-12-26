@@ -90,7 +90,7 @@ export class ExpenseBillListPage {
 			area: 'accounts',
 			filters: [
 				{ label: t('eb_filter_status'), value: t(`eb_chip_${this.filter()}`) },
-				{ label: t('eb_filter_dates'), value: `${from ?? '—'} – ${to ?? '—'}` },
+				{ label: t('eb_filter_dates'), period: { from, to } },
 				...(this.search().trim() ? [{ label: t('search'), value: this.search().trim() }] : []),
 			],
 			header: [

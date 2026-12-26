@@ -447,12 +447,14 @@ describe('Settings › Audit trail (AU1)', () => {
 		page.set('to', '2026-11-26');
 		expect((await page.exportSource()).filters).toEqual([
 			{ label: 'atr_module', value: 'Payroll' },
-			{ label: 'atr_when', value: ' – 2026-11-26' },
+			{ label: 'atr_when', period: { from: '', to: '2026-11-26' } },
 		]);
 		page.set('module', '');
 		page.set('to', '');
 		page.set('from', '2026-11-01');
-		expect((await page.exportSource()).filters).toEqual([{ label: 'atr_when', value: '2026-11-01 – ' }]);
+		expect((await page.exportSource()).filters).toEqual([
+			{ label: 'atr_when', period: { from: '2026-11-01', to: '' } },
+		]);
 	});
 
 	it('reads page after page for the export until every matching record is in', async () => {

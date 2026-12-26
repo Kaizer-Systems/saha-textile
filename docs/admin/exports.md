@@ -10,6 +10,7 @@ source_of_truth:
     - apps/api/src/exports/exports.service.ts
     - apps/admin/src/app/shared/ui/export-menu/export-menu.ts
     - apps/admin/src/app/shared/ui/export-menu/every-row.ts
+    - apps/admin/src/app/shared/ui/export-menu/export-words.ts
 ---
 
 # Exports
@@ -23,8 +24,8 @@ Import templates are not exports.
 ## What a screen gives
 
 A screen hands the menu a source: a function returning an `ExportSource` (or a promise of one, when every page must
-be fetched first) with the file name without its extension, the title, the filters in force as label and value pairs,
-the header, the rows (numbers as numbers, dates as `YYYY-MM-DD`) and, where needed, a column's kind (`text`, `number`, `money` or `date`). Screens
+be fetched first) with the file name without its extension, the title, the filters in force (a label with a value, or with
+a `period` or a `date` where the filter is one), the header, the rows (numbers as numbers, dates as `YYYY-MM-DD`) and, where needed, a column's kind (`text`, `number`, `money` or `date`). Screens
 that already build a CSV reuse that code through `captured()`, which runs it with a capturing writer. The export is
 every row matching the screen's filters, not only the page in view, with the columns in view.
 
@@ -35,6 +36,10 @@ A list that the server hands over a page at a time is read whole by `everyRow()`
 - a row added while it reads is not doubled, and none is lost: each row is kept once by its key, and a list that a row
   left is read again from its start;
 - a page that can't be read, or a list that never holds what it says it holds, ends the export with no file.
+
+A PDF is a paper to read, so the menu writes its days in words, in the reader's language: "Period: 1 April 2026 to 31 March
+2027" above the table and "1 Apr 2026" in the rows, with Bengali months in বাংলা. In a CSV or an Excel file a day is data: it
+stays `YYYY-MM-DD` in the rows and in the period above them, in every language.
 
 ## On the server
 

@@ -109,7 +109,7 @@ export class LedgerStatementPage {
 			title: `${t('accounts_ledger')}: ${data.ledger.name}`,
 			area: 'accounts',
 			filters: [
-				{ label: t('al_period'), value: `${data.from} – ${data.to}` },
+				{ label: t('al_period'), period: { from: data.from, to: data.to } },
 				...(location ? [{ label: t('location'), value: this.locationName(location) }] : []),
 				...(this.search().trim() ? [{ label: t('search'), value: this.search().trim() }] : []),
 			],

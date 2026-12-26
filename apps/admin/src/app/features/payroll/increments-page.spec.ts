@@ -479,7 +479,7 @@ describe('Payroll › Increments (SR3)', () => {
 			fileName: 'increments-2027-04-01',
 			title: 'payroll_increments',
 			area: 'accounts',
-			filters: [{ label: 'rev_from', value: '2027-04-01' }],
+			filters: [{ label: 'rev_from', date: '2027-04-01' }],
 			header: [
 				'payroll_col_name',
 				'inc_rating',

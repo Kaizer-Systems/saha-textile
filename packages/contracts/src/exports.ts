@@ -5,7 +5,7 @@ import { EXPORT_ROWS_MAX } from './values';
 /**
  * Export any list or report (brief 25 EX1, EX2; approved 2026-11-25): the screen sends what it shows (every row its
  * filters match, the columns in view), and the API writes it as CSV, Excel or PDF. Money arrives in rupees as numbers,
- * dates as `YYYY-MM-DD`.
+ * dates as `YYYY-MM-DD`; for a PDF the screen writes them in its reader's language ("1 Apr 2026").
  */
 export const ExportFormat = z.enum(['csv', 'xlsx', 'pdf']);
 export type ExportFormat = z.infer<typeof ExportFormat>;
@@ -41,7 +41,7 @@ export const ExportRequest = z.object({
 	title: z.string().trim().min(1).max(120),
 	/** The file's name without its extension. */
 	fileName: z.string().regex(/^[a-z0-9-]{1,80}$/),
-	/** The filters the screen had, written above the table ("Period · 1 Apr 2026 to 31 Mar 2027"). */
+	/** The filters the screen had, written above the table ("Period: 1 April 2026 to 31 March 2027" on a PDF). */
 	filters: z
 		.array(z.object({ label: z.string().max(80), value: z.string().max(200) }))
 		.max(20)

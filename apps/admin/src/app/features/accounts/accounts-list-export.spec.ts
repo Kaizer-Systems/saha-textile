@@ -86,7 +86,7 @@ describe('an accounts list for the Export menu (EX1)', () => {
 			fileName: `receipts-all-${from}-${to}`,
 			title: 'al_title_receipts',
 			header: [...CSV_HEAD],
-			filters: [{ label: 'al_period', value: `${from} – ${to}` }],
+			filters: [{ label: 'al_period', period: { from, to } }],
 			area: 'accounts',
 		});
 		expect(source.rows).toHaveLength(3);

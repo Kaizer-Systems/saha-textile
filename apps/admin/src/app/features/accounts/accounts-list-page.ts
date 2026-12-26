@@ -349,7 +349,7 @@ export class AccountsListPage {
 			title: t(`al_title_${this.kind()}`),
 			header: CSV_HEAD.map(t),
 			rows: csvRows(rows, t),
-			filters: [{ label: t('al_period'), value: `${from} – ${to}` }],
+			filters: [{ label: t('al_period'), period: { from, to } }],
 			area: 'accounts',
 		};
 	};

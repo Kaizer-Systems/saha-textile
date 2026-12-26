@@ -151,6 +151,7 @@ export class LocationsListPage {
 					kinds: { 2: 'number', 3: 'number', 4: 'number', ...(cost ? { 5: 'money' as const } : {}) },
 				},
 				'pdf',
+				t,
 			);
 			openPdf(
 				await firstValueFrom(

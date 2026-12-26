@@ -424,7 +424,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			title: 'payroll_attendance: att_report_grid',
 			area: 'accounts',
 			filters: [
-				{ label: 'att_month', value: '2026-11' },
+				{ label: 'att_month', date: '2026-11' },
 				{ label: 'location', value: 'Barasat' },
 			],
 		});

@@ -247,7 +247,9 @@ export class AuditTrailPage {
 			title: t('atr_title'),
 			filters: [
 				...(this.module() ? [{ label: t('atr_module'), value: t(`atr_module_${this.module()}`) }] : []),
-				...(this.from() || this.to() ? [{ label: t('atr_when'), value: `${this.from()} – ${this.to()}` }] : []),
+				...(this.from() || this.to()
+					? [{ label: t('atr_when'), period: { from: this.from(), to: this.to() } }]
+					: []),
 			],
 			header: [
 				t('when_india_time'),

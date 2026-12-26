@@ -20,8 +20,8 @@ import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import { InsBoards } from './boards/boards';
 import { InsCustomerMap } from './customer-map/customer-map';
 import { InsFilterBar } from './filter-bar/filter-bar';
-import { InsCard, TILES } from './ins-card/ins-card';
 import { InsGlobe } from './globe/ins-globe';
+import { InsCard, TILES } from './ins-card/ins-card';
 import { InsReports } from './reports/reports';
 import { type SayLine, sayLines } from './say';
 import { DEEP_GROUPS, TAB_CARDS, type TabCard, WIDGET_BY_ID, widgetAllowed } from './widgets';
@@ -210,7 +210,7 @@ export class InsightsPage {
 				data.totals[tile.key],
 				data.compareTotals ? data.compareTotals[tile.key] : null,
 			]),
-			filters: [{ label: w('ins_dates'), value: `${data.range.from} – ${data.range.to}` }],
+			filters: [{ label: w('ins_dates'), period: { from: data.range.from, to: data.range.to } }],
 			area: 'other',
 		};
 	};

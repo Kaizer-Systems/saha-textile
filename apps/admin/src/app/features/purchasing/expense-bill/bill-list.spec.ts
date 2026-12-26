@@ -188,7 +188,7 @@ describe('the expense bills list (EB1)', () => {
 			area: 'accounts',
 			filters: [
 				{ label: 'eb_filter_status', value: 'eb_chip_all' },
-				{ label: 'eb_filter_dates', value: `${from} – ${to}` },
+				{ label: 'eb_filter_dates', period: { from, to } },
 			],
 			kinds: { 4: 'money', 5: 'money', 6: 'money', 7: 'money' },
 		});
@@ -203,7 +203,7 @@ describe('the expense bills list (EB1)', () => {
 		expect(searched.fileName).toBe('expense-bills_all_today');
 		expect(searched.filters).toEqual([
 			{ label: 'eb_filter_status', value: 'eb_chip_all' },
-			{ label: 'eb_filter_dates', value: '— – —' },
+			{ label: 'eb_filter_dates', period: {} },
 			{ label: 'search', value: 'BP-2' },
 		]);
 	});

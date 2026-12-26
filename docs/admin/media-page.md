@@ -19,6 +19,7 @@ source_of_truth:
     - apps/api/src/media/admin-media-sharing.controller.ts
     - apps/admin/src/app/core/media-library
     - apps/admin/src/app/data-access/queries/media-library.queries.ts
+    - apps/admin/src/app/shared/directives/near-end.directive.ts
     - apps/admin/src/app/features/media/file-manager
     - apps/admin/public/assets/scss/pages/_file-manager.scss
     - apps/admin/src/app/features/media/file-manager/fm-details.ts
@@ -48,9 +49,11 @@ Settings › Languages opens the Photos line of a language's to-dos here as `?mi
 
 Search finds a file when every word is in its name, its web file name, its alt text or caption in any added language, or the name of the folder it sits in or any folder above it, so `banarasi` lists the files in Product photos › Banarasi and its sub-folders. Up to eight words are read. The picker searches the same way.
 
+A view shows its first 200 files and loads the next 200 as its end comes within a screen of what is seen, in the list, in thumbnails, on a phone and in the picker (`NearEndDirective`). The number in the heading over the files is always the number the whole view holds, loaded or not. After each part the page asks for the last file before it once more: when somebody added, removed or renamed a file meanwhile and another one stands in that place, the view is read again from its start, so no file is left out and none appears twice (`browseParts`). A change made on the page itself reads every loaded part again and keeps the place in the list.
+
 ## Picking items
 
-A click on a folder card, a row or a thumbnail picks it. ⌘/Ctrl+click adds or removes one; Shift+click picks everything between the last click and this one, folders included. The row checkboxes and the thumbnail tick add or remove one; the table head's box picks every file shown.
+A click on a folder card, a row or a thumbnail picks it. ⌘/Ctrl+click adds or removes one; Shift+click picks everything between the last click and this one, folders included. The row checkboxes and the thumbnail tick add or remove one; the table head's box picks every file loaded so far, and the bulk bar says how many that is.
 
 While anything is picked, the bulk bar above the folders says what ("2 folders and 3 files selected") and offers Download .zip, Move to, Add a version (when photos are among the picks), Move to Trash and Clear. Picks stay through other folders, categories and Recent, and through a search, a sort or a switch between grid and list, so files from several places can be moved or trashed together. Switching to or from Trash, Esc and Clear empty them. Clean up keeps its ticks across its tabs and the Email pictures filter in the same way.
 
@@ -83,6 +86,7 @@ Move to Trash comes from the menu, the bulk bar or the Delete key.
 - An image the website uses cannot go to Trash (a product draft's photos count as used). Whenever a folder or a used image is picked, the page asks `POST /trash/check` first. If anything is used, a popup lists each image with where it is used and offers to move the others; a folder holding a used image stays with everything in it. When nothing else could go, the popup only closes.
 - Otherwise a folder, or the Delete key, asks first ("Move this folder to Trash?", with its files and size). Files picked from a menu or the bulk bar go at once, and Undo brings them back.
 - Items stay in Trash for 30 days. Trash lists folders and files with where they were and the days left, and each row restores or deletes for good. Restoring a file whose folder is also in Trash asks whether to restore the folder too or use My files.
+- **Empty Trash** counts and deletes everything the view holds, also what isn't loaded yet; with a search in Trash, everything the search finds. When the list can't be read to its end, nothing is deleted.
 
 ## Bulk changes
 
@@ -295,6 +299,7 @@ Below 576 px wide (the same width the Media styles switch at) the screens change
 | Menu and the Move to cascade                                | `features/media/file-manager/fm-menu.ts`                                                     |
 | List and thumbnails                                         | `features/media/file-manager/fm-file-list.ts`                                                |
 | Left side, folder tree, storage box                         | `features/media/file-manager/fm-sidebar.ts`                                                  |
+| Loading a long view part by part                            | `core/media-library/browse-parts.ts`, `shared/directives/near-end.directive.ts`              |
 | Undo toast                                                  | `features/media/file-manager/fm-undo-toast.ts`                                               |
 | Share popup                                                 | `features/media/file-manager/fm-share.ts`                                                    |
 | Storage details                                             | `features/media/file-manager/fm-storage-details.ts`                                          |

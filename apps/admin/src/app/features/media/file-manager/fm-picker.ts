@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, type ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, type ElementRef, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -12,8 +12,10 @@ import { MediaUploads } from '@core/media-library/media-uploads';
 import {
 	MEDIA_LIBRARY_KEY,
 	injectMediaBrowseQuery,
+	injectMediaPartsQuery,
 	injectMediaTreeQuery,
 } from '@data-access/queries/media-library.queries';
+import { NearEndDirective } from '@shared/directives/near-end.directive';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 
 import { fileExtension, fileKind } from './file-kinds';
@@ -61,7 +63,7 @@ export const isRawFile = (row: Pick<MediaFileRow, 'name'>): boolean => RAW.has(f
 @Component({
 	selector: 'app-fm-picker',
 	templateUrl: './fm-picker.html',
-	imports: [FileSizePipe, FmSidebar, FmUploadPopups, NgTemplateOutlet, PluralPipe, TranslocoModule],
+	imports: [FileSizePipe, FmSidebar, FmUploadPopups, NearEndDirective, NgTemplateOutlet, PluralPipe, TranslocoModule],
 	// D10: uploads started here run their own review popups over the picker.
 	providers: [FmUploadFlow],
 })
@@ -103,25 +105,34 @@ export class FmPicker {
 			...(this.showWithout() ? { showWithout: true } : {}),
 			sort: 'name' as const,
 			direction: 'asc' as const,
-			page: 1,
-			pageSize: 120,
 			who: 'mine' as const,
 		};
 	});
-	readonly browse = injectMediaBrowseQuery(() => ({
+	private readonly query = computed(() => ({
 		...this.base(),
 		view: this.nav(),
 		...(this.nav() === 'folder' && this.folderId() ? { folderId: this.folderId() as string } : {}),
 		...(this.search() ? { search: this.search() } : {}),
 	}));
+	/** How many parts of the view are loaded: one more as its end comes near, the first again in another view. */
+	readonly parts = linkedSignal({ source: this.query, computation: () => 1 });
+	readonly browse = injectMediaPartsQuery(
+		() => this.query(),
+		() => this.parts(),
+	);
 	/** D13: lately uploaded photos the place can use, at the top of My files. */
 	readonly recent = injectMediaBrowseQuery(
-		() => ({ ...this.base(), view: 'recent', pageSize: 6 }),
+		() => ({ ...this.base(), view: 'recent', page: 1, pageSize: 6 }),
 		() => this.nav() === 'folder' && !this.folderId() && !this.search(),
 	);
 	readonly tree = injectMediaTreeQuery();
 
 	readonly data = computed(() => this.browse.data());
+	/** How many files are shown while the view holds more; null while a part is on its way, and once all are here. */
+	readonly more = computed(() => {
+		const data = this.data();
+		return data && !this.browse.isFetching() && data.files.length < data.total ? data.files.length : null;
+	});
 	readonly recentRows = computed(() =>
 		this.nav() === 'folder' && !this.folderId() && !this.search() ? (this.recent.data()?.files ?? []) : [],
 	);

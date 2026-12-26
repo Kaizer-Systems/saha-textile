@@ -12,6 +12,8 @@ import { EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+// Its module's file first, as the app loads it: the two files name each other.
+import '../src/expense-bills/expense-bills';
 import { FeeInvoicesService } from '../src/expense-bills/fee-invoices';
 import { EditLogService } from '../src/ledger/edit-log';
 import { KeyedLateService } from '../src/ledger/keyed-late';

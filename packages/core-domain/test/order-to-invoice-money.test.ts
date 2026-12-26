@@ -83,7 +83,7 @@ describe('OS-03, OS-04: the credit note for pieces invoiced and never sent', () 
 		});
 		// 2 pieces at their recorded cost of ₹900: ₹1,800 back into Stock in hand, out of Cost of goods sold.
 		expect(restockCost(lines)).toBe(1_800);
-		const posting = creditNotePosting({ totals, restockCostINR: restockCost(lines) });
+		const posting = creditNotePosting({ totals, restockCostINR: restockCost(lines), commercial: false });
 		expect(posting).toContainEqual({ role: 'stock_in_hand', debitPaise: 180_000 });
 		expect(posting).toContainEqual({ role: 'cost_of_goods_sold', creditPaise: 180_000 });
 		expect(posting).toContainEqual({ role: 'debtors_control', creditPaise: 430_000 });

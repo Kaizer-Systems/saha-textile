@@ -429,8 +429,17 @@ export const CreditNote = z.object({
 	igstINR: z.number().nonnegative(),
 	roundOffINR: z.number(),
 	totalINR: z.number().nonnegative(),
-	/** CGST Act s.34: 30 November after the end of the invoice's financial year. */
+	/**
+	 * CGST Act s.34(2): the last day a note on this invoice can still lower GST, from the rule data, or the day the
+	 * year's annual return was filed if that was earlier. Read again when the note is issued and kept from then on.
+	 */
 	deadline: IsoDate,
+	/**
+	 * Issued after that last day (date rules, QG): a commercial credit note. It gives back the same money and brings the
+	 * same goods back, but no GST is reduced: it has its own number series and title, no return lists it, and the tax in
+	 * it is the shop's cost. Decided when the note is issued; a draft says what it would be on the day it was written.
+	 */
+	commercial: z.boolean().default(false),
 	ratesPendingCa: z.boolean().default(true),
 	voucherId: Id.nullable().default(null),
 	refund: CreditNoteRefund.nullable().default(null),
@@ -595,8 +604,15 @@ export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 export const CreditNoteCancel = z.object({ reason: z.string().trim().min(5).max(300) });
 export type CreditNoteCancel = z.infer<typeof CreditNoteCancel>;
 
-/** Issuing a draft credit note: the version the screen last read, so a change made meanwhile is never issued unseen. */
-export const CreditNoteIssue = z.object({ version: z.number().int().nonnegative() });
+/**
+ * Issuing a draft credit note: the version the screen last read, so a change made meanwhile is never issued unseen, and
+ * the kind it showed (`commercial`), so a note that passed the GST deadline while the page stood open is not issued as
+ * the other kind unseen either.
+ */
+export const CreditNoteIssue = z.object({
+	version: z.number().int().nonnegative(),
+	commercial: z.boolean().optional(),
+});
 export type CreditNoteIssue = z.infer<typeof CreditNoteIssue>;
 
 /** Accounts › Credit notes: the period, a search, a status and the page. */
@@ -726,6 +742,8 @@ export const DebitNote = z
 		placeOfSupply: z.string().regex(/^\d{2}$/),
 		interState: z.boolean(),
 		reason: z.string().trim().min(5).max(300),
+		/** It undoes a commercial credit note, so it is one too: no GST on it, its own series, in no return. */
+		commercial: z.boolean().default(false),
 		lines: z.array(CreditNoteLine).min(1),
 		taxableINR: z.number().nonnegative(),
 		cgstINR: z.number().nonnegative(),
@@ -801,6 +819,8 @@ export const OrderDocumentRow = z.object({
 	status: z.string().nullable(),
 	/** A debit note opens the credit note it undoes. */
 	creditNoteId: Id.nullable().default(null),
+	/** A commercial credit or debit note: its own title, and no GST on it (date rules, QG). */
+	commercial: z.boolean().default(false),
 });
 export type OrderDocumentRow = z.infer<typeof OrderDocumentRow>;
 
@@ -816,7 +836,10 @@ export const OrderReturnsView = z.object({
 	 * taken back. Both as ISO codes (an older address may hold the delivery country's name).
 	 */
 	noReturnFromAbroad: z.object({ deliveryCountry: z.string(), homeCountry: z.string() }).optional(),
+	/** The last day a credit note on the invoice can still lower GST (s.34(2)). */
 	deadline: IsoDate.nullable(),
+	/** That day has passed: a credit note made now is a commercial one, with no GST reduced (date rules, QG). */
+	deadlinePassed: z.boolean().default(false),
 	returnable: z.array(
 		z.object({
 			lineId: z.string(),

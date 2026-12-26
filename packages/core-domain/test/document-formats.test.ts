@@ -26,11 +26,11 @@ describe('document formats (bundle builder brief F)', () => {
 		}
 	});
 
-	it('seeds ours for all 26 documents switched on (the three statements a PDF and an Excel each, §9), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
+	it('seeds ours for all 27 documents switched on (the three statements a PDF and an Excel each, §9), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
 		const seeds = seedDocumentFormats();
-		expect(seeds).toHaveLength(32);
+		expect(seeds).toHaveLength(33);
 		// Each seed is checked against the contract in apps/api/test/document-formats.test.ts.
-		expect(KINDS).toHaveLength(26);
+		expect(KINDS).toHaveLength(27);
 		expect(checkFormatBlocks('revisionLetter', ourBlocks('revisionLetter'))).toEqual([]);
 		expect(checkFormatBlocks('form16', ourBlocks('form16'))).toEqual([]);
 		for (const doc of KINDS) {
@@ -89,6 +89,31 @@ describe('document formats (bundle builder brief F)', () => {
 		const facts = DOCUMENT_SPECS.supplementaryInvoice.blocks.find((row) => row.type === 'facts');
 		expect(facts?.lockedFields).toContain('forTaxInvoice');
 		expect(seedDocumentFormats().find((row) => row.id === 'dfm_supplementaryInvoice_standard')?.active).toBe(true);
+	});
+
+	it('gives a commercial note no tax columns, and keeps its word that GST is not reduced (date rules, QG)', () => {
+		const spec = DOCUMENT_SPECS.commercialNote;
+		expect(spec).toMatchObject({ group: 'sales', gst: false });
+		const blocks = ourBlocks('commercialNote');
+		expect(blocks.map((row) => row.type)).toEqual([
+			'brand',
+			'title',
+			'facts',
+			'parties',
+			'table',
+			'totals',
+			'words',
+			'note',
+			'payment',
+			'signature',
+			'footer',
+		]);
+		expect(blocks.find((row) => row.type === 'table')?.fields).toEqual(['index', 'item', 'qty', 'rate', 'amount']);
+		const without = blocks.map((row) => (row.type === 'note' ? { ...row, fields: ['reason'] } : row));
+		expect(checkFormatBlocks('commercialNote', without)).toEqual([
+			{ code: 'locked_field_missing', blockId: 'note', field: 'gstNote' },
+		]);
+		expect(seedDocumentFormats().find((row) => row.id === 'dfm_commercialNote_standard')?.active).toBe(true);
 	});
 
 	it('refuses fields the document doesn’t have, a legal field left off, a needed block hidden or missing', () => {

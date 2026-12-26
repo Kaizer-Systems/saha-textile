@@ -223,6 +223,27 @@ describe.skipIf(!hasMongoEnv())('a GSTIN’s invoices and notes for a month (int
 		]);
 	});
 
+	it('leaves commercial notes, which are in no GST return, out of the list until they are asked for', async () => {
+		const [credit, debit] = [new MongoCreditNoteRepository(), new MongoDebitNoteRepository()];
+		const april: [string, string, string] = [HOME, '2028-04-01', '2028-04-30'];
+		const late = { commercial: true, date: '2028-04-10' };
+		await credit.insert(creditNote('cn_gst_in_time', 'CN/28-29/000001', '2028-04-09'));
+		await credit.insert(creditNote('cn_gst_late', 'CC/28-29/000001', '2028-04-10', late));
+		await debit.insert(debitNote('dn_gst_undo', 'DN/28-29/000001', '2028-04-11'));
+		await debit.insert(debitNote('dn_gst_undo_late', 'CD/28-29/000001', '2028-04-12', { commercial: true }));
+		expect((await credit.listForGstin(...april)).map((n) => n.id)).toEqual(['cn_gst_in_time']);
+		expect((await debit.listForGstin(...april)).map((n) => n.id)).toEqual(['dn_gst_undo']);
+		const every = { commercial: true } as const;
+		expect((await credit.listForGstin(...april, every)).map((n) => [n.id, n.commercial])).toEqual([
+			['cn_gst_in_time', false],
+			['cn_gst_late', true],
+		]);
+		expect((await debit.listForGstin(...april, every)).map((n) => [n.id, n.commercial])).toEqual([
+			['dn_gst_undo', false],
+			['dn_gst_undo_late', true],
+		]);
+	});
+
 	it('lists the GSTIN’s debit notes in the days, by date then number', async () => {
 		const notes = new MongoDebitNoteRepository();
 		for (const next of [

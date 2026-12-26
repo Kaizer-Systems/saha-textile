@@ -179,6 +179,8 @@ function build(
 		saveFails?: unknown;
 		/** Revision 11 (K9): payments marked against a payment method; left out: not wired. */
 		payments?: unknown[];
+		/** Credit notes of the first registration besides the usual ones. */
+		lateNotes?: unknown[];
 		/** Settings › Company (null: not saved yet). */
 		profile?: unknown;
 	} = {},
@@ -210,7 +212,15 @@ function build(
 			getProfile: async () => options.profile ?? null,
 		} as never,
 		{ listForGstin: async (gstin: string) => INVOICES[gstin] ?? [] } as never,
-		{ listForGstin: async (gstin: string) => NOTES[gstin] ?? [] } as never,
+		{
+			// As the database: commercial notes, which are in no GST return, only when they are asked for.
+			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
+				[...(NOTES[gstin] ?? []), ...(options.lateNotes ?? [])].filter(
+					(note) =>
+						(note as { gstin: string }).gstin === gstin &&
+						(also || !(note as { commercial?: boolean }).commercial),
+				),
+		} as never,
 		definitions as never,
 		{ listActiveForUser: async (userId: string) => (userId === 'adm_c' ? [{ roleId: 'role_acc' }] : []) } as never,
 		{
@@ -489,6 +499,35 @@ describe('running a report on sales documents (V1)', () => {
 			['TI/i2', 'invoice', 'ST-i2', '27AAKFR1234M1Z2', 100_000, 5_000, 105_000, 0, 100_000],
 			['', 'creditNote', '', '', -50_000, -2_500, -52_500, 0, -50_000],
 		]);
+		// Date rules, QG: a commercial note is a kind of its own, with the sale taken back and no GST.
+		const late = doc('cc1', {
+			number: 'CC/26-27/000001',
+			commercial: true,
+			lines: [docLine({ quantity: 1, taxableINR: 500, cgstINR: 12.5, sgstINR: 12.5, totalINR: 525 })],
+			taxableINR: 500,
+			cgstINR: 12.5,
+			sgstINR: 12.5,
+			totalINR: 525,
+		});
+		const withLate = build({ lateNotes: [late] }).service;
+		const invoices = await withLate.run(runOf(spec({ dataset: 'invoices', columns })), person('adm_a'));
+		expect(invoices.rows.at(-1)).toEqual([
+			'CC/26-27/000001',
+			'commercialCreditNote',
+			'',
+			'',
+			-50_000,
+			-0,
+			-52_500,
+			0,
+			-50_000,
+		]);
+		const lineColumns = ['documentKind', 'taxable', 'cgst', 'sgst', 'igst', 'tax', 'total'];
+		const lines = await withLate.run(
+			runOf(spec({ dataset: 'invoiceLines', columns: lineColumns })),
+			person('adm_a'),
+		);
+		expect(lines.rows.at(-1)).toEqual(['commercialCreditNote', -50_000, -0, -0, -0, -0, -52_500]);
 		const unmapped = build({ chart: { groups: [], ledgers: [] } });
 		const costs = await unmapped.service.run(
 			runOf(spec({ dataset: 'invoices', columns: ['document', 'cost'] })),

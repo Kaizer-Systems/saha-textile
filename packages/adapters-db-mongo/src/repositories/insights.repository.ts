@@ -767,7 +767,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 			// Issued credit notes only: a draft gives nothing back yet, and a cancelled note nets off by leaving.
 			CreditNoteModel.find(
 				{ orderId: { $in: ids }, status: 'issued' },
-				{ status: 1, kind: 1, reason: 1, date: 1, orderId: 1, debitNoteId: 1, lines: 1, courierClaim: 1 },
+				{
+					status: 1,
+					kind: 1,
+					commercial: 1,
+					reason: 1,
+					date: 1,
+					orderId: 1,
+					debitNoteId: 1,
+					lines: 1,
+					courierClaim: 1,
+				},
 			)
 				.lean<Array<Omit<InsightCreditNote, 'id' | 'lines'> & { _id: string; lines?: unknown[] }>>()
 				.exec(),

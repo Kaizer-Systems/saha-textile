@@ -394,8 +394,6 @@ describe('a credit note follows its invoice (OS-15)', () => {
 			creditedExactINR: 0,
 			creditedPieces: new Map<string, number>(),
 			kind: 'not_sent' as const,
-			deadline: '2027-11-30',
-			today: '2026-12-23',
 		};
 		const whole = [{ lineId: 'a', quantity: 1, totalINR: 1_784.25, delivery: false }];
 		expect(creditNoteProblems({ ...input, lines: whole })).toEqual([]);

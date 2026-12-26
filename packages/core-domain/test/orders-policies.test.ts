@@ -1019,6 +1019,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: series('SN', 6),
 			moneyReceipt: series('MR', 6),
 			supplierPayment: series('SP', 6),
+			commercialCreditNote: series('CC', 6),
+			commercialDebitNote: series('CD', 6),
 		},
 		lockedTypes: [],
 		openingConfirmed: null,
@@ -1038,6 +1040,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: 'SN/26-27/000001',
 			moneyReceipt: 'MR/26-27/000001',
 			supplierPayment: 'SP/26-27/000001',
+			commercialCreditNote: 'CC/26-27/000001',
+			commercialDebitNote: 'CD/26-27/000001',
 		});
 		expect(examples.order).toBe('ST-2611-482190');
 		expect(examples.parcel).toBe(`${examples.order}/P1`);

@@ -69,6 +69,19 @@ describe('the day a planned reversal is booked (IB-3)', () => {
 			'2027-02-01',
 		],
 		[
+			'its month locked, the next one’s return filed: still one entry, in the month that claims',
+			{ lines: WITH_INPUT, locks: locked('2026-12'), filedGst: filed(['purchases'], '2027-01') },
+			'2027-02-01',
+		],
+		[
+			'input tax claims in January, but its sales tax is reported there already: both in February',
+			{
+				lines: [...WITH_INPUT, line('output', 'debitPaise', 900), line('payable', 'creditPaise', 900)],
+				filedGst: [...filed(['purchases'], '2026-12'), ...filed(['sales'], '2027-01')],
+			},
+			'2027-02-01',
+		],
+		[
 			'input tax with no month left to claim in',
 			{ lines: WITH_INPUT, filedGst: filed(['purchases'], '2026-12', '2027-01', '2027-02') },
 			null,

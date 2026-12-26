@@ -17,6 +17,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -537,13 +538,16 @@ export class Gstr3bPage {
 	async postSetOff(draft: GstReturnDraft): Promise<void> {
 		const ok = await this.run(
 			() =>
-				firstValueFrom(
-					this.gateway.postSetOff(draft.id, {
-						bankAccountId: this.payFrom(),
-						paidOn: this.paidOn(),
-						challan: this.challan(),
-						version: draft.version,
-					}),
+				sendOrBookOn(this.modals, (bookOn) =>
+					firstValueFrom(
+						this.gateway.postSetOff(draft.id, {
+							bankAccountId: this.payFrom(),
+							paidOn: this.paidOn(),
+							challan: this.challan(),
+							version: draft.version,
+							...(bookOn ? { bookOn } : {}),
+						}),
+					),
 				),
 			'gstr3b_set_off_posted',
 		);

@@ -67,6 +67,11 @@ describe.skipIf(!hasMongoEnv())('the journal, drafts, invoices and receipts (int
 			'jv4',
 		]);
 		expect(await books.standingFrom([], '2026-12-01', '2026-12-31')).toEqual([]);
+		// Those whose document's own month was shut, by the day kept beside the entry's.
+		await journal('jv10', lines, { ...source('receipt', 'rc5'), date: '2026-12-01', ownDate: '2026-11-20' });
+		expect(ids(await books.standingFrom(['receipt'], '2026-12-01', '2026-12-31', { moved: true }))).toEqual([
+			'jv10',
+		]);
 	});
 
 	it('gives a draft to the first posting only', async () => {

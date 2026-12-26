@@ -302,6 +302,14 @@ describe('stock counts: reading one', () => {
 		expect(shown.lines[0]).toMatchObject({ expected: 5, difference: -1, valueINR: null });
 		expect(shown.totals.missingValueINR).toBeNull();
 	});
+
+	it('names the bill that came for pieces found over, its gain only to someone who sees cost', async () => {
+		const bill = { number: 'PE/26-27/00041', units: 2, gainINR: 9_000 };
+		const found = line({ counted: 7, difference: 2, valueINR: 9_000, cameWith: [bill] });
+		const { service } = build({ found: count({ status: 'posted', lines: [found] }) });
+		expect((await service.get('sc_1', reviewer)).lines[0]?.cameWith).toEqual([bill]);
+		expect((await service.get('sc_1', counter)).lines[0]?.cameWith).toEqual([{ ...bill, gainINR: null }]);
+	});
 });
 
 describe('stock counts: entering counts (g02)', () => {

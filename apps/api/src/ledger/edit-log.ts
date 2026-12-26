@@ -9,6 +9,7 @@ import type {
 	AuditLogRepository,
 	DocumentLockRepository,
 	RoleRepository,
+	TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from './accounts-refusal';
@@ -80,7 +81,7 @@ export class EditLogService {
 		);
 	}
 
-	/** One row of a document's log, kept with the books (8 years). */
+	/** One row of a document's log, kept with the books (8 years); in the change's own transaction when it is given. */
 	async append(
 		actorId: string | null,
 		action: string,
@@ -88,24 +89,28 @@ export class EditLogService {
 		entityId: string,
 		diffs: { field: string; before?: unknown; after?: unknown }[],
 		metadata: Record<string, unknown> = {},
+		context?: TransactionContext,
 	): Promise<void> {
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: actorId,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType,
-			entityId,
-			severity: 'info',
-			retentionTier: 'books',
-			diffs,
-			metadata,
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
-		});
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: actorId,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType,
+				entityId,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs,
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
 	}
 }
 

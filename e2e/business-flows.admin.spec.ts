@@ -14,6 +14,7 @@ import {
 } from './business-setup';
 import { withDatabase } from './database';
 import { packFromNotes } from './order-steps';
+import { pastTheScreen } from './phone-width';
 import { ADMIN } from './support';
 
 /**
@@ -373,6 +374,20 @@ test.describe('The whole business, end to end', () => {
 			.first()
 			.click();
 		await expect(page.locator('body')).toContainText('NEFT-E2E-1');
+
+		// The pages of what was just bought keep to a phone's screen, like those of the menu (phone-width.admin.spec.ts).
+		await page.setViewportSize({ width: 390, height: 844 });
+		for (const path of [
+			`/purchase-orders/${order.id}`,
+			`/purchase-entries/${entry.id}`,
+			`/purchase-returns/${back?.id}`,
+			`/suppliers/${supplier.id}`,
+		]) {
+			await page.goto(`${ADMIN}${path}`, { waitUntil: 'networkidle' });
+			await expect(page.locator('.page-body app-page-wrapper').first(), path).toBeVisible();
+			expect(await pastTheScreen(page), path).toEqual([]);
+			expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBe(0);
+		}
 	});
 
 	test('selling to a shop customer: UPI paid, then every step to Delivered, the pieces leaving stock at their cost', async () => {

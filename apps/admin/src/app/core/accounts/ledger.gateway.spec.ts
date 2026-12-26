@@ -84,6 +84,8 @@ describe('the ledger gateway', () => {
 			[() => gateway.voucher('jv/1'), 'GET', '/vouchers/jv%2F1', null, false],
 			[() => gateway.drafts(), 'GET', '/vouchers/drafts', null, false],
 			[() => gateway.vouchersBeforeBooks(2), 'GET', '/vouchers/before-books?page=2', null, true],
+			[() => gateway.oldDays(), 'GET', '/old-days', null, true],
+			[() => gateway.signOffOldDay(body), 'POST', '/old-days/sign-off', body, true],
 			[() => gateway.draft('dr/1'), 'GET', '/vouchers/drafts/dr%2F1', null, false],
 			[() => gateway.saveDraft('dr/1', body), 'PUT', '/vouchers/drafts/dr%2F1', body, true],
 			[() => gateway.saveDraft(null, body), 'POST', '/vouchers/drafts', body, true],

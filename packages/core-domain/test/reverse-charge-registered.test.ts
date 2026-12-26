@@ -63,6 +63,7 @@ const line = (over: Partial<ExpenseBillLine>): ExpenseBillLine => ({
 	...over,
 });
 const FEE = line({ expenseLedgerId: 'led_legal', what: 'Drafting a deed', taxableINR: 25_000 });
+const SPONSORED = line({ expenseLedgerId: 'advertising', what: 'Durga Puja pandal, our name', taxableINR: 100_000 });
 const under = (ruleKey: string) => ({ ruleKey, reason: '' });
 const sum = (rows: ExpensePostingLine[], side: 'debitPaise' | 'creditPaise') =>
 	rows.reduce((total, row) => total + (row[side] ?? 0), 0);
@@ -101,6 +102,8 @@ describe('the money of a registered supplier’s bill under reverse charge', () 
 		],
 		['an advocate in our State', FEE, 'advocate_fees', false, 18, 2_500_000, 450_000, 450_000, 2_500_000],
 		['an advocate of another', FEE, 'advocate_fees', true, 18, 2_500_000, 450_000, 450_000, 2_500_000],
+		// 1,00,000 sponsored: the 18,000 is ours to pay, 9,000 a head.
+		['a club we sponsor', SPONSORED, 'sponsorship', false, 18, 10_000_000, 1_800_000, 1_800_000, 10_000_000],
 	] as const)('%s', (_what, billed, key, interState, rate, owed, input, payable, expense) => {
 		const rules = rulesFor(GSTIN);
 		// It shows no GST, so it is asked about before the bill posts.
@@ -173,6 +176,40 @@ describe('the ledgers a rule’s service is booked to', () => {
 		expect(expenseRolesOf(entry('advocate_fees'))).toEqual(['legal_fees']);
 		expect(expenseRolesOf({ expenseRole: null })).toEqual([]);
 		expect(ledgersOfRule({ expenseRole: null }, books)).toEqual([]);
+	});
+});
+
+/*
+ * Entry 4 of Notification 13/2017-Central Tax (Rate): the sponsor pays the GST whoever is sponsored, and since
+ * 16 January 2025 (Notification 07/2025) only when that supplier is not a body corporate.
+ */
+describe('sponsorship on both sides of 16 January 2025', () => {
+	const sponsorship = (day: string) => entriesInForce(LIST, day).filter((entry) => entry.key === 'sponsorship');
+
+	it('has one entry on every day, named for who supplies it, with the same code, rate, ledger and buyers', () => {
+		const days = ['2017-07-01', '2025-01-15', '2025-01-16', '2026-12-26'];
+		expect(days.map((day) => sponsorship(day).map((entry) => [entry.name, entry.from, entry.to]))).toEqual([
+			[['Sponsorship', '2017-07-01', '2025-01-15']],
+			[['Sponsorship', '2017-07-01', '2025-01-15']],
+			[['Sponsorship by a non-company', '2025-01-16', null]],
+			[['Sponsorship by a non-company', '2025-01-16', null]],
+		]);
+		const [before, since] = [sponsorship('2025-01-15')[0], sponsorship('2025-01-16')[0]];
+		const kept = ({ code, ratePercent, expenseRole, kinds, reverseCharge }: TaxRuleEntry) => ({
+			code,
+			ratePercent,
+			expenseRole,
+			kinds,
+			reverseCharge,
+		});
+		expect(before && since && kept(since)).toEqual(before && kept(before));
+		expect(since?.source).toContain('07/2025');
+		expect(sponsorship('2017-06-30')).toEqual([]);
+	});
+
+	it('is asked about on a bill that shows no GST, and not on a company’s bill with its own GST', () => {
+		expect(reverseChargeUnanswered([SPONSORED], rulesFor(GSTIN))?.what).toBe(SPONSORED.what);
+		expect(reverseChargeUnanswered([{ ...SPONSORED, gstRatePct: 18 }], rulesFor(GSTIN))).toBeNull();
 	});
 });
 

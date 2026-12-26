@@ -37,6 +37,7 @@ import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { TwoPlaces } from '../shared/two-places';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
 
@@ -62,6 +63,7 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		TwoPlaces,
 	],
 })
 export class EntryView {
@@ -124,6 +126,22 @@ export class EntryView {
 	}));
 
 	readonly entry = computed(() => this.query.data() ?? null);
+	/** What stock counts had of its goods already, found over; without the cost figures for a reader who sees none. */
+	readonly againstCounts = computed(() => {
+		const lines = new Map((this.entry()?.lines ?? []).map((line) => [line.variantId, line]));
+		return (this.entry()?.againstCounts ?? []).map((row) => {
+			const line = lines.get(row.variantId);
+			const soldBy = line?.soldBy ?? 'piece';
+			const priced = soldBy === 'metre' ? 'pe_against_count_metres' : 'pe_against_count';
+			return {
+				...row,
+				sku: line?.sku ?? '',
+				soldBy,
+				costINR: line?.unitCostINR ?? null,
+				said: row.gainINR ? priced : 'pe_against_count_plain',
+			};
+		});
+	});
 	readonly step = computed(() => {
 		const entry = this.entry();
 		return entry ? entryStep(entry) : 0;

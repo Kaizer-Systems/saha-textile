@@ -22,6 +22,7 @@ import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
+import { OldDaysTab } from './old-days-tab';
 
 import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts';
 
@@ -31,6 +32,7 @@ import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts'
 	imports: [
 		WholeNumbersPipe,
 		BeforeBooksTab,
+		OldDaysTab,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,

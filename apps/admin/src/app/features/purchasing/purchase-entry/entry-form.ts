@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
-import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -43,6 +43,7 @@ import { ImportPopup } from './import-popup';
 import { LineSearch } from '../shared/line-search';
 import { injectPurchasePlaces, receivingTaxType } from '../shared/purchase-places';
 import { linesQuantity } from '../shared/purchasing-labels';
+import { TwoPlaces } from '../shared/two-places';
 import { VariantGrid, parseQuantity, type GridPick } from '../shared/variant-grid';
 
 import type {
@@ -85,6 +86,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	imports: [
 		NumberDirective,
 		DateBox,
+		TwoPlaces,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -252,6 +254,25 @@ export class EntryForm {
 			today: this.today,
 			booksClosedUpTo: this.settings().booksClosedUpTo,
 		}),
+	);
+	/** Its day in the books and the return its GST credit is claimed in, said before anything is saved. */
+	private readonly placesQuery = injectQuery(() => {
+		const days = {
+			billDate: this.billDate(),
+			goodsReceivedOn: this.goodsReceivedOn(),
+			...(this.supplierId() ? { supplierId: this.supplierId() } : {}),
+			...(this.locationId() ? { locationId: this.locationId() } : {}),
+		};
+		return {
+			queryKey: [...PURCHASING_KEYS.entries, 'two-places', days],
+			queryFn: () => firstValueFrom(this.gateway.twoPlaces(days)),
+			enabled: !!days.billDate && !!days.goodsReceivedOn,
+			// The lines change in place when a day is picked, instead of going and coming back.
+			placeholderData: keepPreviousData,
+		};
+	});
+	readonly twoPlaces = computed(() =>
+		this.billDate() && this.goodsReceivedOn() ? (this.placesQuery.data() ?? null) : null,
 	);
 	readonly totals = computed(() => this.preview().totals);
 	readonly totalMismatch = computed(() => {

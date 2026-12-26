@@ -1,5 +1,5 @@
 import type { GstReturnDraft, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES_V2, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import { DUE_DATES_V3, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsService } from '../src/gst/gst-returns.service';
@@ -100,7 +100,7 @@ function build(
 					? [...LAW_YEARS.entries]
 					: code === 'RS-GST'
 						? [...GST_LAW.entries]
-						: [...(options.rules ?? DUE_DATES_V2.entries)],
+						: [...(options.rules ?? DUE_DATES_V3.entries)],
 		},
 		{ findById: async () => null } as never,
 		{ collect: vi.fn() },
@@ -202,7 +202,7 @@ describe('a composition GSTIN’s calendar', () => {
 			{
 				returnType: 'GSTR-4',
 				period: '2027-03',
-				dueOn: '2027-04-30',
+				dueOn: '2027-06-30',
 				status: 'not_started',
 				arn: null,
 				draftId: null,
@@ -234,6 +234,6 @@ describe('a composition GSTIN’s calendar', () => {
 	});
 
 	it('leaves GSTR-4 out when the due-date rules give it no date', async () => {
-		expect(await gstr4({ rules: DUE_DATES_V2.entries.filter((e) => e.due?.returnType !== 'GSTR-4') })).toEqual([]);
+		expect(await gstr4({ rules: DUE_DATES_V3.entries.filter((e) => e.due?.returnType !== 'GSTR-4') })).toEqual([]);
 	});
 });

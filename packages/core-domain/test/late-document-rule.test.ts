@@ -225,6 +225,47 @@ describe('the late-document rule', () => {
 		expect(plan({ ...money, locks: [lock('2026-04', 'sales', 'locked')] })?.moved).toBe(false);
 	});
 
+	it('each to its own first open month: a filed return never carries the goods of a locked month with their tax', () => {
+		// Goods of 25 April; April's books locked, May's open but its GSTR-3B filed, keyed on 10 June.
+		const locks = [lock('2026-04', 'purchases', 'locked')];
+		const april = filed('2026-04', ['sales', 'purchases']);
+		const may = filed('2026-05', ['sales', 'purchases']);
+		expect(plan({ locks, filedGst: [april, may] })).toEqual({
+			postOn: '2026-05-01',
+			moved: true,
+			claimMonth: '2026-06',
+		});
+		// May locked too: both go to June, in one voucher.
+		expect(plan({ locks: [...locks, lock('2026-05', 'purchases', 'locked')], filedGst: [april, may] })).toEqual({
+			postOn: '2026-06-01',
+			moved: true,
+			claimMonth: null,
+		});
+		// Another registration's return holds nothing back.
+		expect(plan({ locks, filedGst: [filed('2026-05', ['sales', 'purchases'], 'reg_mh')] })).toEqual({
+			postOn: '2026-05-01',
+			moved: true,
+			claimMonth: null,
+		});
+		// Reverse-charge tax can't wait on a ledger: the whole of it goes to the month whose return is not filed.
+		expect(plan({ lines: RCM_BILL, locks, filedGst: [april, may] })).toEqual({
+			postOn: '2026-06-01',
+			moved: true,
+			claimMonth: null,
+		});
+	});
+
+	it('with no month left whose return can take the input tax, there is no plan', () => {
+		const parts: BookPart[] = ['sales', 'purchases'];
+		const filedGst = [filed('2026-04', parts), filed('2026-05', parts), filed('2026-06', parts)];
+		expect(plan({ filedGst })).toBeNull();
+		expect(plan({ filedGst, locks: [lock('2026-04', 'purchases', 'locked')] })).toBeNull();
+	});
+
+	it('an entry dated ahead of today keeps its day', () => {
+		expect(plan({ today: '2026-03-20' })).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });
+	});
+
 	it('closed for staff takes a document from someone who may post there, and moves anyone else’s', () => {
 		const locks = [lock('2026-04', 'purchases', 'closed_for_staff')];
 		expect(plan({ locks, mayPostWhenClosed: true })).toEqual({

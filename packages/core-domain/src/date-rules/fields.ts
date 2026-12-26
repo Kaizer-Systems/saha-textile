@@ -233,11 +233,11 @@ const BOOKS_FIELDS = {
 	},
 	// The month the supply is for: never one after the day it was received.
 	'selfInvoice.forMonth': { meaning: 'period', grain: 'month', ceiling: 'now' },
-	// Money paid ahead of the supply, or of the bill, is an advance to the supplier.
+	// Money paid ahead of a bill is an advance until the bill's day; ahead of a supply whose tax is ours, one of its own.
 	'selfInvoicePayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'paid_before_received' } },
 	'expenseBill.billDate': THEIR_BILL,
 	'expenseBill.assetPutToUseOn': PUT_TO_USE,
-	'expenseBillPayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'expense_bill_paid_before_bill' } },
+	'expenseBillPayment.paidOn': PAID,
 	'expenseBillSetOff.date': PAID,
 	'expenseBillNote.date': {
 		...THEIR_BILL,
@@ -294,7 +294,8 @@ const BOOKS_FIELDS = {
 	'settlement.date': { meaning: 'theirdoc', grain: 'day', floor: 'books', part: 'bank' },
 	'settlement.salesDate': { meaning: 'event', grain: 'day', floor: null, roleLimit: false, shut: null },
 	'cashSheet.depositDate': { meaning: 'event', grain: 'day', late: 'money', part: 'cash' },
-	// Paid from the till today, whatever day is on the bill; a claim is booked on the day it is approved.
+	// Paid from the till today, whatever day is on the bill. A claim is booked on its day once it is approved, wherever the
+	// months stand by then, so the claimant is told nothing of them.
 	'petty.billDate': { ...THEIR_BILL, shut: null },
 	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
 	// Tax is paid for the running month too, from its first day on.
@@ -302,6 +303,8 @@ const BOOKS_FIELDS = {
 	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
 	// The day the tax department's statement was seen to show it: it posts nothing.
 	'tdsReceivable.in26asOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
+	// What the income-tax portal says: true whatever is shut in the books.
+	'tdsFiling.filedOn': { meaning: 'event', grain: 'day', floor: null, shut: null },
 	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
 	// What the portal and the auditor say: true whatever is shut in the books.
 	'gstFiling.filedOn': {

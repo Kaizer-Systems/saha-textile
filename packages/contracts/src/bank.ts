@@ -136,6 +136,12 @@ export const BankTransferWrite = z
 		note: z.string().trim().max(200).default(''),
 		/** Made when the pop-up opens, so a double press or a retry moves the money once. */
 		requestKey: FormKey,
+		/**
+		 * The first open day the person accepted ("Book it on <day>?") when the money moved in a month shut for the bank.
+		 * The transfer keeps its own day; only its entry in the books takes this one. Left out, a shut month refuses it
+		 * with the day to offer.
+		 */
+		bookOn: IsoDate.nullable().optional(),
 	})
 	.refine((t) => t.fromId !== t.toId, { message: 'bank_transfer_same_account', path: ['toId'] });
 export type BankTransferWrite = z.infer<typeof BankTransferWrite>;

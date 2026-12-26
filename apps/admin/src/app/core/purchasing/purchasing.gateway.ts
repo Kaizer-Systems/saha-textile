@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
@@ -12,6 +13,7 @@ import type {
 	GstHsnRates,
 	GstRates,
 	LabelSheetRequest,
+	PurchaseCountMet,
 	PurchaseEntry,
 	PurchaseEntryRead,
 	PurchaseEntryListQuery,
@@ -39,6 +41,8 @@ import type {
 	PurchaseReturnWrite,
 	PurchaseReturnWriteOffChecks,
 	PurchaseReturnWriteOffWrite,
+	PurchaseTwoPlaces,
+	PurchaseTwoPlacesQuery,
 	PurchaseWarning,
 	ReturnableLine,
 	ReturnCreditNoteQuery,
@@ -97,6 +101,8 @@ export interface PostPreview {
 	paymentTermsDays: number;
 	warnings: PurchaseWarning[];
 	totalINR: number;
+	/** The posted stock counts that met these goods: what each had of them already, and what it didn't see. */
+	counts: PurchaseCountMet[];
 }
 
 export interface DraftProductDefaults {
@@ -241,8 +247,20 @@ export class PurchasingGateway {
 	checkGoods(id: string, body: PurchaseGoodsCheck): Observable<PurchaseEntry> {
 		return this.http.post<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}/goods-check`), body, QUIET);
 	}
-	postPreview(id: string): Observable<PostPreview> {
-		return this.http.get<PostPreview>(this.api(`purchases/entries/${this.id(id)}/post-preview`), QUIET);
+	/** Where a bill of these days would go; null for a day that may not be entered. */
+	twoPlaces(query: PurchaseTwoPlacesQuery): Observable<PurchaseTwoPlaces | null> {
+		return this.http.get<PurchaseTwoPlaces | null>(this.api('purchases/entries/two-places'), {
+			params: queryParams(query),
+			// Asked at every pick: it neither covers the form nor says that it failed.
+			context: new HttpContext().set(QUIET_ERRORS, true).set(NO_PAGE_COVER, true),
+		});
+	}
+	/** `counted`: the answer for goods that came on the day of a stock count; null before it is asked. */
+	postPreview(id: string, counted: boolean | null = null): Observable<PostPreview> {
+		return this.http.get<PostPreview>(this.api(`purchases/entries/${this.id(id)}/post-preview`), {
+			...QUIET,
+			params: counted === null ? {} : { counted },
+		});
 	}
 	post(id: string, body: PurchasePost): Observable<PurchaseEntry> {
 		return this.http.post<PurchaseEntry>(this.api(`purchases/entries/${this.id(id)}/post`), body, QUIET);

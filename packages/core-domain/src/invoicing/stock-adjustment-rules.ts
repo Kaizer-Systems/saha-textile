@@ -79,6 +79,25 @@ export function lostInputTaxINR(
 	return taxPaise / 100;
 }
 
+/**
+ * Pieces already sold turn out to have cost another amount than they went out at (a stock count had put them in at the
+ * latest known cost, and their bill came later): the difference goes to the cost of goods sold, off stock. Below
+ * nought, when they cost less, the other way round. Nothing for no difference.
+ */
+export function soldCostPosting(moreINR: number): PostingRow[] {
+	const total = paise(Math.abs(moreINR));
+	if (!total) return [];
+	return moreINR > 0
+		? [
+				{ role: 'cost_of_goods_sold', debitPaise: total },
+				{ role: 'stock_in_hand', creditPaise: total },
+			]
+		: [
+				{ role: 'stock_in_hand', debitPaise: total },
+				{ role: 'cost_of_goods_sold', creditPaise: total },
+			];
+}
+
 /** The input tax on pieces at their cost (E1's "₹31.00" on ₹620 at 5%), in rupees. */
 export function adjustmentInputTaxINR(valueAtCostINR: number, ratePercent: number): number {
 	return Math.round((paise(valueAtCostINR) * ratePercent) / 100) / 100;

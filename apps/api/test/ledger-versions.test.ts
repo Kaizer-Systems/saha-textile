@@ -132,6 +132,7 @@ const setup = (options: Options = {}) => {
 					unfinishedIn: async () => [],
 					boxes: async () => options.cash?.boxes ?? [],
 					sheetOn: async () => options.cash?.sheet ?? null,
+					lastSheetOn: async () => options.cash?.sheet ?? null,
 				}
 			: null) as never,
 		null as never,

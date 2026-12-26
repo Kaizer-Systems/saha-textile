@@ -52,6 +52,12 @@ describe('purchasing words and numbers', () => {
 		expect(shortDateTime('2026-11-12T10:42:00.000Z')).toMatch(/12 Nov 2026, 4:12 pm/i);
 	});
 
+	it('writes a day there isn’t as it was saved, where a browser would read the next month’s first', () => {
+		expect(
+			['2026-06-31', '2026-02-30', '2026-06-30', '2026-06-41', '2026-13-31'].map((day) => shortDate(day)),
+		).toEqual(['31 Jun 2026', '30 Feb 2026', '30 Jun 2026', '41 Jun 2026', '—']);
+	});
+
 	it('draws an item with its picture and note, or its first letter, or a dot for no name', () => {
 		expect(nameLines('Kantha "Silk" & <Cotton>')).toBe(
 			'<span class="name-lines" title="Kantha &quot;Silk&quot; &amp; &lt;Cotton&gt;">Kantha &quot;Silk&quot; &amp; &lt;Cotton&gt;</span>',

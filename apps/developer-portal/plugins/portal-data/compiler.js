@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 236;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 220;
+const SCHEMA_NEBULA_NODE_COUNT = 238;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 222;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -150,6 +150,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['journalVouchers', 'ledger.model.ts'],
 	['journalLines', 'ledger.model.ts'],
 	['periodLocks', 'ledger.model.ts'],
+	['oldDaySignOffs', 'ledger.model.ts'],
 	['documentLocks', 'ledger.model.ts'],
 	['voucherDrafts', 'ledger.model.ts'],
 	['ledgerSettings', 'ledger.model.ts'],
@@ -208,6 +209,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['expenseClaims', 'cash.model.ts'],
 	['tdsDeductions', 'cash.model.ts'],
 	['tdsChallans', 'cash.model.ts'],
+	['tdsFilings', 'cash.model.ts'],
 	['tdsReceivables', 'cash.model.ts'],
 	['employees', 'bank.model.ts'],
 	['payrollAttendance', 'bank.model.ts'],

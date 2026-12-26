@@ -275,7 +275,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-TDS', name: 'TDS sections', entries: 16 },
 				{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', entries: 15 },
 				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 6 },
-				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 4 },
+				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 5 },
 			].map((set) => ({ ...set, version: newest(set.code) })),
 		);
 		stores.installs.rows.push(installRow({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null }));

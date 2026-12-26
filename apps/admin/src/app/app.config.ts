@@ -30,6 +30,7 @@ import { CountriesNotOfferedGateway } from '@core/countries-not-offered/countrie
 import { HttpCountriesNotOfferedGateway } from '@core/countries-not-offered/http-countries-not-offered.gateway';
 import { provideActiveLanguages, savedLanguages } from '@core/i18n/active-languages';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
+import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
@@ -93,6 +94,11 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: GlobalErrorHandlerInterceptor,
+			multi: true,
+		},
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: CashSheetReasonInterceptor,
 			multi: true,
 		},
 		{

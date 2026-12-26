@@ -9,7 +9,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { issueRefusal, purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
+import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus, shortDate } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -21,10 +21,11 @@ import { translateCount } from '@shared/pipes/language.pipes';
 import { ENTRY_STEPS } from './entry-steps';
 import { adjust, countBody, countFrom, countProblem, countTotals, lineForCode, type CountLine } from './goods-check';
 import { PostConfirm } from './post-confirm';
+import { askYesNo } from '../shared/popups';
 import { linesQuantity } from '../shared/purchasing-labels';
 import { ScanPopup } from '../shared/scan-popup';
 
-import type { DamageReason, PurchaseEntry } from '@saha-textile/contracts';
+import type { DamageReason, PurchaseCountMet, PurchaseEntry } from '@saha-textile/contracts';
 
 /**
  * Check goods (p08 on a desktop, g01 on a phone): count the parcel line by line. Damaged or wrong
@@ -196,6 +197,25 @@ export class EntryCheck {
 		}
 	}
 
+	/** Goods that came on the very day of a stock count that found some over: were they counted? Null when closed. */
+	private askIfCounted(asked: readonly PurchaseCountMet[]): Promise<boolean | null> {
+		const over = asked.map((met) => ({ quantity: met.found, soldBy: met.soldBy }));
+		return askYesNo(this.modals, {
+			icon: 'ri-survey-line',
+			title: 'pc_same_day_title',
+			body: over.every((row) => row.soldBy === 'piece') ? 'pc_same_day_body' : 'pc_same_day_body_qty',
+			params: {
+				what: this.words(asked.map((met) => ({ quantity: met.units, soldBy: met.soldBy }))),
+				day: shortDate(asked[0]?.day),
+				number: [...new Set(asked.map((met) => met.number))].join(', '),
+				found: over.reduce((sum, row) => sum + row.quantity, 0),
+				over: this.words(over),
+			},
+			yes: 'pc_same_day_yes',
+			no: 'pc_same_day_no',
+		});
+	}
+
 	/** Post N pieces to stock: save the count, show exactly what changes (p09), then post (x03). */
 	async post(): Promise<void> {
 		if (this.busy()) return;
@@ -203,14 +223,21 @@ export class EntryCheck {
 		try {
 			const checked = await this.saveCount();
 			if (!checked) return;
-			const preview = await firstValueFrom(this.gateway.postPreview(checked.id));
+			let preview = await firstValueFrom(this.gateway.postPreview(checked.id));
+			let counted: boolean | null = null;
+			const asked = preview.counts.filter((met) => met.asks);
+			if (asked.length) {
+				counted = await this.askIfCounted(asked);
+				if (counted === null) return;
+				preview = await firstValueFrom(this.gateway.postPreview(checked.id, counted));
+			}
 			const popup = this.modals.open(PostConfirm, {
 				centered: true,
 				windowClass: 'theme-modal text-center',
 				size: 'lg',
 				ariaLabelledBy: 'post_confirm_title',
 			});
-			(popup.componentInstance as PostConfirm).start(checked, preview);
+			(popup.componentInstance as PostConfirm).start(checked, preview, counted);
 			const posted = (await popup.result.catch(() => null)) as PurchaseEntry | null;
 			if (!posted) return;
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.entries });

@@ -882,7 +882,12 @@ export class SelfInvoicesService {
 						const next = { ...cancelled, reversalVoucherId: posted?.id ?? null };
 						await this.vouchers.cancel(next, context).catch(changedMeanwhile);
 						// B2: its TDS leaves with it.
-						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
+						await this.tds?.reverse(
+							invoice ? 'selfInvoicePayment' : 'expenseBillPayment',
+							id,
+							{ at, by: actor, reason: write.reason },
+							context,
+						);
 						if (voucher.against.kind === 'supplierAdvance') return next;
 						if (voucher.against.kind === 'openingBill') {
 							await this.openingBills.unpay(voucher, at, context);

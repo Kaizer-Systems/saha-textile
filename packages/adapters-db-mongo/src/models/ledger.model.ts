@@ -110,6 +110,14 @@ const GstReturnSchema = new Schema<AggregateDoc>(
 export const GstReturnModel: Model<AggregateDoc> =
 	(models.GstReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('GstReturn', GstReturnSchema);
 
+/** "Days to put right": an entry signed off with a reason; `_id` is `<kind>:<the entry's id>`, so it is signed once. */
+const OldDaySignOffSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true }, at: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.OldDaySignOff },
+);
+export const OldDaySignOffModel: Model<AggregateDoc> =
+	(models.OldDaySignOff as Model<AggregateDoc>) ?? model<AggregateDoc>('OldDaySignOff', OldDaySignOffSchema);
+
 /** Tax invoices (accounts brief D1); a number is unique within its GSTIN, and a shipment has one invoice. */
 const TaxInvoiceSchema = new Schema<AggregateDoc>(
 	{

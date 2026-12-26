@@ -161,7 +161,8 @@
 				field="bookPeriod.month"
 				[required]="true"
 				[filled]="true"
-				[saved]="lockState() === 'open' ? lockMonth() : null"
+				[saved]="giving() === 'open' ? lockMonth() : null"
+				[notes]="monthNote"
 				[(value)]="lockMonth"
 				#lockedMonth
 			/>
@@ -206,16 +207,36 @@
 			<div class="col-md-6">
 				<b class="d-block mb-1">{{ 'accounts_lock_for' | transloco }}</b>
 				@for (s of ['closed_for_staff', 'locked', 'open']; track s) {
-				<label class="form-check d-block">
+				<label
+					class="form-check d-block"
+					[class.text-muted]="s !== 'locked' && held()"
+				>
 					<input
 						class="form-check-input"
 						type="radio"
 						name="lock_state"
-						[checked]="lockState() === s"
+						[disabled]="s !== 'locked' && !!held()"
+						[checked]="giving() === s"
 						(change)="lockState.set($any(s))"
 					/>
 					{{ 'accounts_lock_for_' + s | transloco }}
 				</label>
+				} @if (held(); as why) {
+				<div
+					class="alert alert-warning d-flex align-items-start small mt-2 mb-0 gap-2"
+					id="lock_held"
+				>
+					<i class="ri-lock-line mt-1"></i>
+					<div>{{ why }}</div>
+				</div>
+				} @if (earlier(); as open) {
+				<div
+					class="alert alert-warning d-flex align-items-start small mt-2 mb-0 gap-2"
+					id="lock_earlier"
+				>
+					<i class="ri-error-warning-line mt-1"></i>
+					<div>{{ open }}</div>
+				</div>
 				}
 			</div>
 			<div class="col-md-6">
@@ -280,7 +301,7 @@
 			"
 			(click)="lockedMonth.invalid() || lock()"
 		>
-			{{ (lockState() === 'open' ? 'accounts_reopen' : 'accounts_lock') | transloco }}
+			{{ (giving() === 'open' ? 'accounts_reopen' : 'accounts_lock') | transloco }}
 		</button>
 	</div>
 </ng-template>

@@ -52,7 +52,7 @@ Under the numbers stand the rows nobody sets, each with a lock and where it come
 | The books' start              | **Settings › Company**, or the day the books propose when none is set               |
 | Filed GST returns             | The filings: a filed return never reopens                                           |
 | Finalised years               | **Accounts › Close the year**                                                       |
-| Locked months                 | **Accounts › Periods and locks**                                                    |
+| Locked months                 | **Accounts › Periods and locks**: only ended months, oldest first                   |
 | Nothing after today           | The rule itself, by India's day on the server                                       |
 | Supplier credit, credit notes | RS-GST `itc_claim_deadline` and `credit_note_deadline`                              |
 | E-invoice window              | RS-GST `einvoice_report_days`, when the company's turnover brings it in (RS-LIMITS) |

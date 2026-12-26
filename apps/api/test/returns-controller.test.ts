@@ -1,4 +1,4 @@
-import { CreditNote, DebitNote, OrderReturn } from '@saha-textile/contracts';
+import { CreditNote, DebitNote, OrderReturn, TaxInvoiceLine } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../src/documents/credit-note-print';
@@ -270,9 +270,26 @@ const entry = OrderReturn.parse({
 	updatedAt: '2026-11-22T05:00:00.000Z',
 });
 
+/** The invoice of what came back: the saree, and 2.5 m of cotton at ₹1,000 a metre. */
+const sold = {
+	buyer: note.buyer,
+	lines: [
+		line(),
+		line({ lineId: 'b', sku: 'COT-1', unit: 'MTR', quantity: 25, unitPriceINR: 100, totalINR: 2_500 }),
+	].map((row) => TaxInvoiceLine.parse(row)),
+};
+
 describe('return note print (B3)', () => {
+	it('gives the refund as its part of the invoice line, to the paisa', () => {
+		// 2.3 m at ₹175.55 a metre: ₹403.77, where ₹17.56 a tenth of a metre makes ₹403.88.
+		const cloth = { lineId: 'b', sku: 'COT-1', unit: 'MTR' as const, quantity: 23, unitPriceINR: 17.56 };
+		const back = OrderReturn.parse({ ...entry, lines: [{ ...cloth, title: 'Cotton' }] });
+		const invoice = { buyer: note.buyer, lines: [TaxInvoiceLine.parse(line({ ...cloth, totalINR: 403.77 }))] };
+		expect(returnNoteData(back, invoice, seller).values['refund']).toBe('₹403.77 to the original payment');
+	});
+
 	it('prints what came back, its condition, the reason in words and where the refund goes', () => {
-		const data = returnNoteData(entry, { buyer: note.buyer }, seller);
+		const data = returnNoteData(entry, sold, seller);
 		expect(data.values).toMatchObject({
 			returnNo: 'ST-2611-482190/R1',
 			orderNo: 'ST-2611-482190',
@@ -286,10 +303,10 @@ describe('return note print (B3)', () => {
 		]);
 		expect(data.rows?.map((r) => r.cells['qty'])).toEqual(['1 pc', '2 m']);
 		expect(data.parties?.['customer']?.lines).toContain('Ananya Das');
-		expect(returnNoteData({ ...entry, note: 'Box torn' }, { buyer: note.buyer }, seller).values['reason']).toBe(
+		expect(returnNoteData({ ...entry, note: 'Box torn' }, sold, seller).values['reason']).toBe(
 			'Damaged on arrival: Box torn',
 		);
-		expect(returnNoteData({ ...entry, refundTo: 'wallet' }, { buyer: note.buyer }, seller).values['refund']).toBe(
+		expect(returnNoteData({ ...entry, refundTo: 'wallet' }, sold, seller).values['refund']).toBe(
 			'₹6,680.00 to your shop wallet, at your request',
 		);
 	});
@@ -298,7 +315,7 @@ describe('return note print (B3)', () => {
 describe('returns routes', () => {
 	const calls: unknown[][] = [];
 	const service = new Proxy(
-		{ returnNote: async () => ({ entry, invoice: { buyer: note.buyer } }) },
+		{ returnNote: async () => ({ entry, invoice: sold }) },
 		{
 			get: (target, name) =>
 				(target as Record<string | symbol, unknown>)[name] ??
@@ -370,7 +387,7 @@ describe('returns routes', () => {
 				{ returnNote: async () => ({ entry, invoice }), printed: async () => undefined } as never,
 				formats as never,
 			).returnNotePdf('ret_1', reply as never);
-		await own({ buyer: note.buyer, locationId: 'loc_mad', gstRegistrationId: 'reg_wb' });
+		await own({ ...sold, locationId: 'loc_mad', gstRegistrationId: 'reg_wb' });
 		expect(formats.sellerOf).toHaveBeenLastCalledWith({
 			doc: 'returnNote',
 			id: entry.id,

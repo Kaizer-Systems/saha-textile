@@ -2302,6 +2302,33 @@ describe('input tax on written-off pieces (D9) and a business buyer’s account'
 });
 
 describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () => {
+	it('lists a return of cloth at its part of the invoice line, to the paisa', async () => {
+		// 2.3 m at ₹175.55 a metre: ₹403.77, where ₹17.56 a tenth of a metre makes ₹403.88.
+		const cloth = {
+			lineId: 'a',
+			sku: 'COT-9',
+			title: 'Cotton lining',
+			hsn: '5208',
+			quantity: 23,
+			unit: 'MTR',
+			unitPriceINR: 17.56,
+			ratePercent: 5,
+			taxableINR: 384.54,
+			cgstINR: 9.61,
+			sgstINR: 9.62,
+			totalINR: 403.77,
+		};
+		const { service } = setup({
+			counter: true,
+			shipments: [],
+			invoices: [invoice({ lines: [cloth] }), invoice({ id: 'ti_2', lines: [cloth] })],
+		});
+		await service.start('ord_1', startWrite([{ lineId: 'a', quantity: 23 }]), null, NOW);
+		const view = await service.view('ord_1', '2026-11-25');
+		expect(view.documents.find((row) => row.kind === 'return')?.amountINR).toBe(403.77);
+		expect(view.returnable[0]).toMatchObject({ bought: 23, invoiced: { quantity: 23, totalINR: 403.77 } });
+	});
+
 	const superAdmin = { userId: 'adm_super', permissions: [] } as never;
 
 	it('logs each changed quantity and the reason, the system’s posting, refused cancels and prints', async () => {

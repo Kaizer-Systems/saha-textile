@@ -5,7 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
-import { returnTaken } from '@saha-textile/core-domain/order-rules';
+import { documentUnitPrice, partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -312,6 +312,16 @@ export class OrderReturnsCard {
 		this.lowerBy.update((all) => ({ ...all, [lineId]: Math.max(0, Number(value) || 0) }));
 	}
 
+	/** The price as the invoice shows it: for one piece, or one metre of fabric. */
+	priceOf(row: OrderReturnsView['returnable'][number]): number {
+		return documentUnitPrice({ ...row, ...row.invoiced });
+	}
+
+	/** What part of a line is worth, as the buyer paid for it: its part of the invoice line's own total. */
+	worth(row: OrderReturnsView['returnable'][number], quantity: number): number {
+		return partOfInvoiceLine(row.invoiced, quantity);
+	}
+
 	/** Whether a line's pieces can be picked: some are left, and the returns desk takes them back for the reason chosen. */
 	canPick(row: OrderReturnsView['returnable'][number]): boolean {
 		return returnTaken(row.returnable, this.reason()) && row.bought > row.returnedBefore;
@@ -338,7 +348,7 @@ export class OrderReturnsCard {
 		const wrong = new Set(this.returnRows().flatMap((row) => (this.nowProblem(row) ? [row.lineId] : [])));
 		const paise = (this.view.data()?.returnable ?? []).reduce(
 			(sum, row) =>
-				wrong.has(row.lineId) ? sum : sum + Math.round(row.unitPriceINR * (quantities[row.lineId] ?? 0) * 100),
+				wrong.has(row.lineId) ? sum : sum + Math.round(this.worth(row, quantities[row.lineId] ?? 0) * 100),
 			0,
 		);
 		return paise / 100;

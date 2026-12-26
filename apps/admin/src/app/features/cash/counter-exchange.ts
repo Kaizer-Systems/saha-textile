@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { returnTaken } from '@saha-textile/core-domain/order-rules';
+import { partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -42,7 +42,8 @@ interface BackRow {
 	left: number;
 	/** Pieces, or fabric counted in tenths of a metre (MTR). */
 	unit: 'PCS' | 'MTR';
-	unitPriceINR: number;
+	/** The invoice line: what comes back is worth its part of the line's own total, as the credit note gives. */
+	invoiced: { quantity: number; totalINR: number };
 	/** Sold as not returnable: it comes back only for a fault (damaged, the wrong item, not as described). */
 	faultOnly: boolean;
 	/** Some are left, and the returns desk takes them back for the reason chosen. */
@@ -144,14 +145,12 @@ export class CounterExchangePage {
 			title: line.title,
 			left: line.bought - line.returnedBefore,
 			unit: line.unit,
-			unitPriceINR: line.unitPriceINR,
+			invoiced: line.invoiced,
 			faultOnly: !line.returnable,
 			returnable: returnTaken(line.returnable, this.reason()) && line.bought > line.returnedBefore,
 		})),
 	);
-	readonly backINR = computed(() =>
-		round2(this.rows().reduce((sum, row) => sum + (this.back()[row.lineId]?.quantity ?? 0) * row.unitPriceINR, 0)),
-	);
+	readonly backINR = computed(() => round2(this.rows().reduce((sum, row) => sum + this.backWorth(row), 0)));
 	readonly quote = injectQuery(() => {
 		const bill = this.bill.data();
 		const lines = this.out().map((row) => ({
@@ -203,6 +202,11 @@ export class CounterExchangePage {
 		} catch (error) {
 			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
 		}
+	}
+
+	/** What the picked part of a line gives back. */
+	backWorth(row: BackRow): number {
+		return partOfInvoiceLine(row.invoiced, this.back()[row.lineId]?.quantity ?? 0);
 	}
 
 	/** Fabric is kept in tenths of a metre: its box and limit read in metres; pieces as they are. */

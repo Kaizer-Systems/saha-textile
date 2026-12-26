@@ -37,7 +37,7 @@ import {
 	ShippingSettings,
 	ShopEvent,
 } from '@saha-textile/contracts';
-import { istDay } from '@saha-textile/core-domain';
+import { istDay, partOfInvoiceLine } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AdminCartService } from '../src/admin-orders/admin-cart.service';
@@ -218,7 +218,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 			['p_saree', 'p_shawl', 'p_lining'].map((id, index) => ({
 				row: index + 1,
 				sku: `SKU-${id}`,
-				quantity: 500,
+				quantity: 5_000,
 				unitCostINR: 100,
 				receivedOn: null,
 				note: '',
@@ -667,5 +667,33 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 			['SKU-p_set', 1, 2_700, 300],
 		]);
 		expect(record).toMatchObject({ orders: 3, unitsSold: 5, revenueINR: 8_039, discountINR: 1_306 });
+	});
+
+	it('takes back a length of cloth at the counter for what its line came to, to the paisa', async () => {
+		// The 42 m of lining in 21 sets of ₹2,300 came to ₹8,049.93. At ₹19.17 a tenth, as the invoice rounds it, the
+		// screen made that ₹8,051.40: more than a rupee over the credit note, so the exchange was refused as if a price
+		// had changed.
+		const bill = await sell([{ productId: 'p_cloth_set', quantity: 21 }]);
+		const exchange = service(app, CounterExchangeService);
+		const line = (await exchange.bill(bill.id, owner)).lines.find((row) => row.unit === 'MTR');
+		expect(line).toMatchObject({
+			bought: 420,
+			unitPriceINR: 19.17,
+			invoiced: { quantity: 420, totalINR: 8_049.93 },
+		});
+		const giveBack = (expectedBackINR: number) =>
+			exchange.exchange(
+				bill.id,
+				CounterExchangeWrite.parse({
+					back: [{ lineId: line?.lineId, quantity: 420, goes: 'stock' }],
+					settle: 'cash',
+					expectedBackINR,
+					expectedOutINR: 0,
+					requestKey: key(),
+				}),
+				owner,
+			);
+		await expect(giveBack(8_051.4)).rejects.toThrow('counter_price_changed');
+		expect((await giveBack(partOfInvoiceLine(line!.invoiced, 420))).backINR).toBe(8_050);
 	});
 });

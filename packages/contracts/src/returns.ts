@@ -786,6 +786,8 @@ export const OrderReturnsView = z.object({
 			returnable: z.boolean(),
 			categoryName: z.string().nullable(),
 			unitPriceINR: z.number().nonnegative(),
+			/** The whole invoice line, read from the invoice each time: what a part of it is worth comes from its total. */
+			invoiced: z.object({ quantity: z.number().int().positive(), totalINR: z.number().nonnegative() }),
 		}),
 	),
 	/**

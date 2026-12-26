@@ -13,6 +13,7 @@ import {
 	documentUnitPrice,
 	gstPlaceName,
 	istDay,
+	partOfInvoice,
 	rupeesInWords,
 } from '@saha-textile/core-domain';
 
@@ -244,10 +245,10 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 /** B3 "Print return note": what came back, in what condition, and where the refund goes (Return note format). */
 export function returnNoteData(
 	entry: OrderReturn,
-	invoice: Pick<TaxInvoice, 'buyer'>,
+	invoice: Pick<TaxInvoice, 'buyer' | 'lines'>,
 	seller: { name: string; lines: string[] },
 ): DocumentData {
-	const value = entry.lines.reduce((sum, l) => sum + l.unitPriceINR * l.quantity, 0);
+	const value = partOfInvoice(invoice.lines, entry.lines);
 	const date = longDate(istDay(entry.createdAt));
 	return {
 		doc: 'returnNote',

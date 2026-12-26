@@ -17,6 +17,8 @@ import {
 	NOTE_DELIVERY_SAC,
 	notePromoBack,
 	noteTotals,
+	partOfInvoice,
+	partOfInvoiceLine,
 	PIECES_CANCELLED_REASON,
 	priceAdjustmentLines,
 	restockCost,
@@ -46,6 +48,37 @@ describe('credit note dates (D4)', () => {
 		expect(returnWindow('2026-11-21', 7, '2026-11-28')).toEqual({ ends: '2026-11-28', open: true });
 		expect(returnWindow('2026-11-21', 7, '2026-11-29')).toEqual({ ends: '2026-11-28', open: false });
 		expect(returnWindow(null, 7, '2026-11-29')).toEqual({ ends: null, open: false });
+	});
+});
+
+describe('what a part of an invoice line is worth', () => {
+	/** 2.3 m of cloth at ₹175.55 a metre: ₹403.77, which the invoice rounds to ₹17.56 a tenth. */
+	const cloth = line({ unit: 'MTR', quantity: 23, unitPriceINR: 17.56, totalINR: 403.77 });
+
+	it('is its share of the line’s own total, not its rounded unit price times what comes back', () => {
+		expect(partOfInvoiceLine(cloth, 23)).toBe(403.77);
+		expect(partOfInvoiceLine(cloth, 10)).toBe(175.55);
+		expect(partOfInvoiceLine(cloth, 0)).toBe(0);
+		// 25 m: ₹4,388.75, where ₹17.56 a tenth made ₹4,390.
+		expect(partOfInvoiceLine({ quantity: 250, totalINR: 4_388.75 }, 250)).toBe(4_388.75);
+	});
+
+	it('is what the credit note for that part gives back, for every part', () => {
+		for (const sold of [cloth, line(), line({ quantity: 7, unitPriceINR: 142.86, totalINR: 1_000 })])
+			for (let quantity = 1; quantity <= sold.quantity; quantity += 1)
+				expect(partOfInvoiceLine(sold, quantity)).toBe(
+					creditLinesFor([sold], [{ lineId: 'a', quantity }])[0]?.totalINR,
+				);
+	});
+
+	it('adds up over the lines that came back', () => {
+		const lines = [cloth, line({ lineId: 'b' }), line({ lineId: 'c' })];
+		const back = [
+			{ lineId: 'a', quantity: 10 },
+			{ lineId: 'b', quantity: 1 },
+		];
+		expect(partOfInvoice(lines, back)).toBe(4_855.55);
+		expect(partOfInvoice(lines, [])).toBe(0);
 	});
 });
 

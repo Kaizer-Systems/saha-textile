@@ -102,6 +102,7 @@ import {
 	type PeriodLockRepository,
 	periodStateOf,
 	parcelEnded,
+	partOfInvoice,
 	type ParcelEndState,
 	piecesOf,
 	priceAdjustmentLines,
@@ -474,6 +475,7 @@ export class ReturnsService {
 						returnable: orderLine?.returnable !== false,
 						categoryName: null,
 						unitPriceINR: line.unitPriceINR,
+						invoiced: { quantity: line.quantity, totalINR: line.totalINR },
 					};
 				}),
 			),
@@ -514,7 +516,10 @@ export class ReturnsService {
 						r.id,
 						r.number,
 						istDay(new Date(r.createdAt)),
-						round2(r.lines.reduce((sum, l) => sum + l.unitPriceINR * l.quantity, 0)),
+						partOfInvoice(
+							allInvoices.filter((i) => i.id === r.invoiceId).flatMap((i) => i.lines),
+							r.lines,
+						),
 						r.status,
 					),
 				),

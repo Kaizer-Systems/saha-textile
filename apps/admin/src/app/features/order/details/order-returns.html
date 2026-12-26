@@ -220,7 +220,7 @@
 					</div>
 					<div>
 						<span class="d-block text-muted">{{ 'ret_price' | transloco }}</span>
-						<b>{{ rupees(row.unitPriceINR * perShown(row)) }}</b>
+						<b>{{ rupees(priceOf(row)) }}</b>
 					</div>
 					<div>
 						<label
@@ -298,7 +298,7 @@
 							<div class="invalid-feedback">{{ problem.key | transloco: problem.params }}</div>
 							}
 						</td>
-						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * perShown(row)) }}</td>
+						<td class="text-end text-nowrap">{{ rupees(priceOf(row)) }}</td>
 					</tr>
 					}
 				</tbody>
@@ -456,7 +456,7 @@
 								{{ row.title }}
 							</span>
 						</td>
-						<td class="text-end text-nowrap">{{ rupees(row.unitPriceINR * row.bought) }}</td>
+						<td class="text-end text-nowrap">{{ rupees(worth(row, row.bought)) }}</td>
 						<td>
 							<div class="input-group input-group-sm">
 								<span class="input-group-text">₹</span>
@@ -472,7 +472,7 @@
 							</div>
 						</td>
 						<td class="text-end text-nowrap">
-							{{ rupees(row.unitPriceINR * row.bought - (lowerBy()[row.lineId] ?? 0)) }}
+							{{ rupees(worth(row, row.bought) - (lowerBy()[row.lineId] ?? 0)) }}
 						</td>
 					</tr>
 					}

@@ -231,6 +231,26 @@ export function moneyTakenBefore(
 }
 
 /**
+ * What a part of an invoice line is worth, as the buyer paid for it: its share of the line's own total, to the paisa,
+ * which is what a credit note for that part gives back. Never the line's unit price times the quantity: cloth's price
+ * per tenth of a metre is rounded, so 25 m at ₹175.55 came to ₹4,390 for a line of ₹4,388.75.
+ */
+export function partOfInvoiceLine(line: Pick<TaxInvoiceLine, 'quantity' | 'totalINR'>, quantity: number): number {
+	return rupees(Math.round((paise(line.totalINR) * quantity) / line.quantity));
+}
+
+/** What the picked parts of an invoice's lines are worth together (`partOfInvoiceLine`). */
+export function partOfInvoice(
+	invoiceLines: readonly Pick<TaxInvoiceLine, 'lineId' | 'quantity' | 'totalINR'>[],
+	picks: readonly Pick<NotePick, 'lineId' | 'quantity'>[],
+): number {
+	const picked = new Map(picks.map((pick) => [pick.lineId, pick.quantity]));
+	return rupees(
+		invoiceLines.reduce((sum, line) => sum + paise(partOfInvoiceLine(line, picked.get(line.lineId) ?? 0)), 0),
+	);
+}
+
+/**
  * A credit note's goods lines: each picked line's share of its invoice line, in paise. The whole line gives back
  * exactly what was invoiced; a part gives back that many pieces' share, the last pieces taking what is left over.
  *

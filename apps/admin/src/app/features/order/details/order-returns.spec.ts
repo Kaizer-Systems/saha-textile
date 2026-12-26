@@ -118,6 +118,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			returnable: true,
 			categoryName: null,
 			unitPriceINR: 1_000,
+			invoiced: { quantity: 3, totalINR: 3_000 },
 			...patch,
 		});
 		const { fixture, card } = setup(false, {
@@ -155,6 +156,32 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(card.nowShown(fabric)).toBe(1.5);
 	});
 
+	it('prices cloth from its invoice line’s total, and by the metre', async () => {
+		// 2.3 m at ₹175.55 a metre: ₹403.77, where ₹17.56 a tenth of a metre made ₹403.88 of it.
+		const cloth = {
+			lineId: 'f',
+			sku: 'COT-9',
+			title: 'Cotton lining',
+			bought: 23,
+			returnedBefore: 0,
+			unit: 'MTR' as const,
+			returnable: true,
+			categoryName: null,
+			unitPriceINR: 17.56,
+			invoiced: { quantity: 23, totalINR: 403.77 },
+		};
+		const { fixture, card } = setup(false, { ...view, returnable: [cloth] });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		card.setQuantity('f', 2.3, 'MTR');
+		expect(card.pickedINR()).toBe(403.77);
+		card.setQuantity('f', 1, 'MTR');
+		expect(card.pickedINR()).toBe(175.55);
+		expect([card.priceOf(cloth), card.worth(cloth, 23)]).toEqual([175.55, 403.77]);
+		const saree = { ...cloth, unit: 'PCS' as const, unitPriceINR: 750, invoiced: { quantity: 3, totalINR: 2_250 } };
+		expect([card.priceOf(saree), card.worth(saree, 2)]).toEqual([750, 1_500]);
+	});
+
 	it('never prices a wrong Return now: the refund table and its share line count it as none (round 10)', async () => {
 		const row = (lineId: string, patch: Record<string, unknown> = {}) => ({
 			lineId,
@@ -166,9 +193,13 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			returnable: true,
 			categoryName: null,
 			unitPriceINR: 3_400,
+			invoiced: { quantity: 2, totalINR: 6_800 },
 			...patch,
 		});
-		const { fixture, card } = setup(false, { ...view, returnable: [row('a'), row('b', { unitPriceINR: 500 })] });
+		const { fixture, card } = setup(false, {
+			...view,
+			returnable: [row('a'), row('b', { unitPriceINR: 500, invoiced: { quantity: 2, totalINR: 1_000 } })],
+		});
 		fixture.componentRef.setInput('payments', [
 			{ id: 'pay_gc', method: 'giftCard', amountINR: 2_000, gateway: null, receiptNumber: 'RC/1' },
 			{ id: 'pay_on', method: 'gateway', amountINR: 4_800, gateway: null, receiptNumber: 'RC/2' },
@@ -301,6 +332,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 				returnable: true,
 				categoryName: null,
 				unitPriceINR: 750,
+				invoiced: { quantity: 3, totalINR: 2_250 },
 			},
 		];
 		const { fixture, card } = setup(false, { ...view, returnable });
@@ -338,6 +370,7 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 				returnable: true,
 				categoryName: null,
 				unitPriceINR: 750,
+				invoiced: { quantity: 3, totalINR: 2_250 },
 			},
 		];
 		const { fixture, card, gateway } = setup(false, { ...view, returnable });
@@ -402,6 +435,7 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 				returnedBefore: 0,
 				unit: 'PCS',
 				returnable: true,
+				invoiced: { quantity: 2, totalINR: 6_000 },
 			},
 			{
 				lineId: 'b',
@@ -411,6 +445,7 @@ describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
 				returnedBefore: 0,
 				unit: 'PCS',
 				returnable: true,
+				invoiced: { quantity: 1, totalINR: 1_500 },
 			},
 		],
 		parcels: [

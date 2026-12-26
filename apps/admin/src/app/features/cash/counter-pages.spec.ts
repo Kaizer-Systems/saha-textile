@@ -41,8 +41,26 @@ const BILL = {
 	windowOpen: true,
 	salesman: { employeeId: 'emp_mitali', name: 'Mitali Roy', code: 'ST007' },
 	lines: [
-		{ lineId: 'a', sku: 'TNT', title: 'Tant', bought: 2, returnedBefore: 0, returnable: true, unitPriceINR: 1250 },
-		{ lineId: 'b', sku: 'BLS', title: 'Blouse', bought: 1, returnedBefore: 1, returnable: true, unitPriceINR: 900 },
+		{
+			lineId: 'a',
+			sku: 'TNT',
+			title: 'Tant',
+			bought: 2,
+			returnedBefore: 0,
+			returnable: true,
+			unitPriceINR: 1250,
+			invoiced: { quantity: 2, totalINR: 2500 },
+		},
+		{
+			lineId: 'b',
+			sku: 'BLS',
+			title: 'Blouse',
+			bought: 1,
+			returnedBefore: 1,
+			returnable: true,
+			unitPriceINR: 900,
+			invoiced: { quantity: 1, totalINR: 900 },
+		},
 	],
 };
 
@@ -143,6 +161,28 @@ describe('finding a bill to exchange (P3)', () => {
 });
 
 describe('an exchange at the counter (P3)', () => {
+	it('gives cloth back what its line came to, as the credit note will', async () => {
+		// 42 m of lining from 21 sets: ₹8,049.93. At ₹19.17 a tenth of a metre it read ₹8,051.40, and was refused.
+		const lining = {
+			...BILL.lines[0],
+			lineId: 'm',
+			bought: 420,
+			unit: 'MTR',
+			unitPriceINR: 19.17,
+			invoiced: { quantity: 420, totalINR: 8_049.93 },
+		};
+		const gateway = { ...exchangeGateway(), bill: () => of({ ...BILL, lines: [lining] }) };
+		const { fixture, page } = mount(CounterExchangePage, gateway, 'ord_c');
+		await settle(fixture);
+		const [row] = page.rows();
+		page.setBack(row!, 42);
+		await settle(fixture);
+		expect(page.backINR()).toBe(8_049.93);
+		expect(fixture.nativeElement.textContent).toContain('₹8,049.93');
+		page.setBack(row!, 1);
+		expect(page.backINR()).toBe(191.67);
+	});
+
 	it('picks what comes back within what is left, scans what goes out, and refunds the difference in cash', async () => {
 		const gateway = exchangeGateway();
 		const { fixture, page, router, notifier } = mount(CounterExchangePage, gateway, 'ord_c');

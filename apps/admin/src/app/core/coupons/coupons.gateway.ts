@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { everyItem } from '@core/lists/every-row';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
@@ -89,6 +90,15 @@ export function injectCouponListQuery(query: () => Partial<CouponListQuery>) {
 		queryKey: [...COUPONS_KEY, 'list', query()],
 		queryFn: () => firstValueFrom(gateway.list(query())),
 		placeholderData: (previous: CouponListResponse | undefined) => previous,
+	}));
+}
+
+/** Every switched-on coupon, however many: the builder names those a coupon combines with. */
+export function injectSwitchedOnCouponsQuery() {
+	const gateway = inject(CouponsGateway);
+	return injectQuery(() => ({
+		queryKey: [...COUPONS_KEY, 'switched-on'],
+		queryFn: () => everyItem((page) => gateway.list({ filter: 'on', page, pageSize: 100 })),
 	}));
 }
 

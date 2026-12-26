@@ -1016,10 +1016,9 @@ describe('the transfers gateway, words and routes', () => {
 			key: 'cash_problem_role',
 			params: { role: 'transit_loss' },
 		});
-		expect(transferProblemKey('voucher_problem:role_not_mapped')).toEqual({
-			key: 'cash_problem_role',
-			params: { role: '' },
-		});
+		expect(transferProblemKey('voucher_problem:period_locked').key).toBe('accounts_problem_period_locked');
+		// No answer at all, or one that sent no refusal.
+		expect(transferProblemKey('cash_failed').key).toBe('something_went_wrong_please_try_again');
 		expect(transferProblemKey('boom')).toEqual({ key: 'cash_failed', params: { code: 'boom' } });
 		// EW6C: a new bill's refusals, in the packing check's words.
 		expect([

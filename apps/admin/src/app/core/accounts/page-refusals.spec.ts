@@ -10,6 +10,7 @@ import {
 	INSIGHTS_PAGES,
 	LOCATIONS_PAGES,
 	PAGE_BUILDER_PAGES,
+	REPORTS_PAGES,
 	type RefusingPages,
 	SETUP_NAMED,
 	SETUP_PAGES,
@@ -191,6 +192,11 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			page_review_not_yours: {},
 			import_other_page: {},
 		},
+	],
+	[
+		REPORTS_PAGES,
+		'accounts/reports/statements/profitLoss/pdf',
+		{ report_audit_not_allowed: {}, report_period_backwards: {}, statement_not_installed: {} },
 	],
 ];
 

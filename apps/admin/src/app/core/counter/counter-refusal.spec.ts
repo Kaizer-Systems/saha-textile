@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { COUNTER_CODES, counterProblemKey, counterRefusalKey } from './counter-refusal';
+import { COUNTER_CODES, COUNTER_NAMED, counterProblemKey, counterRefusalKey } from './counter-refusal';
 
 describe('the words of a counter refusal', () => {
 	it.each(['en', 'bn'])('has a sentence for every code, in %s', (lang) => {
@@ -11,6 +11,11 @@ describe('the words of a counter refusal', () => {
 			readFileSync(resolve(__dirname, `../../../../public/assets/i18n/${lang}.json`), 'utf8'),
 		) as Record<string, string>;
 		expect([...COUNTER_CODES].filter((code) => !words[`counter_problem_${code}`])).toEqual([]);
+		// A line that can't be sold names its piece, by the reason found.
+		for (const [code, key] of Object.entries(COUNTER_NAMED)) {
+			expect(counterProblemKey(`${code}:ST-KAT-0901`)).toEqual({ key, params: { sku: 'ST-KAT-0901' } });
+			expect(words[key]).toContain('{{sku}}');
+		}
 	});
 
 	it('names the limit on cash, and what the same buyer paid already', () => {

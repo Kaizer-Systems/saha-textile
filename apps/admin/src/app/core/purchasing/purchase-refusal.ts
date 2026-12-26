@@ -8,6 +8,7 @@ import type { TranslocoService } from '@jsverse/transloco';
 
 /** Purchases and stock refusals whose words are not under `pur_problem_<code>`. */
 export const PURCHASE_NAMED: Readonly<Record<string, string>> = {
+	fixed_asset_not_found: 'assets_problem_fixed_asset_not_found',
 	differs_needs_reason: 'purchase_problem_differs_needs_reason',
 	expense_bill_changed: 'eb_problem_expense_bill_changed',
 	expense_bill_not_found: 'eb_problem_expense_bill_not_found',

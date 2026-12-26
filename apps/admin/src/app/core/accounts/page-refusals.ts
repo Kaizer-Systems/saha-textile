@@ -39,6 +39,11 @@ export const PAGE_BUILDER_NAMED: Readonly<Record<string, string>> = {
 	starts_in_past: 'pb_go_live_starts_in_past',
 };
 
+/** Refusals of the reports whose words are not under `report_problem_<code>`. */
+export const REPORTS_NAMED: Readonly<Record<string, string>> = {
+	export_too_large: 'import_problem_export_too_large',
+};
+
 type Words = Pick<TranslocoService, 'translate'>;
 
 /** One group of pages and how a step refused there is said. */
@@ -90,8 +95,22 @@ export const PAGE_BUILDER_PAGES: RefusingPages = {
 	failed: 'pb_action_failed',
 };
 
+/** Accounts › Reports: the statements, the ageing, the report builder, and the books exported for Tally or the CA. */
+export const REPORTS_PAGES: RefusingPages = {
+	prefix: 'report_problem_',
+	named: REPORTS_NAMED,
+	calls: /\/admin\/accounts\/(reports|trial-balance|export)(\/|\?|$)/,
+	failed: 'report_problem_failed',
+};
+
 /** Every group, for a call's address (`pageCallWords`). */
-const PAGES: readonly RefusingPages[] = [SETUP_PAGES, INSIGHTS_PAGES, LOCATIONS_PAGES, PAGE_BUILDER_PAGES];
+const PAGES: readonly RefusingPages[] = [
+	SETUP_PAGES,
+	INSIGHTS_PAGES,
+	LOCATIONS_PAGES,
+	PAGE_BUILDER_PAGES,
+	REPORTS_PAGES,
+];
 
 /**
  * Why a step on one of these pages was refused, in the reader's language, or null when the answer has no words here:

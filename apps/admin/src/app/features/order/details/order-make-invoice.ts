@@ -26,7 +26,6 @@ type Choice = StockOutInvoiceWrite['moneyLeft'];
 
 /** The server's refusals the pop-up words itself besides the note's own (`NOTE_ERRORS`) and the invoice's reasons. */
 const ERRORS: Record<string, string> = {
-	stock_out_nothing_to_invoice: 'mi_nothing',
 	tax_invoices_off: 'mi_invoices_off',
 };
 

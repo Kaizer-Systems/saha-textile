@@ -809,13 +809,14 @@ export class PayrollRulesPage {
 	/** PT4: the sets the State being added can start from, and the one picked ('' for blank). */
 	readonly startingSets = computed<PtStartingSet[]>(() => ptStartingSetsFor(this.stateToAdd()));
 	readonly startFrom = signal('');
-	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes ₹2,500. */
+	/** PT1: the most one person can pay in a year under the State as typed, and whether it passes the year's cap. */
 	readonly yearMost = computed(() => {
 		const st = this.picked();
 		return st ? yearMostOf(st) : 0;
 	});
 	readonly overYearCap = computed(() => this.yearMost() > PT_YEAR_CAP_PAISE);
 	readonly yearMostText = computed(() => num(inr(this.yearMost())));
+	readonly yearCapText = num(inr(PT_YEAR_CAP_PAISE));
 
 	/** TX2: the income-tax slab tables and surcharge tiers in the form. */
 	readonly slabGroups = SLAB_GROUPS;

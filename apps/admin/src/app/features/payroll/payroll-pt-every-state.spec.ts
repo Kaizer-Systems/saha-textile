@@ -402,6 +402,7 @@ describe('the State tax section of the pop-up (PT1–PT4)', () => {
 		expect(page.yearMost()).toBe(rupees(2_700));
 		expect(year().classList.contains('text-danger')).toBe(true);
 		expect(year().textContent).toContain('payroll_pt_year_over');
+		expect(page.yearCapText).toBe('2,500');
 		(top().querySelector('select') as HTMLSelectElement).selectedIndex = 0;
 		top().querySelector('select')?.dispatchEvent(new Event('change'));
 		await redraw();

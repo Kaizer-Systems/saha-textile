@@ -250,8 +250,12 @@ describe('the locations list (K1)', () => {
 		]);
 		const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
 		expect(text).toContain('locations_default_online');
-		// A printer only for an active warehouse; the eye for every row.
 		const root = fixture.nativeElement as HTMLElement;
+		// Each row's state is one of the admin's status pills, whose space inside comes from the class that stands first.
+		expect([...root.querySelectorAll('tbody [class*="status-"]')].map((pill) => pill.className)).toEqual(
+			page.rows().map((l) => (l.active ? 'status-success' : 'status-pending')),
+		);
+		// A printer only for an active warehouse; the eye for every row.
 		expect(root.querySelectorAll('[id^="location_view_"]')).toHaveLength(4);
 		expect([...root.querySelectorAll('[id^="location_print_"]')].map((a) => a.id)).toEqual([
 			'location_print_loc_bar',

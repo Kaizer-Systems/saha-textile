@@ -319,8 +319,13 @@ export const SCREENS = [
 		prefix: 'report_problem_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'REPORTS_NAMED'],
 	},
-	// Export ▾ on every list (`exportProblem` in shared/ui/export-menu/export-menu.ts).
-	{ file: 'exports/', prefix: 'export_problem_', contracts: { files: ['exports.ts'], start: /^export_/ } },
+	// Export ▾ on every list (`exportRefusal`).
+	{
+		file: 'exports/',
+		prefix: 'export_problem_',
+		named: [`${ADMIN}/shared/ui/export-menu/export-menu.ts`, 'EXPORT_NAMED'],
+		contracts: { files: ['exports.ts'], start: /^export_/ },
+	},
 	// `transferProblem` (core/transfers/transfers.gateway.ts), and the till's `counterProblemKey`, which says a refusal
 	// of the cash box or its day's sheet as the cash screens do.
 	{

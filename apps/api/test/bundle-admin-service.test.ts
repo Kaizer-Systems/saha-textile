@@ -7,6 +7,8 @@ import { BundleReader, type ResolvedItem } from '../src/catalog/bundles/bundle-r
 import { hsnRateTemplates } from './hsn-rates-memory';
 
 const both = { en: 'Text', bn: 'Texte' };
+/** The transaction a save runs in. */
+const TX = { session: 'tx' };
 const product = (over: Record<string, unknown> = {}) =>
 	Product.parse({
 		id: 'prd_b',
@@ -132,7 +134,7 @@ function setup(options: Setup = {}) {
 		saveProductFaq: vi.fn(async () => undefined),
 		syncSearch: vi.fn(async () => undefined),
 		syncSaved: vi.fn(async () => undefined),
-		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		inTransaction: vi.fn(async (write: (context: object) => Promise<void>) => write(TX)),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
@@ -435,7 +437,15 @@ describe('bundle details', () => {
 			seo: { title: both, description: both },
 		});
 		expect(catalog.saveProductFaq).toHaveBeenCalledWith('prd_b', []);
-		expect(catalog.record).toHaveBeenCalledWith('adm_1', 'catalog.bundle.details', 'prd_b', { showOnShop: false });
+		// Its line in the edit log is written in the save's own transaction.
+		expect(catalog.record).toHaveBeenCalledWith(
+			'adm_1',
+			'catalog.bundle.details',
+			'prd_b',
+			{ showOnShop: false },
+			undefined,
+			TX,
+		);
 		const plain = setup();
 		await plain.service.saveDetails('kit', details({ description: { en: 'Set', bn: 'সেট' } }), null);
 		expect(plain.products.save.mock.calls[0]?.[0]).toMatchObject({ description: { en: 'Set', bn: 'সেট' } });

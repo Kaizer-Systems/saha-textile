@@ -66,6 +66,7 @@ import {
 	soldByChangeProblem,
 	type StockReadRepository,
 	type StoragePort,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
@@ -233,13 +234,20 @@ export class CatalogService {
 			status: 'disabled',
 			lifecycle: { ...product.lifecycle, disabledAt: new Date().toISOString() },
 		};
-		await this.inTransaction(async () => {
+		await this.inTransaction(async (context) => {
 			await this.products.save(next);
 			// The sets holding it can no longer be made, so they are worked out again too.
 			await this.searchOutbox?.requestStockMoved([product.id], new Date());
+			await this.record(
+				actorUserId,
+				'catalog.product.take-off',
+				product.id,
+				{ sku: product.sku },
+				undefined,
+				context,
+			);
 		});
 		await this.syncSearch(next);
-		await this.record(actorUserId, 'catalog.product.take-off', product.id, { sku: product.sku });
 		return next;
 	}
 
@@ -263,18 +271,22 @@ export class CatalogService {
 				);
 			}
 		}
-		await this.inTransaction(async () => {
+		await this.inTransaction(async (context) => {
 			for (const row of variants) await this.variants.deleteById(row.id);
 			for (const row of relations) await this.relations?.deleteById(row.id);
 			// Others stop offering it as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
 			await this.products.deleteById(product.id);
+			await this.record(
+				actorUserId,
+				'catalog.product.delete',
+				product.id,
+				{ sku: product.sku, title: product.title.en },
+				undefined,
+				context,
+			);
 		});
 		for (const entry of faq) if (entry.productIds.length === 1) await this.faqs?.deleteById(entry.id);
-		await this.record(actorUserId, 'catalog.product.delete', product.id, {
-			sku: product.sku,
-			title: product.title.en,
-		});
 	}
 
 	/** A copy gets the original's own questions and the products it offers (related, upsell, cross-sell). */
@@ -386,8 +398,17 @@ export class CatalogService {
 		const sourcePath = normaliseSourcePath(input.sourcePath);
 		let saved: SeoRedirect | undefined;
 		try {
-			await this.inTransaction(async () => {
-				saved = await this.upsertRedirect({ ...input, sourcePath });
+			await this.inTransaction(async (context) => {
+				const row = await this.upsertRedirect({ ...input, sourcePath });
+				await this.record(
+					actorUserId,
+					'catalog.redirect.save',
+					row.id,
+					{ sourcePath: row.sourcePath, statusCode: row.statusCode, targetPath: row.targetPath ?? null },
+					undefined,
+					context,
+				);
+				saved = row;
 			});
 		} catch (error) {
 			if (error instanceof Error && error.message === 'redirect loop') {
@@ -395,13 +416,7 @@ export class CatalogService {
 			}
 			throw error;
 		}
-		const row = saved as unknown as SeoRedirect;
-		await this.record(actorUserId, 'catalog.redirect.save', row.id, {
-			sourcePath: row.sourcePath,
-			statusCode: row.statusCode,
-			targetPath: row.targetPath ?? null,
-		});
-		return row;
+		return saved as unknown as SeoRedirect;
 	}
 
 	async upsertRedirect(input: Omit<SeoRedirect, 'id'>): Promise<SeoRedirect> {
@@ -433,20 +448,24 @@ export class CatalogService {
 			entityType: 'product',
 			entityId: product.id,
 		};
-		await this.inTransaction(async () => {
+		await this.inTransaction(async (context) => {
 			await this.products.save(next);
 			await this.upsertRedirect(redirect);
 			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
 			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
 			await this.searchOutbox?.requestStockMoved([product.id], new Date());
+			await this.record(
+				actorUserId,
+				'catalog.product.discontinue',
+				product.id,
+				{ statusCode: redirect.statusCode, targetPath: replacement?.path ?? null },
+				undefined,
+				context,
+			);
 		});
 		await this.syncSearch(next);
 		await this.shopChanged(product, next);
-		await this.record(actorUserId, 'catalog.product.discontinue', product.id, {
-			statusCode: redirect.statusCode,
-			targetPath: replacement?.path ?? null,
-		});
 		return { slug: product.slug, statusCode: redirect.statusCode, targetPath: replacement?.path ?? null };
 	}
 
@@ -837,7 +856,7 @@ export class CatalogService {
 					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
 				},
 			);
-		await this.inTransaction(async () => {
+		await this.inTransaction(async (context) => {
 			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
 			const template = next.addonTemplateCode;
 			if (
@@ -872,26 +891,27 @@ export class CatalogService {
 				product.id,
 				filedUnder.filter((id) => !next.categoryIds.includes(id)),
 			);
+			await this.record(
+				actorUserId,
+				'catalog.product.save',
+				product.id,
+				{
+					sku: next.sku,
+					status: next.status,
+					variants: nextRows.map((row) => ({
+						sku: row.sku,
+						priceINR: row.priceINR,
+						salePriceINR: row.salePriceINR,
+					})),
+				},
+				priceDiffs(rows, nextRows),
+				context,
+			);
 		});
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
 		await this.syncSaved(product, next);
 		await this.shopChanged(product, next);
-		await this.record(
-			actorUserId,
-			'catalog.product.save',
-			product.id,
-			{
-				sku: next.sku,
-				status: next.status,
-				variants: nextRows.map((row) => ({
-					sku: row.sku,
-					priceINR: row.priceINR,
-					salePriceINR: row.salePriceINR,
-				})),
-			},
-			priceDiffs(rows, nextRows),
-		);
 		await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
 		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
 		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
@@ -1000,7 +1020,7 @@ export class CatalogService {
 		);
 	}
 
-	async inTransaction(write: () => Promise<void>) {
+	async inTransaction(write: (context?: TransactionContext) => Promise<void>) {
 		if (this.transactions) await this.transactions.withTransaction(write);
 		else await write();
 	}
@@ -1158,7 +1178,7 @@ export class CatalogService {
 		const addons = this.addons;
 		if (!addons) throw new NotFoundException('Add-on templates are unavailable');
 		// Counted and deleted in one transaction, so a product saved with it at the same moment is seen (`claim`).
-		await this.inTransaction(async () => {
+		await this.inTransaction(async (context) => {
 			const using = await this.products.usingAddonTemplate(code);
 			if (using.count)
 				throw new ConflictException(
@@ -1173,8 +1193,8 @@ export class CatalogService {
 					),
 				);
 			await addons.remove(code);
+			await this.record(actorUserId, 'catalog.addon-template.remove', code, { code }, undefined, context);
 		});
-		await this.record(actorUserId, 'catalog.addon-template.remove', code, { code });
 	}
 
 	async record(
@@ -1183,6 +1203,8 @@ export class CatalogService {
 		entityId: string,
 		metadata: Record<string, unknown>,
 		diffs: AuditLog['diffs'] = [],
+		/** The step's own transaction, so that the step and its line are saved together. */
+		context?: TransactionContext,
 	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {

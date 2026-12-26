@@ -213,7 +213,7 @@ export class TaxonomyService {
 		// Copy check 8: each product's search entry holds its categories' names, so a rename refreshes them: queued in
 		// the save's own transaction (a committed rename is never missing from the queue), then sent at once.
 		const named = existing && !sameNames(existing.name, category.name) ? await this.productsIn(categoryId) : [];
-		await this.catalog.inTransaction(async () => {
+		await this.catalog.inTransaction(async (context) => {
 			await this.categories.save(category);
 			await this.syncPlacements(category, existing, body.alsoUnder);
 			for (const product of followers) await this.products.save({ ...product, hsnCode: category.hsnCode });
@@ -222,18 +222,29 @@ export class TaxonomyService {
 					named.map((product) => product.id),
 					new Date(),
 				);
+			await this.catalog.record(
+				actorUserId,
+				'catalog.category.save',
+				categoryId,
+				{
+					slug: body.slug,
+					...(hsnChanged
+						? {
+								hsnFrom: oldHsn,
+								hsnTo: category.hsnCode,
+								productsUpdated: followers.map((product) => product.sku),
+							}
+						: {}),
+					...(existing && existing.returnable !== category.returnable
+						? { returnableFrom: existing.returnable, returnableTo: category.returnable }
+						: {}),
+				},
+				undefined,
+				context,
+			);
 		});
 		if (named.length) await this.catalog.syncSearchMany(named);
 		await this.forwardMovedPaths(category, oldPaths);
-		await this.catalog.record(actorUserId, 'catalog.category.save', categoryId, {
-			slug: body.slug,
-			...(hsnChanged
-				? { hsnFrom: oldHsn, hsnTo: category.hsnCode, productsUpdated: followers.map((product) => product.sku) }
-				: {}),
-			...(existing && existing.returnable !== category.returnable
-				? { returnableFrom: existing.returnable, returnableTo: category.returnable }
-				: {}),
-		});
 		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
 		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}

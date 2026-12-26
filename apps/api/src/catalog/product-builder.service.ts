@@ -158,18 +158,24 @@ export class ProductBuilderService {
 		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
 		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
 		if (goesLive || setGoesLive) {
-			await this.catalog.inTransaction(async () => {
+			await this.catalog.inTransaction(async (context) => {
 				if (goesLive) await this.products.save(next);
 				// The set follows its product onto the shop.
 				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
 				await this.catalog.askForSets(product.id);
+				if (goesLive)
+					await this.catalog.record(
+						actorUserId,
+						'catalog.product.go-live',
+						product.id,
+						{ sku: product.sku },
+						undefined,
+						context,
+					);
 			});
 		}
-		if (goesLive) {
-			await this.catalog.syncSearch(next);
-			await this.catalog.record(actorUserId, 'catalog.product.go-live', product.id, { sku: product.sku });
-		}
+		if (goesLive) await this.catalog.syncSearch(next);
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
 
@@ -276,15 +282,18 @@ export class ProductBuilderService {
 			? this.reader.stock(await this.reader.resolve(next), product.lowStockThreshold)
 			: null;
 		const saved = { ...next, stock };
-		await this.catalog.inTransaction(async () => {
+		await this.catalog.inTransaction(async (context) => {
 			await bundles.save(saved);
 			// Its pieces' stock was read before this save: the worker works it out once more after it.
 			await this.catalog.askForSets(product.id);
-		});
-		await this.catalog.record(actorUserId, 'catalog.bundle.save', product.id, {
-			levels: body.levels.length,
-			extras: body.extras.length,
-			method: body.pricing.methodId,
+			await this.catalog.record(
+				actorUserId,
+				'catalog.bundle.save',
+				product.id,
+				{ levels: body.levels.length, extras: body.extras.length, method: body.pricing.methodId },
+				undefined,
+				context,
+			);
 		});
 		return saved;
 	}

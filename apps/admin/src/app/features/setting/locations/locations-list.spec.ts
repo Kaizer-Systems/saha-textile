@@ -288,7 +288,7 @@ describe('the locations list (K1)', () => {
 	});
 
 	it('stops at an empty page, and says in words when the export fails', async () => {
-		const empty = vi.fn(() => of({ items: [], total: 9 }));
+		const empty = vi.fn(() => of({ items: [], total: 0 }));
 		const { fixture, page, http, notifier } = setup(empty);
 		await settle(fixture);
 		const done = page.printStock(page.rows()[1]!);
@@ -298,6 +298,12 @@ describe('the locations list (K1)', () => {
 		await done;
 		expect(notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		expect(empty).toHaveBeenCalledTimes(1);
+		// Fewer items came than the location says it holds: nothing is printed.
+		const short = setup(vi.fn(() => of({ items: [], total: 9 })));
+		await settle(short.fixture);
+		await short.page.printStock(short.page.rows()[1]!);
+		short.http.expectNone((r) => r.url.endsWith('/admin/exports'));
+		expect(short.notifier.showError).toHaveBeenCalledWith('The export didn’t go through.');
 		const broken = setup(vi.fn(() => throwError(() => new Error('down'))));
 		await settle(broken.fixture);
 		await broken.page.printStock(broken.page.rows()[0]!);

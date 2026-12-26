@@ -28,6 +28,7 @@ import { quantityText } from '@features/purchasing/shared/purchasing-labels';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Table } from '@shared/ui/table/table';
 
@@ -357,14 +358,18 @@ export class StockList {
 
 	async exportList(save: CsvWriter = downloadCsv): Promise<void> {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
-		const all = await firstValueFrom(
-			this.gateway.list({
-				...this.where(),
-				filter: this.filter(),
-				...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
-				page: 1,
-				pageSize: 100,
-			}),
+		const query = {
+			...this.where(),
+			filter: this.filter(),
+			...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
+			pageSize: 100,
+		};
+		const all = await everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.gateway.list({ ...query, page }));
+				return { rows: items, total };
+			},
+			(row) => row.variantId,
 		);
 		const cost = this.canSeeCost();
 		save(
@@ -383,7 +388,7 @@ export class StockList {
 				t('last_received'),
 				t('oldest_piece'),
 			],
-			all.items.map((row) => [
+			all.map((row) => [
 				row.sku,
 				[row.title, row.optionsLabel].filter(Boolean).join(' · '),
 				row.categoryName,

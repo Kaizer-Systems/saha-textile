@@ -28,8 +28,10 @@ const BUSINESS = {
 };
 const LEDGER = {
 	closingINR: 1_500,
+	total: 2,
 	rows: [
 		{
+			id: 'led_1',
 			at: '2026-11-02T06:00:00.000Z',
 			kind: 'invoice',
 			documentNumber: 'INV/26-27/000101',
@@ -37,7 +39,14 @@ const LEDGER = {
 			balanceINR: 2_000,
 			dueOn: '2026-12-02',
 		},
-		{ at: '2026-11-10T06:00:00.000Z', kind: 'receipt', documentNumber: null, amountINR: -500, balanceINR: 1_500 },
+		{
+			id: 'led_2',
+			at: '2026-11-10T06:00:00.000Z',
+			kind: 'receipt',
+			documentNumber: null,
+			amountINR: -500,
+			balanceINR: 1_500,
+		},
 	],
 };
 const SUMMARY = {
@@ -90,14 +99,14 @@ function mount(options: { business?: unknown; ledger?: unknown; summary?: unknow
 	TestBed.overrideComponent(BusinessPage, { set: { template: '' } });
 	const fixture = TestBed.createComponent(BusinessPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance };
+	return { fixture, page: fixture.componentInstance, businesses };
 }
 
 describe('a business’s statement as a customer, for the Export menu (EX1)', () => {
 	it('gives each line its day, document (or kind), debit or credit, balance and due day, named for the business', async () => {
 		const { page } = mount();
 		await settle();
-		expect(page.statementSource()).toEqual({
+		expect(await page.statementSource()).toEqual({
 			fileName: 'Nadia-Weavers-Co-op-statement',
 			title: 'Nadia Weavers Co-op',
 			header: [
@@ -125,10 +134,10 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 			dueOn: null,
 			agreement: null,
 		};
-		const rows = [{ ...row, at: '2026-11-10T20:00:00.000Z', amountINR: -500, balanceINR: 1_500 }];
-		const { page } = mount({ ledger: { closingINR: 1_500, rows } });
+		const rows = [{ ...row, id: 'led_3', at: '2026-11-10T20:00:00.000Z', amountINR: -500, balanceINR: 1_500 }];
+		const { page } = mount({ ledger: { closingINR: 1_500, total: 1, rows } });
 		await settle();
-		expect(page.statementSource()?.rows).toEqual([
+		expect((await page.statementSource())?.rows).toEqual([
 			['2026-11-11', 'biz_setoff_row_customer', null, 500, 1_500, null],
 		]);
 		const written: Blob[] = [];
@@ -145,15 +154,37 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 		);
 	});
 
-	it('uses the trade name when there is one, and has nothing to export before the business or its ledger is read', async () => {
+	it('uses the trade name when there is one, and has nothing to export before the business is read or when it only supplies us', async () => {
 		const named = mount({ business: { ...BUSINESS, tradeName: 'Nadia Weaves' } });
 		await settle();
-		expect(named.page.statementSource()?.title).toBe('Nadia Weaves');
+		expect((await named.page.statementSource())?.title).toBe('Nadia Weaves');
 		const unread = mount({ business: null });
-		expect(unread.page.statementSource()).toBeNull();
+		expect(await unread.page.statementSource()).toBeNull();
 		const supplierOnly = mount({ business: { ...BUSINESS, roles: { supplier: {} } } });
 		await settle();
-		expect(supplierOnly.page.statementSource()).toBeNull();
+		expect(await supplierOnly.page.statementSource()).toBeNull();
+	});
+
+	it('holds every entry of the account, each with the balance after it, however many pages they take', async () => {
+		const { page, businesses } = mount();
+		await settle();
+		const entries = Array.from({ length: 430 }, (_, i) => ({
+			id: `led_${i}`,
+			at: '2026-11-02T06:00:00.000Z',
+			kind: 'invoice',
+			documentNumber: `INV/26-27/${i}`,
+			amountINR: 10,
+			balanceINR: (i + 1) * 10,
+		}));
+		businesses.ledger.mockImplementation(((_id: string, q: { page: number; pageSize: number }) =>
+			of({
+				total: entries.length,
+				rows: entries.slice((q.page - 1) * q.pageSize, q.page * q.pageSize),
+			})) as never);
+		const rows = (await page.statementSource())?.rows ?? [];
+		expect(rows).toHaveLength(430);
+		expect([rows[0]?.[4], rows.at(-1)?.[4]]).toEqual([10, 4_300]);
+		expect(businesses.ledger).toHaveBeenLastCalledWith('biz_1', { side: 'receivable', page: 3, pageSize: 200 });
 	});
 });
 

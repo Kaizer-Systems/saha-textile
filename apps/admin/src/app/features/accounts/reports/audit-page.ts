@@ -11,6 +11,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ExportRefusal, everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -98,21 +99,31 @@ export class AuditPage {
 		return out;
 	};
 
+	/**
+	 * Every row of the period, chip and search. A period with more changes than the server reads for one report
+	 * (`complete` false) is refused, since its file would be short.
+	 */
 	async export(save: CsvWriter = downloadCsv): Promise<void> {
-		const all = await firstValueFrom(
-			this.gateway.audit({
-				...this.range(),
-				chip: this.chip(),
-				page: 1,
-				pageSize: 500,
-				...(this.q().trim() ? { q: this.q().trim() } : {}),
-			}),
+		const range = this.range();
+		const query = {
+			...range,
+			chip: this.chip(),
+			pageSize: 500,
+			...(this.q().trim() ? { q: this.q().trim() } : {}),
+		};
+		const all = await everyRow(
+			async (page) => {
+				const part = await firstValueFrom(this.gateway.audit({ ...query, page }));
+				if (part.complete === false) throw new ExportRefusal('export_too_large');
+				return part;
+			},
+			(row) => row.id,
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		save(
-			`audit_${this.range().from}_${this.range().to}.csv`,
+			`audit_${range.from}_${range.to}.csv`,
 			[t('when_india_time'), t('audit_who'), t('audit_document'), t('audit_what'), t('audit_detail')],
-			all.rows.map((r) => [
+			all.map((r) => [
 				indiaStampOf(r.at),
 				r.who,
 				`${r.entityType ?? ''} ${r.entityId ?? ''}`.trim(),

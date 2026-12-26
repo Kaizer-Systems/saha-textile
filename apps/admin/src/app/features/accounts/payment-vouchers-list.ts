@@ -12,6 +12,7 @@ import { apiProblem, downloadCsv, openPdf, shortDate } from '@core/purchasing/pu
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
@@ -112,20 +113,20 @@ export class PaymentVouchersListPage {
 		return out;
 	};
 
-	/** Export CSV: every voucher of the chosen chip, period and search, page by page. */
+	/** Export CSV: every voucher of the chosen chip, period and search. */
 	exportCsv(save: CsvWriter = downloadCsv): Promise<void> {
 		return this.run(async () => {
-			const rows: PaymentVoucher[] = [];
-			for (let page = 1; ; page++) {
-				const part = await firstValueFrom(
-					this.gateway.voucherList({ ...this.listQuery(), page, pageSize: 100 }),
-				);
-				rows.push(...part.items);
-				if (rows.length >= part.total || !part.items.length) break;
-			}
+			const query = { ...this.listQuery(), pageSize: 100 };
+			const rows = await everyRow(
+				async (page) => {
+					const { items, total } = await firstValueFrom(this.gateway.voucherList({ ...query, page }));
+					return { rows: items, total };
+				},
+				(voucher) => voucher.id,
+			);
 			const t = (key: string) => this.transloco.translate(key);
 			save(
-				`payment-vouchers-${this.listQuery().from}-${this.listQuery().to}.csv`,
+				`payment-vouchers-${query.from}-${query.to}.csv`,
 				[
 					t('pv_number'),
 					t('date'),

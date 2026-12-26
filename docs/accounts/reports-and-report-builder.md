@@ -146,7 +146,7 @@ The fields of the books' own sources:
 
 ### The preview and the full run
 
-The preview shows the first 50 rows and says how many there are. **Export** runs the whole report, up to 5,000 rows, and saves it through the [Export menu](../admin/exports.md).
+The preview shows the first 50 rows and says how many there are. **Export** runs the whole report and saves it through the [Export menu](../admin/exports.md). A report of more than 5,000 rows is not exported in part: the screen asks for a shorter period.
 
 In a grouped report:
 

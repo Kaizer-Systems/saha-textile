@@ -31,6 +31,7 @@ import { exportSupplierStatement, recordSupplierPayment } from '@features/purcha
 import { statementLink } from '@features/purchasing/supplier/supplier-page';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { BusinessReceiptPopup } from './business-receipt-popup';
@@ -450,10 +451,14 @@ export class BusinessPage {
 	}
 
 	/** EX1: the business's statement for the Export menu, the same columns as its CSV. */
-	readonly statementSource = (): ExportSource | null => {
+	readonly statementSource = async (): Promise<ExportSource | null> => {
 		const business = this.business();
-		const statement = this.receivable.data();
-		if (!business || !statement) return null;
+		if (!business?.roles.customer) return null;
+		// Every entry of the account, each with the balance after it, however many pages they take.
+		const entries = await everyRow(
+			(page) => firstValueFrom(this.gateway.ledger(business.id, { side: 'receivable', page, pageSize: 200 })),
+			(entry) => entry.id,
+		);
 		const name = business.tradeName || business.legalName;
 		return {
 			fileName: `${name.replace(/[^\w-]+/g, '-')}-statement`,
@@ -466,7 +471,7 @@ export class BusinessPage {
 				'biz_col_balance',
 				'biz_col_due',
 			].map((key) => this.transloco.translate(key)),
-			rows: statement.rows.map((row) => [
+			rows: entries.map((row) => [
 				INDIA_DAY.format(new Date(row.at)),
 				this.paperDocument(row),
 				row.amountINR > 0 ? row.amountINR : null,

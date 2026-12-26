@@ -27,11 +27,20 @@ the header, the rows (numbers as numbers, dates as `YYYY-MM-DD`) and, where need
 that already build a CSV reuse that code through `captured()`, which runs it with a capturing writer. The export is
 every row matching the screen's filters, not only the page in view, with the columns in view.
 
+A list that the server hands over a page at a time is read whole by `everyRow()`
+(`apps/admin/src/app/shared/ui/export-menu/every-row.ts`), never by asking for one large page:
+
+- it reads page after page until as many rows have come as the list holds, and keeps the list's own order;
+- a row added while it reads is not doubled, and none is lost: each row is kept once by its key, and a list that a row
+  left is read again from its start;
+- a page that can't be read, or a list that never holds what it says it holds, ends the export with no file.
+
 ## On the server
 
 `POST /admin/exports` takes the format and that data (`ExportRequest`: at most 20,000 rows and 40 columns) and returns the
 file. Any signed-in admin may call it, because the rows come from a screen that admin already sees. Nothing is read from the database, so an export can never show more than the screen did.
-An export the server refuses (a table over those limits, a file name it can't use) shows "The export didn't go through. Try again." in the reader's language.
+An export the server refuses (a file name it can't use, a page that could not be read) shows "The export didn't go through. Try again." in the reader's language.
+A list of more rows than one file takes, a request over the server's size and an audit report over a period with more changes than it reads show "Too many entries for one file; choose a shorter period."
 
 | Format | Made with             | Holds                                                                                                                                                                                                                        |
 | ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

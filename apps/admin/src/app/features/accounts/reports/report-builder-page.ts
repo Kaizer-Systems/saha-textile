@@ -32,6 +32,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ExportRefusal } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import {
@@ -665,13 +666,14 @@ export class ReportBuilderPage {
 		return out;
 	};
 
-	/** Runs the whole report (up to 5,000 rows) and saves it as a spreadsheet file. */
+	/** Runs the whole report and saves it as a spreadsheet file; one of more rows than a run gives (5,000) is refused. */
 	async download(save: CsvWriter = downloadCsv): Promise<void> {
 		this.busy.set(true);
 		try {
 			const table = await firstValueFrom(
 				this.gateway.run({ spec: this.spec(), ...this.range(), preview: false }),
 			);
+			if (table.truncated) throw new ExportRefusal('report_too_large');
 			const { header, rows } = tableCsv(table, (key) => this.label(key));
 			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows);
 		} catch (error) {

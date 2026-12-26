@@ -19,6 +19,7 @@ import {
 import {
 	STOCK_KEYS,
 	StockGateway,
+	type AgeingResponse,
 	type UnpaidBillsResponse,
 	type ValuationResponse,
 } from '@core/purchasing/stock.gateway';
@@ -27,6 +28,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
@@ -241,11 +243,23 @@ export class Reports {
 	}
 
 	/** EX1: for the Export menu, written by the same code as the CSV. */
-	exportAgeingSource(): () => ExportSource | null {
-		return () => captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(save));
+	exportAgeingSource(): () => Promise<ExportSource | null> {
+		return async () => {
+			const rows = await this.everyAgeingRow();
+			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save));
+		};
 	}
 
-	exportAgeing(save: CsvWriter = downloadCsv): void {
+	/** Every item of the band picked, not only the page in view. */
+	private everyAgeingRow(): Promise<AgeingResponse['rows']> {
+		const band = this.band();
+		return everyRow(
+			(page) => firstValueFrom(this.gateway.ageing({ ...(band !== null ? { band } : {}), page, pageSize: 100 })),
+			(row) => row.variantId,
+		);
+	}
+
+	exportAgeing(rows: AgeingResponse['rows'], save: CsvWriter = downloadCsv): void {
 		save(
 			'stock-ageing.csv',
 			[
@@ -256,7 +270,7 @@ export class Reports {
 				this.t('last_sold'),
 				...(this.canSeeCost() ? [this.t('value_at_cost')] : []),
 			],
-			(this.ageing.data()?.rows ?? []).map((row) => [
+			rows.map((row) => [
 				row.sku,
 				[row.title, row.optionsLabel].filter(Boolean).join(' · '),
 				row.soldBy === 'metre' ? row.onHand / 10 : row.onHand,

@@ -8,7 +8,6 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { refusalSentence } from '@core/accounts/books-refusal';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { LOCATION_KEYS, LocationsGateway, type LocationRow } from '@core/locations/locations.gateway';
@@ -17,7 +16,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { exportRequest } from '@shared/ui/export-menu/export-menu';
+import { everyRow } from '@shared/ui/export-menu/every-row';
+import { exportRefusal, exportRequest } from '@shared/ui/export-menu/export-menu';
 
 /** K1's chips, as drawn: every location, the warehouses, the stores, and the ones switched off. */
 export const LOCATION_CHIPS = ['all', 'warehouses', 'stores', 'inactive'] as const;
@@ -115,12 +115,15 @@ export class LocationsListPage {
 	async printStock(l: LocationRow): Promise<void> {
 		this.printing.set(l.id);
 		try {
-			const lines = [];
-			for (let page = 1; ; page += 1) {
-				const got = await firstValueFrom(this.gateway.stockHere(l.id, { page, pageSize: 100 }));
-				lines.push(...got.items);
-				if (!got.items.length || lines.length >= got.total) break;
-			}
+			const lines = await everyRow(
+				async (page) => {
+					const { items, total } = await firstValueFrom(
+						this.gateway.stockHere(l.id, { page, pageSize: 100 }),
+					);
+					return { rows: items, total };
+				},
+				(line) => line.variantId,
+			);
 			const t = (key: string) => this.transloco.translate(key);
 			const cost = this.seesCost();
 			const request = exportRequest(
@@ -155,7 +158,7 @@ export class LocationsListPage {
 				),
 			);
 		} catch (error) {
-			this.notifier.showError(refusalSentence(error, 'export_problem_', this.transloco));
+			this.notifier.showError(exportRefusal(error, this.transloco));
 		} finally {
 			this.printing.set(null);
 		}

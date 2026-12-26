@@ -1,14 +1,16 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { refusalSentence } from '@core/accounts/books-refusal';
+import { refusalWords } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+
+import { ExportRefusal } from './every-row';
 
 import type { ExportColumn, ExportFormat, ExportRequestInput } from '@saha-textile/contracts';
 
@@ -41,6 +43,26 @@ export function captured(
 		out = { fileName, title, header, rows, area };
 	});
 	return out;
+}
+
+/**
+ * The most rows one file takes: `EXPORT_ROWS_MAX` in the contracts, repeated because this app takes only types from
+ * that package; the spec fails if they ever differ.
+ */
+export const EXPORT_ROWS_MAX = 20_000;
+
+/** A file asked for more rows than one file takes (413: the request itself is over the server's size). */
+const tooMany = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 413;
+
+/** Why an export didn't go through, in the reader's words: too many rows for one file, or that it failed. */
+export function exportRefusal(error: unknown, transloco: Pick<TranslocoService, 'translate'>): string {
+	const { key, params } = refusalWords(
+		tooMany(error) ? new ExportRefusal('export_too_large') : error,
+		'export_problem_',
+		(word, values) => transloco.translate(word, values),
+		{ named: { export_too_large: 'import_problem_export_too_large' } },
+	);
+	return transloco.translate(key, params);
 }
 
 /** Whole words only, so "Days overdue" or "Net weight" stay numbers ("Tax rate %" too: rates are not money). */
@@ -151,13 +173,14 @@ export class ExportMenu {
 		try {
 			const source = await this.source()();
 			if (!source) return;
+			if (source.rows.length > EXPORT_ROWS_MAX) throw new ExportRefusal('export_too_large');
 			const request = exportRequest(source, format);
 			const blob = await firstValueFrom(
 				this.http.post(`${runtimeConfig.apiUrl}/admin/exports`, request, { responseType: 'blob' }),
 			);
 			saveBlob(`${request.fileName}.${format}`, blob);
 		} catch (error) {
-			this.notifier.showError(refusalSentence(error, 'export_problem_', this.transloco));
+			this.notifier.showError(exportRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

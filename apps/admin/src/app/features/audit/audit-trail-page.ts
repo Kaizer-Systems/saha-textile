@@ -12,6 +12,7 @@ import { AUDIT_KEYS, AuditGateway } from '@core/worklist/audit.gateway';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
@@ -222,17 +223,16 @@ export class AuditTrailPage {
 		this.modals.open(template, { centered: true, size: 'lg' });
 	}
 
-	/**
-	 * Every record the filters match, read 200 at a time (the trail's own page limit), for the export: no cap, so an
-	 * export is never silently short; it stops when the total is read or a page comes back empty.
-	 */
-	private async everything(): Promise<AuditLogEntry[]> {
-		const out: AuditLogEntry[] = [];
-		for (let page = 1; ; page++) {
-			const found = await firstValueFrom(this.gateway.list({ ...this.query(), page, pageSize: 200 }));
-			out.push(...found.items);
-			if (!found.items.length || page * 200 >= found.total) return out;
-		}
+	/** Every record the filters match, read 200 at a time (the trail's own page limit), for the export. */
+	private everything(): Promise<AuditLogEntry[]> {
+		const query = { ...this.query(), pageSize: 200 };
+		return everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.gateway.list({ ...query, page }));
+				return { rows: items, total };
+			},
+			(entry) => entry.id,
+		);
 	}
 
 	/**

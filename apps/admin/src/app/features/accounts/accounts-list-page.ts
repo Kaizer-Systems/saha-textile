@@ -15,6 +15,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ADJUST_REASONS } from '@features/stock/adjust-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
@@ -321,29 +322,28 @@ export class AccountsListPage {
 		);
 	}
 
-	/** Export CSV: every row of the chip, period and search, page by page. */
+	/** Every row of the chip, period and search, a hundred at a time: the exports hold them all. */
+	private everything(): Promise<AccountsListRow[]> {
+		const query = { ...this.query(), pageSize: 100 };
+		return everyRow(
+			async (page) => {
+				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }));
+				return { rows: items, total };
+			},
+			(row) => `${row.tab}:${row.id}`,
+		);
+	}
+
+	/** Export CSV: every row of the chip, period and search. */
 	exportCsv(): Promise<void> {
-		return this.run(async () => {
-			const rows: AccountsListRow[] = [];
-			for (let page = 1; ; page++) {
-				const part = await firstValueFrom(this.fetch({ ...this.query(), page, pageSize: 100 }));
-				rows.push(...part.items);
-				if (rows.length >= part.total || !part.items.length) break;
-			}
-			this.save(rows, 'all');
-		});
+		return this.run(async () => this.save(await this.everything(), 'all'));
 	}
 
 	/** EX1: every row of the chip, period and search, for the Export menu (CSV, Excel or PDF). */
 	readonly exportSource = async (): Promise<ExportSource> => {
-		const rows: AccountsListRow[] = [];
-		for (let page = 1; ; page++) {
-			const part = await firstValueFrom(this.fetch({ ...this.query(), page, pageSize: 100 }));
-			rows.push(...part.items);
-			if (rows.length >= part.total || !part.items.length) break;
-		}
-		const t = (key: string) => this.transloco.translate(key);
 		const { from, to } = this.query();
+		const rows = await this.everything();
+		const t = (key: string) => this.transloco.translate(key);
 		return {
 			fileName: `${this.kind()}-all-${from}-${to}`,
 			title: t(`al_title_${this.kind()}`),

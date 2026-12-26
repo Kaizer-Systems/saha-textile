@@ -92,11 +92,13 @@ describe('an accounts list for the Export menu (EX1)', () => {
 		expect(source.rows).toHaveLength(3);
 	});
 
-	it('stops at a page that comes back empty, even short of the total', async () => {
-		const { page, gateway } = setup('dayBook', [[row('1')], []], 5);
-		const source = await page.exportSource();
-		expect(gateway.dayBook).toHaveBeenCalledTimes(2);
-		expect(source.rows).toHaveLength(1);
+	it('reads the Day book the same way, and hands over nothing when fewer rows come than its total', async () => {
+		const whole = setup('dayBook', [[row('1')], [row('2')]], 2);
+		const source = await whole.page.exportSource();
+		expect(whole.gateway.dayBook).toHaveBeenCalledTimes(2);
+		expect(source.rows).toHaveLength(2);
 		expect(source.title).toBe('al_title_dayBook');
+		const short = setup('dayBook', [[row('1')], []], 5);
+		await expect(short.page.exportSource()).rejects.toThrow('list_changed');
 	});
 });

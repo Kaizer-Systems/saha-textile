@@ -17,6 +17,9 @@ export type ExportColumn = z.infer<typeof ExportColumn>;
 
 const Cell = z.union([z.string().max(2000), z.number(), z.null()]);
 
+/** The most rows one file takes; the Export menu refuses a longer list before sending it. */
+export const EXPORT_ROWS_MAX = 20_000;
+
 export const ExportRequest = z.object({
 	format: ExportFormat,
 	title: z.string().trim().min(1).max(120),
@@ -28,7 +31,7 @@ export const ExportRequest = z.object({
 		.max(20)
 		.default([]),
 	columns: z.array(ExportColumn).min(1).max(40),
-	rows: z.array(z.record(z.string(), Cell)).max(20_000),
+	rows: z.array(z.record(z.string(), Cell)).max(EXPORT_ROWS_MAX),
 	/** A totals row, by column key, written last in bold. */
 	totals: z.record(z.string(), Cell).nullable().default(null),
 	/** Accounts exports are written to the edit log (who, what, which filters). */

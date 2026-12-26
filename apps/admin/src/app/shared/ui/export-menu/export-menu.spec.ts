@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { EXPORT_ROWS_MAX as ROWS_THE_API_TAKES } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { shippedWords } from '@core/accounts/shipped-words.testing';
@@ -10,7 +11,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
+import { EXPORT_ROWS_MAX, ExportMenu, captured, exportColumns, exportRequest, type ExportSource } from './export-menu';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
@@ -113,7 +114,7 @@ function mount(source: () => ExportSource | null | Promise<ExportSource | null>,
 		imports: [
 			ExportMenu,
 			TranslocoTestingModule.forRoot({
-				langs: { en: shippedWords('en', /^export_problem_/) },
+				langs: { en: shippedWords('en', /^export_problem_|^import_problem_export_too_large$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -211,5 +212,22 @@ describe('the Export menu', () => {
 		await thrown.menu.run('csv');
 		expect(thrown.notifier.showError).toHaveBeenLastCalledWith("The export didn't go through. Try again.");
 		expect(thrown.menu.busy()).toBe(false);
+	});
+
+	it('says a list is too long for one file: over the rows one takes, or a request over the server’s size', async () => {
+		const tooLong = 'Too many entries for one file; choose a shorter period.';
+		expect(EXPORT_ROWS_MAX).toBe(ROWS_THE_API_TAKES);
+		const rows = Array.from({ length: EXPORT_ROWS_MAX + 1 }, () => ['Cash']);
+		const long = mount(() => ({ ...SOURCE, header: ['Ledger'], rows }));
+		await long.menu.run('csv');
+		long.http.expectNone(exportsUrl);
+		expect(long.notifier.showError).toHaveBeenLastCalledWith(tooLong);
+		const { menu, http, notifier } = mount(() => SOURCE);
+		const refused = menu.run('xlsx');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		http.expectOne(exportsUrl).flush(new Blob(), { status: 413, statusText: 'Payload Too Large' });
+		await refused;
+		expect(notifier.showError).toHaveBeenLastCalledWith(tooLong);
+		expect(vi.mocked(saveBlob)).not.toHaveBeenCalled();
 	});
 });

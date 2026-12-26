@@ -456,9 +456,9 @@ describe('Settings › Audit trail (AU1)', () => {
 	});
 
 	it('reads page after page for the export until every matching record is in', async () => {
-		const pageOf = (n: number) => Array.from({ length: n }, (_, i) => entry({ id: `au_${i}` }));
+		const pageOf = (n: number, of: unknown) => Array.from({ length: n }, (_, i) => entry({ id: `au_${of}_${i}` }));
 		const { page, gateway } = await trail((query) => ({
-			items: query['pageSize'] === 200 ? pageOf(query['page'] === 3 ? 50 : 200) : ENTRIES,
+			items: query['pageSize'] === 200 ? pageOf(query['page'] === 3 ? 50 : 200, query['page']) : ENTRIES,
 			total: 450,
 		}));
 		page.set('module', 'stock');
@@ -468,7 +468,7 @@ describe('Settings › Audit trail (AU1)', () => {
 		expect(reads).toEqual([1, 2, 3].map((n) => ({ page: n, pageSize: 200, audience: 'admin', module: 'stock' })));
 	});
 
-	it('stops the export at a page that comes back empty, though the total says there are more', async () => {
+	it('writes no file when a page comes back empty, though the total says there are more', async () => {
 		const { page, gateway } = await trail((query) => ({
 			items:
 				query['pageSize'] === 200
@@ -478,8 +478,8 @@ describe('Settings › Audit trail (AU1)', () => {
 					: ENTRIES,
 			total: 1_000,
 		}));
-		const source = await page.exportSource();
-		expect(source.rows).toHaveLength(200);
-		expect(gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200)).toHaveLength(2);
+		await expect(page.exportSource()).rejects.toThrow('list_changed');
+		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
+		expect(reads.map((q) => q['page'])).toEqual([1, 2, 1, 2, 1, 2]);
 	});
 });

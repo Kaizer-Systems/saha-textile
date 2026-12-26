@@ -4,10 +4,12 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { istDay } from '@saha-textile/core-domain/purchasing';
+import { firstValueFrom } from 'rxjs';
 
-import { injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
+import { OrdersGateway, injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
+import { everyRow } from '@shared/ui/export-menu/every-row';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
@@ -26,6 +28,7 @@ import type { WalletViewEntry } from '@saha-textile/contracts';
 })
 export class CustomerWallet {
 	private readonly transloco = inject(TranslocoService);
+	private readonly gateway = inject(OrdersGateway);
 
 	readonly owner = input<WalletOwnerRef | null>(null);
 	/** W21: inside the business page's own card (its Wallet tab), so no card or title of its own. */
@@ -61,11 +64,20 @@ export class CustomerWallet {
 		return `${value < 0 ? '−' : '+'}${rupees(Math.abs(value))}`;
 	}
 
-	/** W21: the statement shown, for the page's usual Export: one row per entry, money as numbers. */
-	readonly exportSource = (): ExportSource | null => {
-		const wallet = this.view();
+	/** W21: the whole statement of the period, for the page's usual Export: one row per entry, money as numbers. */
+	readonly exportSource = async (): Promise<ExportSource | null> => {
+		const owner = this.owner();
 		const period = this.period();
-		if (!wallet || !period) return null;
+		if (!owner || !period) return null;
+		let openingINR = 0;
+		const entries = await everyRow(
+			async (page) => {
+				const part = await firstValueFrom(this.gateway.wallet(owner, page, period));
+				openingINR = part.openingINR;
+				return { rows: part.entries, total: part.total };
+			},
+			(entry) => entry.id,
+		);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
 			fileName: `${this.title() || 'wallet'}-wallet_${period.from}_${period.to}`,
@@ -78,7 +90,7 @@ export class CustomerWallet {
 				t('ord_col_amount'),
 				t('balance'),
 			],
-			rows: wallet.entries.map((entry) => [
+			rows: entries.map((entry) => [
 				istDay(entry.at),
 				this.what(entry),
 				entry.orderNumber,
@@ -86,7 +98,7 @@ export class CustomerWallet {
 				entry.amountINR,
 				entry.balanceAfterINR,
 			]),
-			filters: [{ label: t('cwal_opening_label'), value: rupees(wallet.openingINR) }],
+			filters: [{ label: t('cwal_opening_label'), value: rupees(openingINR) }],
 			kinds: { 4: 'money', 5: 'money' },
 			area: 'accounts',
 		};

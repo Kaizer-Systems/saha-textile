@@ -638,7 +638,7 @@ describe('a new report’s first columns, filled once', () => {
 
 describe('downloading the whole report', () => {
 	it('runs every row and saves a spreadsheet named after the report, or “report”', async () => {
-		const { fixture, page, calls } = await builder();
+		const { fixture, page, calls } = await builder({ run: vi.fn(() => of({ ...TABLE, truncated: false })) });
 		// EX1: the Export menu runs the report through the same code; the CSV still writes it.
 		expect((await page.exportSource())?.area).toBe('accounts');
 		await page.download();
@@ -657,6 +657,15 @@ describe('downloading the whole report', () => {
 		page.name.set('Sales');
 		await page.download();
 		expect(vi.mocked(downloadCsv).mock.lastCall?.[0]).toBe(`Sales_${from}_${to}.csv`);
+	});
+
+	it('refuses a report of more rows than a run gives, instead of a file with some of them', async () => {
+		vi.mocked(downloadCsv).mockClear();
+		const { page, notifier } = await builder({ run: vi.fn(() => of({ ...TABLE, truncated: true })) });
+		expect(await page.exportSource()).toBeNull();
+		await page.download();
+		expect(downloadCsv).not.toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenLastCalledWith('Too many entries for one report; pick a shorter period.');
 	});
 
 	it('names the refusal when the report cannot run', async () => {

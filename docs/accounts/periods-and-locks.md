@@ -3,7 +3,7 @@ title: Periods and locks
 description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-26'
 search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed year_closed_reopen_year_first year_finalised reopenedOn close the year closed year finalised year
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -172,7 +172,7 @@ The requests that take `bookOn`, and the screen that asks `Book it on <day>?` wh
 | Paying a purchase entry, an expense bill or a self-invoice     | The pay pop-up, the bill's and the self-invoice's page | Nothing is paid                                       |
 | `POST …/bounced` of a business's receipt or an order's payment | **Cheque bounced**                                     | Nothing is recorded                                   |
 
-The question names the day and says why the month can't take the entry: it is locked, closed for staff, or its GST return is filed. A receipt keeps the day the money was received; only its entry in the books takes the chosen day. The screens share one helper, `sendOrBookOn` in `apps/admin/src/app/features/accounts/book-on.ts`: it sends, asks when the refusal offers a day, and sends the same request again with it.
+The question names the day and says why the month can't take the entry: it is locked, closed for staff, or its GST return is filed. A receipt keeps the day the money was received; only its entry in the books takes the chosen day. A cheque's return is therefore measured from the day the cheque came, and its entries are never dated before the receipt's own entry. When a cheque bounces whose receipt the books never took, the TDS its customer deducted is booked on the receipt's own day, and by itself on the first open day when that month is shut ([Taking a receipt back](../admin/businesses-and-zones.md#taking-a-receipt-back)). The screens share one helper, `sendOrBookOn` in `apps/admin/src/app/features/accounts/book-on.ts`: it sends, asks when the refusal offers a day, and sends the same request again with it.
 
 ### Worked example
 
@@ -315,7 +315,7 @@ The grid holds no figure and opens with its permission alone. The other three co
 
 **A posting of a different kind.** Add its name to `VOUCHER_SOURCE_TYPES` in the contracts. The build then fails in `voucher-sources.ts` until the source has a row: choose its part, how it is undone, and whether it sits outside GST filing. Post it through `LedgerService.post` with that source, so it meets the same checks and the late-document rule.
 
-**A posting that people may be late with.** Pass the signed-in person's permission as `mayPostWhenClosed`, and pass a `bookOn` the person accepted as `late: { bookOn }`. Pass `late: 'automatic'` only for a posting nobody is present for.
+**A posting that people may be late with.** Pass the signed-in person's permission as `mayPostWhenClosed`, and pass a `bookOn` the person accepted as `late: { bookOn }`. Pass `late: 'automatic'` only for a posting nobody is present for, or one of an older day that follows from what the person is entering (the TDS of a bounced receipt).
 
 **A check before a lock.** Add its key to `PeriodCheckKey`, work it out in `LedgerService.periodChecks`, and add its three lines of words (`accounts_check_<key>`, `…_attention`, `…_ok`) to both languages.
 

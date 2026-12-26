@@ -156,8 +156,9 @@ describe('the day opening stock came (owner, 26 Dec 2026)', () => {
 		expect(english.alert).toBe(
 			'Date wrong: those goods came after 31 Mar 2026, the day before your books start. Enter them on a purchase entry instead.',
 		);
+		const inBengali = setup(answer('date_invalid'));
 		speak('bn');
-		const bengali = await read();
+		const bengali = await inBengali();
 		expect(bengali.rows[1]).toContain('তারিখ ভুল');
 		expect(bengali.alert).toContain('ওই মাল এসেছে 31 মার্চ 2026 তারিখের পরে');
 	});
@@ -168,8 +169,9 @@ describe('the day opening stock came (owner, 26 Dec 2026)', () => {
 		const english = (await read()).intro;
 		expect(english).toContain('A branch opened later gets its goods by a stock transfer or a purchase entry.');
 		expect(english).not.toContain('or a new branch');
+		const inBengali = setup(answer('ready'));
 		speak('bn');
-		expect((await read()).intro).toContain('পরে খোলা ব্রাঞ্চের মাল আসে স্টক ট্রান্সফারে বা ক্রয়ের বিলে।');
+		expect((await inBengali()).intro).toContain('পরে খোলা ব্রাঞ্চের মাল আসে স্টক ট্রান্সফারে বা ক্রয়ের বিলে।');
 	});
 
 	it('says nothing of the sort while every day is right', async () => {

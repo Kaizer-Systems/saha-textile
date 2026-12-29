@@ -212,8 +212,12 @@ test.describe('Page Builder on the shop (step 3)', () => {
 		const TAG = 'tag_e2e_pb';
 		const onShop = { status: 'live', showOnShop: { $ne: false } };
 		const products = await withDatabase(async (db) => {
-			// A category with others under it: the row shows what is filed under it too.
-			const [parent] = (await db.collection('categories').distinct('ancestors')) as string[];
+			// A category above one that holds a product: the row shows what is filed under it too.
+			const holding = await db.collection('products').distinct('categoryIds', onShop);
+			const child = await db
+				.collection('categories')
+				.findOne({ _id: { $in: holding }, 'ancestors.0': { $exists: true } });
+			const parent = String(child?.['ancestors'][0]);
 			const under = await db.collection('categories').distinct('_id', { ancestors: parent });
 			const newest = (filter: object) =>
 				db
@@ -224,7 +228,7 @@ test.describe('Page Builder on the shop (step 3)', () => {
 					.project<{ _id: string; slug: string }>({ slug: 1 })
 					.toArray();
 			return {
-				parent: parent!,
+				parent,
 				filed: await newest({ categoryIds: { $in: [parent, ...under] } }),
 				live: await newest({}),
 			};

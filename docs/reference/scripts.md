@@ -43,7 +43,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                           |
 | `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                            |
 | `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                                       |
-| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`; with `--list`, every refusal read and its word key                                            |
+| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list` and `--sentences`, all it reads         |
 | `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                              |
 | `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                   |
 | `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing |

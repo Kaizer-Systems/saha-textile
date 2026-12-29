@@ -39,7 +39,7 @@ function sellable(rows: readonly ProductVariant[], variantId: string | null = nu
 export class BackInStockMovement implements StockMovementPort {
 	constructor(
 		private readonly inner: StockMovementPort,
-		private readonly products: Pick<ProductRepository, 'findById' | 'save'>,
+		private readonly products: Pick<ProductRepository, 'findById' | 'change'>,
 		private readonly variants: Pick<ProductVariantRepository, 'listForProduct'>,
 	) {}
 
@@ -56,7 +56,7 @@ export class BackInStockMovement implements StockMovementPort {
 		const rows = await this.variants.listForProduct(input.productId, 'admin');
 		const result = await this.inner.move(input, context);
 		if (sellable(rows) === 0 && sellable(rows, input.variantId, freed) > 0) {
-			await this.products.save({ ...product, backInStockAt: input.at });
+			await this.products.change(product, { ...product, backInStockAt: input.at }, { context });
 		}
 		return result;
 	}

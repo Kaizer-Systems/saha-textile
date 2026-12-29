@@ -1,4 +1,4 @@
-import type { Product } from '@saha-textile/contracts';
+import type { AttributeDefinition, Product } from '@saha-textile/contracts';
 import {
 	type CatalogAudience,
 	type Paginated,
@@ -37,6 +37,19 @@ function shopClause(audience: CatalogAudience | undefined, requested?: Product['
 	const base = statusClause(audience, requested);
 	return (audience ?? 'public') === 'public' ? { ...base, showOnShop: { $ne: false } } : base;
 }
+
+/** What differs between two versions of one record; a field that is undefined in the second is left out. */
+function differing<T extends object>(before: T, after: T): Partial<T> {
+	const found: Partial<T> = {};
+	for (const key of Object.keys(after) as Array<keyof T>)
+		if (after[key] !== undefined && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+			found[key] = after[key];
+	return found;
+}
+
+/** The same, under the part of the product it belongs to: `lifecycle.liveAt`, `media.gallery`. */
+const under = (part: 'lifecycle' | 'media', fields: object): Record<string, unknown> =>
+	Object.fromEntries(Object.entries(fields).map(([key, value]) => [`${part}.${key}`, value]));
 
 export class MongoProductRepository implements ProductRepository {
 	async findById(id: string, audience: CatalogAudience = 'public'): Promise<Product | null> {
@@ -121,6 +134,60 @@ export class MongoProductRepository implements ProductRepository {
 			.lean<ProductDoc>()
 			.exec();
 		return toProduct(doc as ProductDoc);
+	}
+
+	async change(
+		before: Product,
+		after: Product,
+		options: Parameters<ProductRepository['change']>[2] = {},
+	): Promise<Product | null> {
+		const { tags: _tags, lifecycle: _lifecycle, media: _media, ...fields } = differing(before, after);
+		const { updatedAt, ...still } = options.while ?? {};
+		const doc = await ProductModel.findOneAndUpdate(
+			{ _id: before.id, ...still, ...(updatedAt ? { updatedAt: new Date(updatedAt) } : {}) },
+			{
+				$set: {
+					...fields,
+					...under('lifecycle', differing(before.lifecycle, after.lifecycle)),
+					...under('media', differing(before.media, after.media)),
+				},
+			},
+			{ returnDocument: 'after', session: sessionFrom(options.context) },
+		)
+			.lean<ProductDoc>()
+			.exec();
+		return doc ? toProduct(doc) : null;
+	}
+
+	async addReceived(id: string, units: number, context?: TransactionContext): Promise<void> {
+		await ProductModel.updateOne(
+			{ _id: id },
+			{ $inc: { lifetimeUnitsReceived: units } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async renameOption({ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void> {
+		// Copied value: a product keeps the names its options had when it was saved, and this writes the new ones to it.
+		// Only the names are written, each where its own value stands in the product, whatever else is saved meanwhile.
+		await ProductModel.updateMany(
+			{ 'optionGroups.attributeCode': code },
+			{
+				$set: {
+					'optionGroups.$[group].label': label,
+					...Object.fromEntries(
+						terms.map((term, at) => [`optionGroups.$[group].terms.$[term${at}].label`, term.label]),
+					),
+				},
+			},
+			{
+				arrayFilters: [
+					{ 'group.attributeCode': code },
+					...terms.map((term, at) => ({ [`term${at}.code`]: term.code })),
+				],
+				session: sessionFrom(),
+			},
+		).exec();
 	}
 
 	async anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean> {

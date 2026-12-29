@@ -10,6 +10,7 @@ import {
 	type StockMovementPort,
 	StockMovementRefusedError,
 	type StockReadRepository,
+	type TransactionContext,
 	booksEve,
 	classifyOpeningRow,
 	dateProblem,
@@ -232,6 +233,7 @@ export class OpeningStockService {
 					totalValueINR,
 				};
 				await this.loads.save(load, context);
+				await this.addUnitsReceived(posted, context);
 				const units = describeUnits(kinds);
 				await this.support.record(
 					{
@@ -257,7 +259,6 @@ export class OpeningStockService {
 				}
 				throw error;
 			});
-		await this.addUnitsReceived(record.rows);
 		return record;
 	}
 
@@ -267,17 +268,13 @@ export class OpeningStockService {
 	 * this, everything loaded at launch would stay unbadged, and its first restock after selling out
 	 * would not show Back in stock (a purchase entry needs units received before it). A load is a
 	 * product's first stock, never a return to stock, so its back-in-stock date stays as it was.
-	 * Stock is in stock units: pieces, or tenths of a metre.
+	 * Stock is in stock units: pieces, or tenths of a metre. Counted in the load's own step, so they are never one
+	 * without the other.
 	 */
-	private async addUnitsReceived(rows: OpeningStockRecord['rows']): Promise<void> {
+	private async addUnitsReceived(rows: OpeningStockRecord['rows'], context: TransactionContext): Promise<void> {
 		const received = new Map<string, number>();
 		for (const row of rows) received.set(row.productId, (received.get(row.productId) ?? 0) + row.quantity);
-		for (const [productId, units] of received) {
-			const product = await this.products.findById(productId, 'admin');
-			// A product removed between the check and now has nothing left to badge.
-			if (!product) continue;
-			await this.products.save({ ...product, lifetimeUnitsReceived: product.lifetimeUnitsReceived + units });
-		}
+		for (const [productId, units] of received) await this.products.addReceived(productId, units, context);
 	}
 
 	/** Posted loads, newest first, with who posted them; cost and value only for `stock.cost` (P8). */

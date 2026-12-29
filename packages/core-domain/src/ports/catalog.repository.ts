@@ -1,4 +1,4 @@
-import type { Category, Product, ProductStatus } from '@saha-textile/contracts';
+import type { AttributeDefinition, Category, Product, ProductStatus } from '@saha-textile/contracts';
 
 import type { CategoryPlace } from '../catalog/category-places';
 import type { CatalogAudience } from '../catalog/product-visibility';
@@ -53,6 +53,24 @@ export interface ProductRepository {
 	 * `ProductTagRepository`, so a copy read before somebody tagged it never takes the tag off again.
 	 */
 	save(product: Product): Promise<Product>;
+	/**
+	 * Saves what differs between the product as it was read and as it should be, and nothing else of it: whatever anybody
+	 * saved in between stays. Of `lifecycle` and `media` only the parts that differ are written. Its tags, and a field that
+	 * is undefined in `after`, are left alone. Answers the product as it then stands, or null when it is gone or no longer
+	 * has the values named in `while`: what was decided by them has to be decided again.
+	 */
+	change(
+		before: Product,
+		after: Product,
+		options?: {
+			while?: Partial<Pick<Product, 'status' | 'hsnCode' | 'updatedAt'>>;
+			context?: TransactionContext;
+		},
+	): Promise<Product | null>;
+	/** Adds stock units that came in to those the product has received, so two arrivals at once both count. */
+	addReceived(id: string, units: number, context?: TransactionContext): Promise<void>;
+	/** Writes an attribute's name, and the names of its values, to every product that offers it. */
+	renameOption(attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void>;
 	/**
 	 * The categories a product is filed under as stored now, read inside the running transaction: what a save in that
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.

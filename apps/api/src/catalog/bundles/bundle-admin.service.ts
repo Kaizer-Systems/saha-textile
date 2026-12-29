@@ -260,7 +260,7 @@ export class BundleAdminService {
 		const resolved = await this.reader.resolve(bundle);
 		const gallery = this.photosOf(resolved, new Map()).map((row) => row.assetId);
 		if (gallery.join() === productGallery(product).join()) return;
-		await this.products.save({ ...product, imageMode: 'simple', media: { ...product.media, gallery } });
+		await this.products.change(product, { ...product, imageMode: 'simple', media: { ...product.media, gallery } });
 	}
 
 	private async saleNames(items: readonly ResolvedItem[]): Promise<Map<string, string>> {
@@ -290,9 +290,9 @@ export class BundleAdminService {
 			showOnShop: body.showOnShop,
 			lowStockThreshold: body.lowStockThreshold,
 		};
-		await this.catalog.inTransaction(async (context) => {
+		const stored = await this.catalog.inTransaction(async (context) => {
 			await this.catalog.holdNewCategories(product, next, context);
-			await this.products.save(next);
+			const saved = await this.catalog.changeProduct(product, next, context);
 			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
@@ -304,10 +304,11 @@ export class BundleAdminService {
 				undefined,
 				context,
 			);
+			return { ...saved, tags: next.tags };
 		});
 		await this.catalog.saveProductFaq(product.id, body.faq);
-		await this.catalog.syncSaved(product, next);
-		return { id: product.id, slug: next.slug };
+		await this.catalog.syncSaved(product, stored);
+		return { id: product.id, slug: stored.slug };
 	}
 
 	// --- Products › Bundle price methods -------------------------------------------------------------

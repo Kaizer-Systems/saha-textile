@@ -253,8 +253,10 @@ export class CatalogService {
 			status: 'disabled',
 			lifecycle: { ...product.lifecycle, disabledAt: new Date().toISOString() },
 		};
-		await this.inTransaction(async (context) => {
-			await this.products.save(next);
+		const stored = await this.inTransaction(async (context) => {
+			const off = await this.products.change(product, next, { while: { status: product.status }, context });
+			// Taken off or discontinued by somebody else since it was read: it stays as they left it.
+			if (!off) return null;
 			// The sets holding it can no longer be made, so they are worked out again too.
 			await this.searchOutbox?.requestStockMoved([product.id], new Date());
 			await this.record(
@@ -265,9 +267,18 @@ export class CatalogService {
 				undefined,
 				context,
 			);
+			return off;
 		});
-		await this.syncSearch(next);
-		return next;
+		if (!stored) return this.getProduct(product.id, 'admin');
+		await this.syncSearch(stored);
+		return stored;
+	}
+
+	/** Saves what a step changes of a product (`ProductRepository.change`); one deleted meanwhile is not found. */
+	async changeProduct(before: Product, after: Product, context?: TransactionContext): Promise<Product> {
+		const stored = await this.products.change(before, after, { context });
+		if (!stored) throw new NotFoundException(`Product not found: ${before.id}`);
+		return stored;
 	}
 
 	/**
@@ -459,17 +470,19 @@ export class CatalogService {
 			lifecycle: { ...product.lifecycle, discontinuedAt: new Date().toISOString() },
 			replacementTarget: replacement,
 		};
-		const redirect: Omit<SeoRedirect, 'id'> = {
-			sourcePath: `/product/${product.slug}`,
-			statusCode: replacement ? 301 : 410,
-			...(replacement ? { targetPath: replacement.path } : {}),
-			reason: 'product_archived',
-			entityType: 'product',
-			entityId: product.id,
-		};
-		await this.inTransaction(async (context) => {
-			await this.products.save(next);
-			await this.upsertRedirect(redirect);
+		const statusCode = replacement ? 301 : 410;
+		const targetPath = replacement?.path ?? null;
+		const stored = await this.inTransaction(async (context) => {
+			const gone = await this.changeProduct(product, next, context);
+			await this.upsertRedirect({
+				// Its address as it is now, also when it was given another since it was read.
+				sourcePath: `/product/${gone.slug}`,
+				statusCode,
+				...(targetPath ? { targetPath } : {}),
+				reason: 'product_archived',
+				entityType: 'product',
+				entityId: product.id,
+			});
 			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
 			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
@@ -478,14 +491,15 @@ export class CatalogService {
 				actorUserId,
 				'catalog.product.discontinue',
 				product.id,
-				{ statusCode: redirect.statusCode, targetPath: replacement?.path ?? null },
+				{ statusCode, targetPath },
 				undefined,
 				context,
 			);
+			return gone;
 		});
-		await this.syncSearch(next);
-		await this.shopChanged(product, next);
-		return { slug: product.slug, statusCode: redirect.statusCode, targetPath: replacement?.path ?? null };
+		await this.syncSearch(stored);
+		await this.shopChanged(product, stored);
+		return { slug: stored.slug, statusCode, targetPath };
 	}
 
 	/** Refuses a replacement that is not a live product or collection, or is the product itself. */
@@ -875,7 +889,7 @@ export class CatalogService {
 					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
 				},
 			);
-		await this.inTransaction(async (context) => {
+		const stored = await this.inTransaction(async (context) => {
 			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
 			const template = next.addonTemplateCode;
 			if (
@@ -888,7 +902,10 @@ export class CatalogService {
 					codedRefusal('addon_template_missing', 'That add-on template was deleted', 'addonTemplateCode'),
 				);
 			const filedUnder = await this.holdNewCategories(product, next, context);
-			await this.products.save(next);
+			// What the form leaves as it was is not written: a purchase entry, an attribute or the weekly badges may have
+			// changed it since it was read.
+			const saved = await this.products.change(product, next, { while: { status: product.status }, context });
+			if (!saved) return null;
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
@@ -926,16 +943,19 @@ export class CatalogService {
 				priceDiffs(rows, nextRows),
 				context,
 			);
+			return { ...saved, tags: next.tags };
 		});
+		// It went live, was taken off or was discontinued since it was read: the save is judged again as it stands now.
+		if (!stored) return this.updateMerchandising(product.id, body, actorUserId, rights);
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
-		await this.promotePrimaryImage(next);
-		await this.syncSaved(product, next);
-		await this.shopChanged(product, next);
+		await this.promotePrimaryImage(stored);
+		await this.syncSaved(product, stored);
+		await this.shopChanged(product, stored);
 		await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
 		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
 		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
-		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(next));
-		return { id: product.id, slug: next.slug };
+		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(stored));
+		return { id: product.id, slug: stored.slug };
 	}
 
 	/**

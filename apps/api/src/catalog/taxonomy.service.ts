@@ -222,7 +222,13 @@ export class TaxonomyService {
 			// delivery charges, zone prices, sales and coupons, which read the tree as it is.
 			await this.categories.savePlaces(moved, context);
 			await this.syncPlacements(category, alsoUnder);
-			for (const product of followers) await this.products.save({ ...product, hsnCode: category.hsnCode });
+			const updated: string[] = [];
+			for (const product of followers) {
+				const hsnCode = category.hsnCode ?? null;
+				// One given a code of its own since it was read follows the category no longer.
+				const still = { while: { hsnCode: product.hsnCode }, context };
+				if (await this.products.change(product, { ...product, hsnCode }, still)) updated.push(product.sku);
+			}
 			// Copied values (copy check 8): each product's search entry holds its categories' names, and the search words,
 			// "show first" and sale price that reach it from the categories above. They follow a new name or a new place by
 			// the search queue: asked for here (what is saved is never missing from the queue), then sent at once.
@@ -242,7 +248,7 @@ export class TaxonomyService {
 						? {
 								hsnFrom: oldHsn,
 								hsnTo: category.hsnCode,
-								productsUpdated: followers.map((product) => product.sku),
+								productsUpdated: updated,
 							}
 						: {}),
 					...(existing && existing.returnable !== category.returnable
@@ -470,24 +476,8 @@ export class TaxonomyService {
 	 * large catalogue would move this one loop onto the job queue.
 	 */
 	private async copyToProducts(definition: AttributeDefinition): Promise<void> {
-		const terms = new Map(definition.terms.map((term) => [term.code, term]));
-		for (const product of await this.productsUsing(definition.code)) {
-			const optionGroups = product.optionGroups.map((group) =>
-				group.attributeCode === definition.code
-					? {
-							...group,
-							label: definition.label,
-							terms: group.terms.map((term) => ({
-								...term,
-								label: terms.get(term.code)?.label ?? term.label,
-							})),
-						}
-					: group,
-			);
-			const next = { ...product, optionGroups };
-			await this.products.save(next);
-			await this.catalog.syncSearch(next);
-		}
+		await this.products.renameOption(definition);
+		for (const product of await this.productsUsing(definition.code)) await this.catalog.syncSearch(product);
 	}
 
 	async deleteAttribute(code: string, actorUserId: string | null) {

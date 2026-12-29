@@ -158,10 +158,14 @@ export class ProductBuilderService {
 		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
 		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
 		if (goesLive || setGoesLive) {
-			await this.catalog.inTransaction(async (context) => {
-				if (goesLive) await this.products.save(next);
+			const stored = await this.catalog.inTransaction(async (context) => {
+				// Only as it was checked: one saved since then is checked again below, as it stands now.
+				const live = goesLive
+					? await this.products.change(product, next, { while: { updatedAt: product.updatedAt }, context })
+					: product;
+				if (!live) return null;
 				// The set follows its product onto the shop.
-				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
+				if (setGoesLive) await this.bundles?.putLive(setGoesLive.id, context);
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
 				await this.catalog.askForSets(product.id);
 				if (goesLive)
@@ -173,9 +177,11 @@ export class ProductBuilderService {
 						undefined,
 						context,
 					);
+				return live;
 			});
+			if (!stored) return this.goLive(product.id, actorUserId);
+			if (goesLive) await this.catalog.syncSearch(stored);
 		}
-		if (goesLive) await this.catalog.syncSearch(next);
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
 

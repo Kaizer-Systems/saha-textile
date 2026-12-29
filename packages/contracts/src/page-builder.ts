@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CatalogCard } from './catalog-read';
 import { Id, IsoDateTime, LocalizedText } from './common';
 import { BannerImageSet, ContentBlockLink, HomeHeroLayout, ResolvedBanner } from './content-block';
 
@@ -962,6 +963,12 @@ export const ResolvedPageSection = z.object({
 	sourceIds: z.array(Id),
 	cards: z.number().int().nullable(),
 	leaveOutSoldOut: z.boolean().nullable(),
+	/**
+	 * The cards of a product row by category, by tag or of picked products, in the order the row shows them. Empty for
+	 * every other section: the rows all pages share (new arrivals, bestsellers, on sale, featured) are in
+	 * `GET /catalog/home`.
+	 */
+	products: z.array(CatalogCard).max(PRODUCT_ROW_CARDS.max),
 });
 export type ResolvedPageSection = z.infer<typeof ResolvedPageSection>;
 

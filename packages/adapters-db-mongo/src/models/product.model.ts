@@ -160,6 +160,7 @@ ProductSchema.index({ status: 1 });
 // Public listings always filter on status first, then narrow by category/recency. Each holds the list's own order to its
 // end (products of one moment stand by their id), so no page is sorted in memory; the last is the whole list.
 ProductSchema.index({ status: 1, categoryIds: 1, createdAt: -1, _id: 1 });
+ProductSchema.index({ status: 1, tags: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, featured: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, onSale: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, insightBadges: 1, createdAt: -1, _id: 1 });

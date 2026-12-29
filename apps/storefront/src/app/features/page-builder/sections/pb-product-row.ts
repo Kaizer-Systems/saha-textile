@@ -1,5 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 
+import { cardToProduct } from '@core/catalog/from-api';
 import { injectHomeRailsQuery } from '@data-access/queries/product.queries';
 import { Product } from '@features/themes/widgets/product/product';
 import { productSlider6ItemMarginNav } from '@shared/data/owl-carousel';
@@ -7,9 +8,19 @@ import { Title } from '@shared/ui/title/title';
 
 import { type ResolvedPageSectionView, sectionContainer } from '../page-builder.types';
 
+/** The rows every page shares, by the home rail that holds them. */
+const HOME_RAILS = {
+	new_arrivals: 'newArrivals',
+	bestsellers: 'bestsellers',
+	featured: 'featured',
+	on_sale: 'sale',
+} as const;
+
 /**
- * A product row (today's home rows: New arrivals, Bestsellers, Featured, On sale), reusing the home rows' own
- * markup and data. A row with nothing in it is not drawn (FX-12); Bestsellers stay hidden until there are orders.
+ * A product row, in the home rows' own markup. New arrivals, Bestsellers, Featured and On sale are today's home rows
+ * and read their data; a row by category, by tag or of picked products comes with its cards in the page's layout, so
+ * all of a page's rows arrive in one answer. A row with nothing in it is not drawn (FX-12); Bestsellers stay hidden
+ * until there are orders.
  */
 @Component({
 	selector: 'app-pb-product-row',
@@ -44,17 +55,15 @@ export class PbProductRow {
 	private readonly rails = injectHomeRailsQuery();
 	readonly slider = productSlider6ItemMarginNav;
 	readonly container = computed(() => sectionContainer(this.section()));
-	readonly loading = computed(() => this.rails.isPending());
+	private readonly rail = computed(() => {
+		const { source } = this.section();
+		return source && source in HOME_RAILS ? HOME_RAILS[source as keyof typeof HOME_RAILS] : null;
+	});
+	readonly loading = computed(() => this.rail() !== null && this.rails.isPending());
 	readonly products = computed(() => {
-		const data = this.rails.data();
-		const rows = {
-			new_arrivals: data?.newArrivals,
-			bestsellers: data?.bestsellers,
-			featured: data?.featured,
-			on_sale: data?.sale,
-		} as const;
-		const source = this.section().source;
-		const list = source && source in rows ? (rows[source as keyof typeof rows] ?? []) : [];
-		return list.slice(0, this.section().cards ?? 8);
+		const { cards, products } = this.section();
+		const rail = this.rail();
+		const list = rail ? (this.rails.data()?.[rail] ?? []) : (products ?? []).map(cardToProduct);
+		return list.slice(0, cards ?? 8);
 	});
 }

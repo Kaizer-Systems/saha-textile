@@ -32,6 +32,7 @@ export interface ShopLayoutContext {
  * it): hidden sections, sections for other languages and anything outside its from/until are left out of the HTML
  * entirely (FX-12, SG-20, SG-21); words come in the page's language; pictures come resolved per band, art per
  * language first; a picture that cannot be shown is left out, and a banner section left with no picture is too.
+ * A product row's own cards are read from the catalogue by the caller, so `products` starts empty here.
  */
 export function shopSections(sections: readonly PageSection[], context: ShopLayoutContext): ResolvedPageSection[] {
 	const time = context.now.getTime();
@@ -80,6 +81,7 @@ export function shopSections(sections: readonly PageSection[], context: ShopLayo
 						: [],
 			cards: section.type === 'product_row' ? section.cards : null,
 			leaveOutSoldOut: section.type === 'product_row' ? section.leaveOutSoldOut : null,
+			products: [],
 		});
 	}
 	return out;

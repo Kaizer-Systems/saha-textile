@@ -7,6 +7,7 @@ import {
 	HttpStatus,
 	Inject,
 	Injectable,
+	Logger,
 	Optional,
 } from '@nestjs/common';
 import type {
@@ -68,6 +69,8 @@ import {
 	type StoragePort,
 } from '@saha-textile/core-domain';
 
+import { withCatalogLocale } from '../catalog/catalog-locale';
+import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -131,6 +134,8 @@ export function pictureFacts(asset: MediaAsset | null, versionId: string | null)
  */
 @Injectable()
 export class PageBuilderService {
+	private readonly logger = new Logger(PageBuilderService.name);
+
 	constructor(
 		@Inject(PAGE_LAYOUT_REPOSITORY) private readonly layouts: PageLayoutRepository,
 		private readonly languages: LanguageStore,
@@ -142,6 +147,10 @@ export class PageBuilderService {
 		@Inject(CONTENT_BLOCK_REPOSITORY) private readonly banners: Pick<ContentBlockRepository, 'list'>,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional() @Inject(MEDIA_JOB_QUEUE) private readonly queue: Pick<MediaJobQueuePort, 'enqueue'> | null = null,
+		// The worker, which draws no page, has none.
+		@Optional()
+		@Inject(CatalogPublicService)
+		private readonly catalog: Pick<CatalogPublicService, 'rowCards'> | null = null,
 	) {}
 
 	/** P1: every registered page type, with what shows now and the next switch. */
@@ -602,8 +611,8 @@ export class PageBuilderService {
 	}
 
 	/**
-	 * A revision as the shop draws it in one language: every picture resolved to its stored version, and the next
-	 * moment the answer may change. Shared by the live page and the preview of a draft (step 6).
+	 * A revision as the shop draws it in one language: every picture resolved to its stored version, the products of its
+	 * rows by category, by tag or picked, and the next moment the answer may change. Shared by the live page and the preview of a draft (step 6).
 	 */
 	async drawn(
 		pageType: PageTypeKey,
@@ -646,10 +655,38 @@ export class PageBuilderService {
 		return {
 			pageType,
 			revisionId: revision?.id ?? null,
-			sections: resolved,
+			sections: await this.withRowCards(sections, resolved, locale),
 			refreshAt: refreshAt ? refreshAt.toISOString() : null,
 			settings: pageSettings,
 		};
+	}
+
+	/**
+	 * The page's product rows with the cards they name, all read here, so the shop asks once for the whole page. What a
+	 * row names comes from the revision: the shop's answer never says which tag. A row that can't be read stays empty,
+	 * and so undrawn, instead of taking the page down with it.
+	 */
+	private async withRowCards(
+		sections: readonly PageSection[],
+		resolved: StorefrontPageLayout['sections'],
+		locale: string,
+	): Promise<StorefrontPageLayout['sections']> {
+		const { catalog } = this;
+		if (!catalog) return resolved;
+		const rows = new Map(sections.map((section) => [section.id, section]));
+		return withCatalogLocale(locale, () =>
+			Promise.all(
+				resolved.map(async (section) => {
+					const row = rows.get(section.id);
+					if (row?.type !== 'product_row') return section;
+					const products = await catalog.rowCards(row).catch((error: unknown) => {
+						this.logger.warn(`Product row ${row.id} not read: ${String(error)}`);
+						return [];
+					});
+					return { ...section, products };
+				}),
+			),
+		);
 	}
 
 	private requireType(type: string): PageTypeKey {

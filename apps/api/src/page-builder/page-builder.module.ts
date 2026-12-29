@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module';
+import { CatalogModule } from '../catalog/catalog.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { PageBlocksService } from './page-blocks.service';
 import { PageGoLiveService } from './page-go-live.service';
@@ -18,7 +19,8 @@ import { PageBuilderService } from './page-builder.service';
 
 /** Page Builder (brief revision 2, every recommendation accepted 2026-11-17): pages, layouts, drafts. */
 @Module({
-	imports: [AuthModule, DateRulesModule],
+	// CatalogModule: the products of a page's rows by category, by tag or picked.
+	imports: [AuthModule, CatalogModule, DateRulesModule],
 	controllers: [
 		AdminPageBuilderController,
 		AdminPageBlocksController,

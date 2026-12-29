@@ -2,7 +2,18 @@ import type { Product, ProductTag } from '@saha-textile/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AddonTemplateModel } from '../src/models/merchandising.model';
-import { CouponModel, ProductModel, ProductTagModel, ProductVariantModel, ShopEventModel } from '../src/models/index';
+import {
+	BuilderPageModel,
+	CouponModel,
+	PageLayoutModel,
+	PageLayoutRevisionModel,
+	ProductModel,
+	ProductTagModel,
+	ProductVariantModel,
+	SavedBlockModel,
+	ShopEventModel,
+} from '../src/models/index';
+import { layoutsNaming } from '../src/repositories/layouts-naming';
 import { MongoProductTagRepository } from '../src/repositories/product-tag.repository';
 import { MongoProductRepository } from '../src/repositories/product.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
@@ -210,6 +221,155 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 		await put(CouponModel, coupon('night', { scope: { tagIds: ['t3'] }, validUntil: '2026-12-26T18:29:00.000Z' }));
 		const ofThird = async (moment: string) => (await tags.uses(['t3'], new Date(moment))).get('t3')?.length ?? 0;
 		expect([await ofThird('2026-12-26T18:29:59.999Z'), await ofThird('2026-12-26T18:30:00.000Z')]).toEqual([1, 0]);
+	});
+
+	describe('the layouts of a page with a product row by a tag', () => {
+		const LATER = '2027-01-10T18:30:00.000Z';
+		const rowOf = (source: string, ...sourceIds: string[]): Doc => ({ type: 'product_row', source, sourceIds });
+		const linkedTo = (id: string, section: Doc): Doc => ({ ...section, block: { id, linked: true } });
+		const layout = (id: string, name: string, draftRevisionId: string | null, over: Doc = {}): Doc => ({
+			_id: id,
+			pageType: 'home',
+			target: 'page',
+			name,
+			draftRevisionId,
+			...over,
+		});
+		const revision = (id: string, layoutId: string, ...sections: Doc[]): Doc => ({
+			_id: id,
+			layoutId,
+			number: Number(id.replace(/\D/g, '')),
+			sections,
+		});
+		const entry = (revisionId: string, layoutId: string, from: string, until: string | null = null): Doc => ({
+			revisionId,
+			layoutId,
+			from: new Date(from),
+			until: until && new Date(until),
+			by: null,
+		});
+		const usedBy = async (...ids: string[]) =>
+			new Map([...(await tags.uses(ids, now()))].map(([id, uses]) => [id, uses.map((use) => use.name)]));
+
+		it('names each by what its draft, the shop now, a later switch or a waiting Go Live shows', async () => {
+			await put(
+				PageLayoutModel,
+				layout('l_draft', 'Winter', 'r1'),
+				layout('l_live', 'Puja', 'r3'),
+				layout('l_later', 'Spring', 'r5'),
+				layout('l_waits', 'Eid', 'r7', { pageType: 'about' }),
+				layout('l_back', 'Monsoon', 'r9', { pageType: 'about' }),
+				layout('l_over', 'Diwali', 'r11'),
+				layout('l_new', 'Blank', null),
+			);
+			await put(
+				PageLayoutRevisionModel,
+				revision('r1', 'l_draft', { type: 'newsletter' }, rowOf('tag', 't1', 't2')),
+				// What shoppers see still has the row; the draft has it no more.
+				revision('r2', 'l_live', rowOf('tag', 't1')),
+				revision('r3', 'l_live', rowOf('category', 't1')),
+				revision('r4', 'l_later', rowOf('tag', 't1')),
+				revision('r5', 'l_later'),
+				revision('r6', 'l_waits', rowOf('tag', 't1')),
+				revision('r7', 'l_waits', rowOf('new_arrivals')),
+				revision('r8', 'l_back', rowOf('tag', 't1')),
+				revision('r9', 'l_back', rowOf('picked', 't1')),
+				// Over, and only History still holds it.
+				revision('r10', 'l_over', rowOf('tag', 't1')),
+				revision('r11', 'l_over', rowOf('tag', 't9')),
+			);
+			await put(
+				BuilderPageModel,
+				{
+					_id: 'home:page',
+					pageType: 'home',
+					schedule: [
+						entry('r10', 'l_over', '2026-10-01T00:00:00.000Z'),
+						entry('r2', 'l_live', '2026-11-01T00:00:00.000Z'),
+						entry('r4', 'l_later', LATER, '2027-02-10T18:29:00.000Z'),
+					],
+				},
+				{
+					_id: 'about:page',
+					pageType: 'about',
+					pending: [
+						{
+							entry: { revisionId: 'r6', layoutId: 'l_waits', from: LATER, until: LATER, by: null },
+							handBack: { revisionId: 'r8', layoutId: 'l_back' },
+							requestedAt: AT,
+						},
+						{
+							entry: { revisionId: 'r7', layoutId: 'l_waits', from: LATER, until: null, by: null },
+							handBack: null,
+							requestedAt: AT,
+						},
+					],
+				},
+			);
+			expect(await usedBy('t1', 't2', 't3')).toEqual(
+				new Map([
+					['t1', ['Eid', 'Monsoon', 'Puja', 'Spring', 'Winter']],
+					['t2', ['Winter']],
+				]),
+			);
+			expect((await tags.uses(['t2'], now())).get('t2')).toEqual([
+				{ kind: 'page', id: 'l_draft', name: 'Winter', pageType: 'home' },
+			]);
+			// The same question for the other kinds of row.
+			expect(await layoutsNaming('category', ['t1', 'none'], now())).toEqual([
+				{ id: 'l_live', name: 'Puja', pageType: 'home', ids: ['t1'] },
+			]);
+			expect(await layoutsNaming('picked', ['t1'], now())).toMatchObject([{ id: 'l_back' }]);
+			expect(await layoutsNaming('picked', [], now())).toEqual([]);
+		});
+
+		it('reads a linked section as its saved block stands now', async () => {
+			await put(
+				SavedBlockModel,
+				{ _id: 'b_new', name: 'New row', section: rowOf('tag', 't1') },
+				{ _id: 'b_off', name: 'Old row', section: rowOf('tag', 't2') },
+			);
+			await put(
+				PageLayoutModel,
+				layout('l_1', 'Puja', 'r1'),
+				layout('l_2', 'Winter', 'r2'),
+				layout('l_3', 'Spring', 'r3'),
+			);
+			await put(
+				PageLayoutRevisionModel,
+				revision('r1', 'l_1', linkedTo('b_new', rowOf('new_arrivals'))),
+				revision('r2', 'l_2', linkedTo('b_off', rowOf('tag', 't1'))),
+				// Its block is gone: the section stays as it was last drawn.
+				revision('r3', 'l_3', linkedTo('b_gone', rowOf('tag', 't1'))),
+			);
+			expect(await usedBy('t1', 't2')).toEqual(
+				new Map([
+					['t1', ['Puja', 'Spring']],
+					['t2', ['Winter']],
+				]),
+			);
+			// Shoppers see Winter as it went live: that counts beside the draft.
+			await put(BuilderPageModel, {
+				_id: 'home:page',
+				pageType: 'home',
+				schedule: [entry('r2', 'l_2', '2026-11-01T00:00:00.000Z')],
+			});
+			expect(await usedBy('t1', 't2')).toEqual(
+				new Map([
+					['t1', ['Puja', 'Spring', 'Winter']],
+					['t2', ['Winter']],
+				]),
+			);
+		});
+
+		it('keeps such a tag from being deleted, inside the delete’s own transaction', async () => {
+			await put(ProductTagModel, row('t1', 'Puja 2027'));
+			await put(PageLayoutModel, layout('l_1', 'Puja', 'r1'));
+			await put(PageLayoutRevisionModel, revision('r1', 'l_1', rowOf('tag', 't1')));
+			expect(await transactions.withTransaction(async () => (await tags.uses(['t1'], now())).get('t1'))).toEqual([
+				{ kind: 'page', id: 'l_1', name: 'Puja', pageType: 'home' },
+			]);
+		});
 	});
 
 	describe('what the catalogue answers beside them', () => {

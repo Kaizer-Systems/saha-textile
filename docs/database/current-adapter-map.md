@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -90,7 +90,7 @@ save/upsert → strip public id → findByIdAndUpdate($set) → mapper
 ## Query behaviour
 
 - Product listing supports category, tag (staff reads only), status, search, pagination and newest-first sorting, with a `CatalogAudience` that defaults to public. Public reads resolve to `live`, and public callers cannot widen the filter.
-- The category tree returns a flat sort by depth and display order. Consumers rebuild the hierarchy.
+- The category tree returns a flat sort by depth and display order. Consumers rebuild the hierarchy. A step that writes from the tree passes its transaction context and reads inside itself; without one the read never joins a step, since caches read the tree too.
 - Active promotions use a start and end window with priority sorting.
 - Credential lookups explicitly request hidden hashes, and public mapping returns none of them.
 - Customer email and phone unique-index races become `DuplicateIdentifierError`.
@@ -217,6 +217,7 @@ The definition is in `docker/mongo/docker-compose.yml`. The default host port is
 | `extract:credentials`                          | Move embedded hashes into the credential collections                                                                                                         |
 | `rename:admin-user-permissions`                | Rewrite retired permission codes in stored grants                                                                                                            |
 | `migrate:french-to-bengali`                    | Count stored French text and addresses; with `-- --write`, fill Bengali and remove French. See [Languages and Bengali text](/maintenance/languages)          |
+| `category:places`                              | Put the line of parents right for categories under a moved one, as release step `0149` does. `-- --dry-run` names what would change and writes nothing       |
 | `ratings:recompute`                            | Recompute every product's rating from its approved reviews. Safe to re-run; rebuild the search index afterwards                                              |
 | `align:filter-values`                          | Local only: make the showcase catalogue's filter values agree with product titles and attribute lists                                                        |
 

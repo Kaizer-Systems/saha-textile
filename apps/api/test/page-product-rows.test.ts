@@ -206,8 +206,7 @@ describe('the cards of a page’s product row', () => {
 
 	it('looks past sold-out products for enough to fill the row, as far as the newest 96: then it is short, not wrong', async () => {
 		const silk = (id: string, stock: number) => ({ id, stock, over: filed('cat_silk') });
-		const run = (length: number, from: number) =>
-			Array.from({ length }, (_, at) => silk(`p_sold_${from + at}`, 0));
+		const run = (length: number, from: number) => Array.from({ length }, (_, at) => silk(`p_sold_${from + at}`, 0));
 		// 30 sold, one there, 64 sold, one there: the 96th. All newer than the next ten that are there.
 		const { catalog, list } = shop([
 			...run(30, 0),
@@ -321,7 +320,11 @@ describe('the page’s answer that carries them', () => {
 			['puja', ['p_1']],
 			['chosen', ['p_2', 'p_1']],
 		]);
-		expect(answer.sections[1]?.products[0]).toMatchObject({ title: 'শাড়ি p_1', path: '/product/p-1', inStock: true });
+		expect(answer.sections[1]?.products[0]).toMatchObject({
+			title: 'শাড়ি p_1',
+			path: '/product/p-1',
+			inStock: true,
+		});
 		for (const section of answer.sections) expect(ResolvedPageSection.safeParse(section).error).toBeUndefined();
 	});
 
@@ -380,7 +383,9 @@ describe('the page’s answer that carries them', () => {
 			store.repo,
 			builder,
 		);
-		expect(rowsOf(await preview.layout('token', 'en', NOW))).toEqual(rowsOf(await page(shop(stocked).catalog).drawn()));
+		expect(rowsOf(await preview.layout('token', 'en', NOW))).toEqual(
+			rowsOf(await page(shop(stocked).catalog).drawn()),
+		);
 	});
 
 	it('has the catalogue in the API: the module brings it, and the service asks for it by its class', () => {

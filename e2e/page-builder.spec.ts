@@ -295,7 +295,9 @@ test.describe('Page Builder on the shop (step 3)', () => {
 			await expect(awake.locator('.owl-item:not(.cloned) h3.name')).toHaveCount(3);
 		} finally {
 			await lay(sections);
-			await withDatabase((db) => db.collection('products').updateMany(taggedIds, { $pull: { tags: TAG } as never }));
+			await withDatabase((db) =>
+				db.collection('products').updateMany(taggedIds, { $pull: { tags: TAG } as never }),
+			);
 		}
 	});
 });

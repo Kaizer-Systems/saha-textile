@@ -61,9 +61,11 @@ export class PbProductRow {
 	});
 	readonly loading = computed(() => this.rail() !== null && this.rails.isPending());
 	readonly products = computed(() => {
-		const { cards, products } = this.section();
+		const { cards, leaveOutSoldOut, products } = this.section();
 		const rail = this.rail();
 		const list = rail ? (this.rails.data()?.[rail] ?? []) : (products ?? []).map(cardToProduct);
-		return list.slice(0, cards ?? 8);
+		// The home rows are shared by every page, so what is sold out is left out here; the row may then be shorter.
+		const drawn = leaveOutSoldOut ? list.filter((product) => product.stock_status !== 'out_of_stock') : list;
+		return drawn.slice(0, cards ?? 8);
 	});
 }

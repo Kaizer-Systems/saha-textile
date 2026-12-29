@@ -98,6 +98,34 @@ describe('Page Builder sections', () => {
 		expect(part.container()).toBe('container-fluid-lg');
 	});
 
+	it('product row: leaves sold-out products out of the four shared rows when its switch says so', () => {
+		const sale = [
+			{ slug: 'gone', stock_status: 'out_of_stock' },
+			{ slug: 'here', stock_status: 'in_stock' },
+			{ slug: 'sold', stock_status: 'out_of_stock' },
+			{ slug: 'left', stock_status: 'in_stock' },
+			{ slug: 'more', stock_status: 'in_stock' },
+		];
+		rails.isPending.set(false);
+		rails.data.set({ newArrivals: sale, bestsellers: sale, featured: sale, sale: sale.slice(0, 3) });
+		const { part, fixture } = render(PbProductRow, {
+			section: section({ source: 'new_arrivals', cards: 2, leaveOutSoldOut: true }),
+		});
+		const slugs = () => part.products().map((product) => product.slug);
+		for (const source of ['new_arrivals', 'bestsellers', 'featured']) {
+			fixture.componentRef.setInput('section', section({ source, cards: 2, leaveOutSoldOut: true }));
+			expect(slugs()).toEqual(['here', 'left']);
+		}
+		// Nothing is fetched to fill it up: the row is shorter than its number of cards.
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: true }));
+		expect(slugs()).toEqual(['here']);
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: false }));
+		expect(slugs()).toEqual(['gone', 'here', 'sold']);
+		rails.data.set({ sale: [sale[0]] });
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: true }));
+		expect(slugs()).toEqual([]);
+	});
+
 	describe('product row by category, by tag or of picked products', () => {
 		const card = (id: string) => ({
 			id,

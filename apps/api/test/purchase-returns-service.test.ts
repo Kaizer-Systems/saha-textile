@@ -127,6 +127,8 @@ interface Options {
 	layersGoneLater?: boolean;
 	facts?: Record<string, Row>;
 	holds?: Row[];
+	/** The hold as the sending step finds it, when it changed since the check. */
+	holdInStep?: Row | null;
 	claim?: 'new' | 'seen';
 	moveFails?: unknown;
 	saveFails?: unknown;
@@ -217,7 +219,10 @@ function setup(o: Options = {}) {
 			items: async () => new Map(Object.entries(o.facts ?? { v1: { onHand: 10, held: 0, reserved: 0 } })),
 		} as never,
 		{
-			findById: async (id: string) => (o.holds ?? []).find((row) => row['id'] === id) ?? null,
+			findById: async (id: string, context?: object) =>
+				context && o.holdInStep !== undefined
+					? o.holdInStep
+					: ((o.holds ?? []).find((row) => row['id'] === id) ?? null),
 			save: async (hold: Row) => void holdSaves.push(hold),
 		} as never,
 		{
@@ -725,6 +730,24 @@ describe('sending a debit note', () => {
 		expect(other.moves.filter((m) => 'heldDelta' in m).map((m) => m['heldDelta'])).toEqual([]);
 	});
 
+	it('judges the hold again in its own step: closed, gone or short of the pieces since the check, nothing is sent', async () => {
+		const meanwhile = async (now: Row | null) => {
+			const s = setup({
+				returns: [returnOf({ holdId: 'hold_1' })],
+				holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
+				holdInStep: now,
+			});
+			return { code: await refusal(s.service.send('pr_1', send(), null)), saves: s.holdSaves };
+		};
+		const hold = { id: 'hold_1', variantId: 'v1', quantity: 2 };
+		expect(await meanwhile({ ...hold, status: 'released' })).toEqual({ code: ['hold_closed'], saves: [] });
+		expect(await meanwhile(null)).toEqual({ code: ['hold_closed'], saves: [] });
+		expect(await meanwhile({ ...hold, status: 'open', quantity: 1 })).toEqual({
+			code: ['return_pieces_moved'],
+			saves: [],
+		});
+	});
+
 	it('sends a short-supply claim or goods-check pieces without moving stock, and no challan for a claim', async () => {
 		const claim = setup({
 			returns: [returnOf({ kind: 'short_supply', reason: 'short_supplied' })],
@@ -749,7 +772,7 @@ describe('sending a debit note', () => {
 		});
 		await service.send('pr_1', send(), null);
 		expect(holdSaves).toEqual([]);
-		expect(moves[1]).toMatchObject({ heldDelta: -0 });
+		expect(moves[1]).toMatchObject({ heldDelta: 0 });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 310 });
 		const gone = setup({ layersGoneLater: true });
 		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);

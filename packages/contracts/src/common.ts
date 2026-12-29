@@ -115,7 +115,7 @@ export const ListIds = z.preprocess(
 export const Slug = z
 	.string()
 	.min(1)
-	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be a lowercase, hyphen-separated slug');
+	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'web_address_shape');
 export type Slug = z.infer<typeof Slug>;
 
 /**
@@ -169,7 +169,7 @@ export const SignedEnteredINR = z.number().finite().refine(hasAtMostTwoDecimals,
  * A catalog price in whole rupees. Paise are not a saree price. Foreign
  * currencies may still show decimals; that conversion is never written back here.
  */
-export const CatalogRupee = PriceINR.refine(Number.isInteger, { message: 'catalog prices are whole rupees' });
+export const CatalogRupee = PriceINR.refine(Number.isInteger, { message: 'price_whole_rupees' });
 export type CatalogRupee = z.infer<typeof CatalogRupee>;
 
 /** ISO 4217 currency code (uppercase alpha-3), e.g. `INR`, `USD`. */

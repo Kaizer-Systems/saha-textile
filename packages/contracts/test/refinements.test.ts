@@ -49,10 +49,10 @@ describe('AddonTemplateFieldWrite', () => {
 
 	it('refuses a backwards range and a step that does not divide it', () => {
 		expect(messages(AddonTemplateFieldWrite.safeParse(option({ min: 10, max: 10 })))).toContain(
-			'min must be below max',
+			'measure_min_above_max',
 		);
 		expect(messages(AddonTemplateFieldWrite.safeParse(option({ min: 0, max: 10, step: 3 })))).toContain(
-			'the range must divide evenly by the step',
+			'measure_step_uneven',
 		);
 	});
 });
@@ -170,9 +170,7 @@ describe('admin product writes', () => {
 	it('keeps the selling price at or below the MRP', () => {
 		expect(AdminVariantWrite.safeParse(variant({ mrpINR: null })).success).toBe(true);
 		expect(AdminVariantWrite.safeParse(variant({ sellingINR: 200 })).success).toBe(true);
-		expect(messages(AdminVariantWrite.safeParse(variant({ sellingINR: 201 })))).toContain(
-			'The selling price may not be above the MRP',
-		);
+		expect(messages(AdminVariantWrite.safeParse(variant({ sellingINR: 201 })))).toContain('selling_above_mrp');
 	});
 
 	it('accepts an ordinary product and a made-to-order one', () => {
@@ -187,18 +185,18 @@ describe('admin product writes', () => {
 		const issues = messages(
 			ProductMerchandisingWrite.safeParse(product({ madeToOrder: true, status: 'disabled' })),
 		);
-		expect(issues).toContain('Only a live product can be made to order');
-		expect(issues).toContain('Enter the lead time for a made-to-order product');
+		expect(issues).toContain('made_to_order_live_only');
+		expect(issues).toContain('lead_time_needed');
 	});
 
 	it('refuses a badge both pinned and hidden', () => {
 		expect(
 			messages(ProductMerchandisingWrite.safeParse(product({ pinnedBadges: ['sale'], hiddenBadges: ['sale'] }))),
-		).toContain('A badge cannot be pinned and hidden');
+		).toContain('badge_pinned_and_hidden');
 	});
 
 	it('refuses a repeated variant or SKU', () => {
-		const repeat = 'Each variant and SKU may appear once';
+		const repeat = 'variant_sku_twice';
 		expect(
 			messages(
 				ProductMerchandisingWrite.safeParse(product({ variants: [variant(), variant({ sku: 'SKU-2' })] })),
@@ -216,7 +214,7 @@ describe('FaqWrite', () => {
 		answer: { en: 'A', bn: 'R bn' },
 		...overrides,
 	});
-	const bothLanguages = 'English and Bengali are required before publish';
+	const bothLanguages = 'english_and_bengali_needed';
 
 	it('lets a draft go without Bengali', () => {
 		expect(FaqWrite.safeParse({ question: { en: 'Q' }, answer: { en: 'A' } }).success).toBe(true);
@@ -372,7 +370,7 @@ describe('ProductOptionGroup axes', () => {
 			defaultTermCode: null,
 			terms: [],
 		});
-		expect(messages(parsed)).toContain('a variation axis needs at least one term');
+		expect(messages(parsed)).toContain('option_values_needed');
 	});
 });
 
@@ -400,8 +398,8 @@ describe.each([
 	});
 
 	it('needs a target on a 301 and a 302', () => {
-		expect(messages(schema.safeParse(row({ statusCode: 301 })))).toContain('a redirect needs a target path');
-		expect(messages(schema.safeParse(row({ statusCode: 302 })))).toContain('a redirect needs a target path');
+		expect(messages(schema.safeParse(row({ statusCode: 301 })))).toContain('redirect_target_needed');
+		expect(messages(schema.safeParse(row({ statusCode: 302 })))).toContain('redirect_target_needed');
 		expect(schema.safeParse(row({ statusCode: 301, targetPath: '/new' })).success).toBe(true);
 	});
 

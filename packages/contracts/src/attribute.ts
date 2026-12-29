@@ -184,9 +184,9 @@ export const AddonTemplateFieldWrite = z
 	})
 	.superRefine(({ min, max, step }, ctx) => {
 		if (min === null || max === null || (min === 0 && max === 0)) return;
-		if (min >= max) ctx.addIssue({ code: 'custom', message: 'min must be below max', path: ['min'] });
+		if (min >= max) ctx.addIssue({ code: 'custom', message: 'measure_min_above_max', path: ['min'] });
 		if (step && !Number.isInteger(Number(((max - min) / step).toFixed(6)))) {
-			ctx.addIssue({ code: 'custom', message: 'the range must divide evenly by the step', path: ['step'] });
+			ctx.addIssue({ code: 'custom', message: 'measure_step_uneven', path: ['step'] });
 		}
 	});
 export type AddonTemplateFieldWrite = z.infer<typeof AddonTemplateFieldWrite>;

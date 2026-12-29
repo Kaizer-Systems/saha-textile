@@ -123,7 +123,7 @@ const ProfileUrl = z
 	.string()
 	.trim()
 	.max(300)
-	.refine((value) => value === '' || /^https:\/\/\S+$/.test(value), 'Use a full https:// address')
+	.refine((value) => value === '' || /^https:\/\/\S+$/.test(value), 'social_address_wrong')
 	.default('');
 
 export const BrandSocials = z.object({
@@ -156,13 +156,13 @@ export const BrandApps = z.object({
 	android: z
 		.string()
 		.trim()
-		.refine((value) => value === '' || ANDROID_APP_URL.test(value), 'Use the Google Play address of the app')
+		.refine((value) => value === '' || ANDROID_APP_URL.test(value), 'play_store_address_wrong')
 		.default(''),
 	/** e.g. https://apps.apple.com/in/app/shop/id1234567890 */
 	ios: z
 		.string()
 		.trim()
-		.refine((value) => value === '' || IOS_APP_URL.test(value), 'Use the App Store address of the app')
+		.refine((value) => value === '' || IOS_APP_URL.test(value), 'app_store_address_wrong')
 		.default(''),
 });
 export type BrandApps = z.infer<typeof BrandApps>;

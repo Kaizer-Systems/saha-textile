@@ -15,6 +15,7 @@ import { LegacyAddressesService } from '../src/catalog/legacy-addresses.service'
 import { StockAlertsController } from '../src/catalog/stock-alerts.controller';
 import { StorefrontCatalogController } from '../src/catalog/storefront-catalog.controller';
 import { clusterHarness } from './cluster-harness';
+import { changeThrough } from './change-through';
 
 type Row = z.output<typeof Product>;
 type VariantRow = z.output<typeof ProductVariant>;
@@ -101,11 +102,13 @@ const build = (options: Options = {}) => {
 		targetPath?: string;
 		statusCode: number;
 	}>;
+	const save = vi.fn(async (saved: unknown) => saved);
 	const products = {
 		findById: vi.fn(async (id: string) => (row && id === row.id ? row : null)),
 		findBySlug: vi.fn(async (slug: string) => (row && slug === row.slug ? row : (options.taken ?? null))),
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
-		save: vi.fn(async (saved: unknown) => saved),
+		save,
+		change: changeThrough(save),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
@@ -302,6 +305,20 @@ describe('discontinue', () => {
 		expect(search.removeProduct).toHaveBeenCalledWith('prd_1');
 		expect(relations.disableForTarget).toHaveBeenCalledWith('prd_1');
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
+	});
+
+	it('ends the address the product has by then, and finds nothing when it was deleted since it was read', async () => {
+		const renamed = build();
+		renamed.products.change.mockImplementationOnce(async (_before, after) => ({
+			...(after as Row),
+			slug: 'crimson-saree',
+		}));
+		expect(await renamed.service.discontinue('red-saree', null)).toMatchObject({ slug: 'crimson-saree' });
+		expect(renamed.stored[0]).toMatchObject({ sourcePath: '/product/crimson-saree', statusCode: 410 });
+		const deleted = build();
+		deleted.products.change.mockResolvedValueOnce(null);
+		await expect(deleted.service.discontinue('red-saree', null)).rejects.toBeInstanceOf(NotFoundException);
+		expect([deleted.stored, deleted.audit.append.mock.calls]).toEqual([[], []]);
 	});
 
 	it('writes a 301 to a live product', async () => {
@@ -505,6 +522,17 @@ describe('saving the product form', () => {
 		await expect(
 			build({ row: product({ status: 'discontinued' }) }).service.updateMerchandising('red-saree', form()),
 		).rejects.toThrow('discontinued');
+	});
+
+	it('judges the form again when the product was taken off or discontinued while it was saved', async () => {
+		const { service, products, variants, audit } = build();
+		products.change.mockImplementationOnce(async () => {
+			products.findById.mockResolvedValue(product({ status: 'discontinued' }));
+			return null;
+		});
+		await expect(service.updateMerchandising('red-saree', form())).rejects.toThrow('discontinued');
+		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
+		expect([variants.save.mock.calls, audit.append.mock.calls]).toEqual([[], []]);
 	});
 
 	it('keeps a published SKU, on the product and on a variant', async () => {

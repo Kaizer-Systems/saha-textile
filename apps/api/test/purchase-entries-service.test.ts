@@ -15,6 +15,7 @@ import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
 import { dayChecks } from './day-checks';
+import { changeThrough } from './change-through';
 
 refusalsInWords('pur_problem_');
 
@@ -178,6 +179,12 @@ function setupEntries(o: Options = {}) {
 	const remembered: unknown[] = [];
 	const paymentSaves: Row[] = [];
 	const productSaves: Row[] = [];
+	const received: unknown[] = [];
+	const rowsOfProducts = new Map<string, Row | null>(Object.entries(o.products ?? {}));
+	const productOf = (id: string) => {
+		const row = rowsOfProducts.get(id);
+		return row === undefined ? { id, lifetimeUnitsReceived: 0, backInStockAt: null } : row;
+	};
 	const outbox: unknown[] = [];
 	const readBefore = new Set<string>();
 	const settings = {
@@ -265,11 +272,17 @@ function setupEntries(o: Options = {}) {
 			// The number allocator's answers: the entry's own number, and the one the next entry would get.
 			{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
 			{
-				findById: async (id: string) =>
-					o.products && id in o.products
-						? o.products[id]
-						: { id, lifetimeUnitsReceived: 0, backInStockAt: null },
-				save: async (product: Row) => void productSaves.push(product),
+				findById: async (id: string) => productOf(id),
+				addReceived: async (id: string, units: number, context: object) => {
+					received.push([id, units, context]);
+					const row = productOf(id);
+					if (row)
+						rowsOfProducts.set(id, {
+							...row,
+							lifetimeUnitsReceived: Number(row['lifetimeUnitsReceived']) + units,
+						});
+				},
+				change: changeThrough((product: Row) => productSaves.push(product)),
 			} as never,
 			{
 				build: async (write: unknown, existing: Row | null) => {
@@ -344,6 +357,7 @@ function setupEntries(o: Options = {}) {
 		remembered,
 		paymentSaves,
 		productSaves,
+		received,
 		outbox,
 		books,
 	};
@@ -778,18 +792,29 @@ describe('posting', () => {
 				{ code: 'no_hsn', detail: 'No HSN', values: {}, lineId: null },
 			],
 		});
-		const { service, books, audit, layers, moves, orderSaves, returnSaves, remembered, productSaves, outbox } =
-			setupEntries({
-				entries: [entry],
-				built: () => ({ ...entry, __order: order }),
-				// Posting reads the order again, as it stands now.
-				orders: [order],
-				variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
-				products: {
-					p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
-					p2: { id: 'p2', lifetimeUnitsReceived: 0, backInStockAt: null },
-				},
-			});
+		const {
+			service,
+			books,
+			audit,
+			layers,
+			moves,
+			orderSaves,
+			returnSaves,
+			remembered,
+			productSaves,
+			received,
+			outbox,
+		} = setupEntries({
+			entries: [entry],
+			built: () => ({ ...entry, __order: order }),
+			// Posting reads the order again, as it stands now.
+			orders: [order],
+			variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
+			products: {
+				p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
+				p2: { id: 'p2', lifetimeUnitsReceived: 0, backInStockAt: null },
+			},
+		});
 		const keys = ['price_jump:l3', 'price_jump:gone', 'no_hsn:'];
 		const posted = (await service.post(
 			'pe_1',
@@ -832,8 +857,9 @@ describe('posting', () => {
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');
 		expect(audit[0]?.text).toContain('Made 4 return drafts for the supplier.');
-		expect(productSaves[0]).toMatchObject({ lifetimeUnitsReceived: 4 + 7 + 4 + 5 });
-		expect(productSaves[1]).toMatchObject({ backInStockAt: null });
+		// Added in the posting's own step. Neither starts its badge: p1 has nothing to sell yet, p2 had pieces before.
+		expect(received).toContainEqual(['p1', 7 + 4 + 5, {}]);
+		expect(productSaves).toEqual([]);
 		expect(outbox).toEqual([['p1', 'p2']]);
 	});
 

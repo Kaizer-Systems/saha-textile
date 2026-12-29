@@ -47,7 +47,7 @@ function serviceFor(rows: Variant[], status: typeof product.status = 'live') {
 		findBySlug: async (slug: string, audience?: string) =>
 			slug === current.slug && (audience === 'admin' || current.status === 'live') ? current : null,
 		list: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
-		save: async (row: typeof current) => row,
+		change: async (_before: unknown, after: typeof current) => after,
 		deleteById: async () => undefined,
 	};
 	const variants = {

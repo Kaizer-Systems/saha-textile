@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 /**
  * Brief 26 B8: the HSN code sets a product's tax and goes on every invoice, so a product can't go live without one:
@@ -44,7 +45,8 @@ function build(
 			options.category === undefined ? { hsnCode: null } : options.category,
 		),
 	};
-	const products = { save: vi.fn(async (next: unknown) => next) };
+	const save = vi.fn(async (next: unknown) => next);
+	const products = { save, change: changeThrough(save) };
 	const service = new ProductBuilderService(
 		catalog as never,
 		products as never,

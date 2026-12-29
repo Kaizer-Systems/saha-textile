@@ -8,6 +8,7 @@ import { applyProductContent, syncVariantRows } from '../src/catalog/product-con
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Text', bn: 'Texte' };
 /** The transaction a save runs in. */
@@ -136,10 +137,12 @@ describe('ProductBuilderService', () => {
 			// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 			mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
 		};
+		const save = vi.fn(async (row: unknown) => row);
 		const products = {
 			findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),
 			findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
-			save: vi.fn(async (row: unknown) => row),
+			save,
+			change: changeThrough(save),
 		};
 		const variants = {
 			save: vi.fn(async (row: unknown) => row),
@@ -194,6 +197,26 @@ describe('ProductBuilderService', () => {
 		const already = build([product({ status: 'live', lifecycle: { liveAt: '2026-01-01T00:00:00.000Z' } })]);
 		await expect(already.service.goLive('prd_1', null)).resolves.toMatchObject({ live: true });
 		expect(already.products.save).not.toHaveBeenCalled();
+	});
+
+	it('checks again a product saved while it was being checked, and puts it live as it stands then', async () => {
+		const read = product({ updatedAt: '2026-12-29T06:00:00.000Z' });
+		const rows = [read];
+		const { service, products, catalog } = build(rows);
+		// Somebody saves it without its Bengali name after it was read: the first try writes nothing.
+		products.change.mockImplementationOnce(async () => {
+			rows[0] = product({ title: { en: 'Only English' }, updatedAt: '2026-12-29T06:00:01.000Z' });
+			return null;
+		});
+		const refused = await service.goLive('prd_1', 'adm_1');
+		expect(refused.live).toBe(false);
+		expect(refused.gaps).toContainEqual({ field: 'title', locale: 'bn' });
+		expect(products.change).toHaveBeenCalledExactlyOnceWith(
+			read,
+			expect.objectContaining({ status: 'live' }),
+			expect.objectContaining({ while: { updatedAt: '2026-12-29T06:00:00.000Z' } }),
+		);
+		expect([catalog.record.mock.calls, catalog.syncSearch.mock.calls]).toEqual([[], []]);
 	});
 
 	it('checks the product’s FAQ questions only while its FAQ is on', async () => {
@@ -372,10 +395,13 @@ describe('TaxonomyService', () => {
 			save: vi.fn(async (row: unknown) => row),
 			deleteByCode: vi.fn(async () => undefined),
 		};
+		const save = vi.fn(async (row: unknown) => row);
 		const products = {
 			list: vi.fn(async (): Promise<unknown> => ({ items: [], total: 0 })),
 			anyInCategory: vi.fn(async () => false),
-			save: vi.fn(async (row: unknown) => row),
+			save,
+			change: changeThrough(save),
+			renameOption: vi.fn(async (_attribute: unknown) => undefined),
 			listByMainCategory: vi.fn(async (): Promise<unknown[]> => []),
 		};
 		const service = new TaxonomyService(
@@ -430,6 +456,15 @@ describe('TaxonomyService', () => {
 			// The save's own transaction.
 			TX,
 		]);
+		// One given a code of its own while the category was being saved keeps it, and the log doesn't name it.
+		rows = [category({ hsnCode: '5007' })];
+		products.change.mockResolvedValueOnce(null);
+		await service.saveCategory('cat_1', body({ hsnCode: '5208', updateProductsHsn: true }), 'adm_1');
+		expect(products.change.mock.calls.slice(-2).map((call) => call[2])).toEqual([
+			{ while: { hsnCode: '5007' }, context: TX },
+			{ while: { hsnCode: null }, context: TX },
+		]);
+		expect(catalog.record.mock.lastCall).toContainEqual(expect.objectContaining({ productsUpdated: ['ST-2'] }));
 	});
 
 	it('saves a category’s shipping charges, weight and box, and keeps them when a save leaves them out', async () => {
@@ -675,20 +710,13 @@ describe('TaxonomyService', () => {
 		expect(products.list).toHaveBeenCalledTimes(2);
 	});
 
-	it('writes a new name to every product using the value, then to search', async () => {
+	it('writes a new name to every product using the value, then the products as they stand to search', async () => {
 		const { service, products, catalog } = repositories();
 		const used = {
 			id: 'p1',
 			optionGroups: [
-				{
-					attributeCode: 'color',
-					label: { en: 'Old' },
-					terms: [
-						{ code: 'red', label: { en: 'Old red' } },
-						{ code: 'gone', label: { en: 'Kept' } },
-					],
-				},
-				{ attributeCode: 'size', label: { en: 'Size' }, terms: [] },
+				{ attributeCode: 'color', terms: [{ code: 'red', label: { en: 'Old red' } }] },
+				{ attributeCode: 'size', terms: [] },
 			],
 		};
 		const other = { id: 'p2', optionGroups: [{ attributeCode: 'size', terms: [] }] };
@@ -696,33 +724,19 @@ describe('TaxonomyService', () => {
 		const body = attribute({
 			code: 'color',
 			label: { en: 'Colour', bn: 'রং' },
-			terms: [
-				{ code: 'red', slug: 'red', label: { en: 'Red', bn: 'লাল' }, aliases: [] },
-				{ code: 'gone', slug: 'gone', label: { en: 'Kept' }, aliases: [] },
-			],
+			terms: [{ code: 'red', slug: 'red', label: { en: 'Red', bn: 'লাল' }, aliases: [] }],
 		});
-		await service.saveAttribute(body, null);
-		expect(products.save).toHaveBeenCalledTimes(1);
-		const saved = products.save.mock.lastCall?.[0] as typeof used;
-		expect(saved.optionGroups[0]).toMatchObject({
-			label: { en: 'Colour', bn: 'রং' },
-			terms: [{ label: { en: 'Red', bn: 'লাল' } }, { label: { en: 'Kept' } }],
+		const renamed = { ...used, optionGroups: [{ ...used.optionGroups[0], label: { en: 'Colour', bn: 'রং' } }] };
+		products.renameOption.mockImplementationOnce(async () => {
+			products.list.mockResolvedValue({ items: [renamed, other], total: 2 });
+			return undefined;
 		});
-		expect(saved.optionGroups[1]).toEqual(used.optionGroups[1]);
-		expect(catalog.syncSearch).toHaveBeenCalledWith(saved);
-	});
-
-	it('keeps the name of a value that left the attribute while saving', async () => {
-		const { service, products } = repositories();
-		const late = {
-			id: 'p1',
-			optionGroups: [{ attributeCode: 'color', label: {}, terms: [{ code: 'late', label: { en: 'Late' } }] }],
-		};
-		products.list.mockResolvedValueOnce({ items: [], total: 0 });
-		products.list.mockResolvedValueOnce({ items: [late], total: 1 });
-		await service.saveAttribute(attribute({ code: 'color' }), null);
-		const saved = products.save.mock.lastCall?.[0] as typeof late;
-		expect(saved.optionGroups[0]?.terms[0]?.label).toEqual({ en: 'Late' });
+		const saved = await service.saveAttribute(body, null);
+		expect(products.renameOption).toHaveBeenCalledExactlyOnceWith(saved);
+		expect(saved).toMatchObject({ label: { en: 'Colour', bn: 'রং' }, terms: [{ label: { bn: 'লাল' } }] });
+		// No product is written whole.
+		expect([products.save.mock.calls, products.change.mock.calls]).toEqual([[], []]);
+		expect(catalog.syncSearch.mock.calls).toEqual([[renamed]]);
 	});
 
 	it('deletes only an unused attribute', async () => {

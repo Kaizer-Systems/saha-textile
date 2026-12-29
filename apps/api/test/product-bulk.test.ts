@@ -6,6 +6,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBulkService } from '../src/catalog/product-bulk.service';
 import { ProductDraftsService } from '../src/catalog/product-drafts.service';
 import { EventProductsService } from '../src/events/event-products.service';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Maroon Saree', bn: 'মেরুন শাড়ি' };
 const product = (id: string, over: Record<string, unknown> = {}) =>
@@ -238,7 +239,8 @@ describe('ProductBulkService', () => {
 
 describe('CatalogService bulk helpers', () => {
 	const build = () => {
-		const products = { save: vi.fn(async (row: unknown) => row), deleteById: vi.fn(async () => undefined) };
+		const save = vi.fn(async (row: unknown) => row);
+		const products = { save, change: changeThrough(save), deleteById: vi.fn(async () => undefined) };
 		const variants = {
 			listForProduct: vi.fn(async () => [variant('p1')]),
 			deleteById: vi.fn(async () => undefined),
@@ -307,6 +309,17 @@ describe('CatalogService bulk helpers', () => {
 			expect.objectContaining({ action: 'catalog.product.take-off' }),
 			undefined,
 		);
+	});
+
+	it('leaves a product as somebody else left it when it was taken off or discontinued since it was read', async () => {
+		const { service, products, audit, outbox } = build();
+		const read = product('p1', { status: 'live' });
+		const left = product('p1', { status: 'discontinued' });
+		products.change.mockResolvedValueOnce(null);
+		Object.assign(products, { findById: vi.fn(async () => left) });
+		expect(await service.takeOff(read, 'adm')).toBe(left);
+		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
+		expect([audit.append.mock.calls, outbox.requestStockMoved.mock.calls]).toEqual([[], []]);
 	});
 
 	it('removes a never-live product with its rows, links and own questions', async () => {

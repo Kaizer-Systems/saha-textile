@@ -523,7 +523,7 @@ describe('stock moves and the website (§2, decision 4 Option A)', () => {
 			move: vi.fn(async () => ({ ledgerId: 'led', onHandAfter: 2, heldAfter: 0 })),
 			recountOffWebsite: vi.fn(async () => ({ variants: 0, productIds: [] })),
 		};
-		const products = { findById: vi.fn(), save: vi.fn() };
+		const products = { findById: vi.fn(), change: vi.fn() };
 		const back = new BackInStockMovement(inner as never, products as never, { listForProduct: vi.fn() } as never);
 		await back.move(move('loc_aga', { offWebsite: true }));
 		expect(products.findById).not.toHaveBeenCalled();

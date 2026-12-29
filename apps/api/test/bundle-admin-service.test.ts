@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service';
 import { BundleReader, type ResolvedItem } from '../src/catalog/bundles/bundle-reader';
 import { hsnRateTemplates } from './hsn-rates-memory';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Text', bn: 'Texte' };
 /** The transaction a save runs in. */
@@ -139,10 +140,13 @@ function setup(options: Setup = {}) {
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
+		changeProduct: changeThrough((row: Product) => save(row)),
 	};
+	const save = vi.fn(async (row: unknown) => row);
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
-		save: vi.fn(async (row: unknown) => row),
+		save,
+		change: changeThrough(save),
 	};
 	const bundles = {
 		findByProductId: vi.fn(async () => options.bundle ?? null),

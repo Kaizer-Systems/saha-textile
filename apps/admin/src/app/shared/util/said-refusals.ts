@@ -32,6 +32,8 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'customer_contact_change_unavailable',
 	'customer_identifier_taken',
 	'customer_not_found',
+	'customer_restore_email_taken',
+	'customer_restore_phone_taken',
 	'deleted_customer_not_found',
 	'document_too_large',
 	'document_too_slow',

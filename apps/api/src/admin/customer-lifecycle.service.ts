@@ -361,9 +361,10 @@ function sameNumber(sent: string, held: string | null): boolean {
 }
 
 function identifierTaken(field: 'email' | 'phone') {
-	return domainRefusal(
-		'customer_identifier_taken',
+	const reason =
 		`This customer's ${field} now belongs to another customer, so it can't be restored. ` +
-			`Change the ${field} on that account first.`,
-	);
+		`Change the ${field} on that account first.`;
+	return field === 'email'
+		? domainRefusal('customer_restore_email_taken', reason)
+		: domainRefusal('customer_restore_phone_taken', reason);
 }

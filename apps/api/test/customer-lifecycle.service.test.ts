@@ -214,7 +214,7 @@ describe('CustomerLifecycleService', () => {
 
 			expect(error).toBeInstanceOf(BadRequestException);
 			expect(refusalMessage(error)).toMatch(
-				/^customer_identifier_taken: .*email now belongs to another customer/,
+				/^customer_restore_email_taken: .*email now belongs to another customer/,
 			);
 			expect(customers.restore).not.toHaveBeenCalled();
 		});
@@ -224,7 +224,9 @@ describe('CustomerLifecycleService', () => {
 			const error = await service()
 				.restore('cus_life_1', ACTOR)
 				.catch((caught: unknown) => caught);
-			expect(refusalMessage(error)).toMatch(/phone now belongs to another customer/);
+			expect(refusalMessage(error)).toMatch(
+				/^customer_restore_phone_taken: .*phone now belongs to another customer/,
+			);
 		});
 
 		it('turns a lost race on the unique index into the same refusal, not a 500', async () => {
@@ -234,7 +236,9 @@ describe('CustomerLifecycleService', () => {
 				.catch((caught: unknown) => caught);
 
 			expect(error).toBeInstanceOf(BadRequestException);
-			expect(refusalMessage(error)).toMatch(/phone now belongs to another customer/);
+			expect(refusalMessage(error)).toMatch(
+				/^customer_restore_phone_taken: .*phone now belongs to another customer/,
+			);
 			expect(audit.append).not.toHaveBeenCalled();
 		});
 

@@ -182,6 +182,25 @@ export class CatalogService {
 		await this.tags.changeOnProduct(productId, { putOn, takeOff: change.takeOff });
 	}
 
+	/** Holds categories in the caller's transaction and answers those still there (`CategoryRepository.hold`). */
+	holdCategories(ids: readonly string[], context?: TransactionContext): Promise<string[]> {
+		return this.categories.hold(ids, context);
+	}
+
+	/**
+	 * What the product is filed in as stored now. The categories a save files it in newly are held first, each once, and one
+	 * deleted meanwhile refuses the save. A save that adds none holds nothing, so such saves never wait for one another.
+	 */
+	async holdNewCategories(before: Product, after: Product, context?: TransactionContext): Promise<string[]> {
+		const filedUnder = (await this.products.storedCategoryIds?.(before.id)) ?? before.categoryIds;
+		const added = [...new Set(after.categoryIds.filter((id) => !filedUnder.includes(id)))];
+		if (added.length && (await this.holdCategories(added, context)).length < added.length)
+			throw new BadRequestException(
+				codedRefusal('product_category_missing', 'One of these categories was deleted', 'categoryIds'),
+			);
+		return filedUnder;
+	}
+
 	/**
 	 * Products whose categories or tags changed may have joined or left a running sale: every API copy reads the sale
 	 * prices again, and search takes them from there.
@@ -868,7 +887,7 @@ export class CatalogService {
 				throw new BadRequestException(
 					codedRefusal('addon_template_missing', 'That add-on template was deleted', 'addonTemplateCode'),
 				);
-			const filedUnder = (await this.products.storedCategoryIds?.(product.id)) ?? product.categoryIds;
+			const filedUnder = await this.holdNewCategories(product, next, context);
 			await this.products.save(next);
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);

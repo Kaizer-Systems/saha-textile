@@ -92,10 +92,9 @@ export interface ProductRepository {
 
 /** Persistence port for the category taxonomy. */
 export interface CategoryRepository {
-	/** Like `listChildren` and `tree`, part of a step only when the step passes its context. */
-	findById(id: string, context?: TransactionContext): Promise<Category | null>;
+	findById(id: string): Promise<Category | null>;
 	findBySlug(slug: string): Promise<Category | null>;
-	listChildren(parentId: string | null, context?: TransactionContext): Promise<Category[]>;
+	listChildren(parentId: string | null): Promise<Category[]>;
 	/**
 	 * Every category, the top ones first. A step that writes what it works out from the tree passes its context and reads
 	 * inside itself. Without one the read is never part of a step, for a cache that lives longer than the step reads it too.
@@ -105,9 +104,10 @@ export interface CategoryRepository {
 	/**
 	 * Holds these categories for the running step, changing nothing of them: a step at the same moment that moves one of
 	 * them, or holds it too, runs again with what this one saved. So a category is never put under one that is itself
-	 * being moved, and two moves never make a circle between them.
+	 * being moved, and two moves never make a circle between them. Answers those still there, each once: a delete at the
+	 * same moment touches them too, so whatever is about to name one finds it gone, or the delete finds what names it.
 	 */
-	hold(ids: readonly string[], context?: TransactionContext): Promise<void>;
+	hold(ids: readonly string[], context?: TransactionContext): Promise<string[]>;
 	/**
 	 * Writes where these categories stand and nothing else of them, and says so to whatever keeps a copy of it by a
 	 * queue: the Insights rows of the orders that sold from them.

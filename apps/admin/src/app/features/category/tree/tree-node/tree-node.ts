@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
 import { CategoryService } from '@data-access/services/category.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
@@ -66,7 +67,10 @@ export class TreeNode {
 				void this.queryClient.invalidateQueries({ queryKey: ['categories'] });
 				void this.router.navigateByUrl(post ? '/blog/category' : '/category');
 			},
-			error: () => this.notifier.showError(this.transloco.translate('category_rejected')),
+			error: (error: unknown) => {
+				// A refusal with words of its own (the categories it is still named in) has been said in them.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
+			},
 		});
 	}
 }

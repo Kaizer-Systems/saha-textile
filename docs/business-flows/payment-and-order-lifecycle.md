@@ -368,6 +368,8 @@ screens, records, books, prints and GSTR-1 carry none of the parts below. `Admin
 
 The checks run in that order. Only the status answer can change an attempt, so a re-posted callback, or an old failure arriving after a success, meets the same status and resolves to `duplicate`. The function is pure; the caller applies the decision to the attempt and its order in one transaction.
 
+**Several askers at once.** The return page, the gateway's server notice and the sweep may ask about one attempt at the same moment, and an answer can be on its way while a newer one is saved. An answer writes only its own fields (`PaymentAttemptRepository.answered`), and only while the stored attempt stands in a state that may still make the move (`attemptStatesBefore`). One that comes too late writes nothing, flags nothing and tells nobody: a paid attempt stays paid, and a refund stays on it.
+
 ## Ownership and authorization
 
 Customers can read only their own orders. A mismatch returns not-found. The shop reads orders only through `GET /orders/mine` and `GET /orders/mine/:orderNumber`, which take a shop session. Staff read and move orders through `/admin/orders`, with `order.index` to read and, for an order's place, the place rule. A guarded route or a supplied order id is never sufficient authorization.

@@ -376,7 +376,7 @@ describe('what the shop draws (shop layout)', () => {
 			cards: 12,
 			leaveOutSoldOut: true,
 		});
-		expect(shopSections([byTag], context())[0]).toMatchObject({ source: 'tag', sourceIds: [] });
+		expect(shopSections([byTag], context())[0]).toMatchObject({ source: 'tag', sourceIds: [], products: [] });
 	});
 
 	it('names the next moment a section or picture starts or ends, for the cache', () => {

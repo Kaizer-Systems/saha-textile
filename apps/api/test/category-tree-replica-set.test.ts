@@ -1,5 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	CategoryPlacementModel,
 	DATA_MIGRATIONS,
 	MongoCategoryPlacementRepository,
@@ -16,7 +17,7 @@ import {
 	ShopEvent,
 	ZoneRule,
 } from '@saha-textile/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import type { SalePriceBook } from '../src/events/sale-price-book';
@@ -37,6 +38,15 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
  */
 const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_category_tree_test';
 const DAY_MS = 86_400_000;
+
+/** Lets one step stand still until the other is done. */
+function gate() {
+	let open!: () => void;
+	const opened = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { open, opened };
+}
 
 describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -59,6 +69,7 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 	const save = (id: string | null, body: AdminCategoryWrite) =>
 		service(app, TaxonomyService).saveCategory(id, body, OWNER_ID);
 	const added = async (...given: Parameters<typeof form>) => (await save(null, form(...given))).id;
+	const remove = (id: string) => service(app, TaxonomyService).deleteCategory(id, OWNER_ID);
 	const line = async (id: string) => {
 		const { ancestors, path, depth } = (await categories.findById(id))!;
 		return { ancestors, path, depth };
@@ -90,6 +101,7 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 	}, 240_000);
 	afterAll(() => shutDown(app));
 	beforeEach(() => {
+		vi.restoreAllMocks();
 		round += 1;
 	});
 
@@ -231,6 +243,62 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 		const above = (await line(c)).path;
 		expect(await line(fresh)).toEqual(under(...above)(fresh));
 		expect((await placements.findCanonical(fresh))!.pathCategoryIds).toEqual([...above, fresh]);
+	});
+
+	it('is not deleted while a category is put under it: the delete had found none there, and looks again', async () => {
+		const parent = await added('Parent', null);
+		const [looked, saved] = [gate(), gate()];
+		const real = MongoCategoryPlacementRepository.prototype.listForCategory;
+		// The delete's own call, right after it has looked for child categories and products.
+		vi.spyOn(MongoCategoryPlacementRepository.prototype, 'listForCategory').mockImplementationOnce(async function (
+			this: MongoCategoryPlacementRepository,
+			id,
+		) {
+			looked.open();
+			await saved.opened;
+			return real.call(this, id);
+		});
+		const deleting = expect(remove(parent)).rejects.toThrow('Move or delete its child categories first');
+		await looked.opened;
+		const child = await added('Child', parent);
+		saved.open();
+		await deleting;
+		expect(await line(child)).toEqual(under(parent)(child));
+		expect(await addresses(parent)).toEqual([`main parent-${round}`]);
+		expect(await addresses(child)).toEqual([`main parent-${round}/child-${round}`]);
+	});
+
+	it('takes no category under it once it is deleted: the save had found it there, and looks again', async () => {
+		const [parent, child] = [await added('Parent', null), await added('Child', null)];
+		const [looked, deleted] = [gate(), gate()];
+		const real = MongoCategoryRepository.prototype.hold;
+		vi.spyOn(MongoCategoryRepository.prototype, 'hold').mockImplementationOnce(async function (
+			this: MongoCategoryRepository,
+			...given
+		) {
+			looked.open();
+			await deleted.opened;
+			return real.apply(this, given);
+		});
+		const saving = expect(save(child, form('Child', parent))).rejects.toThrow('The parent category does not exist');
+		await looked.opened;
+		await remove(parent);
+		deleted.open();
+		await saving;
+		expect(await categories.findById(parent)).toBeNull();
+		expect(await line(child)).toEqual(under()(child));
+		expect(await addresses(child)).toEqual([`main child-${round}`]);
+	});
+
+	it('is deleted once when Delete is pressed twice, with one line in the edit log', async () => {
+		const id = await added('Twice', null);
+		const both = await Promise.allSettled([remove(id), remove(id)]);
+		expect(both.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(both.find((one) => one.status === 'rejected')?.reason).toMatchObject({
+			message: `Category not found: ${id}`,
+		});
+		expect(await addresses(id)).toEqual([]);
+		expect(await AuditLogModel.countDocuments({ action: 'catalog.category.delete', entityId: id })).toBe(1);
 	});
 
 	it('puts a place that stands wrong right when the category is saved, and takes a form without pictures', async () => {

@@ -364,20 +364,34 @@ export class TaxonomyService {
 		});
 	}
 
+	/**
+	 * Takes an empty category out, with its places in the menu, and writes its line in the edit log, all in one step.
+	 * What stands under it is read inside the step, and a save that puts a category under it holds it (`hold`): at the
+	 * same moment the two meet on its record, so the later one runs again with what the other saved, and is refused.
+	 */
 	async deleteCategory(id: string, actorUserId: string | null) {
-		const row = await this.categories.findById(id);
-		if (!row) throw new NotFoundException(`Category not found: ${id}`);
-		if ((await this.categories.listChildren(id)).length) {
-			throw new BadRequestException('Move or delete its child categories first');
-		}
-		const { total } = await this.products.list({ audience: 'admin', categoryId: id, page: 1, pageSize: 1 });
-		if (total > 0) throw new BadRequestException('Move its products to another category first');
-		for (const placement of await this.placements.listForCategory(id)) {
-			await this.placements.deleteById(placement.id);
-		}
-		await this.categories.deleteById(id);
+		await this.catalog.inTransaction(async (context) => {
+			const row = await this.categories.findById(id, context);
+			if (!row) throw new NotFoundException(`Category not found: ${id}`);
+			if ((await this.categories.listChildren(id, context)).length) {
+				throw new BadRequestException('Move or delete its child categories first');
+			}
+			if (await this.products.anyInCategory(id, context))
+				throw new BadRequestException('Move its products to another category first');
+			for (const placement of await this.placements.listForCategory(id)) {
+				await this.placements.deleteById(placement.id, context);
+			}
+			await this.categories.deleteById(id);
+			await this.catalog.record(
+				actorUserId,
+				'catalog.category.delete',
+				id,
+				{ slug: row.slug },
+				undefined,
+				context,
+			);
+		});
 		this.vocabulary?.invalidate();
-		await this.catalog.record(actorUserId, 'catalog.category.delete', id, { slug: row.slug });
 	}
 
 	listAttributes(): Promise<AttributeDefinition[]> {

@@ -374,6 +374,7 @@ describe('TaxonomyService', () => {
 		};
 		const products = {
 			list: vi.fn(async (): Promise<unknown> => ({ items: [], total: 0 })),
+			anyInCategory: vi.fn(async () => false),
 			save: vi.fn(async (row: unknown) => row),
 			listByMainCategory: vi.fn(async (): Promise<unknown[]> => []),
 		};
@@ -597,10 +598,10 @@ describe('TaxonomyService', () => {
 		rows = [category(), category({ id: 'cat_2', slug: 'two', parentId: 'cat_1' })];
 		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('child categories');
 		rows = [category()];
-		products.list.mockResolvedValueOnce({ items: [], total: 1 });
+		products.anyInCategory.mockResolvedValueOnce(true);
 		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('its products');
 		await service.deleteCategory('cat_1', 'adm_1');
-		expect(placements.deleteById).toHaveBeenCalledWith('plc_1');
+		expect(placements.deleteById).toHaveBeenCalledWith('plc_1', TX);
 		expect(categories.deleteById).toHaveBeenCalledWith('cat_1');
 	});
 

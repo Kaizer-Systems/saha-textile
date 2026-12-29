@@ -7,10 +7,12 @@ import {
 	CategoryPlacementModel,
 	InsightOrderChangeModel,
 	OrderModel,
+	ProductModel,
 } from '../src/models/index';
 import { MongoCategoryPlacementRepository } from '../src/repositories/catalog-structure.repository';
 import { MongoCategoryRepository } from '../src/repositories/category.repository';
 import { MongoInsightsRepository } from '../src/repositories/insights.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
@@ -67,6 +69,24 @@ describe.runIf(hasMongoEnv())('the category tree inside a step', () => {
 			expect(await seen(categories.tree())).toEqual(['a']);
 		});
 		expect((await categories.tree({} as never)).map((one) => one.id).sort()).toEqual(['a', 'b']);
+	});
+
+	it('reads one category, its children and its products inside the step only when the step is named', async () => {
+		await put(CategoryModel as never, row('a', []), row('b', ['a']));
+		await put(ProductModel as never, { _id: 'p', sku: 'p', slug: 'p', status: 'draft', categoryIds: ['b'] });
+		const products = new MongoProductRepository();
+		await tx.withTransaction(async (context) => {
+			await products.deleteById('p');
+			await categories.deleteById('b');
+			expect(await categories.findById('b', context)).toBeNull();
+			expect(await categories.listChildren('a', context)).toEqual([]);
+			expect(await products.anyInCategory('b', context)).toBe(false);
+			expect((await categories.findById('b'))?.id).toBe('b');
+			expect((await categories.listChildren('a')).map((one) => one.id)).toEqual(['b']);
+		});
+		expect(await products.anyInCategory('b')).toBe(false);
+		await put(ProductModel as never, { _id: 'q', sku: 'q', slug: 'q', status: 'discontinued', categoryIds: ['a'] });
+		expect(await products.anyInCategory('a')).toBe(true);
 	});
 
 	it('writes only where they stand, and lists each order that sold from them once', async () => {

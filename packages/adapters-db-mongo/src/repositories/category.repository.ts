@@ -6,9 +6,15 @@ import { type CategoryDoc, CategoryModel } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 import { categoriesMoved } from './insight-order-changes';
 
+/**
+ * The session of the context a read is given. Without one the read is never part of the step that happens to run: the
+ * sale prices and the search words keep what they read here for everybody, and may be read again in the middle of any.
+ */
+const only = (context?: TransactionContext) => (context ? (sessionFrom(context) ?? null) : null);
+
 export class MongoCategoryRepository implements CategoryRepository {
-	async findById(id: string): Promise<Category | null> {
-		const doc = await CategoryModel.findById(id).lean<CategoryDoc>().exec();
+	async findById(id: string, context?: TransactionContext): Promise<Category | null> {
+		const doc = await CategoryModel.findById(id).session(only(context)).lean<CategoryDoc>().exec();
 		return doc ? toCategory(doc) : null;
 	}
 
@@ -17,17 +23,19 @@ export class MongoCategoryRepository implements CategoryRepository {
 		return doc ? toCategory(doc) : null;
 	}
 
-	async listChildren(parentId: string | null): Promise<Category[]> {
-		const docs = await CategoryModel.find({ parentId }).sort({ displayOrder: 1 }).lean<CategoryDoc[]>().exec();
+	async listChildren(parentId: string | null, context?: TransactionContext): Promise<Category[]> {
+		const docs = await CategoryModel.find({ parentId })
+			.sort({ displayOrder: 1 })
+			.session(only(context))
+			.lean<CategoryDoc[]>()
+			.exec();
 		return docs.map(toCategory);
 	}
 
 	async tree(context?: TransactionContext): Promise<Category[]> {
-		// Only by the context given, never by the step that happens to run: the sale prices and the search words keep
-		// what they read here for everybody, and may be read again in the middle of any step.
 		const docs = await CategoryModel.find()
 			.sort({ depth: 1, displayOrder: 1 })
-			.session(context ? (sessionFrom(context) ?? null) : null)
+			.session(only(context))
 			.lean<CategoryDoc[]>()
 			.exec();
 		return docs.map(toCategory);

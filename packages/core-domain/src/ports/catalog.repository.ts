@@ -58,6 +58,8 @@ export interface ProductRepository {
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
 	 */
 	storedCategoryIds?(id: string): Promise<string[]>;
+	/** Whether any product, of any status, is filed in the category. A step passes its context and reads inside itself. */
+	anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 	/** Live product slugs for the storefront redirect allow-list. */
 	listPublicSlugs(): Promise<string[]>;
@@ -90,9 +92,10 @@ export interface ProductRepository {
 
 /** Persistence port for the category taxonomy. */
 export interface CategoryRepository {
-	findById(id: string): Promise<Category | null>;
+	/** Like `listChildren` and `tree`, part of a step only when the step passes its context. */
+	findById(id: string, context?: TransactionContext): Promise<Category | null>;
 	findBySlug(slug: string): Promise<Category | null>;
-	listChildren(parentId: string | null): Promise<Category[]>;
+	listChildren(parentId: string | null, context?: TransactionContext): Promise<Category[]>;
 	/**
 	 * Every category, the top ones first. A step that writes what it works out from the tree passes its context and reads
 	 * inside itself. Without one the read is never part of a step, for a cache that lives longer than the step reads it too.

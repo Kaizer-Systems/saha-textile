@@ -71,7 +71,7 @@ What else holds a category's place follows by a queue asked for in the same tran
 
 A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 
-`DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first").
+`DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first"). Its places in the menu, the category and the audit line `catalog.category.delete` go in one transaction, which looks for child categories and products inside itself. A category put under it at the same moment and the deletion never both go through: the later of the two is refused.
 
 | Method and path                                | Permission         |
 | ---------------------------------------------- | ------------------ |

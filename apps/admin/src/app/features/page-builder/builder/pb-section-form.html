@@ -290,7 +290,7 @@
 	<select
 		class="form-select mb-3"
 		id="pb_source"
-		(change)="set('source', $any($event.target).value)"
+		(change)="setSource($any($event.target).value)"
 	>
 		@for (option of sources; track option) {
 		<option

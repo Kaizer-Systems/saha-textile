@@ -97,6 +97,11 @@ export class PbSectionForm {
 		this.emit({ [field]: kept });
 	}
 
+	/** Another source starts with no ids: a category's id would stand there as the id of a picked product. */
+	setSource(source: string): void {
+		this.emit({ source, sourceIds: [] });
+	}
+
 	look(field: keyof PageSection['look'], value: string): void {
 		this.emit({ look: { ...this.section().look, [field]: value } });
 	}

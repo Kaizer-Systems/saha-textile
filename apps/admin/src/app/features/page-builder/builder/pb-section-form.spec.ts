@@ -68,8 +68,8 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		const { c, last } = form(newSection('product_row', []));
 		c.set('cards', '99');
 		expect(last()['cards']).toBe(12);
-		c.set('source', 'tag');
-		expect(last()['source']).toBe('tag');
+		c.set('leaveOutSoldOut', false);
+		expect(last()['leaveOutSoldOut']).toBe(false);
 		c.look('background', 'soft');
 		expect((last()['look'] as Record<string, string>)['background']).toBe('soft');
 		c.screen('phone', false);
@@ -113,9 +113,20 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		expect(form(newSection('newsletter', [])).c.idsText()).toBe('');
 	});
 
+	it('starts another source with no ids: those of the old kind mean nothing there', () => {
+		const { c, last } = form({
+			...newSection('product_row', []),
+			source: 'category',
+			sourceIds: ['cat_silk'],
+		} as PageSection);
+		c.setSource('picked');
+		expect(last()).toMatchObject({ source: 'picked', sourceIds: [] });
+	});
+
 	it('changes nothing while read-only', () => {
 		const { c, out } = form(newSection('product_row', []), { readOnly: true });
-		c.set('source', 'tag');
+		c.set('cards', '4');
+		c.setSource('tag');
 		expect(out).toEqual([]);
 	});
 });

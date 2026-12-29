@@ -28,6 +28,7 @@ import {
 	type InventoryCostLayerRepository,
 	type PaymentVoucherRepository,
 	type ProductRepository,
+	type ProductVariantRepository,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type PurchaseReturnRepository,
@@ -67,10 +68,12 @@ import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { checkDay } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { stamped } from '../date-rules/date-stamp';
+import { sellable } from '../infra/back-in-stock-movement';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	PRODUCT_VARIANT_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	PURCHASE_RETURN_REPOSITORY,
@@ -153,7 +156,7 @@ function receivedItems(
 	return [...items.values()];
 }
 
-/** What a posting brings in of one product: its units, and whether it had nothing to sell before. */
+/** What a posting brings in of one product: its units, and whether the shop had none of it to sell before. */
 interface Arriving {
 	productId: string;
 	units: number;
@@ -238,7 +241,15 @@ export class PurchaseEntriesService {
 		 */
 		@Inject(LateReceipts)
 		private readonly late: Pick<LateReceipts, 'met' | 'take' | 'post' | 'standing' | 'giveBack'> | null = null,
+		/** What the shop can sell of a product, for its back-in-stock day. A service built by hand without it writes none. */
+		@Inject(PRODUCT_VARIANT_REPOSITORY)
+		private readonly variants: Pick<ProductVariantRepository, 'listForProduct'> | null = null,
 	) {}
+
+	/** What the shop can sell of a product now: the figure `BackInStockMovement` judges a stock move by. */
+	private async onTheShop(productId: string): Promise<number> {
+		return sellable((await this.variants?.listForProduct(productId, 'admin')) ?? []);
+	}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
 		if (!this.supplierDues) throw refuse('supplier_dues_unavailable', 'What suppliers are owed is not available.');
@@ -768,17 +779,16 @@ export class PurchaseEntriesService {
 				'Give the reason on each line whose HSN or rate differs from our product.',
 			);
 
-		// One row per product on the entry: the units that come in, and whether it had nothing to sell before. Such a
-		// product's back-in-stock badge starts (14-day rule).
+		// One row per product on the entry: the units that come in, and whether the shop had none of it to sell before.
+		// Such a product's back-in-stock badge starts (14-day rule).
+		const readAt = new Date().toISOString();
 		const arriving: Arriving[] = [];
-		for (const productId of new Set(lines.map((line) => line.productId))) {
-			const variants = await this.stock.variantsOfProduct(productId);
+		for (const productId of new Set(lines.map((line) => line.productId)))
 			arriving.push({
 				productId,
 				units: lines.reduce((sum, line) => sum + (line.productId === productId ? line.accepted : 0), 0),
-				soldOut: !variants.some((row) => row.onHand > row.held),
+				soldOut: (await this.onTheShop(productId)) === 0,
 			});
-		}
 
 		const today = this.support.today();
 		const now = new Date().toISOString();
@@ -1012,20 +1022,23 @@ export class PurchaseEntriesService {
 				throw error;
 			});
 
-		await this.afterStockIn(arriving);
+		await this.afterStockIn(arriving, readAt);
 		return entryView(posted, canSeeCost(principal));
 	}
 
-	/** Back-in-stock dates, then the shop's search entries. */
-	private async afterStockIn(arriving: readonly Arriving[]): Promise<void> {
-		const now = new Date().toISOString();
+	/**
+	 * Back-in-stock dates, then the shop's search entries. A date is judged as `BackInStockMovement` judges it: goods at a
+	 * place whose stock stays off the website, a made-to-order product and a product's first stock start none, and one
+	 * started since the entry was read (`since`), by the entry's own moves, stays.
+	 */
+	private async afterStockIn(arriving: readonly Arriving[], since: string): Promise<void> {
 		for (const { productId, units, soldOut } of arriving) {
 			const product = soldOut ? await this.products.findById(productId, 'admin') : null;
 			// A product's first stock is not "back": it must have received units before these.
-			if (!product || product.lifetimeUnitsReceived <= units) continue;
-			const variants = await this.stock.variantsOfProduct(productId);
-			if (variants.some((row) => row.onHand > row.held))
-				await this.products.change(product, { ...product, backInStockAt: now });
+			if (!product || product.madeToOrder || product.lifetimeUnitsReceived <= units) continue;
+			if (product.backInStockAt && product.backInStockAt >= since) continue;
+			if ((await this.onTheShop(productId)) > 0)
+				await this.products.change(product, { ...product, backInStockAt: new Date().toISOString() });
 		}
 		await this.searchOutbox
 			?.request(

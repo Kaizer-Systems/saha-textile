@@ -142,8 +142,9 @@ interface Options {
 	vouchers?: Row[];
 	orders?: Row[];
 	products?: Record<string, Row | null>;
-	variants?: Record<string, Row[]>;
-	/** Products had nothing free before posting (the first read of each). */
+	/** What the shop has of each product's one variant. */
+	variants?: Record<string, { quantity: number; held?: number; offWebsite?: number }>;
+	/** The shop had nothing of them before posting (the first read of each). */
 	emptyBefore?: boolean;
 	moveFails?: unknown;
 	payables?: Row[];
@@ -248,13 +249,6 @@ function setupEntries(o: Options = {}) {
 			} as never,
 			{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
 			{
-				variantsOfProduct: async (productId: string) => {
-					if (o.emptyBefore && !readBefore.has(productId)) {
-						readBefore.add(productId);
-						return [];
-					}
-					return (o.variants ?? {})[productId] ?? [];
-				},
 				layersForEntry: async () => o.layers ?? [],
 			} as never,
 			{
@@ -342,6 +336,16 @@ function setupEntries(o: Options = {}) {
 		// The supplier as posting reads it, to keep on the goods receipt.
 		supplierStore: { findById: async () => SUPPLIER },
 		dates: dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
+		variants: {
+			listForProduct: async (productId: string) => {
+				const stock = o.variants?.[productId];
+				if (!stock || (o.emptyBefore && !readBefore.has(productId))) {
+					readBefore.add(productId);
+					return [];
+				}
+				return [{ id: `v_${productId}`, status: 'live', stock }];
+			},
+		},
 	});
 	return {
 		service,
@@ -809,7 +813,7 @@ describe('posting', () => {
 			built: () => ({ ...entry, __order: order }),
 			// Posting reads the order again, as it stands now.
 			orders: [order],
-			variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
+			variants: { p1: { quantity: 0 }, p2: { quantity: 3, held: 1 } },
 			products: {
 				p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
 				p2: { id: 'p2', lifetimeUnitsReceived: 0, backInStockAt: null },
@@ -984,7 +988,7 @@ describe('posting', () => {
 		const { service, audit, productSaves, layers, moves } = setupEntries({
 			entries: [entry],
 			built: () => entry,
-			variants: { p1: [{ onHand: 9, held: 0 }] },
+			variants: { p1: { quantity: 9 } },
 			products: { p1: { id: 'p1', lifetimeUnitsReceived: 3, backInStockAt: null } },
 			emptyBefore: true,
 			outbox: 'none',
@@ -1008,6 +1012,32 @@ describe('posting', () => {
 		await noTax.service.post('pe_1', post(), owner);
 		expect(noTax.audit[0]?.text).toMatch(/no GST \(no input credit\)\.$/);
 		expect(noTax.productSaves).toEqual([]);
+	});
+
+	it('starts no back-in-stock day the stock move itself would not start, and leaves one it has started', async () => {
+		const entry = checked({ lines: [lineOf({ accepted: 9, missing: 1 })] });
+		const daysAfter = async (product: Row, stock: { quantity: number; offWebsite?: number }) => {
+			const { service, productSaves } = setupEntries({
+				entries: [entry],
+				built: () => entry,
+				variants: { p1: stock },
+				products: { p1: { id: 'p1', lifetimeUnitsReceived: 3, backInStockAt: null, ...product } },
+				emptyBefore: true,
+			});
+			await service.post('pe_1', post(), owner);
+			return productSaves.map((row) => row['backInStockAt']);
+		};
+		// One from an earlier time it came back is written anew.
+		const earlier = '2026-01-05T06:00:00.000Z';
+		const anew = await daysAfter({ backInStockAt: earlier }, { quantity: 9 });
+		expect(anew).toHaveLength(1);
+		expect(anew).not.toContain(earlier);
+		// Goods at a place whose stock stays off the website, a made-to-order product, a product's first stock.
+		expect(await daysAfter({}, { quantity: 9, offWebsite: 9 })).toEqual([]);
+		expect(await daysAfter({ madeToOrder: true }, { quantity: 9 })).toEqual([]);
+		expect(await daysAfter({ lifetimeUnitsReceived: 0 }, { quantity: 9 })).toEqual([]);
+		// Started by the entry's own stock move, a moment before.
+		expect(await daysAfter({ backInStockAt: '2999-01-01T00:00:00.000Z' }, { quantity: 9 })).toEqual([]);
 	});
 
 	it('turns a race into words: claimed already, stock moved, or the post key taken; other failures pass on', async () => {

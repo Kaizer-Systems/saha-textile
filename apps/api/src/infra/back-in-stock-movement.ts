@@ -14,7 +14,7 @@ type MoveInput = Parameters<StockMovementPort['move']>[0];
  * What the shop can sell of a product: the free pieces of its live variants, the figure its cards and product page
  * use. `freed` is added to one variant first, to see the product as a move leaves it.
  */
-function sellable(rows: readonly ProductVariant[], variantId: string | null = null, freed = 0): number {
+export function sellable(rows: readonly ProductVariant[], variantId: string | null = null, freed = 0): number {
 	return rows.reduce(
 		(sum, row) =>
 			sum + (row.status === 'live' ? Math.max(0, freeToSellOf(row) + (row.id === variantId ? freed : 0)) : 0),

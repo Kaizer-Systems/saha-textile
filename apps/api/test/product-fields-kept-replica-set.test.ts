@@ -1,19 +1,22 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	LocationModel,
 	MongoProductBundleRepository,
 	MongoProductRepository,
+	MongoProductVariantRepository,
 	MongoStockReadRepository,
 	ProductBundleModel,
 	ProductModel,
 } from '@saha-textile/adapters-db-mongo';
-import { AdminAttributeWrite, type Product } from '@saha-textile/contracts';
+import { AdminAttributeWrite, type Product, purchaseWarningKey } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
-import { bootOn, canRun, gstin, OWNER_ID, service, shutDown } from './accuracy/boot';
-import { buy } from './accuracy/buying';
+import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { bootOn, canRun, gstin, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { checkedBill } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
@@ -33,14 +36,24 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	const products = new MongoProductRepository();
 	const product = async (id: string) => (await products.findById(id, 'admin')) as Product;
 	const takenOff = async (id: string) => service(app, CatalogService).takeOff(await product(id), OWNER_ID);
-	const bought = (item: { variantId: string }, number: string, quantity: number) =>
-		buy(app, {
+	/** Goods come in at the store, whose stock stays off the website. `followedUp` starts right before the entry posts. */
+	const bought = async (item: { variantId: string }, number: string, quantity: number, followedUp?: () => void) => {
+		const entries = service(app, PurchaseEntriesService);
+		const { id } = await checkedBill(app, {
 			supplierId,
 			locationId: storeId,
 			number,
 			date: '2026-08-10',
 			lines: [{ variantId: item.variantId, quantity, unitPriceINR: 500 }],
 		});
+		const { warnings } = await entries.postPreview(id, owner);
+		followedUp?.();
+		await entries.post(
+			id,
+			{ acceptWarningCodes: warnings.map(purchaseWarningKey), requestKey: `post-${key()}` },
+			owner,
+		);
+	};
 
 	/** Does `change` once, right after the call numbered `at` has read, before its caller goes on. */
 	const after = (at: number, change: () => Promise<unknown>) => {
@@ -58,11 +71,8 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 		app = await bootOn(DATABASE);
 		({ storeId } = await oneStore(app, '2026-04-01'));
 		await addCatalogue();
-		// Both had goods before, so what comes in now is "back in stock", and the follow-up reads their stock again.
-		await ProductModel.updateMany(
-			{ _id: { $in: [tant.productId, banarasi.productId] } },
-			{ $set: { lifetimeUnitsReceived: 3 } },
-		);
+		// Each had goods before and has none now: what comes in may be "back in stock".
+		await ProductModel.updateMany({}, { $set: { lifetimeUnitsReceived: 3 } });
 		supplierId = (
 			await supplierOf(app, 'Phulia Weavers', {
 				kind: 'regular',
@@ -118,21 +128,33 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 		});
 	});
 
-	/** The follow-up of a posted entry: the first reading is the one before it posts, the second the one after. */
-	const whileFollowedUp = (change: () => Promise<unknown>) => {
+	/** The follow-up of a posted entry reads the product's stock a second time: the first reading is before it posts. */
+	const whileFollowedUp = (change: () => Promise<unknown>) => () => {
 		const meanwhile = after(2, change);
-		const real = MongoStockReadRepository.prototype.variantsOfProduct;
+		const ofStock = MongoStockReadRepository.prototype.variantsOfProduct;
 		vi.spyOn(MongoStockReadRepository.prototype, 'variantsOfProduct').mockImplementation(function (
 			this: MongoStockReadRepository,
 			id,
 		) {
-			return meanwhile(() => real.call(this, id));
+			return meanwhile(() => ofStock.call(this, id));
+		});
+		const ofShop = MongoProductVariantRepository.prototype.listForProduct;
+		vi.spyOn(MongoProductVariantRepository.prototype, 'listForProduct').mockImplementation(function (
+			this: MongoProductVariantRepository,
+			id,
+			audience,
+		) {
+			return meanwhile(() => ofShop.call(this, id, audience));
 		});
 	};
 
 	it('leaves a product off the shop that was taken off while its goods came in', async () => {
-		whileFollowedUp(() => takenOff(tant.productId));
-		await bought(tant, 'PF-1', 5);
+		await bought(
+			tant,
+			'PF-1',
+			5,
+			whileFollowedUp(() => takenOff(tant.productId)),
+		);
 		expect(await product(tant.productId)).toMatchObject({
 			status: 'disabled',
 			lifecycle: { disabledAt: expect.any(String) },
@@ -141,9 +163,24 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	});
 
 	it('counts the pieces of two entries that come in at once', async () => {
-		whileFollowedUp(() => bought(banarasi, 'PF-3', 4));
-		await bought(banarasi, 'PF-2', 6);
+		await bought(
+			banarasi,
+			'PF-2',
+			6,
+			whileFollowedUp(() => bought(banarasi, 'PF-3', 4)),
+		);
 		expect((await product(banarasi.productId)).lifetimeUnitsReceived).toBe(3 + 6 + 4);
+	});
+
+	it('starts Back in stock for goods the website can sell, and not for goods at a place off it', async () => {
+		await bought(kurta, 'PF-4', 4);
+		expect(await product(kurta.productId)).toMatchObject({ lifetimeUnitsReceived: 3 + 4, backInStockAt: null });
+		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
+		await bought(kurta, 'PF-5', 2);
+		expect(await product(kurta.productId)).toMatchObject({
+			lifetimeUnitsReceived: 3 + 4 + 2,
+			backInStockAt: expect.any(String),
+		});
 	});
 
 	describe('Go Live', () => {

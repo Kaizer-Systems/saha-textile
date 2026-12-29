@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -83,7 +83,7 @@ Search keeps totals only. Nothing about the shopper is stored: no account, addre
 
 Words are normalised (NFKC, lower case, single spaces, at most 100 characters) by `normalizeSearchQuery` in core-domain. Search rows expire 180 days after they were last seen and click rows 180 days after their day. A failed count never fails the shopper's request.
 
-`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised. That happens when a product comes onto the shop or leaves it (saved as live or not, or discontinued), and when the worker's weekly insight works out the week's bestsellers, which fill the list while clicks are too few.
+`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised. That happens when a product comes onto the shop or leaves it (through Go Live, Take off shop, Discontinue, or a save of its form or a set's page), and when the worker's weekly insight works out the week's bestsellers, which fill the list while clicks are too few.
 
 Rate limits: `catalog_search` (120 a minute per address) covers search and trending; `search_click` (30 a minute per address) covers clicks.
 

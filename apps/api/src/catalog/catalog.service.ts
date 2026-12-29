@@ -221,10 +221,7 @@ export class CatalogService {
 	async syncSaved(before: Product, after: Product): Promise<void> {
 		if (this.regrouped(before, after)) await this.sales?.changed();
 		await this.syncSearch(after);
-	}
-
-	/** A product came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it. */
-	private async shopChanged(before: Product, after: Product): Promise<void> {
+		// It came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it.
 		if (isShownOnShop(before) !== isShownOnShop(after)) await this.signals?.bump(TRENDING_TOPIC);
 	}
 
@@ -270,7 +267,7 @@ export class CatalogService {
 			return off;
 		});
 		if (!stored) return this.getProduct(product.id, 'admin');
-		await this.syncSearch(stored);
+		await this.syncSaved(product, stored);
 		return stored;
 	}
 
@@ -497,8 +494,7 @@ export class CatalogService {
 			);
 			return gone;
 		});
-		await this.syncSearch(stored);
-		await this.shopChanged(product, stored);
+		await this.syncSaved(product, stored);
 		return { slug: stored.slug, statusCode, targetPath };
 	}
 
@@ -950,7 +946,6 @@ export class CatalogService {
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(stored);
 		await this.syncSaved(product, stored);
-		await this.shopChanged(product, stored);
 		await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
 		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
 		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);

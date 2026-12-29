@@ -180,7 +180,7 @@ export class ProductBuilderService {
 				return live;
 			});
 			if (!stored) return this.goLive(product.id, actorUserId);
-			if (goesLive) await this.catalog.syncSearch(stored);
+			if (goesLive) await this.catalog.syncSaved(product, stored);
 		}
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}

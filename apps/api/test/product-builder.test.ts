@@ -130,7 +130,7 @@ describe('ProductBuilderService', () => {
 				return found;
 			}),
 			record: vi.fn(async () => undefined),
-			syncSearch: vi.fn(async () => undefined),
+			syncSaved: vi.fn(async (_before: unknown, _after: unknown) => undefined),
 			inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 			askForSets: vi.fn(async () => undefined),
 			productFaq: vi.fn(async () => [{ question: { en: 'Silk?' }, answer: { en: 'Yes' } }]),
@@ -193,7 +193,11 @@ describe('ProductBuilderService', () => {
 		const { service, products, catalog } = build([product()]);
 		await expect(service.goLive('prd_1', 'adm_1')).resolves.toEqual({ live: true, gaps: [] });
 		expect(products.save.mock.calls[0]?.[0]).toMatchObject({ status: 'live' });
-		expect(catalog.syncSearch).toHaveBeenCalledOnce();
+		// In search, and in Trending, which starts afresh when a product comes onto the shop.
+		expect(catalog.syncSaved).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ status: 'disabled' }),
+			expect.objectContaining({ status: 'live' }),
+		);
 		const already = build([product({ status: 'live', lifecycle: { liveAt: '2026-01-01T00:00:00.000Z' } })]);
 		await expect(already.service.goLive('prd_1', null)).resolves.toMatchObject({ live: true });
 		expect(already.products.save).not.toHaveBeenCalled();
@@ -216,7 +220,7 @@ describe('ProductBuilderService', () => {
 			expect.objectContaining({ status: 'live' }),
 			expect.objectContaining({ while: { updatedAt: '2026-12-29T06:00:00.000Z' } }),
 		);
-		expect([catalog.record.mock.calls, catalog.syncSearch.mock.calls]).toEqual([[], []]);
+		expect([catalog.record.mock.calls, catalog.syncSaved.mock.calls]).toEqual([[], []]);
 	});
 
 	it('checks the product’s FAQ questions only while its FAQ is on', async () => {

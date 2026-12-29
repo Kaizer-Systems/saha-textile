@@ -41,7 +41,7 @@ function build(rows: Product[], options: Options = {}) {
 			return found;
 		}),
 		record: vi.fn(async () => undefined),
-		syncSearch: vi.fn(async () => undefined),
+		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 		askForSets: vi.fn(async () => undefined),
 		productFaq: vi.fn(async () => []),

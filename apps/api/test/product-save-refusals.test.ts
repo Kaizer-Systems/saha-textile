@@ -382,7 +382,7 @@ describe('a set in the builder', () => {
 		const catalog = {
 			getProduct: async () => set,
 			record: vi.fn(async () => undefined),
-			syncSearch: vi.fn(async () => undefined),
+			syncSaved: vi.fn(async () => undefined),
 			inTransaction: async (write: () => Promise<void>) => write(),
 			askForSets: vi.fn(async () => undefined),
 			mainCategoryOf: async () => ({ hsnCode: '5007' }),

@@ -1089,7 +1089,7 @@ describe('Trending in every API copy', () => {
 			Object.assign(kept.service, { signals: a.signals });
 			await kept.service.updateMerchandising('red-saree', form());
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBeUndefined();
-			// Switching it off, or discontinuing it, raises the change record copy B follows.
+			// Switching it off, discontinuing it or taking it off the shop raises the change record copy B follows.
 			await kept.service.updateMerchandising('red-saree', form({ status: 'disabled' }));
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(1);
 			await vi.waitFor(async () => {
@@ -1100,6 +1100,10 @@ describe('Trending in every API copy', () => {
 			Object.assign(gone.service, { signals: a.signals });
 			await gone.service.discontinue('red-saree', null, 'a1');
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(2);
+			const off = build();
+			Object.assign(off.service, { signals: a.signals });
+			await off.service.takeOff(product(), 'a1');
+			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(3);
 		} finally {
 			await Promise.all([a.signals.stop(), b.signals.stop()]);
 		}

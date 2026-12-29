@@ -95,8 +95,8 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLineModel.replaceOne({ _id: line.id }, docOf(line), { session: sessionFrom(context) }).exec();
 	}
 
-	async removeLine(id: string): Promise<void> {
-		await BankLineModel.deleteOne({ _id: id }).exec();
+	async removeLine(id: string): Promise<boolean> {
+		return (await BankLineModel.deleteOne({ _id: id, status: { $ne: 'accepted' } }).exec()).deletedCount === 1;
 	}
 
 	async inPeriod(bankAccountId: string, from: string, to: string, open = false): Promise<BankLine[]> {
@@ -146,6 +146,21 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 			status: { $in: [...statuses] },
 		}).exec();
 		return new Set(ids.map(String));
+	}
+
+	async heldByAnother(
+		line: Pick<BankLine, 'id' | 'bankAccountId'>,
+		voucherIds: readonly string[],
+		context: TransactionContext,
+	): Promise<boolean> {
+		return !!(await BankLineModel.exists({
+			bankAccountId: line.bankAccountId,
+			'match.voucherIds': { $in: [...voucherIds] },
+			status: 'accepted',
+			_id: { $ne: line.id },
+		})
+			.session(sessionFrom(context) ?? null)
+			.exec());
 	}
 
 	async acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>> {

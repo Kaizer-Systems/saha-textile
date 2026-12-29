@@ -39,6 +39,8 @@ const JournalVoucherSchema = new Schema<AggregateDoc>(
 		date: { type: String, required: true },
 		kind: { type: String, required: true },
 		idempotencyKey: { type: String, default: null },
+		/** Counted up by each bank line matched to it (`claimForBankLine`). */
+		bankLineRevision: { type: Number },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.JournalVoucher },
 );

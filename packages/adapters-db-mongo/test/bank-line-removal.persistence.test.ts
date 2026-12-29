@@ -13,7 +13,7 @@ import { hasMongoEnv } from './mongo-test-env';
  */
 describe.skipIf(!hasMongoEnv())('taking out a statement line (integration, rs0)', () => {
 	const repo = new MongoBankStatementRepository();
-	const ids = ['bl_v15_wrong', 'bl_v15_kept'];
+	const ids = ['bl_v15_wrong', 'bl_v15_kept', 'bl_v15_matched'];
 	const line = (id: string): BankLine =>
 		({
 			id,
@@ -43,11 +43,15 @@ describe.skipIf(!hasMongoEnv())('taking out a statement line (integration, rs0)'
 
 	it('takes out the one line, leaving the account’s others', async () => {
 		await repo.insertLines(ids.map(line));
-		await repo.removeLine('bl_v15_wrong');
+		expect(await repo.removeLine('bl_v15_wrong')).toBe(true);
 		expect(await repo.line('bl_v15_wrong')).toBeNull();
 		expect((await repo.line('bl_v15_kept'))?.id).toBe('bl_v15_kept');
 		// Taking out a line already gone does nothing.
-		await repo.removeLine('bl_v15_wrong');
+		expect(await repo.removeLine('bl_v15_wrong')).toBe(false);
 		expect(await repo.line('bl_v15_kept')).not.toBeNull();
+		// One matched to entries stays, whatever the caller read before.
+		await repo.saveLine({ ...line('bl_v15_matched'), status: 'accepted' });
+		expect(await repo.removeLine('bl_v15_matched')).toBe(false);
+		expect((await repo.line('bl_v15_matched'))?.status).toBe('accepted');
 	});
 });

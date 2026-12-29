@@ -151,13 +151,12 @@ describe('rendering a photo’s versions: the remaining cases', () => {
 
 describe('processing a photo with versions: a failure', () => {
 	it('marks it failed field by field when its original can’t be read, and lets the error through', async () => {
-		const settleVersions = vi.fn();
+		const change = vi.fn();
 		const d = {
 			...deps(),
 			assets: {
 				claimForProcessing: async () => asset({ versions: [making('own_warn.as_is')] }),
-				settleVersions,
-				update: vi.fn(),
+				change,
 			},
 			storage: {
 				download: async () => Promise.reject(new Error('gone')),
@@ -166,11 +165,7 @@ describe('processing a photo with versions: a failure', () => {
 			},
 		};
 		await expect(processMediaAsset(d as never, { assetId: 'med_p', reprocess: true })).rejects.toThrow('gone');
-		expect(settleVersions).toHaveBeenCalledWith(
-			expect.objectContaining({
-				set: { processing: expect.objectContaining({ state: 'failed', error: 'gone' }) },
-			}),
-		);
+		expect(change.mock.calls).toEqual([['med_p', { processing: { state: 'failed', error: 'gone' } }]]);
 	});
 });
 

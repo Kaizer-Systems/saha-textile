@@ -142,7 +142,7 @@ export function planCut(input: {
 }
 
 export interface CutSwatchDeps {
-	assets: Pick<MediaAssetRepository, 'findById' | 'update'>;
+	assets: Pick<MediaAssetRepository, 'findById' | 'change'>;
 	storage: Pick<StoragePort, 'download' | 'upload'>;
 	cutter: ImageCutPort;
 	now: () => Date;
@@ -182,16 +182,14 @@ export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string })
 				},
 			]
 		: cut.keptFiles;
-	await deps.assets.update({
-		...cut,
+	await deps.assets.change(cut.id, {
 		width: square.width,
 		height: square.height,
 		originalByteSize: square.bytes.byteLength,
 		derivatives: [],
 		...(kept ? { keptFiles: kept } : {}),
 		versions: (cut.versions ?? []).map((version) => ({ ...version, state: 'making' as const, error: null })),
-		processing: { ...cut.processing, state: 'queued', error: null },
-		updatedAt: now.toISOString(),
+		processing: { state: 'queued', error: null },
 	});
 	const outcome = await deps.process(cut.id);
 	return outcome.status === 'ready' ? { status: 'made', px: square.width } : outcome;

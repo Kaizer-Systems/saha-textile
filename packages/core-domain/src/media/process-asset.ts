@@ -5,7 +5,7 @@ import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { ImageCodecPort, ImageProbe } from '../ports/image-codec.port';
 import { ImageDecodeError } from '../ports/image-codec.port';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
-import type { MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
+import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
 import type { StoragePort } from '../ports/storage.port';
@@ -64,7 +64,12 @@ export const processMediaAsset = async (
 		const originalKey = asset.originalStorageKey;
 		if (!originalKey && versioned) return await makeVersions(deps, asset, null, null);
 		if (!originalKey) {
-			return await settle(deps, asset, { status: 'ready', rendered: 0, skipped: 0 }, asset.derivatives, []);
+			return await settle(
+				deps,
+				asset,
+				{ status: 'ready', rendered: 0, skipped: 0 },
+				{ derivatives: asset.derivatives, warnings: [] },
+			);
 		}
 
 		const bytes = await deps.storage.download(originalKey);
@@ -142,42 +147,33 @@ export const processMediaAsset = async (
 		if (plan.letterboxed) warnings.push('letterboxed');
 		if (plan.skipped.length > 0) warnings.push('role_width_skipped');
 
-		const updated: MediaAsset = {
-			...asset,
+		const facts = {
 			width: probe.width,
 			height: probe.height,
 			dominantColor: placeholder.dominantColor,
 			thumbHash: placeholder.thumbHash,
+			warnings,
 		};
 		// Until the worker makes versions by profile and fill (media step 2b), each file is named under the
 		// version the purpose-based plan made, exactly as the migration names older photos'.
 		const now = deps.now().toISOString();
 		const profileVersions = new Map((await deps.profiles?.list())?.map((entry) => [entry.key, entry.version]));
-		const named = assignExistingVersions({ ...updated, warnings, derivatives, versions: [] }, now, profileVersions);
+		const named = assignExistingVersions({ ...asset, ...facts, derivatives, versions: [] }, now, profileVersions);
 		// This path runs only for a photo without versions (`versioned` is false), so every version named is new.
 		const versions = named.versions.map((version) => ({ ...version, createdAt: now }));
 		return await settle(
 			deps,
-			{ ...updated, versions },
+			asset,
 			{ status: 'ready', rendered: derivatives.length, skipped: plan.skipped.length },
-			named.derivatives,
-			warnings,
+			{ ...facts, versions, derivatives: named.derivatives },
 		);
 	} catch (error) {
-		const processing = {
-			...asset.processing,
-			state: 'failed' as const,
-			error: error instanceof Error ? error.message.slice(0, 500) : 'processing failed',
-		};
-		// A photo with versions is written field by field, so a version asked for meanwhile is kept.
-		if (versioned)
-			await deps.assets.settleVersions({
-				assetId: asset.id,
-				set: { processing },
-				addDerivatives: [],
-				versions: [],
-			});
-		else await deps.assets.update({ ...asset, processing });
+		await deps.assets.change(asset.id, {
+			processing: {
+				state: 'failed',
+				error: error instanceof Error ? error.message.slice(0, 500) : 'processing failed',
+			},
+		});
 		throw error;
 	}
 };
@@ -395,11 +391,22 @@ const makeVersions = async (
 		addDerivatives: added,
 		versions: made,
 	});
-	// Asked for while this ran: its own job could not claim the photo, so one more goes in line.
-	if (stored?.versions?.some((version) => version.state === 'making')) {
-		await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
-	}
+	await runAgain(deps, asset, stored);
 	return { status: 'ready', rendered: added.length, skipped };
+};
+
+/**
+ * One more run when something it makes files for was asked while this one ran, when no other job could claim the photo:
+ * a version, or the main photo's sizes of a photo that became a product's first one.
+ */
+const runAgain = async (deps: ProcessMediaAssetDeps, asset: MediaAsset, stored: MediaAsset | null): Promise<void> => {
+	if (!stored) return;
+	const reason = stored.versions?.some((version) => version.state === 'making')
+		? 'versions'
+		: stored.servesAsPrimary && !asset.servesAsPrimary
+			? 'primary'
+			: null;
+	if (reason) await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason });
 };
 
 /** Records a successful run and retires every object the new derivative set dropped. */
@@ -407,22 +414,19 @@ const settle = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
 	outcome: ProcessOutcome,
-	derivatives: ImageDerivative[],
-	warnings: MediaWarning[],
+	made: MediaAssetChange & Pick<MediaAsset, 'derivatives'>,
 ): Promise<ProcessOutcome> => {
-	const kept = new Set(derivatives.map((derivative) => derivative.storageKey));
+	const kept = new Set(made.derivatives.map((derivative) => derivative.storageKey));
 	// Email pictures are kept for good (R6-1), even when a reprocess drops them from the photo.
 	const dropped = asset.derivatives.filter(
 		(derivative) => !kept.has(derivative.storageKey) && !isEmailPictureKey(derivative.storageKey),
 	);
 	const discardOriginal = asset.purpose === 'review' && asset.originalStorageKey !== null;
 
-	await deps.assets.update({
-		...asset,
-		derivatives,
-		warnings,
-		originalStorageKey: discardOriginal ? null : asset.originalStorageKey,
-		processing: { ...asset.processing, state: 'ready', error: null, processedAt: deps.now().toISOString() },
+	const stored = await deps.assets.change(asset.id, {
+		...made,
+		...(discardOriginal ? { originalStorageKey: null } : {}),
+		processing: { state: 'ready', error: null, processedAt: deps.now().toISOString() },
 	});
 
 	const keys = dropped.map((derivative) => derivative.storageKey);
@@ -437,6 +441,7 @@ const settle = async (
 					: [],
 		});
 	}
+	await runAgain(deps, asset, stored);
 	return outcome;
 };
 
@@ -447,10 +452,9 @@ const reject = async (
 	originalKey: string,
 	reason: string,
 ): Promise<ProcessOutcome> => {
-	await deps.assets.update({
-		...asset,
+	await deps.assets.change(asset.id, {
 		originalStorageKey: null,
-		processing: { ...asset.processing, state: 'failed', error: reason },
+		processing: { state: 'failed', error: reason },
 	});
 	await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
 	return { status: 'rejected', reason };

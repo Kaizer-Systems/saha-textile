@@ -8,6 +8,32 @@ import type {
 
 import type { PageQuery, Paginated } from './pagination';
 
+/** What a step changes on a picture or file: only what is named here is written, the rest stays as stored. */
+export type MediaAssetChange = Partial<
+	Pick<
+		MediaAsset,
+		| 'slug'
+		| 'width'
+		| 'height'
+		| 'originalStorageKey'
+		| 'originalByteSize'
+		| 'derivatives'
+		| 'versions'
+		| 'keptFiles'
+		| 'dominantColor'
+		| 'thumbHash'
+		| 'visibility'
+		| 'warnings'
+		| 'servesAsPrimary'
+		| 'status'
+	>
+> & {
+	/** The parts of the worker's state that change; the others, such as the number of tries, stay as stored. */
+	processing?: Partial<MediaAsset['processing']>;
+	/** Each text given (alt, title or caption) replaces that text in every language; the others stay as stored. */
+	text?: Partial<MediaAsset['text']>;
+};
+
 export interface MediaAssetFilter extends PageQuery {
 	kind?: MediaAsset['kind'];
 	status?: MediaAsset['status'];
@@ -31,7 +57,16 @@ export interface MediaAssetRepository {
 	findManyByIds(assetIds: readonly string[]): Promise<MediaAsset[]>;
 	list(filter: MediaAssetFilter): Promise<Paginated<MediaAsset>>;
 	create(asset: MediaAsset): Promise<MediaAsset>;
-	update(asset: MediaAsset): Promise<MediaAsset>;
+	/**
+	 * Writes one step's own fields and answers the picture as stored then. The worker takes seconds over a picture's
+	 * sizes, so what somebody saved meanwhile (a text, a folder, Trash) stays, and so do the sizes when a person's step
+	 * ends last. With `from`, only while the picture is in one of those states; null when it isn't, or is gone.
+	 */
+	change(
+		assetId: string,
+		change: MediaAssetChange,
+		from?: readonly MediaAsset['processing']['state'][],
+	): Promise<MediaAsset | null>;
 	/**
 	 * How many owners currently reference this asset; zero means it is an orphan.
 	 *

@@ -302,8 +302,7 @@ export class BlogAdminService {
 			...stored,
 			...Object.fromEntries(Object.entries(typed).map(([locale, value]) => [locale, value.trim()])),
 		});
-		await this.assets.update({
-			...asset,
+		await this.assets.change(asset.id, {
 			text: {
 				alt: merge(asset.text.alt, body.coverText.alt),
 				title: merge(asset.text.title, body.coverText.title),

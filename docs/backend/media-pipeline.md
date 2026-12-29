@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-30'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -75,9 +75,9 @@ MongoDB holds every fact about a file (`mediaAssets`); Spaces holds the bytes; R
 
 1. **Presign.** The browser reads the file's type, size and pixel dimensions and asks the API to start an upload. The API checks them against the limits, creates the `mediaAssets` record in state `awaiting_upload`, and answers with a signed `PUT` address for the private original, valid 15 minutes, and the headers the browser must send with it.
 2. **Upload.** The browser sends the file to Spaces. A file of 100 MB or more goes in 16 MB parts, so an upload that is cut off carries on from the parts Spaces already holds.
-3. **Finalize.** The browser tells the API the upload is finished. The API moves the record to `queued` and adds a `process` job. Finalizing twice adds one job: the job is keyed by the asset.
+3. **Finalize.** The browser tells the API the upload is finished. The API moves the record to `queued` and adds a `process` job. Finalizing twice, also at one moment, adds one job: the record leaves `awaiting_upload` once.
 4. **Process.** A worker claims the asset (`claimForProcessing`; a second worker finds it held and stops), downloads the original and **decodes** it. Decoding is the real check: a renamed video or a document fails here, the record becomes `failed` with `not_an_image`, and the object is deleted. The decoded format must be the type the upload declared (`content_does_not_match_declared_type` otherwise), and the limits are checked again against the decoded size.
-5. **Make.** The worker works out the loading placeholder (a ThumbHash and the dominant colour), renders every planned size, uploads each and writes the result to the record in state `ready`.
+5. **Make.** The worker works out the loading placeholder (a ThumbHash and the dominant colour), renders every planned size, uploads each and writes the result to the record in state `ready`. That takes seconds, and the photo can be worked on meanwhile: every step, the worker's and a person's, writes only its own fields (`MediaAssetRepository.change`). A text, a name, a folder or Trash saved during the run stays, and a save that was read before the run ended leaves the sizes it made. A photo that became a product's first photo during the run gets one more `reprocess` job, which makes the main photo's sizes.
 6. **Status.** The uploader polls the status route until `ready` or `failed`.
 
 A failed job is tried again by the queue up to five times with a growing wait; a thrown error leaves the asset `failed` with its message.
@@ -202,7 +202,7 @@ A **version** of a photo is one profile with one fill. Its id is `profile.fill`,
 | `fill_not_offered`   | The photo cannot have this fill under this profile                |
 | `below_minimum`      | Below a refusing minimum size                                     |
 
-A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
+A version is `making`, then `ready` or `failed`. One that cannot be made fails alone, with the refusal code, `too_small` (no width could be filled) or `render_failed`, and its half-made files are deleted; the photo's other versions are still made. The run writes its result field by field (`settleVersions`), so a version asked for while it ran stays `making` and a further `reprocess` job, queued under an id of its own, picks it up. A version records the profile's `version` number it was made under; a later edit of the profile applies to versions made afterwards.
 
 **What a page draws.** A place that stores a version id draws that version's files (`derivativesFor`). A place that stores only the photo draws, for each role, the first ready version that has it (`shownDerivatives`), so adding a version never changes a live page and two versions are never mixed in one `srcset`.
 

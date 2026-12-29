@@ -86,7 +86,7 @@ describe('uploads: the last cases', () => {
 		const release = vi.fn();
 		const asset = { id: 'med_1', processing: { state: 'awaiting_upload' } };
 		const svc = withParts(MediaService, {
-			assets: { update: vi.fn(async () => undefined) },
+			assets: { change: vi.fn(async () => asset) },
 			queue: { enqueue: vi.fn(async () => undefined) },
 			storageCheck: { release },
 			ownedAsset: async () => asset,

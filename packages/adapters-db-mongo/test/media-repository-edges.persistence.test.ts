@@ -54,6 +54,32 @@ describe.runIf(hasMongoEnv())('media assets: the remaining reads and writes (rs0
 		expect((await assets.addVersions({ assetId: M('photo'), add: [], retry: [] } as never))?.id).toBe(M('photo'));
 	});
 
+	it('writes only the fields a step names, and only from the states it asks for', async () => {
+		await assets.create(
+			file('changed', { displayName: 'front.jpg', processing: { state: 'processing', attempts: 2 } }),
+		);
+		const before = await assets.findById(M('changed'));
+		expect(before?.text).toEqual({ alt: {}, title: {}, caption: {} });
+		const texts = await assets.change(M('changed'), {
+			slug: undefined,
+			text: { alt: { en: 'A red saree' }, title: undefined },
+		});
+		expect(texts).toMatchObject({ slug: before?.slug, processing: { state: 'processing', attempts: 2 } });
+		expect(texts?.text).toEqual({ alt: { en: 'A red saree' }, title: {}, caption: {} });
+		const at = '2026-11-20T00:00:00.000Z';
+		const ready = { processing: { state: 'ready' as const, processedAt: at }, width: 600 };
+		expect(await assets.change(M('changed'), ready, ['queued'])).toBeNull();
+		expect((await assets.findById(M('changed')))?.width).toBeNull();
+		await assets.change(M('changed'), ready, ['queued', 'processing']);
+		expect(await assets.findById(M('changed'))).toMatchObject({
+			width: 600,
+			displayName: 'front.jpg',
+			processing: { state: 'ready', attempts: 2, processedAt: at },
+			text: { alt: { en: 'A red saree' } },
+		});
+		expect(await assets.change(M('gone'), { width: 1 })).toBeNull();
+	});
+
 	it('clears a Replace in progress', async () => {
 		await assets.create(
 			file('replacing', {

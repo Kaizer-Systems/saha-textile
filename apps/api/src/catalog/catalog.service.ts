@@ -1084,16 +1084,17 @@ export class CatalogService {
 	/**
 	 * The product's first photo gets the sizes only a main photo needs: the 1200×630 link-preview
 	 * card, the shopping-feed square and the email thumbnail. Marking it queues a background
-	 * reprocess; a photo already marked is left alone. A photo that stops being first keeps its
-	 * extra sizes, which cost a few files and keep any link already shared working.
+	 * reprocess (a photo whose files are being made asks for it itself, at the end of that run); a
+	 * photo already marked is left alone. A photo that stops being first keeps its extra sizes,
+	 * which cost a few files and keep any link already shared working.
 	 */
 	private async promotePrimaryImage(product: Product): Promise<void> {
 		const assetId = productGallery(product)[0];
 		if (!assetId || !this.media || !this.mediaJobs) return;
 		const asset = await this.media.findById(assetId);
 		if (!asset || asset.servesAsPrimary) return;
-		await this.media.update({ ...asset, servesAsPrimary: true });
-		if (asset.processing.state === 'ready') {
+		const marked = await this.media.change(assetId, { servesAsPrimary: true });
+		if (marked?.processing.state === 'ready') {
 			await this.mediaJobs.enqueue({ type: 'reprocess', assetId, reason: 'primary' });
 		}
 	}

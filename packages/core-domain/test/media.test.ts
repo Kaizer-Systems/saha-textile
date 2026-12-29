@@ -15,10 +15,12 @@ import {
 	reviewPhotoSlug,
 	runMediaGarbageCollection,
 	type ImageCodecPort,
+	type MediaAssetChange,
 	type MediaAssetRepository,
 	type MediaJob,
 	type StoragePort,
 } from '../src/index';
+import { withChange } from './media-asset-change';
 
 const asset = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 	id: 'med_1',
@@ -264,9 +266,12 @@ class FakeAssets implements MediaAssetRepository {
 		this.rows.set(row.id, row);
 		return row;
 	}
-	async update(row: MediaAsset) {
-		this.rows.set(row.id, row);
-		return row;
+	async change(id: string, change: MediaAssetChange) {
+		const row = this.rows.get(id);
+		if (!row) return null;
+		const next = withChange(row, change);
+		this.rows.set(id, next);
+		return next;
 	}
 	async countReferences(id: string) {
 		return this.references.get(id) ?? 0;
@@ -412,6 +417,31 @@ describe('processMediaAsset', () => {
 			saved?.derivatives.some((derivative) => derivative.role === 'gallery' && derivative.width === 1600),
 		).toBe(true);
 		expect(store.uploads.every((upload) => upload.cacheControl?.includes('immutable'))).toBe(true);
+		expect(jobs.jobs).toEqual([]);
+	});
+
+	it('asks for nothing more when the photo was deleted for good while its files were being made', async () => {
+		const assets = new FakeAssets([asset()]);
+		const jobs = queue();
+		const outcome = await processMediaAsset(
+			{
+				assets,
+				roles,
+				storage: storage().port,
+				codec: {
+					...codec({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
+					placeholder: async () => {
+						await assets.hardDelete('med_1');
+						return { thumbHash: 'AAAA', dominantColor: '#aa3322' };
+					},
+				},
+				queue: jobs.port,
+				now,
+			},
+			{ assetId: 'med_1', reprocess: false },
+		);
+		expect(outcome).toMatchObject({ status: 'ready' });
+		expect(assets.rows.size).toBe(0);
 		expect(jobs.jobs).toEqual([]);
 	});
 

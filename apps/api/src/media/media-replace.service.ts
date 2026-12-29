@@ -59,6 +59,8 @@ type RefusalCode = keyof typeof REFUSALS;
 /** Every refusal has its own words: checkReplace answers only codes listed here. */
 const refuse = (code: RefusalCode, detail?: string) =>
 	domainRefusal(code, detail ? `${REFUSALS[code]}: ${detail}` : REFUSALS[code]);
+/** A new web file name waits while the worker is making the photo's files under the name it has. */
+export const renameWaits = () => refuse('rename_waits');
 
 /**
  * Replace a photo (media step 3b; brief S7, C05, C08; S6's “Replace the existing file”, B12, B13). The new photo

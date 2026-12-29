@@ -17,12 +17,14 @@ import {
 	runMediaGarbageCollection,
 	staleRolesOf,
 	type ImageCodecPort,
+	type MediaAssetChange,
 	type MediaAssetRepository,
 	type MediaJob,
 	type SiteSettingsRepository,
 	type StoragePort,
 	type YouTubePort,
 } from '../src/index';
+import { withChange } from './media-asset-change';
 
 const asset = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 	id: 'med_1',
@@ -101,9 +103,12 @@ class FakeAssets implements MediaAssetRepository {
 		this.rows.set(row.id, row);
 		return row;
 	}
-	async update(row: MediaAsset) {
-		this.rows.set(row.id, row);
-		return row;
+	async change(id: string, change: MediaAssetChange) {
+		const row = this.rows.get(id);
+		if (!row) return null;
+		const next = withChange(row, change);
+		this.rows.set(id, next);
+		return next;
 	}
 	async countReferences(id: string) {
 		return this.references.get(id) ?? 0;

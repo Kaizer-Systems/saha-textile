@@ -1,5 +1,6 @@
 import type { MediaAsset, MediaReplacement, SpotLuminance } from '@saha-textile/contracts';
 import {
+	type MediaAssetChange,
 	type MediaAssetFilter,
 	type MediaAssetRepository,
 	type MediaCutRepository,
@@ -51,7 +52,8 @@ const toAsset = (doc: MediaAssetDoc): MediaAsset =>
 		renditions: doc.renditions ?? [],
 		hlsPlaylistKey: doc.hlsPlaylistKey ?? null,
 		durationSeconds: doc.durationSeconds ?? null,
-		text: doc.text ?? { alt: {}, title: {}, caption: {} },
+		// A text nobody has typed yet isn't stored.
+		text: { alt: {}, title: {}, caption: {}, ...doc.text },
 		status: doc.status,
 		uploadedBy: doc.uploadedBy ?? null,
 		deletedAt: isoOrNull(doc.deletedAt),
@@ -152,9 +154,30 @@ export class MongoMediaAssetRepository
 		return asset;
 	}
 
-	async update(asset: MediaAsset): Promise<MediaAsset> {
-		await MediaAssetModel.updateOne({ _id: asset.id }, { $set: toDoc(asset) }).exec();
-		return asset;
+	async change(
+		assetId: string,
+		{ processing, text, ...fields }: MediaAssetChange,
+		from?: readonly MediaAsset['processing']['state'][],
+	): Promise<MediaAsset | null> {
+		const named = (part: object | undefined, under = ''): [string, unknown][] =>
+			Object.entries(part ?? {})
+				.filter(([, value]) => value !== undefined)
+				.map(([field, value]) => [`${under}${field}`, value]);
+		const doc = await MediaAssetModel.findOneAndUpdate(
+			{ _id: assetId, ...(from ? { 'processing.state': { $in: [...from] } } : {}) },
+			// The model reads `processedAt`, given as text, as the moment it is.
+			{
+				$set: Object.fromEntries([
+					...named(fields),
+					...named(processing, 'processing.'),
+					...named(text, 'text.'),
+				]),
+			},
+			{ returnDocument: 'after' },
+		)
+			.lean<MediaAssetDoc>()
+			.exec();
+		return doc ? toAsset(doc) : null;
 	}
 
 	/**

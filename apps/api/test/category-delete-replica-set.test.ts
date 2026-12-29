@@ -276,7 +276,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 			return real.call(this, categoryId);
 		});
 		const deleting = refusal(remove(id));
-		await looked.opened;
+		await Promise.race([looked.opened, deleting]);
 		await name();
 		saved.open();
 		expect(await deleting).toBe(one.keeps);
@@ -299,7 +299,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 			return real.apply(this, given);
 		});
 		const naming = refusal(name());
-		await looked.opened;
+		await Promise.race([looked.opened, naming]);
 		await remove(id);
 		deleted.open();
 		expect(await naming).toBe(one.refused);

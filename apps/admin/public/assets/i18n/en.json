@@ -2817,7 +2817,7 @@
 	"fm_restored": "Restored",
 	"fm_deleted_for_good": "Deleted for good",
 	"fm_action_failed": "That didn’t work. Try again.",
-	"media_refused_alt_missing": "Add alt text in every language of the shop first.",
+	"media_refused_alt_missing": "Not saved. Alt text is still missing in: {{languages}}.",
 	"media_refused_bad_character": "A name can’t have a slash in it.",
 	"media_refused_bad_name": "This file’s name can’t be used. Rename the file and try again.",
 	"media_refused_banner_image_not_ready": "One of the pictures isn’t a banner picture, or its sizes are still being made. Choose another, or try again in a minute.",

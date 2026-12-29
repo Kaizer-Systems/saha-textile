@@ -2817,7 +2817,7 @@
 	"fm_restored": "ফিরিয়ে আনা হয়েছে",
 	"fm_deleted_for_good": "চিরতরে মুছে ফেলা হয়েছে",
 	"fm_action_failed": "কাজটি হয়নি। আবার চেষ্টা করুন।",
-	"media_refused_alt_missing": "আগে দোকানের প্রতিটি ভাষায় ছবির বিবরণ (alt) দিন।",
+	"media_refused_alt_missing": "সেভ হয়নি। ছবির বিবরণ (alt) এখনো বাকি: {{languages}}।",
 	"media_refused_bad_character": "নামে স্ল্যাশ দেওয়া যাবে না।",
 	"media_refused_bad_name": "এই ফাইলের নামটা ব্যবহার করা যাবে না। ফাইলের নাম বদলে আবার চেষ্টা করুন।",
 	"media_refused_banner_image_not_ready": "কোনো একটি ছবি ব্যানারের ছবি নয়, বা তার মাপগুলো এখনও তৈরি হচ্ছে। অন্য ছবি বেছে নিন, বা এক মিনিট পরে আবার চেষ্টা করুন।",

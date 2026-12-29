@@ -786,11 +786,19 @@ describe('ContentBlocksService', () => {
 
 	it('needs alt text in every language to go live', async () => {
 		const refused = await statusOf(build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } })));
-		expect(JSON.stringify(refused.body)).toContain('bn');
+		expect(refused).toMatchObject({
+			status: 422,
+			body: {
+				issues: [{ code: 'alt_missing', message: 'Add alt text for: বাংলা.', params: { languages: 'বাংলা' } }],
+			},
+		});
 		await expect(build().service.upsert(input({ status: 'active' }))).resolves.toMatchObject({
 			key: expect.any(String),
 		});
-		expect((await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).status).toBe(422);
+		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).toMatchObject({
+			status: 422,
+			body: { issues: [{ code: 'alt_missing', params: { languages: 'English, বাংলা' } }] },
+		});
 	});
 
 	it('keeps the version each picture was chosen with, for its own pictures only (R4-1, step 4d)', async () => {

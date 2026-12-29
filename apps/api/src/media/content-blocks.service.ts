@@ -22,8 +22,9 @@ import {
 	resolveImage,
 	servesProfile,
 } from '@saha-textile/core-domain';
+import { languageName } from '@saha-textile/core-domain/languages';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { mediaRefusal } from './media-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
@@ -87,11 +88,10 @@ export class ContentBlocksService {
 		if (input.status === 'active') {
 			const missing = this.languages.shop().filter((locale) => !input.alt[locale]?.trim());
 			if (missing.length > 0) {
-				throw mediaRefusal(
-					HttpStatus.UNPROCESSABLE_ENTITY,
-					'alt_missing',
-					`Add alt text for: ${missing.join(', ')}.`,
-				);
+				const languages = namesInWords(missing.map(languageName));
+				throw mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, 'alt_missing', `Add alt text for: ${languages}.`, {
+					languages,
+				});
 			}
 		}
 		const existing = await this.blocks.findByKey(key);

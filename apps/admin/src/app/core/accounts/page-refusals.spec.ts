@@ -292,7 +292,7 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 		MEDIA_PAGES,
 		'media/library/files/med_1/versions',
 		{
-			alt_missing: {},
+			alt_missing: { languages: 'বাংলা' },
 			bad_character: {},
 			bad_name: {},
 			banner_image_not_ready: {},
@@ -348,7 +348,7 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			video_not_found: {},
 		},
 	],
-	[MEDIA_PAGES, 'content-blocks', { alt_missing: {}, banner_image_not_ready: {} }],
+	[MEDIA_PAGES, 'content-blocks', { alt_missing: { languages: 'English, বাংলা' }, banner_image_not_ready: {} }],
 	[MEDIA_PAGES, 'youtube/validate', { not_a_youtube_video: {}, video_not_found: {} }],
 ];
 

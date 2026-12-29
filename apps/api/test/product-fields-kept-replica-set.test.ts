@@ -180,7 +180,12 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 		it('keeps what was saved to a set meanwhile', async () => {
 			await offTheShop(async () => undefined);
 			await ProductModel.updateOne({ _id: kurta.productId }, { $set: { type: 'bundle' } });
-			await ProductBundleModel.create({ _id: 'bdl_pf', productId: kurta.productId, status: 'draft' });
+			await ProductBundleModel.create({
+				_id: 'bdl_pf',
+				productId: kurta.productId,
+				status: 'draft',
+				pricing: { methodId: 'bpm_fixed_price' },
+			});
 			vi.spyOn(service(app, ProductBuilderService), 'bundleGaps').mockResolvedValue([]);
 			const meanwhile = after(1, () =>
 				ProductBundleModel.updateOne({ _id: 'bdl_pf' }, { $set: { dearerReason: 'Hand-tied tassels' } }).exec(),

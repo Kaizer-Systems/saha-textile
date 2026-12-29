@@ -1,0 +1,213 @@
+import type { Product, ProductOptionGroup } from '@saha-textile/contracts';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { ProductBundleModel, ProductModel } from '../src/models/index';
+import { MongoProductBundleRepository } from '../src/repositories/merchandising.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
+
+import { hasMongoEnv } from './mongo-test-env';
+import { type Doc, ownDatabase, put, stored } from './own-database';
+import { sampleProducts } from './sample-products';
+
+/** One thing of a product is changed, and whatever somebody else saved since it was read stays. */
+describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
+	ownDatabase('product_changes');
+	const products = new MongoProductRepository();
+	const tx = new MongoTransactionManager();
+	const [saree, suit] = sampleProducts as [Product, Product];
+	const row = async (id = saree.id) => (await stored(ProductModel as never, id))!;
+	const read = async (id = saree.id) => (await products.findById(id, 'admin'))!;
+	/** What another person saves after the product was read. */
+	const elsewhere = (fields: Doc, id = saree.id) =>
+		ProductModel.collection.updateOne(
+			{ _id: id } as never,
+			{ $set: { ...fields, updatedAt: new Date('2027-01-01T00:00:00.000Z') } } as never,
+		);
+
+	// Written inside transactions below: the collection is there before the first one.
+	beforeAll(async () => {
+		await ProductModel.createCollection();
+	});
+	beforeEach(async () => {
+		await products.save(saree);
+		await products.save(suit);
+	});
+
+	it('writes what differs and nothing else, also of its days and photos', async () => {
+		const before = await read();
+		await elsewhere({
+			basePriceINR: 9999,
+			'lifecycle.statusReason': 'Back from the photo studio',
+			'media.versions': { photo_1: 'cropped' },
+			tags: ['handmade'],
+		});
+		const after = await products.change(before, {
+			...before,
+			status: 'disabled',
+			tags: ['never written here'],
+			lifecycle: { ...before.lifecycle, disabledAt: '2026-12-29T08:00:00.000Z' },
+			media: { ...before.media, gallery: ['spaces://products/saree-001/2.webp'] },
+		});
+		expect(after).toEqual(await read());
+		expect(await row()).toMatchObject({
+			status: 'disabled',
+			basePriceINR: 9999,
+			tags: ['handmade'],
+			lifecycle: { statusReason: 'Back from the photo studio', disabledAt: '2026-12-29T08:00:00.000Z' },
+			media: { gallery: ['spaces://products/saree-001/2.webp'], versions: { photo_1: 'cropped' } },
+		});
+		expect((await row(suit.id))['status']).toBe('live');
+	});
+
+	it('leaves a field alone that is undefined in the product as it should be', async () => {
+		await elsewhere({ hsnCode: '5007' });
+		const before = await read();
+		await products.change(before, { ...before, hsnCode: undefined as never, featured: true });
+		expect(await row()).toMatchObject({ hsnCode: '5007', featured: true });
+	});
+
+	it('writes nothing when what it was decided by is different by now', async () => {
+		const before = await read();
+		const live = { ...before, featured: true };
+		await elsewhere({ status: 'disabled' });
+		expect(await products.change(before, live, { while: { status: 'live' } })).toBeNull();
+		expect(await products.change(before, live, { while: { updatedAt: before.updatedAt } })).toBeNull();
+		expect(await products.change(before, live, { while: { hsnCode: '5007' } })).toBeNull();
+		expect((await row())['featured']).toBe(false);
+
+		const now = await read();
+		const done = await products.change(now, { ...now, featured: true }, { while: { updatedAt: now.updatedAt } });
+		expect(done).toMatchObject({ featured: true, status: 'disabled' });
+		const again = await products.change(done!, { ...done!, featured: false }, { while: { status: 'disabled' } });
+		expect(again?.featured).toBe(false);
+	});
+
+	it('answers that a product is gone, and does not bring it back', async () => {
+		const before = await read();
+		await products.deleteById(saree.id);
+		expect(await products.change(before, { ...before, featured: true })).toBeNull();
+		await products.addReceived(saree.id, 5);
+		expect(await stored(ProductModel as never, saree.id)).toBeNull();
+	});
+
+	it('goes back with the step it is part of', async () => {
+		const before = await read();
+		await expect(
+			tx.withTransaction(async (context) => {
+				await products.change(before, { ...before, status: 'disabled' }, { context });
+				await products.addReceived(saree.id, 5, context);
+				throw new Error('the step is refused');
+			}),
+		).rejects.toThrow('the step is refused');
+		expect(await row()).toMatchObject({ status: 'live', lifetimeUnitsReceived: 0 });
+	});
+
+	it('adds up the units that come in, whatever the reader had seen', async () => {
+		await Promise.all([products.addReceived(saree.id, 6), products.addReceived(saree.id, 4)]);
+		await tx.withTransaction((context) => products.addReceived(saree.id, 2, context));
+		expect((await row())['lifetimeUnitsReceived']).toBe(12);
+		expect((await row(suit.id))['lifetimeUnitsReceived']).toBe(0);
+	});
+
+	describe('an attribute gets another name', () => {
+		const group = (attributeCode: string, terms: string[], over: Partial<ProductOptionGroup> = {}) =>
+			({
+				attributeCode,
+				label: { en: attributeCode },
+				semanticRole: 'filter_only',
+				displayStyle: 'rectangle',
+				terms: terms.map((code) => ({ code, label: { en: code }, sortOrder: 3 })),
+				...over,
+			}) as ProductOptionGroup;
+		const groups = async (id: string) => (await read(id)).optionGroups;
+
+		it('on every product that offers it, and the names alone', async () => {
+			await elsewhere({
+				optionGroups: [group('weave', ['jacquard']), group('fabric', ['silk', 'kept', 'cotton'])],
+			});
+			await elsewhere({ optionGroups: [group('weave', ['silk'])] }, suit.id);
+			await products.renameOption({
+				code: 'fabric',
+				label: { en: 'Cloth', bn: 'কাপড়' },
+				terms: [
+					{ code: 'cotton', label: { en: 'Handloom cotton' } },
+					{ code: 'silk', label: { en: 'Pure silk' } },
+					{ code: 'linen', label: { en: 'Linen' } },
+				] as never,
+			});
+			expect(await groups(saree.id)).toEqual([
+				group('weave', ['jacquard']),
+				group('fabric', ['silk', 'kept', 'cotton'], {
+					label: { en: 'Cloth', bn: 'কাপড়' },
+					terms: [
+						{ code: 'silk', label: { en: 'Pure silk' }, sortOrder: 3 },
+						{ code: 'kept', label: { en: 'kept' }, sortOrder: 3 },
+						{ code: 'cotton', label: { en: 'Handloom cotton' }, sortOrder: 3 },
+					] as never,
+				}),
+			]);
+			expect(await groups(suit.id)).toEqual([group('weave', ['silk'])]);
+		});
+
+		it('when it has no values left', async () => {
+			await elsewhere({ optionGroups: [group('fabric', ['silk'])] });
+			await products.renameOption({ code: 'fabric', label: { en: 'Cloth' }, terms: [] });
+			expect(await groups(saree.id)).toEqual([group('fabric', ['silk'], { label: { en: 'Cloth' } })]);
+		});
+	});
+
+	describe('YouTube no longer plays a video', () => {
+		const video = (videoId: string, over: Doc = {}) => ({ videoId, title: videoId, ...over });
+		const marks = async (id: string) =>
+			((await row(id))['videos'] as Doc[]).map((one) => [one['videoId'], one['unavailableSince']]);
+		const monday = '2026-12-21T23:00:00.000Z';
+		const later = '2026-12-28T23:00:00.000Z';
+
+		it('marks it on every product that has it, from the first day on, and clears it when it plays again', async () => {
+			await elsewhere({ videos: [video('gone'), video('plays', { unavailableSince: null })] });
+			await elsewhere({ videos: [video('gone', { unavailableSince: monday }), video('other')] }, suit.id);
+
+			await products.markVideos(['gone'], later);
+			expect(await marks(saree.id)).toEqual([
+				['gone', later],
+				['plays', null],
+			]);
+			expect(await marks(suit.id)).toEqual([
+				['gone', monday],
+				['other', undefined],
+			]);
+
+			await products.markVideos(['gone', 'other'], null);
+			expect(await marks(saree.id)).toEqual([
+				['gone', null],
+				['plays', null],
+			]);
+			expect(await marks(suit.id)).toEqual([
+				['gone', null],
+				['other', undefined],
+			]);
+			expect((await row(suit.id))['videos']).toMatchObject([{ title: 'gone' }, { title: 'other' }]);
+		});
+	});
+
+	it('puts a set on the shop and leaves its pieces as they are', async () => {
+		const bundles = new MongoProductBundleRepository();
+		const set = { productId: saree.id, status: 'draft', levels: [{ code: 'saved meanwhile' }], extras: [] };
+		await put(
+			ProductBundleModel as never,
+			{ _id: 'bundle_1', ...set },
+			{ _id: 'bundle_2', ...set, productId: 'p2' },
+		);
+		await bundles.putLive('bundle_1');
+		expect(await stored(ProductBundleModel as never, 'bundle_1')).toMatchObject({ ...set, status: 'live' });
+		expect((await stored(ProductBundleModel as never, 'bundle_2'))?.['status']).toBe('draft');
+		await expect(
+			tx.withTransaction(async (context) => {
+				await bundles.putLive('bundle_2', context);
+				throw new Error('the step is refused');
+			}),
+		).rejects.toThrow('the step is refused');
+		expect((await stored(ProductBundleModel as never, 'bundle_2'))?.['status']).toBe('draft');
+	});
+});

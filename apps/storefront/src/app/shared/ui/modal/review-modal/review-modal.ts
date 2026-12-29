@@ -4,7 +4,6 @@ import { FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angula
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal, NgbRating } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -13,8 +12,10 @@ import {
 	ReviewPhotoRefusal,
 	ReviewPhotoUploadService,
 } from '@core/media/review-photo-upload.service';
+import { reviewRefusalKey } from '@core/media/review-refusal';
 import { IOwnReview } from '@data-access/interfaces/product-review.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { ReviewService } from '@data-access/services/review.service';
 
 import { Button } from '../../button/button';
@@ -30,6 +31,7 @@ export class ReviewModal {
 	private platformId = inject<Object>(PLATFORM_ID);
 	private uploads = inject(ReviewPhotoUploadService);
 	private reviews = inject(ReviewService);
+	private errors = inject(ErrorService);
 
 	/** Emits after a review is submitted or edited; it then waits for approval. */
 	readonly saved = output<void>();
@@ -39,7 +41,7 @@ export class ReviewModal {
 	readonly maxPhotos = MAX_REVIEW_PHOTOS;
 	readonly photos = signal<ReviewPhotoResult[]>([]);
 	readonly uploading = signal(false);
-	/** A translation key, or the API's own (already client-safe) refusal text. */
+	/** A translation key, or the words of a failure that has no key here. */
 	readonly photoNotice = signal<string | null>(null);
 	/** The delivered order this review is for, when the caller knows it. */
 	public orderId: string | null = null;
@@ -125,9 +127,7 @@ export class ReviewModal {
 				if (photo.warning) this.photoNotice.set('review_photo_small');
 			} catch (error) {
 				this.photoNotice.set(
-					error instanceof ReviewPhotoRefusal
-						? `review_photo_${error.code}`
-						: (readApiErrorMessage(error) ?? 'review_photo_processing_failed'),
+					error instanceof ReviewPhotoRefusal ? `review_photo_${error.code}` : this.reasonOf(error),
 				);
 			}
 		}
@@ -160,7 +160,12 @@ export class ReviewModal {
 			this.modalService.dismissAll();
 			this.saved.emit();
 		} catch (error) {
-			this.photoNotice.set(readApiErrorMessage(error) ?? 'review_photo_processing_failed');
+			this.photoNotice.set(this.reasonOf(error, 'something_went_wrong_please_try_again'));
 		}
+	}
+
+	/** Why the review or a photo was refused; `failed` when the call gave no reason. */
+	private reasonOf(error: unknown, failed = 'review_photo_processing_failed'): string {
+		return reviewRefusalKey(error) ?? this.errors.getClientErrorMessage(error, failed);
 	}
 }

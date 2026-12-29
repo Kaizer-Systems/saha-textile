@@ -150,7 +150,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses of the earlier WooCommerce shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
 
-Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused ("That redirect would loop"), and the screen shows its own message for a rejected save.
+Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
 
 | Method and path                                | Permission      |
 | ---------------------------------------------- | --------------- |

@@ -91,14 +91,14 @@ The Contact Us page lists the active stores in the order set in the list. Each c
 
 A save and the switch both answer `id`, `active` and `gaps`. The shapes are `StoreLocation`, `StoreLocationWrite`, `StoreLocationSaveResult` and `PublicStoreLocation` in `packages/contracts/src/store-location.ts`.
 
-| Refusal                                            | Cause                                       |
-| -------------------------------------------------- | ------------------------------------------- |
-| `400` "A name in English is required"              | An empty English name                       |
-| `400` "An address in English is required"          | An empty English address                    |
-| `400` "A chosen photo is not in the media library" | A photo that was deleted or is not an image |
-| `400` "Each store may appear once"                 | The same store twice in a new order         |
-| `400` "Unknown store in the new order"             | An id that is not a store                   |
-| `404` "No such store"                              | An id that does not exist                   |
+| Refusal                        | Cause                                                        |
+| ------------------------------ | ------------------------------------------------------------ |
+| `400 english_name_needed`      | An empty English name                                        |
+| `400 english_address_needed`   | An empty English address                                     |
+| `400 picked_picture_not_found` | A photo that was deleted or is not an image                  |
+| `400`, in general              | The same store twice in a new order; the page never sends it |
+| `400 store_list_changed`       | An id that is not a store any more                           |
+| `404 store_not_found`          | An id that does not exist                                    |
 
 Stores the order request leaves out keep their relative order after the ones it names. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
 

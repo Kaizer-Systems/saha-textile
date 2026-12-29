@@ -239,7 +239,7 @@ A heart on a card or a product page toggles the product in the wishlist (`Wishli
 | Guest     | The `st_wishlist` cookie: product ids only, gone when the browser closes                   | 50 products  |
 | Signed in | The account (`GET`, `POST /storefront/wishlist`, `DELETE /storefront/wishlist/:productId`) | 200 products |
 
-- The heart changes at once; a refused write puts it back with "Your wishlist could not be updated. Please try again."
+- The heart changes at once; a refused write puts it back with "Your wishlist could not be updated. Please try again.", or, when the list is full, "Your wishlist is full. Remove something to save this."
 - At sign-in the guest list is merged into the account (`POST /storefront/wishlist/merge`) and the cookie is cleared. At sign-out the hearts show the guest list again.
 - The server draws every heart outlined, because pages are shared; hearts fill in once the browser knows the list.
 - `/wishlist` shows the list as product cards, newest first. A guest's cards come from `GET /catalog/cards` by id, so a product that left the shop drops out.

@@ -76,12 +76,12 @@ An attribute that any product uses cannot be deleted.
 | `POST`   | `/admin/catalog/attributes`       | `attribute.create` or `attribute.edit` | Adds an attribute (asks `attribute.create`), or saves the one with that code (asks `attribute.edit`) |
 | `DELETE` | `/admin/catalog/attributes/:code` | `attribute.destroy`                    | Deletes an attribute no product uses                                                                 |
 
-| Refusal                                                             | Cause                               |
-| ------------------------------------------------------------------- | ----------------------------------- |
-| `400` "An attribute needs an English name"                          | An empty English name               |
-| `400` "These values are used by a product, so hide them instead: …" | Removing a value a product offers   |
-| `400` "A product uses this attribute, so it cannot be deleted"      | Deleting an attribute in use        |
-| `404` "Attribute not found: …"                                      | Deleting a code that does not exist |
+| Refusal                       | Cause                                                 |
+| ----------------------------- | ----------------------------------------------------- |
+| `400 english_name_needed`     | An empty English name                                 |
+| `400 attribute_values_in_use` | Removing a value a product offers; `params` name them |
+| `400 attribute_in_use`        | Deleting an attribute in use                          |
+| `404 attribute_not_found`     | Deleting a code that does not exist                   |
 
 Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.attribute.delete`. Attributes live in the `attributeDefinitions` collection; the shape is `AttributeDefinition` in `packages/contracts/src/attribute.ts`.
 

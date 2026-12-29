@@ -125,7 +125,9 @@ describe('ImageProfilesSettings', () => {
 		expect(gateway.update).toHaveBeenCalledWith('hero_21x9', { enabled: false });
 		expect(notifier.showSuccess).toHaveBeenCalled();
 		gateway.update.mockReturnValueOnce(
-			throwError(() => new HttpErrorResponse({ status: 400, error: { issues: [{ code: 'in_use' }] } })),
+			throwError(
+				() => new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code: 'in_use' }] } } }),
+			),
 		);
 		const again = { checked: false } as HTMLInputElement;
 		await page.toggle(page.rows()[0] as never, { target: again } as never);

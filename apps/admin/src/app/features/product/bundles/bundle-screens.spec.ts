@@ -6,6 +6,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -327,6 +328,11 @@ describe('price methods (C01–C03)', () => {
 		bundles.updateMethod.mockReturnValueOnce(throwError(() => new Error('down')));
 		await c.save();
 		expect(notifier.showError).toHaveBeenCalledWith('bundle_method_not_saved');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		notifier.showError.mockClear();
+		bundles.updateMethod.mockReturnValueOnce(throwError(() => refusedWith('price_method_code_taken')));
+		await c.save();
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
 	it('starts a new method blank and creates it; the server only reads', async () => {
@@ -339,16 +345,20 @@ describe('price methods (C01–C03)', () => {
 		expect(bundles.method).not.toHaveBeenCalled();
 	});
 
-	it('lists the methods and removes one, or says it is in use', async () => {
+	it('lists the methods and removes one, or says that it failed', async () => {
 		const { c } = make(PriceMethodList);
 		for (let i = 0; i < 6; i++) await Promise.resolve();
 		expect(c.lang).toBe('en');
 		expect(c.rows()).toEqual([{ id: 'bpm_1' }]);
 		await c.remove({ id: 'bpm_1' } as never);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bundle_method_removed');
-		bundles.deleteMethod.mockReturnValueOnce(throwError(() => new Error('in use')));
+		bundles.deleteMethod.mockReturnValueOnce(throwError(() => new Error('offline')));
 		await c.remove({ id: 'bpm_1' } as never);
-		expect(notifier.showError).toHaveBeenCalledWith('bundle_method_in_use');
+		expect(notifier.showError).toHaveBeenCalledWith('something_went_wrong_please_try_again');
+		notifier.showError.mockClear();
+		bundles.deleteMethod.mockReturnValueOnce(throwError(() => refusedWith('price_method_in_use', { count: 2 })));
+		await c.remove({ id: 'bpm_1' } as never);
+		expect(notifier.showError).not.toHaveBeenCalled();
 		make(PriceMethodList, { platform: 'server' });
 		expect(bundles.methods).toHaveBeenCalledTimes(2);
 	});

@@ -8,6 +8,7 @@ import { Select2 } from 'ng-select2-component';
 
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { RedirectRow, RedirectService } from '@data-access/services/redirect.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Button } from '@shared/ui/button/button';
@@ -170,7 +171,7 @@ export class Redirect {
 					this.error.set(null);
 					void this.router.navigate(['/redirect']);
 				},
-				error: () => this.error.set('redirect_rejected'),
+				error: (error: unknown) => this.error.set(codedRefusalKey(error) ?? 'redirect_rejected'),
 			});
 	}
 

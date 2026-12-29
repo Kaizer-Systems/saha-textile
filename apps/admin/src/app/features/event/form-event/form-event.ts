@@ -24,6 +24,7 @@ import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
@@ -759,6 +760,8 @@ export class FormEvent {
 			this.notifier.showError(day);
 			return;
 		}
+		// The notice of the failed call says a reason that has words.
+		if (codedRefusalKey(error)) return;
 		const issues =
 			(error as { error?: { error?: { issues?: { code?: string; path?: unknown[] }[] } } })?.error?.error
 				?.issues ?? [];
@@ -903,9 +906,9 @@ export class FormEvent {
 					address.searchParams.set('event_preview', token);
 					win.location.href = address.toString();
 				},
-				error: () => {
+				error: (error: unknown) => {
 					win.close();
-					this.notifier.showError(this.transloco.translate('event_rejected'));
+					this.refused(error);
 				},
 			});
 		if (this.readOnly() || !this.form.dirty) {
@@ -930,7 +933,9 @@ export class FormEvent {
 		if (!id) return;
 		this.events.sendTest(id).subscribe({
 			next: () => this.notifier.showSuccess(this.transloco.translate('event_test_sent')),
-			error: () => this.notifier.showError(this.transloco.translate('event_test_failed')),
+			error: (error: unknown) => {
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('event_test_failed'));
+			},
 		});
 	}
 

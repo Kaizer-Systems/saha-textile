@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
@@ -132,6 +133,11 @@ describe('Search words list', () => {
 		service.remove.mockReturnValueOnce(throwError(() => new Error('no')));
 		page.delete({ id: 'x' } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('search_word_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		service.remove.mockReturnValueOnce(throwError(() => refusedWith('search_word_not_found')));
+		page.delete({ id: 'x' } as never);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('goes live in bulk, naming what each refused word lacks', () => {
@@ -219,6 +225,10 @@ describe('Search word form', () => {
 		page.switchLanguage('en');
 		page.submit();
 		expect(toasts.showError).toHaveBeenLastCalledWith('search_word_rejected');
+		toasts.showError.mockClear();
+		service.save.mockReturnValueOnce(throwError(() => refusedWith('picked_category_not_found')));
+		page.submit();
+		expect(toasts.showError).not.toHaveBeenCalled();
 		page.openLanguageGap({ key: 'name', locale: 'bn' });
 		expect(page.fields.locale()).toBe('bn');
 	});

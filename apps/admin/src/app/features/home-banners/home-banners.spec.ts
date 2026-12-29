@@ -242,12 +242,15 @@ describe('BannerSlotForm', () => {
 		);
 	});
 
-	it('shows the refusal, joined or plain', async () => {
+	it('says why a save was refused, or that it was not saved', async () => {
 		const { page, gateway, notifications } = await render();
 		page.form.patchValue({ desktop: 'd' });
-		gateway.save.mockReturnValue(throwError(() => ({ error: { message: ['One', 'Two'] } })));
+		const issue = { path: ['request'], code: 'x', message: 'Add alt text for: Bengali.' };
+		gateway.save.mockReturnValue(
+			throwError(() => ({ error: { error: { code: 'validation_failed', message: 'x', issues: [issue] } } })),
+		);
 		await page.save();
-		expect(notifications.showError).toHaveBeenLastCalledWith('One Two');
+		expect(notifications.showError).toHaveBeenLastCalledWith('Add alt text for: Bengali.');
 		gateway.save.mockReturnValue(throwError(() => ({})));
 		await page.save();
 		expect(notifications.showError).toHaveBeenLastCalledWith('en.banner_not_saved');

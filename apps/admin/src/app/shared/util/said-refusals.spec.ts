@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+
+import bn from '../../../../public/assets/i18n/bn.json';
+import en from '../../../../public/assets/i18n/en.json';
+import { SAID_REFUSALS, saidRefusalKey } from './said-refusals';
+
+const refused = (code: string) => ({ error: { error: { issues: [{ code, message: 'In English' }] } } });
+
+describe('the refusals every page says the same way', () => {
+	it('finds the words by the code of the first issue', () => {
+		expect(saidRefusalKey(refused('category_not_found'))).toBe('refused_category_not_found');
+	});
+
+	it('finds the words of a request check, which sends its code as the message', () => {
+		const checked = { error: { error: { issues: [{ path: ['pinCode'], message: 'store_pin_code_wrong' }] } } };
+		expect(saidRefusalKey(checked)).toBe('refused_store_pin_code_wrong');
+	});
+
+	it('leaves any other failure to its own words', () => {
+		expect(saidRefusalKey(refused('stale_revision'))).toBeNull();
+		expect(saidRefusalKey(new Error('down'))).toBeNull();
+	});
+
+	it('has words for each of them in both languages', () => {
+		const words: Record<string, string>[] = [en, bn];
+		for (const code of SAID_REFUSALS)
+			for (const language of words) expect(language[`refused_${code}`], code).toBeTruthy();
+	});
+});

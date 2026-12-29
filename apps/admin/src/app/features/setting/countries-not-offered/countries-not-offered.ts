@@ -14,7 +14,7 @@ import {
 	type CountryUse,
 } from '@core/countries-not-offered/countries-not-offered.gateway';
 import { COUNTRY_LIST_KEY, injectCountryList } from '@core/geo/geo.gateway';
-import { apiIssues, apiStatus } from '@core/purchasing/purchasing-format';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import {
 	COUNTRIES_NOT_OFFERED_QUERY_KEY,
 	injectCountriesNotOfferedQuery,
@@ -30,6 +30,8 @@ import { countryName } from '@shared/util/country-names';
 const REFUSAL_KEYS: Readonly<Record<string, string>> = {
 	country_is_the_shops_own: 'cno_error_country_is_the_shops_own',
 	country_already_listed: 'cno_error_country_already_listed',
+	// Another person took the row off the list meanwhile.
+	country_not_listed: 'cno_error_not_listed',
 	unknown_country: 'cno_error_unknown_country',
 };
 
@@ -189,7 +191,6 @@ export class CountriesNotOffered {
 	private refusal(error: unknown): string {
 		const key = REFUSAL_KEYS[apiIssues(error)[0]?.code ?? ''];
 		if (key) return this.transloco.translate(key, { country: this.name(this.code()) });
-		// Another person removed the row meanwhile.
-		return this.transloco.translate(apiStatus(error) === 404 ? 'cno_error_not_listed' : 'cno_error_not_saved');
+		return this.transloco.translate('cno_error_not_saved');
 	}
 }

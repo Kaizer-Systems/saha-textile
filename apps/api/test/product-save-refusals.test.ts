@@ -480,13 +480,18 @@ describe('categories and attributes', () => {
 		const hsnRates = { categoryNote: vi.fn(async (_category: object) => note) };
 		const service = new TaxonomyService(
 			{
-				inTransaction: async (work: () => Promise<void>) => work(),
+				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
+				syncSearchMany: async () => 0,
+				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
 			} as never,
 			{
 				findById: async () => category,
 				findBySlug: async () => category,
+				tree: async () => [category],
+				hold: async () => undefined,
+				savePlaces: async () => undefined,
 				save: async (saved: unknown) => saved,
 			} as never,
 			{

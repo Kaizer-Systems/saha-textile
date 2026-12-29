@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -126,7 +126,7 @@ A manual adjustment needs a reason code, and `other` also needs a note. FIFO cos
 | `mailboxOutbox`                               | One row per queued Inbox message, claimed in one atomic step; a TTL index deletes each row seven days after it was written                                                                                 |
 | `searchOutbox`                                | One row per product waiting for a search refresh, with a mark while the sets holding it wait after a stock move. A TTL index deletes finished rows after 14 days, so a new index can replay recent changes |
 | `searchChecks`                                | A TTL index deletes each nightly check run after 90 days                                                                                                                                                   |
-| `insightOrderChanges`                         | One row per change of an order's money or goods, added in the change's own transaction and deleted by the Insights refresh that works the order out again; indexed by order                                |
+| `insightOrderChanges`                         | One row per change of an order's money or goods, or of its category's place, added in the change's own transaction and deleted by the Insights refresh that works the order out again; indexed by order    |
 | `journalVouchers`                             | A repeated idempotency key is refused. A reversal is found by the voucher it reverses, and a voucher by its source document                                                                                |
 | `journalLines`                                | Indexed by ledger, GSTIN and location with the date, and by voucher                                                                                                                                        |
 | `ledgers`, `accountGroups`                    | A system key is unique where it is set                                                                                                                                                                     |

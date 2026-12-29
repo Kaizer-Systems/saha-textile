@@ -94,6 +94,7 @@ import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
+import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
@@ -881,5 +882,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Delivery challans of parcels (26 Dec 2026): a challan is dated the day its parcel left, so one whose parcel was keyed after that month’s GSTR-1 was closed stood in a table 13 already filed and in no later one. A challan is told its return as it is issued now. This step tells the ones issued before: each goes into the first GSTR-1 of its GSTIN that is still open, and is named with that month. One goes into none when the last day for a paper entered late has passed, and is named for the accountant. No challan, number, parcel, order, voucher or return changes: a draft that gets one says that its figures changed and is prepared again. Safe to run twice: a challan told its return is left alone',
 		half: 'expand',
 		up: () => reportChallansInNoReturn(),
+	},
+	{
+		id: '0149-categories-under-moved-parents',
+		description:
+			'Categories under a moved one (27 Dec 2026): a category given another parent took its new place, but those under it kept the line of the old one, so their products went on taking the delivery charges, zone prices and sales of the parent the branch had left. A category’s save takes those under it along now. This step works out the line of every category from its parent alone and writes only the ones that say something else. Prices change with it: each corrected category is named with its old and its new line, and with how many of its live products have another delivery charge, zone price or sale price. The search entries of its products and the Insights rows of the orders that sold from it are asked for in the same transaction. Named for a person and never changed: categories standing under one another in a circle, one whose parent is not there, and a place in the menu that is not where its category says. No product, charge, zone, sale, order or menu place is written. Safe to run twice: a line already right is left alone',
+		half: 'expand',
+		up: () => putCategoryPlacesRight(),
 	},
 ];

@@ -1020,9 +1020,8 @@ export class CatalogService {
 		);
 	}
 
-	async inTransaction(write: (context?: TransactionContext) => Promise<void>) {
-		if (this.transactions) await this.transactions.withTransaction(write);
-		else await write();
+	async inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(write) : write();
 	}
 
 	private async manualRelationIds(sourceProductId: string) {

@@ -5,9 +5,15 @@ export interface CategoryDoc {
 	name: Record<string, string>;
 	slug: string;
 	parentId: string | null;
+	/**
+	 * Copies of what the parents say (`categoryPlaces`): written for a category and every one under it in the
+	 * transaction that gives it another parent (`savePlaces`).
+	 */
 	path: string[];
 	ancestors: string[];
 	depth: number;
+	/** Counts the saves that stood on it (`hold`); its only use is to make a move at the same moment run again. */
+	claims?: number;
 	isBannerCollection: boolean;
 	displayOrder: number;
 	hsnCode?: string | null;
@@ -37,6 +43,7 @@ const CategorySchema = new Schema<CategoryDoc>(
 		path: { type: [String], default: [] },
 		ancestors: { type: [String], default: [] },
 		depth: { type: Number, default: 0 },
+		claims: { type: Number, default: 0 },
 		isBannerCollection: { type: Boolean, default: false },
 		displayOrder: { type: Number, default: 0 },
 		hsnCode: { type: String, default: null },

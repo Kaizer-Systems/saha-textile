@@ -2,6 +2,7 @@ import type { TransactionContext } from '@saha-textile/core-domain';
 import type { ClientSession } from 'mongoose';
 
 import { InsightOrderChangeModel } from '../models/insights.model';
+import { AnalyticsDailyAggregateModel } from '../models/search-analytics.model';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 /**
@@ -29,6 +30,28 @@ export async function orderChanged(
 	await InsightOrderChangeModel.insertMany(
 		ids.map((orderId) => ({ orderId, at })),
 		{ session: session ?? undefined },
+	);
+}
+
+/**
+ * Says that the Insights rows of every order that sold from these categories are out of date: a row keeps its category's
+ * line of parents and its kind of saree. Listed on the session that moves the categories, and made again by the same
+ * queued refresh as an order's own change, so what sold before the move is counted where the category stands now.
+ */
+export async function categoriesMoved(
+	categoryIds: readonly string[],
+	session: ClientSession | null | undefined,
+): Promise<void> {
+	if (!categoryIds.length) return;
+	const orders = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
+		{ $match: { grain: 'sales', 'dims.categoryId': { $in: [...categoryIds] } } },
+		{ $group: { _id: '$dims.orderId' } },
+	])
+		.session(session ?? null)
+		.exec();
+	await orderChanged(
+		orders.map((row) => row._id),
+		session,
 	);
 }
 

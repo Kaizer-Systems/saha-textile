@@ -113,12 +113,11 @@ function setup(options: Options = {}) {
 		findActive: async (kind: string, id: string) =>
 			docs.find((d) => d.kind === kind && d.documentId === id && d.status === 'active') ?? null,
 		insert: async (d: EDocument) => void docs.push(d),
-		replace: async (d: EDocument) =>
-			void docs.splice(
-				docs.findIndex((x) => x.id === d.id),
-				1,
-				d,
-			),
+		change: async (id: string, change: Partial<EDocument>) => {
+			const at = docs.findIndex((x) => x.id === id);
+			docs[at] = { ...(docs[at] as EDocument), ...change };
+			return docs[at];
+		},
 		list: async () => ({ rows: docs, total: docs.length }),
 		logCall: async (c: EDocCall) => void calls.push(c),
 		listCalls: async () => ({ rows: calls, total: calls.length }),

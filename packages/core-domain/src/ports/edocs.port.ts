@@ -108,6 +108,12 @@ export interface EDocListFilter {
 	pageSize: number;
 }
 
+/** What an action changes on an IRN or e-way bill record: only what is named here is written, the rest stays as stored. */
+export type EDocumentChange = Partial<Pick<EDocument, 'status' | 'cancellation' | 'validUntil' | 'portalPdfId'>> & {
+	/** The fields of Part B that change; the others, such as the transporter, stay as stored. */
+	partB?: Partial<EWayBillPartB>;
+};
+
 export interface EDocRepository {
 	getSettings(gstin: string): Promise<EDocSettings | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between. */
@@ -120,7 +126,11 @@ export interface EDocRepository {
 	eWayBillsEnding(from: string, to: string, limit: number): Promise<EDocument[]>;
 	findById(id: string): Promise<EDocument | null>;
 	insert(doc: EDocument): Promise<void>;
-	replace(doc: EDocument): Promise<void>;
+	/**
+	 * Writes an action's own fields on an active record and answers it as stored then, whatever another action wrote
+	 * since it was read. Null, and nothing is written, once the record is cancelled: it never becomes active again.
+	 */
+	change(id: string, change: EDocumentChange): Promise<EDocument | null>;
 	list(filter: EDocListFilter): Promise<{ rows: EDocument[]; total: number }>;
 	logCall(call: EDocCall): Promise<void>;
 	listCalls(gstin: string | null, page: number, pageSize: number): Promise<{ rows: EDocCall[]; total: number }>;

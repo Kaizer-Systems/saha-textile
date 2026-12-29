@@ -363,8 +363,7 @@ export class EDocsService {
 		for (const documentId of new Set([invoice?.id ?? order.id, order.id])) {
 			const active = await this.repo.findActive(kind, documentId);
 			if (active)
-				await this.repo.replace({
-					...active,
+				await this.repo.change(active.id, {
 					status: 'cancelled',
 					cancellation: { reason: 'replaced', remark: 'Entered again', at: new Date().toISOString(), by },
 				});
@@ -440,8 +439,7 @@ export class EDocsService {
 		const at = now.toISOString();
 		const active = await this.repo.findActive('eWayBill', transfer.id);
 		if (active)
-			await this.repo.replace({
-				...active,
+			await this.repo.change(active.id, {
 				status: 'cancelled',
 				cancellation: { reason: 'replaced', remark: 'Entered again', at, by },
 			});

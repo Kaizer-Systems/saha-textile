@@ -25,6 +25,7 @@ import {
 	EDocUnavailableError,
 	eWayBillActionsAt,
 	type EDocRepository,
+	type EDocumentChange,
 	type EWayBillGateway,
 	type MediaAssetRepository,
 	type StoragePort,
@@ -75,7 +76,7 @@ export class EWayBillActionsService {
 		@Inject(EDOC_REPOSITORY)
 		private readonly repo: Pick<
 			EDocRepository,
-			'findActive' | 'findActiveByOrder' | 'findById' | 'replace' | 'eWayBillsEnding'
+			'findActive' | 'findActiveByOrder' | 'findById' | 'change' | 'eWayBillsEnding'
 		>,
 		@Inject(EDocsService) private readonly edocs: Pick<EDocsService, 'automatic' | 'log' | 'eWayBillChanged'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
@@ -216,10 +217,14 @@ export class EWayBillActionsService {
 		});
 	}
 
-	/** Saves the record, logs a by-hand change, and tells the order or transfer holding its copy. */
+	/**
+	 * Saves what the action changed, logs a by-hand change, and tells the order or transfer holding its copy. The bill was
+	 * read before the e-way bill system answered, which takes seconds, so only the action's own fields are written: a
+	 * vehicle change and an extension at one moment both stay. A bill cancelled meanwhile stays cancelled.
+	 */
 	private async saved(
 		doc: EDocument,
-		next: EDocument,
+		change: EDocumentChange,
 		action: Action,
 		write: { byHand: boolean; remark: string; reason: string },
 		by: string,
@@ -227,7 +232,14 @@ export class EWayBillActionsService {
 		principal: AuthenticatedPrincipal | undefined,
 		where: { place: string | null; remainingKm: number | null },
 	): Promise<EWayBillActions> {
-		await this.repo.replace(next);
+		// The whole is judged first, so nothing is stored that the record can't be read back with.
+		EDocument.parse({
+			...doc,
+			...change,
+			...(change.partB ? { partB: { distanceKm: 0, ...doc.partB, ...change.partB } } : {}),
+		});
+		const next = await this.repo.change(doc.id, change);
+		if (!next) throw refuse(`ewb_${action}_closed:cancelled`);
 		if (write.byHand) await this.logged(doc, action, by, 'manual', true, null, null, null);
 		const part = next.partB;
 		await this.edocs.eWayBillChanged({
@@ -316,13 +328,17 @@ export class EWayBillActionsService {
 					}),
 				)
 			: null;
-		const next = EDocument.parse({
-			...doc,
-			partB,
-			validUntil: answer?.validUntil ?? write.validUntil ?? doc.validUntil,
-			portalPdfId: write.portalPdfId ?? doc.portalPdfId,
+		// The goods and how far they go are the bill's own: an extension saved meanwhile keeps its distance and validity.
+		const { mode, vehicleNo, transportDocNo, transportDocDate } = partB;
+		const change: EDocumentChange = {
+			partB: { mode, vehicleNo, transportDocNo, transportDocDate },
+			validUntil: answer?.validUntil ?? write.validUntil,
+			portalPdfId: write.portalPdfId ?? undefined,
+		};
+		return this.saved(doc, change, 'partB', write, by, now, principal, {
+			place: write.fromPlace,
+			remainingKm: null,
 		});
-		return this.saved(doc, next, 'partB', write, by, now, principal, { place: write.fromPlace, remainingKm: null });
 	}
 
 	/** EW3: a longer validity, from where the goods are now; by hand the portal's new date, connected the system's. */
@@ -362,13 +378,13 @@ export class EWayBillActionsService {
 				)
 			: null;
 		if (!answer && !write.validUntil) throw new BadRequestException(accountsRefusal('valid_until_needed'));
-		const next = EDocument.parse({
-			...doc,
-			partB,
+		const { mode, vehicleNo, transportDocNo, transportDocDate, distanceKm } = partB;
+		const change: EDocumentChange = {
+			partB: { mode, vehicleNo, transportDocNo, transportDocDate, distanceKm },
 			validUntil: answer ? answer.validUntil : write.validUntil,
-			portalPdfId: write.portalPdfId ?? doc.portalPdfId,
-		});
-		return this.saved(doc, next, 'extend', write, by, now, principal, {
+			portalPdfId: write.portalPdfId ?? undefined,
+		};
+		return this.saved(doc, change, 'extend', write, by, now, principal, {
 			place: write.place,
 			remainingKm: write.remainingKm,
 		});
@@ -388,11 +404,10 @@ export class EWayBillActionsService {
 			await this.send(doc, 'cancel', by, link, () =>
 				link.gateway.cancel(link.gstin, doc.ewbNumber as string, write.reason, write.remark),
 			);
-		const next = EDocument.parse({
-			...doc,
+		const change: EDocumentChange = {
 			status: 'cancelled',
 			cancellation: { reason: write.reason, remark: write.remark, at: now.toISOString(), by },
-		});
-		return this.saved(doc, next, 'cancel', write, by, now, principal, { place: null, remainingKm: null });
+		};
+		return this.saved(doc, change, 'cancel', write, by, now, principal, { place: null, remainingKm: null });
 	}
 }

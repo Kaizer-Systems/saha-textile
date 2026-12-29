@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { OrderSettings, TaxInvoice, type EDocCall, type EDocSettings, type EDocument } from '@saha-textile/contracts';
+import { EDocument, OrderSettings, TaxInvoice, type EDocCall, type EDocSettings } from '@saha-textile/contracts';
 import {
 	EDocUnavailableError,
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
 	type EDocSecrets,
+	type EDocumentChange,
 	EDocRefusedError,
 	type EInvoiceGateway,
 	type EInvoiceResult,
@@ -103,8 +104,9 @@ class MemoryEDocs implements EDocRepository {
 	async insert(d: EDocument) {
 		this.docs.push(d);
 	}
-	async replace(d: EDocument) {
-		this.docs = this.docs.map((x) => (x.id === d.id ? d : x));
+	async change(id: string, change: EDocumentChange) {
+		this.docs = this.docs.map((x) => (x.id === id ? EDocument.parse({ ...x, ...change }) : x));
+		return this.findById(id);
 	}
 	async list(f: EDocListFilter) {
 		const rows = this.docs.filter((d) => d.kind === f.kind);

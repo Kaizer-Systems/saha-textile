@@ -71,6 +71,7 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Admin invite                                | Invite, audit record                                                                            |
 | Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
 | Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
+| Draft product from a supplier's bill line   | Product, its variant, the supplier's code for it, audit record                                  |
 | Review moderation and edit                  | Review decision, product rating aggregate                                                       |
 | Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals     |
 | Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                        |

@@ -988,30 +988,38 @@ export class CatalogService {
 		return live.length;
 	}
 
-	/** Queues the products' search changes and sends them at once; what search refuses waits for the worker. */
+	/**
+	 * Queues the products' search changes and sends them at once; what search refuses waits for the worker. Copied value:
+	 * the products are read again here, once they are in the queue, so whatever was saved last goes out, also by somebody
+	 * else since the save that asks for it.
+	 */
 	private async sendToSearch(products: readonly Product[]): Promise<void> {
 		const outbox = this.searchOutbox;
 		const search = this.search;
 		if (!outbox || !search || !products.length) return;
-		const known = new Map(products.map((product) => [product.id, product]));
+		const ids = [...new Set(products.map((product) => product.id))];
+		let stored: Promise<Map<string, Product>> | null = null;
+		const readAgain = async () => {
+			const { items } = await this.products.list({ audience: 'admin', ids, page: 1, pageSize: ids.length });
+			return new Map(items.map((product) => [product.id, product]));
+		};
 		try {
 			const result = await requestSearchSync(
 				{
 					outbox,
-					// Every id below comes from `known`.
-					loadProduct: async (id) => known.get(id),
+					loadProduct: async (id) => (await (stored ??= readAgain())).get(id),
 					apply: async (live, removed) => {
 						await this.indexLive(live);
 						for (const id of removed) await search.removeProduct(id);
 					},
 					now: () => new Date(),
 				},
-				[...known.keys()],
+				ids,
 			);
 			if (result.failed) this.logger.warn(`Search update waits in the queue for ${result.failed} product(s)`);
 		} catch (error) {
-			// Even the queue is unreachable: the nightly check finds and repairs the difference.
-			this.logger.warn(`Search change not queued for ${[...known.keys()].join(', ')}: ${String(error)}`);
+			// Even the queue or the products are unreachable: what was queued waits, and the nightly check repairs the rest.
+			this.logger.warn(`Search change not queued for ${ids.join(', ')}: ${String(error)}`);
 		}
 	}
 

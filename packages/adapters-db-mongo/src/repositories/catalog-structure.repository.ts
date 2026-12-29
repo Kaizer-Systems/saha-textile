@@ -146,7 +146,8 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	}
 
 	/**
-	 * Repoints a placement and recomputes every descendant path.
+	 * Repoints a placement and recomputes every path that starts with its own. A second place of the same category, and
+	 * what stands under that one, has another path and stays where it is.
 	 *
 	 * One transactional operation, not a loop of updates: a move that failed halfway would
 	 * leave part of the tree pointing at the old path, which is both a broken menu and a
@@ -176,14 +177,17 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 			throw new Error('cycle: the new parent is a descendant of the placement being moved');
 		}
 
-		const descendants = await CategoryPlacementModel.find({ pathCategoryIds: placement.categoryId })
+		const holding = await CategoryPlacementModel.find({ pathCategoryIds: placement.categoryId })
 			.session(session ?? null)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
+		const own = placement.pathCategoryIds;
+		const descendants = holding.filter((row) => own.every((id, index) => row.pathCategoryIds[index] === id));
 
 		const basePathIds = parent ? [...parent.pathCategoryIds] : [];
 		const basePathSlugs = parent ? [...parent.pathSlugs] : [];
-		const cutIndex = placement.pathCategoryIds.indexOf(placement.categoryId);
+		// The path ends with the placed category itself.
+		const cutIndex = own.length - 1;
 
 		const moved: CategoryPlacement[] = [];
 		for (const descendant of descendants) {

@@ -4,7 +4,7 @@ wide: true
 description: Categories and their tree, the staff-only product tags, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -27,6 +27,7 @@ source_of_truth:
     - packages/contracts/src/product-tag.ts
     - packages/contracts/src/seo-redirect.ts
     - packages/contracts/src/category-placement.ts
+    - packages/core-domain/src/catalog/category-places.ts
 ---
 
 # Catalogue setup
@@ -61,6 +62,12 @@ A category is saved with any HSN, and warns when the code has no GST rate today:
 ### What a save does
 
 `POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category, syncs its placements and writes the audit line `catalog.category.save`, with the HSN and returnable changes in its details. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working.
+
+A category keeps the line of the categories above it (`ancestors`, `path`, `depth`), a copy of what the parents say. `categoryPlaces` in core works it out from `parentId` alone. A category given another parent takes every category under it along in the same transaction, so a product two or three levels down takes the delivery charges, zone prices, sales and coupons of its new parents as soon as the save commits. The save reads the tree inside its transaction and holds the parents it stands on, so two moves at the same moment never make a circle: the second one starts from what the first saved, and is refused when it would put a category under itself.
+
+Only the main place moves. A place under **Also appears under** stays where it is, with what stands under it, until that parent is taken off the list. A save compares the main place with the category itself, so a place that stands wrong is put right by opening the category and saving it with the right parent.
+
+What else holds a category's place follows by a queue asked for in the same transaction: the search entries of the products in the moved categories, and the [Insights](./insights.md) rows of the orders that sold from them. The search words and sale prices the API keeps in memory are read again after the commit.
 
 A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 

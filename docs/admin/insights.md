@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -53,8 +53,8 @@ flowchart LR
 ```
 
 - `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. `buildCreditRows(notes, sales)` is pure in the same way. A changed order's rows are written in place by their ids, and rows of lines that have left it are removed by `dims.orderId`.
-- Each summary row is a copy that follows its sources by a queued refresh. Whatever saves an order, a payment, a return, a credit note, a debit note, a refund voucher or a payment dispute adds the order to the list of changed orders, `insightOrderChanges`, in the same transaction (`withOrderListed` in `packages/adapters-db-mongo/src/repositories/insight-order-changes.ts`). The order itself is not touched, so its revision stands. A change to an order of any age is seen, and a change that is saved late is listed late: no clock is compared.
-- A refresh works the list off in batches. For each batch it reads the list rows of the orders, reads the orders and what they are worked out from, and then, in one transaction, deletes exactly those list rows and writes the summary rows. A list row can be deleted once only, so two refreshes at once never write one order twice, and a slow refresh never writes an older reading over a newer one: it gives its rows up and reads the list again.
+- Each summary row is a copy that follows its sources by a queued refresh. Whatever saves an order, a payment, a return, a credit note, a debit note, a refund voucher or a payment dispute adds the order to the list of changed orders, `insightOrderChanges`, in the same transaction (`withOrderListed` in `packages/adapters-db-mongo/src/repositories/insight-order-changes.ts`). A category given another parent lists the orders that sold from it and from the categories under it (`categoriesMoved`), so what sold before the move is counted where the category stands now. The order itself is not touched, so its revision stands. A change to an order of any age is seen, and a change that is saved late is listed late: no clock is compared.
+- A refresh works the list off in batches. For each batch it reads the list rows of the orders, reads the orders and what they are worked out from, the category tree included, and then, in one transaction, deletes exactly those list rows and writes the summary rows. A list row can be deleted once only, so two refreshes at once never write one order twice, and a slow refresh never writes an older reading over a newer one: it gives its rows up and reads the list again.
 - The worker's `insights-refresh` job runs every two minutes. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
 - `insights-nightly` first lists every order placed or saved in the last 35 days and every paid order that has no rows at all (written by something other than the app's own stores, such as an import or a back-dated order), then works the list off. It also removes the rows of orders that have been deleted. Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
 - A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows that hold a State in words where its code is known are corrected by **Rebuild the figures**.

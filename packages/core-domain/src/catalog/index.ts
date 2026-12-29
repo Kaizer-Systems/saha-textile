@@ -14,6 +14,7 @@ export * from './variant-matrix';
 export * from './cart-line';
 export * from './search-analytics';
 export * from './review-author';
+export * from './category-places';
 export * from './search-terms';
 export * from './product-tags';
 export * from './ist-time';

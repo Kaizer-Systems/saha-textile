@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -63,20 +63,21 @@ sequenceDiagram
 
 Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                                    | Records that commit together                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Signup finalisation                         | Customer, password credential, provider identity                                            |
-| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                          |
-| Customer soft delete and restore            | Status change, provider release, audit record                                               |
-| Admin invite                                | Invite, audit record                                                                        |
-| Product save and discontinuation            | Product, variants, redirect for a changed address                                           |
-| Review moderation and edit                  | Review decision, product rating aggregate                                                   |
-| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals |
-| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                    |
-| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself |
-| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                   |
-| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                    |
-| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage  |
+| Workflow                                    | Records that commit together                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Signup finalisation                         | Customer, password credential, provider identity                                                |
+| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                              |
+| Customer soft delete and restore            | Status change, provider release, audit record                                                   |
+| Admin invite                                | Invite, audit record                                                                            |
+| Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
+| Category save                               | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
+| Review moderation and edit                  | Review decision, product rating aggregate                                                       |
+| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals     |
+| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                        |
+| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself     |
+| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                       |
+| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                        |
+| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage      |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 

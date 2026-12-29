@@ -1,9 +1,10 @@
 import type { Category } from '@saha-textile/contracts';
-import type { CategoryRepository } from '@saha-textile/core-domain';
+import type { CategoryPlace, CategoryRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import { toCategory } from '../mappers';
 import { type CategoryDoc, CategoryModel } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
+import { categoriesMoved } from './insight-order-changes';
 
 export class MongoCategoryRepository implements CategoryRepository {
 	async findById(id: string): Promise<Category | null> {
@@ -21,8 +22,14 @@ export class MongoCategoryRepository implements CategoryRepository {
 		return docs.map(toCategory);
 	}
 
-	async tree(): Promise<Category[]> {
-		const docs = await CategoryModel.find().sort({ depth: 1, displayOrder: 1 }).lean<CategoryDoc[]>().exec();
+	async tree(context?: TransactionContext): Promise<Category[]> {
+		// Only by the context given, never by the step that happens to run: the sale prices and the search words keep
+		// what they read here for everybody, and may be read again in the middle of any step.
+		const docs = await CategoryModel.find()
+			.sort({ depth: 1, displayOrder: 1 })
+			.session(context ? (sessionFrom(context) ?? null) : null)
+			.lean<CategoryDoc[]>()
+			.exec();
 		return docs.map(toCategory);
 	}
 
@@ -36,6 +43,25 @@ export class MongoCategoryRepository implements CategoryRepository {
 			.lean<CategoryDoc>()
 			.exec();
 		return toCategory(doc as CategoryDoc);
+	}
+
+	async hold(ids: readonly string[], context?: TransactionContext): Promise<void> {
+		// Nothing of the category itself changed, so the time of its last change stays.
+		await CategoryModel.updateMany(
+			{ _id: { $in: [...ids] } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(context), timestamps: false },
+		).exec();
+	}
+
+	async savePlaces(places: readonly CategoryPlace[], context?: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		for (const { id, ancestors, path, depth } of places)
+			await CategoryModel.updateOne({ _id: id }, { $set: { ancestors, path, depth } }, { session }).exec();
+		await categoriesMoved(
+			places.map((place) => place.id),
+			session,
+		);
 	}
 
 	async deleteById(id: string): Promise<void> {

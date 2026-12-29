@@ -12,6 +12,7 @@ import {
 	checkCredit,
 	checkRequestAmount,
 	checkSetOff,
+	couponLineReason,
 	couponRefusal,
 	currentRequest,
 	derivePaymentStatus,
@@ -815,7 +816,7 @@ const lines: CouponLine[] = [
 	{
 		lineId: 'l1',
 		productId: 'p1',
-		categoryIds: ['cat_silk'],
+		categoryPaths: [['cat_silk']],
 		tagIds: ['ptag_puja', 'ptag_slow'],
 		amountINR: 10_000,
 		onSale: false,
@@ -824,7 +825,7 @@ const lines: CouponLine[] = [
 	{
 		lineId: 'l2',
 		productId: 'p2',
-		categoryIds: ['cat_cotton'],
+		categoryPaths: [['cat_cotton']],
 		tagIds: ['ptag_puja'],
 		amountINR: 5_000,
 		onSale: true,
@@ -889,11 +890,55 @@ describe('coupon engine (OD4 + stacking)', () => {
 		expect(Object.fromEntries(reasons.map((row) => [row.lineId, row.reason]))).toEqual(left);
 	});
 
+	/**
+	 * 10% off for categories, on a ₹10,000 saree and a ₹5,000 one. Silk stands under Sarees, Kanjivaram under Silk; the
+	 * line of each category a product is filed in runs from it up to the top.
+	 */
+	const SAREES = ['cat_saree'];
+	const SILK = ['cat_silk', ...SAREES];
+	const KANJIVARAM = ['cat_kanjivaram', ...SILK];
+	it.each<[string, string[], boolean, string[][], string[][], number]>([
+		['only what is filed in it, its sub-categories left out', ['cat_silk'], false, [SILK], [KANJIVARAM], 1_000],
+		[
+			'what is filed in it or under it, its sub-categories included',
+			['cat_silk'],
+			true,
+			[SILK],
+			[KANJIVARAM],
+			1_500,
+		],
+		['nothing filed above it, either way', ['cat_silk'], true, [SILK], [SAREES], 1_000],
+		['a product filed in it and in one under it', ['cat_silk'], false, [KANJIVARAM, SILK], [KANJIVARAM], 1_000],
+		['each of the categories it names', ['cat_saree', 'cat_kanjivaram'], false, [SILK], [KANJIVARAM], 500],
+		['nothing when only products under it are in the bag', ['cat_saree'], false, [SILK], [KANJIVARAM], 0],
+	])('covers %s', (_name, categoryIds, includeSubcategories, first, second, amountINR) => {
+		const bag: CouponLine[] = [
+			{ ...(lines[0] as CouponLine), categoryPaths: first },
+			{ ...(lines[1] as CouponLine), categoryPaths: second, onSale: false },
+		];
+		const scope = { kind: 'categories' as const, categoryIds, includeSubcategories };
+		const run = applyCoupons([coupon({ scope })], bag, contexts('c1'));
+		expect(run.applied[0]?.amountINR ?? 0).toBe(amountINR);
+		expect(run.refused.map((row) => row.refusal)).toEqual(amountINR ? [] : ['nothingEligible']);
+		// What it takes nothing off says so by itself, one product at a time.
+		for (const row of run.applied[0]?.lines ?? [])
+			expect(row.reason).toBe(row.amountINR ? 'applied' : 'notInScope');
+	});
+
+	it('covers a set by the category the set itself is filed in, never through its pieces', () => {
+		const set: CouponLine = { ...(lines[0] as CouponLine), categoryPaths: [KANJIVARAM], isSet: true };
+		const silk = (includeSubcategories: boolean) =>
+			coupon({ scope: { kind: 'categories', categoryIds: ['cat_silk'], includeSubcategories } });
+		expect(couponLineReason(silk(true), set)).toBe('applied');
+		expect(couponLineReason(silk(false), set)).toBe('notInScope');
+		expect(couponLineReason(silk(false), { ...set, categoryPaths: [SILK] })).toBe('applied');
+	});
+
 	it('takes sets like any product, and leaves every set out when its switch is off, whatever the scope', () => {
 		const set: CouponLine = {
 			lineId: 'l3',
 			productId: 'set1',
-			categoryIds: ['cat_silk'],
+			categoryPaths: [['cat_silk']],
 			tagIds: [],
 			amountINR: 20_000,
 			onSale: false,

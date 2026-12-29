@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -34,6 +34,7 @@ A coupon has a **code**, a **kind** and rules for what it covers and who may use
 A discount never touches the delivery charge, and never takes a piece below ₹0. Several rules shape what counts as eligible:
 
 - **Pieces already on sale** are left out unless the coupon includes them (**Include pieces already on sale**).
+- **Categories** cover the products filed in them, and those filed in a category under them while **Include sub-categories** is ticked. Unticked, a product counts only when one of its own categories is picked. A set counts by the categories the set itself is filed in.
 - **Sets (bundles)** take the coupon like any product, shared over their pieces, unless **Sets (bundles)** is off.
 - Lines priced by a business zone take the coupon only when **Usable on zone prices** is on. It is off by default.
 - **Minimum order** is counted on the eligible pieces, before delivery.

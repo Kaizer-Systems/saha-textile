@@ -23,7 +23,7 @@ import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
  * rules (a price changed without Change prices; a product put live, taken off the shop or hidden without its
  * permission) and its checks that a live product can still be sold and invoiced (no selling price; a code with no GST rate,
- * or none), a category that is gone, or can't be deleted while others also appear under it, a product tag that has a name
+ * or none), a category that is gone, or can't be deleted while categories or products are still in it, a product tag that has a name
  * already taken, was changed by someone else first, or is gone, and a saved order setting that cannot be read, so what
  * needs it waits. The place guard's refusals are found by `placeRefusalKey`.
  */
@@ -36,7 +36,9 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	addon_template_in_use: 'prod_problem_addon_template_in_use',
 	addon_template_missing: 'prod_problem_addon_template_missing',
 	product_category_missing: 'prod_problem_product_category_missing',
+	category_has_children: 'prod_problem_category_has_children',
 	category_is_second_parent: 'prod_problem_category_is_second_parent',
+	category_has_products: 'prod_problem_category_has_products',
 	product_tag_not_found: 'prod_problem_product_tag_not_found',
 	product_tag_name_taken: 'prod_problem_product_tag_name_taken',
 	product_tag_changed: 'prod_problem_product_tag_changed',

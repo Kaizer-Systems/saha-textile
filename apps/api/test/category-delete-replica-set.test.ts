@@ -180,7 +180,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 				const child = await added('Child');
 				return { name: () => save(child, 'Child', { parentId: id }), after: () => addresses(child) };
 			},
-			keeps: 'Move or delete its child categories first',
+			keeps: 'category_has_children',
 			refused: 'The parent category does not exist',
 			named: () => [`main parent-${round}/child-${round}`],
 			without: () => [`main child-${round}`],
@@ -206,7 +206,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 					after: async () => (await product(saree)).categoryIds.map((at) => (at === id ? 'it' : 'home')),
 				};
 			},
-			keeps: 'Move its products to another category first',
+			keeps: 'category_has_products',
 			refused: 'product_category_missing',
 			named: () => ['home', 'it'],
 			without: () => ['home'],
@@ -220,7 +220,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 					after: async () => (await product(set)).categoryIds.map(() => 'it'),
 				};
 			},
-			keeps: 'Move its products to another category first',
+			keeps: 'category_has_products',
 			refused: 'product_category_missing',
 			named: () => ['it'],
 			without: () => [],
@@ -245,7 +245,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 					},
 				};
 			},
-			keeps: 'Move its products to another category first',
+			keeps: 'category_has_products',
 			refused: 'category_not_found',
 			named: () => ['product', 'code', 'variant'],
 			without: () => [],
@@ -325,7 +325,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 		const silk = await added('Silk', { ...second, displayOrder: 1 });
 		const cotton = await added('Cotton', { ...second, displayOrder: 2 });
 		const child = await added('Child', { parentId: id });
-		expect(await refusal(remove(id))).toBe('Move or delete its child categories first');
+		expect(await refusal(remove(id))).toBe('category_has_children');
 		await remove(child);
 		await expect(remove(id)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_is_second_parent', params: { names: 'Silk, Cotton' } }] },

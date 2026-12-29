@@ -77,9 +77,9 @@ A parent that is not there refuses the save, under **Parent** as well as under *
 
 `DELETE /admin/catalog/categories/:id` is refused, in this order, while:
 
-1. the category has child categories ("Move or delete its child categories first");
+1. the category has child categories (`category_has_children`);
 2. other categories also appear under it (`category_is_second_parent`). Their main parent is another one, so the message names them: open each and take this category off **Also appears under**;
-3. products of any status are filed in it ("Move its products to another category first").
+3. products of any status are filed in it (`category_has_products`).
 
 Its places in the menu, the category and the audit line `catalog.category.delete` go in one transaction, which looks for all three inside itself. Whatever names a category holds it in its own transaction: a category put under it, a product newly filed in it by its form, by a set's page, by a copy or from a line of a supplier's bill. At the same moment as a deletion only the first of the two goes through. A product's form or a set's page is then refused with `product_category_missing`, a draft made from a bill's line is not made, and a copy leaves the category out. A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other.
 

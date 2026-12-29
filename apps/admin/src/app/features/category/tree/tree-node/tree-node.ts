@@ -68,7 +68,7 @@ export class TreeNode {
 				void this.router.navigateByUrl(post ? '/blog/category' : '/category');
 			},
 			error: (error: unknown) => {
-				// A refusal with words of its own (the categories it is still named in) has been said in them.
+				// A refusal with words of its own (what is still in it) has been said in them.
 				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
 			},
 		});

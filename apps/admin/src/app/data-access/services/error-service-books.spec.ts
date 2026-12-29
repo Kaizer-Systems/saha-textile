@@ -86,7 +86,7 @@ describe('the error notice for a books refusal', () => {
 		).toBe(`${words['date_field_purchasePayment_paidOn']} ${DAY_REFUSED_SAID[lang]}`);
 	});
 
-	it.each(['en', 'bn'] as const)('says which categories keep one from being deleted, in %s', (lang) => {
+	it.each(['en', 'bn'] as const)('says what keeps a category from being deleted, in %s', (lang) => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
 		const words = speak(lang);
@@ -99,7 +99,8 @@ describe('the error notice for a books refusal', () => {
 		expect(refused).toBe(words['prod_problem_category_is_second_parent']!.replace('{{names}}', names));
 		// It names the field as its form does.
 		expect(refused).toContain(`“${words['also_appears_under']}”`);
-		expect(said('product_category_missing')).toBe(words['prod_problem_product_category_missing']);
+		for (const code of ['category_has_children', 'category_has_products', 'product_category_missing'])
+			expect(said(code)).toBe(words[`prod_problem_${code}`]);
 	});
 
 	it('names a country we don’t offer in the page’s language', () => {

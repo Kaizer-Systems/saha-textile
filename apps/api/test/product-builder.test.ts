@@ -596,7 +596,9 @@ describe('TaxonomyService', () => {
 		const { service, categories, placements, products } = repositories();
 		await expect(service.deleteCategory('nope', null)).rejects.toBeInstanceOf(NotFoundException);
 		rows = [category(), category({ id: 'cat_2', slug: 'two', parentId: 'cat_1' })];
-		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('child categories');
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_has_children' }] },
+		});
 		// Its main parent is another one, or none: named by its English name.
 		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
 		const own = spots;
@@ -608,7 +610,9 @@ describe('TaxonomyService', () => {
 		// One whose own category is gone is nobody's to take off, so it stops nothing.
 		rows = [category()];
 		products.anyInCategory.mockResolvedValueOnce(true);
-		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('its products');
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_has_products' }] },
+		});
 		await service.deleteCategory('cat_1', 'adm_1');
 		expect(placements.deleteById).toHaveBeenCalledWith('plc_1', TX);
 		expect(categories.deleteById).toHaveBeenCalledWith('cat_1');

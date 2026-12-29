@@ -393,7 +393,9 @@ export class TaxonomyService {
 			const row = tree.find((category) => category.id === id);
 			if (!row) throw new NotFoundException(`Category not found: ${id}`);
 			if (tree.some((category) => category.parentId === id))
-				throw new BadRequestException('Move or delete its child categories first');
+				throw new BadRequestException(
+					codedRefusal('category_has_children', 'Move or delete its child categories first', 'id'),
+				);
 			// Not among its child categories: their main parent is another one.
 			const second = (await this.placements.listChildren(id, 'admin')).filter((place) => !place.isCanonical);
 			const names = namesInWords(
@@ -408,7 +410,9 @@ export class TaxonomyService {
 					}),
 				);
 			if (await this.products.anyInCategory(id, context))
-				throw new BadRequestException('Move its products to another category first');
+				throw new BadRequestException(
+					codedRefusal('category_has_products', 'Move its products to another category first', 'id'),
+				);
 			for (const placement of await this.placements.listForCategory(id)) {
 				await this.placements.deleteById(placement.id, context);
 			}

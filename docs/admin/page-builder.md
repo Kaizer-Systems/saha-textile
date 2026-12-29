@@ -4,7 +4,7 @@ wide: true
 description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the registered page type.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/contracts/src/page-builder.ts
     - packages/core-domain/src/page-builder/registry.ts
@@ -95,6 +95,17 @@ Choosing works both ways. Inside the frame each section carries its id (`data-pb
 `GET /storefront/pages/:type/layout?locale=` answers the revision the schedule shows now, for one language. Until a switch someone made with Go Live or Put back is showing, the answer is empty and Home draws its fixed page, which is also the fallback and the super admin's safe mode; "Today's home page", put on the schedule by the release step, does not count until then. The `storefront.pageBuilder` setting switches a page on by hand (the shop's end-to-end tests use it). The answer's `refreshAt` is the next switch, so the change shows at its start.
 
 With the switch on, Home draws `app-page-layout`: the first section at once, with the page's one early picture; every later section in its own `@defer (hydrate on viewport)` block. A piece with two or more pictures is the builder's slider: the browser's scroll-snap moves it, every picture is in the page once, and one control pill sits inside the picture with pause first, previous, a bar per picture and next (no arrows on phones; compact in the corner on short screens). It turns by itself only when the visitor has not asked for less motion, and stops while hovered or focused.
+
+**Product rows.** Every source is drawn with the same row and cards:
+
+| Products from                                | Cards come from                      | Which products                                                                                |
+| -------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| New arrivals, Bestsellers, On sale, Featured | `GET /catalog/home`, shared by pages | the home page's own rows                                                                      |
+| A category                                   | the layout answer (`products`)       | live products shown on the shop, filed in the category or anywhere under it, newest first     |
+| A tag                                        | the layout answer (`products`)       | live products shown on the shop that carry the tag, newest first                              |
+| Products I choose                            | the layout answer (`products`)       | the products named, in the order they were given; one that is not on the shop now is left out |
+
+`PageBuilderService.withRowCards` reads the cards of the last three kinds with `CatalogPublicService.rowCards`, in the page's language, so the shop asks once for the whole page and its server draws the rows. The preview of a draft goes the same way. A row by tag comes with its products only: the answer never names the tag, which is for staff. With **Leave out sold-out products** on, a row by category or tag looks through the newest 96 products, so it may show fewer cards than it asks for; the four shared rows show the home page's rows whatever that switch says. A row with no products is not drawn, and a row that can't be read is logged and left out while the rest of the page is answered. Neither the builder nor Go Live checks that the category, tag or products of a row still exist.
 
 ## API
 

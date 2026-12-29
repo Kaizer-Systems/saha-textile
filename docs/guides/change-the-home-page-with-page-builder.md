@@ -3,7 +3,7 @@ title: Change the home page with Page Builder
 description: Make a new layout of the shop's home page, arrange its sections and pictures, preview it at every screen size, pass the Go Live checks, put it live at once or on a schedule, and put the earlier layout back.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 search_keywords: page builder home page layout new layout template section banner arrangement promo banners product row recently viewed youtube videos blog posts newsletter outline add section slider pictures alt text link word colour backing preview screen size go live schedule ask for review put back cancel switch safe mode history bring back saved blocks page settings search title main heading
 source_of_truth:
     - apps/admin/src/app/features/page-builder
@@ -91,7 +91,7 @@ Click a section in the outline, or click it in the preview. Its settings open wi
 
 - **A banner section.** Choose the **Arrangement**, and what phones held upright do with the side pictures: show them below the main picture side by side, show a row to swipe, or leave them out. For each piece press **Add pictures** and choose from Media, up to 10. Two or more pictures make the piece a **Slider**: set the **Seconds a picture** stays, the **Controls** and what happens **After the last picture**.
 - **Each picture's words and link.** Press **This picture's words and link** on a picture. Write the **Heading**, the **Subheading** and the **Button label** for each language, the **Alt text** that describes the picture, and the **Link** (a shop address starting with `/`, or an `https` address). Choose **Where the words sit** from nine spots, the **Word colour** and the **Backing behind the words**. Switch **Image contains text** on when the picture itself carries its words; the word fields are then hidden, and the words are repeated in the **Alt text**. Tick **Decorative** for a pattern or divider that screen readers should skip. **Show from** and **Show until** limit a picture to some dates.
-- **A product row.** Write the **Title**, choose **Products from** (**New arrivals**, **Bestsellers**, **On sale**, **Featured**, **A category**, **A tag** or **Products I choose**), set **Cards in the row (4–12)** and tick **Leave out sold-out products** if you want that.
+- **A product row.** Write the **Title**, choose **Products from** (**New arrivals**, **Bestsellers**, **On sale**, **Featured**, **A category**, **A tag** or **Products I choose**), set **Cards in the row (4–12)** and tick **Leave out sold-out products** if you want that. For the last three, write the ID under **Category ID**, **Tag ID** or **Product IDs, in order**. A category shows what is filed in it or anywhere under it, a tag shows the products that carry it, both newest first; the products you choose show in the order you write them. Only products on the shop are shown, and a row with none is not drawn, so look at the preview before you go live.
 
 Under a picture's fields, **How the words read on this picture** shows the picture with nine boxes drawn over it, for the computer version and the phone version. A shaded box is a place where the words would be hard to read. If the box your words sit in is shaded, press one of the choices under **Fix it with** (another colour, or a backing) or under **Or move the words to**.
 

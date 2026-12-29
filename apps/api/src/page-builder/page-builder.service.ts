@@ -612,7 +612,8 @@ export class PageBuilderService {
 
 	/**
 	 * A revision as the shop draws it in one language: every picture resolved to its stored version, the products of its
-	 * rows by category, by tag or picked, and the next moment the answer may change. Shared by the live page and the preview of a draft (step 6).
+	 * rows by category, by tag or picked, and the next moment the answer may change. Shared by the live page and the
+	 * preview of a draft (step 6).
 	 */
 	async drawn(
 		pageType: PageTypeKey,

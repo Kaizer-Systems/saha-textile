@@ -160,11 +160,12 @@ ProductSchema.index({ status: 1 });
 // Public listings always filter on status first, then narrow by category/recency. Each holds the list's own order to its
 // end (products of one moment stand by their id), so no page is sorted in memory; the last is the whole list.
 ProductSchema.index({ status: 1, categoryIds: 1, createdAt: -1, _id: 1 });
-ProductSchema.index({ status: 1, tags: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, featured: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, onSale: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, insightBadges: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ createdAt: -1, _id: 1 });
+// A page's product row by tag (Page Builder): the newest live products under a tag, however many products carry it.
+ProductSchema.index({ status: 1, tags: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, slug: 1 });
 // The Worklist reads which HSN codes are on sale from the index alone, then the few products under one with no GST rate.
 ProductSchema.index({ status: 1, hsnCode: 1 });

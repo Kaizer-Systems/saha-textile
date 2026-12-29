@@ -233,6 +233,25 @@ describe.skipIf(!hasMongoEnv())('product tags (integration, rs0)', () => {
 			expect(await products.storedCategoryIds('gone')).toEqual([]);
 		});
 
+		it('answers a page’s row by tag with what a shopper may see, newest first', async () => {
+			await put(
+				ProductModel,
+				product('old', { tags: ['t1'], status: 'live', createdAt: new Date(AT), updatedAt: new Date(NOW) }),
+				product('new', {
+					tags: ['t2', 't1'],
+					status: 'live',
+					createdAt: new Date(NOW),
+					updatedAt: new Date(NOW),
+				}),
+				product('hidden', { tags: ['t1'], status: 'live', showOnShop: false }),
+				product('draft', { tags: ['t1'], status: 'draft' }),
+				product('other', { tags: ['t2'], status: 'live' }),
+			);
+			const row = { audience: 'admin', status: 'live', shop: 'shown', tagIds: ['t1'] } as const;
+			expect(ids((await products.list(row)).items)).toEqual(['new', 'old']);
+			expect((await products.list({ ...row, tagIds: ['gone'] })).items).toEqual([]);
+		});
+
 		it('counts the products on a measurement form, and names live ones whose form is gone', async () => {
 			const madeToMeasure = [
 				{ code: 'blouse', label: { en: 'Blouse' }, role: 'stitching', terms: [{ requiresMeasurements: true }] },

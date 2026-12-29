@@ -16,6 +16,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/page-layout.repository.ts
     - packages/adapters-db-mongo/src/migrations/todays-home-page.ts
     - apps/api/src/page-builder/page-builder.service.ts
+    - apps/api/src/page-builder/page-row-notes.ts
     - apps/api/src/page-builder/page-builder.controller.ts
 ---
 
@@ -105,7 +106,14 @@ With the switch on, Home draws `app-page-layout`: the first section at once, wit
 | A tag                                        | the layout answer (`products`)       | live products shown on the shop that carry the tag, newest first                              |
 | Products I choose                            | the layout answer (`products`)       | the products named, in the order they were given; one that is not on the shop now is left out |
 
-`PageBuilderService.withRowCards` reads the cards of the last three kinds with `CatalogPublicService.rowCards`, in the page's language, so the shop asks once for the whole page and its server draws the rows. The preview of a draft goes the same way. A row by tag comes with its products only: the answer never names the tag, which is for staff. With **Leave out sold-out products** on, a row by category or tag looks through the newest 96 products, so it may show fewer cards than it asks for. The four shared rows leave their sold-out products out in the shop's own row (`pb-product-row.ts`), from the home page's 12 newest cards of that kind, so they may be shorter too. A row with no products is not drawn, and a row that can't be read is logged and left out while the rest of the page is answered. Neither the builder nor Go Live checks that the category, tag or products of a row still exist.
+`PageBuilderService.withRowCards` reads the cards of the last three kinds with `CatalogPublicService.rowCards`, in the page's language, so the shop asks once for the whole page and its server draws the rows. The preview of a draft goes the same way. A row by tag comes with its products only: the answer never names the tag, which is for staff. With **Leave out sold-out products** on, a row by category or tag looks through the newest 96 products, so it may show fewer cards than it asks for. The four shared rows leave their sold-out products out in the shop's own row (`pb-product-row.ts`), from the home page's 12 newest cards of that kind, so they may be shorter too. A row with no products is not drawn, and a row that can't be read is logged and left out while the rest of the page is answered.
+
+The layout answer to the builder carries `rowNotes` (`PageRowNotes`, `rowNoteFor` in the admin): one note for each visible product row of the saved draft with something to say. They only show; they never hold Go Live and are not counted in the number to fix.
+
+- **The outline** says beneath the row's name why the shop does not draw it: nothing is chosen for it, what it names does not exist any more, there are no orders to pick bestsellers from, it has no product to show, or all of it is sold out while **Leave out sold-out products** is on. A row that is drawn but names something missing says how many.
+- **The settings** say it for each one, under the IDs: nothing has that ID (deleted, or typed wrong), or the product or category is off the shop. A product off the shop is left out of the row; a category off the shop still gives its products that are on it.
+
+A note belongs to the saved draft, so a row whose source, IDs or sold-out switch was just changed has none until the change is saved. A tag that a layout's row uses can't be deleted ([Tags](./catalogue-setup.md#tags)). A category or product can be deleted, or taken off the shop, while a row names it: then these notes say so.
 
 ## API
 

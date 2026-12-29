@@ -84,6 +84,7 @@ import {
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { gone, movedOn, notYours } from './page-builder-refusals';
+import { PageRowNotes } from './page-row-notes';
 
 const WHOLE_PAGE = 'page';
 
@@ -151,6 +152,9 @@ export class PageBuilderService {
 		@Optional()
 		@Inject(CatalogPublicService)
 		private readonly catalog: Pick<CatalogPublicService, 'rowCards'> | null = null,
+		@Optional()
+		@Inject(PageRowNotes)
+		private readonly notes: Pick<PageRowNotes, 'of'> | null = null,
 	) {}
 
 	/** P1: every registered page type, with what shows now and the next switch. */
@@ -367,7 +371,7 @@ export class PageBuilderService {
 		return this.layoutView(layout.id);
 	}
 
-	/** A layout open in the builder: its draft, what holds its Go Live, what Add section offers and who is editing. */
+	/** A layout open in the builder: its draft, what holds its Go Live, what to say of its rows, and who is editing. */
 	async layoutView(id: string, viewer: string | null = null, now = new Date()): Promise<AdminLayoutView> {
 		const layout = await this.requireLayout(id);
 		const held = await this.layouts.currentLock(id, new Date(now.getTime() - LOCK_MS).toISOString());
@@ -382,6 +386,7 @@ export class PageBuilderService {
 			updatedByName: await this.adminName(layout.updatedBy),
 			allowedSections: [...(rules?.slots['main'] ?? [])],
 			lock: held ? await this.lockView(held, viewer) : null,
+			rowNotes: this.notes ? await this.notes.of(sections) : [],
 		};
 	}
 

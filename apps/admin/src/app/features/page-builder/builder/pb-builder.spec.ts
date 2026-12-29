@@ -81,7 +81,10 @@ function setup(options: Options = {}) {
 		providers: [
 			{ provide: PageBuilderGateway, useValue: gateway },
 			{ provide: ToastrService, useValue: toastr },
-			{ provide: TranslocoService, useValue: { translate: t } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: t, getActiveLang: () => 'en', getTranslation: () => ({}) },
+			},
 			{ provide: NgbModal, useValue: modals },
 			{ provide: Router, useValue: router },
 			{ provide: ActiveLanguages, useValue: { list: () => options.locales ?? ['en', 'bn'] } },
@@ -130,6 +133,39 @@ describe('the page builder: opening a layout (B1, E4, FX-23)', () => {
 		]);
 		await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
 		expect(gateway.lock).toHaveBeenCalledTimes(2);
+	});
+
+	it('says beneath a product row why the shop does not draw it, or how much of it is missing (FX-12)', async () => {
+		const row = (id: string, source: string, ...sourceIds: string[]) =>
+			section(id, 'product_row', { source, sourceIds, leaveOutSoldOut: true });
+		const best = { sectionId: 's1', notDrawn: 'no_orders', missing: [] };
+		const mine = {
+			sectionId: 's2',
+			notDrawn: null,
+			missing: [
+				{ id: 'p1', name: 'Red silk', why: 'off_shop' },
+				{ id: 'p2', name: null, why: 'gone' },
+			],
+		};
+		const { c } = setup({
+			start: view({
+				draft: {
+					id: 'rev_1',
+					number: 3,
+					sections: [row('s1', 'bestsellers'), row('s2', 'picked', 'p1', 'p2'), row('s3', 'featured')],
+				},
+				rowNotes: [best, mine],
+			}),
+		});
+		await settle();
+		const said = () => c.sections().map((one) => c.rowNote(one));
+		expect(said()).toEqual(['pb_row_off_no_orders', 'pb_row_missing_other(2)', '']);
+		// The chosen row's note goes to its settings; none of this counts as something to fix before Go Live.
+		expect(c.selectedNote()).toBe(best);
+		expect(c.problemCount()).toBe(1);
+		// Another source on screen waits for its own save.
+		c.updateSection({ ...c.sections()[0], source: 'featured' } as unknown as PageSection);
+		expect(c.selectedNote()).toBeNull();
 	});
 
 	it('reads the defaults for a page with no type, id, draft or language', async () => {

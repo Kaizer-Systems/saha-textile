@@ -104,6 +104,14 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		expect(out).toHaveLength(1);
 	});
 
+	it('takes what the API said of the row, and none until it has answered', () => {
+		const { c, fixture } = form(newSection('product_row', []));
+		expect(c.note()).toBeNull();
+		const note = { sectionId: 'product_row', notDrawn: null, missing: [] };
+		fixture.componentRef.setInput('note', note);
+		expect(c.note()).toBe(note);
+	});
+
 	it('reads and writes picked product ids, capped at the card limit', () => {
 		const { c, last } = form({ ...newSection('product_row', []), sourceIds: ['p1', 'p2'] } as PageSection);
 		expect(c.idsText()).toBe('p1, p2');

@@ -650,6 +650,25 @@ export const LayoutLock = z.object({
 });
 export type LayoutLock = z.infer<typeof LayoutLock>;
 
+/**
+ * Why the shop draws none of a product row now: it names nothing, nothing it names exists, there are no orders to pick
+ * bestsellers from, nothing in it is on the shop, or all of it is sold out and the row leaves that out.
+ */
+export const RowNotDrawn = z.enum(['nothing_chosen', 'gone', 'no_orders', 'nothing_on_shop', 'sold_out']);
+export type RowNotDrawn = z.infer<typeof RowNotDrawn>;
+
+/** A category, tag or picked product a row names that is not there (deleted, or never was) or is off the shop now. */
+export const RowMissing = z.object({ id: z.string(), name: z.string().nullable(), why: z.enum(['gone', 'off_shop']) });
+export type RowMissing = z.infer<typeof RowMissing>;
+
+/** What the builder says of one product row: shown to whoever edits the layout, and never a hold on Go Live. */
+export const RowNote = z.object({
+	sectionId: z.string(),
+	notDrawn: RowNotDrawn.nullable(),
+	missing: z.array(RowMissing),
+});
+export type RowNote = z.infer<typeof RowNote>;
+
 /** `GET /admin/page-builder/layouts/:id` — a layout open in the builder, with what holds its Go Live. */
 export const AdminLayoutView = z.object({
 	layout: PageLayout,
@@ -660,6 +679,8 @@ export const AdminLayoutView = z.object({
 	allowedSections: z.array(SectionType).default([]),
 	/** Who is editing it now, if anyone (E4). */
 	lock: LayoutLock.nullable().default(null),
+	/** The draft's product rows with something to say (FX-12); an older API sends none. */
+	rowNotes: z.array(RowNote).optional(),
 });
 export type AdminLayoutView = z.infer<typeof AdminLayoutView>;
 

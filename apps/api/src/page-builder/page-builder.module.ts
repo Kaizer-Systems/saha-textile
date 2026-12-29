@@ -16,6 +16,7 @@ import {
 	StorefrontPreviewController,
 } from './page-builder.controller';
 import { PageBuilderService } from './page-builder.service';
+import { PageRowNotes } from './page-row-notes';
 
 /** Page Builder (brief revision 2, every recommendation accepted 2026-11-17): pages, layouts, drafts. */
 @Module({
@@ -30,7 +31,7 @@ import { PageBuilderService } from './page-builder.service';
 		StorefrontPageLayoutController,
 		StorefrontPreviewController,
 	],
-	providers: [PageBuilderService, PageBlocksService, PagePreviewService, PageGoLiveService],
+	providers: [PageBuilderService, PageBlocksService, PagePreviewService, PageGoLiveService, PageRowNotes],
 	exports: [PageGoLiveService],
 })
 export class PageBuilderModule {}

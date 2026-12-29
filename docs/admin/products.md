@@ -300,7 +300,7 @@ A video that YouTube stops playing is marked with the badge `No longer on YouTub
 
 ## Go Live
 
-Go Live is one check, run by the form's button, the list's switch and the bulk action alike (`POST /admin/catalog/products/:idOrSlug/go-live`, `product.publish`). It answers either `live: true`, or the list of gaps with nothing changed. On the form, each gap is a link that opens the tab, and the language, where it is fixed.
+Go Live is one check, run by the form's button, the list's switch and the bulk action alike (`POST /admin/catalog/products/:idOrSlug/go-live`, `product.publish`). It answers either `live: true`, or the list of gaps with nothing changed. On the form, each gap is a link that opens the tab, and the language, where it is fixed. A product saved by somebody else while the check runs is checked again, as it then stands, before it goes live.
 
 | The product needs                                                                                      | In             |
 | ------------------------------------------------------------------------------------------------------ | -------------- |
@@ -353,6 +353,8 @@ The bulk routes are listed on [Product list bulk actions and drafts](./product-b
 ### What a save writes
 
 One save writes, in one transaction: the product with its tags, every variant row, the rows the options add or switch off, a `301` when the address changed, the product's entry in the search change queue, and the audit line `catalog.product.save` with each price that changed. After the commit the API syncs the product's own FAQ, sends the product to search, replaces its related, upsell and cross-sell lists, and refreshes the stock of every set that contains it. Go Live (`catalog.product.go-live`), taking off the shop (`catalog.product.take-off`), duplicating (`catalog.product.duplicate`), discontinuing (`catalog.product.discontinue`) and deleting (`catalog.product.delete`) each write their audit line in the step's own transaction too. Creating writes `catalog.product.create` after the product and its first row are saved.
+
+Go Live, taking off the shop and discontinuing change the status and its day alone (`ProductRepository.change`), so a price, a photo or stock units that somebody else saves at the same moment stay. A form saved while the product's status changes elsewhere is judged again by the new status before it is written.
 
 The stock quantity is never part of a save: on-hand and held stock stay exactly as the stock documents left them. See [Purchases and stock](./purchases-and-stock.md).
 

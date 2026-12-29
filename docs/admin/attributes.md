@@ -61,7 +61,7 @@ Each value has:
 
 ## What a save does to products
 
-- The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request.
+- The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request, and changes the names alone: whatever somebody else saves to such a product at the same moment stays.
 - A product's own choices for the group (its role, its look, its swatch pictures, its prices, its picked values) are left as they are.
 - A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
 - A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
@@ -89,4 +89,4 @@ Saves and deletions write the audit lines `catalog.attribute.save` and `catalog.
 
 - A value can carry the attribute's own base mark (`isBase`), the one that means "none" (No Stitching, No Design). The form has no field for it: a value added here never carries it, and a value that already does keeps it. A product does not depend on it: **Base value** on the product form chooses the base value of an add-on group among the values the product offers, and an attribute's marked value is only where that choice starts. See [Products](./products.md#saree-stitching-and-blouse-a-worked-example).
 - Adding an attribute goes through the same route as saving one. The route opens for `attribute.create` or `attribute.edit`, and the save asks for the one its attribute needs: `attribute.create` when no attribute has that code yet, `attribute.edit` when one has.
-- A rename is copied to the products that use the attribute inside the request, one product at a time, so a rename of an attribute used by a very large number of products is slow.
+- After a rename, the products that use the attribute are sent to search inside the request, one at a time, so a rename of an attribute used by a very large number of products is slow.

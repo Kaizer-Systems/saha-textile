@@ -87,6 +87,11 @@ export interface ProductRepository {
 	categorySummaries(): Promise<CategorySummary[]>;
 	/** Every product with at least one YouTube video, whatever its status, for the weekly check. */
 	listWithVideos(): Promise<Product[]>;
+	/**
+	 * Marks these videos on every product that has them: gone from YouTube since that moment (one already marked keeps its
+	 * day), or playing again with null. Nothing else of a product is written.
+	 */
+	markVideos(videoIds: readonly string[], unavailableSince: string | null): Promise<void>;
 	/** Every product, any status, whose main (first) category is this one (F03 HSN refill, PD3). */
 	listByMainCategory(categoryId: string): Promise<Product[]>;
 	/** How many products take their measurements from an add-on template, drafts included, and the first few SKUs. */

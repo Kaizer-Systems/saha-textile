@@ -277,6 +277,20 @@ export class MongoProductRepository implements ProductRepository {
 		return docs.map(toProduct);
 	}
 
+	async markVideos(videoIds: readonly string[], unavailableSince: string | null): Promise<void> {
+		const theirs = {
+			videoId: { $in: [...videoIds] },
+			unavailableSince: unavailableSince ? { $eq: null } : { $ne: null },
+		};
+		await ProductModel.updateMany(
+			{ videos: { $elemMatch: theirs } },
+			{ $set: { 'videos.$[video].unavailableSince': unavailableSince } },
+			{
+				arrayFilters: [{ 'video.videoId': theirs.videoId, 'video.unavailableSince': theirs.unavailableSince }],
+			},
+		).exec();
+	}
+
 	async deleteById(id: string): Promise<void> {
 		await ProductModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}

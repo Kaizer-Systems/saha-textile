@@ -259,17 +259,31 @@ describe('BullMqMediaJobQueue keys and the safety net', () => {
 		expect(queueApi.add).toHaveBeenLastCalledWith('cut', { type: 'cut', assetId: 'c1' }, { jobId: 'cut-c1' });
 	});
 
-	it('runs a cut asked for during its running cut after it, under its own id', async () => {
+	it('runs a cut, or versions, asked for during its running job after it, under an id of its own', async () => {
 		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_000);
 		const queue = new BullMqMediaJobQueue(connection);
-		queueApi.getJob.mockResolvedValueOnce(held('active')).mockResolvedValueOnce(held('active'));
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
 		await queue.enqueue({ type: 'cut', assetId: 'c1' });
 		expect(queueApi.add).toHaveBeenLastCalledWith(
 			'cut',
 			{ type: 'cut', assetId: 'c1' },
 			{ jobId: 'cut-c1-1700000000000' },
 		);
+		// Versions asked for while a run makes the ones asked for before: that run took its list when it began.
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_001);
+		const versions = { type: 'reprocess', assetId: 'a1', reason: 'versions' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(versions);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', versions, {
+			jobId: 'reprocess-a1-versions-1700000000001',
+		});
+		// Any other reprocess of a running one makes the same files, so it folds into it.
+		const manual = { type: 'reprocess', assetId: 'a1', reason: 'manual' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(manual);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', manual, { jobId: 'reprocess-a1-manual' });
 		// A running Replace is never doubled: the API refuses a second Replace while one is in progress.
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
 		await queue.enqueue({ type: 'replace', assetId: 'a1' });
 		expect(queueApi.add).toHaveBeenLastCalledWith(
 			'replace',

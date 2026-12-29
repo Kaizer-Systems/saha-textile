@@ -133,6 +133,10 @@ const jobIdFor = (job: MediaQueueJob): string | undefined => {
  */
 const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut']);
 
+/** Work that a run already going has not seen, so it needs a run of its own after that one. */
+const runsAfter = (job: MediaJob): boolean =>
+	job.type === 'cut' || (job.type === 'reprocess' && job.reason === 'versions');
+
 const keyOf = (job: MediaJob): string => {
 	const jobId = jobIdFor(job);
 	if (!jobId) throw new Error(`A ${job.type} job has no key, so the safety net cannot look for it.`);
@@ -197,8 +201,9 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 		if (jobId && ASKED_AGAIN.has(job.type)) {
 			const earlier = await unfinished(await this.queue.getJob(jobId));
 			// A cut asked for again while its earlier cut runs (a Replace of the photo just finished) runs after it, from
-			// the new original, instead of folding into the run that read the old one.
-			if (earlier && job.type === 'cut' && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
+			// the new original, instead of folding into the run that read the old one. So does a version asked for while
+			// a run makes the versions asked for before: that run took its list when it began.
+			if (earlier && runsAfter(job) && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
 		}
 		await this.queue.add(job.type, job, {
 			...(jobId ? { jobId } : {}),

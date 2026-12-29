@@ -34,6 +34,7 @@ import {
 	reviewPhotoSlug,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { mediaRefusal } from './media-refusal';
 import { localized } from '../catalog/catalog-locale';
 import { LanguageStore } from '../languages/language-store';
@@ -76,7 +77,7 @@ export class ReviewsService {
 
 	async presignPhoto(customerId: string, request: ReviewPhotoPresignRequest): Promise<MediaPresignResponse> {
 		const product = await this.products.findById(request.productId);
-		if (!product) throw new NotFoundException('No such product');
+		if (!product) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		if (!(await this.reviews.hasVerifiedPurchase({ userId: customerId, productId: request.productId }))) {
 			throw mediaRefusal(
 				HttpStatus.FORBIDDEN,
@@ -159,7 +160,8 @@ export class ReviewsService {
 	 */
 	async update(customerId: string, reviewId: string, request: ReviewUpdateRequest): Promise<Review> {
 		const current = await this.reviews.findById(reviewId);
-		if (!current || current.userId !== customerId) throw new NotFoundException('No such review');
+		if (!current || current.userId !== customerId)
+			throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
 		const kept = new Set(current.imageAssetIds);
 		const added = request.imageAssetIds.filter((id) => !kept.has(id));
 		if (added.length) {
@@ -186,7 +188,7 @@ export class ReviewsService {
 				body: request.body,
 				imageAssetIds: next,
 			});
-			if (!saved) throw new NotFoundException('No such review');
+			if (!saved) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
 			if (current.status === 'approved') await this.reviews.recomputeAggregate(current.productId);
 			return saved;
 		};
@@ -273,7 +275,7 @@ export class ReviewsService {
 
 	async moderate(actorId: string, reviewId: string, request: ReviewModerationRequest): Promise<Review> {
 		const review = await this.reviews.findById(reviewId);
-		if (!review) throw new NotFoundException('No such review');
+		if (!review) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
 		const deps = { assets: this.assets, storage: this.storage, queue: this.queue };
 		if (request.decision === 'approve') await publishReviewPhotos(deps, review.imageAssetIds);
 		else await discardReviewPhotos(deps, review.imageAssetIds);
@@ -289,7 +291,7 @@ export class ReviewsService {
 				note: request.note ?? undefined,
 				...(request.decision === 'reject' ? { imageAssetIds: [] } : {}),
 			});
-			if (!moderated) throw new NotFoundException('No such review');
+			if (!moderated) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
 			await this.reviews.recomputeAggregate(review.productId);
 			return moderated;
 		};

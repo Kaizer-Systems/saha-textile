@@ -168,6 +168,8 @@ describe('saved addresses with the country rules (DEC-ADDRESS)', () => {
 			phone: '+44 7700900123',
 		});
 		expect(rows[0]?.gstStateCode).toBeUndefined();
-		await expect(book.replace('cus_1', 'adr_missing', kolkata)).rejects.toThrow('Address not found');
+		await expect(book.replace('cus_1', 'adr_missing', kolkata)).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
 	});
 });

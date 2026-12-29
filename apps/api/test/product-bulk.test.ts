@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Product, ProductDraftWrite, ProductVariant, ShopEvent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -418,10 +418,12 @@ describe('ProductDraftsService', () => {
 		await expect(service.save(null, write({ kind: 'edit', productId: 'p2' }), principal())).rejects.toThrow(
 			BadRequestException,
 		);
-		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toThrow(
-			NotFoundException,
-		);
-		await expect(service.get('missing')).rejects.toThrow(NotFoundException);
+		await expect(service.save(null, write({ kind: 'edit', productId: 'p9' }), principal())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
+		await expect(service.get('missing')).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_draft_not_found' }] },
+		});
 	});
 
 	it('lists drafts with their product, picture and who saved them', async () => {
@@ -567,10 +569,10 @@ describe('EventProductsService', () => {
 		const ended = build(event({ status: 'ended' }));
 		await expect(
 			ended.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'sale_has_ended' }] } });
 		const launch = build(event({ type: 'launch' }));
 		await expect(
 			launch.service.addProducts({ eventId: 'evt_1', dryRun: true, lines: [line('p1')] }, principal()),
-		).rejects.toThrow(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'event_not_a_sale' }] } });
 	});
 });

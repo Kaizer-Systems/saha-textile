@@ -451,7 +451,7 @@ export class ShippingAdminService {
 		actor: string | null,
 	): Promise<ShippingException> {
 		if (id !== null && !(await this.rules.listExceptions()).some((e) => e.id === id))
-			throw new NotFoundException('Exception not found');
+			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		if (input.target.kind === 'category' && !(await this.categories.findById(input.target.categoryId))) {
 			throw new BadRequestException({
 				issues: [{ path: 'target.categoryId', message: 'Category not found', code: 'unknown_category' }],
@@ -494,7 +494,8 @@ export class ShippingAdminService {
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {
-		if (!(await this.rules.deleteException(id))) throw new NotFoundException('Exception not found');
+		if (!(await this.rules.deleteException(id)))
+			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		await this.record(actor, 'shipping_exception.delete', id, {});
 	}
 
@@ -555,7 +556,7 @@ export class ShippingAdminService {
 
 	private async require(id: string): Promise<ShippingRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(id);
-		if (!ruleSet) throw new NotFoundException('Rule set not found');
+		if (!ruleSet) throw new NotFoundException(codedRefusal('rule_set_not_found', 'Rule set not found', 'ruleSet'));
 		return ruleSet;
 	}
 

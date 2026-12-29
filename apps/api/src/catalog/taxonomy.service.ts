@@ -29,6 +29,7 @@ import {
 	type SearchOutboxRepository,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
@@ -149,7 +150,8 @@ export class TaxonomyService {
 	 */
 	async hsnImpact(id: string): Promise<CategoryHsnImpact> {
 		const category = await this.categories.findById(id);
-		if (!category) throw new NotFoundException(`Category not found: ${id}`);
+		if (!category)
+			throw new NotFoundException(codedRefusal('category_not_found', 'Category not found', 'category'));
 		const products = await this.products.listByMainCategory(id);
 		const follows = (code: string | null) => code === null || code === (category.hsnCode ?? null);
 		return {
@@ -304,7 +306,9 @@ export class TaxonomyService {
 				});
 				// One of its new parents also stands under it, in a second place that moved along.
 				if (rows.some((row) => new Set(row.pathCategoryIds).size < row.pathCategoryIds.length))
-					throw new BadRequestException('A category may never sit under itself');
+					throw new BadRequestException(
+						codedRefusal('category_under_itself', 'A category may never sit under itself', 'alsoUnder'),
+					);
 			}
 			if (main.pathSlugs.at(-1) !== category.slug) await this.renameInPaths(category, main.id);
 		}
@@ -347,7 +351,10 @@ export class TaxonomyService {
 
 	private async newPlacement(category: Category, parentId: string | null, isCanonical: boolean) {
 		const parent = parentId ? await this.placements.findCanonical(parentId) : null;
-		if (parentId && !parent) throw new BadRequestException('The parent category has no address yet');
+		if (parentId && !parent)
+			throw new BadRequestException(
+				codedRefusal('category_parent_has_no_address', 'The parent category has no address yet', 'parentId'),
+			);
 		const name = category.name.en;
 		return CategoryPlacement.parse({
 			id: `plc_${randomUUID()}`,
@@ -390,7 +397,10 @@ export class TaxonomyService {
 	 * caller that is not a person passes none and is not asked.
 	 */
 	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null, held?: readonly string[]) {
-		if (!body.label['en']?.trim()) throw new BadRequestException('An attribute needs an English name');
+		if (!body.label['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'An attribute needs an English name', 'label'),
+			);
 		const existing = await this.attributes.findByCode(body.code);
 		if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
 			throw new ForbiddenException('Insufficient permissions');
@@ -399,7 +409,12 @@ export class TaxonomyService {
 		const removed = [...used].filter((code) => !kept.has(code));
 		if (removed.length) {
 			throw new BadRequestException(
-				`These values are used by a product, so hide them instead: ${removed.join(', ')}`,
+				codedRefusal(
+					'attribute_values_in_use',
+					'These values are used by a product, so hide them instead',
+					'terms',
+					{ values: namesInWords(removed) },
+				),
 			);
 		}
 		const saved = await this.attributes.save(
@@ -442,9 +457,12 @@ export class TaxonomyService {
 	}
 
 	async deleteAttribute(code: string, actorUserId: string | null) {
-		if (!(await this.attributes.findByCode(code))) throw new NotFoundException(`Attribute not found: ${code}`);
+		if (!(await this.attributes.findByCode(code)))
+			throw new NotFoundException(codedRefusal('attribute_not_found', 'Attribute not found', 'attribute'));
 		if ((await this.usedTerms(code)).size) {
-			throw new BadRequestException('A product uses this attribute, so it cannot be deleted');
+			throw new BadRequestException(
+				codedRefusal('attribute_in_use', 'A product uses this attribute, so it cannot be deleted', 'attribute'),
+			);
 		}
 		await this.attributes.deleteByCode(code);
 		await this.catalog.record(actorUserId, 'catalog.attribute.delete', code, { code });

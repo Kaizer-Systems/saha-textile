@@ -1,5 +1,11 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { MEDIA_INGEST_POLICY, PHOTO_FORMATS, PROCESSED_PHOTO_TYPES } from '@saha-textile/core-domain';
+import {
+	MEDIA_INGEST_POLICY,
+	MEDIA_NAME_MAX,
+	type MediaProfile,
+	PHOTO_FORMATS,
+	PROCESSED_PHOTO_TYPES,
+} from '@saha-textile/core-domain';
 
 /** A byte limit in whole megabytes, as the limits are set. */
 export const megabytes = (bytes: number): number => Math.round(bytes / (1024 * 1024));
@@ -19,6 +25,25 @@ export const PHOTO_LIMIT_WORDS = {
 	pixels: `${MEDIA_INGEST_POLICY.maxLongEdge} px on its long edge or ${MEDIA_INGEST_POLICY.maxMegapixels} megapixels`,
 } as const;
 
+/** The figures a refusal's words name on the screen, sent beside its code. */
+export type RefusalValues = Record<string, string | number>;
+
+/** The same limits as values, by the code of the refusal whose words name them (`media_refused_<code>` in the admin). */
+export const LIMIT_VALUES: Readonly<Partial<Record<string, RefusalValues>>> = {
+	photo_type_waits: { types: PHOTO_LIMIT_WORDS.processedTypes },
+	type_not_accepted: { types: PHOTO_LIMIT_WORDS.processedTypes },
+	too_large: { mb: PHOTO_LIMIT_WORDS.megabytes },
+	too_long: { max: MEDIA_NAME_MAX },
+	too_many_pixels: { px: MEDIA_INGEST_POLICY.maxLongEdge, mp: MEDIA_INGEST_POLICY.maxMegapixels },
+};
+
+/** What an image profile asks of a photo, for the refusal of a version: its own limits, which may be below the policy's. */
+export const profileLimits = (profile: Pick<MediaProfile, 'accepts' | 'maxBytes' | 'minSize'>): RefusalValues => ({
+	types: photoTypeNames(profile.accepts),
+	mb: megabytes(profile.maxBytes),
+	...(profile.minSize ? { px: profile.minSize.px } : {}),
+});
+
 /**
  * A media decision the calling screen should explain in words: an over-cap photo, an image
  * still in use, missing alt text, a link that is not a YouTube video.
@@ -26,16 +51,12 @@ export const PHOTO_LIMIT_WORDS = {
  * The global exception filter replaces every exception's text with a generic safe message,
  * except field `issues`, which it passes through. So a refusal travels as one issue carrying
  * our own wording and a stable `code` — the same shape `domainRefusal` uses for auth — and the
- * admin and storefront read it with `readApiErrorMessage`. Nothing internal is ever in it.
+ * admin and storefront say it in the reader's language by its code, with the figures in `params`. Nothing internal is
+ * ever in it.
  */
-export function mediaRefusal(
-	status: HttpStatus,
-	code: string,
-	message: string,
-	extra: Record<string, unknown> = {},
-): HttpException {
+export function mediaRefusal(status: HttpStatus, code: string, message: string, params?: RefusalValues): HttpException {
 	return new HttpException(
-		{ message: 'Validation failed', issues: [{ path: 'request', message, code, ...extra }] },
+		{ message: 'Validation failed', issues: [{ path: 'request', message, code, ...(params ? { params } : {}) }] },
 		status,
 	);
 }

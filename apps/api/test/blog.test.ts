@@ -206,10 +206,16 @@ describe('blog admin service', () => {
 	});
 
 	it('refuses a post without an English title, an unknown term or a non-blog picture', async () => {
-		await expect(h.admin.create(write({ title: { bn: 'শিরোনাম' } }), null)).rejects.toThrow(BadRequestException);
-		await expect(h.admin.create(write({ categoryIds: ['nope'] }), null)).rejects.toThrow('Unknown blog category');
+		await expect(h.admin.create(write({ title: { bn: 'শিরোনাম' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_title_needed' }] },
+		});
+		await expect(h.admin.create(write({ categoryIds: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_blog_category_not_found' }] },
+		});
 		h.assets.set('med_product', asset({ id: 'med_product', purpose: 'product' }));
-		await expect(h.admin.create(write({ coverAssetId: 'med_product' }), null)).rejects.toThrow('Blog cover 2:1');
+		await expect(h.admin.create(write({ coverAssetId: 'med_product' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_picture_needs_cover' }] },
+		});
 		// A product photo given a Blog cover version later is accepted (media step 4d).
 		h.assets.set(
 			'med_reused',
@@ -286,7 +292,9 @@ describe('blog admin service', () => {
 		await h.admin.remove(post.id, null);
 		expect(h.posts.has(post.id)).toBe(false);
 		expect(h.redirects.get(`/blog/${post.slug}`)?.statusCode).toBe(410);
-		await expect(h.admin.detail(post.id)).rejects.toThrow(NotFoundException);
+		await expect(h.admin.detail(post.id)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_post_not_found' }] },
+		});
 
 		// A new post at that address clears the 410.
 		await h.admin.create(write(), null);
@@ -315,11 +323,16 @@ describe('blog admin service', () => {
 				{ name: { en: 'Again' }, description: {}, slug: 'silk', status: 'draft' },
 				null,
 			),
-		).rejects.toThrow('already taken');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'web_address_taken' }] } });
 		const { post } = await h.admin.create(write({ tagIds: [draft.id] }), null);
 		await h.admin.removeTerm('tag', draft.id, null);
 		expect(h.posts.get(post.id)?.tagIds).toEqual([]);
-		await expect(h.admin.removeTerm('tag', draft.id, null)).rejects.toThrow(NotFoundException);
+		await expect(h.admin.removeTerm('tag', draft.id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_tag_not_found' }] },
+		});
+		await expect(h.admin.removeTerm('category', 'bcat_none', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_category_not_found' }] },
+		});
 	});
 
 	it('lists posts for the admin with their cover preview, searching every language', async () => {

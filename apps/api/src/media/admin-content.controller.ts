@@ -31,6 +31,7 @@ import {
 } from '@saha-textile/contracts';
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { checkAppLink } from './app-link-check';
@@ -86,7 +87,10 @@ export class AdminContentController {
 		@Body(new ZodValidationPipe(BrandAppLinkCheck)) body: BrandAppLinkCheck,
 	): Promise<BrandAppLinkResult> {
 		const result = await checkAppLink(body);
-		if (!result) throw new ServiceUnavailableException({ message: 'The store could not be reached. Try again.' });
+		if (!result)
+			throw new ServiceUnavailableException(
+				codedRefusal('app_store_unreachable', 'The store could not be reached', 'url'),
+			);
 		return result;
 	}
 

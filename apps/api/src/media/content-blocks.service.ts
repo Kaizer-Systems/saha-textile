@@ -23,6 +23,7 @@ import {
 	servesProfile,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { mediaRefusal } from './media-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
@@ -109,7 +110,8 @@ export class ContentBlocksService {
 	}
 
 	async remove(key: string): Promise<void> {
-		if (!(await this.blocks.findByKey(key))) throw new NotFoundException('No such banner');
+		if (!(await this.blocks.findByKey(key)))
+			throw new NotFoundException(codedRefusal('banner_not_found', 'No such banner', 'banner'));
 		await this.blocks.deleteByKey(key);
 	}
 

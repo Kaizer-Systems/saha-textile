@@ -228,7 +228,9 @@ describe('the rule sets (b1)', () => {
 			},
 		]);
 		expect(detail).toMatchObject({ issues: [], canActivate: true, usedAt: ['Madhyamgram shop'] });
-		await expect(service.detail('crs_none')).rejects.toThrow('Rule set not found');
+		await expect(service.detail('crs_none')).rejects.toMatchObject({
+			response: { issues: [{ code: 'rule_set_not_found' }] },
+		});
 	});
 
 	it('starts a new one blank, or as a copy that keeps the other’s blocks and test sales', async () => {
@@ -258,7 +260,9 @@ describe('the rule sets (b1)', () => {
 			['commission_rule_set.create', 'adm_1', { copiedFromId: null }],
 			['commission_rule_set.create', null, { copiedFromId: 'crs_p' }],
 		]);
-		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toThrow('Rule set not found');
+		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'rule_set_not_found' }] },
+		});
 	});
 });
 
@@ -786,8 +790,12 @@ describe('exceptions', () => {
 
 	it('refuses one that is gone, and a person, place or rule set that is not there', async () => {
 		const { service, audited } = setup();
-		await expect(service.saveException('cex_9', write(), null)).rejects.toThrow('Exception not found');
-		await expect(service.removeException('cex_9', null)).rejects.toThrow('Exception not found');
+		await expect(service.saveException('cex_9', write(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'exception_not_found' }] },
+		});
+		await expect(service.removeException('cex_9', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'exception_not_found' }] },
+		});
 		await expect(
 			service.saveException(null, write({ target: { kind: 'employee', employeeId: 'emp_none' } }), null),
 		).rejects.toMatchObject(coded('employee_not_found', 'target.employeeId'));

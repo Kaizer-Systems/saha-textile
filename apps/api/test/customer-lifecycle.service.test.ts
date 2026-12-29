@@ -240,7 +240,9 @@ describe('CustomerLifecycleService', () => {
 
 		it('404s for a customer who is not deleted', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));
-			await expect(service().restore('cus_life_1', ACTOR)).rejects.toBeInstanceOf(NotFoundException);
+			await expect(service().restore('cus_life_1', ACTOR)).rejects.toMatchObject({
+				response: { issues: [{ code: 'deleted_customer_not_found' }] },
+			});
 			expect(customers.restore).not.toHaveBeenCalled();
 		});
 	});

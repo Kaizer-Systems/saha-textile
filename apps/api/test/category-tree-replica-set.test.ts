@@ -215,11 +215,15 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 	it('is refused, with nothing saved, where a new parent also stands under it', async () => {
 		const top = await added('Top', null);
 		const other = await added('Other', null, { alsoUnder: [top] });
-		await expect(save(top, form('Top', other))).rejects.toThrow('under itself');
+		await expect(save(top, form('Top', other))).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself' }] },
+		});
 		expect(await line(top)).toEqual(under()(top));
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 		// A second parent that is not there: the place it would have replaced stays too.
-		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toThrow('no address yet');
+		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_parent_has_no_address' }] },
+		});
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 	});
 

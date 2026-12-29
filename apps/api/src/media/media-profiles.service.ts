@@ -19,6 +19,7 @@ import {
 	reconcileBuiltInProfiles,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
 import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY } from '../infra/tokens';
@@ -115,7 +116,8 @@ export class MediaProfilesService implements OnModuleInit {
 
 	private async require(key: string): Promise<MediaProfile> {
 		const profile = await this.profiles.findByKey(key);
-		if (!profile) throw new NotFoundException('No such image profile');
+		if (!profile)
+			throw new NotFoundException(codedRefusal('image_profile_not_found', 'No such image profile', 'profile'));
 		return profile;
 	}
 

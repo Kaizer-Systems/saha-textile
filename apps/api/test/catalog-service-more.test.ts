@@ -1,4 +1,3 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Product, ProductVariant } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
@@ -372,13 +371,13 @@ describe('catalog service: free items on the form', () => {
 		const { service } = build({ others });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_1') })),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'product_free_with_itself' }] } });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_gone') })),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'picked_product_not_found' }] } });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_set') })),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'free_item_is_bundle' }] } });
 	});
 
 	it('saves a real product as a free item, and the Show on shop switch when sent', async () => {

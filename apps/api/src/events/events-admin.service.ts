@@ -120,7 +120,7 @@ export class EventsAdminService {
 
 	async detail(id: string): Promise<ShopEvent> {
 		const event = await this.events.findById(id);
-		if (!event) throw new NotFoundException('Event not found');
+		if (!event) throw new NotFoundException(codedRefusal('event_not_found', 'Event not found', 'event'));
 		return event;
 	}
 
@@ -229,7 +229,9 @@ export class EventsAdminService {
 				popupImageSide: body.popupImageSide,
 			};
 		} else {
-			throw new BadRequestException('This event can no longer be changed');
+			throw new BadRequestException(
+				codedRefusal('event_is_over', 'This event can no longer be changed', 'event'),
+			);
 		}
 		const saved = await this.holdingTags(body, current.type, async (context) => {
 			const written = await this.events.transition(id, current.status, patch, body.revision);
@@ -245,7 +247,9 @@ export class EventsAdminService {
 	async remove(id: string, actor: string | null): Promise<void> {
 		const event = await this.detail(id);
 		if (event.status !== 'draft' || !(await this.events.remove(id)))
-			throw new BadRequestException('Only a draft can be deleted; cancel it instead');
+			throw new BadRequestException(
+				codedRefusal('event_not_a_draft', 'Only a draft can be deleted; cancel it instead', 'event'),
+			);
 		await this.record(actor, `event.${event.type}.delete`, id, { name: event.name });
 	}
 
@@ -345,7 +349,10 @@ export class EventsAdminService {
 	async unpublish(id: string, actor: string | null): Promise<ShopEvent> {
 		const event = await this.detail(id);
 		const won = await this.events.transition(id, 'scheduled', { status: 'draft', publishedAt: null });
-		if (!won) throw new BadRequestException('Only an event that has not started can be unpublished');
+		if (!won)
+			throw new BadRequestException(
+				codedRefusal('event_not_waiting', 'Only an event that has not started can be unpublished', 'event'),
+			);
 		await this.clock.poke();
 		await this.record(actor, `event.${event.type}.unpublish`, id, {});
 		return won;
@@ -365,7 +372,10 @@ export class EventsAdminService {
 						status: 'cancelled',
 						cancelledAt: new Date().toISOString(),
 					}));
-		if (!cancelled) throw new BadRequestException('Only a published event can be cancelled');
+		if (!cancelled)
+			throw new BadRequestException(
+				codedRefusal('event_not_published', 'Only a published event can be cancelled', 'event'),
+			);
 		if (event.type === 'launch') await this.clock.poke();
 		await this.record(actor, `event.${event.type}.cancel`, id, { from: event.status });
 		return this.detail(id);
@@ -377,7 +387,8 @@ export class EventsAdminService {
 		const now = new Date();
 		const shortened =
 			event.type === 'sale' ? await this.events.transition(id, 'live', { endsAt: now.toISOString() }) : null;
-		if (!shortened) throw new BadRequestException('Only a running sale can end now');
+		if (!shortened)
+			throw new BadRequestException(codedRefusal('sale_not_running', 'Only a running sale can end now', 'event'));
 		await this.clock.end(shortened, now);
 		await this.record(actor, 'event.sale.end-now', id, {});
 		return this.detail(id);
@@ -401,7 +412,10 @@ export class EventsAdminService {
 	}
 
 	async sendTest(id: string, email: string | null): Promise<{ sent: boolean }> {
-		if (!email) throw new BadRequestException('Your account has no email to send a test to');
+		if (!email)
+			throw new BadRequestException(
+				codedRefusal('no_email_for_test', 'Your account has no email to send a test to', 'email'),
+			);
 		await this.messenger.test(await this.detail(id), email);
 		return { sent: true };
 	}

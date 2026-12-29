@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -111,7 +111,7 @@ Camera RAW files are stored as plain files. A photo type the worker does not rea
 
 ### Refusals and warnings
 
-A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own; the screens name a refusal in their own words by its code.
+A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own. The refusal carries the same figures as `params` (`types`, `mb`, `max`, `px`, `mp`), and the screens fill them into their own words, in English and Bengali, by the code.
 
 | Code                                   | Meaning                                                                           |
 | -------------------------------------- | --------------------------------------------------------------------------------- |

@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
@@ -45,7 +45,7 @@ Row actions:
 
 - **Edit** (`customer.update`) opens the customer page. A deleted customer has no edit page; restore comes first.
 - **Delete** (`customer.destroy`) moves the customer to **Deleted**. The customer is signed out everywhere, their sign-in links and codes are revoked, and their Google and Facebook links are released. The row is kept with status `deleted`, which frees the email and phone for reuse.
-- **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when another customer uses the email or phone; the error toast carries the server's reason.
+- **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when another customer uses the email or phone (`customer_restore_email_taken`, `customer_restore_phone_taken`); the toast says which one, in the admin's language.
 
 A customer has one of five statuses: `active`, `pending`, `disabled`, `locked` or `deleted`. The edit form offers the first four.
 
@@ -65,7 +65,7 @@ The form is one page for a new customer. A saved customer's page has tabs: **Det
 
 A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link. The link works only while the account still holds the email or phone it was sent to, and never on an account that is switched off or locked.
 
-The email and the phone are the customer's sign-in names, so changing either on a saved customer is its own audited step. When **Save** carries a new email or phone, the API moves it before anything else on the form: the new value is marked unverified, the customer is signed out everywhere, unused links and open codes stop working, and an audit record names the staff member, the old value and the new one. The old email and phone get the "a change was requested on your account" message, which shows only part of the new value, and offers to the changed channel stop. A phone typed with other spacing but the same digits is no change. Another customer already holding the value is refused, and the rest of the form is not saved.
+The email and the phone are the customer's sign-in names, so changing either on a saved customer is its own audited step. When **Save** carries a new email or phone, the API moves it before anything else on the form: the new value is marked unverified, the customer is signed out everywhere, unused links and open codes stop working, and an audit record names the staff member, the old value and the new one. The old email and phone get the "a change was requested on your account" message, which shows only part of the new value, and offers to the changed channel stop. A phone typed with other spacing but the same digits is no change. Another customer already holding the value is refused (`customer_identifier_taken`), and the rest of the form is not saved.
 
 **Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. An address in a [country we don't offer](./countries-not-offered.md) opens with its country, and is saved, or made the default, only once an offered one is picked. **Default** on a card calls `PATCH /admin/customers/:customerId/addresses/:addressId` with `isDefault`; the API lays that over the saved address and checks the whole address again, so an address saved without a country code or a mobile is refused until it is corrected in the popup. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On an unsaved customer, addresses wait on the page and are saved once the customer exists.
 

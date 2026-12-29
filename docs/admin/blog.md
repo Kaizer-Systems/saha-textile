@@ -4,7 +4,7 @@ wide: true
 description: The Blog screens of the admin, with the post list and its actions, the post form field by field, blog categories and tags, the permissions each screen asks for and the routes behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 search_keywords: blog posts all blogs add blog cover image summary article publish date sticky featured author go live take off shop blog categories blog tags
 source_of_truth:
     - apps/admin/src/app/features/blog

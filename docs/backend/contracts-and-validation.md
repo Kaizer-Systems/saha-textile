@@ -4,7 +4,7 @@ wide: true
 description: Zod contract ownership, request parsing, persistence mapping, response safety, and evolution rules.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/contracts/src
     - packages/contracts/src/index.ts
@@ -113,6 +113,7 @@ flowchart LR
     Context --> UseCase["Application use case input"]
 ```
 
+- A check's own `message` is a code, such as `selling_above_mrp`, never a sentence: `ZodValidationPipe` sends it on as it stands, and the screen says it in the reader's language. Values the words need go in the issue's `params`. `pnpm check:refusal-words` refuses an English sentence there.
 - Apply defaults only when the API owns the default.
 - Coerce only deliberate transport forms, such as numeric query strings.
 - Reject or strip unknown privileged fields by an explicit, tested rule.

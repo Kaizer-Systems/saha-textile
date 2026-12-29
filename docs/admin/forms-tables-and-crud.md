@@ -301,7 +301,7 @@ A slot takes a desktop image, with optional tablet and phone images. Phone appli
 
 ## Customer screens
 
-Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. The create page asks for `customer.create` and the edit page for `customer.update`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
+Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. The create page asks for `customer.create` and the edit page for `customer.update`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the toast says which one, in the admin's language.
 
 ## Names and addresses
 

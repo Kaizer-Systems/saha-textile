@@ -3,7 +3,7 @@ title: Engineering standards
 description: The standing rules of the codebase, the reason for each, and the repository guards that enforce them, with what every failure means and how to put it right.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 search_keywords: rules standards conventions hexagonal ports adapters dependency rule swappability typescript strict zod contracts INR law values rule data copied value any number of copies single copy query filter declared field schema strictQuery naming brand customer adminUser mock translations i18n parity icon titles security baseline conventional commits signed commits branches pull requests pnpm lint guards check allowlist
 source_of_truth:
     - AGENTS.md

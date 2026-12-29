@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog

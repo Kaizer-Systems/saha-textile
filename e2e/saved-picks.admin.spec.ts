@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi } from './business-setup';
 import { withDatabase } from './database';
@@ -28,8 +28,9 @@ async function open(page: Page, path: string, tab?: RegExp): Promise<void> {
 /** Types a name into a picker and picks what is found, as a person does. */
 async function pick(page: Page, id: string, name: string): Promise<void> {
 	await openDropdown(box(page, id));
-	await typeInPicker(page, name);
-	await page.locator('.select2-results__option', { hasText: name }).click();
+	await typeInPicker(page, name, page.locator(`[id="${id}-search-field"]`));
+	// A closed picker keeps its list on the page, so the line is looked for in this one's own.
+	await box(page, id).locator('.select2-results__option', { hasText: name }).click();
 	await page.keyboard.press('Escape');
 	await expect(chips(page, id).filter({ hasText: name })).toHaveCount(1);
 }
@@ -84,6 +85,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				await db.collection('productRelations').deleteMany({ sourceProductId: { $in: mine } });
 				await db.collection('shopEvents').deleteMany({ name: { $regex: run } });
 				await db.collection('coupons').deleteMany({ title: { $regex: run } });
+				await db.collection('customers').deleteMany({ email: { $regex: `-${run.replace(' ', '-')}@` } });
 				await db.collection('priceZones').deleteMany({ name: { $regex: run } });
 				await db.collection('faqEntries').deleteMany({ 'question.en': { $regex: run } });
 				await db.collection('searchDictionary').deleteMany({ 'name.en': { $regex: run } });
@@ -164,19 +166,154 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 			for (const list of lists) expect(saved[list], list).toEqual([ids.kept, ids.gone, ids.more]);
 		});
 
+		test('a product keeps a hidden option value with its pieces, and a lost one goes back on sale', async ({
+			page,
+		}) => {
+			const { id } = await copyProduct(`shades-${run.replace(' ', '-')}`, 0);
+			const code = `shade-${run.replace(' ', '-')}`;
+			const value = (name: string, more: object = {}) => ({
+				code: name.toLowerCase(),
+				label: { en: name, bn: name },
+				slug: name.toLowerCase(),
+				...more,
+			});
+			const settings = (blue: object) =>
+				api.ok('POST', '/admin/catalog/attributes', {
+					code,
+					label: { en: `Shade ${run}`, bn: `Shade ${run}` },
+					defaultRole: 'variation_axis',
+					terms: [value('Red'), value('Blue', blue), value('Green')],
+				});
+			const path = `/admin/catalog/products/${id}`;
+			let blue = '';
+			const now = async () => {
+				const saved = await api.ok<{
+					content: { optionGroups: { terms: { code: string }[] }[] };
+					variants: { sku: string; available: boolean; quantity: number }[];
+				}>('GET', path);
+				return {
+					values: saved.content.optionGroups[0]?.terms.map((term) => term.code),
+					blue: saved.variants.find((row) => row.sku === blue),
+				};
+			};
+			try {
+				await settings({});
+				await withDatabase((db) =>
+					db
+						.collection('products')
+						.updateOne({ _id: id as never }, { $set: { type: 'variable', hsnCode: '5007' } }),
+				);
+				const { shippingCharges: _charges, metre: _metre, ...write } = await api.ok('GET', path);
+				const term = (name: string, sortOrder: number) => ({
+					code: name.toLowerCase(),
+					label: { en: name, bn: name },
+					isBase: false,
+					addonTemplateIds: [],
+					requiresMeasurements: false,
+					sortOrder,
+				});
+				const optionGroups = [
+					{
+						attributeCode: code,
+						label: { en: `Shade ${run}`, bn: `Shade ${run}` },
+						semanticRole: 'variation_axis',
+						displayStyle: 'rectangle',
+						requiredSelection: true,
+						defaultTermCode: null,
+						terms: [term('Red', 0), term('Blue', 1)],
+					},
+				];
+				await api.ok('POST', path, { ...write, content: { ...(write['content'] as object), optionGroups } });
+				const row = await withDatabase((db) =>
+					db
+						.collection('productVariants')
+						.findOneAndUpdate(
+							{ productId: id, 'optionSelections.termCode': 'blue' },
+							{ $set: { 'stock.quantity': 5 } },
+						),
+				);
+				blue = String(row?.['sku']);
+				await settings({ hidden: true });
+
+				// The hidden value has its chip, and a save with one value more keeps it and its five pieces on sale.
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await expect(chips(page, 'values_0')).toHaveCount(2);
+				await expect(chips(page, 'values_0').nth(1)).toContainText('Blue: hidden');
+				const choose = async (picker: Locator, name: RegExp) => {
+					await openDropdown(picker);
+					await picker.locator('.select2-results__option', { hasText: name }).click();
+					await page.keyboard.press('Escape');
+				};
+				await choose(box(page, 'values_0'), /^\s*Green\s*$/);
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'blue', 'green'],
+					blue: { available: true, quantity: 5 },
+				});
+
+				// Taken out on purpose, the pieces go off the shop.
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await chips(page, 'values_0')
+					.filter({ hasText: 'Blue' })
+					.locator('.select2-selection__choice__remove')
+					.click();
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'green'],
+					blue: { available: false, quantity: 5 },
+				});
+
+				// Shown again in Attributes, picked again, and its variant set to Available: one save sells them again.
+				await settings({});
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await choose(box(page, 'values_0'), /^\s*Blue\s*$/);
+				// The switched-off variant is on the same tab all along; its SKU says which one it is.
+				let at = '';
+				await expect
+					.poll(async () => {
+						at = await page
+							.locator('.accordion-item input[id^="sku"]')
+							.evaluateAll(
+								(all, sku) => all.find((one) => (one as HTMLInputElement).value === sku)?.id ?? '',
+								blue,
+							);
+						return at;
+					})
+					.not.toBe('');
+				const variant = page.locator('.accordion-item', { has: page.locator(`[id="${at}"]`) });
+				const availability = variant.locator('app-form-fields', { hasText: 'Availability' }).locator('select2');
+				await expect(availability).toContainText('Not available');
+				await choose(availability, /^\s*Available\s*$/);
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'green', 'blue'],
+					blue: { available: true, quantity: 5 },
+				});
+			} finally {
+				await withDatabase(async (db) => {
+					await db.collection('products').deleteOne({ _id: id as never });
+					await db.collection('productVariants').deleteMany({ productId: id });
+					await db.collection('attributeDefinitions').deleteOne({ code });
+				});
+			}
+		});
+
 		test('a coupon keeps its products and its customers', async ({ page }) => {
-			const customer = async (name: string) =>
+			// A customer's name takes letters only, and a phone number belongs to one customer.
+			const surname = run.replace(/[^a-z]/g, (one) => (one === ' ' ? '' : String.fromCharCode(97 + Number(one))));
+			const customer = async (name: string, place: number) =>
 				(
 					await api.ok('POST', '/admin/customers', {
-						displayName: name,
-						email: `${name.toLowerCase().replaceAll(' ', '-')}@example.test`,
+						displayName: `${name} ${surname}`,
+						email: `${name.toLowerCase()}-${run.replace(' ', '-')}@example.test`,
+						phone: `+91 9${String(Date.now() + place * 7_919).slice(-9)}`,
 						activationChannels: ['email'],
 					})
 				).id as string;
 			const [first, left, more] = [
-				await customer(`Asha ${run}`),
-				await customer(`Bina ${run}`),
-				await customer(`Chitra ${run}`),
+				await customer('Asha', 1),
+				await customer('Bina', 2),
+				await customer('Chitra', 3),
 			];
 			const { id } = await api.ok<{ id: string }>('POST', '/admin/coupons', {
 				code: `KEEP${Date.now().toString(36).toUpperCase()}`,
@@ -200,9 +337,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				await pickOneMore(page, 'cpn_products');
 				await page.locator('a.nav-link', { hasText: /Who/ }).click();
 				await expect(chips(page, 'cpn_buyers')).toHaveCount(2);
-				await expect(chips(page, 'cpn_buyers').nth(0)).toContainText(`Asha ${run}`);
+				await expect(chips(page, 'cpn_buyers').nth(0)).toContainText(`Asha ${surname}`);
 				await expect(chips(page, 'cpn_buyers').nth(1)).toContainText('A customer who was deleted or disabled');
-				await pick(page, 'cpn_buyers', `Chitra ${run}`);
+				await pick(page, 'cpn_buyers', `Chitra ${surname}`);
 				await save(page, 'button:has-text("Save as draft")', `/admin/coupons/${id}`);
 			});
 			expect(await api.ok('GET', `/admin/coupons/${id}`)).toMatchObject({
@@ -240,6 +377,11 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 				await expect(card.locator('.srb-step-head .switch')).toBeInViewport({ ratio: 1 });
 				await expect(card.locator('.srb-step-head [title="Delete"]')).toBeInViewport({ ratio: 1 });
+				// Beside a long name the switch keeps the width of the card's other one, and so stays off the handle.
+				const [inHead, below] = await card
+					.locator('label.switch')
+					.evaluateAll((all) => all.map((one) => one.clientWidth));
+				expect(inHead).toBe(below);
 				expect(await pastTheScreen(page)).toEqual([]);
 				await save(page, 'button.btn-outline:has-text("Save")', `/admin/zones/${id}`);
 			});
@@ -256,8 +398,11 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				productIds: [ids.kept, ids.gone],
 			});
 			await withoutGone(async () => {
-				await open(page, `/faq/edit/${id}`);
-				await pickOneMore(page, 'products');
+				await open(page, '/faq');
+				// The list is a table on a desktop and cards on a phone.
+				const row = page.locator('tbody tr, #table_cards > *', { hasText: text.en });
+				await row.locator('[title="Edit"]').click();
+				await pickOneMore(page, 'productIds');
 				await save(page, '#faq_btn button, button#faq_btn', '/admin/catalog/faq');
 			});
 			const saved = await withDatabase((db) => db.collection('faqEntries').findOne({ _id: id as never }));
@@ -272,18 +417,18 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 			const path = `/admin/search-terms/${id}`;
 			await withoutGone(async () => {
 				await open(page, `/search-term/edit/${id}`);
-				await pickOneMore(page, 'productIds');
+				await pickOneMore(page, 'products');
 				const button = page.locator('#search_word_btn button, button#search_word_btn').first();
 				const [refused] = await Promise.all([
 					page.waitForResponse((one) => one.url().includes(path) && one.request().method() === 'POST'),
 					button.click(),
 				]);
 				expect(refused.status()).toBe(400);
-				await chips(page, 'productIds')
+				await chips(page, 'products')
 					.filter({ hasText: GONE })
 					.locator('.select2-selection__choice__remove')
 					.click();
-				await expect(chips(page, 'productIds')).toHaveCount(2);
+				await expect(chips(page, 'products')).toHaveCount(2);
 				await save(page, '#search_word_btn button, button#search_word_btn', path);
 			});
 			const { term } = await api.ok<{ term: { productIds: string[] } }>('GET', path);

@@ -23,6 +23,17 @@ describe('customer wallet contracts', () => {
 		expect(WalletEntry.safeParse({ ...entry, amountINR: 0 }).error?.issues[0]?.message).toBe('wallet_entry_zero');
 	});
 
+	it('names the payments a refund came from, and leaves them out of an entry from before', () => {
+		const from = [
+			{ paymentId: 'pay_1', amountINR: 9_000 },
+			{ paymentId: 'pay_2', amountINR: 400 },
+		];
+		expect(WalletEntry.parse({ ...entry, from }).from).toEqual(from);
+		expect('from' in WalletEntry.parse(entry)).toBe(false);
+		const nothing = [{ paymentId: 'pay_1', amountINR: 0 }];
+		expect(WalletEntry.safeParse({ ...entry, from: nothing }).success).toBe(false);
+	});
+
 	it('pages by 20 unless asked, and takes the wallet as a way to pay', () => {
 		expect(WalletListQuery.parse({})).toEqual({ page: 1, pageSize: 20 });
 		// W21: a statement for a period, in Indian days.

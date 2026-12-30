@@ -493,6 +493,48 @@ describe('Chromium document renderer', () => {
 			expect(page.pdf).toHaveBeenCalledTimes(2);
 		});
 
+		it.each([
+			['prints then', 700, null],
+			['is too large then as well', 840, 'document_too_large'],
+		])(
+			'draws a document once more in a new browser when it had an old one to itself: %s',
+			async (_what, anew, fault) => {
+				vi.useFakeTimers();
+				const { page } = browserFixture();
+				// Node's own clean-up, which the worker is started with (`--expose-gc`), runs in between.
+				const cleaned = vi.fn(() => expect(page.pdf).toHaveBeenCalledTimes(2));
+				vi.stubGlobal('gc', cleaned);
+				// What a browser keeps of the papers it has drawn is what this one lacks: 826 MB with it, less in a new browser.
+				let held = 240;
+				kill.mockImplementation(() => {
+					held = 240;
+					return true;
+				});
+				const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => held * MB) });
+				await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
+				page.pdf
+					.mockImplementationOnce(async () => {
+						held = 826;
+						return new Promise<never>(() => undefined);
+					})
+					.mockImplementationOnce(async () => {
+						held = anew;
+						return fault ? new Promise<never>(() => undefined) : bytes;
+					});
+				const drawn = renderer.renderPdf(request);
+				const said = fault
+					? expect(drawn).rejects.toMatchObject({ fault })
+					: expect(drawn).resolves.toEqual(new Uint8Array(bytes));
+				await vi.advanceTimersByTimeAsync(1_000);
+				await said;
+				expect(launch).toHaveBeenCalledTimes(2);
+				expect(page.pdf).toHaveBeenCalledTimes(3);
+				expect(cleaned).toHaveBeenCalledTimes(1);
+				vi.unstubAllGlobals();
+				await renderer.close();
+			},
+		);
+
 		it('says it took too long, and never too large, when other work keeps the memory to the end', async () => {
 			vi.useFakeTimers();
 			const { browser, page } = browserFixture();

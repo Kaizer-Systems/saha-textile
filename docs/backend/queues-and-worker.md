@@ -27,7 +27,7 @@ source_of_truth:
 
 # Queues and the worker
 
-Background work runs in the worker process (`node dist/worker.js`, the same image as the API with a different command). The API hands work to it through BullMQ queues in Redis. MongoDB holds every fact; Redis holds only the queues. Any number of worker copies can run, on one server or several: every recurring job runs under a lease, every job is keyed by its record, and a safety net queues lost work again from the database.
+Background work runs in the worker process (`node --expose-gc dist/worker.js`, the same image as the API with a different command). The API hands work to it through BullMQ queues in Redis. MongoDB holds every fact; Redis holds only the queues. Any number of worker copies can run, on one server or several: every recurring job runs under a lease, every job is keyed by its record, and a safety net queues lost work again from the database.
 
 ## The queues
 
@@ -58,7 +58,9 @@ The thread (`MemoryWatch`, `memory-watch-thread.ts`) asks the worker's main thre
 
 No document is drawn while nobody watches. When the figures can't be read five times in a row, the thread ends the browser as well. When the thread itself fails, the browser is let go. Either way the document is drawn once more, with a new browser and a new thread; if that fails too, the answer is `document_too_slow`, which asks the person to try again, and the log says what stopped the watch.
 
-The memory is the whole container's, so a photo being made beside a short invoice can bring it to that mark. The invoice isn't called too large then. If a job of the media queue ran while it was drawn (`countedJobs`), it is drawn again as soon as there is 100 MB more room than it had taken, or nothing else is at work. A document also begins only once 220 MB are free, which the shortest papers take. Large photos also take turns with each other by their memory ([Media pipeline](./media-pipeline.md#how-many-photos-at-once)). All of this counts towards the one time limit: when the photos keep the memory to its end, the answer is `document_too_slow`. A document that comes to the mark with nothing beside it is `document_too_large`.
+The memory is the whole container's, so a photo being made beside a short invoice can bring it to that mark. The invoice isn't called too large then. If a job of the media queue ran while it was drawn (`countedJobs`), it is drawn again as soon as there is 100 MB more room than it had taken, or nothing else is at work. A document also begins only once 220 MB are free, which the shortest papers take. Large photos also take turns with each other by their memory ([Media pipeline](./media-pipeline.md#how-many-photos-at-once)). All of this counts towards the one time limit: when the photos keep the memory to its end, the answer is `document_too_slow`. A document that comes to the mark with nothing beside it is `document_too_large`, if its browser was a new one.
+
+A browser keeps some of the memory of every document it has drawn, and node keeps the finished PDFs until it runs short itself. So a long document can lack room after ten others that it has in a new worker. When its browser had drawn others before, it is drawn once more: in a new browser, after node has cleared away what is done with. That is what the worker's `--expose-gc` is for.
 
 The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
 

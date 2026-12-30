@@ -389,6 +389,8 @@ describe('drafts', () => {
 		const { service } = setupEntries();
 		expect(await service.get('pe_1', viewer)).toMatchObject({ id: 'pe_1' });
 		expect(await refusal(service.get('pe_x', owner))).toEqual(['purchase_entry_not_found']);
+		// Without the reader of the two places, the form says nothing of them.
+		expect(await service.twoPlaces({ billDate: '2026-11-20' } as never, owner)).toBeNull();
 	});
 
 	it('makes a draft, empty or with lines, and refuses a step not theirs or a bill entered before', async () => {
@@ -820,7 +822,12 @@ describe('posting', () => {
 			{},
 			'adm_b',
 			// Nobody who may post into a month closed for staff, and no later day asked for.
-			{ mayPostWhenClosed: false, bookOn: undefined },
+			{
+				mayPostWhenClosed: false,
+				bookOn: undefined,
+				// The goods came today.
+				stamp: { date: TODAY, keyedLate: 0, kind: 'supplierBills' },
+			},
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');
@@ -843,6 +850,103 @@ describe('posting', () => {
 			'loc_aga',
 			'loc_aga',
 		]);
+	});
+
+	it('says once for which day the goods were keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const entry = checked({ lines: [lineOf({ accepted: 10 })], warnings: [] });
+		const press = { requestKey: 'post-key-0011', acceptWarningCodes: [] } as never;
+		const unbooked = setupEntries({ entries: [entry], built: () => entry });
+		await unbooked.service.post('pe_1', press, owner);
+		const facts = { number: 'PE/26-27/000007', units: '10 pieces', skus: 1 };
+		const day = { date: '2026-11-20', keyedLate: 4, lateKind: 'supplierBills' };
+		expect(unbooked.audit[0]).toMatchObject({ facts: { ...facts, ...day } });
+		const booked = setupEntries({ entries: [entry], built: () => entry });
+		booked.books.purchaseEntryPosted.mockResolvedValue({ id: 'jv_1' } as never);
+		await booked.service.post('pe_1', press, owner);
+		expect((booked.audit[0] as unknown as Row)['facts']).toEqual(facts);
+	});
+
+	it('hands a late bill’s good units to the stock counts, item by item, and keeps and tells what they gave up', async () => {
+		const entry = checked({
+			locationId: 'loc_aga',
+			lines: [
+				lineOf({ accepted: 6, missing: 4 }),
+				lineOf({ lineId: 'l2', accepted: 4, missing: 6 }),
+				lineOf({ lineId: 'l3', variantId: 'v3', sku: 'SAR-3', accepted: 0, missing: 10 }),
+			],
+			warnings: [],
+		});
+		const took = {
+			countId: 'sc_1',
+			number: 'SC-1',
+			day: '2026-11-22',
+			variantId: 'v1',
+			units: 3,
+			gainINR: 270,
+			countLayerId: 'lay_c',
+			swapped: [],
+		};
+		const again = {
+			variantId: 'v1',
+			units: 7,
+			countId: 'sc_1',
+			countNumber: 'SC-1',
+			countDay: '2026-11-22',
+			countedIn: null,
+		};
+		const taken = [{ row: took, costINR: 0, on: '2026-11-22', yearEnd: false, place: 'loc_aga' }];
+		const late = {
+			met: vi.fn(async (..._asked: unknown[]) => [{ sku: 'SAR-1' }]),
+			take: vi.fn(async (..._asked: unknown[]) => ({ taken, again: [again], said: ' Counted once.' })),
+			post: vi.fn(async (..._asked: unknown[]) => undefined),
+		};
+		const { service, layers, audit, books } = setupEntries({ entries: [entry], built: () => entry });
+		Object.assign(service, { late });
+
+		const item = { variantId: 'v1', productId: 'p1', sku: 'SAR-1', soldBy: 'piece', units: 10 };
+		const goods = { receivedOn: '2026-11-20', locationId: 'loc_aga' };
+		expect((await service.postPreview('pe_1', viewer)).counts).toEqual([{ sku: 'SAR-1' }]);
+		await service.postPreview('pe_1', owner, true);
+		expect(late.met.mock.calls).toEqual([
+			[{ ...goods, items: [{ ...item, layers: [] }] }, null, false],
+			[{ ...goods, items: [{ ...item, layers: [] }] }, true, true],
+		]);
+
+		const posted = await service.post(
+			'pe_1',
+			{ requestKey: 'post-key-0010', acceptWarningCodes: [], counted: false } as never,
+			{ userId: 'adm_b', permissions: ['stock.cost', 'accounts.lock'] } as never,
+		);
+		const acting = { actor: 'adm_b', at: expect.any(String), mayPostWhenClosed: true };
+		const bill = { id: 'pe_1', number: 'PE/26-27/000007' };
+		expect(late.take.mock.calls).toEqual([
+			[
+				{
+					...goods,
+					items: [
+						{
+							...item,
+							layers: [
+								{ layerId: layers[0]?.['id'], units: 6, unitCostINR: 100 },
+								{ layerId: layers[1]?.['id'], units: 4, unitCostINR: 0 },
+							],
+						},
+					],
+				},
+				bill,
+				false,
+				acting,
+				{},
+			],
+		]);
+		// The gain is turned back once the bill itself is in the books.
+		expect(late.post.mock.calls).toEqual([[taken, bill, acting, {}]]);
+		expect(late.post.mock.invocationCallOrder[0]).toBeGreaterThan(
+			books.purchaseEntryPosted.mock.invocationCallOrder[0] as number,
+		);
+		expect(posted).toMatchObject({ againstCounts: [took], countAgain: [again] });
+		expect(audit[0]?.text).toMatch(/Counted once\.$/);
+		expect(entryView(posted, false).againstCounts).toEqual([{ ...took, gainINR: null }]);
 	});
 
 	it('posts a plain bill in the State or without GST, one SKU, one warning, one draft, no order', async () => {
@@ -960,6 +1064,8 @@ describe('an entry booked late (A-21)', () => {
 		});
 		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: { ...later, reversedById: 'jv_9' } })).toBeNull();
 		expect(await booked({ [own]: later }, { status: 'draft' })).toBeNull();
+		// Posted before the books were set up: it stands nowhere in them.
+		expect(await booked({})).toBeNull();
 	});
 });
 
@@ -1259,10 +1365,27 @@ describe('paying a bill', () => {
 				expect.objectContaining({ id: 'pe_1' }),
 				{},
 				'adm_b',
-				{ bookOn: null, mayPostWhenClosed: false },
+				{
+					bookOn: null,
+					mayPostWhenClosed: false,
+					stamp: { date: '2026-11-24', keyedLate: 0, kind: 'money' },
+				},
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('says once for which day the payment was keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const said = async (voucher: object | null) => {
+			const { service, books, audit, paymentSaves } = setupEntries({ entries: [posted()] });
+			books.supplierPaid.mockResolvedValue(voucher as never);
+			await service.recordPayment('pe_1', write(), 'adm_b');
+			const { paymentId, ...facts } = (audit[0] as unknown as Row)['facts'] as Row;
+			expect(paymentId).toBe(paymentSaves[0]?.['id']);
+			return facts;
+		};
+		expect(await said(null)).toEqual({ date: '2026-11-24', keyedLate: 0, lateKind: 'money' });
+		expect(await said({ id: 'jv_1' })).toEqual({});
 	});
 
 	it('keeps the bank a payment left from, the box for cash, and saves nothing when the bank is refused', async () => {

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { GstReturnDraftModel } from '../src/models/bank.model';
 import { MongoGstReturnDraftRepository } from '../src/repositories/gst-draft.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -72,6 +73,22 @@ describe.skipIf(!hasMongoEnv())('GST return drafts (integration, rs0)', () => {
 		await expect(repo.save({ ...draft('gsr_d1'), status: 'approved' }, 0)).rejects.toThrow('gst_draft_changed');
 		await expect(repo.save(draft('gsr_never'), 0)).rejects.toThrow('gst_draft_changed');
 		expect((await repo.get('gsr_d1'))?.status).toBe('checked');
+	});
+
+	it('saves with the rest of its transaction, or not at all', async () => {
+		const transactions = new MongoTransactionManager();
+		const fresh = draft('gsr_tx', { month: '2026-07' });
+		const given = (fails: boolean) =>
+			transactions.withTransaction(async (context) => {
+				await repo.save(fresh, null, context);
+				await repo.save({ ...fresh, status: 'approved' }, 0, context);
+				if (fails) throw new Error('something after it failed');
+			});
+		await expect(given(true)).rejects.toThrow('something after it failed');
+		expect(await repo.get('gsr_tx')).toBeNull();
+		await given(false);
+		expect(await repo.get('gsr_tx')).toMatchObject({ status: 'approved', version: 1 });
+		await GstReturnDraftModel.deleteOne({ _id: 'gsr_tx' });
 	});
 
 	it('lists a registration’s drafts, newest month first and GSTR-1 before GSTR-3B', async () => {

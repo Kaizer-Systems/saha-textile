@@ -13,6 +13,7 @@ import { HttpAdminUsersGateway } from '@core/admin-users/http-admin-users.gatewa
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { HttpAdminAuthGateway } from '@core/auth/http-auth.gateway';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
+import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
@@ -47,11 +48,13 @@ describe('the admin’s providers', () => {
 		expect(TestBed.inject(AdminRolesGateway)).toBeInstanceOf(HttpAdminRolesGateway);
 	});
 
-	it('handle a request in order: the session, the build, a refusal, the loader, a refused download’s reason', () => {
+	it('handle a request in order: the session, the build, a refusal, a closed cash sheet’s reason, the loader, a refused download’s reason', () => {
 		expect(TestBed.inject(HTTP_INTERCEPTORS).map((interceptor) => interceptor.constructor)).toEqual([
 			AuthInterceptor,
 			ClientBuildInterceptor,
 			GlobalErrorHandlerInterceptor,
+			// After the one that shows refusals, so that a refusal it asks about and answers is never shown.
+			CashSheetReasonInterceptor,
 			LoaderInterceptor,
 			// Last, so that the others already find the reason of a refused download read out of the file it came as.
 			RefusalBodyInterceptor,

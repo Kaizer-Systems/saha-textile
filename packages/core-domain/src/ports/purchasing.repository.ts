@@ -8,11 +8,13 @@ import type {
 	NumberSeries,
 	NumberSeriesKey,
 	OpeningNumber,
+	PaperReturnMonth,
 	PurchaseEntry,
 	PurchaseOrder,
 	PurchaseReturn,
 	ShopDetails,
 	StockCount,
+	StockCountLine,
 	Supplier,
 	SupplierMsme,
 	SupplierPayment,
@@ -234,9 +236,27 @@ export interface PurchaseEntryRepository {
 	 * as the books and the credit of a bill may stand on either day.
 	 */
 	postedBetween(from: string, to: string, orReceived?: boolean): Promise<PurchaseEntry[]>;
+	/** Every day a posted entry's bill is dated or its goods came on, as saved, once each. */
+	postedDays(): Promise<string[]>;
+	/** The posted entries billed on one of these days, or whose goods came on one. */
+	postedOn(days: readonly string[]): Promise<PurchaseEntry[]>;
 	forSupplier(supplierId: string): Promise<PurchaseEntry[]>;
 	/** Records a request key so a repeated post never posts twice (idempotency). */
 	claimRequestKey(key: string, entryId: string, context?: TransactionContext): Promise<'claimed' | 'seen'>;
+	/**
+	 * Posted entries with items still on the list to count again (`countAgain`), the oldest goods first; `reach`: the
+	 * locations the reader works for, null for every location.
+	 */
+	toCountAgain(reach?: readonly string[] | null): Promise<PurchaseEntry[]>;
+	/**
+	 * A posted count's part in that list, in the count's own transaction. `countedIn`: the items it counted, at its
+	 * place (null: at every location), leave the list. `reopen`: the count is reversed, so what it had taken off waits
+	 * again. Each entry it changes gets its next version, so nobody saves an older copy over it.
+	 */
+	settleCountAgain(
+		change: { countedIn: string; variantIds: readonly string[]; locationId: string | null } | { reopen: string },
+		context?: TransactionContext,
+	): Promise<void>;
 	/**
 	 * A-51: the entries still waiting on a purchase order (a draft or a checked entry that names it), oldest first,
 	 * as a refusal names them: an order cannot be cancelled or closed short under them.
@@ -362,6 +382,29 @@ export interface StockCountRepository {
 	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	/** Variants whose last posted count had a difference ("items that differed last time"). */
 	lastDifferences(): Promise<string[]>;
+	/**
+	 * What posted counts that stand (never a reversed one) counted of these items from a day on, at one location or at
+	 * every location: one row per count and item. Read inside `context`, it is what a bill posting there is judged on.
+	 */
+	countedFrom(
+		filter: { variantIds: readonly string[]; day: string; locationId: string | null },
+		context?: TransactionContext,
+	): Promise<CountedLine[]>;
+	/** Keeps the bills that took the place of what a posted count found over on one item (`StockCountLine.cameWith`). */
+	keepCameWith(
+		countId: string,
+		variantId: string,
+		cameWith: NonNullable<StockCountLine['cameWith']>,
+		context?: TransactionContext,
+	): Promise<void>;
+}
+
+/** One item of a posted count, with what of the count itself a bill entered after it needs. */
+export interface CountedLine {
+	count: Pick<StockCount, 'id' | 'number' | 'startedAt' | 'locationId' | 'posting' | 'yearEnd'> & {
+		postedAt: string;
+	};
+	line: StockCountLine;
 }
 
 /** One posted opening-stock load (o01): every row with its cost, kept for audit. */
@@ -369,15 +412,23 @@ export interface OpeningStockRecord {
 	id: string;
 	number: string;
 	requestKey: string;
+	/** When and by whom it was keyed. */
 	postedAt: string;
 	postedBy: string | null;
+	/**
+	 * The load's own day, the day before the books start, which its stock movements and cost layers carry too. It follows
+	 * the books' start in the same transaction (`moveTo`); its number stays as issued. A load keyed before loads had a
+	 * day of their own has none until the release step `opening-stock-day` gives it one.
+	 */
+	on?: string | null;
 	rows: Array<{
 		variantId: string;
 		productId: string;
 		sku: string;
 		quantity: number;
 		unitCostINR: number;
-		receivedOn: string;
+		/** The day typed for the goods; null for a row left blank, whose goods came by the load's own day. */
+		receivedOn: string | null;
 		layerId: string;
 		note: string;
 	}>;
@@ -389,6 +440,13 @@ export interface OpeningStockRepository {
 	findByRequestKey(key: string): Promise<OpeningStockRecord | null>;
 	save(record: OpeningStockRecord, context?: TransactionContext): Promise<void>;
 	list(): Promise<OpeningStockRecord[]>;
+	/** How many rows of the loads that have a day say their goods came on or after `from` and before `before`. */
+	receivedBetween(from: string, before: string, context?: TransactionContext): Promise<number>;
+	/**
+	 * Moves every load that has a day of its own to another one, with its stock movements, its cost layers and the
+	 * received day of the rows left blank, in the transaction that moves the books' start. Answers how many moved.
+	 */
+	moveTo(on: string, context: TransactionContext): Promise<number>;
 }
 
 /** Raised when the register of issued numbers already holds the number (or the count) being issued. */
@@ -411,6 +469,8 @@ export interface NumberIssueFacts {
 	/** Who took it, and when. */
 	by: string | null;
 	at: string;
+	/** The GSTR-1 whose table 13 lists a paper entered late (`IssuedNumber.reportedIn`). */
+	reportedIn?: PaperReturnMonth;
 }
 
 /** How setting an opening number ended. */
@@ -474,13 +534,15 @@ export interface NumberAllocatorPort {
 	/**
 	 * The register's lines of some series under some scopes whose paper is dated from `from` to `to` (India days): by
 	 * the line's own day, or, for a line found by the release step (no day), by the India day of the moment it keeps.
-	 * GSTR-1 table 13 reads a registration's papers of a period with it.
+	 * GSTR-1 table 13 reads a registration's papers of a period with it: `months` are the period's, and a line that
+	 * carries a month (`reportedIn`) is then read by that month instead of its day.
 	 */
 	issuedBetween(query: {
 		series: readonly NumberSeries[];
 		scopes: readonly string[];
 		from: string;
 		to: string;
+		months?: readonly string[];
 	}): Promise<IssuedNumber[]>;
 	/**
 	 * Writes the register line of a number that was not taken through `issue`: one issued before the register, kept
@@ -749,7 +811,8 @@ export interface StockReadRepository {
 	/**
 	 * Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named.
 	 * `until` (audit 2 A-64): per variant, only movements up to that instant (when the count's line was counted); a
-	 * variant not in it counts to now.
+	 * variant not in it counts to now. A move recorded after that instant of a day before it (a bill of last week's goods
+	 * entered while the count waits for its review) had happened when the line was counted, so it counts too.
 	 */
 	movedSince(
 		variantIds: readonly string[],

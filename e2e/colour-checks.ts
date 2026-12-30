@@ -1,6 +1,6 @@
 /**
  * The light/dark guards shared by the shop (`dark-mode.spec.ts`) and the admin
- * (`dark-mode.admin.spec.ts`). Both functions run inside the page through `page.evaluate`, so each
+ * (`dark-mode.admin.spec.ts`). The functions run inside the page through `page.evaluate`, so each
  * is self-contained: Playwright serialises the function's source, not its closure.
  */
 
@@ -192,4 +192,38 @@ export function firstScreen(skip: string): Record<string, string> {
 			`${style.fontSize}|${style.fontWeight}|${style.padding}|${style.margin}`;
 	}
 	return out;
+}
+
+/** What a button shows: the colour of its words, its fill, and how far the ring round it stands out (0: no ring). */
+export interface ButtonLook {
+	words: string;
+	fill: string;
+	ring: number;
+}
+
+/** Reads a button as it is drawn now. The ring is held against what is painted behind and around the button. */
+export function buttonLook(button: Element): ButtonLook {
+	const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+	/** How light the colours look, each laid over the ones before it, on white (WCAG's relative luminance). */
+	const lightness = (colours: string[]): number => {
+		for (const colour of ['#ffffff', ...colours]) {
+			paint.fillStyle = colour;
+			paint.fillRect(0, 0, 1, 1);
+		}
+		const [r = 0, g = 0, b = 0] = [...paint.getImageData(0, 0, 1, 1).data].map((channel) => {
+			const value = channel / 255;
+			return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const around: string[] = [];
+	for (let at = button.parentElement; at; at = at.parentElement) around.unshift(getComputedStyle(at).backgroundColor);
+	const style = getComputedStyle(button);
+	const drawn = style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2;
+	const [ring, ground] = [lightness([...around, style.outlineColor]), lightness(around)];
+	return {
+		words: getComputedStyle(button.firstElementChild ?? button).color,
+		fill: `${style.backgroundColor} ${style.backgroundImage}`,
+		ring: drawn ? (Math.max(ring, ground) + 0.05) / (Math.min(ring, ground) + 0.05) : 0,
+	};
 }

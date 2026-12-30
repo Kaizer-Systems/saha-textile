@@ -25,6 +25,14 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
+/** The refusals of a save with words of their own. */
+const REGISTRATION_REFUSALS: readonly string[] = [
+	'gst_registration_changed',
+	'gst_registration_not_found',
+	'gstin_already_registered',
+	'company_edit_needed',
+];
+
 interface Draft {
 	id: string | null;
 	gstin: string;
@@ -216,10 +224,10 @@ export class GstRegistrationsSettings {
 			this.notifier.showSuccess(this.transloco.translate('gst_registration_saved'));
 		} catch (error) {
 			const say = (key: string, params = {}) => this.transloco.translate(key, params);
-			const changed = apiProblem(error, '') === 'gst_registration_changed';
+			const code = apiProblem(error, '');
 			this.notifier.showError(
 				dateRefusal(error, say) ??
-					say(changed ? 'co_problem_gst_registration_changed' : 'gst_registration_save_failed'),
+					say(REGISTRATION_REFUSALS.includes(code) ? `co_problem_${code}` : 'gst_registration_save_failed'),
 			);
 		} finally {
 			this.saving.set(false);

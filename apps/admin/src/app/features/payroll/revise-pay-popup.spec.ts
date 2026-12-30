@@ -7,6 +7,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -52,6 +53,7 @@ const preview = (over: Partial<SalaryRevisionPreview> = {}): SalaryRevisionPrevi
 	decrease: false,
 	arrears: null,
 	checks: [],
+	insideMonth: null,
 	...over,
 });
 
@@ -305,6 +307,64 @@ describe('Revise pay (SR2)', () => {
 		expect(find('#rev_check_wages_under_half')?.classList.contains('alert-warning')).toBe(true);
 		expect(find('#rev_check_wages_under_half')?.classList.contains('alert-danger')).toBe(false);
 		expect([popup.blocking(), find<HTMLButtonElement>('#rev_accept')?.disabled]).toEqual([true, true]);
+	});
+
+	/** A change from 16 October 2026, on the pay before it for 15 days. */
+	const insideMonth = {
+		from: '2026-10-16',
+		daysBefore: 15,
+		fullINR: 22_000,
+		byDaysINR: 21_032.26,
+		starts: ['2026-10-01', '2026-11-01'],
+	};
+	const INSIDE = shippedWords('en', /^rev_(check_)?(cut|rise)_inside_month/);
+	const inside = async (
+		check: SalaryRevisionPreview['checks'][number],
+		over: Partial<SalaryRevisionPreview['insideMonth']> = {},
+	) => {
+		const { fixture, popup, find } = mount({
+			revisionPreview: vi.fn(() => of(preview({ checks: [check], insideMonth: { ...insideMonth, ...over } }))),
+		});
+		TestBed.inject(TranslocoService).setTranslation(INSIDE, 'en');
+		popup.start(ASHA);
+		popup.reason.set('Annual increment');
+		await settle(fixture);
+		const said = find(`#rev_check_${check.code}`);
+		return {
+			words: text(said),
+			red: said?.classList.contains('alert-danger'),
+			accept: !find<HTMLButtonElement>('#rev_accept')?.disabled,
+		};
+	};
+	const RISE = { code: 'rise_inside_month' as const, blocking: false, inr: 967.74 };
+	const CUT = { code: 'cut_inside_month' as const, blocking: true, inr: 967.74 };
+
+	it('says that a rise inside a month is paid for the whole month, and what avoids it', async () => {
+		expect(await inside(RISE)).toEqual({
+			words: 'Oct 2026 is paid whole on the new pay: ₹22,000. By days it would be ₹21,032.26, so ₹967.74 more is paid. To avoid that, start on 1 Nov 2026.',
+			red: false,
+			accept: true,
+		});
+		// Someone who leaves in October has no 1 November to start on.
+		expect((await inside(RISE, { starts: ['2026-10-01'] })).words).toBe(
+			'The whole month is paid on the new pay: ₹967.74 more than by days.',
+		);
+	});
+
+	it('stops a cut inside a month in red, and names the days it may start on', async () => {
+		const cut = { fullINR: 18_000, byDaysINR: 18_967.74 };
+		expect(await inside(CUT, cut)).toEqual({
+			words: 'A cut starts on the first day of a month: pick 1 Oct 2026 or 1 Nov 2026. From 16 Oct 2026 it would also cut the 15 days before it, and Oct 2026 would be paid ₹967.74 short.',
+			red: true,
+			accept: false,
+		});
+		const next = { ...cut, from: '2026-10-02', daysBefore: 1, starts: ['2026-11-01'] };
+		expect((await inside(CUT, next)).words).toBe(
+			'A cut starts on the first day of a month: pick 1 Nov 2026. From 2 Oct 2026 it would also cut the day before it, and Oct 2026 would be paid ₹967.74 short.',
+		);
+		expect((await inside(CUT, { ...cut, starts: [] })).words).toBe(
+			'A cut starts only on the 1st of a month: from this day the whole month would be paid on the lower pay, ₹967.74 short.',
+		);
 	});
 
 	it('asks for the person’s agreement to a decrease, and sends it', async () => {

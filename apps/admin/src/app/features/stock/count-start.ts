@@ -131,6 +131,14 @@ export class CountStart {
 			this.items.update((list) => [...list, option]);
 	}
 
+	/** Opened from "Items to count again": a list of SKUs with those items on it, counted where their goods came in. */
+	countThese(items: readonly PurchaseItemOption[], locationId: string | null): void {
+		this.preset.set(locationId);
+		this.kind.set('skus');
+		this.items.set([...items]);
+		this.label.set(this.transloco.translate('count_again_title'));
+	}
+
 	remove(variantId: string): void {
 		this.items.update((list) => list.filter((item) => item.variantId !== variantId));
 	}

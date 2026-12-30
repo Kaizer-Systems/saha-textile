@@ -144,7 +144,7 @@ function build(options: { state: object; switches?: Record<string, boolean>; ear
 		{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		company as never,
@@ -152,7 +152,7 @@ function build(options: { state: object; switches?: Record<string, boolean>; ear
 	const editor = new PayslipEditsService(
 		runs as never,
 		people as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ append: async () => undefined } as never,
 		{ accept: async () => ({}) } as never,
 		company as never,
@@ -387,7 +387,7 @@ describe('Mark paid clears Salary payable at each location by what Post credited
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{
 				list: async () => [
 					{ id: 'loc_barasat', stateCode: '19' },
@@ -629,14 +629,14 @@ describe('a "Tax adjustment" added to a payslip is income tax: it posts to TDS p
 			ledger as never,
 			{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 			{ append: async () => undefined } as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 			{ issue: async () => 'PS/26-27/000001' } as never,
 		);
 		const editor = new PayslipEditsService(
 			runs as never,
 			people as never,
-			{ forMonth: async () => rules } as never,
+			{ forMonth: async () => rules, usedBy: async () => rules } as never,
 			{ append: async () => undefined } as never,
 			{ accept: async () => ({}) } as never,
 		);

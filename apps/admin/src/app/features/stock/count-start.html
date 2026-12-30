@@ -62,7 +62,9 @@
 		<div class="col-sm-9">
 			<app-line-search
 				[placeholder]="'labels_add_more'"
+				[forCount]="true"
 				(picked)="add($event)"
+				(pickedProduct)="add($event)"
 			/>
 			<ul class="list-unstyled mt-2 mb-0">
 				@for (item of items(); track item.variantId) {

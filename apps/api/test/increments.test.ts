@@ -106,6 +106,21 @@ describe('a cycle (SR3)', () => {
 		});
 	});
 
+	it('gives a row its own day when the cycle’s can’t be theirs, worked out and accepted from it', async () => {
+		const { service, revisions } = build();
+		const cycle = rows(['emp_priya', 'emp_amit']);
+		const input = { ...cycle, rows: cycle.rows.map((row, i) => (i ? { ...row, from: '2027-04-16' } : row)) };
+		await service.preview(input);
+		await service.accept(input, undefined, new Date(at));
+		const days = [
+			['emp_priya', '2027-04-01'],
+			['emp_amit', '2027-04-16'],
+		];
+		const asked = (calls: unknown[][]) => calls.map(([id, asks]) => [id, (asks as { from: string }).from]);
+		expect(asked(revisions.preview.mock.calls)).toEqual(days);
+		expect(asked(revisions.accept.mock.calls)).toEqual(days);
+	});
+
 	it('accepts each row, keeping a refusal or a failure on its row and going on', async () => {
 		const { service } = build();
 		expect(await service.accept(rows(['emp_priya', 'emp_rina', 'emp_down']), undefined, new Date(at))).toEqual([

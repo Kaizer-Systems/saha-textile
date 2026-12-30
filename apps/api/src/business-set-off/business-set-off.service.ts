@@ -309,12 +309,12 @@ export class BusinessSetOffService {
 		const documentId = `jv_setoff_${input.requestKey}`;
 		const at = now.toISOString();
 		const who = { by: actor.id, at };
-		const { rows, already } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// R1-27: everything it is judged by is read in the account's turn, so two set-offs of one business at once
 			// never both use one balance, whichever copy of the API each press reached.
 			await this.turns.takeTurns([accountTurn(id)], null, context);
 			const made = (await this.accounts.forDocument(documentId, context)).filter((row) => row.kind === 'setOff');
-			if (made.length) return { rows: this.sameAgain(made, id, input), already: true };
+			if (made.length) return this.sameAgain(made, id, input);
 			const business = await this.businesses.get(id);
 			const sides = await this.sidesOf(id, on);
 			this.check(business, input, on, sides, tdsINR);
@@ -335,6 +335,8 @@ export class BusinessSetOffService {
 					).map((line) => ({ ...line, narration: business.legalName })),
 					source: { type: 'businessSetOff', id: documentId },
 					idempotencyKey: bookKey(documentId),
+					stamp,
+					about: { party: business.legalName, reason: input.note },
 					mayPostWhenClosed: !!actor.mayPostWhenClosed,
 					// A shut month is refused in words, never moved: every paper it settles is dated the same day as its entry.
 					late: 'never',
@@ -435,27 +437,17 @@ export class BusinessSetOffService {
 				}),
 				context,
 			);
-			return { rows: [row], already: false };
-		});
-		if (!already)
 			await auditOrdersChange(
 				this.audit,
 				actor.id,
 				'business.setoff',
 				'business',
 				id,
-				stamped(
-					{
-						amountINR: input.amountINR,
-						tdsINR,
-						tdsDeductedINR: theirTdsOf(input),
-						number: (rows as [LedgerEntry])[0].documentNumber,
-						date: on,
-					},
-					stamp,
-				),
+				{ amountINR: input.amountINR, tdsINR, tdsDeductedINR: theirTdsOf(input), number, date: on },
+				context,
 			);
-		return rows;
+			return [row];
+		});
 	}
 
 	/**
@@ -469,7 +461,7 @@ export class BusinessSetOffService {
 		actor: Actor,
 		now = new Date(),
 	): Promise<LedgerEntry[]> {
-		await this.businesses.get(id);
+		const { legalName } = await this.businesses.get(id);
 		const today = istDay(now);
 		const on = write.on ?? today;
 		const [record] = (await this.standing(id, documentId)) as [LedgerEntry];
@@ -480,14 +472,20 @@ export class BusinessSetOffService {
 			path: 'on',
 		});
 		await this.refuseHeld(documentId, on, today);
-		const entries = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// Read again and written in the account's turn, so two presses can never both find it standing; each reversing
 			// row's id is made from the row it turns, and the database refuses a second one.
 			await this.turns.takeTurns([accountTurn(id)], null, context);
 			const originals = await this.standing(id, documentId, context);
 			const setOff = originals.find((row) => row.setOff);
 			const reversal = setOff
-				? await this.undoPapers(setOff, { on, reason: write.reason }, actor, context, now)
+				? await this.undoPapers(
+						setOff,
+						{ on, reason: write.reason, stamp, party: legalName },
+						actor,
+						context,
+						now,
+					)
 				: await this.reversalNumber(on, actor, context);
 			// One write after the other: a transaction's session takes one operation at a time (as A-07).
 			const written: LedgerEntry[] = [];
@@ -512,25 +510,21 @@ export class BusinessSetOffService {
 						context,
 					),
 				);
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.setoff_reversed',
+				'business',
+				id,
+				stamped(
+					{ documentId, number: reversal.number, reason: write.reason, date: on },
+					// The reversing entry's own line says the day; here only for a set-off from before one entered the books.
+					setOff ? null : stamp,
+				),
+				context,
+			);
 			return written;
 		});
-		await auditOrdersChange(
-			this.audit,
-			actor.id,
-			'business.setoff_reversed',
-			'business',
-			id,
-			stamped(
-				{
-					documentId,
-					number: (entries as [LedgerEntry])[0].documentNumber,
-					reason: write.reason,
-					date: on,
-				},
-				stamp,
-			),
-		);
-		return entries;
 	}
 
 	/** Refuses an undo the books hold back: a day after today, or before the entry's own. */
@@ -555,7 +549,7 @@ export class BusinessSetOffService {
 	/** Every paper of the set-off as before, its TDS and its entry turned round. Answers with the reversing entry. */
 	private async undoPapers(
 		row: LedgerEntry,
-		undo: { on: string; reason: string },
+		undo: { on: string; reason: string; stamp: DateStamp | null; party: string },
 		actor: Actor,
 		context: TransactionContext,
 		now: Date,
@@ -565,7 +559,7 @@ export class BusinessSetOffService {
 		if (refusal) throw refusal;
 		const reversal = await this.books.undoByKeys(
 			[bookKey(row.documentId)],
-			{ on: undo.on, reason: `Set-off ${row.documentNumber} undone: ${undo.reason}` },
+			{ ...undo, reason: `Set-off ${row.documentNumber} undone: ${undo.reason}` },
 			context,
 			actor.id,
 			!!actor.mayPostWhenClosed,
@@ -577,10 +571,22 @@ export class BusinessSetOffService {
 		const undone = { on: undo.on, reason: undo.reason, at, by: actor.id, number: reversal.number };
 		for (const bill of setOff.bills)
 			await this.bills.undo(bill.kind, bill.id, row.documentId, undone, { by: actor.id, at }, context);
-		if (setOff.tdsINR > 0) await this.tds.reverse('businessSetOff', row.documentId, context);
+		if (setOff.tdsINR > 0)
+			await this.tds.reverse(
+				'businessSetOff',
+				row.documentId,
+				{ at, by: actor.id, reason: undo.reason },
+				context,
+			);
 		if (setOff.tdsDeducted) await this.deducted.reverseReceivables(row.documentId, context);
 		for (const order of setOff.orders)
-			await this.orders.undo(order, { ...undo, voucherId: reversal.id }, actor, context, now);
+			await this.orders.undo(
+				order,
+				{ on: undo.on, reason: undo.reason, voucherId: reversal.id },
+				actor,
+				context,
+				now,
+			);
 		for (const opening of setOff.openings)
 			await this.orders.undoOpening(opening.id, row.documentId, undone, context);
 		return { id: reversal.id, number: reversal.number };

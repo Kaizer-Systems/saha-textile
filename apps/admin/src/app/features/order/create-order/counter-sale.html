@@ -23,6 +23,27 @@
 					</label>
 				</div>
 				<p class="help-text mb-0">{{ 'counter_switch_help' | transloco }}</p>
+				@if (desk.on() && desk.paper.books().length) {
+				<!-- Date rules, version 2, picture 3: a sale written on a leaf while the system was down. -->
+				<div class="form-check form-switch mt-3 mb-0 ps-0">
+					<label class="switch">
+						<input
+							type="checkbox"
+							id="counter_paper"
+							[checked]="desk.paper.on()"
+							(change)="desk.paper.wanted.set($any($event.target).checked)"
+						/>
+						<span class="switch-state"></span>
+					</label>
+					<label
+						class="ms-2"
+						for="counter_paper"
+					>
+						{{ 'cp_switch' | transloco }}
+					</label>
+				</div>
+				<p class="help-text mb-0">{{ 'cp_switch_help' | transloco }}</p>
+				}
 			</div>
 			@if (desk.on()) {
 			<div

@@ -153,8 +153,9 @@ export class PettyService {
 		const chart = await this.ledger.chart();
 		const head = ledgersUnder(chart, 'petty_expenses').find((l) => l.id === write.headLedgerId);
 		if (!head) throw refuse('not_a_petty_head');
-		if (write.gst)
-			await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' });
+		const stamp = write.gst
+			? await checkDay(this.dates, 'petty.billDate', write.gst.billDate, principal, { now, path: 'gst.billDate' })
+			: null;
 		const gst = write.gst ? await this.gstOf(write.gst, write.amountPaise, box.locationId, head.id) : null;
 		const today = istDay(now);
 		const id = `pc_${randomUUID()}`;
@@ -176,7 +177,6 @@ export class PettyService {
 			...photoKeys,
 		];
 		await this.register.refuseIfSeen(billKeys, null);
-		let same: string | null = null;
 		const paying = this.tx.withTransaction(async (context) => {
 			// Closed since the checks: nothing is paid from a closed till.
 			const sheet = await this.repo.openSheet(box.id, context);
@@ -197,7 +197,9 @@ export class PettyService {
 			);
 			// A payment that names no supplier's bill has nothing to know it by: the same payee and amount on one day is
 			// asked about, in the same turn, and goes on with the reason (kept in the edit log).
-			same = write.gst ? null : await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
+			const same = write.gst
+				? null
+				: await this.repo.pettySameOn(today, write.paidTo, write.amountPaise, context);
 			if (same && !write.sameAgainReason)
 				throw new ConflictException(accountsRefusal('petty_same_payment', { number: same }));
 			const number = await this.numbers.issue(
@@ -215,6 +217,8 @@ export class PettyService {
 					narration: `Petty expense · ${head.name} · ${write.paidTo}`,
 					source: { type: 'pettyExpense', id, number },
 					key: `pettyExpense:${id}`,
+					stamp,
+					party: write.paidTo,
 					kind: 'payment',
 					by: access.userId,
 					context,
@@ -247,17 +251,24 @@ export class PettyService {
 				context,
 				now,
 			);
+			await this.log.append(
+				access.userId,
+				'cash.petty.pay',
+				'pettyExpense',
+				id,
+				[],
+				{
+					number: row.number,
+					amountPaise: row.amountPaise,
+					box: box.name,
+					...(same ? { besides: same, reason: write.sameAgainReason } : {}),
+					...overLimitFacts(row.cashOverLimit),
+				},
+				context,
+			);
 			return row;
 		});
-		const expense = await paying.catch(this.register.rethrow(null));
-		await this.log.append(access.userId, 'cash.petty.pay', 'pettyExpense', id, [], {
-			number: expense.number,
-			amountPaise: expense.amountPaise,
-			box: box.name,
-			...(same ? { besides: same, reason: write.sameAgainReason } : {}),
-			...overLimitFacts(expense.cashOverLimit),
-		});
-		return expense;
+		return paying.catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -365,9 +376,15 @@ export class PettyService {
 				refillId,
 				context,
 			);
-		});
-		await this.log.append(access.userId, 'cash.petty.refill', 'cashBox', box.id, [], {
-			amountPaise: write.amountPaise,
+			await this.log.append(
+				access.userId,
+				'cash.petty.refill',
+				'cashBox',
+				box.id,
+				[],
+				{ amountPaise: write.amountPaise },
+				context,
+			);
 		});
 		return this.refillPreview(boxId, principal);
 	}

@@ -97,8 +97,8 @@
 			</button>
 			<span class="text-muted small ms-auto">{{ 'fm_profiles_suggested' | transloco }}</span>
 		</div>
-		} @if (phone()) {
-		<!-- G03: on a phone each file is a card: tick, file and remove; size and shape with the checks; then profiles. -->
+		} @if (narrow()) {
+		<!-- G03: on a phone and a tablet each file is a card: tick, file and remove; size and shape with the checks; then profiles. -->
 		<div id="fm_review_cards">
 			@for (row of current.rows; track row.key) {
 			<div

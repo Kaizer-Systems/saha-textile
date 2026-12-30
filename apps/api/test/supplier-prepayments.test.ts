@@ -337,14 +337,23 @@ describe('Pay in advance', () => {
 			status: 'paid',
 		});
 		expect(vouchers.insert).toHaveBeenCalled();
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
-			number: 'PV/26-27/000020',
-			supplier: 'Shiprocket Pvt Ltd',
-			amountINR: 20_000,
-			// Entered on 30 November, 28 days after it was paid.
-			date: '2026-11-02',
-			keyedLate: 28,
-			lateKind: 'money',
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'paymentVoucher.advance',
+			'paymentVoucher',
+			voucher.id,
+			[],
+			{
+				number: 'PV/26-27/000020',
+				supplier: 'Shiprocket Pvt Ltd',
+				amountINR: 20_000,
+			},
+			{},
+		);
+		// Entered on 30 November, 28 days after it was paid: the books' own line of the log says so.
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			stamp: { date: '2026-11-02', keyedLate: 28, kind: 'money' },
+			about: { party: 'Shiprocket Pvt Ltd' },
 		});
 		const cash = await service.payAdvance('sup_msg', { ...pay, mode: 'cash' }, { role: 'cash' }, undefined, NOW);
 		expect([cash.payeeAddress, cash.paidFromLedgerId, cash.createdBy]).toEqual(['', null, null]);
@@ -431,12 +440,20 @@ describe('Set against the advance', () => {
 			setOffs: [{ date: '2026-11-30', amountINR: 16_520, journalVoucherId: 'jv_1' }],
 		});
 		expect(bills.save.mock.calls[0]?.[1]).toBe(2);
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'expenseBill.setOff', 'expenseBill', 'eb_1', [], {
-			number: 'EB/26-27/000041',
-			amountINR: 16_520,
-			date: '2026-11-30',
-			keyedLate: 0,
-			lateKind: 'money',
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'expenseBill.setOff',
+			'expenseBill',
+			'eb_1',
+			[],
+			{
+				number: 'EB/26-27/000041',
+				amountINR: 16_520,
+			},
+			{},
+		);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			stamp: { date: '2026-11-30', keyedLate: 0, kind: 'money' },
 		});
 		// A bill set against before keeps its earlier set-offs; an unnumbered bill's own number is used.
 		const again = setup({
@@ -511,11 +528,19 @@ describe('a set-off undone (R5-10)', () => {
 		]);
 		expect([saved.paidINR, saved.setOffs]).toEqual([0.3, [other]]);
 		expect(made.bills.save.mock.calls[0]?.[1]).toBe(2);
-		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'expenseBill.setOff.undo', 'expenseBill', 'eb_1', [], {
-			number: 'EB/26-27/000041',
-			amountINR: 6_520,
-			reason: 'Wrong bill',
-		});
+		expect(made.log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'expenseBill.setOff.undo',
+			'expenseBill',
+			'eb_1',
+			[],
+			{
+				number: 'EB/26-27/000041',
+				amountINR: 6_520,
+				reason: 'Wrong bill',
+			},
+			{},
+		);
 		const unnumbered = setup(set({ number: null }));
 		await undo(unnumbered, { on: '2026-11-28' }, 'jv_set', null as never);
 		expect(unnumbered.ledger.reverseForDocument).toHaveBeenCalledWith(
@@ -577,11 +602,19 @@ describe('a use of a recharge undone (R5-10)', () => {
 			],
 		]);
 		expect(made.suppliers.removePrepaidUse.mock.calls).toEqual([['sup_msg', 'ppu_1', NOW.toISOString(), {}]]);
-		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'supplier.prepaidUse.undo', 'supplier', 'sup_msg', [], {
-			date: '2026-10-31',
-			amountINR: 1_000,
-			reason: 'Wrong month',
-		});
+		expect(made.log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'supplier.prepaidUse.undo',
+			'supplier',
+			'sup_msg',
+			[],
+			{
+				date: '2026-10-31',
+				amountINR: 1_000,
+				reason: 'Wrong month',
+			},
+			{},
+		);
 		const nobody = setup();
 		await undo(nobody, { on: '2026-11-01' }, 'ppu_1', null as never);
 		expect(nobody.ledger.undoByKeys).toHaveBeenCalledWith(
@@ -637,11 +670,19 @@ describe('Used this month', () => {
 		expect(uses).toEqual([
 			{ id: 'ppu_november-1', date: '2026-11-30', amountINR: 3_250, note: 'Nov', journalVoucherId: 'jv_1' },
 		]);
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'supplier.prepaidUse', 'supplier', 'sup_msg', [], {
-			amountINR: 3_250,
-			date: '2026-11-30',
-			keyedLate: 0,
-			lateKind: 'money',
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'supplier.prepaidUse',
+			'supplier',
+			'sup_msg',
+			[],
+			{
+				amountINR: 3_250,
+			},
+			{},
+		);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			stamp: { date: '2026-11-30', keyedLate: 0, kind: 'money' },
 		});
 		expect(view.prepaidLedgerId).toBe('led_prepaid');
 		// No note, no prepaid uses before, and nobody signed in.

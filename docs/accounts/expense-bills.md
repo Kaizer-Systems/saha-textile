@@ -127,7 +127,8 @@ with the same fields as a self-invoice's payment and issues its paper with it, a
 creditors debited, the bank (or cash) credited at the bill's location. Cash above the day's limit for one person asks
 for an exception or "paid anyway" first, and so does an advance in cash
 ([Cash paid to one person](./cash.md#cash-paid-to-one-person)). **Paid on** is a day from the books' start to today
-([The days a person gives the books](./general-ledger.md#the-days-a-person-gives-the-books)). A payment dated in a month shut for its part of the books is
+([The days a person gives the books](./general-ledger.md#the-days-a-person-gives-the-books)); one before the bill's own day is an advance until then
+([A bill paid before its day](#a-bill-paid-before-its-day)). A payment dated in a month shut for its part of the books is
 refused with the first open day; the pop-up asks "Book it on _day_?" with the reason and sends it again with `bookOn`,
 and the paper keeps the day it was paid ([A late document](./general-ledger.md#a-late-document)). A bill of a micro or small supplier shows the last day the law gives to pay
 it ([Paying small suppliers in time](../admin/purchases-and-stock.md#paying-small-suppliers-in-time)). The pop-up reads the banks to pay from and the
@@ -141,6 +142,28 @@ location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in
 (`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
 posting and the bill is owed all it settled again: the money that left, the TDS kept, and for a bill abroad the exchange
 difference (`voucherSettledINR`). Those vouchers sit under the "Supplier bills" chip.
+
+### A bill paid before its day
+
+A supplier is owed for a bill from the day its entry stands in the books: the day the goods were received for a purchase
+entry, the bill's day for an expense bill, or the first open day when that month was shut. Money that left before that
+day is an advance until then, so one payment has two entries (`billPaymentLines` in
+`apps/api/src/ledger/paid-before-bill.ts`, for purchase entries and expense bills alike):
+
+| Day                  | Entry                                                                    | Example: ₹20,000 paid on 28 March, a bill of ₹42,000 with goods on 3 April |
+| -------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| The day it left      | Advances to suppliers debited; the bank or cash and TDS payable credited | 28 March: advance ₹20,000, nothing owed                                    |
+| The bill's entry day | Suppliers debited, Advances to suppliers credited                        | 3 April: advance nil, ₹22,000 owed                                         |
+
+- The payment itself is one: one paper, one row on the bill, and TDS worked out on the day it was paid as for any other.
+- The second entry is kept under the first one's key with `:then` (`PostingRequest.then`). It is posted in the same
+  transaction, never dated before the first, and goes to the first open day by itself when its month is shut. Reversing the
+  payment or cancelling its voucher turns both round, and what holds either (a matched bank line, a closed cash sheet) holds
+  the undo.
+- For a bill from abroad the exchange difference is booked with the second entry, on the day the supplier is owed.
+- A self-invoice takes no payment before the supply (`paid_before_received`): money paid ahead of one is entered with **Pay
+  in advance** on the supplier's page.
+- The advance held on the supplier's page counts only money paid with **Pay in advance**, not a payment already put on a bill.
 
 ## Paying before the bill
 
@@ -243,12 +266,13 @@ company and need every location.
   it when paid, as for a purchase bill. Bills count at the GSTIN they are billed to. A bill is paid by what reached
   the supplier and the TDS deducted from it (the TDS is paid to the Government on the supplier's behalf), by an
   advance set against it, and lowered by the supplier's credit notes.
-- **GSTR-9.** The books' input credit for table 6 counts each bill's claimable tax in the month of its date, less its
-  credit notes' tax in the month of theirs; a bill under reverse charge, from abroad or not, counts through its
+- **GSTR-9.** Table 6 counts each bill's tax in the month of its date, less its credit notes' tax in the month of
+  theirs; table 7 takes the blocked part out again. A bill under reverse charge, from abroad or not, counts through its
   self-invoice.
-- **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their claimable tax only, so
-  accepting one never claims blocked tax; a fully blocked bill still matches and claims nothing. A bill under reverse
-  charge matches and claims nothing too.
+- **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their whole tax, the blocked part
+  too, as the supplier reports it. Accepting a line claims only the claimable part; GSTR-3B shows the blocked part in
+  4(A)(5) and takes it out in 4(B)(1) ([Tax that is never credit](./gst-returns.md#tax-that-is-never-credit)). A fully
+  blocked bill matches and leaves no credit. A bill under reverse charge matches and claims nothing through its line.
 - **GSTR-6.** An input service distributor's bills are expense bills billed to the ISD's location, except those under
   reverse charge. Each invoice in
   GSTR-6A must be one of them (same supplier GSTIN and bill number, tax within ₹1 a head), or the return lists

@@ -1496,10 +1496,18 @@ export class GiftCardsService {
 				},
 				context,
 			);
+			await this.log.append(
+				actor.id,
+				'giftCard.block',
+				'giftCard',
+				id,
+				[],
+				{ last4: saved.last4, reason },
+				context,
+			);
 			return saved;
 		});
 		await this.queue?.cancel(id);
-		await this.log.append(actor.id, 'giftCard.block', 'giftCard', id, [], { last4: blocked.last4, reason });
 		return blocked;
 	}
 
@@ -1685,13 +1693,21 @@ export class GiftCardsService {
 				},
 				context,
 			);
+			await this.log.append(
+				actor.id,
+				'giftCard.promo_issue',
+				'giftCard',
+				id,
+				[],
+				{
+					last4: card.last4,
+					amountINR: write.amountINR,
+					reason: write.reason,
+					customerId: write.customerId,
+				},
+				context,
+			);
 			return this.refresh(id, today, context);
-		});
-		await this.log.append(actor.id, 'giftCard.promo_issue', 'giftCard', id, [], {
-			last4: card.last4,
-			amountINR: write.amountINR,
-			reason: write.reason,
-			customerId: write.customerId,
 		});
 		return { card: saved, code };
 	}

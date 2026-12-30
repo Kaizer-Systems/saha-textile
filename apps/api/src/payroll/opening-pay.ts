@@ -17,6 +17,7 @@ import {
 	type CompanyRepository,
 	type EmployeeRepository,
 	type PayrollRunRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -141,6 +142,7 @@ export class OpeningPayService {
 		after: Employee,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
+		context?: TransactionContext,
 	): Promise<void> {
 		const totals = (opening: OpeningPay | undefined) => {
 			if (!opening) return null;
@@ -154,23 +156,26 @@ export class OpeningPayService {
 		for (const year of yearsOf(before?.openingPay, after.openingPay)) {
 			const [was, is] = [of(before?.openingPay, year), of(after.openingPay, year)];
 			if (asText(was) === asText(is)) continue;
-			await this.audit.append({
-				id: `aud_${randomUUID()}`,
-				actorUserId: principal?.userId ?? null,
-				targetUserId: null,
-				audience: 'admin',
-				action: 'payroll.opening_pay.saved',
-				entityType: 'employee',
-				entityId: after.id,
-				severity: 'info',
-				retentionTier: 'books',
-				diffs: [{ field: 'openingPay', before: totals(was), after: totals(is) }],
-				metadata: { year, reason: is?.note ?? '' },
-				requestId: null,
-				ipHash: null,
-				userAgentHash: null,
-				createdAt: now.toISOString(),
-			});
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: principal?.userId ?? null,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'payroll.opening_pay.saved',
+					entityType: 'employee',
+					entityId: after.id,
+					severity: 'info',
+					retentionTier: 'books',
+					diffs: [{ field: 'openingPay', before: totals(was), after: totals(is) }],
+					metadata: { year, reason: is?.note ?? '' },
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: now.toISOString(),
+				},
+				context,
+			);
 		}
 	}
 }

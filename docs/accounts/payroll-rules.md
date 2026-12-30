@@ -8,6 +8,7 @@ search_keywords: payroll rules version professional tax labour welfare fund stat
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll
+    - packages/core-domain/src/templates/pf-wage-ceilings.ts
     - packages/contracts/src/leave-requests.ts
     - apps/api/src/payroll
     - apps/admin/src/app/features/payroll
@@ -16,14 +17,26 @@ source_of_truth:
 # Payroll rules
 
 Settings › Payroll rules holds the rules as dated versions. A month uses the version in force on its last day, so a
-change in the law is a new version from the day it applies and never alters a month already approved. A new version
+change in the law is a new version from the day it applies and never alters a month already approved. Only the PF wage
+ceiling is read by the day, when it changes inside a month
+([Provident fund](../payroll/statutory-returns-and-tax.md#a-month-the-ceiling-changes-in)). A new version
 can't start on or before a month whose payroll is approved, posted or paid; it may start as far ahead as the law is
 known. Its first day is picked in the calendar and judged again by the API (`payrollRules.from`, see
-[Date rules](../admin/date-rules.md)); a minimum-wage notice's day may be any day. A holiday lies between the version's
+[Date rules](../admin/date-rules.md)); the day a State's minimum wages start inside a
+version may be any day. A holiday lies between the version's
 first day and the end of next year (`payrollRules.holiday`), so in December the whole list of the next year can be
-entered; a holiday some version already has for the State keeps its day in the copy. The built-in version stands only
+entered; a holiday some version already has for the State keeps its day in the copy. The built-in versions stand only
 until the company's own first version starts; a month before every version uses the built-in rules as they stood on its
-day (the same figures back to April 2025, with the bonus law of that day).
+day (the same figures back to April 2025, with the bonus law of that day). There are two: from 1 April 2026, and from
+17 September 2026, when the PF wage ceiling rose to ₹25,000 a month and the pension scheme's most to ₹2,083
+(S.O. 5109(E)). Each ceiling is an entry of `PF_WAGE_CEILINGS` with its first day and source, and the built-in rules
+take a version from each. The company's own versions hold their own figures; release step
+`0147-pf-ceiling-in-payroll-rules` brings the ceiling to those saved before it was known
+([Release steps](../deployment/release-steps.md)).
+
+**Add a minimum-wage notice** enters a State's new minimum wages from any day, also one in a month already paid, where
+no version may start. The notice stands beside the versions, and opens Increments for the people whose pay is below it:
+[A minimum-wage notice](../payroll/employees-and-pay.md#a-minimum-wage-notice).
 
 The payroll area as a whole, from a day's attendance to the paid payslip and the filed return, is described under
 [Payroll and attendance](../payroll/overview.md).
@@ -32,8 +45,8 @@ Payroll is run for the whole company, so its routes are not tied to a location: 
 employees, salary structures, the month's payroll sheet, preparing a run, payslip edits, pay revisions and increments
 ask `payroll.edit`; posting and paying a run, paying bonus, advances, overpayments and marking a statutory return filed
 or paid ask `payroll.post` (`payroll_payer_only` on a run's step); the Approve step of a run asks `payroll.approve` alone
-(`payroll_approver_only`); saving a rules version
-asks `accounts.lock`. Attendance follows the person's locations through
+(`payroll_approver_only`); saving a rules version asks `accounts.lock`, and a minimum-wage notice asks `payroll.index`
+beside it. Attendance follows the person's locations through
 [the place guard](../backend/security-and-identity.md): the grid, the calendars and the lock need a location the person
 works at, and a day, a leave request or a penalty is changed only for an employee of such a location.
 

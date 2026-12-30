@@ -96,6 +96,8 @@ interface Shelf {
 	templates?: string[];
 	tags?: boolean;
 	category?: Partial<Category> | null;
+	/** The categories that are still there; every one by default. */
+	categories?: string[];
 }
 
 function shop(shelf: Shelf = {}) {
@@ -121,13 +123,18 @@ function shop(shelf: Shelf = {}) {
 		idsNamed: vi.fn(async (_text: string) => ['ptag_puja']),
 		changeOnProduct: vi.fn(async () => true),
 	};
+	const categories = {
+		findById: async () => shelf.category ?? null,
+		tree: async () => [],
+		hold: vi.fn(async (ids: readonly string[]) => ids.filter((id) => shelf.categories?.includes(id) ?? true)),
+	};
 	const hsnRates = { refuseUnratedSave: vi.fn(async (_before: object, _after: object) => undefined) };
 	const sales = { changed: vi.fn(async () => undefined) };
 	const search = { indexProducts: vi.fn(), removeProduct: vi.fn(async (_id: string) => undefined) };
 	const none = null as never;
 	const service = new CatalogService(
 		products as never,
-		{ findById: async () => shelf.category ?? null, tree: async () => [] } as never,
+		categories as never,
 		variants as never,
 		{} as never,
 		(shelf.templates ? addons : null) as never,
@@ -154,7 +161,7 @@ function shop(shelf: Shelf = {}) {
 		(shelf.tags === false ? null : tags) as never,
 		sales as never,
 	);
-	return { service, products, variants, addons, tags, hsnRates, sales, search };
+	return { service, products, variants, addons, tags, categories, hsnRates, sales, search };
 }
 const refusal = (work: Promise<unknown>) =>
 	work.then(
@@ -285,6 +292,20 @@ describe('what a save checks and holds', () => {
 			'adm_1',
 		);
 		expect(products.save.mock.lastCall?.[0]).toMatchObject({ categoryIds: ['cat_cotton'] });
+	});
+
+	it('holds the categories it is newly filed in, each once, and refuses one that is gone', async () => {
+		const into = (...categoryIds: string[]) => form({ content: content({ categoryIds }) });
+		const { service, products, categories } = shop({ categories: ['cat_silk', 'cat_cotton'] });
+		await service.updateMerchandising('prd_1', into('cat_silk'), 'adm_1');
+		expect(categories.hold).not.toHaveBeenCalled();
+		await service.updateMerchandising('prd_1', into('cat_silk', 'cat_cotton', 'cat_cotton'), 'adm_1');
+		expect(categories.hold.mock.calls.map(([ids]) => ids)).toEqual([['cat_cotton']]);
+		products.save.mockClear();
+		await expect(service.updateMerchandising('prd_1', into('cat_silk', 'cat_gone'), 'adm_1')).rejects.toMatchObject(
+			{ response: { issues: [{ path: 'categoryIds', code: 'product_category_missing' }] } },
+		);
+		expect(products.save).not.toHaveBeenCalled();
 	});
 
 	it('knows whether a template is still there; with no template store nothing is missing', async () => {
@@ -480,13 +501,18 @@ describe('categories and attributes', () => {
 		const hsnRates = { categoryNote: vi.fn(async (_category: object) => note) };
 		const service = new TaxonomyService(
 			{
-				inTransaction: async (work: () => Promise<void>) => work(),
+				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
+				syncSearchMany: async () => 0,
+				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
 			} as never,
 			{
 				findById: async () => category,
 				findBySlug: async () => category,
+				tree: async () => [category],
+				hold: async () => undefined,
+				savePlaces: async () => undefined,
 				save: async (saved: unknown) => saved,
 			} as never,
 			{

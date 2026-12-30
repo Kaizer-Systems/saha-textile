@@ -1019,6 +1019,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: series('SN', 6),
 			moneyReceipt: series('MR', 6),
 			supplierPayment: series('SP', 6),
+			commercialCreditNote: series('CC', 6),
+			commercialDebitNote: series('CD', 6),
 		},
 		lockedTypes: [],
 		openingConfirmed: null,
@@ -1038,6 +1040,8 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockOutNote: 'SN/26-27/000001',
 			moneyReceipt: 'MR/26-27/000001',
 			supplierPayment: 'SP/26-27/000001',
+			commercialCreditNote: 'CC/26-27/000001',
+			commercialDebitNote: 'CD/26-27/000001',
 		});
 		expect(examples.order).toBe('ST-2611-482190');
 		expect(examples.parcel).toBe(`${examples.order}/P1`);
@@ -1103,6 +1107,18 @@ describe('document numbering (DEC-NUMBERING)', () => {
 		expect(seriesFormatProblems('journal', near, numbering, numbering.series.journal)).toContain(
 			'not_unique_without_separators',
 		);
+		// A paper invoice book is a series of its own: its prefix is taken too, with or without its slash.
+		const beside = (prefix: string) =>
+			seriesFormatProblems(
+				'taxInvoice',
+				{ ...numbering.series.taxInvoice, prefix },
+				numbering,
+				numbering.series.taxInvoice,
+				['HB/'],
+			);
+		expect(beside('HB')).toEqual(['prefix_clash']);
+		expect(beside('HB2')).toEqual(['not_unique_without_separators']);
+		expect(beside('TI')).toEqual([]);
 		const locked = { ...numbering, lockedTypes: ['taxInvoice' as const] };
 		const changed = { ...numbering.series.taxInvoice, digits: 5 };
 		expect(seriesFormatProblems('taxInvoice', changed, locked, numbering.series.taxInvoice)).toContain(

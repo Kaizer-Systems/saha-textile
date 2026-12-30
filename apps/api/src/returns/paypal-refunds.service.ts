@@ -111,7 +111,7 @@ export class PaypalRefundsService {
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
 		// Whoever records it posts by hand already, so nobody's rights change its day.
-		await this.dates?.check('paypalRefund.date', write.date, {
+		const stamp = await this.dates?.check('paypalRefund.date', write.date, {
 			person: null,
 			record: afterPaymentFacts(payment),
 			now,
@@ -147,6 +147,8 @@ export class PaypalRefundsService {
 					}).map((line) => ({ ...line, locationId: owed.locationId })),
 					source: { type: 'paypalRefund', id, number: write.transactionId },
 					idempotencyKey: `paypalRefund:${write.against.type}:${write.against.id}`,
+					stamp,
+					about: { party: order.buyer?.name, reason: write.reason },
 					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 					late: 'automatic',
 				},
@@ -193,14 +195,22 @@ export class PaypalRefundsService {
 							: error;
 					});
 			await owed.settle(record, actorId, context);
-			await this.log.append(actorId, 'paypalRefund.record', 'order', orderId, [], {
-				kind: record.kind,
-				transactionId: record.transactionId,
-				against: `${record.against.type}:${record.against.id}`,
-				number: record.against.number,
-				owedINR: record.owedINR,
-				rupeesDebitedINR: record.rupeesDebitedINR,
-			});
+			await this.log.append(
+				actorId,
+				'paypalRefund.record',
+				'order',
+				orderId,
+				[],
+				{
+					kind: record.kind,
+					transactionId: record.transactionId,
+					against: `${record.against.type}:${record.against.id}`,
+					number: record.against.number,
+					owedINR: record.owedINR,
+					rupeesDebitedINR: record.rupeesDebitedINR,
+				},
+				context,
+			);
 			return record;
 		});
 	}

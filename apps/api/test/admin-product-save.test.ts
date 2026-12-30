@@ -69,7 +69,7 @@ function harness(start: ProductRow = product(), faqs: unknown = null) {
 	const none = undefined as never;
 	const catalog = new CatalogService(
 		products as never,
-		{ findById: async () => null } as never,
+		{ findById: async () => null, hold: async (ids: string[]) => ids } as never,
 		variantRepo as never,
 		redirectRepo as never,
 		none,

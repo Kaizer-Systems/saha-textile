@@ -174,7 +174,7 @@
 						/>
 						} @else { {{ row.unitCostINR === null ? '—' : (row.unitCostINR | rupees) }} }
 					</td>
-					<td>{{ row.receivedOn ? (row.receivedOn | shortDate) : ('opening_today' | transloco) }}</td>
+					<td>{{ row.receivedOn ?? result.on | shortDate }}</td>
 					<td>
 						<div [class]="'status-' + pill[row.result]">
 							<span>{{ 'opening_result_' + row.result | transloco }}</span>

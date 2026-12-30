@@ -10,6 +10,7 @@ import {
 	type CatalogMenuCategory,
 	type CatalogSwatch,
 	type MediaAsset,
+	type PageSection,
 	type Product,
 	type ProductVariant,
 	type ResolvedImage,
@@ -23,6 +24,7 @@ import {
 	resolveImage,
 	liveRelations,
 	stepperStep,
+	withDescendants,
 	type AddonTemplateRepository,
 	type AddonTemplateRow,
 	type CategoryPlacementRepository,
@@ -32,6 +34,7 @@ import {
 	type ListingPort,
 	type MediaAssetRepository,
 	type ProductBundleRepository,
+	type ProductFilter,
 	type ProductRelationRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
@@ -65,6 +68,16 @@ import type { SalePriceBook } from '../events/sale-price-book';
 import type { BundleReader } from './bundles/bundle-reader';
 
 const RAIL = 12;
+/** A row by category or by tag that leaves sold-out products out looks through the newest 96, 24 at a time. */
+const ROW_READ = 24;
+const ROW_READS = 4;
+
+/** What a page's product row says it shows (Page Builder). */
+export type ProductRowAsk = Pick<
+	Extract<PageSection, { type: 'product_row' }>,
+	'source' | 'sourceIds' | 'cards' | 'leaveOutSoldOut'
+>;
+
 /** A category image is any library image, so take the size that suits it best. */
 /** A parent counts its children's products and borrows a child's photo. Rows run parents first. */
 function rollUp(rows: CatalogMenuCategory[]): CatalogMenuCategory[] {
@@ -211,7 +224,17 @@ export class CatalogPublicService {
 	 */
 	async page(slug: string, variant?: string | null, reach: StockReach = 'website'): Promise<CatalogProductPage> {
 		const product = await this.requireLive(slug);
-		const rows = stockFor(await this.variants.listForProduct(product.id, 'public'), reach);
+		return this.pageOf(product, await this.variants.listForProduct(product.id, 'public'), variant, reach);
+	}
+
+	/** The page model of a product and its variants, once they are read. Which ones may be read is the caller's rule. */
+	private async pageOf(
+		product: Product,
+		all: readonly ProductVariant[],
+		variant: string | null | undefined,
+		reach: StockReach,
+	): Promise<CatalogProductPage> {
+		const rows = stockFor(all, reach);
 		const read = productReadModel(product, rows, variant);
 		const groups = product.optionGroups.length ? product.optionGroups : groupsFromAttributes(product);
 		const swatchIds = groups.flatMap((group) => group.terms.flatMap((term) => term.swatchAssetId ?? []));
@@ -408,6 +431,26 @@ export class CatalogPublicService {
 		return retired ? { slug: retired.slug, title: localized(retired.title), page: null } : null;
 	}
 
+	/**
+	 * An item that a paper leaf sold, read as `cartRead` reads one on sale, whatever it and its variants are now: the sale
+	 * was made while it was in the shop, so an item discontinued since, or put back to a draft, is entered all the same.
+	 * Only the counter's leaf asks for it. The shop's own routes read `page`, which has live products only. A set is read
+	 * only while it is on sale: off sale its pieces can't be read with it, and it holds no stock, so it is no item to sell.
+	 */
+	async soldRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
+		const product = await this.products.findById(id, 'admin');
+		if (!product) return null;
+		if (product.type === 'bundle') return this.cartRead(id, 'everywhere');
+		const rows = await this.variants.listForProduct(product.id, 'admin');
+		const page = await this.pageOf(
+			{ ...product, status: 'live' },
+			rows.map((row) => ({ ...row, status: 'live' as const })),
+			undefined,
+			'everywhere',
+		);
+		return { slug: page.slug, title: page.title, page };
+	}
+
 	private measurementsFor(product: Product, template: AddonTemplateRow | null) {
 		if (template && template.fields.length > 0) {
 			return {
@@ -515,6 +558,37 @@ export class CatalogPublicService {
 			featured: await this.cards(featured.items),
 			sale: await this.cards(sale.items),
 		});
+	}
+
+	/**
+	 * The cards of a page's row by category, by tag or of picked products (Page Builder brief, Product rows): what is on
+	 * the shop now, newest first, in the categories or under them, or with the tags; the picked ones in the order they
+	 * were picked. None for a row that names nothing, and none for the rows `home` answers.
+	 */
+	async rowCards(row: ProductRowAsk): Promise<CatalogCard[]> {
+		const ids = [...new Set(row.sourceIds)];
+		if (!ids.length) return [];
+		const drawn = (card: CatalogCard) => card.inStock || !row.leaveOutSoldOut;
+		if (row.source === 'picked') return (await this.cardsForIds(ids)).filter(drawn).slice(0, row.cards);
+		const filter = await this.rowFilter(row.source, ids);
+		if (!filter) return [];
+		const found = new Map<string, CatalogCard>();
+		for (let page = 1; page <= ROW_READS && found.size < row.cards; page += 1) {
+			const { items, total } = await this.products.list({ ...filter, page, pageSize: ROW_READ });
+			for (const card of await this.cards(items)) if (drawn(card)) found.set(card.id, card);
+			if (page * ROW_READ >= total) break;
+		}
+		return [...found.values()].slice(0, row.cards);
+	}
+
+	private async rowFilter(source: ProductRowAsk['source'], ids: string[]): Promise<ProductFilter | null> {
+		if (source === 'category') {
+			return { audience: 'public', categoryIds: withDescendants(ids, (await this.categories?.tree()) ?? []) };
+		}
+		// A public list never reads tags, so this one asks as the admin and names what a shopper may see itself. The
+		// answer holds the products only; which tag chose them stays with the staff.
+		if (source === 'tag') return { audience: 'admin', status: 'live', shop: 'shown', tagIds: ids };
+		return null;
 	}
 
 	async placement(query: CatalogPlacementQuery): Promise<CatalogPlacementPage> {

@@ -6,7 +6,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbDatepicker, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDatepicker, NgbDropdown, NgbDropdownMenu, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2 } from 'ng-select2-component';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -786,6 +786,8 @@ describe('a time kept to the real minute', () => {
 			madeAt({ field: 'transfer.ewayBillValidUntil', meaning: 'validity', last: null }),
 		);
 		expect(page.quick()).toEqual([]);
+		// Its limits name what the start is, never "the start".
+		expect(page.line()).toBe('From 8 May 2026: the limit is the day the e-way bill was made.');
 		page.click(page.day('Fri, 8 May 2026').querySelector('.custom-day'));
 		expect(page.value()).toBe('2026-05-08T23:59');
 		list(page, 0).pick('10 am');
@@ -793,7 +795,9 @@ describe('a time kept to the real minute', () => {
 		expect([list(page, 1).shut('20'), list(page, 1).shut('21')]).toEqual([true, false]);
 		page.fixture.componentRef.setInput('start', '2026-05-09T09:00');
 		page.draw();
-		expect(page.note()).toContain('Valid until 8 May 2026, 10:59 am is not after the start (9 May 2026, 9:00 am).');
+		expect(page.note()).toContain(
+			'Valid until 8 May 2026, 10:59 am is not after the e-way bill was made (9 May 2026, 9:00 am).',
+		);
 		expect(page.fixture.componentInstance.invalid()).toBe(true);
 	});
 });
@@ -875,6 +879,23 @@ describe('a month or a year in a form', () => {
 @Component({ selector: 'app-dated-popup', imports: [DateBox], template: '<app-date-box field="order.shippedOn" />' })
 class DatedPopup {}
 
+/** A menu with a date among its fields, as the inbox's search options are. */
+@Component({
+	imports: [DateBox, NgbDropdown, NgbDropdownMenu],
+	template: `
+		<div
+			ngbDropdown
+			autoClose="outside"
+			#options="ngbDropdown"
+		>
+			<div ngbDropdownMenu><app-date-box field="order.shippedOn" /></div>
+		</div>
+	`,
+})
+class DatedMenu {
+	readonly options = viewChild.required<NgbDropdown>('options');
+}
+
 /** A page that shows its date only while it is wanted. */
 @Component({ imports: [DateBox], template: '@if (shown()) { <app-date-box field="order.shippedOn" /> }' })
 class DatedPage {
@@ -925,6 +946,48 @@ describe('a pop-up that goes away while its calendar is open', () => {
 		expect([count('ngb-datepicker'), count('ngb-modal-window')]).toEqual([0, 1]);
 		await escape();
 		await gone();
+	});
+
+	it('a day picked, or Esc, shuts the calendar and leaves the menu it stands in; a press beside both shuts the menu', async () => {
+		testing([DatedMenu]);
+		const fixture = TestBed.createComponent(DatedMenu);
+		document.body.append(fixture.nativeElement);
+		fixture.detectChanges();
+		const options = fixture.componentInstance.options();
+		const soon = async () => {
+			await vi.advanceTimersByTimeAsync(100);
+			fixture.detectChanges();
+		};
+		const press = async (on: Element) => {
+			for (const type of ['mousedown', 'mouseup', 'click'])
+				on.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+			await soon();
+		};
+		const escape = async (on: Element) => {
+			on.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+			await soon();
+		};
+		const box = fixture.nativeElement.querySelector('app-date-box input') as HTMLInputElement;
+		const openCalendar = async () => {
+			await press(box);
+			answers.at(-1)?.next(shippedOn());
+			await soon();
+			expect(count('ngb-datepicker')).toBe(1);
+		};
+		options.open();
+		await soon();
+		await openCalendar();
+		await escape(document.querySelector('ngb-datepicker') as Element);
+		expect([count('ngb-datepicker'), options.isOpen(), document.activeElement]).toEqual([0, true, box]);
+		await openCalendar();
+		await escape(box);
+		expect([count('ngb-datepicker'), options.isOpen()]).toEqual([0, true]);
+		await openCalendar();
+		await press(document.querySelector('.ngb-dp-day:not(.disabled) .custom-day') as Element);
+		expect([count('ngb-datepicker'), options.isOpen(), box.value]).toEqual([0, true, 'Mon, 4 May 2026']);
+		await press(document.body);
+		expect(options.isOpen()).toBe(false);
+		fixture.nativeElement.remove();
 	});
 
 	it('goes with the part of the page it stands on', async () => {

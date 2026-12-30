@@ -148,12 +148,12 @@ export class Gstr2bService {
 
 	/**
 	 * Our documents whose bills may show in a 2B up to the month (`InputTaxDocuments`): dated by the month's end, as far
-	 * back as credit may still be claimed. An expense bill counts with its claimable tax only, so accepting its line never
-	 * claims the blocked part. A bill under reverse charge is looked for too, marked, with all the tax we pay on it: its
-	 * line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill one of the
-	 * GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which of them a
-	 * month may still claim, from which month on (the later of the bill's day and the goods', `BooksBill.creditFrom`), and
-	 * which earlier returns did, core `match2b` works out.
+	 * back as credit may still be claimed. An expense bill's blocked part is kept apart, so its line is compared with all
+	 * of its tax and never claims that part. A bill under reverse charge is looked for too, marked, with all the tax we
+	 * pay on it: its line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill
+	 * one of the GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which
+	 * of them a month may still claim, from which month on (the later of the bill's day and the goods',
+	 * `BooksBill.creditFrom`), and which earlier returns did, core `match2b` works out.
 	 */
 	private documentsUpTo(
 		gstRegistrationId: string,
@@ -205,6 +205,7 @@ export class Gstr2bService {
 				returns,
 				unpaid,
 				noteBill: new Map([...pairs].map(([key, pair]) => [key, pair.entryId])),
+				noteBlocked: new Map([...pairs].flatMap(([key, { blocked }]) => (blocked ? [[key, blocked]] : []))),
 				law,
 				rules,
 			});
@@ -277,9 +278,10 @@ export class Gstr2bService {
 			rows: matched.rows.map((row) => {
 				const pair =
 					row.kind === 'invoice' ? undefined : pairs.get(noteNumberKey(row.supplierGstin, row.number));
-				return pair
-					? { ...row, pair: { ...pair, claimed: matched.claimedBefore.get(pair.entryId) ?? null } }
-					: row;
+				if (!pair) return row;
+				// The part of the note that is never credit stands on the row itself.
+				const { blocked: _onRow, ...bill } = pair;
+				return { ...row, pair: { ...bill, claimed: matched.claimedBefore.get(pair.entryId) ?? null } };
 			}),
 		};
 	}

@@ -1,11 +1,13 @@
 import { createHmac, hkdfSync } from 'node:crypto';
 
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 
 import { addDays, todayInIndia } from '../packages/core-domain/src/days/days';
 
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
+import { tamper } from './date-box';
+import { nextQuarter, pickShopDay, pickShopTime, shopCalendar, shopDay, turnMonth, turnToDay } from './shop-date-box';
 import { ADMIN, API_URL, SHOP, expect, openDropdown, test } from './support';
 import {
 	addressIfNeeded,
@@ -239,56 +241,96 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await context.close();
 	});
 
-	test('a card goes on a day up to the furthest plan: typed, changed in the page or sent by a script, no later one is taken', async ({
+	test('a card goes on a day and at a time picked from the shop’s own boxes; typed, changed in the page or sent by a script, nothing else is taken', async ({
 		browser,
 	}) => {
 		const { context, page } = await shopperBrowser(browser);
+		// The shop names its language behind the address: ".../cart/current/lines?locale=en".
+		const adds = (request: Request) =>
+			request.method() === 'POST' && new URL(request.url()).pathname === '/cart/current/lines';
 		const sent: Json[] = [];
 		page.on('request', (request) => {
-			if (request.method() === 'POST' && request.url().endsWith('/cart/current/lines'))
-				sent.push(request.postDataJSON() as Json);
+			if (adds(request)) sent.push(request.postDataJSON() as Json);
 		});
 		await fillCard(page);
-		await page.locator('label', { hasText: 'On a date' }).click();
+		// Its own heading: "Send it to someone" says "now or on a date" too.
+		await page.locator('label', { has: page.getByText('On a date', { exact: true }) }).click();
 		const day = page.locator('#gc_day');
-		const refused = page.locator('#gc_when_fields [role="alert"]');
+		const time = page.locator('#gc_time');
 		const add = page.locator('#gc_add_to_cart');
-		const last = (await day.getAttribute('max')) as string;
+		const answer = await page.request.get(`${API_URL}/storefront/gift-cards/page?locale=en`);
+		const last = todayInIndia(new Date(((await answer.json()) as { sendUntil: string }).sendUntil));
 		expect(last > addDays(todayInIndia(), 27)).toBe(true);
+		const tomorrow = addDays(todayInIndia(), 1);
+		await expect(day).toHaveValue(shopDay(tomorrow));
+		await expect(time).toContainText('8:00 am');
 
-		// The year typed wrong, 2062 for 2026: the box says up to which day, and nothing is sent.
-		await day.fill('2062-12-26');
-		await add.click();
-		await expect(refused).toContainText('Pick a day up to');
-		// The box's own limit taken out of the page: the form still knows it.
-		await day.evaluate((box: HTMLInputElement) => box.removeAttribute('max'));
-		await day.fill(addDays(last, 1));
-		await add.click();
-		await expect(refused).toContainText('Pick a day up to');
-		expect(sent).toEqual([]);
+		// Its limits stand under the calendar: from the first day still to come to the furthest plan, which ends its months.
+		await day.click();
+		const calendar = shopCalendar(page);
+		await expect(calendar).toContainText(`to ${shopDay(last)}.`);
+		const gone = await turnToDay(calendar, addDays(todayInIndia(), -1));
+		if (await gone.count()) await expect(gone).toHaveClass(/disabled/);
+		else await expect(calendar.locator('.ngb-dp-arrow button').first()).toBeDisabled();
+		await turnToDay(calendar, last);
+		await expect(calendar.locator('.ngb-dp-arrow button').last()).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await expect(calendar).toHaveCount(0);
 
-		// The last day itself is taken; the same request with the day after it, from a script, is not.
-		await day.fill(last);
-		const [taken] = await Promise.all([
-			page.waitForResponse((answer) => answer.url().endsWith('/cart/current/lines')),
-			add.click(),
-		]);
+		// Today's times begin at the next quarter hour. The day's last quarter hour has none left, so tomorrow comes first.
+		const soonest = nextQuarter(Date.now());
+		await pickShopDay(page, day, soonest.day);
+		await time.locator('.select2-selection').click();
+		const first = page.locator('.select2-results__option').first();
+		await expect(first).toHaveText(new RegExp(`^\\s*${soonest.time}\\s*$`));
+		await page.keyboard.press('Escape');
+
+		// Its lock taken off in the page and another day written in: the form keeps the day that was picked.
+		await pickShopDay(page, day, last);
+		await pickShopTime(page, time, '8:00 am');
+		await tamper(page, '#gc_day', '2062-12-26');
+		const [taken] = await Promise.all([page.waitForResponse((response) => adds(response.request())), add.click()]);
 		expect(taken.status()).toBe(201);
 		const choice = (sent[0] as { giftCard: Json }).giftCard;
 		expect(choice['sendAt']).toBe(`${last}T02:30:00.000Z`);
+
+		// The same request from a script, with a day that can't be: the server refuses it by name.
 		for (const [moment, code] of [
 			[`${addDays(last, 1)}T02:30:00.000Z`, 'date_beyond_horizon'],
 			['2062-12-26T02:30:00.000Z', 'date_beyond_horizon'],
 			[`${addDays(todayInIndia(), -1)}T02:30:00.000Z`, 'gift_card_send_time_past'],
 		] as const) {
-			const answer = await page.request.post(`${API_URL}/cart/current/lines`, {
+			const refused = await page.request.post(`${API_URL}/cart/current/lines`, {
 				data: { ...sent[0], giftCard: { ...choice, sendAt: moment } },
 			});
-			expect([moment, answer.status()]).toEqual([moment, 400]);
-			expect(((await answer.json()) as { error: { issues: { code: string }[] } }).error.issues[0]?.code).toBe(
+			expect([moment, refused.status()]).toEqual([moment, 400]);
+			expect(((await refused.json()) as { error: { issues: { code: string }[] } }).error.issues[0]?.code).toBe(
 				code,
 			);
 		}
+		await context.close();
+	});
+
+	test('the shop’s calendar and times fit a phone, in Bengali and in the dark', async ({ browser }) => {
+		const { context, page } = await shopperBrowser(browser);
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto(`${SHOP}/bn/gift-cards`);
+		await page.waitForLoadState('networkidle');
+		await page.locator('label:has(input[name="gc_when"])').last().click();
+		const day = page.locator('#gc_day');
+		await day.click();
+		const calendar = shopCalendar(page);
+		await expect(calendar).toContainText('পর্যন্ত যে কোনও দিন বেছে নিতে পারেন');
+		const box = await calendar.boundingBox();
+		expect(box && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box)).toBe(true);
+		// The whole page stands still beneath it: nothing makes it wider than the phone.
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+		await turnMonth(calendar);
+		await calendar.locator('.ngb-dp-day:not(.disabled):not(.hidden)').first().click();
+		await expect(calendar).toHaveCount(0);
+		await expect(day).toHaveValue(/^\S+, 1 \S+, \d{4}$/);
+		await pickShopTime(page, page.locator('#gc_time'), '10:30 am');
 		await context.close();
 	});
 
@@ -494,8 +536,8 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await fillCard(shop);
 		await shop.locator('label:has(input[name="gc_when"])', { hasText: 'On a date' }).click();
 		const day = addDays(todayInIndia(), 30);
-		await shop.locator('#gc_day').fill(day);
-		await shop.locator('#gc_time').fill('10:30');
+		await pickShopDay(shop, shop.locator('#gc_day'), day);
+		await pickShopTime(shop, shop.locator('#gc_time'), '10:30 am');
 		await shop.locator('#gc_add_to_cart').click();
 		await expect(shop.locator('body')).toContainText(`Gift card · ₹2,500 for ${RECIPIENT.name}, sends`);
 		const later = await payForCards(shop);

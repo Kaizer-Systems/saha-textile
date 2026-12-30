@@ -24,6 +24,7 @@ import { SearchUnavailableError, type SearchPort } from '@saha-textile/core-doma
 import type { FastifyRequest } from 'fastify';
 
 import { Public } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SEARCH_PORT } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -65,7 +66,9 @@ export class CatalogSearchController {
 			});
 		} catch (error) {
 			if (error instanceof SearchUnavailableError) {
-				throw new ServiceUnavailableException('search_unavailable');
+				throw new ServiceUnavailableException(
+					codedRefusal('search_unavailable', 'Search is not available right now', 'q'),
+				);
 			}
 			throw error;
 		}

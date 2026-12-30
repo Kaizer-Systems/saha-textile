@@ -68,8 +68,8 @@ describe('accounts templates library (T2)', () => {
 			updateAvailable: false,
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 14,
-			validFrom: '2026-12-24',
+			latestVersion: 15,
+			validFrom: '2026-12-26',
 			caReview: 'pending',
 		});
 		expect(rows.every((r) => !('versions' in r))).toBe(true);
@@ -92,7 +92,7 @@ describe('accounts templates library (T2)', () => {
 		] as never[]);
 		const rows = await service.library();
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 14,
+			latestVersion: 15,
 			installedVersion: 1,
 			updateAvailable: true,
 		});
@@ -140,14 +140,14 @@ describe('accounts templates library (T2)', () => {
 		const { stores, service } = serviceFor(null);
 		const { chart, picks } = await service.startingChart();
 		expect(picks).toEqual([
-			{ code: 'CH-COMMON', version: 14 },
+			{ code: 'CH-COMMON', version: 15 },
 			{ code: 'CH-PROP', version: 3 },
 		]);
 		expect(chart.ledgers.find((l) => l.key === 'legal_fees')?.roles).toEqual(['legal_fees']);
 		await service.recordInstalls(picks);
 		await service.recordInstalls([{ code: 'CH-FIRM', version: 1 }]);
 		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([
-			['CH-COMMON', 14],
+			['CH-COMMON', 15],
 			['CH-PROP', 3],
 		]);
 		expect(await service.kind()).toBe('proprietorship');
@@ -252,7 +252,7 @@ describe('accounts templates library (T2)', () => {
 		expect(opens).toMatchObject({ locked: 11, booksSetUp: false, partnerPay: null });
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-SCH3-BS', 'RP-SCH3-PL']);
 		expect(opens.charts.map((c) => [c.code, c.version])).toEqual([
-			['CH-COMMON', 14],
+			['CH-COMMON', 15],
 			['CH-PVT', 4],
 		]);
 		expect(opens.taxRules).toEqual(
@@ -261,7 +261,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-CASH-EXCEPTIONS', name: 'Cash payments above the limit that stay deductible', entries: 7 },
 				{ code: 'RS-DOC-FIELDS', name: 'Document lines', entries: 5 },
 				{ code: 'RS-DUE', name: 'GST return due dates', entries: 11 },
-				{ code: 'RS-GST', name: 'GST law values', entries: 38 },
+				{ code: 'RS-GST', name: 'GST law values', entries: 40 },
 				{ code: 'RS-GST-RETURNS', name: 'GST return rules', entries: 10 },
 				{ code: 'RS-GSTR1-DOCS', name: 'GSTR-1 documents issued: the row of each paper', entries: 9 },
 				{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', entries: 19 },
@@ -275,7 +275,7 @@ describe('accounts templates library (T2)', () => {
 				{ code: 'RS-TDS', name: 'TDS sections', entries: 16 },
 				{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', entries: 15 },
 				{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', entries: 6 },
-				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 4 },
+				{ code: 'RS-YEARS', name: 'Law years and dates', entries: 5 },
 			].map((set) => ({ ...set, version: newest(set.code) })),
 		);
 		stores.installs.rows.push(installRow({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null }));

@@ -83,6 +83,9 @@ import { everyPage } from '../common/every-page';
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
 
+/** The bill a match makes carries the invoice's own day, typed and listed with the invoice. */
+const BILL_OF_FEE_INVOICE = { bookOn: null, dayListed: true };
+
 /**
  * NB-01: the key of one of an invoice's match postings. An invoice never unmatched keeps the keys it always had;
  * after each undo the next match's keys carry the run, so it is a new entry that still posts once.
@@ -346,18 +349,34 @@ export class FeeInvoicesService {
 		if (bank) bankSplit(invoice, await this.inputTax.bankCharges(bank, ...monthDays(write.month)));
 		await this.ratedToBePaid(invoice);
 		await this.register.refuseIfSeen(await this.paperKeys(invoice), null);
-		await this.store.insertFeeInvoice(invoice).catch((error: Error) => {
-			if (error.message !== 'fee_invoice_month_taken') throw error;
-			throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
+		// Nothing is posted before its Match, so its own line is what the list of late entries reads.
+		const facts = stamped({ provider: invoice.provider, month: invoice.month }, stamp, {
+			what: 'feeInvoice',
+			documentId: invoice.id,
+			number: invoice.number,
+			party: invoice.supplierName,
+			amountPaise: invoice.lines.reduce((sum, line) => sum + paise(line.taxableINR) + paise(line.gstINR), 0),
+			locationId: home.id,
+			voucherId: null,
+			reason: null,
 		});
-		await this.log.append(
-			invoice.createdBy,
-			'feeInvoice.save',
-			'feeInvoice',
-			invoice.id,
-			[],
-			stamped({ provider: invoice.provider, month: invoice.month }, stamp),
-		);
+		await this.transactions
+			.withTransaction(async (context) => {
+				await this.store.insertFeeInvoice(invoice, context);
+				await this.log.append(
+					invoice.createdBy,
+					'feeInvoice.save',
+					'feeInvoice',
+					invoice.id,
+					[],
+					facts,
+					context,
+				);
+			})
+			.catch((error: Error) => {
+				if (error.message !== 'fee_invoice_month_taken') throw error;
+				throw new ConflictException(accountsRefusal('fee_invoice_month_taken'));
+			});
 		return invoice;
 	}
 
@@ -478,14 +497,18 @@ export class FeeInvoicesService {
 				matchedAt: now.toISOString(),
 			};
 			await this.store.saveFeeInvoice(next, context);
+			await this.log.append(
+				by,
+				'feeInvoice.match',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{ chargesDiffPaise: chargesDiff, gstDiffPaise: gstDiff },
+				context,
+			);
 			return next;
 		});
-		const matched = await matching.catch(this.register.rethrow(own));
-		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
-			chargesDiffPaise: chargesDiff,
-			gstDiffPaise: gstDiff,
-		});
-		return matched;
+		return matching.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -531,14 +554,21 @@ export class FeeInvoicesService {
 				matchedAt: now.toISOString(),
 			};
 			await this.store.saveFeeInvoice(next, context);
+			await this.log.append(
+				by,
+				'feeInvoice.match',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{
+					chargesDiffPaise: chargesPaise - booked.chargesPaise,
+					gstDiffPaise: gstPaise - booked.gstPaise,
+				},
+				context,
+			);
 			return next;
 		});
-		const matched = await matching.catch(this.register.rethrow(own));
-		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
-			chargesDiffPaise: chargesPaise - booked.chargesPaise,
-			gstDiffPaise: gstPaise - booked.gstPaise,
-		});
-		return matched;
+		return matching.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -569,7 +599,7 @@ export class FeeInvoicesService {
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
 		const run = invoice.matchRun ?? 0;
-		const next = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const reversal = await this.ledger.undoByKeys(
 				keys,
 				{ on, reason: `Fee invoice ${invoice.number} unmatched: ${write.reason}` },
@@ -608,10 +638,17 @@ export class FeeInvoicesService {
 			// Someone unmatched it at the same moment: this transaction is undone and theirs stands.
 			if (!(await this.store.unmatchFeeInvoice(saved, run, context)))
 				throw new ConflictException(accountsRefusal('fee_invoice_not_matched'));
+			await this.log.append(
+				by,
+				'feeInvoice.unmatch',
+				'feeInvoice',
+				invoice.id,
+				[],
+				{ reason: write.reason, on },
+				context,
+			);
 			return saved;
 		});
-		await this.log.append(by, 'feeInvoice.unmatch', 'feeInvoice', invoice.id, [], { reason: write.reason, on });
-		return next;
 	}
 
 	/**
@@ -630,7 +667,7 @@ export class FeeInvoicesService {
 		// Made by an earlier Match that stopped later: posted now if it is still a draft, never made twice.
 		if (invoice.expenseBillId) {
 			const made = await this.bills.get(invoice.expenseBillId);
-			if (made.status === 'draft') await this.bills.post(made.id, principal);
+			if (made.status === 'draft') await this.bills.post(made.id, principal, new Date(), BILL_OF_FEE_INVOICE);
 			return made.id;
 		}
 		const bill = await this.bills.create({
@@ -651,7 +688,7 @@ export class FeeInvoicesService {
 		});
 		// Kept on the invoice before posting, so a bill refused at posting (a locked month) is posted on the next Match.
 		await this.store.saveFeeInvoice({ ...invoice, expenseBillId: bill.id });
-		await this.bills.post(bill.id, principal);
+		await this.bills.post(bill.id, principal, new Date(), BILL_OF_FEE_INVOICE);
 		return bill.id;
 	}
 }

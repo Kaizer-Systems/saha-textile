@@ -1,4 +1,4 @@
-import { DocumentFormat, DocumentKind, Order } from '@saha-textile/contracts';
+import { DEFAULT_DOCUMENT_NUMBERING, DocumentFormat, DocumentKind, Order } from '@saha-textile/contracts';
 import { DOCUMENT_SPECS, ourBlocks, seedDocumentFormats } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
@@ -34,7 +34,7 @@ function service(formats: DocumentFormat[]) {
 			return { on: { ...on, active: true }, off: off ? { ...off, active: false } : null };
 		},
 	};
-	const numbering = { get: async () => null };
+	const numbering = { get: async () => DEFAULT_DOCUMENT_NUMBERING };
 	const paperwork = {
 		logo: async () => ({ asset: null, shopName: 'Saha Textile', themeColor: null }),
 		brandFacts: async () => ({ shopName: 'Saha Textile', logoUrl: null }),
@@ -142,12 +142,13 @@ describe('document formats (bundle builder brief F)', () => {
 		// (commission brief); the statements group the
 		// profit and loss, the balance sheet and P&L by location (locations brief §9). Parcels holds the stock-out note
 		// (Order to Invoice brief), the packing slip and the return note. Sales holds the supplementary invoice (picture 24),
-		// numbered like the debit note it is.
-		expect(view.groups.map((g) => g.documents.length)).toEqual([7, 3, 5, 4, 4, 3]);
+		// numbered like the debit note it is, and the commercial note (date rules, QG) in its credit notes' own series.
+		expect(view.groups.map((g) => g.documents.length)).toEqual([8, 3, 5, 4, 4, 3]);
 		const sales = view.groups[0]?.documents ?? [];
 		expect(sales.find((d) => d.doc === 'supplementaryInvoice')?.numberExample).toBe(
 			sales.find((d) => d.doc === 'debitNote')?.numberExample,
 		);
+		expect(sales.find((d) => d.doc === 'commercialNote')?.numberExample).toMatch(/^CC\//);
 	});
 
 	it('previews unsaved blocks as HTML, refusing blocks the document can’t have', async () => {

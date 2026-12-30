@@ -375,7 +375,10 @@ describe('CMP-08', () => {
 			selfInvoices: [{ taxableINR: 1_000, igstINR: 0, cgstINR: 25, sgstINR: 25 }],
 		});
 		const work = await service.work(COMPOSITION, prepare('CMP-08', '2026-12'), null, between());
-		expect(invoices.listForGstin).toHaveBeenCalledWith(COMPOSITION.gstin, '2026-10-01', '2026-12-31');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(COMPOSITION.gstin, '2026-10-01', '2026-12-31', {
+			take: 'taxIn',
+			months: ['2026-10', '2026-11', '2026-12'],
+		});
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_c', '2026-10-01', '2026-12-31');
 		// ₹10,000 at 1%: ₹50 CGST and ₹50 SGST, plus the ₹25 + ₹25 reverse-charge tax, all paid in cash (posting
 		// takes the reverse-charge part back out for its own ledger); the cancelled bill counts for nothing.

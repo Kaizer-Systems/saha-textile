@@ -8,6 +8,7 @@ import {
 	JournalVoucher,
 	LawUpdateSettings,
 	Ledger,
+	OldDaySignOff,
 	PeriodLock,
 	InvoiceReminder,
 	TaxInvoice,
@@ -21,10 +22,12 @@ import {
 	type DocumentLockClaim,
 	type MoneyLandingRepository,
 	type OnCreditQuery,
+	type PapersOfReturn,
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
 	type LawUpdatesRepository,
+	type OldDayRepository,
 	type PeriodLockRepository,
 	type PlaceSet,
 	type PostedDays,
@@ -35,6 +38,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { IS_TEXT } from '../models/is-text';
 import {
 	AccountGroupModel,
 	AccountsTemplateModel,
@@ -44,6 +48,7 @@ import {
 	JournalLineModel,
 	JournalVoucherModel,
 	LedgerModel,
+	OldDaySignOffModel,
 	PeriodLockModel,
 	TaxInvoiceModel,
 	TemplateInstallModel,
@@ -238,6 +243,25 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return { items: docs.map(voucherOf), total };
 	}
 
+	async voucherDays(): Promise<string[]> {
+		return (await JournalVoucherModel.distinct('date').exec()).map(String);
+	}
+
+	async standingOn(days: readonly string[]): Promise<JournalVoucher[]> {
+		if (!days.length) return [];
+		const docs = await JournalVoucherModel.find({
+			date: { $in: [...days] },
+			replaced: { $ne: true },
+			// A missing field and null are one to this match: neither undone, nor the undoing of another.
+			reversedById: null,
+			reversalOfId: null,
+		})
+			.sort({ date: -1, number: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
+
 	async postedDays(): Promise<PostedDays[]> {
 		type Row = { _id: { kind: string; sourceType?: string | null }; first: string; last: string };
 		const byKind = { kind: '$kind', sourceType: '$source.type' };
@@ -390,13 +414,19 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async standingFrom(types: readonly string[], from: string, to: string): Promise<JournalVoucher[]> {
+	async standingFrom(
+		types: readonly string[],
+		from: string,
+		to: string,
+		only: { moved: boolean } = { moved: false },
+	): Promise<JournalVoucher[]> {
 		const docs = await JournalVoucherModel.find({
 			date: { $gte: from, $lte: to },
 			'source.type': { $in: [...types] },
 			reversedById: null,
 			reversalOfId: null,
 			replaced: { $ne: true },
+			...(only.moved ? { ownDate: { $type: 'string' } } : {}),
 		})
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()
@@ -517,6 +547,24 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 	}
 }
 
+/** "Days to put right": what was signed off, and by whom. */
+export class MongoOldDayRepository implements OldDayRepository {
+	async signOffs(): Promise<OldDaySignOff[]> {
+		const docs = await OldDaySignOffModel.find({}).sort({ at: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map((doc) => OldDaySignOff.parse({ ...strip(doc), id: doc._id }));
+	}
+
+	async sign({ id, ...rest }: OldDaySignOff): Promise<boolean> {
+		// The entry is the document's own key, so two people at once leave one sign-off: the second writes nothing.
+		const { upsertedCount } = await OldDaySignOffModel.updateOne(
+			{ _id: id },
+			{ $setOnInsert: rest },
+			{ upsert: true },
+		).exec();
+		return upsertedCount === 1;
+	}
+}
+
 /** Returns marked filed (G8). */
 export class MongoGstReturnRepository implements GstReturnRepository {
 	async list(): Promise<GstReturnFiling[]> {
@@ -550,6 +598,18 @@ export class MongoGstReturnRepository implements GstReturnRepository {
 }
 
 const invoiceOf = (doc: AggregateDoc): TaxInvoice => TaxInvoice.parse({ ...strip(doc), id: doc._id });
+
+/** The invoices a return's period reads: by the month a paper carries, else by its own day. */
+const papersOfReturn = (ofDays: Record<string, unknown>, { take, months }: PapersOfReturn): Record<string, unknown> =>
+	take === 'moved'
+		? {
+				$or: [
+					{ reportedIn: { $in: [...months] } },
+					{ taxIn: { $in: [...months] } },
+					{ ...ofDays, $or: [{ reportedIn: IS_TEXT }, { taxIn: IS_TEXT }] },
+				],
+			}
+		: { $or: [{ [take]: { $in: [...months] } }, { ...ofDays, [take]: null }] };
 
 /** Tax invoices (accounts brief D1). */
 export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
@@ -587,8 +647,9 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 		return docs.map(invoiceOf);
 	}
 
-	async listForGstin(gstin: string, from: string, to: string): Promise<TaxInvoice[]> {
-		const docs = await TaxInvoiceModel.find({ gstin, date: { $gte: from, $lte: to } })
+	async listForGstin(gstin: string, from: string, to: string, of?: PapersOfReturn): Promise<TaxInvoice[]> {
+		const ofDays = { date: { $gte: from, $lte: to } };
+		const docs = await TaxInvoiceModel.find({ gstin, ...(of ? papersOfReturn(ofDays, of) : ofDays) })
 			.setOptions({ strictQuery: false })
 			.sort({ date: 1, number: 1 })
 			.lean<AggregateDoc[]>()

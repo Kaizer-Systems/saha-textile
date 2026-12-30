@@ -21,6 +21,7 @@ import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
 import { StaffOwed } from '../src/cash/staff-owed';
 import { AT, MemoryCash, MemoryLedger, cashChart } from './cash-memory';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
 
 /** Cash (accounts brief O1–O14) through its services, with the books and storage in memory. */
@@ -113,6 +114,7 @@ function setup(
 		law?: readonly TaxRuleEntry[];
 		reverseCharge?: readonly TaxRuleEntry[];
 		staff?: ReturnType<typeof memoryStores>;
+		dates?: ReturnType<typeof dateRulesOver>;
 	} = {},
 ) {
 	const repo = new MemoryCash();
@@ -239,6 +241,7 @@ function setup(
 		register as never,
 		staffOwed,
 		payments,
+		options.dates,
 	);
 	return { repo, ledger, logged, cash, petty, claims, moves, moveStore, staff, advances, payments };
 }
@@ -1570,6 +1573,21 @@ describe('settling a difference (O8)', () => {
 		expect((await owned.cash.settle(o.sheet.id, write(), owner, NEXT)).sheet.status).toBe('settled');
 	});
 
+	it('books a deposit of a shut month on the first open day accepted, and keeps the day it was banked', async () => {
+		const s = setup();
+		const { sheet } = await short(s);
+		const post = vi.spyOn(s.ledger, 'post');
+		const banked = {
+			how: 'banked_not_recorded',
+			bankLedgerId: 'led_hdfc',
+			depositDate: '2026-11-23',
+			depositSlip: '88',
+		};
+		const settled = await s.cash.settle(sheet.id, write({ ...banked, bookOn: '2026-12-01' }), manager, NEXT);
+		expect(post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-11-23', late: { bookOn: '2026-12-01' } });
+		expect(settled.sheet.settlement).toMatchObject({ depositDate: '2026-11-23' });
+	});
+
 	it('says so when someone settled it first, and passes other failures on', async () => {
 		const s = setup();
 		const { sheet } = await short(s);
@@ -2052,6 +2070,46 @@ describe('expense claims (O12)', () => {
 		});
 		s.repo.claimMap.set('ec_odd', { ...mine, id: 'ec_odd', locationId: 'loc_gone' });
 		expect((await s.claims.get('ec_odd', manager)).locationName).toBe('');
+	});
+
+	it('takes a spend older than the claim limit from a manager only, for somebody else, with why it is late', async () => {
+		// 90 days before 23 November 2026.
+		const [limit, older] = ['2026-08-25', '2026-08-24'];
+		const s = setup({ dates: dateRulesOver() });
+		await withBoxes(s);
+		const lateReason = 'On leave after the accident';
+		const tooOld = {
+			code: 'date_past_claim_limit',
+			path: 'spentOn',
+			field: 'expenseClaim.spentOn',
+			sent: older,
+			first: limit,
+			last: '2026-11-23',
+		};
+		// Nobody claims an older day for themself, a manager neither, whatever is written beside it.
+		for (const [person, patch] of [
+			[cashier, {}],
+			[cashier, { lateReason }],
+			[manager, { lateReason }],
+			[manager, { staffUserId: 'adm_meera', lateReason }],
+		] as const)
+			expect(await refusedDay(s.claims.create(claim({ spentOn: older, ...patch }), person, DAY))).toEqual(tooOld);
+		const forRahul = (patch: Record<string, unknown>) =>
+			s.claims.create(claim({ staffUserId: 'adm_rahul', ...patch }), manager, DAY);
+		await expect(forRahul({ spentOn: older, lateReason: null })).rejects.toMatchObject({
+			response: { message: 'claim_late_reason_required' },
+		});
+		expect(await refusedDay(forRahul({ spentOn: '2026-11-24', lateReason }))).toMatchObject({
+			code: 'date_after_today',
+		});
+		expect(s.repo.claimMap.size).toBe(0);
+
+		const late = await forRahul({ spentOn: older, lateReason });
+		expect(s.repo.claimMap.get(late.id)).toMatchObject({ staffName: 'Rahul Das', spentOn: older, lateReason });
+		expect(s.logged.at(-1)).toContainEqual(expect.objectContaining({ number: late.number, lateReason }));
+		// A reason nobody asked for isn't kept: the limit's own day is in time.
+		expect(await forRahul({ spentOn: limit, lateReason })).not.toHaveProperty('lateReason');
+		expect(await s.claims.create(claim({ spentOn: limit }), cashier, DAY)).not.toHaveProperty('lateReason');
 	});
 
 	it('approves with the salary, from petty cash or by bank, and rejects with a reason', async () => {

@@ -16,6 +16,7 @@ import {
 	type TransactionContext,
 	defaultStockLocation,
 	fifoDraw,
+	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
 import {
@@ -45,6 +46,8 @@ export interface StockChange {
 	source: 'manual_adjustment' | 'stock_count';
 	/** Pieces added back by a reversal come in at the cost they left at, not the latest known cost (D5). */
 	unitCostINR?: number | null;
+	/** The rate the input tax on pieces added was taken at, 0 when none was; left out, their HSN's rate on their day. */
+	inputTaxRatePct?: number;
 	/**
 	 * Brief 25 SC1: a count of one location corrects that location's stock; else the default location. A write-off or
 	 * addition happens at its own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07).
@@ -208,6 +211,17 @@ export class StockWriter {
 		return stockShortHere({ ...of, place: await this.placeName(error.here.locationId), here: error.here });
 	}
 
+	/**
+	 * An item's free pieces at every place together, less than nought when more is kept than there is. With a `context` it
+	 * is read inside that transaction, so what is decided from it and the guarded movement after it judge the same moment;
+	 * an item with no split by location yet is read from its own totals.
+	 */
+	async freeInAll(fact: StockItemFacts, context?: TransactionContext): Promise<number> {
+		const rows = await this.movement.locationStock([fact.variantId], context);
+		const parts = rows.length ? rows : [fact];
+		return parts.reduce((sum, part) => sum + part.onHand - part.held - part.reserved, 0);
+	}
+
 	/** SC1: each variant's on-hand at one location (0 where it has none there). */
 	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
 		const rows = await this.movement.locationStock(variantIds);
@@ -241,8 +255,7 @@ export class StockWriter {
 			quantityDelta = change.quantity;
 			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
 			const known = await this.stock.layersOf(change.variantId);
-			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			const unitCostINR = change.unitCostINR ?? latestKnownCostINR(known);
 			const layerId = `lay_${randomUUID()}`;
 			await this.layers.createLayer(
 				{
@@ -257,6 +270,7 @@ export class StockWriter {
 					quantityRemaining: change.quantity,
 					receivedAt: at,
 					locationId: here,
+					...(change.inputTaxRatePct === undefined ? {} : { inputTaxRatePct: change.inputTaxRatePct }),
 				},
 				context,
 				change.on,

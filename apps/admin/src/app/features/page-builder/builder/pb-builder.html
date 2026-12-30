@@ -191,6 +191,8 @@
 								[title]="(section.block.linked ? 'pb_block_linked' : 'pb_block_copy') | transloco"
 								aria-hidden="true"
 							></i>
+							} @if (rowNote(section); as note) {
+							<small class="d-block text-muted">{{ note }}</small>
 							}
 						</span>
 						<button
@@ -305,6 +307,7 @@
 				<app-pb-section-form
 					[section]="section"
 					[saved]="savedSection()"
+					[note]="selectedNote()"
 					[locale]="locale()"
 					[readOnly]="readOnly()"
 					(changed)="updateSection($event)"

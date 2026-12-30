@@ -14,12 +14,14 @@ import {
 	type PurchaseOrder,
 	type PurchaseReturn,
 	type StockCount,
+	type StockCountLine,
 	Supplier,
 	SupplierMsme,
 	type SupplierPayment,
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
+	type CountedLine,
 	type DocumentListFilter,
 	type InventorySettingsRepository,
 	type ShopDetailsRepository,
@@ -66,11 +68,13 @@ import {
 	supplierSideMissing,
 	LAW_YEARS,
 	financialYearOfDay,
+	firstMomentOf,
 	gstYearOf,
 	hsnSoldUnder,
 	istDay,
 	istDayBounds,
 	normalizeBillNumber,
+	openingReceivedAt,
 	sameBillByYear,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
@@ -648,6 +652,39 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return sameBillByYear(bills, billDate, await supplierInvoiceYears());
 	}
 
+	async toCountAgain(reach: readonly string[] | null = null): Promise<PurchaseEntry[]> {
+		const docs = await PurchaseInvoiceModel.find(
+			withinReach(
+				{ status: 'posted', countAgain: { $exists: true, $elemMatch: { countedIn: null } } },
+				'locationId',
+				reach,
+			),
+		)
+			.sort({ goodsReceivedOn: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+	}
+
+	async settleCountAgain(
+		change: Parameters<PurchaseEntryRepository['settleCountAgain']>[0],
+		context?: TransactionContext,
+	): Promise<void> {
+		const reopen = 'reopen' in change;
+		const rows = reopen
+			? { countedIn: change.reopen }
+			: { countedIn: null, variantId: { $in: [...change.variantIds] } };
+		const place = !reopen && change.locationId ? { locationId: change.locationId } : {};
+		await PurchaseInvoiceModel.updateMany(
+			{ status: 'posted', countAgain: { $exists: true, $elemMatch: rows }, ...place },
+			{ $set: { 'countAgain.$[row].countedIn': reopen ? null : change.countedIn }, $inc: { version: 1 } },
+			{
+				arrayFilters: [Object.fromEntries(Object.entries(rows).map(([key, value]) => [`row.${key}`, value]))],
+				session: sessionFrom(context),
+			},
+		).exec();
+	}
+
 	async waitingOnOrder(
 		purchaseOrderId: string,
 		context?: TransactionContext,
@@ -750,6 +787,28 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 			...(orReceived ? { $or: [{ billDate: between }, { goodsReceivedOn: between }] } : { billDate: between }),
 		})
 			.sort({ billDate: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+	}
+
+	async postedDays(): Promise<string[]> {
+		const posted = { status: 'posted' };
+		const [billed, received] = await Promise.all([
+			PurchaseInvoiceModel.distinct('billDate', posted).exec(),
+			PurchaseInvoiceModel.distinct('goodsReceivedOn', posted).exec(),
+		]);
+		return [...new Set([...billed, ...received].map(String))];
+	}
+
+	async postedOn(days: readonly string[]): Promise<PurchaseEntry[]> {
+		if (!days.length) return [];
+		const on = { $in: [...days] };
+		const docs = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			$or: [{ billDate: on }, { goodsReceivedOn: on }],
+		})
+			.sort({ billDate: -1, number: -1 })
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
@@ -1081,6 +1140,45 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 
 /* ------------------------------------------------------------------ opening stock */
 
+/** A load as the writes below need it: its id, and the layers of the rows left blank. */
+export interface OpeningLoadLayers {
+	id: string;
+	blankLayerIds: string[];
+}
+
+/**
+ * Gives opening-stock loads their day, the day before the books start: on the load, its stock movements and its cost
+ * layers. The day is a copy of the books' start, and follows it in the same transaction: the caller's. One write for each
+ * collection, whatever the loads hold; only the rows left blank take one more for each load, since their goods came by
+ * that day, so their place among the pieces to sell first moves too. Draws already made stay as they are, and a layer a
+ * transfer split off keeps the day it took.
+ */
+export async function dateOpeningLoads(
+	loads: readonly OpeningLoadLayers[],
+	on: string,
+	context: TransactionContext,
+): Promise<void> {
+	const session = sessionFrom(context);
+	const ids = loads.map(({ id }) => id);
+	await OpeningStockModel.updateMany({ _id: { $in: ids } }, { $set: { on } }, { session }).exec();
+	await InventoryLedgerModel.updateMany(
+		{ referenceType: 'opening_stock', referenceId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	await InventoryCostLayerModel.updateMany(
+		{ sourceType: 'opening_stock', sourceLineId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	for (const { blankLayerIds } of loads)
+		await InventoryCostLayerModel.updateMany(
+			{ _id: { $in: blankLayerIds } },
+			{ $set: { receivedAt: new Date(openingReceivedAt(on)) } },
+			{ session },
+		).exec();
+}
+
 export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async findByRequestKey(key: string): Promise<OpeningStockRecord | null> {
 		return fromDoc<OpeningStockRecord>(
@@ -1095,6 +1193,38 @@ export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async list(): Promise<OpeningStockRecord[]> {
 		const docs = await OpeningStockModel.find().sort({ postedAt: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map((doc) => fromDoc<OpeningStockRecord>(doc) as OpeningStockRecord);
+	}
+
+	async receivedBetween(from: string, before: string, context?: TransactionContext): Promise<number> {
+		const between = { $gte: from, $lt: before };
+		const [found] = await OpeningStockModel.aggregate<{ rows: number }>([
+			{ $match: { on: { $ne: null }, 'rows.receivedOn': between } },
+			{ $unwind: '$rows' },
+			{ $match: { 'rows.receivedOn': between } },
+			{ $count: 'rows' },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return found?.rows ?? 0;
+	}
+
+	async moveTo(on: string, context: TransactionContext): Promise<number> {
+		const loads = await OpeningStockModel.find(
+			{ on: { $nin: [null, on] } },
+			{ 'rows.receivedOn': 1, 'rows.layerId': 1 },
+			{ session: sessionFrom(context) },
+		)
+			.lean<Array<{ _id: string } & Pick<OpeningStockRecord, 'rows'>>>()
+			.exec();
+		await dateOpeningLoads(
+			loads.map((load) => ({
+				id: load._id,
+				blankLayerIds: load.rows.filter((row) => row.receivedOn === null).map((row) => row.layerId),
+			})),
+			on,
+			context,
+		);
+		return loads.length;
 	}
 }
 
@@ -1140,6 +1270,60 @@ export class MongoStockCountRepository implements StockCountRepository {
 
 	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number> {
 		return versionedSave(StockCountModel, 'stock_count', count, {}, expectedVersion, context);
+	}
+
+	async countedFrom(
+		filter: { variantIds: readonly string[]; day: string; locationId: string | null },
+		context?: TransactionContext,
+	): Promise<CountedLine[]> {
+		const rows = await StockCountModel.aggregate<{ count: AggregateDoc; line: StockCountLine }>([
+			{
+				// A line is counted before its count is posted, so a count posted before that day counted nothing on it.
+				$match: {
+					status: 'posted',
+					reversal: null,
+					postedAt: { $gte: firstMomentOf(filter.day) },
+					locationId: filter.locationId ? { $in: [filter.locationId, null] } : null,
+				},
+			},
+			{ $unwind: '$lines' },
+			{ $match: { 'lines.variantId': { $in: [...filter.variantIds] }, 'lines.counted': { $ne: null } } },
+			{
+				$project: {
+					_id: 0,
+					line: '$lines',
+					count: {
+						_id: '$_id',
+						number: '$number',
+						startedAt: '$startedAt',
+						postedAt: '$postedAt',
+						locationId: '$locationId',
+						posting: '$posting',
+						yearEnd: '$yearEnd',
+					},
+				},
+			},
+			{ $sort: { 'count.postedAt': 1 } },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return rows.map(({ count, line }) => ({
+			count: fromDoc<CountedLine['count']>(count) as CountedLine['count'],
+			line,
+		}));
+	}
+
+	async keepCameWith(
+		countId: string,
+		variantId: string,
+		cameWith: NonNullable<StockCountLine['cameWith']>,
+		context?: TransactionContext,
+	): Promise<void> {
+		await StockCountModel.updateOne(
+			{ _id: countId, lines: { $elemMatch: { variantId } } },
+			{ $set: { 'lines.$.cameWith': cameWith }, $inc: { version: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async lastDifferences(): Promise<string[]> {
@@ -1224,6 +1408,7 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			number: print(count),
 			day: facts.day,
 			holder: facts.holder,
+			...(facts.reportedIn ? { reportedIn: facts.reportedIn } : {}),
 			issuedBy: facts.by,
 			issuedAt: facts.at,
 			source: 'issued',
@@ -1361,15 +1546,19 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		scopes: readonly string[];
 		from: string;
 		to: string;
+		months?: readonly string[];
 	}): Promise<IssuedNumber[]> {
 		// A line without a day (found by release step 0039) keeps the paper's date or moment in `issuedAt`.
 		const [firstMoment, afterLastMoment] = istDayBounds(query.from, query.to);
+		// A return's table 13 leaves a paper that carries a month to the return of that month.
+		const byItsDay = query.months ? { reportedIn: null } : {};
 		const docs = await IssuedNumberModel.find({
 			series: { $in: [...query.series] },
 			scope: { $in: [...query.scopes] },
 			$or: [
-				{ day: { $gte: query.from, $lte: query.to } },
-				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment } },
+				{ day: { $gte: query.from, $lte: query.to }, ...byItsDay },
+				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment }, ...byItsDay },
+				...(query.months ? [{ reportedIn: { $in: [...query.months] } }] : []),
 			],
 		})
 			.sort({ series: 1, year: 1, count: 1 })
@@ -2323,11 +2512,14 @@ export class MongoStockReadRepository implements StockReadRepository {
 				variantId: string;
 				quantityDelta: number;
 				createdAt: Date;
-			}>([{ $match: match }, { $project: { variantId: 1, quantityDelta: 1, createdAt: 1 } }]).exec();
+				docDate?: string | null;
+			}>([{ $match: match }, { $project: { variantId: 1, quantityDelta: 1, createdAt: 1, docDate: 1 } }]).exec();
 			const units = new Map<string, number>();
 			for (const move of moves) {
 				const end = until.get(move.variantId);
-				if (end && new Date(move.createdAt).getTime() > new Date(end).getTime()) continue;
+				const later = !!end && new Date(move.createdAt).getTime() > new Date(end).getTime();
+				// Recorded after the line was counted, of a day before it: the counter had it in hand already.
+				if (later && !(move.docDate && move.docDate < istDay(end))) continue;
 				units.set(move.variantId, (units.get(move.variantId) ?? 0) + move.quantityDelta);
 			}
 			return units;
@@ -2446,8 +2638,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 			let left = units;
 			let paise = 0;
 			for (const layer of pool) {
-				if (left <= 0) break;
-				const take = Math.min(left, layer.quantity);
+				// Layers that add up to the units are the value, all of them. One of them can stand below nought between two
+				// days: pieces a count found, sold since, whose place a bill entered later took.
+				if (left <= 0 && !agrees) break;
+				const take = agrees ? layer.quantity : Math.min(left, layer.quantity);
 				paise += Math.round(take * layer.unitCostINR * 100);
 				left -= take;
 			}

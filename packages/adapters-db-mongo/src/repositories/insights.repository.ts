@@ -499,8 +499,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 * be rewritten is first put on the list of changed orders, and the list is then worked off (`rewriteListed`).
 	 *
 	 * - `changed` (every two minutes, and before a page that finds the summaries older than that) works the list off.
-	 *   Each store adds an order to it in the same write that changes its money or goods (`orderChanged`), so nothing is
-	 *   found by comparing saved times: a write that commits late shows its row late, and no copy's clock is read.
+	 *   Each store adds an order to it in the same write that changes its money or goods (`orderChanged`), and a move of a
+	 *   category adds the orders that sold from it (`categoriesMoved`), so nothing is found by comparing saved times: a
+	 *   write that commits late shows its row late, and no copy's clock is read.
 	 * - `recent` (nightly) first lists every order placed or saved in the look-back days and every paid order with no
 	 *   rows at all: the net under a write that did not list its order.
 	 * - `all` first lists every order.
@@ -519,7 +520,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		}
 		if (input.mode === 'all') await this.listOrders({});
 		if (input.mode !== 'changed') await this.dropGone();
-		const done = await this.rewriteListed(await this.categoryPaths(), input.settings);
+		const done = await this.rewriteListed(input.settings);
 		await InsightSettingModel.updateOne(
 			{ _id: 'refresh' },
 			{ $set: { refreshedAt: input.now.toISOString() } },
@@ -539,10 +540,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 * meanwhile, for a change the reading may have missed, was not among those read and stays for the next round. A
 	 * refresh that stops half-way has saved whole batches only, and the rest are still listed.
 	 */
-	private async rewriteListed(
-		categories: Map<string, string[]>,
-		settings: InsightSettings,
-	): Promise<{ orders: number; rows: number }> {
+	private async rewriteListed(settings: InsightSettings): Promise<{ orders: number; rows: number }> {
 		let orders = 0;
 		let rows = 0;
 		for (;;) {
@@ -559,7 +557,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<InsightOrderChangeRow[]>()
 				.exec();
-			const written = await this.rewrite(listed, categories, settings);
+			const written = await this.rewrite(listed, settings);
 			if (!written) continue;
 			orders += written.orders;
 			rows += written.rows;
@@ -704,7 +702,6 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 */
 	private async rewrite(
 		listed: readonly InsightOrderChangeRow[],
-		categories: Map<string, string[]>,
 		settings: InsightSettings,
 	): Promise<{ orders: number; rows: number; again: number } | null> {
 		const replaced = [...new Set(listed.map((row) => row.orderId))];
@@ -723,10 +720,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 		];
 		const customers = await this.customersOf(paid, replaced);
 		// Owner lock (12 Dec 2026): a line with no invoice yet takes the dated rate list's GST, never a fixed 5%.
-		const [gstRates, taxSetup, categoryHsn] = await Promise.all([
+		const [gstRates, taxSetup, categoryHsn, categories] = await Promise.all([
 			this.gstRates(),
 			this.taxSetup(),
 			this.categoryHsnCodes(),
+			// After the list too: a move of a category lists the orders that sold from it.
+			this.categoryPaths(),
 		]);
 		const [products, variants, layers, payments, firsts, returns, notes, taxInvoices] = await Promise.all([
 			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, hsnCode: 1, categoryIds: 1, attributes: 1 })
@@ -767,7 +766,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 			// Issued credit notes only: a draft gives nothing back yet, and a cancelled note nets off by leaving.
 			CreditNoteModel.find(
 				{ orderId: { $in: ids }, status: 'issued' },
-				{ status: 1, kind: 1, reason: 1, date: 1, orderId: 1, debitNoteId: 1, lines: 1, courierClaim: 1 },
+				{
+					status: 1,
+					kind: 1,
+					commercial: 1,
+					reason: 1,
+					date: 1,
+					orderId: 1,
+					debitNoteId: 1,
+					lines: 1,
+					courierClaim: 1,
+				},
 			)
 				.lean<Array<Omit<InsightCreditNote, 'id' | 'lines'> & { _id: string; lines?: unknown[] }>>()
 				.exec(),

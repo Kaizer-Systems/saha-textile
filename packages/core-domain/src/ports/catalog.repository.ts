@@ -1,7 +1,9 @@
 import type { Category, Product, ProductStatus } from '@saha-textile/contracts';
 
+import type { CategoryPlace } from '../catalog/category-places';
 import type { CatalogAudience } from '../catalog/product-visibility';
 import type { PageQuery, Paginated } from './pagination';
+import type { TransactionContext } from './transaction-manager.port';
 
 export interface ProductFilter extends PageQuery {
 	/** Only these items (Settings › Languages: a list filtered to what is missing in a language). */
@@ -56,6 +58,8 @@ export interface ProductRepository {
 	 * transaction replaces, even when somebody else saved the product a moment before. Empty for an unknown product.
 	 */
 	storedCategoryIds?(id: string): Promise<string[]>;
+	/** Whether any product, of any status, is filed in the category. A step passes its context and reads inside itself. */
+	anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 	/** Live product slugs for the storefront redirect allow-list. */
 	listPublicSlugs(): Promise<string[]>;
@@ -91,7 +95,23 @@ export interface CategoryRepository {
 	findById(id: string): Promise<Category | null>;
 	findBySlug(slug: string): Promise<Category | null>;
 	listChildren(parentId: string | null): Promise<Category[]>;
-	tree(): Promise<Category[]>;
+	/**
+	 * Every category, the top ones first. A step that writes what it works out from the tree passes its context and reads
+	 * inside itself. Without one the read is never part of a step, for a cache that lives longer than the step reads it too.
+	 */
+	tree(context?: TransactionContext): Promise<Category[]>;
 	save(category: Category): Promise<Category>;
+	/**
+	 * Holds these categories for the running step, changing nothing of them: a step at the same moment that moves one of
+	 * them, or holds it too, runs again with what this one saved. So a category is never put under one that is itself
+	 * being moved, and two moves never make a circle between them. Answers those still there, each once: a delete at the
+	 * same moment touches them too, so whatever is about to name one finds it gone, or the delete finds what names it.
+	 */
+	hold(ids: readonly string[], context?: TransactionContext): Promise<string[]>;
+	/**
+	 * Writes where these categories stand and nothing else of them, and says so to whatever keeps a copy of it by a
+	 * queue: the Insights rows of the orders that sold from them.
+	 */
+	savePlaces(places: readonly CategoryPlace[], context?: TransactionContext): Promise<void>;
 	deleteById(id: string): Promise<void>;
 }

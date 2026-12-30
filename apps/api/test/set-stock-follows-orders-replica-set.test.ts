@@ -125,9 +125,11 @@ const apiCopy = () => {
 /** The product form saved from one API copy, filing the shelf piece under other categories. */
 const fileUnder = async (categoryIds: string[]) => {
 	const none = null as never;
+	// Its categories are not stored here: each counts as there while the form is saved.
+	const categories = { hold: async (ids: string[]) => ids } as never;
 	const catalog = new CatalogService(
 		new MongoProductRepository(),
-		none,
+		categories,
 		new MongoProductVariantRepository(),
 		none,
 		none,

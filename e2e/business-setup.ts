@@ -131,6 +131,20 @@ export async function ensureShopDetails(api: AdminApi, gstin: string): Promise<v
 	});
 }
 
+/**
+ * A location of a spec's own, by its short code. Made the first time only: with `fullyParallel` a file's `beforeAll` runs
+ * again for each part of its tests, and the short code is then the location's that stands there already.
+ */
+export async function ensureLocation(api: AdminApi, location: Json & { shortCode: string }): Promise<string> {
+	const there = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['shortCode'] === location.shortCode,
+		);
+	const before = await there();
+	if (before) return String(before.id);
+	return String((await api.ok('POST', '/admin/locations', location)).id);
+}
+
 /** The seeded UPI method of Settings › Payment methods (apps/api/src/payment-methods: SEEDS). */
 export const UPI_METHOD = 'pm_upi';
 
@@ -235,6 +249,39 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
 	const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
 	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+}
+
+/**
+ * The place a supplier's bill is entered for: the first of the form's list that bills under a GSTIN. The list goes by
+ * name, and another spec's place with no registration may stand first in it; the credit of a bill is claimed under a GSTIN.
+ */
+export function billedAt(form: { locations: { id: string; gstin: string | null }[] }): string {
+	const place = form.locations.find((location) => location.gstin);
+	if (!place) throw new Error('No place of the bill form has a GSTIN');
+	return place.id;
+}
+
+/**
+ * Books that are set up and start on the day given, unless they start earlier already. Nothing posts before they are set
+ * up, and with no day set they start in their first entry's month. A chart that is only read is no set-up yet.
+ */
+export async function ensureBooksFrom(api: AdminApi, from: string): Promise<void> {
+	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
+		'GET',
+		'/admin/company',
+	);
+	if (!company.booksStartOn || company.booksStartOn > from)
+		await api.ok('PUT', '/admin/company', {
+			profile: {
+				...company,
+				kind: 'proprietorship',
+				proprietor: { name: 'Dilip Sarkar', pan: company.pan },
+				booksStartOn: from,
+			},
+			expectedUpdatedAt: company.updatedAt,
+		});
+	// Refused when they are set up already, which is as good.
+	expect([200, 409]).toContain((await api.try('POST', '/admin/accounts/templates/set-up-books')).status);
 }
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */

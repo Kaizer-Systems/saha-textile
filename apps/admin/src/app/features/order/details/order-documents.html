@@ -18,7 +18,7 @@
 				<tbody>
 					@for (doc of documents(); track doc.kind + doc.id) {
 					<tr>
-						<td class="text-start">{{ 'doc_kind_' + doc.kind | transloco }}</td>
+						<td class="text-start">{{ kindKey(doc) | transloco }}</td>
 						<td class="text-nowrap">
 							<ng-container *ngTemplateOutlet="number; context: { $implicit: doc }" />
 						</td>
@@ -37,7 +37,7 @@
 			@for (doc of documents(); track doc.kind + doc.id) {
 			<div class="mb-2 rounded border p-2">
 				<div class="d-flex justify-content-between align-items-start gap-2">
-					<span>{{ 'doc_kind_' + doc.kind | transloco }}</span>
+					<span>{{ kindKey(doc) | transloco }}</span>
 					<ng-container *ngTemplateOutlet="actions; context: { $implicit: doc }" />
 				</div>
 				<div class="row small g-2 mt-0">

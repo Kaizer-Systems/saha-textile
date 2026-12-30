@@ -4,10 +4,11 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-30'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
+    - apps/admin/src/app/shared/directives/cell-words.directive.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/shared/ui/tool-row
@@ -54,7 +55,7 @@ A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `app
 
 Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange`, `searchPlaceholder` (a translation key saying what the search box looks for), `selectionKey` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
 
-Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
+Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. An effect runs while the page is being drawn, so rows it writes into `tableConfig.data` ask for no further drawing, and the table keeps showing the previous ones after a refetch.
 
 ## Table configuration
 
@@ -70,9 +71,11 @@ Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, d
 
 A page's own filters go in the `tableFilters` slot beside **Show**; on a phone they drop under it at the screen's width, and a dropdown with a long name in it shrinks to the card. Columns accept `align: 'end'` for numbers, `action` to make the cell a link that emits that action with the row instead of opening the row ("6 products" on a tag), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
 
+**A cell shows its words exactly as they were typed**, a `<` or an `&` among them too, so a page passes a name or a note to the list as it is. A column whose cells the page builds as markup (a status pill, a name over its SKU, a second line under a number) says `html: true`. The page escapes the words in it with `pill`, `nameLines`, `itemCell` or `escapeHtml` (`core/purchasing/purchasing-format.ts`), and the list cleans the markup before it shows it (`shared/directives/cell-words.directive.ts`). `shared/ui/table/table-html.spec.ts` reads every page and fails when a column of markup leaves out its mark, which would show the tags to the operator.
+
 ## Column widths
 
-Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`. A rule there finds a heading from the `thead` (`> thead:has(> tr > th…) ~ tbody`), never from the table (`.theme-table:has(> thead …)`): the browser would look through every row again for each cell, and a list of 400 rows would take seconds to draw.
+Every column is as wide as what it holds, between a least and a most. Each column names its kind: a list's column with `holds` (`TableColumnKind`, required on `ITableColumn`), a hand-written table with the class `holds-<kind>` on the `<th>`. The cells below follow their heading, and the widths are set once in `apps/admin/public/assets/scss/components/_table.scss`. A rule there finds a heading from the `thead` (`> thead:has(> tr > th…) ~ tbody`), never from the table (`.theme-table:has(> thead …)`): the browser would look through every row again for each cell, and a list of 400 rows would take seconds to draw. Nor does a rule ask a table what one of its rows holds (`.theme-table:has(app-order-parcel-challans)`): the browser would style the whole table again at each row added to it. The most width stands on the table's body as `--column-<place>-most`, and every cell reads it there, so a cell is matched against one rule instead of one for each kind.
 
 | Kind      | What it holds                                | Width in pixels | Lines                         |
 | --------- | -------------------------------------------- | --------------- | ----------------------------- |

@@ -130,6 +130,7 @@ describe('a rules version saved before Sales commission was an earning', () => {
 		const listed = await service.list();
 		expect(listed.map((v) => [v.id, v.earnings?.salesCommission.bonusWages])).toEqual([
 			['prs_built_in', SALES_COMMISSION_COUNTS_2026.bonusWages],
+			['prs_built_in_2026-09-17', SALES_COMMISSION_COUNTS_2026.bonusWages],
 			['prs_old', SALES_COMMISSION_COUNTS_2026.bonusWages],
 			['prs_own', true],
 		]);
@@ -168,6 +169,7 @@ describe('professional tax on an edited payslip with Sales commission', () => {
 		e: PERSON,
 		month: '2026-11',
 		rules: RULES.pay,
+		pfCeilings: [],
 		stateRules: RULES.states[0] ?? null,
 		off: new Set<never>(),
 		incomeTax: RULES.incomeTax,

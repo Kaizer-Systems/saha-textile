@@ -109,6 +109,8 @@ export const DateEvent = z.enum([
 	'billed_month',
 	/** The day after the last day of what is filed or signed off: a return's month or quarter, a financial year. */
 	'period_over',
+	/** The return a correction puts right, or the correction before it, was filed. */
+	'return_filed',
 	/** The month before the one a GST return is for. */
 	'before_return',
 	/** An asset was put to use. */
@@ -236,6 +238,7 @@ export const BOOKS_DATE_FIELDS = [
 	'partyOpening.billDate',
 	'partyOpening.date',
 	'partyOpening.dueOn',
+	'openingStock.receivedOn',
 	'partyOpeningPayment.paidOn',
 	'bankTransfer.date',
 	'bankStatement.lineDate',
@@ -249,6 +252,7 @@ export const BOOKS_DATE_FIELDS = [
 	'tdsChallan.month',
 	'tdsChallan.paidOn',
 	'tdsReceivable.in26asOn',
+	'tdsFiling.filedOn',
 	'gstSetOff.paidOn',
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',
@@ -277,6 +281,8 @@ export const BOOKS_DATE_FIELDS = [
 	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
+	'booksView.month',
+	'purchaseDifference.billedOn',
 	'feeInvoiceList.month',
 	'inventory.booksClosedUpTo',
 	'gatewayBank.from',
@@ -312,6 +318,8 @@ export const ORDER_PAPER_DATE_FIELDS = [
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
+	/** The day written on a leaf of a paper invoice book, entered at the counter. */
+	'paperLeaf.day',
 ] as const;
 /** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
 export const TRANSFER_DATE_FIELDS = [
@@ -340,6 +348,7 @@ export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore
 export const PAYROLL_RULES_DATE_FIELDS = [
 	'payrollRules.from',
 	'payrollRules.wagesFrom',
+	'payrollRules.noticeDated',
 	'payrollRules.holiday',
 	'payrollRules.triedJoiningOn',
 ] as const;
@@ -478,6 +487,8 @@ export const DateBounds = z.object({
 	last: DateLimit.nullable(),
 	shut: z.array(DateStretch),
 	posts: z.array(DatePosting),
+	/** A day before this one is taken with a reason: a claim older than the claim limit, entered for somebody else. */
+	needsReason: z.object({ before: DateValue, days: z.number().int() }).optional(),
 });
 export type DateBounds = z.infer<typeof DateBounds>;
 

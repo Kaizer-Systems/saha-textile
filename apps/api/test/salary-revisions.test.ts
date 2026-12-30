@@ -104,7 +104,7 @@ function build(person: Employee, options: { saveFails?: Error } = {}) {
 						? { ...STORE_STAFF, components: STORE_STAFF.components.filter((c) => c.how !== 'rest') }
 						: null,
 		} as never,
-		{ forMonth: async () => WB } as never,
+		{ forMonth: async () => WB, usedBy: async () => WB } as never,
 		{
 			list: async () => [paidRun('2026-09'), paidRun('2026-10'), paidRun('2026-11', 'draft'), paidRun('2026-08')],
 		} as never,
@@ -271,6 +271,48 @@ describe('revising one person (SR2)', () => {
 		expect(same.checks[0]).toEqual(notAfter);
 		const after = await service.preview('emp_priya', ask({ way: { kind: 'percent', pct: 5 }, from: '2026-11-01' }));
 		expect(after.checks).not.toContainEqual(notAfter);
+	});
+});
+
+describe('a revision from inside a month, which is paid whole on the new pay', () => {
+	/** December 2026 has 31 days: 15 before the 16th, 16 from it on. */
+	const from = '2026-12-16';
+	/** ₹1,550 less a month: ₹26,001 instead of ₹27,551. */
+	const LESS = { kind: 'heads' as const, structure: { ...PRIYA_PAY, special: 4_151 } };
+
+	it('says what a rise pays more than by days, and is accepted from its day', async () => {
+		const { service, saved } = build(PRIYA);
+		const rise = ask({ way: { kind: 'percent', pct: 8 }, from });
+		const p = await service.preview('emp_priya', rise);
+		// (27,551 × 15 + 29,829 × 16) / 31 = 28,726.74; the month pays 29,829.
+		expect(p.insideMonth).toEqual({
+			from,
+			daysBefore: 15,
+			fullINR: 29_829,
+			byDaysINR: 28_726.74,
+			starts: ['2026-12-01', '2027-01-01'],
+		});
+		expect(p.checks).toEqual([{ code: 'rise_inside_month', blocking: false, inr: 1_102.26 }]);
+		await service.accept('emp_priya', rise, undefined, now);
+		expect(saved[0]?.salaryHistory?.at(-1)?.from).toBe(from);
+	});
+
+	it('refuses a cut there, agreed or not, whoever sends it; the same cut from the 1st is accepted', async () => {
+		const { service, saved, audit } = build(PRIYA);
+		const cut = ask({ way: LESS, from, agreed: true });
+		const p = await service.preview('emp_priya', cut);
+		// (27,551 × 15 + 26,001 × 16) / 31 = 26,751; the month would pay 26,001.
+		expect(p.insideMonth).toMatchObject({ daysBefore: 15, fullINR: 26_001, byDaysINR: 26_751 });
+		expect(p.checks[0]).toEqual({ code: 'cut_inside_month', blocking: true, inr: 750 });
+		await expect(service.accept('emp_priya', cut, undefined, now)).rejects.toMatchObject({
+			status: 400,
+			response: { message: 'revision_cut_inside_month' },
+		});
+		expect([saved, audit.mock.calls]).toEqual([[], []]);
+		const first = { ...cut, from: '2027-01-01' };
+		expect(await service.preview('emp_priya', first)).toMatchObject({ insideMonth: null });
+		await service.accept('emp_priya', first, undefined, now);
+		expect(saved[0]?.salaryHistory?.at(-1)).toMatchObject({ from: '2027-01-01', decrease: true });
 	});
 });
 

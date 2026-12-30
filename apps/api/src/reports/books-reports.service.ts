@@ -29,6 +29,7 @@ import {
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
+	type DateRulesRepository,
 	type ExpenseBillRepository,
 	type LedgerRepository,
 	type PartyOpeningRepository,
@@ -45,6 +46,7 @@ import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
+	DATE_RULES_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	LEDGER_REPOSITORY,
 	PARTY_OPENING_REPOSITORY,
@@ -98,6 +100,7 @@ export class BooksReportsService {
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(PARTY_OPENING_REPOSITORY)
 		private readonly openings: Pick<PartyOpeningRepository, 'standingPayables'>,
+		@Inject(DATE_RULES_REPOSITORY) private readonly dateRules: Pick<DateRulesRepository, 'get'>,
 	) {}
 
 	/** U5: each party's dues by age on `asAt` (today when left out, never after today), largest first. */
@@ -275,6 +278,7 @@ export class BooksReportsService {
 			}
 		}
 		const supers = await this.superAdmins();
+		const { lateAfterDays } = await this.dateRules.get();
 		const names = new Map<string, string>();
 		const nameOf = async (id: string | null) => {
 			if (!id) return '';
@@ -294,7 +298,7 @@ export class BooksReportsService {
 				entityType: e.entityType,
 				entityId: e.entityId,
 				detail: auditDetail(e),
-				categories: auditCategories(e, supers),
+				categories: auditCategories(e, supers, lateAfterDays),
 			});
 		}
 		return { rows, complete };

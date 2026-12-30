@@ -146,7 +146,9 @@ A supplier's bill often arrives after its month's return is filed. One rule, `la
 
 1. **The month takes it.** While the document's month is open for its part and no filed return covers its GST lines, the voucher is dated the document's own day.
 2. **Only the input tax is caught.** When the month is open and the filed return covers only the input tax lines, the voucher still posts on the document's own day. Its input tax goes to **GST input awaiting claim** in place of the input tax ledgers. A second voucher, dated the first day of the first month whose return is not filed and whose purchases can still be posted, moves the tax to the input ledgers there. The voucher places the credit in the books; a GSTR-3B claims it once a GSTR-2B shows the bill ([A bill booked late](./gst-returns.md#a-bill-booked-late)).
-3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates, and the voucher keeps the document's day as `ownDate`, which cash is judged by ([Cash](./cash.md#what-a-box-can-give)).
+3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates, and the voucher keeps the document's day as `ownDate`, which cash is judged by ([Cash](./cash.md#what-a-box-can-give)). When the return of that month is filed too, its input tax waits from there as in point 2.
+
+The books and the credit are so two places, and each goes to its own first open month: a month whose return is filed never pushes the goods, or what is owed for them, into a later month with the tax. A purchase entry's form and page say both ([Purchases and stock](../admin/purchases-and-stock.md)).
 
 When no month up to today's can take the voucher, the posting is refused by the ordinary checks.
 
@@ -154,11 +156,11 @@ When no month up to today's can take the voucher, the posting is refused by the 
 
 ### Who accepts the first open day
 
-| Posting                                                            | What happens when the voucher must move                                                                                                                   |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Made by the system (a gateway payment, a gift card sold or lapsed) | It moves by itself.                                                                                                                                       |
-| Made by a person                                                   | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
-| Dated by rule (a year's closing entries on the year's last day)    | It never moves.                                                                                                                                           |
+| Posting                                                                                       | What happens when the voucher must move                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Made by the system (a gateway payment, a gift card sold or lapsed), or a staff claim approved | It moves by itself.                                                                                                                                       |
+| Made by a person                                                                              | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
+| Dated by rule (a year's closing entries on the year's last day)                               | It never moves.                                                                                                                                           |
 
 The requests that take `bookOn`, and the screen that asks `Book it on <day>?` when the refusal carries a day:
 
@@ -171,7 +173,13 @@ The requests that take `bookOn`, and the screen that asks `Book it on <day>?` wh
 | `POST /admin/orders/:id/payments`                              | **Record payment** on the order page                   | Nothing is recorded; the pop-up stays open, filled in |
 | `POST /admin/orders/:id/payments/:paymentId/received`          | **Mark received** on the order page                    | The payment stays pending                             |
 | Paying a purchase entry, an expense bill or a self-invoice     | The pay pop-up, the bill's and the self-invoice's page | Nothing is paid                                       |
+| `POST /admin/accounts/banks/transfer`                          | **Transfer** between bank accounts                     | Nothing is moved; the pop-up stays open, filled in    |
+| `POST /admin/accounts/gst/returns/:id/set-off`                 | **Post the set-off** or the payment of a GST return    | Nothing is posted; the pop-up stays open, filled in   |
+| `POST /admin/accounts/tds/challans`                            | **Record the challan** on TDS payable                  | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/cash/sheets/:id/settle`                           | **Resolve** on a cash sheet                            | The difference stays to be settled                    |
 | `POST …/bounced` of a business's receipt or an order's payment | **Cheque bounced**                                     | Nothing is recorded                                   |
+
+A GST return posts up to three entries at once. The day accepted is the first one's; any other of them whose month is shut moves to the first open day with it, and one whose own month is open keeps its day.
 
 The question names the day and says why the month can't take the entry: it is locked, closed for staff, or its GST return is filed. A receipt keeps the day the money was received; only its entry in the books takes the chosen day. A cheque's return is therefore measured from the day the cheque came, and its entries are never dated before the receipt's own entry. When a cheque bounces whose receipt the books never took, the TDS its customer deducted is booked on the receipt's own day, and by itself on the first open day when that month is shut ([Taking a receipt back](../admin/businesses-and-zones.md#taking-a-receipt-back)). The screens share one helper, `sendOrBookOn` in `apps/admin/src/app/features/accounts/book-on.ts`: it sends, asks when the refusal offers a day, and sends the same request again with it.
 

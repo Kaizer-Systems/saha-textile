@@ -118,6 +118,21 @@ describe('priceCartLine', () => {
 		expect(line(priceCartLine(freeAddOn, { variationId: null, addons: [] })).unitPriceINR).toBe(800);
 	});
 
+	it('reads one sold already whatever its price, and still only what the product has', () => {
+		const none = { sku: 'BASE', sellingINR: 0, mrpINR: null, quantity: 0, buyable: false };
+		expect(line(priceCartLine(page({ selected: none }), { variationId: null, addons: [] }, true))).toMatchObject({
+			sku: 'BASE',
+			unitPriceINR: 0,
+			available: 0,
+		});
+		const variants = page({ variants: [variant('v_free', { sellingINR: 0 })] });
+		expect(line(priceCartLine(variants, { variationId: 'v_free', addons: [] }, true)).variationId).toBe('v_free');
+		expect(priceCartLine(variants, { variationId: 'v_gone', addons: [] }, true)).toEqual({
+			ok: false,
+			reason: 'unknown_variant',
+		});
+	});
+
 	it('prices the chosen variant and names it in axis order', () => {
 		const axes = [
 			group('color', 'variation_axis', [term('red')]),

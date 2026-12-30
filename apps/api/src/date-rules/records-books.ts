@@ -148,6 +148,10 @@ export const periodOverFacts = (lastDay: string): DateRecordFacts => ({
 	follows: [{ event: 'period_over', on: dayAfter(lastDay) }],
 });
 
+/** A TDS return is filed after its quarter; a correction of it on or after the day of what it puts right. */
+export const tdsFiledFacts = (quarterEnd: string, lastFiledOn: string | null): DateRecordFacts =>
+	lastFiledOn ? { follows: [{ event: 'return_filed', on: lastFiledOn }] } : periodOverFacts(quarterEnd);
+
 /** The last GSTR-3B filed elsewhere is for a month before the first return here. */
 export const beforeReturnFacts = (month: string): DateRecordFacts => ({
 	precedes: [{ event: 'before_return', on: monthPlus(month, -1) }],
@@ -158,7 +162,7 @@ export const suppliedMonthFacts = (receivedOn: string): DateRecordFacts => ({
 	precedes: [{ event: 'supplied', on: receivedOn }],
 });
 
-/** An expense bill is paid, and the supplier's credit note on it is dated, on or after the bill's own day. */
+/** The supplier's credit note on an expense bill is dated, and an advance set against it, on or after the bill's own day. */
 export const billPaidFacts = (bill: Pick<ExpenseBill, 'billDate'>): DateRecordFacts => ({
 	follows: [{ event: 'bill', on: bill.billDate }],
 });
@@ -209,6 +213,9 @@ export const signedFacts = (setOffOn: string): DateRecordFacts => ({
 export const prepaidUseFacts = (prepaidFrom: string | null): DateRecordFacts => ({
 	follows: [{ event: 'bill', on: prepaidFrom }],
 });
+
+/** A purchase entry not posted yet: store staff write the day its goods truly came, and whoever posts it is judged on it. */
+export const DRAFT_FACTS: DateRecordFacts = { draft: true };
 
 /** A self-invoice is paid on or after the day of its supply, also before the self-invoice was made (audit C4-1.11). */
 export const supplyPaidFacts = (invoice: Pick<SelfInvoice, 'receivedOn'>): DateRecordFacts => ({
@@ -290,7 +297,11 @@ export class BooksDateRecords {
 				read: ({ record }) => by(record, (id) => books.getVoucher(id), reversalFacts),
 			},
 			'purchase.billDate': plain('purchase.create', 'purchaseEntry', ['purchase.create', 'purchase.post']),
-			'purchase.goodsReceivedOn': plain('purchase.create', 'purchaseEntry', ['purchase.create', 'purchase.post']),
+			// Its calendar opens on a draft. Only posting refuses an older day, so the refusal names who may post one.
+			'purchase.goodsReceivedOn': {
+				...plain('purchase.post', 'purchaseEntry', ['purchase.create', 'purchase.post']),
+				read: async () => DRAFT_FACTS,
+			},
 			'purchasePayment.paidOn': plain('purchase.payment', 'purchaseEntry'),
 			'purchaseOrder.expectedBy': plain('purchase_order.create'),
 			'purchaseReturn.settledOn': {
@@ -312,10 +323,7 @@ export class BooksDateRecords {
 			},
 			'expenseBill.billDate': bill,
 			'expenseBill.assetPutToUseOn': bill,
-			'expenseBillPayment.paidOn': {
-				...plain('purchase.payment', 'expenseBill'),
-				read: ({ record }) => by(record, (id) => expenseBills.get(id), billPaidFacts),
-			},
+			'expenseBillPayment.paidOn': plain('purchase.payment', 'expenseBill'),
 			// The advance's day comes from the form that shows what is held.
 			'expenseBillSetOff.date': {
 				...plain('accounts.edit', 'expenseBill'),
@@ -352,6 +360,8 @@ export class BooksDateRecords {
 			'partyOpening.date': plain('accounts.edit'),
 			'partyOpening.dueOn': plain('accounts.edit'),
 			'partyOpeningPayment.paidOn': plain('accounts.edit'),
+			// The days stand in a sheet, which has no box: the load's own check says what each row may be.
+			'openingStock.receivedOn': plain('stock.opening'),
 			'bankTransfer.date': bank,
 			'bankStatement.lineDate': bank,
 			'bankAccount.openingOn': bank,
@@ -376,6 +386,7 @@ export class BooksDateRecords {
 			},
 			// The month or year each is for comes from the page it is on.
 			'gstFiling.filedOn': plain('accounts.lock'),
+			'tdsFiling.filedOn': plain('accounts.edit'),
 			'gstOpening.lastPeriod': plain('accounts.edit'),
 			'gstr2b.month': plain('accounts.index'),
 			'bookPeriod.month': plain('accounts.lock'),
@@ -410,6 +421,8 @@ export class BooksDateRecords {
 			'yearTurnover.financialYear': plain('company.edit'),
 			'booksImport.startOn': plain('accounts.post'),
 			'booksView.asAt': { ...plain('accounts.index'), read: () => viewedBooks(books) },
+			'booksView.month': { ...plain('accounts.index'), read: () => viewedBooks(books) },
+			'purchaseDifference.billedOn': plain('purchase.index'),
 			'feeInvoiceList.month': plain('accounts.index'),
 			'inventory.booksClosedUpTo': plain('setting.edit', null, ['setting.index']),
 			// The record is the gateway.

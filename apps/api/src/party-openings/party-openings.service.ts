@@ -54,7 +54,6 @@ import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts, openingFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS } from '../expense-bills/supplier-prepayments';
 import {
@@ -319,6 +318,15 @@ export class PartyOpeningsService implements OnModuleInit {
 							now,
 						);
 					if (kept.side === 'receivable') await this.accounts.append(this.accountRow(kept, by), context);
+					await auditOrdersChange(
+						this.audit,
+						by,
+						'business.opening',
+						'business',
+						businessId,
+						{ side: write.side, kind: write.kind, number: write.number, amountINR: write.amountINR },
+						context,
+					);
 					return { opening: kept, made: true };
 				}),
 			)
@@ -336,14 +344,7 @@ export class PartyOpeningsService implements OnModuleInit {
 				opening.date === write.date &&
 				opening.amountINR === write.amountINR;
 			if (!same) throw stopped('opening_already_entered', { number: opening.number });
-			return opening;
 		}
-		await auditOrdersChange(this.audit, by, 'business.opening', 'business', businessId, {
-			side: write.side,
-			kind: write.kind,
-			number: write.number,
-			amountINR: write.amountINR,
-		});
 		return opening;
 	}
 
@@ -395,11 +396,11 @@ export class PartyOpeningsService implements OnModuleInit {
 		await this.startOf();
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const { opening, made } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.turns.takeTurns([BROUGHT_IN_TURN, accountTurn(businessId)], null, context);
 			if (found.side === 'payable') await this.suppliers.claimPrepayments(businessId, context);
 			const current = await this.standing(businessId, id, context);
-			if (current.status === 'undone') return { opening: current, made: false };
+			if (current.status === 'undone') return current;
 			const used = await this.usedRefusal(current);
 			if (used) throw used;
 			await this.ledger.undoByKeys(
@@ -431,16 +432,17 @@ export class PartyOpeningsService implements OnModuleInit {
 				current.version,
 				context,
 			);
-			return { opening: saved, made: true };
+			await auditOrdersChange(
+				this.audit,
+				by,
+				'business.opening_undone',
+				'business',
+				businessId,
+				{ side: saved.side, number: saved.number, amountINR: saved.amountINR, reason: write.reason },
+				context,
+			);
+			return saved;
 		});
-		if (made)
-			await auditOrdersChange(this.audit, by, 'business.opening_undone', 'business', businessId, {
-				side: opening.side,
-				number: opening.number,
-				amountINR: opening.amountINR,
-				reason: write.reason,
-			});
-		return opening;
 	}
 
 	/**
@@ -470,7 +472,7 @@ export class PartyOpeningsService implements OnModuleInit {
 				: await this.bankOf(write.paidFromLedgerId);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const result = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const cashOverLimit =
 				write.mode === 'cash'
 					? await this.cash.answerFor(
@@ -507,6 +509,8 @@ export class PartyOpeningsService implements OnModuleInit {
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: opening.partyName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
@@ -538,13 +542,18 @@ export class PartyOpeningsService implements OnModuleInit {
 				createdBy: by,
 			});
 			await this.vouchers.insert(voucher, context);
-			return { opening: await this.bills.pay(voucher, at, context), voucher };
+			const paid = await this.bills.pay(voucher, at, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{ number: voucher.number, against: opening.number, ...overLimitFacts(voucher.cashOverLimit) },
+				context,
+			);
+			return { opening: paid, voucher };
 		});
-		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: opening.number }, stamp),
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/** The bank it leaves: the one named, or the only one; refused when there is a choice to make, or no bank. */

@@ -502,13 +502,14 @@ export class AdminOrderCreateService {
 		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
 		const orderDay = orderedOn ?? istDay(now);
 		// One still on its way has no day yet: "Mark received" gives it one.
-		if (typed?.received)
-			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
-				person: actor.dates ?? null,
-				record: paymentFacts({ createdAt }),
-				now,
-				path: 'payment.payment.receivedOn',
-			});
+		const moneyStamp = typed?.received
+			? await this.dates?.check('payment.receivedOn', typed.receivedOn, {
+					person: actor.dates ?? null,
+					record: paymentFacts({ createdAt }),
+					now,
+					path: 'payment.payment.receivedOn',
+				})
+			: null;
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const heldTakes = quote.held?.takesINR ?? 0;
@@ -856,11 +857,15 @@ export class AdminOrderCreateService {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
 						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
-						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						// (`bookOn`). It is the typed payment's alone, and so is its day: the wallet's share and held money are of
+						// today.
+						const own = payment.method === typed?.method;
 						await this.books?.paymentReceived(payment, saved, context, actor.id, {
 							keepCustomerPayment: true,
 							mayPostWhenClosed: actor.mayPostWhenClosed,
-							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+							bookOn: own ? typed.bookOn : null,
+							stamp: own ? moneyStamp : null,
+							party: saved.buyer?.name,
 						});
 					}
 					await takeCouponUses(this.couponRepo, saved, context);
@@ -873,6 +878,7 @@ export class AdminOrderCreateService {
 							'order',
 							saved.id,
 							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+							context,
 						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);

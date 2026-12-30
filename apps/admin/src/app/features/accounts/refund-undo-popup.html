@@ -246,10 +246,7 @@
 			<i class="ri-percent-line"></i>
 			<div>
 				<b>{{ 'cn_undo_stock_tax_title' | transloco }}</b>
-				<span class="d-block">
-					{{ (onePiece() ? 'cn_undo_stock_tax_one' : 'cn_undo_stock_tax') | transloco: { tax: taxShown(),
-					month: monthShown() } }}
-				</span>
+				<span class="d-block">{{ stockTaxKey() | transloco: { tax: taxShown(), month: monthShown() } }}</span>
 			</div>
 		</li>
 		<li class="d-flex gap-2 py-2">

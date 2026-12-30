@@ -3,7 +3,7 @@ title: Books import and export
 description: Bringing opening balances in from another accounting program as one opening journal, undoing an import, and exporting the books as a Tally file, a trial balance, every ledger line or the edit log.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 search_keywords: import books bring your books in opening balances Tally TallyPrime XML masters Zoho Busy Marg CSV template trial balance match ledgers by name tax head parties new ledger opening journal undo import export the books ledger lines edit log CA auditor
 source_of_truth:
     - packages/contracts/src/books-import.ts
@@ -89,8 +89,8 @@ A primary group is placed by `TALLY_PRIMARY`, which names where each of Tally's 
 1. Refuses balances that already stand ([The same balances are brought in once](#the-same-balances-are-brought-in-once)).
 2. Makes each ledger marked **New ledger** that has a balance, under its group.
 3. Posts one journal dated the day before the books start, with one line per ledger that has a balance, at the location chosen. Its narration is "Opening balances brought in from" and the file's name; its source is `import`.
-4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`). The journal and the import's record stand together or not at all.
-5. Writes `accounts.import` to the audit log.
+4. Saves the import (`booksImports`) in the journal's own transaction: the file, the start day, the location, the journal, the ledgers made, how many vouchers the books held, and the name of what was brought in (`balancesKey`).
+5. Writes `accounts.import` to the audit log, in the same transaction: the journal, the import's record and this line stand together or not at all.
 
 ### The same balances are brought in once
 
@@ -115,7 +115,7 @@ The journal sits on the eve of the books, the one day before the books start tha
 - Undoing reverses the opening journal on its own date and marks the import undone. Anybody else is refused with `reverse_super_admin_only`.
 - An import isn't undone while an opening bill or advance was entered against one of its lines (`import_has_openings`): undo those first.
 - The ledgers the import made stay in the chart.
-- The undo is written to the audit log as `accounts.import.undo`.
+- The undo is written to the audit log as `accounts.import.undo`. The reversal, the mark on the import and this line are one transaction.
 
 ## Exporting the books
 
@@ -133,7 +133,8 @@ Rules that hold for every format:
 - **Locations.** With one location chosen, only lines at that location are written.
 - **The year's closing.** The Tally file leaves out the year-close vouchers, and the trial balance shows the year's figures as the [trial balance](./reports-and-report-builder.md#trial-balance) report does. The year is the company's books year (Settings › Company, **Financial year starts in**): income and expense are counted from its first day.
 - **A whole period or none.** The edit log is exported whole. A period that holds more audit entries than one read takes (10,000) is refused with `export_too_large`; choose a shorter period. The same refusal meets a period with more than 20,000 vouchers in the Tally and ledger-line files.
-- **This year so far.** The page opens on the books year so far: its first day, by the company's own year, to today.
+- **This year so far.** The page opens on the books year so far: its first day, by the company's own year, to today. When the books began inside that year, it opens on their eve.
+- **Days that can be read.** Both days are picked, from the eve of the books (or the oldest entry that still stands) to today in India. The API judges the same two days ([Date rules](../admin/date-rules.md)).
 - **Groups Tally does not have.** A ledger goes under the nearest group above it that Tally has a primary group for; a ledger with none goes under Suspense A/c.
 - **Every export is logged.** `accounts.export` is written to the audit log with the format, the period and the location.
 - **No personal numbers.** Payroll's sealed personal numbers are never part of the books, so no export holds them.

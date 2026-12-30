@@ -9,6 +9,7 @@ import {
 	type DateRange,
 	type DateRecordFacts,
 	dateBounds,
+	dateFieldOf,
 	dateProblem,
 	dateStamp,
 	istDay,
@@ -21,7 +22,7 @@ import {
 
 import { AccessService } from '../access/access.service';
 import { type AuthenticatedPrincipal, meets } from '../auth/session.guard';
-import { adminNames } from '../common/admin-names';
+import { namesToAsk } from '../common/admin-names';
 import { ADMIN_USER_REPOSITORY } from '../infra/tokens';
 import { placeRefused } from '../locations/location-reach.guard';
 import { PlaceResolvers } from '../locations/place-resolvers';
@@ -42,10 +43,6 @@ export interface DateCheck {
 	/** Where the day stands in the request; the field's own name when left out. */
 	path?: string;
 }
-
-/** How many people are named as able to enter an older day, and how long a name may be there. */
-const NAMED = 3;
-const NAME_LENGTH = 36;
 
 /**
  * The date rules at the API: the limits a calendar shows and the check a write makes, both from core's `dateBounds` with
@@ -112,8 +109,9 @@ export class DateRulesService {
 	}
 
 	/**
-	 * The limits a check goes by, for a screen whose own calendar draws them (attendance): read them with the days. With
-	 * no person, the ones nobody's rights shorten: what the shop offers its buyers.
+	 * The limits a check goes by, for a screen whose own calendar draws them (attendance), or for a sheet with a day on
+	 * every row (core's `dateProblem` judges each): read them with the days. With no person, the ones nobody's rights
+	 * shorten: what the shop offers its buyers.
 	 */
 	async limits(id: DateFieldId, how: Pick<DateCheck, 'person' | 'record' | 'now'>): Promise<DateBounds> {
 		const field: DateField = DATE_FIELDS[id];
@@ -134,7 +132,11 @@ export class DateRulesService {
 		if ((['from', 'to'] as const).every((end) => range[end] === (how.saved?.[end] ?? null))) return;
 		const now = how.now ?? new Date();
 		const limits = (id: DateFieldId) => this.limits(id, { ...how, now });
-		const found = rangeProblem(range, { from: await limits(ids.from), to: await limits(ids.to) }, how);
+		const found = rangeProblem(
+			range,
+			{ from: await limits(ids.from), to: await limits(ids.to) },
+			{ ...how, startIs: dateFieldOf(ids.to).startIs },
+		);
 		if (found) throw await this.refused(ids[found.end], found.problem, now, how.paths?.[found.end]);
 	}
 
@@ -152,16 +154,9 @@ export class DateRulesService {
 		const both = (await this.access.holdersOf(this.records.of(id).enter)).filter(({ userId }) =>
 			posting.has(userId),
 		);
-		const names = await adminNames(
+		return namesToAsk(
 			this.admins,
 			both.map(({ userId }) => userId),
-		);
-		return (
-			[...names.values()]
-				.sort((a, b) => a.localeCompare(b))
-				.slice(0, NAMED)
-				.map((name) => name.slice(0, NAME_LENGTH))
-				.join(', ') || undefined
 		);
 	}
 

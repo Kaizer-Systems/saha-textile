@@ -8,9 +8,9 @@ import { Select2 } from 'ng-select2-component';
 import { injectMediaStorageQuery } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { translatedOptions } from '@shared/ui/select/translated-options';
+import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { fileKind, fileTypeLabel } from './file-kinds';
-import { FmPhone } from './fm-phone';
 import { FmUploadFlow, type FmUploadPopups as FmUploadPopupRefs } from './fm-upload-flow';
 import { type FmPhotoNote, type FmPick, type FmUploadRow, PHOTO_MAX_BYTES, photoShapeLabel } from './fm-upload-plan';
 import { fillKey, isIconProfile, profileNameKey } from '../../setting/image-profiles/profile-words';
@@ -42,8 +42,8 @@ export class FmUploadPopups {
 		{ value: '', key: 'fm_choose_profile' },
 		...this.flow.profiles().map((profile) => ({ value: profile.key, label: this.profileName(profile.key) })),
 	]);
-	/** G03: on a phone the review lists each file as a card instead of the wide table. */
-	readonly phone = inject(FmPhone).is;
+	/** G03: the review lists each file as a card on a phone, and on a tablet too, where its pop-up is narrower than the table. */
+	readonly narrow = inject(NarrowScreen).is;
 	private readonly transloco = inject(TranslocoService);
 
 	readonly reviewTemplate = viewChild<TemplateRef<unknown>>('fmUploadReview');

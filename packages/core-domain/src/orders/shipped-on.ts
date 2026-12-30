@@ -28,7 +28,7 @@ export function shippedOnProblem(input: {
 export function leftBeforeInvoice(
 	parcel: Pick<Shipment, 'shippedOn' | 'lineIds'>,
 	invoices: readonly Pick<TaxInvoice, 'number' | 'date' | 'lines'>[],
-): { invoices: string; taxINR: number } | null {
+): { invoices: string; later: { number: string; date: string }[]; taxINR: number } | null {
 	const later = invoices
 		.map(({ number, date, lines }) => ({
 			number,
@@ -39,6 +39,7 @@ export function leftBeforeInvoice(
 	if (!later.length) return null;
 	return {
 		invoices: later.map(({ number, date }) => `${number} (${date})`).join(', '),
+		later: later.map(({ number, date }) => ({ number, date })),
 		taxINR: roundMoney(
 			later
 				.flatMap(({ lines }) => lines)

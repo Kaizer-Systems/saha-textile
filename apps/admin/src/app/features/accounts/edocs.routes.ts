@@ -40,6 +40,7 @@ export default [
 		data: { list },
 		loadComponent: () => import('./accounts-list-page').then((m) => m.AccountsListPage),
 	})),
+	{ path: 'keyed-late', loadComponent: () => import('./keyed-late-page').then((m) => m.KeyedLatePage) },
 	{ path: 'overview', loadComponent: () => import('./accounts-overview').then((m) => m.AccountsOverviewPage) },
 	// Accounts › Sales and purchases (Q8): tax invoices and purchase bills.
 	{ path: 'sales-and-purchases', pathMatch: 'full', redirectTo: 'sales-and-purchases/taxInvoices' },
@@ -68,6 +69,11 @@ export default [
 	{
 		path: 'vouchers/before-books',
 		loadComponent: () => import('./vouchers-before-books').then((m) => m.VouchersBeforeBooksPage),
+	},
+	// What was saved before the date rules on a day they refuse (before `vouchers/:id`).
+	{
+		path: 'vouchers/days-to-put-right',
+		loadComponent: () => import('./old-days-page').then((m) => m.OldDaysPage),
 	},
 	{
 		path: 'vouchers/drafts/:draftId',

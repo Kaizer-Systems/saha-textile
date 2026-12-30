@@ -114,6 +114,24 @@ describe('a document saved after its month was shut (owner, 23 Dec 2026)', () =>
 		);
 	});
 
+	it('waits for a month that takes the voucher it goes with, and says that part is shut', async () => {
+		const sale = {
+			source: { type: 'taxInvoice', id: 'ti_1', number: 'HB/0041' },
+			alongside: 'stockAdjustment',
+		} as const;
+		// October's sales are open; the pieces found for the sale can't go into its stock.
+		const locks = [lock('2026-10', 'stock', 'locked'), lock('2026-11', 'stock', 'closed_for_staff')];
+		expect((await post({ locks }, sale)).answer).toEqual([
+			'voucher_problem:period_locked',
+			{ bookOn: '2026-12-01' },
+		]);
+		const { answer, vouchers } = await post({ locks }, { ...sale, late: { bookOn: '2026-12-01' } });
+		expect(answer).toBe('done');
+		expect(vouchers.map((v) => [v.date, v.ownDate])).toEqual([['2026-12-01', '2026-10-05']]);
+		// The sale alone asks nothing of the stock's months.
+		expect((await post({ locks }, { source: sale.source })).vouchers[0]?.date).toBe('2026-10-05');
+	});
+
 	it('is refused as before when no month up to today’s takes it, and returns its first voucher when sent again', async () => {
 		const locks = ['2026-10', '2026-11', '2026-12'].map((month) => lock(month, 'purchases', 'locked'));
 		expect((await post({ locks }, { late: 'automatic' })).answer).toBe('voucher_problem:period_locked');
@@ -143,6 +161,21 @@ describe('the day an entry with no GST is dated when its month is shut (audit A-
 		expect(await day([locked('2026-10')], false, '2026-10-30')).toEqual({ postOn: null, why: 'period_locked' });
 	});
 
+	it('is asked ahead of a step the posting follows: why the books would take no entry, or nothing', async () => {
+		const hold = (options: BenchOptions, ...more: [boolean?, string?]) =>
+			ledgerBench(options).service.postingHold('2026-10-31', 'payroll', ...more);
+		const locked = { locks: [lock('2026-10', 'payroll', 'locked')] };
+		const closed = { locks: [lock('2026-10', 'payroll', 'closed_for_staff')] };
+		expect(await hold({})).toBeNull();
+		expect(await hold(locked, false, '2026-10-31')).toBe('voucher_problem:period_locked');
+		// From November on it goes to the first open day, as the posting itself does.
+		expect(await hold(locked, false, '2026-11-02')).toBeNull();
+		expect(await hold(closed, false, '2026-10-31')).toBe('voucher_problem:period_closed_for_staff');
+		expect(await hold(closed, true, '2026-10-31')).toBeNull();
+		const profile = { kind: 'proprietorship', booksStartOn: '2026-12-01' };
+		expect(await hold({ profile })).toBe('voucher_problem:before_books_start');
+	});
+
 	it('is open for a source that restates nothing a return reported, though the month’s return is filed', async () => {
 		const { service } = ledgerBench({
 			filings: [filed('GSTR-3B', '2026-10')],
@@ -152,6 +185,34 @@ describe('the day an entry with no GST is dated when its month is shut (audit A-
 		expect(await service.dayOpenFor('2026-09-30', 'gstSetOff', 'reg_wb')).toBe(false);
 		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_wb')).toBe(false);
 		expect(await service.dayOpenFor('2026-10-14', 'purchaseEntry', 'reg_other')).toBe(true);
+	});
+});
+
+describe('the day the books take a sale from a paper book, and the pieces found for it', () => {
+	const day = (options: BenchOptions, sources = ['taxInvoice'], ...more: [boolean?, string?]) =>
+		ledgerBench(options).service.bookDayFor('2026-10-14', sources as never, 'reg_wb', ...more);
+
+	it('is the day on the paper, or the first day of the first later month that takes them all', async () => {
+		const found = ['taxInvoice', 'stockAdjustment'];
+		expect(await day({})).toEqual({ postOn: '2026-10-14', why: null });
+		// October's GSTR-1 is filed, and November's sales are closed for staff.
+		const filings = [filed('GSTR-1', '2026-10')];
+		const locks = [lock('2026-11', 'sales', 'closed_for_staff'), lock('2026-10', 'stock', 'locked')];
+		expect(await day({ filings, locks })).toEqual({ postOn: '2026-12-01', why: 'gst_filed' });
+		expect(await day({ filings, locks }, undefined, true)).toEqual({ postOn: '2026-11-01', why: 'gst_filed' });
+		// The stock's month counts only when pieces were found.
+		expect(await day({ locks })).toEqual({ postOn: '2026-10-14', why: null });
+		expect(await day({ locks }, found)).toEqual({ postOn: '2026-12-01', why: 'period_locked' });
+		expect(await day({ locks: [lock('2026-10', 'sales', 'closed_for_staff')] })).toEqual({
+			postOn: '2026-11-01',
+			why: 'period_closed_for_staff',
+		});
+		// Another GSTIN's return is none of this sale's, and in October itself there is no later month yet.
+		expect(await ledgerBench({ filings }).service.bookDayFor('2026-10-14', ['taxInvoice'], 'reg_other')).toEqual({
+			postOn: '2026-10-14',
+			why: null,
+		});
+		expect(await day({ filings }, undefined, false, '2026-10-30')).toEqual({ postOn: null, why: 'gst_filed' });
 	});
 });
 
@@ -327,12 +388,26 @@ describe('a document’s entry undone with its late claim (NB-01)', () => {
 				parts: { bankLines: { linesHolding: async (id: string) => (id === 'jv_claim' ? ['bl_1'] : []) } },
 			}),
 		).toBe('undo_bank_matched');
-		const paidInCash = [own({ lines: [line('led_rent', 500), line('led_cash', -500)] })];
-		const cash = (status: string) => ({
-			cash: { boxes: async () => [{ id: 'box_1', ledgerId: 'led_cash' }], sheetOn: async () => ({ status }) },
+		const cashRent = { lines: [line('led_rent', 500), line('led_cash', -500)] };
+		const paidInCash = [own(cashRent)];
+		const cash = (status: string, explained?: { voucherId: string }[]) => ({
+			cash: {
+				boxes: async () => [{ id: 'box_1', ledgerId: 'led_cash' }],
+				sheetOn: async () => ({ status }),
+				lastSheetOn: vi.fn(async (_box: string, _day: string) => ({ status, explained })),
+			},
 		});
 		expect(await hold({ vouchers: paidInCash, parts: cash('closed') })).toBe('undo_cash_sheet_closed');
+		// Entered after that sheet was closed, it was not counted: it only explains it, and may be undone. Another may not.
+		expect(await hold({ vouchers: paidInCash, parts: cash('closed', [{ voucherId: own().id }]) })).toBeNull();
+		expect(await hold({ vouchers: paidInCash, parts: cash('closed', [{ voucherId: 'jv_late' }]) })).toBe(
+			'undo_cash_sheet_closed',
+		);
 		expect(await hold({ vouchers: paidInCash, parts: cash('open') })).toBeNull();
+		// Booked on a later day than its own: the sheet it explains is the one that counted its own day.
+		const late = cash('closed', [{ voucherId: own().id }]);
+		expect(await hold({ vouchers: [own({ ...cashRent, ownDate: '2026-10-02' })], parts: late })).toBeNull();
+		expect(late.cash.lastSheetOn).toHaveBeenLastCalledWith('box_1', '2026-10-02');
 		// The claim stands in November, whose return is filed; reversed already, it holds nothing.
 		const filings = [filed('GSTR-3B', '2026-11')];
 		expect(await hold({ vouchers: both, filings })).toBe('undo_gst_filed');

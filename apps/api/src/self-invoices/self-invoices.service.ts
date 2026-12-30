@@ -64,7 +64,6 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { suppliedMonthFacts, supplyPaidFacts } from '../date-rules/records-books';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -452,9 +451,8 @@ export class SelfInvoicesService {
 		});
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
-		let same: SelfInvoice | null = null;
-		const issued = await this.tx.withTransaction(async (context) => {
-			same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId));
+		return this.tx.withTransaction(async (context) => {
+			const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId));
 			if (same && !sameMonthReason)
 				throw new ConflictException(
 					accountsRefusal('self_invoice_same_month', {
@@ -486,6 +484,8 @@ export class SelfInvoicesService {
 					source: { type: 'selfInvoice', id, number },
 					idempotencyKey: `selfInvoice:${id}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					stamp,
+					about: { party: draft.supplierName },
 				},
 				context,
 				actor,
@@ -504,25 +504,22 @@ export class SelfInvoicesService {
 				issuedAt: now.toISOString(),
 				issuedBy: actor,
 			};
-			return this.saveOrConflict(next, draft.version, context);
-		});
-		const besides = same as SelfInvoice | null;
-		await this.log.append(
-			actor,
-			'selfInvoice.issue',
-			'selfInvoice',
-			id,
-			[],
-			stamped(
+			const issued = await this.saveOrConflict(next, draft.version, context);
+			await this.log.append(
+				actor,
+				'selfInvoice.issue',
+				'selfInvoice',
+				id,
+				[],
 				{
 					number: issued.number,
 					late: issued.late,
-					...(besides ? { besides: selfInvoiceName(besides), reason: sameMonthReason } : {}),
+					...(same ? { besides: selfInvoiceName(same), reason: sameMonthReason } : {}),
 				},
-				stamp,
-			),
-		);
-		return issued;
+				context,
+			);
+			return issued;
+		});
 	}
 
 	/** Paid from: the cash named, or the cash ledger, for cash; else the bank ledger chosen, or the only one the books have. */
@@ -558,7 +555,7 @@ export class SelfInvoicesService {
 		const from = await this.paidFrom(write, principal);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
-		const result = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
 			const cashOverLimit =
 				write.mode === 'cash'
@@ -600,6 +597,8 @@ export class SelfInvoicesService {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+					stamp,
+					about: { party: invoice.supplierName },
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
@@ -651,16 +650,26 @@ export class SelfInvoicesService {
 				invoice.version,
 				context,
 			);
+			await this.log.append(
+				actor,
+				'selfInvoice.pay',
+				'selfInvoice',
+				id,
+				[{ field: 'paidINR', before: invoice.paidINR, after: saved.paidINR }],
+				{},
+				context,
+			);
+			await this.log.append(
+				actor,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{ number: voucher.number, against: invoice.number, ...overLimitFacts(voucher.cashOverLimit) },
+				context,
+			);
 			return { invoice: saved, voucher };
 		});
-		await this.log.append(actor, 'selfInvoice.pay', 'selfInvoice', id, [
-			{ field: 'paidINR', before: invoice.paidINR, after: result.invoice.paidINR },
-		]);
-		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: invoice.number }, stamp),
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/** Who may cancel, and why not (super admin, issued, unpaid, month not filed). */
@@ -698,7 +707,7 @@ export class SelfInvoicesService {
 			throw new ConflictException(accountsRefusal(problem));
 		}
 		const at = now.toISOString();
-		const cancelled = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			await this.ledger.post(
 				{
 					date: istDay(now),
@@ -716,7 +725,7 @@ export class SelfInvoicesService {
 				context,
 				actor,
 			);
-			return this.saveOrConflict(
+			const cancelled = await this.saveOrConflict(
 				{
 					...invoice,
 					status: 'cancelled',
@@ -729,16 +738,17 @@ export class SelfInvoicesService {
 				invoice.version,
 				context,
 			);
+			await this.log.append(
+				actor,
+				'selfInvoice.cancel',
+				'selfInvoice',
+				id,
+				[{ field: 'status', before: 'issued', after: 'cancelled' }],
+				{ reason: write.reason },
+				context,
+			);
+			return cancelled;
 		});
-		await this.log.append(
-			actor,
-			'selfInvoice.cancel',
-			'selfInvoice',
-			id,
-			[{ field: 'status', before: 'issued', after: 'cancelled' }],
-			{ reason: write.reason },
-		);
-		return cancelled;
 	}
 
 	/**
@@ -802,6 +812,15 @@ export class SelfInvoicesService {
 				createdBy: actor,
 			});
 			await this.vouchers.insert(made, context);
+			await this.log.append(
+				actor,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				made.id,
+				[],
+				{ number: made.number, against: entry.number },
+				context,
+			);
 			// The transaction may be run again after a passing fault: the paper of the run that is kept is the last one.
 			papers.push(made);
 		};
@@ -812,10 +831,6 @@ export class SelfInvoicesService {
 		});
 		const voucher = papers.at(-1);
 		if (!voucher) throw new ConflictException(accountsRefusal('payment_not_recorded'));
-		await this.log.append(actor, 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
-			number: voucher.number,
-			against: paid.number,
-		});
 		return { entry: paid, voucher };
 	}
 
@@ -851,10 +866,27 @@ export class SelfInvoicesService {
 			cancelledBy: actor,
 			cancelReason: write.reason,
 		};
+		// The edit log's line, saved in the transaction that cancels the voucher: both are kept, or neither is.
+		const logged = (context: TransactionContext) =>
+			this.log.append(
+				actor,
+				'paymentVoucher.cancel',
+				'paymentVoucher',
+				id,
+				[{ field: 'status', before: 'paid', after: 'cancelled' }],
+				{ reason: write.reason },
+				context,
+			);
 		const done =
 			voucher.against.kind === 'purchaseEntry'
 				? await this.purchases
-						.reversePayment(voucher.against.id, voucher.supplierPaymentId as string, write.reason, actor)
+						.reversePayment(
+							voucher.against.id,
+							voucher.supplierPaymentId as string,
+							write.reason,
+							actor,
+							logged,
+						)
 						.then(() => this.paymentVoucher(id))
 				: await this.tx.withTransaction(async (context) => {
 						// An advance a bill was set against at the same moment stays: asked again once this transaction
@@ -881,8 +913,14 @@ export class SelfInvoicesService {
 						);
 						const next = { ...cancelled, reversalVoucherId: posted?.id ?? null };
 						await this.vouchers.cancel(next, context).catch(changedMeanwhile);
+						await logged(context);
 						// B2: its TDS leaves with it.
-						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
+						await this.tds?.reverse(
+							invoice ? 'selfInvoicePayment' : 'expenseBillPayment',
+							id,
+							{ at, by: actor, reason: write.reason },
+							context,
+						);
 						if (voucher.against.kind === 'supplierAdvance') return next;
 						if (voucher.against.kind === 'openingBill') {
 							await this.openingBills.unpay(voucher, at, context);
@@ -918,14 +956,6 @@ export class SelfInvoicesService {
 						);
 						return next;
 					});
-		await this.log.append(
-			actor,
-			'paymentVoucher.cancel',
-			'paymentVoucher',
-			id,
-			[{ field: 'status', before: 'paid', after: 'cancelled' }],
-			{ reason: write.reason },
-		);
 		return done;
 	}
 

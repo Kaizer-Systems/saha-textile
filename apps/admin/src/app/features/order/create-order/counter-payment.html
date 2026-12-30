@@ -4,7 +4,8 @@
 		class="mb-0"
 		id="counter_payment_title"
 	>
-		{{ 'counter_take_payment' | transloco: { amount: rupees(d.totalINR) } }}
+		@if (leaf(); as l) { {{ 'cp_pay_title' | transloco: { number: l.number } }} } @else { {{ 'counter_take_payment'
+		| transloco: { amount: rupees(d.totalINR) } }} }
 	</h5>
 	<button
 		type="button"
@@ -80,16 +81,14 @@
 								inputmode="decimal"
 								[id]="'counter_amount_' + m.id"
 								[attr.aria-label]="m.name.en"
-								[disabled]="!!m.off || (m.kind === 'cash' && !d.store.sheetOpen)"
+								[disabled]="!!m.off || (m.kind === 'cash' && !cashOpen())"
 								[ngModel]="e.amount"
 								(ngModelChange)="setEntry(m.id, { amount: $event })"
 							/>
 						</div>
 					</td>
 					@if (m.kind === 'cash') {
-					<td class="text-muted small align-middle">
-						{{ (d.store.sheetOpen ? 'counter_cash_where' : 'counter_cash_sheet_closed') | transloco }}
-					</td>
+					<td class="text-muted small align-middle">{{ cashWhere() | transloco: { day: leaf()?.day } }}</td>
 					} @else {
 					<td>
 						<input
@@ -143,15 +142,13 @@
 								id="counter_cash"
 								inputmode="decimal"
 								[attr.aria-label]="'ord_method_cash' | transloco"
-								[disabled]="!d.store.sheetOpen"
+								[disabled]="!cashOpen()"
 								[ngModel]="cash()"
 								(ngModelChange)="cash.set($event)"
 							/>
 						</div>
 					</td>
-					<td class="text-muted small align-middle">
-						{{ (d.store.sheetOpen ? 'counter_cash_where' : 'counter_cash_sheet_closed') | transloco }}
-					</td>
+					<td class="text-muted small align-middle">{{ cashWhere() | transloco: { day: leaf()?.day } }}</td>
 				</tr>
 				<tr>
 					<td>{{ 'ord_method_card' | transloco }}</td>
@@ -188,7 +185,7 @@
 	<p class="small text-danger mb-3">
 		{{ 'counter_payments_add_up' | transloco: { paid: rupees(paidINR()), total: rupees(d.totalINR) } }}
 	</p>
-	}
+	} @if (!leaf()) {
 	<div class="row g-3">
 		<div class="col-md-4">
 			<label
@@ -263,13 +260,17 @@
 			</div>
 		</div>
 	</div>
+	}
 	<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
 	<ul class="list-unstyled small mb-0">
 		<li class="d-flex border-bottom gap-2 py-2">
 			<i class="ri-file-list-3-line"></i>
 			<div>
 				<b>{{ 'counter_effect_invoice_title' | transloco }}</b>
-				<span class="d-block">{{ 'counter_effect_invoice' | transloco }}</span>
+				<span class="d-block">
+					{{ (leaf() ? 'cp_fx_invoice' : 'counter_effect_invoice') | transloco: { number: leaf()?.number, day:
+					leaf()?.day } }}
+				</span>
 			</div>
 		</li>
 		<li class="d-flex border-bottom gap-2 py-2">
@@ -287,10 +288,11 @@
 			<div>
 				<b>{{ 'counter_effect_cash_title' | transloco }}</b>
 				<span class="d-block">
-					@if (!cashINR()) { {{ 'counter_effect_no_cash' | transloco }} } @if (cashINR() && changeINR()) { {{
-					'counter_effect_cash_change' | transloco: { cash: rupees(cashINR()), change: rupees(changeINR()) }
-					}} } @if (cashINR() && !changeINR()) { {{ 'counter_effect_cash' | transloco: { cash:
-					rupees(cashINR()) } }} }
+					@if (!cashINR()) { {{ 'counter_effect_no_cash' | transloco }} } @else if (leaf()?.earlier) { {{
+					'cp_fx_cash' | transloco: { amount: rupees(cashINR()), day: leaf()?.day } }} } @else { @if
+					(cashINR() && changeINR()) { {{ 'counter_effect_cash_change' | transloco: { cash: rupees(cashINR()),
+					change: rupees(changeINR()) } }} } @if (cashINR() && !changeINR()) { {{ 'counter_effect_cash' |
+					transloco: { cash: rupees(cashINR()) } }} } }
 				</span>
 			</div>
 		</li>
@@ -298,9 +300,18 @@
 			<i class="ri-book-2-line"></i>
 			<div>
 				<b>{{ 'counter_effect_books_title' | transloco }}</b>
-				<span class="d-block">{{ booksWords() }}</span>
+				<span class="d-block">{{ leaf()?.books ?? booksWords() }}</span>
 			</div>
 		</li>
+		@if (leaf()?.gst; as gst) {
+		<li class="d-flex border-top gap-2 py-2">
+			<i class="ri-government-line"></i>
+			<div>
+				<b>{{ 'pbl_return' | transloco }}</b>
+				<span class="d-block">{{ gst }}</span>
+			</div>
+		</li>
+		}
 	</ul>
 	@if (problem(); as p) {
 	<div
@@ -325,7 +336,8 @@
 		[disabled]="!canTake()"
 		(click)="take()"
 	>
-		{{ 'counter_take' | transloco: { amount: rupees(d.totalINR) } }}
+		@if (leaf(); as l) { {{ 'cp_enter' | transloco: { number: l.number } }} } @else { {{ 'counter_take' | transloco:
+		{ amount: rupees(d.totalINR) } }} }
 	</button>
 </div>
 }

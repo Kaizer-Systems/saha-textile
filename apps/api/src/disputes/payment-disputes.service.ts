@@ -19,6 +19,7 @@ import {
 	type CreditNote,
 	type CustomerOwedRow,
 	type CreditNoteRefund,
+	type DateStamp,
 	type DisputeLostPreview,
 	type Order,
 	type OrderDisputesView,
@@ -201,13 +202,23 @@ export class PaymentDisputesService {
 	async open(orderId: string, write: PaymentDisputeOpenWrite, actorId: string | null, now = new Date()) {
 		const order = await this.order(orderId);
 		const payment = await this.gatewayPayment(order);
-		await this.checkOpened(write.openedOn, payment, now);
+		const stamp = await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
 		const money = await this.moneyOf(write, 'paypal', actorId);
 		const id = `pdp_${randomUUID()}`;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const voucher = await this.postOpen(id, write.caseId, order, write, money, locationId, actorId, context);
+			const voucher = await this.postOpen(
+				id,
+				write.caseId,
+				order,
+				write,
+				money,
+				locationId,
+				actorId,
+				context,
+				stamp,
+			);
 			const record = PaymentDispute.parse({
 				...write,
 				id,
@@ -239,7 +250,15 @@ export class PaymentDisputesService {
 				null,
 				'recorded',
 			);
-			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
+			await this.log.append(
+				actorId,
+				'paymentDispute.open',
+				'order',
+				orderId,
+				[],
+				{ caseId: write.caseId },
+				context,
+			);
 			return record;
 		});
 	}
@@ -278,7 +297,15 @@ export class PaymentDisputesService {
 			});
 			await this.insert(record, context);
 			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
-			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
+			await this.log.append(
+				null,
+				'paymentDispute.draft',
+				'order',
+				order.id,
+				[],
+				{ caseId: notice.caseId },
+				context,
+			);
 			return record;
 		});
 	}
@@ -289,7 +316,7 @@ export class PaymentDisputesService {
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
 		const payment = (await this.payments.listByOrder(order.id)).find(({ id }) => id === record.paymentId);
-		await this.checkOpened(record.openedOn, payment, now);
+		const stamp = await this.checkOpened(record.openedOn, payment, now);
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -302,6 +329,7 @@ export class PaymentDisputesService {
 				record.locationId,
 				actorId,
 				context,
+				stamp,
 			);
 			const next = PaymentDispute.parse({
 				...record,
@@ -370,8 +398,9 @@ export class PaymentDisputesService {
 	async close(id: string, write: PaymentDisputeCloseWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
-		await this.checkStep('dispute.closedOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
+		const party = order.buyer?.name;
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
@@ -385,6 +414,7 @@ export class PaymentDisputesService {
 					disputeWonPosting({ heldINR: held, money, ...write }),
 					actorId,
 					context,
+					{ stamp, party },
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
 				await this.noteOnOrder(
@@ -434,6 +464,7 @@ export class PaymentDisputesService {
 				disputeLostPosting({ heldINR: held, split, walletLedger }),
 				actorId,
 				context,
+				{ stamp, party },
 			);
 			await this.noteOnOrder(
 				order,
@@ -527,7 +558,8 @@ export class PaymentDisputesService {
 	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
-		await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const { buyer } = await this.order(record.orderId);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
 			: await this.listedLanding(write.ledgerId as string);
@@ -551,7 +583,7 @@ export class PaymentDisputesService {
 				chargebackRecoveryPosting(write.amountINR, { id: landed.ledgerId }),
 				actorId,
 				context,
-				'chargebackRecovery',
+				{ type: 'chargebackRecovery', stamp, party: buyer?.name },
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
 			// Accounts chat, 1 Dec: the RC series, numbered when it is entered, as Record payment's are, so the series runs
@@ -611,10 +643,15 @@ export class PaymentDisputesService {
 					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
 				},
 			);
-			await this.log.append(actorId, 'paymentDispute.letGo', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				reason: write.reason,
-			});
+			await this.log.append(
+				actorId,
+				'paymentDispute.letGo',
+				'order',
+				record.orderId,
+				[],
+				{ caseId: record.caseId, reason: write.reason },
+				context,
+			);
 			return record;
 		});
 	}
@@ -764,8 +801,8 @@ export class PaymentDisputesService {
 			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
 		const record = await this.get(id);
 		if (!record.writeOff || record.writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
-		await this.checkStep('dispute.writtenOffOn', write.on, record, now);
-		return this.approved(record, write.version, write.on, by, now.toISOString());
+		const stamp = await this.checkStep('dispute.writtenOffOn', write.on, record, now);
+		return this.approved(record, write.version, write.on, by, now.toISOString(), stamp);
 	}
 
 	/**
@@ -876,19 +913,36 @@ export class PaymentDisputesService {
 				context,
 				reason.trim() || null,
 			);
-			await this.log.append(by, 'paymentDispute.writeOffDeclined', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason,
-				requestedBy: writeOff.requestedBy,
-			});
+			await this.log.append(
+				by,
+				'paymentDispute.writeOffDeclined',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason,
+					requestedBy: writeOff.requestedBy,
+				},
+				context,
+			);
 			return this.save({ ...record, writeOff: null }, record.version, context);
 		});
 	}
 
-	private approved(record: PaymentDispute, version: number, on: string, by: string | null, at: string) {
+	private approved(
+		record: PaymentDispute,
+		version: number,
+		on: string,
+		by: string | null,
+		at: string,
+		/** The day a super admin typed; written off as it is asked, it is today's and has none. */
+		stamp: DateStamp | null = null,
+	) {
 		const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
 		return this.tx.withTransaction(async (context) => {
+			const order = await this.order(record.orderId);
 			const voucher = await this.post(
 				record,
 				'writeOff',
@@ -896,23 +950,23 @@ export class PaymentDisputesService {
 				chargebackWriteOffPosting(writeOff.amountINR),
 				by,
 				context,
-				'chargebackWriteOff',
+				{ type: 'chargebackWriteOff', stamp, party: order.buyer?.name },
 			);
-			await this.noteOnOrder(
-				await this.order(record.orderId),
-				record,
-				'writtenOff',
-				{ amountINR: writeOff.amountINR },
+			await this.noteOnOrder(order, record, 'writtenOff', { amountINR: writeOff.amountINR }, by, at, context);
+			await this.log.append(
 				by,
-				at,
+				'paymentDispute.writeOff',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason: writeOff.reason,
+					requestedBy: writeOff.requestedBy,
+				},
 				context,
 			);
-			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason: writeOff.reason,
-				requestedBy: writeOff.requestedBy,
-			});
 			const saved = await this.save(
 				{ ...record, writeOff: { ...writeOff, approvedAt: at, approvedBy: by, on, voucherId: voucher } },
 				version,
@@ -1019,6 +1073,7 @@ export class PaymentDisputesService {
 		locationId: string,
 		actorId: string | null,
 		context: TransactionContext,
+		stamp: DateStamp | null,
 	): Promise<string> {
 		return this.post(
 			{ id, caseId, orderNumber: order.orderNumber, locationId },
@@ -1027,6 +1082,7 @@ export class PaymentDisputesService {
 			disputeOpenPosting({ heldINR: write.heldINR, money, feeINR: write.feeINR, feeGstINR: write.feeGstINR }),
 			actorId,
 			context,
+			{ stamp, party: order.buyer?.name },
 		);
 	}
 
@@ -1037,7 +1093,12 @@ export class PaymentDisputesService {
 		lines: { ledger: Ref; debitPaise?: number; creditPaise?: number }[],
 		actorId: string | null,
 		context: TransactionContext,
-		type: VoucherSourceType = 'paymentDispute',
+		/** `stamp`: the day typed and how late, with whose payment it is, for Accounts › Keyed late. */
+		{
+			type = 'paymentDispute',
+			stamp = null,
+			party,
+		}: { type?: VoucherSourceType; stamp?: DateStamp | null; party?: string } = {},
 	): Promise<string> {
 		const voucher = await this.ledger.post(
 			{
@@ -1048,6 +1109,8 @@ export class PaymentDisputesService {
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
 				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 				late: 'automatic',
+				stamp,
+				about: { party },
 			},
 			context,
 			actorId,
@@ -1067,14 +1130,15 @@ export class PaymentDisputesService {
 
 	/*
 	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
-	 * nobody's rights change them.
+	 * nobody's rights change them. Each answers its day's stamp, for the edit log's line of the step.
 	 */
-	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
-		await this.dates?.check('dispute.openedOn', openedOn, {
-			person: null,
-			record: afterPaymentFacts(payment),
-			now,
-		});
+	private async checkOpened(
+		openedOn: string,
+		payment: OrderPayment | undefined,
+		now: Date,
+	): Promise<DateStamp | null> {
+		const record = afterPaymentFacts(payment);
+		return (await this.dates?.check('dispute.openedOn', openedOn, { person: null, record, now })) ?? null;
 	}
 
 	private async checkStep(
@@ -1082,8 +1146,9 @@ export class PaymentDisputesService {
 		on: string,
 		record: PaymentDispute,
 		now: Date,
-	): Promise<void> {
-		await this.dates?.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+	): Promise<DateStamp | null> {
+		const facts = disputeStepFacts(record);
+		return (await this.dates?.check(field, on, { person: null, record: facts, now, path: 'on' })) ?? null;
 	}
 
 	private async gatewayPayment(order: Order): Promise<OrderPayment> {

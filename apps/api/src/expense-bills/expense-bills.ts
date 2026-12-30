@@ -65,7 +65,6 @@ import {
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
-	foreignPaymentPosting,
 	IMPORT_OF_SERVICES,
 	importChoiceOf,
 	importRateLines,
@@ -81,7 +80,6 @@ import {
 	toPaise,
 	VOUCHER_TITLES,
 	supplierCreditNotePosting,
-	supplierPaymentPosting,
 	termsOn,
 	type CompanyRepository,
 	type CurrencyRepository,
@@ -108,7 +106,6 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts } from '../date-rules/records-books';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -127,6 +124,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LedgerService } from '../ledger/ledger.service';
+import { billPaymentLines } from '../ledger/paid-before-bill';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -187,7 +185,14 @@ export class ExpenseBillsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey' | 'undoHold' | 'undoByKeys'
+			| 'post'
+			| 'voucherByKey'
+			| 'chart'
+			| 'attachmentLinks'
+			| 'reverseByKey'
+			| 'undoHold'
+			| 'undoByKeys'
+			| 'ensureRoleLedger'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -593,11 +598,12 @@ export class ExpenseBillsService {
 		id: string,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
-		choice: LateDocumentChoice = { bookOn: null },
+		/** `dayListed`: its day was typed, and is listed when late, with the fee invoice the bill was made from. */
+		choice: LateDocumentChoice & { dayListed?: boolean } = { bookOn: null },
 	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
-		await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
+		const stamp = await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
 		for (const [i, line] of bill.lines.entries())
 			if (line.asset)
 				await checkDay(this.dates, 'expenseBill.assetPutToUseOn', line.asset.putToUseOn, principal, {
@@ -625,6 +631,8 @@ export class ExpenseBillsService {
 					narration: `Expense bill ${number} (${bill.billNumber})`,
 					source: { type: 'expenseBill', id: bill.id, number },
 					idempotencyKey: `expenseBill:${bill.id}`,
+					stamp: choice.dayListed ? null : stamp,
+					about: { party: bill.supplierName },
 					lines: expenseBillPosting({ ...bill, taxOnSelfInvoice: !!bill.reverseChargeRule }),
 					// A-22: a lock holder posts a bill into a month closed for staff.
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
@@ -1039,14 +1047,12 @@ export class ExpenseBillsService {
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
-		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, {
-			record: billPaidFacts(bill),
-			now,
-		});
+		// Before the bill's own day it is an advance, set against the bill on that day (`billPaymentLines`).
+		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const result = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
 			const cashOverLimit =
 				write.mode === 'cash'
@@ -1086,15 +1092,28 @@ export class ExpenseBillsService {
 				{
 					date: write.paidOn,
 					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
-					lines: (foreign
-						? foreignPaymentPosting(settledINR, write.amountINR, from)
-						: supplierPaymentPosting(write.amountINR, from, tdsINR)
-					).map((line) => ({
-						...line,
-						locationId: bill.locationId,
-					})),
+					...(await billPaymentLines(
+						this.ledger,
+						{
+							key: `expenseBill:${bill.id}`,
+							day: bill.billDate,
+							called: `${bill.number ?? bill.billNumber} · ${bill.supplierName}`,
+						},
+						{
+							paidOn: write.paidOn,
+							amountINR: write.amountINR,
+							tdsINR,
+							settledINR: foreign ? settledINR : null,
+							from,
+						},
+						bill.locationId,
+						context,
+						by,
+					)),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
@@ -1162,13 +1181,21 @@ export class ExpenseBillsService {
 				context,
 			);
 			if (saved.selfInvoiceId) await this.taxDays.follow(saved, { paidOn: write.paidOn }, { at, by }, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{
+					number: voucher.number,
+					against: saved.number ?? saved.billNumber,
+					...overLimitFacts(voucher.cashOverLimit),
+				},
+				context,
+			);
 			return { bill: saved, voucher };
 		});
-		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: result.bill.number ?? result.bill.billNumber }, stamp),
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/**
@@ -1229,12 +1256,14 @@ export class ExpenseBillsService {
 					}).map(({ narration: _n, ...line }) => line),
 					source: { type: 'expenseBillCreditNote', id: noteId, number: write.number },
 					idempotencyKey: `expenseBillCreditNote:${noteId}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				by,
 			);
-			return this.saved(
+			const noted = await this.saved(
 				{
 					...bill,
 					creditNotes: [
@@ -1254,13 +1283,18 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
+			await this.log.append(
+				by,
+				'expenseBill.creditNote',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: write.number, totalINR: totals.totalINR },
+				context,
+			);
+			return noted;
 		});
-		const saved = await noting.catch(this.register.rethrow(null));
-		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
-			...stamped({ number: write.number }, stamp),
-			totalINR: totals.totalINR,
-		});
-		return saved;
+		return noting.catch(this.register.rethrow(null));
 	}
 
 	/**
@@ -1312,7 +1346,7 @@ export class ExpenseBillsService {
 		const hold = await this.ledger.undoHold([key], on, istDay(now));
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const reversal = await this.ledger.undoByKeys(
 				[key],
 				{ on, reason: `Credit note ${note.number} undone: ${write.reason}` },
@@ -1322,7 +1356,7 @@ export class ExpenseBillsService {
 			);
 			// The undone note frees its number in the register, in the undo's own transaction.
 			await this.register.release({ kind: 'expenseBillCreditNote', id: noteId }, context);
-			return this.saved(
+			const undone = await this.saved(
 				{
 					...bill,
 					creditNotes: notes.filter((n) => n.id !== noteId),
@@ -1345,13 +1379,17 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
+			await this.log.append(
+				by,
+				'expenseBill.creditNote.undo',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: note.number, totalINR: note.totalINR, reason: write.reason },
+				context,
+			);
+			return undone;
 		});
-		await this.log.append(by, 'expenseBill.creditNote.undo', 'expenseBill', bill.id, [], {
-			number: note.number,
-			totalINR: note.totalINR,
-			reason: write.reason,
-		});
-		return saved;
 	}
 
 	/** Revision 10, H6: the files kept with a bill, replaced whole; any bill but a cancelled one. */

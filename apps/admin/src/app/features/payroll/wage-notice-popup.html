@@ -1,0 +1,220 @@
+<div class="modal-header">
+	<h5 class="modal-title">{{ 'wn_add' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="active.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="row g-3">
+		<div class="col-sm-6 col-xl-3">
+			<label
+				class="form-label-title"
+				for="wn_state"
+			>
+				{{ 'state' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="wn_state"
+				[ngModel]="state()"
+				(ngModelChange)="state.set($event)"
+			>
+				@for (s of states(); track s.stateCode) {
+				<option [value]="s.stateCode">{{ stateName(s.stateCode) }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-sm-6 col-xl-3">
+			<label
+				class="form-label-title"
+				for="wn_dated"
+			>
+				{{ 'wn_dated' | transloco }}
+			</label>
+			<app-date-box
+				boxId="wn_dated"
+				field="payrollRules.noticeDated"
+				[required]="true"
+				[(value)]="dated"
+			/>
+		</div>
+		<div class="col-sm-6 col-xl-3">
+			<label
+				class="form-label-title"
+				for="wn_from"
+			>
+				{{ 'wn_from' | transloco }}
+			</label>
+			<app-date-box
+				boxId="wn_from"
+				field="payrollRules.wagesFrom"
+				[required]="true"
+				[(value)]="from"
+			/>
+		</div>
+		<div class="col-sm-6 col-xl-3">
+			<label
+				class="form-label-title"
+				for="wn_number"
+			>
+				{{ 'wn_number' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="wn_number"
+				maxlength="100"
+				[ngModel]="number()"
+				(ngModelChange)="number.set($event)"
+			/>
+		</div>
+	</div>
+	<h6 class="mt-4 mb-2">{{ 'wn_least' | transloco }}</h6>
+	<div class="row g-3">
+		@for (l of levels; track l) {
+		<div class="col-xl-3 col-6">
+			<label
+				class="form-label-title"
+				[for]="'wn_' + l"
+			>
+				{{ 'payroll_skill_' + l | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					type="number"
+					min="0"
+					[id]="'wn_' + l"
+					[ngModel]="wages()[l]"
+					(ngModelChange)="setWage(l, $event)"
+				/>
+			</div>
+			<small class="text-muted">{{ 'wn_now' | transloco: { amount: nowOf(l) } }}</small>
+		</div>
+		}
+	</div>
+	@if (ready() && preview.data(); as p) {
+	<div
+		id="wn_below"
+		[class.opacity-50]="!current()"
+	>
+		@if (p.replaces) {
+		<div
+			class="alert alert-info mt-3 mb-0 py-2"
+			id="wn_replaces"
+		>
+			{{ 'wn_replaces' | transloco: { number: p.replaces } }}
+		</div>
+		}
+		<h6 class="mt-4 mb-2">{{ 'wn_below' | transloco: { n: p.people.length } }}</h6>
+		@if (p.people.length) {
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table-sm table">
+				<thead>
+					<tr>
+						<th class="holds-name">{{ 'payroll_col_name' | transloco }}</th>
+						<th class="holds-label">{{ 'wn_skill' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'wn_basic_da' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'wn_new_least' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'inc_change_month' | transloco }}</th>
+						<th class="holds-text">{{ 'wn_paid_already' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'wn_difference' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (one of p.people; track one.employeeId) {
+					<tr>
+						<td>
+							<span
+								class="name-lines"
+								[title]="one.name"
+							>
+								{{ one.name }}
+							</span>
+							<small class="text-muted d-block">{{ one.place }}</small>
+						</td>
+						<td>{{ 'payroll_skill_' + one.skillLevel | transloco }}</td>
+						<td class="text-end">{{ inr(one.nowINR) }}</td>
+						<td class="text-end">{{ inr(one.leastINR) }}</td>
+						<td class="text-end">
+							{{ one.raise ? inr(one.raise.moreINR) : '—' }}
+							<!-- Somebody who joined, or was raised, after the notice's own day. -->
+							@if (one.raise && one.raise.from !== p.from) {
+							<small class="text-muted d-block">
+								{{ 'wn_starts' | transloco: { date: day(one.raise.from) } }}
+							</small>
+							}
+						</td>
+						<td>{{ monthsOf(one) || '—' }}</td>
+						<td class="text-end">
+							@if (one.raise) { {{ inr(one.raise.owedINR) }} } @if (one.byHand; as hand) {
+							<small class="text-muted d-block">
+								{{ 'wn_by_hand_' + hand.why | transloco: { amount: inr(hand.inr), date: day(hand.on) }
+								}}
+							</small>
+							}
+						</td>
+					</tr>
+					}
+				</tbody>
+				@if (p.paidIn || p.byHandINR) {
+				<tfoot>
+					@if (p.paidIn; as month) {
+					<tr>
+						<td colspan="6">{{ 'wn_total' | transloco: { month: monthWords(month) } }}</td>
+						<td
+							class="text-end"
+							id="wn_total"
+						>
+							<b>{{ inr(p.owedINR) }}</b>
+						</td>
+					</tr>
+					} @if (p.byHandINR) {
+					<tr>
+						<td colspan="6">{{ 'wn_by_hand_total' | transloco }}</td>
+						<td
+							class="text-end"
+							id="wn_by_hand_total"
+						>
+							<b>{{ inr(p.byHandINR) }}</b>
+						</td>
+					</tr>
+					}
+				</tfoot>
+				}
+			</table>
+		</div>
+		} @if (p.unrated.length) {
+		<small
+			class="text-muted d-block mt-2"
+			id="wn_unrated"
+		>
+			{{ 'wn_unrated' | transloco: { names: p.unrated.join(', ') } }}
+		</small>
+		} @if (raises(p)) {
+		<small class="text-muted d-block mt-2">{{ 'wn_note' | transloco }}</small>
+		}
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="active.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="wn_save"
+		[disabled]="busy() || !current()"
+		(click)="save()"
+	>
+		{{ (current() && !raises(preview.data()) ? 'save' : 'wn_save') | transloco }}
+	</button>
+</div>

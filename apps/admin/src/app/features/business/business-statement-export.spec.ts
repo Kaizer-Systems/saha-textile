@@ -121,6 +121,8 @@ describe('a business’s statement as a customer, for the Export menu (EX1)', ()
 				['2026-11-02', 'INV/26-27/000101', 2_000, null, 2_000, '2026-12-02'],
 				['2026-11-10', 'receipt', null, 500, 1_500, null],
 			],
+			days: ['2026-11-02', '2026-11-10'],
+			balance: { column: 4, words: 1 },
 			kinds: { 2: 'money', 3: 'money', 4: 'money' },
 			area: 'accounts',
 		});
@@ -200,6 +202,8 @@ describe('a business’s statement as a supplier, for the Export menu (EX1)', ()
 			title: 'Nadia Weavers Co-op',
 			header: ['date', 'document', 'details', 'bill_amount', 'paid_or_credited', 'balance'],
 			rows: [[expect.any(String), 'PE/26-27/00031', 'Sarees', 40_000, null, 40_000]],
+			days: ['2026-11-01'],
+			balance: { column: 5, words: 2 },
 			area: 'accounts',
 		});
 	});

@@ -3,7 +3,7 @@ import type { TaxRuleEntry, VoucherSourceType } from '@saha-textile/contracts';
 import { dayAfter, daysBetween } from '../days/days';
 import { entriesInForce } from '../templates/rule-lookup';
 
-import type { Rule37Reversal } from './credit-moves';
+import { eachHead, type Rule37Reversal } from './credit-moves';
 import type { TaxHeads } from './gstr2b-rules';
 
 /**
@@ -214,8 +214,14 @@ export function reclaimBalance(
 export interface Gstr3bInput {
 	gstin: string;
 	month: string;
-	/** The month's GSTR-1 as filed. */
+	/** The month's GSTR-1 as filed; for a quarter, with what its filed IFFs reported (core `quarterSupplies`). */
 	gstr1Portal: Readonly<Record<string, unknown>>;
+	/** The papers entered late whose tax this return pays though another period's GSTR-1 lists them, as a file. */
+	outwardToo?: Readonly<Record<string, unknown>>;
+	/** The papers entered late that its GSTR-1 lists but another return pays the tax of, as a file of their own. */
+	outwardElsewhere?: Readonly<Record<string, unknown>>;
+	/** The tax of papers entered late this return pays, which table 5.1's interest is suggested on (s.50(1)). */
+	lateTax?: readonly LateTax[];
 	/** Self-invoices issued in the month (reverse charge, 3.1(d) and 4A(3)). */
 	/** Reverse charge, by self-invoice; an import of services (revision 10, H2) is claimed in 4(A)(2), the rest in 4(A)(3). */
 	selfInvoices: readonly (TaxHeads & { taxable: number; importOfServices?: boolean })[];
@@ -234,6 +240,12 @@ export interface Gstr3bInput {
 	 * claimed in 4(A)(2) or 4(A)(3) with the rest of their tax and taken back in 4(B)(1); the books keep it in the cost.
 	 */
 	blockedReverseCharge?: TaxHeads;
+	/**
+	 * The part of the month's other bills' tax that is never credit (s.17(5)), as 2B gives it on their lines: in 4(A)(5)
+	 * with the rest, and taken back in 4(B)(1) (Circular 170/02/2022, para 4.3). Less than nil when suppliers' notes on
+	 * such bills beat them.
+	 */
+	blockedOnBills?: TaxHeads;
 	/**
 	 * Credit an earlier return claimed on a bill cancelled since, or entered again with less tax (core `match2b`): given
 	 * back in the row of a mistake in an earlier return.
@@ -323,24 +335,19 @@ const adjusted = (adjustments: readonly Gstr3bAdjustment[], table: Gstr3bAdjustm
 	adjustments.filter((a) => a.table === table).reduce((sum, a) => add(sum, a), zero());
 const amt = (t: TaxHeads) => ({ iamt: rupees(t.igst), camt: rupees(t.cgst), samt: rupees(t.sgst), csamt: 0 });
 
-/**
- * Audit V-04 (s.50(3), rule 37): the interest suggested in table 5.1 on credit rule 37 takes back: each bill's reversed
- * tax, head by head, at RS-GST's `interest_wrong_itc` rate (per cent a year, of 365 days) for each day from the day
- * after its unpaid limit to the return's due date, a rate change inside the period splitting it; to the paisa. The
- * whole reversal counts: whether the credit was used (rule 88B) is the CA's point, and the accountant may change the
- * figure with a reason. `uncovered` counts reversals with days no entry covers.
- */
-export function rule37Interest(
-	reversals: readonly Rule37Reversal[],
+/** Interest at one of RS-GST's yearly rates on tax that was due on a day, to the day the return is due. */
+function interestAt(
+	rate: 'interest_wrong_itc' | 'interest_late_payment',
+	owed: readonly { dueOn: string; tax: TaxHeads }[],
 	returnDueOn: string,
 	law: readonly TaxRuleEntry[],
 ): { interest: TaxHeads; bills: number; uncovered: number } {
-	const rates = law.filter((entry) => entry.key === 'interest_wrong_itc');
+	const rates = law.filter((entry) => entry.key === rate);
 	const interest = zero();
 	let bills = 0;
 	let uncovered = 0;
-	for (const reversal of reversals) {
-		const start = dayAfter(reversal.dueOn);
+	for (const { dueOn, tax } of owed) {
+		const start = dayAfter(dueOn);
 		if (returnDueOn < start) continue;
 		bills += 1;
 		let covered = 0;
@@ -351,7 +358,7 @@ export function rule37Interest(
 				const days = daysBetween(day, until) + 1;
 				covered += days;
 				for (const head of HEADS)
-					interest[head] += Math.round((reversal.tax[head] * entry.ratePercent * days) / (100 * 365));
+					interest[head] += Math.round((tax[head] * entry.ratePercent * days) / (100 * 365));
 				day = dayAfter(until);
 			} else day = dayAfter(day);
 		}
@@ -360,9 +367,80 @@ export function rule37Interest(
 	return { interest, bills, uncovered };
 }
 
+/**
+ * Audit V-04 (s.50(3), rule 37): the interest suggested in table 5.1 on credit rule 37 takes back: each bill's reversed
+ * tax, head by head, at RS-GST's `interest_wrong_itc` rate (per cent a year, of 365 days) for each day from the day
+ * after its unpaid limit to the return's due date, a rate change inside the period splitting it; to the paisa. The
+ * whole reversal counts: whether the credit was used (rule 88B) is the CA's point, and the accountant may change the
+ * figure with a reason. `uncovered` counts reversals with days no entry covers.
+ */
+export const rule37Interest = (
+	reversals: readonly Rule37Reversal[],
+	returnDueOn: string,
+	law: readonly TaxRuleEntry[],
+): ReturnType<typeof interestAt> => interestAt('interest_wrong_itc', reversals, returnDueOn, law);
+
+/** The tax of a paper entered after the return of its own period was closed, with the day it was due by that return. */
+export interface LateTax {
+	/** Null when no due day is known for the paper's own period (RS-DUE). */
+	dueOn: string | null;
+	tax: TaxHeads;
+}
+
+/**
+ * s.50(1): interest on tax paid with a later return than its own, at RS-GST's `interest_late_payment` rate, from the day
+ * after its own return's due day to this return's. On the whole tax: rule 88B lets only a return filed late for the
+ * supply's own period count the part paid in cash.
+ */
+const lateTaxInterest = (
+	late: readonly LateTax[],
+	returnDueOn: string,
+	law: readonly TaxRuleEntry[],
+): ReturnType<typeof interestAt> =>
+	interestAt(
+		'interest_late_payment',
+		late.flatMap(({ dueOn, tax }) => (dueOn ? [{ dueOn, tax }] : [])),
+		returnDueOn,
+		law,
+	);
+
+/** One period's supplies with another file's added, or taken out (`sign`); `counted` are the rows that come or go. */
+function joined(a: Outward, b: Outward, sign: 1 | -1, counted: Outward = b): Outward {
+	const states = new Map(a.unregisteredInterState.map((row) => [row.pos, row]));
+	for (const row of b.unregisteredInterState) {
+		const { taxable, igst } = states.get(row.pos) ?? { taxable: 0, igst: 0 };
+		states.set(row.pos, { pos: row.pos, taxable: taxable + sign * row.taxable, igst: igst + sign * row.igst });
+	}
+	return {
+		taxable: {
+			...add(a.taxable, b.taxable, sign),
+			taxable: a.taxable.taxable + sign * b.taxable.taxable,
+			records: a.taxable.records + sign * counted.taxable.records,
+		},
+		zeroRated: {
+			taxable: a.zeroRated.taxable + sign * b.zeroRated.taxable,
+			igst: a.zeroRated.igst + sign * b.zeroRated.igst,
+			records: a.zeroRated.records + sign * counted.zeroRated.records,
+		},
+		unregisteredInterState: [...states.values()]
+			.filter((row) => row.taxable !== 0 || row.igst !== 0)
+			.sort((one, other) => one.pos.localeCompare(other.pos)),
+	};
+}
+
+/** The period's supplies: its GSTR-1's, with those another file of the GSTIN lists, less those another return pays. */
+function outwardOf({ gstr1Portal, outwardToo, outwardElsewhere }: Gstr3bInput): Outward {
+	const listed = outwardFromGstr1(gstr1Portal);
+	const all = outwardToo ? joined(listed, outwardFromGstr1(outwardToo), 1) : listed;
+	if (!outwardElsewhere) return all;
+	// Small sales share a row of table 7 with others of their State and rate, so taking one out leaves the row.
+	const numbered = outwardFromGstr1({ ...outwardElsewhere, b2cs: [] });
+	return joined(all, outwardFromGstr1(outwardElsewhere), -1, numbered);
+}
+
 /** GSTR-3B for a GSTIN and month: its tables, what stops approval, the set-off and the file for the portal. */
 export function gstr3b(input: Gstr3bInput): Gstr3bResult {
-	const outward = outwardFromGstr1(input.gstr1Portal);
+	const outward = outwardOf(input);
 	const rcmTaxable = input.selfInvoices.reduce((sum, s) => sum + s.taxable, 0);
 	const rcm = add(
 		input.selfInvoices.reduce((sum, s) => add(sum, s), zero()),
@@ -373,8 +451,13 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	// Audit C-16: credit claimed again, by the books (rule 37) and by hand: in 4(A)(5), and shown in 4(D)(1).
 	const reclaimedByHand = adjusted(input.adjustments, '4D1');
 	const reclaimed = add(input.reclaimed, reclaimedByHand);
+	// Tax that is never credit is claimed and taken back in one return, so it changes no credit. A note on a bill an
+	// earlier return showed lowers both rows only as far as 4(B)(1) has something to lower: it is never below nil.
+	const takenOut = add(input.reversedInBooks, input.blockedReverseCharge ?? zero());
+	const never = input.blockedOnBills ?? zero();
+	const blocked = eachHead((head) => Math.max(never[head], 0 - Math.max(0, takenOut[head])));
 	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
-	const otherIn = add(add(input.itc2b, reclaimed), adjusted4A);
+	const otherIn = add(add(add(input.itc2b, blocked), reclaimed), adjusted4A);
 	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
@@ -382,7 +465,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const problems: Gstr3bResult['problems'] = [];
 	const rows = new Map(reversalGrounds(input.month, input.returnRules ?? []).map((g) => [g.code, g.row]));
 	const reversals4B = [
-		{ ground: REVERSAL_IN_BOOKS, tax: add(input.reversedInBooks, input.blockedReverseCharge ?? zero()), row: 1 },
+		{ ground: REVERSAL_IN_BOOKS, tax: add(takenOut, blocked), row: 1 },
 		{ ground: REVERSAL_RULE_37, tax: input.rule37, row: MAY_COME_BACK },
 		{ ground: REVERSAL_MISTAKE, tax: input.changed ?? zero(), row: MAY_COME_BACK },
 		...input.adjustments
@@ -407,14 +490,26 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const net = add(available, reversed, -1);
 	const restricted = input.restricted ?? zero();
 	const inward = input.inward ?? { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } };
-	// Audit V-04, table 5.1: interest suggested on rule 37's reversals, with the accountant's change; paid in cash.
+	// Audit V-04, table 5.1: interest suggested on rule 37's reversals and on tax paid with a later return than its own,
+	// with the accountant's change; paid in cash.
 	const reversals = input.rule37Reversals ?? [];
+	const lateTax = input.lateTax ?? [];
 	const dueOn = input.interest?.returnDueOn ?? null;
 	const suggested =
-		input.interest && dueOn && reversals.length
-			? rule37Interest(reversals, dueOn, input.interest.law)
-			: { interest: zero(), bills: 0, uncovered: 0 };
-	const interest = nilFloor(add(suggested.interest, adjusted(input.adjustments, '5.1')));
+		input.interest && dueOn
+			? [
+					rule37Interest(reversals, dueOn, input.interest.law),
+					lateTaxInterest(lateTax, dueOn, input.interest.law),
+				]
+			: [];
+	const interestRows = suggested.reduce((sum, { bills }) => sum + bills, 0);
+	const uncovered = suggested.reduce((sum, one) => sum + one.uncovered, 0);
+	const interest = nilFloor(
+		add(
+			suggested.reduce((sum, one) => add(sum, one.interest), zero()),
+			adjusted(input.adjustments, '5.1'),
+		),
+	);
 
 	// Audit 2 C-14: a table whose credit notes beat its supplies shows nil, as the portal can't take less; what it went
 	// below nil, with what earlier months carried, is carried on to lower the next month's tax on the same head.
@@ -456,10 +551,12 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const stillToReclaim = input.toReclaim && add(add(input.toReclaim, reversedOther), input.reclaimed, -1);
 	if (stillToReclaim && HEADS.some((head) => reclaimedByHand[head] > Math.max(0, stillToReclaim[head])))
 		problems.push({ table: '4D1', problem: 'reclaim_over_reversed', document: '' });
-	if (input.interest && reversals.length && !dueOn)
+	if (
+		input.interest &&
+		((!dueOn && (reversals.length > 0 || lateTax.length > 0)) || lateTax.some((late) => !late.dueOn))
+	)
 		problems.push({ table: '5.1', problem: 'interest_due_date_missing', document: input.month });
-	if (suggested.uncovered)
-		problems.push({ table: '5.1', problem: 'interest_rate_missing', document: String(suggested.uncovered) });
+	if (uncovered) problems.push({ table: '5.1', problem: 'interest_rate_missing', document: String(uncovered) });
 
 	const summary: Gstr3bResult['summary'] = [
 		{
@@ -488,7 +585,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 			taxable: rupees(inward.gst.inter + inward.gst.intra + inward.nonGst.inter + inward.nonGst.intra),
 			tax: 0,
 		},
-		{ table: '5.1', records: suggested.bills, taxable: 0, tax: rupees(total(interest)) },
+		{ table: '5.1', records: interestRows, taxable: 0, tax: rupees(total(interest)) },
 		{ table: '6', records: 0, taxable: 0, tax: rupees(total(result.cash) + total(rcm) + total(interest)) },
 	];
 

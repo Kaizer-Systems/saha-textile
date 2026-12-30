@@ -6,6 +6,7 @@ import {
 	type ProductRepository,
 	resolveProductStatusFilter,
 	type CategorySummary,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { toProduct } from '../mappers';
@@ -122,6 +123,13 @@ export class MongoProductRepository implements ProductRepository {
 		return toProduct(doc as ProductDoc);
 	}
 
+	async anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean> {
+		const found = await ProductModel.exists({ categoryIds: categoryId })
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return found !== null;
+	}
+
 	async storedCategoryIds(id: string): Promise<string[]> {
 		const doc = await ProductModel.findById(id)
 			.select('categoryIds')
@@ -203,7 +211,7 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async deleteById(id: string): Promise<void> {
-		await ProductModel.deleteOne({ _id: id }).exec();
+		await ProductModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void> {

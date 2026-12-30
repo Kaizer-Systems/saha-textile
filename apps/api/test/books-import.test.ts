@@ -231,6 +231,7 @@ describe('bringing the books in (W3)', () => {
 				retentionTier: 'financial_security',
 				metadata: { source: 'template_csv', ledgers: 7, made: 2 },
 			}),
+			{ session: 'tx' },
 		);
 	});
 
@@ -366,14 +367,18 @@ describe('the imports and undoing one (W3)', () => {
 	});
 
 	it('reverses the opening journal while nothing new is posted, and logs it', async () => {
-		const { service, ledger, store, audit } = build({ saved: [entry()], total: 8 });
+		const { service, ledger, store, audit, transactions } = build({ saved: [entry()], total: 8 });
 		const undone = await service.undo('imp_1', owner, now);
 		expect(ledger.reverse).toHaveBeenCalledWith(
 			'jv_open',
 			{ date: '2026-03-31', reason: 'Import undone', idempotencyKey: 'booksImportUndo:imp_1' },
 			owner,
 		);
-		expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ undoneAt: at, undoneBy: 'adm_owner' }));
+		// The reversal, the record and the edit log's line are one transaction.
+		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
+		expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ undoneAt: at, undoneBy: 'adm_owner' }), {
+			session: 'tx',
+		});
 		expect(undone).toMatchObject({ undoneAt: at, undoneBy: 'adm_owner' });
 		expect(undone).not.toHaveProperty('vouchersAtImport');
 		expect(audit.append).toHaveBeenCalledWith(
@@ -383,6 +388,7 @@ describe('the imports and undoing one (W3)', () => {
 				actorUserId: 'adm_owner',
 				metadata: {},
 			}),
+			{ session: 'tx' },
 		);
 		const nobody = build({ saved: [entry()], total: 7 });
 		expect((await nobody.service.undo('imp_1', undefined)).undoneBy).toBeNull();

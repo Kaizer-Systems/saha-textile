@@ -224,6 +224,7 @@ describe('paying a monthly return (F-19)', () => {
 			'pf:2026-11:TRRN-1112',
 			[{ field: 'amount', before: null, after: 6_530.9 }],
 			{ voucherId: 'jv_statutory' },
+			{ session: 'tx' },
 		);
 	});
 
@@ -417,12 +418,15 @@ describe('undoing a payment recorded wrongly (NB-01)', () => {
 			{ on: '2027-01-20', reason: 'Wrong bank', at: NOW.toISOString(), by: 'adm_ca', voucherId: 'jv_back' },
 			{ session: 'tx' },
 		);
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'statutory.payment.undo', 'statutoryPayment', key, [], {
-			reason: 'Wrong bank',
-			on: '2027-01-20',
-			amountPaise: 28_000,
-			voucherId: 'jv_pt',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'statutory.payment.undo',
+			'statutoryPayment',
+			key,
+			[],
+			{ reason: 'Wrong bank', on: '2027-01-20', amountPaise: 28_000, voucherId: 'jv_pt' },
+			{ session: 'tx' },
+		);
 	});
 
 	it('undoes the State’s payment named, on the day named, past an earlier undo of the same challan', async () => {

@@ -1,4 +1,4 @@
-import { PLATFORM_ID, signal, type Type } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, PLATFORM_ID, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { of } from 'rxjs';
@@ -96,6 +96,91 @@ describe('Page Builder sections', () => {
 		fixture.componentRef.setInput('section', section({ source: 'bestsellers' }));
 		expect(part.products()).toEqual([]);
 		expect(part.container()).toBe('container-fluid-lg');
+	});
+
+	it('product row: leaves sold-out products out of the four shared rows when its switch says so', () => {
+		const sale = [
+			{ slug: 'gone', stock_status: 'out_of_stock' },
+			{ slug: 'here', stock_status: 'in_stock' },
+			{ slug: 'sold', stock_status: 'out_of_stock' },
+			{ slug: 'left', stock_status: 'in_stock' },
+			{ slug: 'more', stock_status: 'in_stock' },
+		];
+		rails.isPending.set(false);
+		rails.data.set({ newArrivals: sale, bestsellers: sale, featured: sale, sale: sale.slice(0, 3) });
+		const { part, fixture } = render(PbProductRow, {
+			section: section({ source: 'new_arrivals', cards: 2, leaveOutSoldOut: true }),
+		});
+		const slugs = () => part.products().map((product) => product.slug);
+		for (const source of ['new_arrivals', 'bestsellers', 'featured']) {
+			fixture.componentRef.setInput('section', section({ source, cards: 2, leaveOutSoldOut: true }));
+			expect(slugs()).toEqual(['here', 'left']);
+		}
+		// Nothing is fetched to fill it up: the row is shorter than its number of cards.
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: true }));
+		expect(slugs()).toEqual(['here']);
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: false }));
+		expect(slugs()).toEqual(['gone', 'here', 'sold']);
+		rails.data.set({ sale: [sale[0]] });
+		fixture.componentRef.setInput('section', section({ source: 'on_sale', cards: 4, leaveOutSoldOut: true }));
+		expect(slugs()).toEqual([]);
+	});
+
+	describe('product row by category, by tag or of picked products', () => {
+		const card = (id: string) => ({
+			id,
+			slug: id,
+			title: `Saree ${id}`,
+			path: `/product/${id}`,
+			price: { kind: 'single', sellingINR: 900, mrpINR: 1000, percentOff: 10 },
+			badges: ['sale'],
+			sku: id.toUpperCase(),
+			image: null,
+			inStock: true,
+			madeToOrder: false,
+		});
+		const products = [card('p3'), card('p1'), card('p2')];
+
+		it('shows the cards that came with the page, in their order, as the home rows’ products, and waits for nothing', () => {
+			const { part, fixture } = render(PbProductRow, {
+				section: section({ source: 'picked', products, cards: 2 }),
+			});
+			// The home rows are still being asked for: this row has all it needs.
+			expect(part.loading()).toBe(false);
+			expect(part.products().map((product) => product.slug)).toEqual(['p3', 'p1']);
+			expect(part.products()[0]).toMatchObject({
+				name: 'Saree p3',
+				price: 1000,
+				sale_price: 900,
+				is_sale_enable: 1,
+				stock_status: 'in_stock',
+			});
+			rails.isPending.set(false);
+			rails.data.set({ newArrivals: [1], bestsellers: [2], featured: [3], sale: [4] });
+			for (const source of ['category', 'tag', 'picked']) {
+				fixture.componentRef.setInput('section', section({ source, products, cards: null }));
+				expect(part.products().map((product) => product.slug)).toEqual(['p3', 'p1', 'p2']);
+			}
+			// The four shared rows stay with the home rows, whatever their section carries.
+			fixture.componentRef.setInput('section', section({ source: 'featured', products }));
+			expect(part.products()).toEqual([3]);
+		});
+
+		it('is not drawn with nothing in it, nor from an older answer that has no cards', () => {
+			TestBed.resetTestingModule();
+			TestBed.overrideComponent(PbProductRow, { set: { imports: [], schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
+			const fixture = TestBed.createComponent(PbProductRow);
+			const drawn = (over: Record<string, unknown>) => {
+				fixture.componentRef.setInput('section', section({ source: 'category', title: 'Silk', ...over }));
+				fixture.detectChanges();
+				return fixture.nativeElement.querySelectorAll('app-theme-product').length;
+			};
+			expect(drawn({ products })).toBe(1);
+			expect(drawn({ products: [] })).toBe(0);
+			expect(drawn({})).toBe(0);
+			// A shared row holds its place while the home rows are on their way.
+			expect(drawn({ source: 'on_sale' })).toBe(1);
+		});
 	});
 
 	describe('recently viewed', () => {

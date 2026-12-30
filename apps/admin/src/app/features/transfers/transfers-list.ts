@@ -73,11 +73,11 @@ export class TransfersListPage {
 		return {
 			columns: [
 				{ title: 'tr_number', dataField: 'number', holds: 'number' },
-				{ title: 'tr_from_to', dataField: 'routeText', holds: 'text' },
+				{ title: 'tr_from_to', dataField: 'routeText', holds: 'text', html: true },
 				{ title: 'tr_pieces', dataField: 'pieces', holds: 'count', align: 'end' },
 				{ title: 'tr_value_at_cost', dataField: 'valueText', holds: 'money', align: 'end' },
 				{ title: 'tr_document', dataField: 'documentText', holds: 'number' },
-				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill', html: true },
 			],
 			rowActions: [
 				{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'transfer.index' },

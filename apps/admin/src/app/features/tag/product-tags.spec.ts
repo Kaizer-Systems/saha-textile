@@ -203,9 +203,15 @@ describe('a tag’s form', () => {
 		expect((await open(ProductTagForm, { params: { id: 'tag_1' }, tag: tag() })).c.follows()).toBe('');
 		const used = await open(ProductTagForm, {
 			params: { id: 'tag_1' },
-			tag: tag({ usedIn: [{ name: 'Puja offer' }] }),
+			tag: tag({ usedIn: [{ name: 'Puja offer' }, { kind: 'page', name: 'Winter weddings' }] }),
 		});
 		expect(used.c.follows()).toBe('tag_new_name_shows(Puja offer)');
+		// A page's row shows the products by the tag, never the tag's name.
+		const page = await open(ProductTagForm, {
+			params: { id: 'tag_1' },
+			tag: tag({ usedIn: [{ kind: 'page', name: 'Winter weddings' }] }),
+		});
+		expect(page.c.follows()).toBe('');
 	});
 
 	it('for a new tag needs a name, and stays open when it is refused', async () => {

@@ -46,6 +46,7 @@ import {
 	incomeTaxYearOf,
 	istDay,
 	matchTdsStatement,
+	monthEnd,
 	monthsOfYear,
 	onTdsLines,
 	panOf,
@@ -55,6 +56,7 @@ import {
 	tdsChallanPosting,
 	tdsChoiceFor,
 	tdsChoices,
+	tdsCorrectionUntil,
 	tdsDueOn,
 	tdsLineName,
 	tdsNeedsTan,
@@ -584,11 +586,19 @@ export class TdsService {
 		return this.store.forSource(type, id);
 	}
 
-	/** A reversed or cancelled payment takes its deduction with it. */
-	async reverse(type: TdsDeduction['source']['type'], id: string, context: TransactionContext): Promise<void> {
+	/**
+	 * A reversed or cancelled payment takes its deduction with it, in the same transaction, with when, by whom and why:
+	 * a quarter already filed then lists it for the correction statement.
+	 */
+	async reverse(
+		type: TdsDeduction['source']['type'],
+		id: string,
+		undone: NonNullable<TdsDeduction['undone']>,
+		context: TransactionContext,
+	): Promise<void> {
 		const found = await this.store.forSource(type, id, context);
 		if (!found || found.reversed) return;
-		await this.store.markReversed(found.id, context);
+		await this.store.markReversed(found.id, undone, context);
 		// C-12: what its challan held for it now pays the month's next deduction of the section.
 		await this.tieMonth(found.date.slice(0, 7), found.code, context);
 	}
@@ -680,7 +690,7 @@ export class TdsService {
 		now = new Date(),
 	): Promise<TdsChallan> {
 		await checkDay(this.dates, 'tdsChallan.month', write.month, principal, { now });
-		await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
+		const stamp = await checkDay(this.dates, 'tdsChallan.paidOn', write.paidOn, principal, {
 			record: taxPaidFacts(write.month),
 			now,
 		});
@@ -737,7 +747,9 @@ export class TdsService {
 						),
 						source: { type: 'tdsChallan', id, number: write.cin },
 						idempotencyKey: `tdsChallan:${id}`,
+						stamp,
 						mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+						...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 					},
 					context,
 					by,
@@ -763,11 +775,19 @@ export class TdsService {
 				const now = await this.tieMonth(write.month, write.code, context);
 				const left = tdsOwedPaise([...now.deductions, ...salary], now.challans, row);
 				if (left < 0) throw overDue(left + Math.round(write.amountINR * 100));
+				await this.log.append(
+					by,
+					'tds.challan.record',
+					'tdsChallan',
+					id,
+					[{ field: 'amount', before: null, after: write.amountINR }],
+					{},
+					context,
+				);
 				return made;
 			});
-		let challan: TdsChallan;
 		try {
-			challan = await record();
+			return await record();
 		} catch (error) {
 			if (!(error instanceof Error) || error.message !== 'tds_challan_already_recorded') throw error;
 			// Another click or copy recorded it at the same moment: theirs stands, and this call recorded nothing.
@@ -775,10 +795,6 @@ export class TdsService {
 			if (!theirs) throw new ConflictException(accountsRefusal('tds_challan_already_recorded'));
 			return this.sameChallan(theirs, write);
 		}
-		await this.log.append(by, 'tds.challan.record', 'tdsChallan', id, [
-			{ field: 'amount', before: null, after: write.amountINR },
-		]);
-		return challan;
 	}
 
 	/**
@@ -831,13 +847,22 @@ export class TdsService {
 				context,
 			);
 			// C-12: the deductions it paid are free; another challan of the month with money left pays them.
-			if (freed) await this.tieMonth(freed.month, freed.code, context);
+			if (freed) {
+				await this.tieMonth(freed.month, freed.code, context);
+				await this.log.append(
+					by,
+					'tds.challan.undo',
+					'tdsChallan',
+					id,
+					[],
+					{ reason: write.reason, on },
+					context,
+				);
+			}
 			return freed;
 		});
 		// Someone undid it at the same moment: theirs stands, and this call changed nothing.
-		if (!undone) return (await this.store.challans()).find((c) => c.id === id) as TdsChallan;
-		await this.log.append(by, 'tds.challan.undo', 'tdsChallan', id, [], { reason: write.reason, on });
-		return undone;
+		return undone ?? ((await this.store.challans()).find((c) => c.id === id) as TdsChallan);
 	}
 
 	/**
@@ -846,15 +871,9 @@ export class TdsService {
 	 * quarters and no year in code).
 	 */
 	async quarter(quarter: string): Promise<TdsQuarterRow[]> {
-		const [start, index] = quarter.split('-Q').map(Number) as [number, number];
-		// The income-tax year that starts in a calendar year holds that year's last day, whatever month it starts in.
-		const year = await this.incomeTaxYear(`${start}-12-31`);
-		const periods = tdsReturnPeriods(await this.templates.ruleSetEntries(TDS_DUE_RULE_SET), monthsOfYear(year));
-		if (!periods) throw refuse('tds_due_dates_not_installed');
-		const period = periods[index - 1];
-		if (!period) throw refuse('tds_quarter_unknown');
+		const { from, to } = await this.quarterNamed(quarter);
 		const [rows, challans, lines] = await Promise.all([
-			this.store.deductions(`${period.from}-01`, `${period.to}-31`),
+			this.store.deductions(from, to),
 			this.store.challans(),
 			this.challanLines(),
 		]);
@@ -868,10 +887,23 @@ export class TdsService {
 		});
 	}
 
+	/** The first and last day of a return period named as the 26Q takes it (`2026-Q3`); refused when there is none. */
+	async quarterNamed(quarter: string): Promise<{ from: string; to: string }> {
+		const [start, index] = quarter.split('-Q').map(Number) as [number, number];
+		// The income-tax year that starts in a calendar year holds that year's last day, whatever month it starts in.
+		const year = await this.incomeTaxYear(`${start}-12-31`);
+		const periods = tdsReturnPeriods(await this.templates.ruleSetEntries(TDS_DUE_RULE_SET), monthsOfYear(year));
+		if (!periods) throw refuse('tds_due_dates_not_installed');
+		const period = periods[index - 1];
+		if (!period) throw refuse('tds_quarter_unknown');
+		return { from: `${period.from}-01`, to: monthEnd(period.to) };
+	}
+
 	/**
 	 * The return periods the TDS page offers: those of the income-tax year today falls in and of the year before it,
 	 * newest first, each named as the 26Q working takes it (`2026-Q3`) with its first and last day. The year is the law
-	 * years rule set's and the periods the TDS return rules', so the screen keeps no quarter of its own.
+	 * years rule set's and the periods the TDS return rules', so the screen keeps no quarter of its own. An older quarter
+	 * whose return was marked filed is offered too, with the days it was filed for, while a correction of it is taken.
 	 */
 	async quarters(now = new Date()): Promise<TdsQuarter[]> {
 		const today = istDay(now);
@@ -892,6 +924,11 @@ export class TdsService {
 			});
 			out.push(...named.reverse());
 		}
+		const oldest = (out.at(-1) as TdsQuarter).from;
+		const lawYears = await this.templates.ruleSetEntries(LAW_YEARS_SET);
+		for (const { quarter, from, to } of await this.store.filings())
+			if (to < oldest && (tdsCorrectionUntil(lawYears, rules, to) ?? '') >= today)
+				out.push({ quarter, from, to, current: false });
 		return out;
 	}
 
@@ -990,15 +1027,18 @@ export class TdsService {
 						now,
 					})
 				: null;
-		const marked = await this.store.markIn26as(id, in26as, on);
-		await this.log.append(
-			principal?.userId ?? null,
-			'tds.receivable.in26as',
-			'tdsReceivable',
-			id,
-			[],
-			stamped({ in26as }, stamp),
-		);
-		return marked;
+		return this.tx.withTransaction(async (context) => {
+			const marked = await this.store.markIn26as(id, in26as, on, context);
+			await this.log.append(
+				principal?.userId ?? null,
+				'tds.receivable.in26as',
+				'tdsReceivable',
+				id,
+				[],
+				stamped({ in26as }, stamp),
+				context,
+			);
+			return marked;
+		});
 	}
 }

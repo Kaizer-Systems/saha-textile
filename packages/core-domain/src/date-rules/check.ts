@@ -31,6 +31,8 @@ export interface DateNeighbours {
 	precedes?: readonly DateThing[];
 	/** This date is the end of a range that starts here. */
 	start?: string | null;
+	/** What that start is, for a field that names it (`DateField.startIs`). */
+	startIs?: DateEvent;
 	/** This date is the start of a range that ends here. */
 	end?: string | null;
 	/** Limits of the area's own, each with its reason (the youngest age on the joining day). */
@@ -77,17 +79,21 @@ export function neighbourLimits(
 	const things = (list: readonly DateThing[] = [], edge: 'first' | 'last', why: DateWhy): DateLimit[] =>
 		list.flatMap(({ event, on }) => (on ? [{ on: atGrain(on, grain, edge, yearStartMonth), why, event }] : []));
 	// The end of a range of moments lies past its start: the start itself is not offered.
-	const end = (on: string | null | undefined, edge: 'first' | 'last', why: DateWhy): DateLimit[] => {
+	const end = (on: string | null | undefined, edge: 'first' | 'last', why: DateWhy, event?: DateEvent) => {
 		if (!on) return [];
 		const at = atGrain(on, grain, edge, yearStartMonth);
 		return [
-			{ on: grain === 'moment' && on.includes('T') ? beside(at, grain, edge === 'first' ? 1 : -1) : at, why },
+			{
+				on: grain === 'moment' && on.includes('T') ? beside(at, grain, edge === 'first' ? 1 : -1) : at,
+				why,
+				...(event ? { event } : {}),
+			},
 		];
 	};
 	return {
 		first: [
 			...things(around.follows, 'first', 'before_event'),
-			...end(around.start, 'first', 'before_start'),
+			...end(around.start, 'first', 'before_start', around.startIs),
 			...(around.first ?? []),
 		],
 		last: [
@@ -110,6 +116,10 @@ export function withForm(bounds: DateBounds, around: DateNeighbours, yearStartMo
 		last: earliest([...near.last, ...(bounds.last ? [bounds.last] : [])]),
 	};
 }
+
+/** Whether this day is taken only with a reason (`needsReason`). No day asks for none. */
+export const asksReason = ({ needsReason }: Pick<DateBounds, 'needsReason'>, day: string): boolean =>
+	!!needsReason && !!day && day < needsReason.before;
 
 /** A day-and-time field's limits as days, for its calendar: a day is open when any moment of it is. */
 export function asDays(bounds: DateBounds): DateBounds {
@@ -221,9 +231,9 @@ export interface DateRange {
 export function rangeProblem(
 	range: DateRange,
 	bounds: { from: DateBounds; to: DateBounds },
-	options: { saved?: Partial<DateRange>; maxMonths?: number } = {},
+	options: { saved?: Partial<DateRange>; maxMonths?: number; startIs?: DateEvent } = {},
 ): { end: 'from' | 'to'; problem: DateProblem } | null {
-	const { saved = {}, maxMonths } = options;
+	const { saved = {}, maxMonths, startIs } = options;
 	for (const end of ['from', 'to'] as const) {
 		const value = range[end];
 		const problem = value === null ? null : dateProblem(value, bounds[end], saved[end]);
@@ -251,7 +261,8 @@ export function rangeProblem(
 						why: 'before_start',
 						sent: to,
 						boundary: from,
-						...instead(withForm(bounds.to, { start: range.from }), to),
+						...(startIs ? { event: startIs } : {}),
+						...instead(withForm(bounds.to, { start: range.from, startIs }), to),
 					},
 				};
 	}

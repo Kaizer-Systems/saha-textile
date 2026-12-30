@@ -8,6 +8,8 @@ search_keywords: provident fund pf eps edli ecr esi esic professional tax labour
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
+    - packages/core-domain/src/payroll/pf-shares.ts
+    - packages/core-domain/src/templates/pf-wage-ceilings.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/state-rules.ts
     - packages/core-domain/src/payroll/income-tax.ts
@@ -59,19 +61,34 @@ When the law applies a scheme that is switched off (its headcount is reached, or
 
 ## Provident fund
 
-| Figure                     | Working                                                                                                  | Built-in      |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- | ------------- |
-| PF wages                   | Basic and DA earned for the days paid; never under half the earned pay                                   |               |
-| Wage ceiling               | PF is worked on the PF wages up to the ceiling                                                           | ₹15,000       |
-| Employee's PF              | The PF rate on the capped wages, to the whole rupee                                                      | 12%           |
-| Employer's PF              | The same amount                                                                                          | 12%           |
-| Pension share (EPS)        | The pension rate on the capped wages, up to its cap; inside the employer's share                         | 8.33%, ₹1,250 |
-| EPF administration charges | A percentage of every member's capped wages together, at least the monthly minimum for the establishment | 0.5%, ₹500    |
-| EDLI                       | A percentage of the same wages                                                                           | 0.5%          |
+| Figure                     | Working                                                                                                  | Built-in                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| PF wages                   | Basic and DA earned for the days paid; never under half the earned pay                                   |                                                     |
+| Wage ceiling               | PF is worked on the PF wages up to the ceiling                                                           | ₹25,000 from 17 September 2026, ₹15,000 before      |
+| Employee's PF              | The PF rate on the capped wages, to the whole rupee                                                      | 12%                                                 |
+| Employer's PF              | The same amount                                                                                          | 12%                                                 |
+| Pension share (EPS)        | The pension rate on the capped wages, up to its cap; inside the employer's share                         | 8.33%; ₹2,083 from 17 September 2026, ₹1,250 before |
+| EPF administration charges | A percentage of every member's capped wages together, at least the monthly minimum for the establishment | 0.5%, ₹500                                          |
+| EDLI                       | A percentage of the same wages                                                                           | 0.5%                                                |
 
 "Never under half the pay" is the Labour Codes' wage rule: when the heads left out of wages come to more than half the pay, the excess counts as wages. A rules version can switch PF onto the Code's own list of wage heads (`pfUsesCodeWages`, `wageHeads`) in place of Basic and DA.
 
 Arrears add their own PF wages to the month's. Extra-day pay is never in PF wages. Sales commission is in them only as the rules version says.
+
+### A month the ceiling changes in
+
+The ceiling rose on 17 September 2026 (S.O. 5109(E)), so September 2026 is worked in two parts, as the EPFO's [questions and answers](https://pmvbry-cdn.epfindia.gov.in/wp-content/uploads/2026/09/EPFO_Wage_Ceiling_FAQs.pdf) say: 1 to 16 September within ₹15,000 and 17 to 30 within ₹25,000, each by its days out of 30, in one return. On PF wages of ₹20,000 for the full month:
+
+| Step                         | Working                          | Amount     |
+| ---------------------------- | -------------------------------- | ---------- |
+| Capped wages                 | (15,000 × 16 + 20,000 × 14) ÷ 30 | ₹17,333.33 |
+| Employee's and employer's PF | 12% of ₹17,333.33                | ₹2,080     |
+| Pension share                | 8.33% of ₹17,333.33              | ₹1,444     |
+| The rest, to the fund        | 2,080 less 1,444                 | ₹636       |
+
+The cap on the pension share is shared by the same days. For someone who joined or left inside the month, the days are those they were employed: a person who joined on 20 September has the whole ₹25,000, one who left on 10 September the whole ₹15,000. One function works this out for the run, an edited payslip and its page (`pfShares`), and the parts come from the dated versions (`pfCeilingParts`).
+
+Each row keeps the wages its PF was worked on (`pfBasePaise`). The payslip, the ECR file, the administration charges, EDLI and their share between locations name those, so a ceiling notified later never changes them. A row that keeps none was made before rows did; it is read with the version its run used (`rulesFrom`).
 
 The administration charges and EDLI are worked once for the run and kept on it (`pfAdminPaise`, `edliPaise`). They are part of the PF return's amount and of the employer's PF expense.
 

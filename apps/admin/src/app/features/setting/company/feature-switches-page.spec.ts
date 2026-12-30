@@ -103,6 +103,15 @@ describe('the feature switches drawn (J3)', () => {
 		expect([page.saving(), page.dirty()]).toEqual([false, true]);
 	});
 
+	it('says that only someone who may change the company’s settings can save', async () => {
+		const issues = [{ message: 'company_edit_needed', code: 'company_edit_needed' }];
+		const refused = () => throwError(() => ({ error: { error: { issues } } }));
+		const { page, notifier } = mount({ saveFeatures: vi.fn(refused) });
+		page.toggle('locations', true);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_company_edit_needed');
+	});
+
 	it('saves over no known copy before the switches are read, and says when the save fails', async () => {
 		const { page, calls, notifier } = mount({
 			features: vi.fn(() => NEVER),

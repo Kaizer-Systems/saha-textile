@@ -196,6 +196,8 @@ describe('record prints', () => {
 			requestKey: 'k',
 			postedAt: '2026-04-01T04:00:00.000Z',
 			postedBy: null,
+			// Keyed on 1 April, standing on the day before the books start.
+			on: '2026-03-31',
 			rows: [
 				{
 					variantId: 'v1',
@@ -203,7 +205,7 @@ describe('record prints', () => {
 					sku: 'SAR-1',
 					quantity: 3,
 					unitCostINR: 24_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2025-12-20',
 					layerId: 'l',
 					note: '',
 				},
@@ -213,7 +215,7 @@ describe('record prints', () => {
 					sku: 'FAB-1',
 					quantity: 125,
 					unitCostINR: 31,
-					receivedOn: '2026-04-01',
+					receivedOn: null,
 					layerId: 'l',
 					note: '',
 				},
@@ -231,6 +233,9 @@ describe('record prints', () => {
 			{ index: '2', item: 'Mulmul', qty: '12.5 m', cost: '₹310.00', value: '₹3,875.00' },
 		]);
 		expect(withCost.totals?.['totals']).toEqual([{ label: 'Opening value', value: '₹75,875.00' }]);
+		expect(withCost).toMatchObject({ date: '31 Mar 2026', values: { date: '31 Mar 2026' } });
+		// A load keyed before loads had a day of their own is dated the day it was keyed.
+		expect(openingStockData({ ...load, on: null }, titles, true, seller).date).toBe('1 Apr 2026');
 		const noCost = openingStockData(load, new Map(), false, seller);
 		expect(noCost.rows?.[0]?.cells).toMatchObject({ item: 'SAR-1', cost: '', value: '' });
 		expect(noCost.totals).toEqual({});

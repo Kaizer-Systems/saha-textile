@@ -20,10 +20,12 @@ import {
 	AdminOrderSettingsController,
 	AdminZonesController,
 } from './orders-setup.controller';
+import { PaperBooksController } from './paper-books.controller';
+import { PaperBooksService } from './paper-books.service';
 import { ZonePricingService } from './zone-pricing.service';
 import { ZonesService } from './zones.service';
 
-/** Coupons, zones, order settings and document numbers (orders and checkout brief, approved 2026-11-20). */
+/** Coupons, zones, order settings, document numbers and paper invoice books (orders and checkout brief, 2026-11-20). */
 @Module({
 	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
@@ -34,6 +36,7 @@ import { ZonesService } from './zones.service';
 		AdminZonesController,
 		AdminOrderSettingsController,
 		AdminBusinessesController,
+		PaperBooksController,
 	],
 	providers: [
 		CouponsService,
@@ -41,6 +44,7 @@ import { ZonesService } from './zones.service';
 		ZonePricingService,
 		OrderSettingsService,
 		DocumentNumbersService,
+		PaperBooksService,
 		BusinessesService,
 		BusinessDocuments,
 		SupplierDues,
@@ -54,6 +58,7 @@ import { ZonesService } from './zones.service';
 		ZonePricingService,
 		OrderSettingsService,
 		DocumentNumbersService,
+		PaperBooksService,
 		BusinessesService,
 		SupplierDues,
 		SmallSuppliersService,

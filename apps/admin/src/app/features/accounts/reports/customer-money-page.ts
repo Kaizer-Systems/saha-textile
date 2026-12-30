@@ -101,6 +101,7 @@ export class CustomerMoneyPage {
 				row.name,
 				...AMOUNTS.map((k) => row[k] / 100),
 			]),
+			{ total: { sums: AMOUNTS.map((_, i) => i + 1) } },
 		);
 	}
 }

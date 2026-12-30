@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nest
 import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
+	DateStamp,
 	InventoryReasonCode,
 	JournalVoucher,
 	MoneyLanding,
@@ -31,6 +32,7 @@ import {
 	keptOutWriteOffPosting,
 	firstOpenGstMonth,
 	istDay,
+	countGainKey,
 	lapsedCreditKey,
 	owedAgainKey,
 	purchaseEntryPosting,
@@ -41,9 +43,9 @@ import {
 	registrationOfLocation,
 	remittanceFigures,
 	reversesInputTax,
+	soldCostPosting,
 	stockAdjustmentPosting,
 	supplierPaymentFrom,
-	supplierPaymentPosting,
 	supplierRefundPosting,
 	takenBackDebts,
 	toPaise,
@@ -83,6 +85,7 @@ import { RETURN_PAPER_TITLES, returnPaperOf } from '../documents/purchase-prints
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService, type PostingRequest } from './ledger.service';
+import { billPaymentLines } from './paid-before-bill';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 interface Posting {
@@ -101,6 +104,9 @@ interface Posting {
 	bookOn?: string | null;
 	/** A-27: a year-end adjustment allowed into a month locked for ordinary entries (the caller checked who and when). */
 	yearEndAdjustment?: boolean;
+	/** The day a person typed and how late, with who it is with: for Accounts › Keyed late, on the voucher's own line. */
+	stamp?: DateStamp | null;
+	party?: string | null;
 }
 
 type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
@@ -248,6 +254,7 @@ export class BooksPostingService {
 				...(at.yearEndAdjustment ? { yearEndAdjustment: true } : {}),
 				...(at.automatic ? { late: 'automatic' as const } : at.bookOn ? { late: { bookOn: at.bookOn } } : {}),
 				...(at.mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+				...(at.stamp ? { stamp: at.stamp, about: { party: at.party } } : {}),
 			},
 			context,
 			by,
@@ -297,6 +304,8 @@ export class BooksPostingService {
 			at: string;
 			/** Where the stock changed (§1); left out, the stock location. */
 			locationId?: string | null;
+			/** The person waiting on it may post into a month closed for staff (`mayPostWhenClosed`). */
+			mayPostWhenClosed?: boolean;
 		},
 		context: TransactionContext,
 		by: string | null,
@@ -328,6 +337,7 @@ export class BooksPostingService {
 						source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
 						key: `stockAdjustment:${adjustment.id}`,
 						yearEndAdjustment: yearEnd?.yearEndAdjustment,
+						mayPostWhenClosed: adjustment.mayPostWhenClosed,
 					},
 					place,
 					context,
@@ -405,7 +415,7 @@ export class BooksPostingService {
 		 * The late-document rule: whether the person posting may post into a month closed for staff, and the first open
 		 * day they accepted when the goods-received month is shut (the entry and its stock keep their true dates).
 		 */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		return this.post(
@@ -417,6 +427,8 @@ export class BooksPostingService {
 				key: `purchaseEntry:${entry.id}`,
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
+				stamp: how.stamp ?? null,
+				party: entry.supplierName,
 			},
 			await this.placeOf(entry.locationId),
 			context,
@@ -441,6 +453,87 @@ export class BooksPostingService {
 	}
 
 	/**
+	 * A bill whose goods a stock count had already, as pieces found over (developer, 26 Dec 2026): the gain the count
+	 * booked on them is turned back on the count's own day, and what those already sold cost more or less by the bill
+	 * goes to the cost of goods sold today. One entry of each for all the count's items on the bill. The late-document
+	 * rule moves the first off a shut month by itself (the poster has accepted the bill's own day already), unless the
+	 * count was booked to a closing year still open and the poster may post there. An item whose count never reached the
+	 * books, or stands reversed there, has nothing to turn back.
+	 */
+	async countGainTurnedBack(
+		bill: { id: string; number: string },
+		count: { id: string; number: string; on: string; yearEnd: boolean; locationId: string | null },
+		items: readonly { variantId: string; gainINR: number; costINR: number }[],
+		today: string,
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed: boolean,
+	): Promise<void> {
+		if (!(await this.templates.booksSetUp())) return;
+		let gainINR = 0;
+		let costINR = 0;
+		for (const item of items) {
+			const booked = await this.ledger.voucherByKey(`stockAdjustment:${count.id}:${item.variantId}`, context);
+			// Found at no known cost, a count books no gain: only the sold pieces' cost is put right.
+			if (item.gainINR && (!booked || booked.reversedById)) continue;
+			gainINR += item.gainINR;
+			costINR += item.costINR;
+		}
+		const place = await this.placeOf(count.locationId);
+		const source = { type: 'purchaseEntry', id: bill.id, number: bill.number } as const;
+		const key = countGainKey(bill.id, count.id);
+		const entries = [
+			{
+				rows: stockAdjustmentPosting('remove', gainINR),
+				at: {
+					date: count.on,
+					narration: `Goods of ${bill.number} were in stock count ${count.number} already: its gain on them turned back`,
+					source,
+					key,
+					...(count.yearEnd && mayPostWhenClosed ? { yearEndAdjustment: true } : { automatic: true }),
+				},
+			},
+			{
+				rows: soldCostPosting(costINR),
+				at: {
+					date: today,
+					narration: `Pieces of ${bill.number} sold since stock count ${count.number}, at the bill's cost`,
+					source,
+					key: `${key}:cost`,
+					automatic: true,
+				},
+			},
+		];
+		for (const { rows, at } of entries)
+			if (rows.length)
+				await this.post(
+					rows.map(({ role, ...amounts }) => ({ ledger: { role }, ...amounts })),
+					{ ...at, mayPostWhenClosed },
+					place,
+					context,
+					by,
+				);
+	}
+
+	/** The bill voided: what it turned back of a count's gain stands again, dated the day it is voided. */
+	async countGainRestored(
+		bill: { id: string; number: string | null; voidedOn: string },
+		countId: string,
+		context: TransactionContext,
+		by: string | null,
+	): Promise<void> {
+		if (!(await this.templates.booksSetUp())) return;
+		const gain = countGainKey(bill.id, countId);
+		for (const key of [gain, `${gain}:cost`])
+			await this.reverse(
+				key,
+				{ date: bill.voidedOn, narration: `Purchase entry ${bill.number} voided`, key: `${key}:void` },
+				context,
+				by,
+			);
+	}
+
+	/**
 	 * The bank a supplier's money leaves from or arrives in: the one named, else the only one the books have. Refused for
 	 * a ledger that is no bank of the company, and when there are several and none is named. Null before the books are set
 	 * up, and while they have no bank and none is named (the posting then says what is missing).
@@ -453,33 +546,47 @@ export class BooksPostingService {
 		throw new BadRequestException(accountsRefusal(bank.problem));
 	}
 
-	/** A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. */
+	/**
+	 * A supplier paid: their account against the bank or cash the payment names, or what "Where money lands" sets. Paid
+	 * before the goods came, it is an advance until then (`billPaymentLines`).
+	 */
 	async supplierPaid(
 		payment: SupplierPayment,
-		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
+		entry: Pick<PurchaseEntry, 'id' | 'number' | 'supplierName' | 'goodsReceivedOn'>,
 		context: TransactionContext,
 		by: string | null,
 		/**
 		 * The late-document rule: whether the person paying may post into a month closed for staff, and the first open
 		 * day they accepted when the month the money left in is shut (the payment keeps its own day).
 		 */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		const from = payment.paidFromLedgerId
 			? { id: payment.paidFromLedgerId }
 			: await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
-		return this.post(
-			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
+		return this.ledger.post(
 			{
 				date: payment.paidOn,
 				narration: `Payment to ${entry.supplierName} for ${entry.number}`,
 				source: { type: 'supplierPayment', id: payment.id, number: entry.number },
-				key: `supplierPayment:${payment.id}`,
-				mayPostWhenClosed: !!how.mayPostWhenClosed,
-				bookOn: how.bookOn ?? null,
+				idempotencyKey: `supplierPayment:${payment.id}`,
+				...(await billPaymentLines(
+					this.ledger,
+					{
+						key: `purchaseEntry:${entry.id}`,
+						day: entry.goodsReceivedOn,
+						called: `${entry.number} · ${entry.supplierName}`,
+					},
+					{ ...payment, from },
+					await this.stockLocation(),
+					context,
+					by,
+				)),
+				...(how.mayPostWhenClosed ? { mayPostWhenClosed: true } : {}),
+				...(how.bookOn ? { late: { bookOn: how.bookOn } } : {}),
+				...(how.stamp ? { stamp: how.stamp, about: { party: entry.supplierName } } : {}),
 			},
-			await this.stockLocation(),
 			context,
 			by,
 		);
@@ -598,6 +705,7 @@ export class BooksPostingService {
 		settlement: PurchaseReturn['settlements'][number],
 		context: TransactionContext,
 		by: string | null,
+		stamp: DateStamp | null = null,
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		if (settlement.how !== 'refund') return null;
@@ -611,6 +719,8 @@ export class BooksPostingService {
 				narration: `Refund from ${doc.supplierName} on debit note ${doc.number}`,
 				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
 				key: `purchaseReturn:${doc.id}:refund:${settlement.id}`,
+				stamp,
+				party: doc.supplierName,
 			},
 			await this.placeOf(doc.locationId),
 			context,
@@ -637,9 +747,17 @@ export class BooksPostingService {
 		by: string | null,
 		/**
 		 * "Post them" wants every failure back, to list it. A payment a person typed in also says who is waiting on
-		 * it: their right to post into a month closed for staff, and the first open day they accepted (`bookOn`).
+		 * it: their right to post into a month closed for staff, the first open day they accepted (`bookOn`), and how late
+		 * they keyed its day (`stamp`).
 		 */
-		options: { keepCustomerPayment: boolean; mayPostWhenClosed?: boolean; bookOn?: string | null } = {
+		options: {
+			keepCustomerPayment: boolean;
+			mayPostWhenClosed?: boolean;
+			bookOn?: string | null;
+			/** The day typed and how late, with who paid, for the list of late entries. */
+			stamp?: DateStamp | null;
+			party?: string | null;
+		} = {
 			keepCustomerPayment: true,
 		},
 	) {
@@ -682,6 +800,8 @@ export class BooksPostingService {
 					automatic: payment.method === 'gateway',
 					mayPostWhenClosed: !!options.mayPostWhenClosed,
 					bookOn: options.bookOn ?? null,
+					stamp: options.stamp ?? null,
+					party: options.party,
 				},
 				locationId,
 				context,
@@ -790,8 +910,11 @@ export class BooksPostingService {
 			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
 		context: TransactionContext,
 		by: string | null,
-		/** A-21, A-22: the person's right to post into a month closed for staff, and the first open day they accepted. */
-		how: { mayPostWhenClosed?: boolean; bookOn?: string | null } = {},
+		/**
+		 * A-21, A-22: the person's right to post into a month closed for staff, the first open day they accepted, and how
+		 * late they keyed its day.
+		 */
+		how: { mayPostWhenClosed?: boolean; bookOn?: string | null; stamp?: DateStamp | null } = {},
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
 		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
@@ -810,6 +933,8 @@ export class BooksPostingService {
 				key: businessReceiptKey(receipt.id),
 				mayPostWhenClosed: !!how.mayPostWhenClosed,
 				bookOn: how.bookOn ?? null,
+				stamp: how.stamp ?? null,
+				party: receipt.businessName,
 			},
 			await this.stockLocation(),
 			context,

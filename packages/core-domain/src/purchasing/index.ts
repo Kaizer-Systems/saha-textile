@@ -13,4 +13,5 @@ export * from './supplier-on-paper';
 export * from './count-reversal';
 export * from './entry-layers';
 export * from './kept-out-rules';
+export * from './late-receipt';
 export * from './return-credit-note';

@@ -110,7 +110,7 @@ export class TransferClaimsService {
 			const transfer = await this.claimed(id, write.version, principal, context);
 			const problem = carrierClaimProblem(carrierClaimOf(transfer), amountINR);
 			if (problem) throw refuse(problem);
-			await this.dates.check('transfer.claimReceivedOn', write.receivedOn, {
+			const stamp = await this.dates.check('transfer.claimReceivedOn', write.receivedOn, {
 				person: datePersonOf(principal),
 				record: carrierClaimFacts(transfer),
 				now,
@@ -150,6 +150,7 @@ export class TransferClaimsService {
 					source: { type: 'stockTransfer', id: transfer.id, number: transfer.number },
 					idempotencyKey: claimEntryKey(transfer.id, entryId),
 					mayPostWhenClosed: mayPostWhenClosed(principal),
+					stamp,
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,

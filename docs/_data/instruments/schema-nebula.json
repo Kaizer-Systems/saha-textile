@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-26",
+	"lastVerified": "2026-12-30",
 	"route": "/database/schema-nebula",
 	"title": "Schema Nebula",
 	"summary": "A map of existing and planned MongoDB collections, with one star per collection.",
@@ -34,8 +34,8 @@
 		"marketingConsent": "packages/contracts/src/marketing-consent.ts"
 	},
 	"inventory": {
-		"nodeCount": 235,
-		"existingModelCount": 219,
+		"nodeCount": 241,
+		"existingModelCount": 225,
 		"targetOnlyCount": 16,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, pendingAccountMessages, releaseMigrations, releaseMarkers, searchChecks, insightOrderChanges, cashTurns, storageReservations, mailboxOutbox, giftCardWrongCodes, supplierBillKeys and supplierReturnNotes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -198,7 +198,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events and coupons hold the tag's id, never its name. No shop answer carries one.",
+			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events, coupons and the product rows of a page's layout hold the tag's id, never its name. No shop answer carries one.",
 			"source": "catalog §7.4",
 			"currentModel": "packages/adapters-db-mongo/src/models/product-tag.model.ts",
 			"references": []
@@ -1173,6 +1173,19 @@
 			"source": "catalog §7.26 + decisions Audit and retention",
 			"currentModel": "packages/adapters-db-mongo/src/models/governance.model.ts",
 			"references": ["customers", "adminUsers"]
+		},
+		{
+			"id": "keyedLateMarks",
+			"label": "keyedLateMarks",
+			"cluster": "governance-messaging",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["D"],
+			"blockingDecisions": [],
+			"purpose": "Who looked at a line of Accounts › Keyed late, and when: one mark for each audit line.",
+			"source": "decisions § accounts, orders and wallet (date rules, 26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/governance.model.ts",
+			"references": ["auditLogs", "adminUsers"]
 		},
 		{
 			"id": "notificationChannelSettings",
@@ -2189,6 +2202,19 @@
 			"references": []
 		},
 		{
+			"id": "oldDaySignOffs",
+			"label": "oldDaySignOffs",
+			"cluster": "accounts-books",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "An entry saved on a day the date rules refuse and left as it is, with who said so, when and why; keyed by the entry, so it is signed off once.",
+			"source": "decisions § accounts, orders and wallet",
+			"currentModel": "packages/adapters-db-mongo/src/models/ledger.model.ts",
+			"references": ["journalVouchers", "purchaseInvoices", "expenseBills", "tdsChallans", "gstReturns"]
+		},
+		{
 			"id": "documentLocks",
 			"label": "documentLocks",
 			"cluster": "accounts-books",
@@ -2878,6 +2904,19 @@
 			"references": ["tdsDeductions"]
 		},
 		{
+			"id": "tdsFilings",
+			"label": "tdsFilings",
+			"cluster": "banking-cash",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "A quarter's TDS return as filed, then its corrections, keyed by the quarter.",
+			"source": "decisions § accounts, orders and wallet",
+			"currentModel": "packages/adapters-db-mongo/src/models/cash.model.ts",
+			"references": ["tdsDeductions", "tdsChallans"]
+		},
+		{
 			"id": "tdsReceivables",
 			"label": "tdsReceivables",
 			"cluster": "banking-cash",
@@ -2993,6 +3032,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["payrollRules"]
+		},
+		{
+			"id": "wageNotices",
+			"label": "wageNotices",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "The States' minimum-wage notices, which may start in a month already paid.",
+			"source": "decisions § accounts, orders and wallet (date rules, 26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
+			"references": ["payrollRules", "employees"]
 		},
 		{
 			"id": "incrementPlans",
@@ -3201,6 +3253,32 @@
 			"source": "decisions § document numbering (numbering review, 23 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/issued-number.model.ts",
 			"references": ["sequences", "gstRegistrations"]
+		},
+		{
+			"id": "paperBooks",
+			"label": "paperBooks",
+			"cluster": "tax-documents",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "The paper invoice books a shop writes its sales in while the system is down: the shop, the GST registration printed on it, the prefix, and the first and last leaf. Each book is a number series of its own; one book per prefix (unique key). Its numbers are fixed once a leaf is entered or cancelled.",
+			"source": "decisions § dates across the system, version 2 (26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/paper-book.model.ts",
+			"references": ["locations", "gstRegistrations"]
+		},
+		{
+			"id": "paperLeaves",
+			"label": "paperLeaves",
+			"cluster": "tax-documents",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "One line for each leaf of a paper invoice book that was entered as a tax invoice or cancelled with a reason, with who and when; written once and never changed (one line per book and leaf). A leaf without a line is missing once a later one has its line.",
+			"source": "decisions § dates across the system, version 2 (26 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/paper-book.model.ts",
+			"references": ["paperBooks", "orders", "taxInvoices"]
 		}
 	]
 }

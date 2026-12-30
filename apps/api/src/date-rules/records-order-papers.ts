@@ -136,6 +136,13 @@ export class OrderPaperDateRecords {
 				place: null,
 				read: async () => ({}),
 			},
+			// It follows nothing: the paper was written before anything here knew of the sale.
+			'paperLeaf.day': {
+				ask: ['cash.count'],
+				enter: 'cash.count',
+				place: null,
+				read: async () => ({}),
+			},
 		};
 	}
 }

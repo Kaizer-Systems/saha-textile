@@ -7,17 +7,30 @@
 			<h5 class="mb-1">{{ 'payroll_rules_title' | transloco }}</h5>
 			<small class="text-muted">{{ 'payroll_rules_sub' | transloco }}</small>
 		</div>
-		<button
-			*hasPermission="'accounts.lock'"
-			type="button"
-			class="btn btn-theme"
-			id="rules_add"
-			[disabled]="!current()"
-			(click)="open(versionModal)"
-		>
-			<i class="ri-add-line"></i>
-			{{ 'payroll_rules_add' | transloco }}
-		</button>
+		<div class="d-flex flex-wrap gap-2">
+			<button
+				*hasPermission="['accounts.lock', 'payroll.index']"
+				type="button"
+				class="btn btn-outline"
+				id="rules_wage_notice"
+				[disabled]="!current()"
+				(click)="addWageNotice()"
+			>
+				<i class="ri-add-line"></i>
+				{{ 'wn_add' | transloco }}
+			</button>
+			<button
+				*hasPermission="'accounts.lock'"
+				type="button"
+				class="btn btn-theme"
+				id="rules_add"
+				[disabled]="!current()"
+				(click)="open(versionModal)"
+			>
+				<i class="ri-add-line"></i>
+				{{ 'payroll_rules_add' | transloco }}
+			</button>
+		</div>
 	</div>
 	<!-- Payfix (REQUEST-24): columns sized to what they hold, so the values read in two or three lines. -->
 	<div class="table-responsive datatable-wrapper border-table">

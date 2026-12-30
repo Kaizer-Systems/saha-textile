@@ -243,7 +243,8 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	private readonly failed = computed(() => !this.view() && this.unanswered() === this.question());
 	private readonly today = computed(() => this.view()?.today ?? istDay(new Date()));
 
-	private readonly bounds = computed((): DateBounds => {
+	/** What may be chosen right now, for a form that says more about it (the claim limit, a day that asks a reason). */
+	readonly bounds = computed((): DateBounds => {
 		const read = this.view() ?? {
 			meaning: 'validity',
 			grain: this.kind(),
@@ -258,6 +259,7 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 			follows: things(this.follows()),
 			precedes: things(this.precedes()),
 			start: this.sent(this.start() ?? ''),
+			startIs: this.rule().startIs,
 			end: this.sent(this.end() ?? ''),
 			...this.limits(),
 		});
@@ -547,6 +549,11 @@ export class DateBox implements ControlValueAccessor, OnInit, Validator {
 	/** Down, Enter or Space opens the calendar and goes into it; Tab leaves the box and shuts it. */
 	protected keyed(event: KeyboardEvent, menu: NgbDropdown): void {
 		if (event.key === 'Tab') menu.close();
+		// Esc shuts the calendar alone: what the box stands in, a pop-up or a menu, hears of the next one.
+		if (event.key === 'Escape' && menu.isOpen()) {
+			event.stopPropagation();
+			menu.close();
+		}
 		if (!OPENING_KEYS.has(event.key)) return;
 		event.preventDefault();
 		this.open(menu, true);

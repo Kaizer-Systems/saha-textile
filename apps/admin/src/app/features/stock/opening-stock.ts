@@ -13,6 +13,7 @@ import {
 	downloadCsv,
 	requestKey,
 	openPdf,
+	shortDate,
 } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -215,7 +216,10 @@ export class OpeningStock {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			this.check.set(await firstValueFrom(this.gateway.checkOpening(this.rows())));
+			const result = await firstValueFrom(this.gateway.checkOpening(this.rows()));
+			this.check.set(result);
+			if (result.rows.some((row) => row.result === 'date_invalid'))
+				this.error.set(this.transloco.translate('opening_date_after_start', { day: shortDate(result.on) }));
 		} catch (error) {
 			this.error.set(purchaseRefusal(error, this.transloco));
 		} finally {

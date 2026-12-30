@@ -57,6 +57,7 @@ const bulk = (
 		})),
 		removeNeverLive: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
+		holdCategories: vi.fn(async (ids: readonly string[]) => [...ids]),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		copyExtras: vi.fn(async () => undefined),
@@ -302,7 +303,10 @@ describe('CatalogService bulk helpers', () => {
 		expect(products.save).toHaveBeenCalled();
 		// Its search entry and the sets holding it, in the save's own transaction.
 		expect(outbox.requestStockMoved).toHaveBeenCalledWith(['p1'], expect.any(Date));
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'catalog.product.take-off' }));
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'catalog.product.take-off' }),
+			undefined,
+		);
 	});
 
 	it('removes a never-live product with its rows, links and own questions', async () => {

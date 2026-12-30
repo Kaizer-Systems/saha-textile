@@ -14,6 +14,7 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
 import { rupees } from './ledger-helpers';
+import { OldDaysTab } from './old-days-tab';
 
 /**
  * Accounts › Vouchers › Before the books (V-14): every entry dated before the books start that still stands, newest
@@ -21,7 +22,7 @@ import { rupees } from './ledger-helpers';
  */
 @Component({
 	selector: 'app-vouchers-before-books',
-	imports: [WholeNumbersPipe, BeforeBooksTab, PageWrapper, RouterLink, ShortDatePipe, TranslocoModule],
+	imports: [WholeNumbersPipe, BeforeBooksTab, OldDaysTab, PageWrapper, RouterLink, ShortDatePipe, TranslocoModule],
 	templateUrl: './vouchers-before-books.html',
 })
 export class VouchersBeforeBooksPage {

@@ -1,5 +1,6 @@
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -41,6 +42,7 @@ function page<T>(component: Type<T>, gateway: Record<string, unknown>) {
 			}),
 		],
 		providers: [
+			provideRouter([]),
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { enabled: false } } })),
 			dayLimits('2026-12-01').provider,
 			{ provide: PayrollGateway, useValue: { ...reads, ...gateway } },

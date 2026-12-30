@@ -49,7 +49,7 @@ Settings › Company shows what the kind picked opens: its chart templates with 
 
 Once the books are set up the kind is kept: the choice is greyed on Settings › Company and the API refuses a different kind with `kind_locked_books_exist`. Changing the kind of a business goes through Convert.
 
-The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; a person holding `company.edit` confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
+The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; a person holding `company.edit` confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it. Opening stock stands on the day before it and moves with it in the same transaction; a start on or before a day goods in a load were received is refused (`books_start_opening_received`, [Opening stock](../admin/purchases-and-stock.md#opening-stock)).
 
 A page read before somebody else saved writes nothing: the API answers 409 and the page asks to be opened again. The code is `company_profile_changed` for the profile, the books start, a year's turnover and the first-month policy of assets, `gst_registration_changed` for a GST registration, and `features_changed` for the switches of Settings › Features.
 
@@ -114,14 +114,14 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-HSN-RATES`: the GST rate by HSN chapter and price band (and by SAC for a payment gateway's fee), with the 22 September 2025 change;
 - `RS-STOCK`: the year-end count window's default and the most days a full count may be worked back or forward to the year end (a company's own setting overrides both);
 - `RS-CARO` (companies): CARO 2020's exemption limits, the one person company exclusion, the small company limits and the 10% stock count threshold;
-- `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force. Version 2 adds the days a request to reopen a closed year waits before it lapses, the company's own rule;
+- `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force. Version 2 adds the days a request to reopen a closed year waits before it lapses, the company's own rule. Version 3 adds how many years a correction of a TDS return is taken;
 - `RS-LABOUR`: labour law values with dates: when wages and a leaver's dues are paid, when the bonus is paid, and the ages of work (payroll's own rule versions hold the slabs and rates);
 - `RS-ITC-BLOCKED`: the expense heads whose input tax the GST law usually allows no credit on, which petty cash asks about before it claims;
 - `RS-PARTNERS` (partnerships and LLPs): what a firm may deduct for its partners in a year, the most interest on capital and the scale of remuneration on book profit, read on the year's last day;
 - `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format);
 - `RS-GSTR1-DOCS`: the row of GSTR-1 table 13 (documents issued) each numbered paper is listed in (the paper's document type in `code`, the row in `tableRow`; see [GST returns](./gst-returns.md));
 - `RS-GST-RETURNS`: what the GST returns read of the form and the portal: the row of GSTR-3B table 4(B) for each ground credit is taken back on, what the portal allows for a supplier's credit note, and the day that puts reverse-charge tax in a return (see [GST returns](./gst-returns.md));
-- `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6 (see [GST returns](./gst-returns.md));
+- `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6, version 3 gives GSTR-4 until 30 June from 2024-25 (see [GST returns](./gst-returns.md));
 - statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 lists only named ledgers, which leaves these in the profit but on no line above it. The balance sheets' version 4 adds each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines; version 5 adds the payment methods' clearing (below).
 
 A library that already exists receives each starter template it lacks, and each newer chart version as an update to install. Every starter passes the checks a person's publish would face (`templates-starter-packs.test.ts`).
@@ -168,7 +168,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 
 ### Chart and layout versions
 
-`CH-COMMON` is at version 14. Each version adds to the one before:
+`CH-COMMON` is at version 15. Each version adds to the one before:
 
 | Version | Adds                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -185,6 +185,7 @@ Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kin
 | 12      | Gift cards outstanding under current liabilities and Gift cards lapsed under indirect incomes                                                                                                                                                                                                                    |
 | 13      | the [government corrections](./government-corrections.md) ledgers: the group Prior-period items (Tax for earlier years, GST and TDS for earlier periods), Interest on taxes, Late fees on returns, Penalties and fines, Tax paid under protest, Tax refunds due, Tax demands payable and Interest on tax refunds |
 | 14      | Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans, under indirect expenses                                                                                                                                                                                          |
+| 15      | GST borne on late credit notes, under indirect expenses: the GST in a [commercial credit note](./returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline)                                                                                                                                               |
 
 Version 6 of the four balance sheets adds the note of contingent liabilities under the layout's own title
 (`contingentNote`), and version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL` add the Prior-period

@@ -64,9 +64,10 @@
 	</div>
 	<div
 		toolItem="person"
-		class="d-flex align-items-center ms-2 gap-2"
+		class="d-flex align-items-center ms-sm-2 gap-2"
 	>
-		<span class="ins-fbar-label">{{ 'cal_person' | transloco }}</span>
+		<!-- On a phone the box's own words, "Find a person", say it: with the heading too, More ran off the screen. -->
+		<span class="ins-fbar-label d-none d-sm-inline">{{ 'cal_person' | transloco }}</span>
 		<select2
 			class="custom-select keep-case d-block cal-person-pick"
 			[id]="id() + '_person'"
@@ -154,46 +155,49 @@
 	</div>
 	<div
 		toolItem="move"
-		class="btn-group btn-group-sm ins-seg ms-2"
-		role="group"
-		[attr.aria-label]="'cal_move' | transloco"
+		class="d-flex align-items-center ms-sm-2 gap-2"
 	>
-		<button
-			type="button"
-			class="btn btn-outline"
-			[id]="id() + '_earlier'"
-			[title]="'cal_earlier' | transloco"
-			[attr.aria-label]="'cal_earlier' | transloco"
-			(click)="move.emit(-1)"
+		<div
+			class="btn-group btn-group-sm ins-seg"
+			role="group"
+			[attr.aria-label]="'cal_move' | transloco"
 		>
-			<i class="ri-arrow-left-s-line"></i>
-		</button>
-		<button
-			type="button"
-			class="btn btn-outline"
-			[id]="id() + '_today'"
-			(click)="move.emit(0)"
+			<button
+				type="button"
+				class="btn btn-outline"
+				[id]="id() + '_earlier'"
+				[title]="'cal_earlier' | transloco"
+				[attr.aria-label]="'cal_earlier' | transloco"
+				(click)="move.emit(-1)"
+			>
+				<i class="ri-arrow-left-s-line"></i>
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				[id]="id() + '_today'"
+				(click)="move.emit(0)"
+			>
+				{{ 'cal_today' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				[id]="id() + '_later'"
+				[title]="'cal_later' | transloco"
+				[attr.aria-label]="'cal_later' | transloco"
+				(click)="move.emit(1)"
+			>
+				<i class="ri-arrow-right-s-line"></i>
+			</button>
+		</div>
+		<b
+			class="d-none d-sm-block ms-1 text-nowrap"
+			[id]="id() + '_label'"
 		>
-			{{ 'cal_today' | transloco }}
-		</button>
-		<button
-			type="button"
-			class="btn btn-outline"
-			[id]="id() + '_later'"
-			[title]="'cal_later' | transloco"
-			[attr.aria-label]="'cal_later' | transloco"
-			(click)="move.emit(1)"
-		>
-			<i class="ri-arrow-right-s-line"></i>
-		</button>
+			{{ label() }}
+		</b>
 	</div>
-	<b
-		toolItem="label"
-		class="ms-1 text-nowrap"
-		[id]="id() + '_label'"
-	>
-		{{ label() }}
-	</b>
 	<div
 		toolEnd
 		toolItem="season"
@@ -217,3 +221,12 @@
 		</select>
 	</div>
 </app-tool-row>
+@if (labelBelow()) {
+<!-- On a phone the days shown stand on a line of their own: beside the buttons they ran off the screen. -->
+<b
+	class="d-block d-sm-none mb-2"
+	[id]="id() + '_label_phone'"
+>
+	{{ label() }}
+</b>
+}

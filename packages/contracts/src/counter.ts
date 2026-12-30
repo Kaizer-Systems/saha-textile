@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { Id } from './common';
 import { EnteredINR, FormKey, PriceINR } from './common';
 import { AdminCartLine } from './order-admin';
+import { YearMonth } from './ledger';
+import { LeafDigits } from './paper-book';
 import { BundleChoice } from './product-bundle';
 import { IsoDate } from './purchasing';
 import { OrderSalesman } from './order';
@@ -37,6 +39,11 @@ export const CounterLineWrite = z.object({
 	scanned: z.boolean().default(false),
 	/** A set's choices, made in the Configure pop-up, as Create order takes them. */
 	bundle: BundleChoice.optional(),
+	/**
+	 * Only on a sale from a paper book: what the leaf says for the whole line, tax included (for a set, the set). The
+	 * customer paid it on that day, so it stands in place of today's price.
+	 */
+	priceINR: EnteredINR.max(100_000_000).optional(),
 });
 export type CounterLineWrite = z.infer<typeof CounterLineWrite>;
 
@@ -54,31 +61,59 @@ export const CounterBuyerWrite = z.object({
 });
 export type CounterBuyerWrite = z.infer<typeof CounterBuyerWrite>;
 
-export const CounterSaleWrite = z.object({
-	locationId: Id,
-	lines: z.array(CounterLineWrite).min(1).max(200),
-	buyer: CounterBuyerWrite,
-	payments: z.array(CounterPaymentWrite).min(1).max(5),
-	/** The cash the buyer handed over; the change is worked out and is never a line on the sheet. */
-	cashHandedINR: EnteredINR.max(100_000_000).default(0),
-	/** The full tax invoice on its format's paper (A4 by default, Settings › Document formats), or the 80 mm roll. */
-	print: z.enum(['a4', 'roll80']).default('roll80'),
-	/** The total the screen showed, so a price that changed meanwhile is refused instead of charged. */
-	expectedTotalINR: PriceINR.nonnegative(),
-	/**
-	 * Sold by (Salesman and commission brief, a1, a2): one of the counter shop's own staff on the payroll, required on
-	 * every counter sale, whether Sales commission is on or off (the owner's note on R3-2). The server enforces it: a
-	 * sale without one is refused with `counter_salesman_needed`, and one naming anyone but that shop's own staff with
-	 * `counter_salesman_not_here`, each worded for the screen in both languages. The counter's Sold by card sends it.
-	 */
-	salesmanEmployeeId: Id,
-	/**
-	 * The bill's own key, made by the counter when the bill is first paid for and kept until it is sold, so a second
-	 * press, or a press after an answer that never came, is answered with the bill the first one made. The same key with
-	 * other items, payments or buyer is refused with `counter_sale_already_made`, naming that bill.
-	 */
-	requestKey: FormKey,
+/**
+ * The leaf a sale was written on by hand while the system was down (date rules version 2, pictures 3 and 4, approved
+ * 26 Dec 2026). The customer holds that paper: its number and its day are the invoice's own and never change.
+ */
+export const CounterPaperLeaf = z.object({
+	bookId: Id,
+	/** As written on the paper, with or without its zeros. */
+	leaf: LeafDigits,
+	day: IsoDate,
 });
+export type CounterPaperLeaf = z.infer<typeof CounterPaperLeaf>;
+
+export const CounterSaleWrite = z
+	.object({
+		locationId: Id,
+		lines: z.array(CounterLineWrite).min(1).max(200),
+		buyer: CounterBuyerWrite,
+		payments: z.array(CounterPaymentWrite).min(1).max(5),
+		/** The cash the buyer handed over; the change is worked out and is never a line on the sheet. */
+		cashHandedINR: EnteredINR.max(100_000_000).default(0),
+		/** The full tax invoice on its format's paper (A4 by default, Settings › Document formats), or the 80 mm roll. */
+		print: z.enum(['a4', 'roll80']).default('roll80'),
+		/** The total the screen showed, so a price that changed meanwhile is refused instead of charged. */
+		expectedTotalINR: PriceINR.nonnegative(),
+		/**
+		 * Sold by (Salesman and commission brief, a1, a2): one of the counter shop's own staff on the payroll, required on
+		 * every counter sale, whether Sales commission is on or off (the owner's note on R3-2). The server enforces it: a
+		 * sale without one is refused with `counter_salesman_needed`, and one naming anyone but that shop's own staff with
+		 * `counter_salesman_not_here`, each worded for the screen in both languages. The counter's Sold by card sends it.
+		 */
+		salesmanEmployeeId: Id,
+		/**
+		 * The bill's own key, made by the counter when the bill is first paid for and kept until it is sold, so a second
+		 * press, or a press after an answer that never came, is answered with the bill the first one made. The same key with
+		 * other items, payments or buyer is refused with `counter_sale_already_made`, naming that bill.
+		 */
+		requestKey: FormKey,
+		/**
+		 * Entered from a paper book: the leaf, and the day the screen said the books take the sale (the leaf's own, or the
+		 * first open day when its month is shut). Another day by the time it is saved is refused with the new one.
+		 */
+		paper: CounterPaperLeaf.extend({ booksOn: IsoDate }).optional(),
+	})
+	// A leaf's lines all carry the price written on it, and no other sale's line may bring a price of its own.
+	.superRefine(({ paper, lines }, context) => {
+		for (const [index, { priceINR }] of lines.entries())
+			if ((priceINR !== undefined) !== (paper !== undefined))
+				context.addIssue({
+					code: 'custom',
+					path: ['lines', index, 'priceINR'],
+					message: paper ? 'leaf_price_needed' : 'price_only_on_a_leaf',
+				});
+	});
 export type CounterSaleWrite = z.infer<typeof CounterSaleWrite>;
 
 /** Where this person sells over a counter: stores in their reach with a day-sheet box, and whether its sheet is open. */
@@ -110,8 +145,31 @@ export const CounterScan = z.object({
 });
 export type CounterScan = z.infer<typeof CounterScan>;
 
-export const CounterQuoteWrite = z.object({ locationId: Id, lines: z.array(CounterLineWrite).max(200) });
+export const CounterQuoteWrite = z.object({
+	locationId: Id,
+	lines: z.array(CounterLineWrite).max(200),
+	/** The leaf being entered, once its book, number and day are all given. */
+	paper: CounterPaperLeaf.optional(),
+});
 export type CounterQuoteWrite = z.infer<typeof CounterQuoteWrite>;
+
+/** Where a leaf goes (picture 3): the day the books take it, the return that reports it, and a bill that looks the same. */
+export const CounterPaperPlan = z.object({
+	/** The invoice's number, as printed on the paper (`HB/0041`). */
+	number: z.string(),
+	/** The leaf's own day, or the first open day when that day's month is shut; null when no month can take it yet. */
+	booksOn: IsoDate.nullable(),
+	/** Why the leaf's own month can't take it; null when it does. */
+	why: z.enum(['gst_filed', 'month_locked', 'month_closed']).nullable(),
+	/**
+	 * A GST return that takes the sale in another month than its own: that month (`2026-12`; null once the time to add
+	 * it to any return is over), with the day its own month's return was filed. Null while its own month's still takes it.
+	 */
+	laterReturn: z.object({ month: YearMonth.nullable(), filedOn: IsoDate.nullable() }).nullable(),
+	/** Another bill of the same shop, day and amount: a warning, since two real sales can be alike. */
+	repeat: z.object({ number: z.string(), orderId: Id }).nullable(),
+});
+export type CounterPaperPlan = z.infer<typeof CounterPaperPlan>;
 
 /** P1's items and totals: priced as the sale will be, with the tax the invoice will show (sold in the store's State). */
 export const CounterQuote = z.object({
@@ -129,6 +187,8 @@ export const CounterQuote = z.object({
 	 * today's date (the screen never keeps its own copy); null: no limit in force, only a GSTIN needs one.
 	 */
 	addressLimitINR: z.number().nonnegative().nullable().default(null),
+	/** Set when the leaf of a paper book was given and may be entered. */
+	paper: CounterPaperPlan.optional(),
 });
 export type CounterQuote = z.infer<typeof CounterQuote>;
 
@@ -157,7 +217,10 @@ export const CounterExchangeWrite = z.object({
 		.min(1)
 		.max(50),
 	/** What goes out instead (may be none: a plain return). */
-	out: z.array(CounterLineWrite).max(50).default([]),
+	out: z
+		.array(CounterLineWrite.omit({ priceINR: true }))
+		.max(50)
+		.default([]),
 	reason: ReturnReason.default('changed_mind'),
 	/**
 	 * How the difference is settled at the counter: money the shop gives back is cash from the till; money the buyer

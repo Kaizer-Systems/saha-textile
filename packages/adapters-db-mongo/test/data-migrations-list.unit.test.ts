@@ -110,6 +110,9 @@ vi.mock('../src/migrations/document-formats-signatures', () => ({
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
+vi.mock('../src/migrations/pf-ceiling-sept-2026', () => ({
+	bringPfCeilingToPayrollRules: step('bringPfCeilingToPayrollRules'),
+}));
 vi.mock('../src/migrations/paypal-refund-words', () => ({
 	takePayPalShareOutOfPolicies: step('takePayPalShareOutOfPolicies'),
 }));
@@ -244,6 +247,12 @@ vi.mock('../src/migrations/debts-left-on-advances', () => ({
 }));
 vi.mock('../src/migrations/staff-advances-off-their-entries', () => ({
 	listAdvancesOffTheirEntries: step('listAdvancesOffTheirEntries'),
+}));
+vi.mock('../src/migrations/challans-in-no-return', () => ({
+	reportChallansInNoReturn: step('reportChallansInNoReturn'),
+}));
+vi.mock('../src/migrations/category-places', () => ({
+	putCategoryPlacesRight: step('putCategoryPlacesRight'),
 }));
 vi.mock('../src/migrations/counter-phones-as-numbers', () => ({
 	readCounterPhonesAsNumbers: step('readCounterPhonesAsNumbers'),
@@ -401,6 +410,9 @@ describe('the release data migrations list', () => {
 			'listAdvancesOffTheirEntries',
 			'readCounterPhonesAsNumbers',
 			'takePayPalShareOutOfPolicies',
+			'bringPfCeilingToPayrollRules',
+			'reportChallansInNoReturn',
+			'putCategoryPlacesRight',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

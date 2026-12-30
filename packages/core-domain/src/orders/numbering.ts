@@ -25,8 +25,8 @@ import { gstYearOf } from '../templates/law-values';
  * handled by the message form, never by the format.
  */
 
-/** Rule 46. */
-const GST_MAX = 16;
+/** Rule 46(b): a GST document's number has at most 16 characters. */
+export const GST_MAX = 16;
 
 /** A GST paper (its series is each GST registration's own, in GST's financial year), or an ordinary one. */
 export type PaperKind = 'gst' | 'ordinary';
@@ -88,6 +88,9 @@ export const PAPER_KINDS = {
 	stockOutNote: { kind: 'ordinary', date: 'own' },
 	moneyReceipt: { kind: 'ordinary', date: 'issued' },
 	supplierPayment: { kind: 'ordinary', date: 'issued' },
+	// Not a credit or debit note under section 34 (QG): counted for the company and listed in no return.
+	commercialCreditNote: { kind: 'ordinary', date: 'own' },
+	commercialDebitNote: { kind: 'ordinary', date: 'own' },
 } as const satisfies Record<NumberedDocumentType, { kind: PaperKind; date: PaperDate }>;
 
 /** The document types that are GST papers, as a type: the allocator's call asks each for its GST registration. */
@@ -315,6 +318,29 @@ export function normalizeForSearch(text: string): string {
 }
 
 /**
+ * The prefix among `others` that a prefix clashes with: the same one once the slash and the dash are left out (as an SMS
+ * carries a number, and a search reads one), or one that begins the other: `TI` + `2627…` must never read as another
+ * prefix's number. One rule for the system's series, the order number and the paper invoice books.
+ */
+export function prefixClash(prefix: string, others: readonly string[]): { other: string; same: boolean } | null {
+	const own = messageForm(prefix);
+	const forms = others.map((other) => ({ other, form: messageForm(other) }));
+	const same = forms.find(({ form }) => form === own);
+	if (same) return { other: same.other, same: true };
+	const close = forms.find(({ form }) => form.startsWith(own) || own.startsWith(form));
+	return close ? { other: close.other, same: false } : null;
+}
+
+/** The same as a problem of the format being saved. */
+export function prefixProblem(
+	prefix: string,
+	others: readonly string[],
+): Extract<NumberFormatProblem, 'prefix_clash' | 'not_unique_without_separators'> | null {
+	const clash = prefixClash(prefix, others);
+	return clash && (clash.same ? 'prefix_clash' : 'not_unique_without_separators');
+}
+
+/**
  * Problems with a series format. GST documents must fit 16 characters at the largest count and a
  * long financial year; every series must stay unique once separators are stripped (no two prefixes
  * where one plus digits could equal the other, the order number's prefix included); a count that restarts each year
@@ -325,6 +351,8 @@ export function seriesFormatProblems(
 	format: SeriesFormat,
 	settings: DocumentNumberingSettings,
 	current: SeriesFormat | null,
+	/** The prefixes of the paper invoice books: each book is a series of its own. */
+	paperPrefixes: readonly string[] = [],
 ): NumberFormatProblem[] {
 	const problems: NumberFormatProblem[] = [];
 	const locked = settings.lockedTypes.includes(type);
@@ -340,12 +368,10 @@ export function seriesFormatProblems(
 			.filter(([other]) => other !== type)
 			.map(([, otherFormat]) => otherFormat.prefix),
 		settings.order.prefix,
+		...paperPrefixes,
 	];
-	if (others.includes(format.prefix)) problems.push('prefix_clash');
-	// With separators stripped (the SMS form), `TI` + `2627…` must never read as another prefix's number.
-	else if (others.some((prefix) => prefix.startsWith(format.prefix) || format.prefix.startsWith(prefix))) {
-		problems.push('not_unique_without_separators');
-	}
+	const clash = prefixProblem(format.prefix, others);
+	if (clash) problems.push(clash);
 	return problems;
 }
 

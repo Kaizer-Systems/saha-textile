@@ -13,9 +13,12 @@ const RACES = /\.race\.spec\.ts$/;
 const TAX_INVOICES =
 	/[\\/](order-days|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
-/** The specs that date the books: they run in their own project (`admin-money-screens`), after those that sell. */
+/**
+ * The specs that date the books, and the one that changes the numbers of Settings › Date rules, which every page of the
+ * shop and the admin follows: they run in their own project (`admin-money-screens`), after those that sell.
+ */
 const MONEY_SCREENS =
-	/[\\/](books-dates|business-set-off|eway-times|money-screens|party-money|tds-payments)\.admin\.spec\.ts$/;
+	/[\\/](books-dates|business-set-off|date-settings|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
 
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of

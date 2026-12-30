@@ -1,5 +1,5 @@
 import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererPort } from '@saha-textile/core-domain';
-import { type Browser, type LaunchOptions, chromium } from 'playwright-core';
+import { type Browser, type LaunchOptions, type Page, chromium } from 'playwright-core';
 
 /**
  * Business documents as PDF through headless Chromium (owner decision 2026-11-17).
@@ -33,6 +33,24 @@ const ORIGIN = 'https://document.render.invalid';
 
 /** What Playwright says when the part of the browser that lays the page out is gone: the kernel ends it when memory runs out. */
 const STOPPED = /Printing failed|crashed|has been closed|Target closed/i;
+
+/**
+ * Asked inside the page: lays its text out, which is what makes the browser fetch a font, and says whether any is still on
+ * its way ("loading" or "loaded").
+ */
+const FONTS = 'document.documentElement.offsetHeight, document.fonts.status';
+/** Between two such questions, in milliseconds. */
+const FONTS_AGAIN_MS = 20;
+
+/**
+ * Waits until every font the page's text asks for has come. The browser calls a page loaded before that, and text whose font
+ * is still on its way prints as nothing: a short export came out with its lines but no words (27 Dec 2026). A font that lacks
+ * a character makes the browser ask for the next one only then, so the page is laid out anew before each question. The
+ * document's own time limit ends the wait: the page is closed, and the question fails.
+ */
+async function fontsArrived(page: Page): Promise<void> {
+	while ((await page.evaluate<string>(FONTS)) !== 'loaded') await page.waitForTimeout(FONTS_AGAIN_MS);
+}
 
 /** A fault that has a name, or the error as it came. */
 const named = (error: unknown): unknown => {
@@ -168,6 +186,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			const page = await context.newPage();
 			page.setDefaultTimeout(this.config.timeoutMs);
 			await page.goto(`${ORIGIN}/`, { waitUntil: 'load', timeout: this.config.timeoutMs });
+			await fontsArrived(page);
 			const margin = request.page.marginMm;
 			const pdf = await page.pdf({
 				format: request.page.size,

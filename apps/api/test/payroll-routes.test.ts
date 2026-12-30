@@ -14,6 +14,7 @@ import {
 	MongoPayrollRunRepository,
 	MongoSalaryTemplateRepository,
 	MongoStatutoryFilingRepository,
+	MongoWageNoticeRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { describe, expect, it } from 'vitest';
 
@@ -34,6 +35,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 	SALARY_TEMPLATE_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
+	WAGE_NOTICE_REPOSITORY,
 } from '../src/infra/tokens';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { MoneyHeldModule } from '../src/admin-orders/money-held.module';
@@ -55,6 +57,7 @@ import {
 	StatutoryPaymentsService,
 } from '../src/payroll/statutory-payments';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
+import { WageNoticesController, WageNoticesService } from '../src/payroll/wage-notices';
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
 import { SetupChecksService } from '../src/payroll/setup-checks';
@@ -108,7 +111,7 @@ describe('the payroll routes', () => {
 			c.saveAttendance('2026-11', attendance, owner),
 			c.saveAttendance('2026-11', attendance),
 			c.runs(),
-			c.run('2026-11'),
+			c.run('2026-11', owner),
 			c.prepare('2026-11'),
 			c.step('2026-11', step, owner),
 			c.step('2026-11', step),
@@ -121,7 +124,7 @@ describe('the payroll routes', () => {
 			['saveAttendance', '2026-11', attendance, owner],
 			['saveAttendance', '2026-11', attendance, undefined],
 			['listRuns'],
-			['getRun', '2026-11'],
+			['getRun', '2026-11', owner],
 			['prepare', '2026-11'],
 			['step', '2026-11', step, owner],
 			['step', '2026-11', step, undefined],
@@ -196,6 +199,7 @@ describe('the payroll module', () => {
 			// Revision 6, C6: Form 16 Part B.
 			Form16Controller,
 			IncrementsController,
+			WageNoticesController,
 			PayslipEditsController,
 			WorklistController,
 			StatutoryPaymentsController,
@@ -215,6 +219,7 @@ describe('the payroll module', () => {
 			Form16Service,
 			PenaltiesService,
 			IncrementsService,
+			WageNoticesService,
 			PayslipEditsService,
 			EmployeeLoginsService,
 			PayrollDraftsService,
@@ -223,6 +228,7 @@ describe('the payroll module', () => {
 			StatutoryPaymentsService,
 			StatutoryDuesService,
 			{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
+			{ provide: WAGE_NOTICE_REPOSITORY, useClass: MongoWageNoticeRepository },
 			{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 			{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },
 			{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },

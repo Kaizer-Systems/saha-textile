@@ -10,6 +10,7 @@ export {
 	type Rule37Reversal,
 } from './credit-moves';
 export type { NoteBill, NoteTie } from './supplier-note-ties';
+export * from './credit-return';
 export * from './supplier-bills';
 export * from './provider-bills';
 export * from './input-tax-sources';
@@ -24,4 +25,5 @@ export * from './gst-by-month';
 export * from './location-gstin';
 export * from './gst-law';
 export * from './lapsed-credit';
+export * from './paper-months';
 export * from './records-kept';

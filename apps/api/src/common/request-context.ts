@@ -41,11 +41,25 @@ export function resolveClientIp(request: FastifyRequest, config: AppConfig): str
 }
 
 /** The request being handled, so every log line written for it can name it. */
-const requestContext = new AsyncLocalStorage<{ requestId: string }>();
+const requestContext = new AsyncLocalStorage<{ requestId: string; request?: FastifyRequest }>();
 
 /** The id of the request whose work is running now, if any. */
 export function currentRequestId(): string | undefined {
 	return requestContext.getStore()?.requestId;
+}
+
+/**
+ * The HTTP request whose work is running now, if any: a job or a queue's worker has none. For a rule that every way in
+ * passes, deep below the handlers, and that needs the person or an answer they sent along (cash entered for a closed
+ * sheet's day). The session guard puts the person on it.
+ */
+export function currentRequest(): FastifyRequest | undefined {
+	return requestContext.getStore()?.request;
+}
+
+/** Runs `work` as the work of this request. */
+export function runWithRequest<T>(request: FastifyRequest, work: () => T): T {
+	return requestContext.run({ requestId: request.id, request }, work);
 }
 
 /** Runs `work` as part of a request, for jobs and tests that are not HTTP requests. */
@@ -62,6 +76,6 @@ export function attachRequestContext(instance: Pick<FastifyInstance, 'addHook'>)
 	instance.addHook('onRequest', (request, _reply, done) => {
 		// The same id on the request's trace (when tracing is on), so a waterfall leads to its log lines.
 		trace.getActiveSpan()?.setAttribute('saha_textile.request_id', request.id);
-		requestContext.run({ requestId: request.id }, done);
+		runWithRequest(request, done);
 	});
 }

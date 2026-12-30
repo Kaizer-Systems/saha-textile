@@ -16,6 +16,7 @@ import {
 	type AccountStatementQuery,
 	type BankLine,
 	type BookPart,
+	type CashBox,
 	type ChartOfAccounts,
 	type DateStamp,
 	type DocumentLock,
@@ -142,7 +143,7 @@ import { payingChart } from '../cash/cash-books';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
+import { type LateFacts, stamped } from '../date-rules/date-stamp';
 import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -212,8 +213,27 @@ export interface PostingRequest {
 	 * never moved or offered another day, and is refused plainly when that day is shut.
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
-	/** The day newly keyed and how late, for a document with no line of its own in the edit log: the voucher's line says it. */
+	/**
+	 * The source of another voucher made at the same moment, which has to carry the same day (pieces found so that a
+	 * paper leaf could be sold): a month shut for its part of the books is then no month for this one either.
+	 */
+	alongside?: VoucherSourceType;
+	/** The day newly keyed and how late: the voucher's line in the edit log says it, and Accounts › Keyed late reads it there. */
 	stamp?: DateStamp | null;
+	/** Who the entry is with, and why it was made, for that list. */
+	about?: LateAbout;
+	/**
+	 * The same document's second entry, on a later day: a payment made before its bill is an advance, and is set against the
+	 * bill on the bill's own day. It is posted with the first and never before it, is turned round with it, and goes to the
+	 * first open day by itself when its month is shut.
+	 */
+	then?: Pick<PostingRequest, 'date' | 'narration' | 'lines'> | null;
+}
+
+/** What only the document knows of an entry keyed late. */
+export interface LateAbout {
+	party?: string | null;
+	reason?: string | null;
 }
 
 /** What each line moves for the period locks: cash, a bank, or (a ledger the chart no longer has too) something else. */
@@ -227,8 +247,29 @@ const classesOf = (
 		return ledger ? ledgerClass(ledger, groups) : 'other';
 	});
 
+/** Why a document undoes its own entry and, where the person typed the day of the undo, that day's stamp and with whom. */
+interface DocumentUndo {
+	reason: string;
+	stamp?: DateStamp | null;
+	party?: string | null;
+}
+
+/** What the list of late entries calls an entry: its document, or the voucher itself when typed (or turned round) by hand. */
+const lateDocumentOf = (voucher: JournalVoucher): Pick<LateFacts, 'what' | 'documentId' | 'number'> =>
+	voucher.source && !voucher.reversalOfId
+		? {
+				what: voucher.source.type,
+				documentId: voucher.source.id,
+				number: voucher.source.number ?? voucher.number,
+			}
+		: { what: voucher.reversalOfId ? 'reversal' : voucher.kind, documentId: null, number: voucher.number };
+
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
+/** The key of a document's second entry (`PostingRequest.then`), beside its own voucher. */
+export const thenKey = (documentKey: string): string => `${documentKey}:then`;
+/** The vouchers that stand beside a document's own and are turned round with it. */
+const BESIDE_IT = [claimKey, thenKey] as const;
 
 const swapSides = (line: Pick<JournalLine, 'debitPaise' | 'creditPaise'>) => ({
 	debitPaise: line.creditPaise,
@@ -287,7 +328,7 @@ export class LedgerService {
 		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
 		@Optional()
 		@Inject(CASH_REPOSITORY)
-		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn'> | null = null,
+		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn' | 'lastSheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
 		@Optional()
 		@Inject(TRANSFER_REPOSITORY)
@@ -652,6 +693,7 @@ export class LedgerService {
 			undone?: JournalVoucher;
 			/** The day newly keyed and how late, for the voucher's own line in the edit log. */
 			stamp?: DateStamp | null;
+			about?: LateAbout;
 		},
 		check: {
 			byHand: boolean;
@@ -748,6 +790,14 @@ export class LedgerService {
 			stamped(
 				{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
 				input.stamp ?? null,
+				{
+					...lateDocumentOf(voucher),
+					party: input.about?.party ?? null,
+					amountPaise: voucher.totalPaise,
+					locationId: (voucher.lines[0] as JournalLine).locationId,
+					voucherId: voucher.id,
+					reason: input.about?.reason ?? null,
+				},
 			),
 			context,
 		);
@@ -811,7 +861,7 @@ export class LedgerService {
 				};
 			}),
 		);
-		const { yearEndAdjustment, mayPostWhenClosed = false, late, ...voucher } = request;
+		const { yearEndAdjustment, mayPostWhenClosed = false, late, then, ...voucher } = request;
 		const kind = request.kind ?? 'document';
 		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
 		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
@@ -845,17 +895,31 @@ export class LedgerService {
 				by,
 				context,
 			);
+		if (then)
+			await this.post(
+				{
+					...then,
+					kind,
+					date: then.date > posted.date ? then.date : posted.date,
+					source: voucher.source,
+					idempotencyKey: thenKey(request.idempotencyKey),
+					mayPostWhenClosed,
+					late: 'automatic',
+				},
+				context,
+				by,
+			);
 		return posted;
 	}
 
 	/**
 	 * The one late-document rule applied to a document's posting (core `lateDocumentPlan`; owner, 23 Dec 2026). The
-	 * books keep the document's true day while its month is open for its part; input tax a filed return has shut waits
-	 * on "GST input awaiting claim" and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day
-	 * of the first month whose return is not filed; only when the month itself is shut does the voucher go to the first
-	 * open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
-	 * refusal carries it as `bookOn`). With no month to go to, the lines come back as they are and the ordinary checks
-	 * refuse them.
+	 * books keep the document's true day while its month is open for its part; when it is shut the voucher goes to the
+	 * first open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
+	 * refusal carries it as `bookOn`). Wherever the voucher stands, input tax its month's filed return has shut waits on
+	 * "GST input awaiting claim", and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day of
+	 * the first month whose return is not filed. With no month to go to, the lines come back as they are and the
+	 * ordinary checks refuse them.
 	 */
 	private async lateDocument(
 		request: PostingRequest,
@@ -876,10 +940,12 @@ export class LedgerService {
 		const filings = await this.gstReturns.list();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const part = bookPartOf(kind, classesOf(lines, ledgers, chart.groups), request.source.type);
+		const alongside = request.alongside ? bookPartOf('document', [], request.alongside) : part;
 		const plan = lateDocumentPlan({
 			day: request.date,
 			today: istDay(new Date()),
 			part,
+			alongside,
 			lines,
 			ledgers,
 			locks,
@@ -893,18 +959,18 @@ export class LedgerService {
 				request.late === 'automatic' ||
 				(typeof request.late === 'object' && request.late.bookOn === plan.postOn);
 			if (!accepted) {
-				const state = periodStateOf(locks, monthOf(request.date), part);
+				const own = periodStateOf(locks, monthOf(request.date), part);
+				const state = own === 'open' ? periodStateOf(locks, monthOf(request.date), alongside) : own;
 				const why =
 					state === 'locked' ? 'period_locked' : state === 'open' ? 'gst_filed' : 'period_closed_for_staff';
 				throw new BadRequestException(accountsRefusal(`voucher_problem:${why}`, { bookOn: plan.postOn }));
 			}
-			return {
-				...asItIs,
-				postOn: plan.postOn,
-				narration: lateNarration(request.narration, request.date),
-			};
 		}
-		if (!plan.claimMonth) return asItIs;
+		const booked = {
+			postOn: plan.postOn,
+			narration: plan.moved ? lateNarration(request.narration, request.date) : request.narration,
+		};
+		if (!plan.claimMonth) return { ...asItIs, ...booked };
 		const awaiting = await this.ensureRoleLedger(
 			GST_INPUT_AWAITING_CLAIM.role,
 			GST_INPUT_AWAITING_CLAIM.name,
@@ -917,8 +983,7 @@ export class LedgerService {
 		};
 		const parked = lines.filter(waits);
 		return {
-			postOn: request.date,
-			narration: request.narration,
+			...booked,
 			lines: lines.map((line) => (waits(line) ? { ...line, ledgerId: awaiting } : line)),
 			claim: {
 				date: `${plan.claimMonth}-01`,
@@ -1175,13 +1240,27 @@ export class LedgerService {
 	 * today's cash sheet. True when the edit changes the cash a box moved on such a day.
 	 */
 	private async cashSheetClosed(previous: JournalVoucher, lines: readonly JournalLine[]): Promise<boolean> {
-		for (const box of (await this.cash?.boxes()) ?? []) {
-			if (!previous.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-			if (netOn(previous.lines, box.ledgerId) === netOn(lines, box.ledgerId)) continue;
-			const sheet = await this.cash?.sheetOn(box.id, previous.date);
-			if (sheet && sheet.status !== 'open') return true;
+		const held = await this.boxesHolding(previous);
+		return held.some((box) => netOn(previous.lines, box.ledgerId) !== netOn(lines, box.ledgerId));
+	}
+
+	/**
+	 * The cash boxes whose closed cash sheet holds an entry where it stands: its day was counted with it. One made after
+	 * its day's sheet was closed was not counted, it only explains what the count found (developer, 26 Dec 2026), so it
+	 * can be undone or edited, and the sheet follows (`LateCashEntries`).
+	 */
+	private async boxesHolding(voucher: JournalVoucher): Promise<CashBox[]> {
+		const { cash } = this;
+		if (!cash) return [];
+		const holding: CashBox[] = [];
+		for (const box of await cash.boxes()) {
+			if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+			const counted = await cash.lastSheetOn(box.id, voucher.ownDate ?? voucher.date);
+			if (counted?.explained?.some((row) => row.voucherId === voucher.id)) continue;
+			const sheet = await cash.sheetOn(box.id, voucher.date);
+			if (sheet && sheet.status !== 'open') holding.push(box);
 		}
-		return false;
+		return holding;
 	}
 
 	/**
@@ -1336,7 +1415,7 @@ export class LedgerService {
 		if (!yearShut && [date, booksStartOn].every((day) => monthTakes(locks, monthOf(day), part, mayPostWhenClosed)))
 			return;
 		// The first day from the books start on (from the next year when the first is closed) whose month takes it.
-		const plan = lateDocumentPlan({
+		const bookOn = plannedReversalDay({
 			day: yearShut ? dayAfter(first.to) : booksStartOn,
 			today: istDay(new Date()),
 			part,
@@ -1348,7 +1427,7 @@ export class LedgerService {
 			sourceType: original.source?.type,
 		});
 		throw new BadRequestException(
-			accountsRefusal('books_eve_shut', plan ? { eve: date, bookOn: plan.postOn } : { eve: date }),
+			accountsRefusal('books_eve_shut', bookOn ? { eve: date, bookOn } : { eve: date }),
 		);
 	}
 
@@ -1383,6 +1462,7 @@ export class LedgerService {
 						undoes: original.date,
 						idempotencyKey: write.idempotencyKey,
 						stamp,
+						about: { reason: write.reason },
 					},
 					{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
 					principal.userId,
@@ -1413,7 +1493,7 @@ export class LedgerService {
 	 */
 	async reverseForDocument(
 		id: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing it may post into a month closed for staff. */
@@ -1442,6 +1522,8 @@ export class LedgerService {
 				source: original.source,
 				reversalOfId: original.id,
 				idempotencyKey: write.idempotencyKey,
+				stamp: write.stamp ?? null,
+				about: { party: write.party ?? null, reason: write.reason },
 			},
 			{ byHand: false, mayPostWhenClosed, yearEndAdjustment: !!options.yearEndStep },
 			by,
@@ -1468,11 +1550,12 @@ export class LedgerService {
 	 * with the rest (MC-08: nothing is worked out again). A voucher already reversed (this undo run before, or a
 	 * reversal made on the voucher page before such entries were locked there) is not reversed again: its reversal is
 	 * returned. Of a voucher edited there, the version in force is the one turned round. A late bill's claim voucher
-	 * (`<key>:claim`, the late-document rule) is turned round with it, on the later of the day asked and its own day.
+	 * (`<key>:claim`, the late-document rule) and a document's second entry (`<key>:then`) are turned round with it, each
+	 * on the later of the day asked and its own day.
 	 */
 	async reverseByKey(
 		documentKey: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1483,19 +1566,21 @@ export class LedgerService {
 		const reversal = original.reversedById
 			? await this.books.getVoucher(original.reversedById)
 			: await this.reverseForDocument(original.id, write, context, by, mayPostWhenClosed);
-		const claim = await this.books.findVoucherByKey(claimKey(documentKey), context);
-		if (claim && !claim.reversedById)
-			await this.reverseForDocument(
-				claim.id,
-				{
-					date: write.date > claim.date ? write.date : claim.date,
-					reason: write.reason,
-					idempotencyKey: claimKey(write.idempotencyKey),
-				},
-				context,
-				by,
-				mayPostWhenClosed,
-			);
+		for (const beside of BESIDE_IT) {
+			const voucher = await this.books.findVoucherByKey(beside(documentKey), context);
+			if (voucher && !voucher.reversedById)
+				await this.reverseForDocument(
+					voucher.id,
+					{
+						date: write.date > voucher.date ? write.date : voucher.date,
+						reason: write.reason,
+						idempotencyKey: beside(write.idempotencyKey),
+					},
+					context,
+					by,
+					mayPostWhenClosed,
+				);
+		}
 		return reversal;
 	}
 
@@ -1518,8 +1603,10 @@ export class LedgerService {
 		for (const key of keys) {
 			const voucher = await this.standing(await this.books.findVoucherByKey(key));
 			if (voucher && !voucher.reversedById) vouchers.push(voucher);
-			const claim = await this.books.findVoucherByKey(claimKey(key));
-			if (claim && !claim.reversedById) vouchers.push(claim);
+			for (const beside of BESIDE_IT) {
+				const other = await this.books.findVoucherByKey(beside(key));
+				if (other && !other.reversedById) vouchers.push(other);
+			}
 		}
 		if (on > today && !vouchers.some((voucher) => voucher.date === on)) return 'undo_in_future';
 		const holds = await this.entryHolds(vouchers.map((voucher) => voucher.id));
@@ -1540,7 +1627,7 @@ export class LedgerService {
 	 */
 	async undoByKeys(
 		keys: readonly string[],
-		write: { on: string; reason: string },
+		write: DocumentUndo & { on: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1551,7 +1638,13 @@ export class LedgerService {
 			last =
 				(await this.reverseByKey(
 					key,
-					{ date: write.on, reason: write.reason, idempotencyKey: `${key}:undo` },
+					{
+						date: write.on,
+						reason: write.reason,
+						stamp: write.stamp ?? null,
+						party: write.party ?? null,
+						idempotencyKey: `${key}:undo`,
+					},
 					context,
 					by,
 					mayPostWhenClosed,
@@ -1569,17 +1662,12 @@ export class LedgerService {
 		const numbers: string[] = [];
 		let bankMatched = false;
 		let cashSheetClosed = false;
-		const boxes = (await this.cash?.boxes()) ?? [];
 		for (const id of ids) {
 			const voucher = await this.books.getVoucher(id);
 			if (!voucher) continue;
 			numbers.push(voucher.number);
 			if (((await this.bankLines?.linesHolding(id)) ?? []).length) bankMatched = true;
-			for (const box of boxes) {
-				if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-				const sheet = await this.cash?.sheetOn(box.id, voucher.date);
-				if (sheet && sheet.status !== 'open') cashSheetClosed = true;
-			}
+			if ((await this.boxesHolding(voucher)).length) cashSheetClosed = true;
 		}
 		return { numbers, bankMatched, cashSheetClosed };
 	}
@@ -1596,15 +1684,45 @@ export class LedgerService {
 		gstRegistrationId: string | null = null,
 		mayPostWhenClosed = false,
 	): Promise<boolean> {
+		return !(await this.shutBy(gstRegistrationId, mayPostWhenClosed))(monthOf(day), sourceType);
+	}
+
+	/** What shuts a month for a document of a source, on one read of the locks and the filed returns; null: nothing. */
+	private async shutBy(gstRegistrationId: string | null, mayPostWhenClosed: boolean) {
 		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
-		const part = bookPartOf('document', [], sourceType);
-		const month = day.slice(0, 7);
-		if (!monthTakes(locks, month, part, mayPostWhenClosed)) return false;
-		if (voucherSourceRule(sourceType)?.outsideGstFiling) return true;
-		return !filedGstMonths(filings).some(
-			(filed) =>
-				filed.gstRegistrationId === gstRegistrationId && filed.month === month && filed.parts.includes(part),
-		);
+		const returns = filedGstMonths(filings).filter((filed) => filed.gstRegistrationId === gstRegistrationId);
+		return (
+			month: string,
+			sourceType: string,
+		): 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null => {
+			const part = bookPartOf('document', [], sourceType);
+			if (!monthTakes(locks, month, part, mayPostWhenClosed))
+				return periodStateOf(locks, month, part) === 'locked' ? 'period_locked' : 'period_closed_for_staff';
+			if (voucherSourceRule(sourceType)?.outsideGstFiling) return null;
+			return returns.some((filed) => filed.month === month && filed.parts.includes(part)) ? 'gst_filed' : null;
+		};
+	}
+
+	/**
+	 * The day the books take documents of one moment that all carry one day (a sale from a paper leaf, and the pieces
+	 * found for it): their own day while its month takes every one of them, else the first day of the first later month,
+	 * up to today's, that does (core `lateDocumentPlan`, asked before the lines are known), with why the month is shut.
+	 * `postOn` is null when no month up to today's takes them.
+	 */
+	async bookDayFor(
+		day: string,
+		sourceTypes: readonly VoucherSourceType[],
+		gstRegistrationId: string | null,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<{ postOn: string | null; why: 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null }> {
+		const shut = await this.shutBy(gstRegistrationId, mayPostWhenClosed);
+		const why = (month: string) => sourceTypes.map((type) => shut(month, type)).find((reason) => reason) ?? null;
+		const [own, ...later] = monthsBetween(monthOf(day), monthOf(today)) as [string, ...string[]];
+		const shutOwn = why(own);
+		if (!shutOwn) return { postOn: day, why: null };
+		const month = later.find((one) => !why(one));
+		return { postOn: month ? `${month}-01` : null, why: shutOwn };
 	}
 
 	/**
@@ -1627,6 +1745,21 @@ export class LedgerService {
 			.slice(1)
 			.find((month) => monthTakes(locks, month, part, mayPostWhenClosed));
 		return { postOn: later ? `${later}-01` : null, why };
+	}
+
+	/**
+	 * Why the books would refuse an automatic entry with no GST lines of this source for its day, or null: the month and
+	 * every later one shut, or a day before the books start. Asked ahead of a step that the posting follows.
+	 */
+	async postingHold(
+		day: string,
+		sourceType: string,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<`voucher_problem:${'period_locked' | 'period_closed_for_staff' | 'before_books_start'}` | null> {
+		const { postOn, why } = await this.lateDayFor(day, sourceType, mayPostWhenClosed, today);
+		if (why && !postOn) return `voucher_problem:${why}`;
+		return (await this.beforeBooks(postOn as string)) ? 'voucher_problem:before_books_start' : null;
 	}
 
 	/** Whether a day lies before the books start: what is of it belongs in the opening balances, never in an entry. */

@@ -342,6 +342,14 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(page.onePiece()).toBe(false);
 	});
 
+	it('says of a commercial credit note that it lowered no GST (date rules, QG)', async () => {
+		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn() };
+		const { page } = mount(gateway);
+		expect(page.stockTaxKey()).toBe('cn_undo_stock_tax');
+		await page.start(note({ commercial: true }), '', [CASH]);
+		expect(page.stockTaxKey()).toBe('cn_undo_stock_tax_one_commercial');
+	});
+
 	it('does nothing before it knows the note', async () => {
 		const gateway = { refundUndoChecks: vi.fn(), undoRefund: vi.fn() };
 		const { page } = mount(gateway);

@@ -30,7 +30,7 @@ function setup(
 		landing?: Record<string, string | null>;
 		locations?: unknown[];
 		invoices?: { id: string; status: string }[];
-		vouchers?: Record<string, { lines: Line[] }>;
+		vouchers?: Record<string, { lines: Line[]; reversedById?: string }>;
 		advancesLedgers?: unknown[];
 		postFails?: Error;
 		notSetUp?: boolean;
@@ -837,6 +837,64 @@ describe('stock adjustments in the books (D5)', () => {
 	});
 });
 
+describe('a stock count’s gain, once the bill of those goods is entered', () => {
+	const count = { id: 'sc_5', number: 'SC/26-27/000005', on: '2026-11-20', yearEnd: false, locationId: null };
+	type Items = Parameters<BooksPostingService['countGainTurnedBack']>[2];
+	const turnedBack = async (made: ReturnType<typeof setup>, items: Items) => {
+		const bill = { id: 'pe_9', number: 'PE/26-27/000009' };
+		await made.service.countGainTurnedBack(bill, count, items, '2026-11-26', ctx, 'adm_owner', false);
+		return made.posted();
+	};
+	const key = 'purchaseEntry:pe_9:count:sc_5';
+
+	it('is turned back for what the count booked and nobody reversed', async () => {
+		const made = setup({
+			vouchers: {
+				'stockAdjustment:sc_5:v1': { lines: [] },
+				'stockAdjustment:sc_5:v2': { lines: [], reversedById: 'jv_7' },
+			},
+		});
+		const posted = await turnedBack(made, [
+			{ variantId: 'v1', gainINR: 900, costINR: 0 },
+			{ variantId: 'v2', gainINR: 500, costINR: 40 },
+			// Its entry never reached the books.
+			{ variantId: 'v3', gainINR: 300, costINR: 40 },
+		]);
+		expect(posted).toMatchObject([
+			{
+				date: '2026-11-20',
+				idempotencyKey: key,
+				late: 'automatic',
+				lines: [
+					{ ledger: { role: 'stock_loss' }, debitPaise: 90_000 },
+					{ ledger: { role: 'stock_in_hand' }, creditPaise: 90_000 },
+				],
+			},
+		]);
+	});
+
+	it('leaves only the sold pieces’ cost for goods found at no known cost', async () => {
+		expect(await turnedBack(setup(), [{ variantId: 'v4', gainINR: 0, costINR: 120 }])).toMatchObject([
+			{
+				date: '2026-11-26',
+				idempotencyKey: `${key}:cost`,
+				lines: [
+					{ ledger: { role: 'cost_of_goods_sold' }, debitPaise: 12_000 },
+					{ ledger: { role: 'stock_in_hand' }, creditPaise: 12_000 },
+				],
+			},
+		]);
+	});
+
+	it('writes nothing before the books are set up, turned back or standing again', async () => {
+		const early = setup({ notSetUp: true });
+		expect(await turnedBack(early, [{ variantId: 'v1', gainINR: 0, costINR: 120 }])).toEqual([]);
+		const bill = { id: 'pe_9', number: 'PE/26-27/000009', voidedOn: '2026-11-27' };
+		await early.service.countGainRestored(bill, count.id, ctx, null);
+		expect(early.ledger.reverseByKey).not.toHaveBeenCalled();
+	});
+});
+
 describe('a gateway payment waits in its gateway’s own clearing (brief 26 revision 8)', () => {
 	const order = { id: 'ord_1', orderNumber: 'ST-1', shipsFromLocationId: 'loc_shop' } as never;
 	const paid = {
@@ -965,11 +1023,21 @@ describe('a payment whose month is shut', () => {
 			tdsINR: 0,
 			paidOn: '2026-10-14',
 		} as never;
-		await service.supplierPaid(payment, entry, ctx, 'adm_1', { bookOn: '2026-12-01', mayPostWhenClosed: true });
+		const stamp = { date: '2026-10-14', keyedLate: 42, kind: 'money' as const };
+		await service.supplierPaid(payment, entry, ctx, 'adm_1', {
+			bookOn: '2026-12-01',
+			mayPostWhenClosed: true,
+			stamp,
+		});
 		await service.supplierPaid(payment, entry, ctx, 'adm_1');
 		expect(posted().map((p: Record<string, unknown>) => [p['date'], p['late'], p['mayPostWhenClosed']])).toEqual([
 			['2026-10-14', { bookOn: '2026-12-01' }, true],
 			['2026-10-14', undefined, undefined],
+		]);
+		// How late it was keyed, and with whom, go with the entry; a payment no person typed says neither.
+		expect(posted().map((p: Record<string, unknown>) => [p['stamp'], p['about']])).toEqual([
+			[stamp, { party: 'Bose Textiles' }],
+			[undefined, undefined],
 		]);
 	});
 });

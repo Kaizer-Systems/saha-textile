@@ -23,6 +23,7 @@ import type { Observable } from 'rxjs';
 
 export const COUNTER_KEYS = {
 	here: ['counter', 'here'] as const,
+	quotes: ['counter', 'quote'] as const,
 	quote: (write: CounterQuoteWrite | null) => ['counter', 'quote', write] as const,
 	bill: (orderId: string) => ['counter', 'bill', orderId] as const,
 	summary: (query: CounterSummaryQuery | null) => ['counter', 'summary', query] as const,
@@ -50,6 +51,13 @@ export class CounterGateway {
 
 	quote(write: CounterQuoteWrite): Observable<CounterQuote> {
 		return this.http.post<CounterQuote>(this.api('quote'), write);
+	}
+
+	/** Whether a leaf of a paper book may be entered, and where it goes: its card says a refusal, not the global toast. */
+	leaf(write: CounterQuoteWrite): Observable<CounterQuote> {
+		return this.http.post<CounterQuote>(this.api('quote'), write, {
+			context: new HttpContext().set(QUIET_ERRORS, true),
+		});
 	}
 
 	sell(write: CounterSaleWrite): Observable<CounterSale> {

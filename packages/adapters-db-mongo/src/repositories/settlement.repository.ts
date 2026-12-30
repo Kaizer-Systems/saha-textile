@@ -200,10 +200,10 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return doc ? feeInvoiceOf(doc) : null;
 	}
 
-	async insertFeeInvoice(invoice: FeeInvoice): Promise<void> {
+	async insertFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = invoice;
 		try {
-			await FeeInvoiceModel.create([{ _id: id, ...rest }]);
+			await FeeInvoiceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000)
 				throw new Error('fee_invoice_month_taken', { cause: error });

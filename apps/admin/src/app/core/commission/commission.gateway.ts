@@ -197,6 +197,7 @@ const COMMISSION_PROBLEMS: Readonly<Record<string, string>> = {
 	commission_shop_twice: 'scm_err_commission_shop_twice',
 	commission_try_line_unpriced: 'scm_err_commission_try_line_unpriced',
 	commission_entry_exists: 'scm_err_commission_entry_exists',
+	commission_statement_none: 'scm_err_commission_statement_none',
 	commission_entry_changed: 'ret_problem_commission_entry_changed',
 	order_salesman_same: 'scm_err_order_salesman_same',
 	order_changed: 'scm_err_order_changed',

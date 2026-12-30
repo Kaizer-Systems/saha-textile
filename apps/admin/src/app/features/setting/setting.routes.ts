@@ -108,6 +108,13 @@ export default [
 		loadComponent: () => import('./document-numbering/document-numbering').then((m) => m.DocumentNumberingSettings),
 	},
 	{
+		// Date rules, version 2 (approved 2026-12-26): one paper invoice book's leaves, for whoever reads the settings or
+		// the accounts, or sells at the counter.
+		path: 'document-numbering/paper-book/:id',
+		data: asks(['setting.index', 'accounts.index', 'cash.count']),
+		loadComponent: () => import('./document-numbering/paper-book-leaves').then((m) => m.PaperBookLeaves),
+	},
+	{
 		// Cash boxes, notes and coins, and rules (accounts brief O1, owner-approved 2026-11-23).
 		path: 'cash-boxes',
 		data: asks('cash.settings'),

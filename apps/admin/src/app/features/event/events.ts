@@ -51,7 +51,7 @@ export class Events {
 			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{ title: 'name', dataField: 'name', holds: 'name', sortable: true },
 			{ title: 'type', dataField: 'type_label', holds: 'label' },
-			{ title: 'status', dataField: 'status_pill', holds: 'pill' },
+			{ title: 'status', dataField: 'status_pill', holds: 'pill', html: true },
 			{ title: 'starts_at_ist', dataField: 'starts_at', holds: 'date', sortable: true, sort_direction: 'desc' },
 			{ title: 'ends_at_ist', dataField: 'ends_at', holds: 'date', sortable: true },
 		],

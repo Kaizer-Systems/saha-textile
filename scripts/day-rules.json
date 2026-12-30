@@ -19,6 +19,8 @@
 		"smsHours.tryDay": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"payChange.joinedBefore": "Only the box asks for it: a try, or a filter, that stays on the screen. No writing route sends it.",
 		"booksView.asAt": "A balance is looked at on it, in the address of a page. No writing route sends it.",
+		"booksView.month": "A report on the books is read for it, in the address of a page. No writing route sends it.",
+		"purchaseDifference.billedOn": "The list of bills that differ is read by it, in its address. No writing route sends it.",
 		"feeInvoiceList.month": "The list of fee invoices is read by it, in its address. No writing route sends it.",
 		"gstr2b.month": "The month stands inside the portal's own 2B file: the service reads it there and judges it as the file comes in.",
 		"stockReport.asOn": "The stock reports are read on it, in their address. No writing route sends it.",
@@ -55,6 +57,13 @@
 			"payment.payment.receivedOn": "free: try",
 			"payment.payment.bookOn": "free: offered",
 			"payment.payment.abroad.firaDate": "free: try"
+		},
+		"POST /admin/counter/quote": {
+			"paper.day": "paperLeaf.day"
+		},
+		"POST /admin/counter/sales": {
+			"paper.day": "paperLeaf.day",
+			"paper.booksOn": "free: offered"
 		},
 		"POST /admin/orders": {
 			"orderedOn": "order.orderedOn",
@@ -189,7 +198,8 @@
 			"openingOn": "free: version"
 		},
 		"POST /admin/accounts/banks/transfer": {
-			"date": "bankTransfer.date"
+			"date": "bankTransfer.date",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/accounts/settlements/preview": {
 			"rows[].date": "free: try",
@@ -200,7 +210,8 @@
 			"rows[].salesDate": "settlement.salesDate"
 		},
 		"POST /admin/cash/sheets/:id/settle": {
-			"depositDate": "cashSheet.depositDate"
+			"depositDate": "cashSheet.depositDate",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/cash/petty": {
 			"gst.billDate": "petty.billDate"
@@ -293,7 +304,8 @@
 			"month": "feeInvoice.month"
 		},
 		"POST /admin/accounts/gst/returns/:id/set-off": {
-			"paidOn": "gstSetOff.paidOn"
+			"paidOn": "gstSetOff.paidOn",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/insights/charts": {
 			"spec.from": "free: view",
@@ -327,7 +339,8 @@
 		},
 		"POST /admin/accounts/tds/challans": {
 			"paidOn": "tdsChallan.paidOn",
-			"month": "tdsChallan.month"
+			"month": "tdsChallan.month",
+			"bookOn": "free: offered"
 		},
 		"POST /admin/locations": {
 			"biometricColumns.day": "free: column"
@@ -361,7 +374,8 @@
 			"columns.day": "free: column"
 		},
 		"POST /admin/payroll/increments/preview": {
-			"from": "free: try"
+			"from": "free: try",
+			"rows[].from": "free: try"
 		},
 		"POST /admin/payroll/employees/:id/revision/preview": {
 			"from": "free: try"
@@ -720,7 +734,16 @@
 			":month": "attendance.month"
 		},
 		"POST /admin/payroll/increments/accept": {
-			"from": "payChange.from"
+			"from": "payChange.from",
+			"rows[].from": "payChange.from"
+		},
+		"POST /admin/payroll/wage-notices/preview": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
+		},
+		"POST /admin/payroll/wage-notices": {
+			"dated": "payrollRules.noticeDated",
+			"from": "payrollRules.wagesFrom"
 		},
 		"POST /admin/attendance/me/leave/requests": {
 			"days[].day": "attendance.leaveDay"
@@ -862,6 +885,9 @@
 		"POST /admin/accounts/tds/receivable/:id/26as": {
 			"on": "tdsReceivable.in26asOn"
 		},
+		"POST /admin/accounts/tds/filings": {
+			"filedOn": "tdsFiling.filedOn"
+		},
 		"POST /admin/settings/inventory": {
 			"booksClosedUpTo": "inventory.booksClosedUpTo"
 		},
@@ -893,15 +919,12 @@
 		},
 		"POST /admin/payment-methods/:id/bank": {
 			"from": "paymentMethod.bankFrom"
+		},
+		"POST /admin/opening-stock": {
+			"rows[].receivedOn": "openingStock.receivedOn"
 		}
 	},
 	"toDo": {
-		"books": {
-			"work": "The books, purchases, suppliers, tax returns, assets and stock",
-			"routes": {
-				"POST /admin/opening-stock": ["rows[].receivedOn"]
-			}
-		},
 		"people": {
 			"work": "Payroll and attendance, the company, marketing, the pages of the shop, and Insights",
 			"routes": {}

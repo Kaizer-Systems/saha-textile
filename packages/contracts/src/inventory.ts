@@ -674,6 +674,24 @@ export const StockCountLine = z.object({
 	 * read while it waits for review or approval; null to a counter on a blind count, left out otherwise.
 	 */
 	movedAfter: z.number().int().nullable().optional(),
+	/**
+	 * The bills entered after this count whose goods were among the pieces it found over (developer, 26 Dec 2026): they
+	 * took those pieces' place, so the count's gain on them is turned back. The count's own figures stay as counted.
+	 * Copied values: the bill's number and days are kept as issued on purpose; a voided bill takes its row off in its own
+	 * transaction. `gainINR` is null for anyone without `stock.cost`.
+	 */
+	cameWith: z
+		.array(
+			z.object({
+				entryId: Id,
+				number: z.string(),
+				units: z.number().int().positive(),
+				goodsOn: IsoDay,
+				enteredOn: IsoDay,
+				gainINR: z.number().nonnegative().nullable(),
+			}),
+		)
+		.optional(),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 
@@ -840,6 +858,7 @@ export const OpeningStockRow = z.object({
 	sku: z.string().trim().max(80),
 	quantity: z.number(),
 	unitCostINR: z.number().nullable(),
+	/** The day the goods came, up to the day before the books start; null (left blank) means that day. */
 	receivedOn: IsoDay.nullable().default(null),
 	note: z.string().trim().max(200).default(''),
 });
@@ -873,10 +892,12 @@ export const OpeningStockCheckResult = z.object({
 		costMissing: z.number().int(),
 		unknownSku: z.number().int(),
 		alreadyHasStock: z.number().int(),
-		/** Quantity off the step or below 1, a received date after today, or the SKU twice. */
+		/** Quantity off the step or below 1, goods received once the books had started, or the SKU twice. */
 		invalid: z.number().int(),
 	}),
-	/** The number the load will get if posted now (OS/26-27/000001); a later post may take it first. */
+	/** The load's own day, the day before the books start: a row left blank was received by then. */
+	on: IsoDay,
+	/** The number the load will get if posted now (OS/25-26/000001), of the year of its own day; a later post may take it first. */
 	nextNumber: z.string(),
 });
 export type OpeningStockCheckResult = z.infer<typeof OpeningStockCheckResult>;

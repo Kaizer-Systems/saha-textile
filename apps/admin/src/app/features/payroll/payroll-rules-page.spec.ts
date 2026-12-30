@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { PayrollRulesPage, inForce, ruleRows, statesOf, toForm, toWrite } from './payroll-rules-page';
+import { WageNoticePopup } from './wage-notice-popup';
 
 /** Settings › Payroll rules (accounts brief S1): each rule as a dated version. */
 
@@ -100,6 +101,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const opened: Opened[] = [];
+	const notice = vi.fn();
 	const calls = {
 		rules: vi.fn(() => of([OLD, NEW])),
 		ptYearCap: vi.fn(() => of({ capINR: 2_500 })),
@@ -125,9 +127,11 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 			{
 				provide: NgbModal,
 				useValue: {
-					open: vi.fn((content: TemplateRef<unknown>) => {
+					open: vi.fn((content: TemplateRef<unknown> | typeof WageNoticePopup) => {
+						if (content === WageNoticePopup) return { componentInstance: { start: notice } };
+						const template = content as TemplateRef<unknown>;
 						const ref = { close: vi.fn(), dismiss: vi.fn() };
-						const view = content.createEmbeddedView({ $implicit: ref });
+						const view = template.createEmbeddedView({ $implicit: ref });
 						TestBed.inject(ApplicationRef).attachView(view);
 						view.detectChanges();
 						const holder = document.createElement('div');
@@ -143,7 +147,7 @@ function mount(gateway: Record<string, unknown> = {}, permissions = ['accounts.i
 	});
 	const fixture = TestBed.createComponent(PayrollRulesPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, calls };
+	return { fixture, page: fixture.componentInstance, notifier, invalidate, opened, notice, calls };
 }
 
 async function rules(gateway: Record<string, unknown> = {}, permissions?: string[]) {
@@ -315,5 +319,22 @@ describe('the payroll rules page (S1)', () => {
 	it('lets only someone who may lock the books add a version', async () => {
 		const { fixture } = await rules({}, ['accounts.index', 'accounts.edit']);
 		expect(fixture.nativeElement.querySelector('#rules_add')).toBeNull();
+	});
+
+	it('opens a minimum-wage notice on every version, for who may lock the books and see payroll', async () => {
+		const held = await rules();
+		expect(held.fixture.nativeElement.querySelector('#rules_wage_notice')).toBeNull();
+		const { fixture, notice } = await rules({}, ['accounts.lock', 'payroll.index']);
+		const button = fixture.nativeElement.querySelector('#rules_wage_notice') as HTMLButtonElement;
+		expect([button.textContent?.trim(), button.disabled]).toEqual(['wn_add', false]);
+		button.click();
+		await vi.waitFor(() => expect(notice).toHaveBeenCalledWith([OLD, NEW]));
+		// Nothing was read: no list to start from, and none is made up.
+		const empty = await rules({ rules: vi.fn(() => throwError(() => new Error('down'))) }, [
+			'accounts.lock',
+			'payroll.index',
+		]);
+		await empty.page.addWageNotice();
+		expect(empty.notice).toHaveBeenCalledWith([]);
 	});
 });

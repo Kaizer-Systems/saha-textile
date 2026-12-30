@@ -178,6 +178,11 @@
 						<small class="text-muted d-block">
 							{{ 'gstr2b_from_month' | transloco: { month: monthWords(row.fromMonth) } }}
 						</small>
+						} @if (row.creditFrom; as from) {
+						<small class="text-muted d-block text-wrap">
+							{{ 'gstr2b_goods_came' | transloco: { day: day(from), month: monthWords(from.slice(0, 7)) }
+							}}
+						</small>
 						} @if (row.result !== 'matched') {
 						<small class="text-muted d-block">{{ 'gstr2b_hint_' + row.result | transloco }}</small>
 						} @if (row.pair && row.kind === 'credit') { @if (row.pair.claimed; as claimed) {

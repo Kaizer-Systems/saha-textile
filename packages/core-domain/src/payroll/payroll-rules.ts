@@ -1,14 +1,15 @@
 import type { CommissionEarningCounts } from '@saha-textile/contracts';
 
 import { wagesWithCommission } from './commission-earning';
+import { pfShares, type PfMonth } from './pf-shares';
 
 /**
  * Payroll (accounts brief S). Pure: a month's pay for one person from their salary structure, paid days and the payroll
  * rules in force (each a dated version, so a law change never alters a past payslip). Money is paise; payroll amounts
  * are whole rupees.
  *
- * - PF: 12% of PF wages up to ₹15,000 a month, from the employee and the employer (employer: EPS 8.33% up to ₹1,250,
- *   the rest to EPF).
+ * - PF: 12% of PF wages within the ceiling in force, from the employee and the employer (employer: EPS 8.33% within its
+ *   own most, the rest to EPF); a month whose ceiling changes inside it is worked in parts (`pf-shares.ts`).
  * - ESI: 0.75% from the employee and 3.25% from the employer while gross pay is ₹21,000 or less, rounded up.
  * - Professional tax by the State's monthly slab.
  * - Labour Codes: when basic and DA are under half of the pay, the shortfall counts as wages for PF (and gratuity, bonus).
@@ -105,6 +106,8 @@ export interface PayInput {
 	advanceDuePaise: number;
 	tdsPaise: number;
 	rules: PayrollRules;
+	/** The month's PF ceilings when one starts inside it; the rules' own ceiling for the whole month when absent. */
+	pfMonth?: PfMonth;
 	/** Professional tax on the month's gross by the person's State (brief 25 ST2); the rules' slabs when absent. */
 	ptFor?: (grossPaise: number) => number;
 	/**
@@ -125,6 +128,8 @@ export interface PayInput {
 export interface PayResult {
 	grossPaise: number;
 	pfWagesPaise: number;
+	/** The PF wages within the ceiling, which the contributions were worked on; nothing with PF off. */
+	pfBasePaise: number;
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
@@ -157,10 +162,7 @@ export function monthPay(input: PayInput): PayResult {
 			!!counts?.pfWages,
 			!!counts?.halfPayAddBack,
 		) + (input.arrears?.pfWagesPaise ?? 0);
-	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
-	const pfEmployeePaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
-	const epsPaise = input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0;
-	const pfEmployerPaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
+	const pf = pfShares(input.pfOn ? pfWagesPaise : 0, r, input.pfMonth);
 	// Cover is judged on the full month's salary, however few of its days are paid: a month cut short never brings
 	// anyone under the limit. Brief 26 N6: extra-day pay, arrears and commission are wages for the contribution but
 	// don't take a person out of ESI.
@@ -180,16 +182,17 @@ export function monthPay(input: PayInput): PayResult {
 	const ptGross = counts && !counts.pt ? grossPaise - commission : grossPaise;
 	const ptPaise = ptGross <= 0 ? 0 : input.ptFor ? input.ptFor(ptGross) : professionalTax(ptGross, r.ptSlabs);
 	const tdsPaise = Math.min(input.tdsPaise, grossPaise);
-	const statutory = pfEmployeePaise + esiEmployeePaise + ptPaise + tdsPaise;
+	const statutory = pf.employeePaise + esiEmployeePaise + ptPaise + tdsPaise;
 	const room = Math.max(0, Math.floor((grossPaise * r.maxDeductionPct) / 100) - statutory);
 	// Whole rupees, rounded down so the recovery never goes past the limit.
 	const advancePaise = Math.floor(Math.min(input.advanceDuePaise, room) / 100) * 100;
 	return {
 		grossPaise,
 		pfWagesPaise,
-		pfEmployeePaise,
-		pfEmployerPaise,
-		epsPaise,
+		pfBasePaise: pf.basePaise,
+		pfEmployeePaise: pf.employeePaise,
+		pfEmployerPaise: pf.employerPaise,
+		epsPaise: pf.epsPaise,
 		esiEmployeePaise,
 		esiEmployerPaise,
 		ptPaise,

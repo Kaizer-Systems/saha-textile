@@ -398,6 +398,28 @@ describe('Edit payslip (PE1, PE2)', () => {
 		expect(page.edits().heads).toEqual({ hra: 70_000 });
 	});
 
+	it('works September 2026, when the PF ceiling rose on the 17th, in two parts as the run does', async () => {
+		const versions = [
+			version(),
+			version({ id: 'v6', from: '2026-09-17', pfWageCapPaise: 2_500_000, epsCapPaise: 208_300 }),
+		];
+		const september = (over: Record<string, unknown> = {}) =>
+			editing({
+				versions,
+				params: { month: '2026-09', employeeId: 'e1' },
+				run: { month: '2026-09', status: 'draft', rows: [row({ pfBasePaise: 1_000_000, ...over })] },
+			});
+		const all = await september();
+		expect(rulesOf(row({ pfBasePaise: 1_000_000 })).pfBasePaise).toBe(1_000_000);
+		await all.enter(all.find('#pe_line_basic'), '20000');
+		// (15,000 × 16 + 20,000 × 14) ÷ 30 = ₹17,333.33, and 12% of it.
+		expect(all.page.lines()).toMatchObject({ pfBasePaise: 1_733_333, pfEmployeePaise: 208_000, epsPaise: 144_400 });
+		// Employed from the 20th only: within the whole ₹25,000.
+		const joiner = await september({ employed: { joinedOn: '2026-09-20', leftOn: null } });
+		await joiner.enter(joiner.find('#pe_line_basic'), '20000');
+		expect(joiner.page.lines()).toMatchObject({ pfBasePaise: 2_000_000, pfEmployeePaise: 240_000 });
+	});
+
 	it('keeps the run’s arrears, extra-day pay and welfare fund, and adds a one-off line to that payslip (payfix)', async () => {
 		// ₹3,000 of arrears (₹2,000 of them PF wages), ₹666.67 for an extra day and ₹3 of welfare fund, as the run made
 		// them: ESI on the ₹23,666.67, judged on the month's own ₹20,000.

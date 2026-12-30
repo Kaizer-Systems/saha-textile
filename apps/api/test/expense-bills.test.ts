@@ -165,6 +165,9 @@ function build(options: Options = {}) {
 		reverseByKey: vi.fn(async (_key: string, _undo: unknown, _context: unknown, _by: string | null) => ({
 			id: 'jv_10',
 		})),
+		// No entry of the bill's own is kept here: it stands on the bill's day.
+		voucherByKey: vi.fn(async (_key: string, _context?: unknown) => null),
+		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
 	};
 	const company = { listRegistrations: vi.fn(async () => REGISTRATIONS) };
@@ -428,6 +431,8 @@ describe('posting a bill (EB1)', () => {
 				narration: 'Expense bill EB/26-27/000003 (KR/1123)',
 				source: { type: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003' },
 				idempotencyKey: 'expenseBill:eb_1',
+				stamp: { date: '2026-11-20', keyedLate: 5, kind: 'supplierBills' },
+				about: { party: bill().supplierName },
 				lines: expenseBillPosting(bill()),
 				mayPostWhenClosed: false,
 			},
@@ -443,6 +448,12 @@ describe('posting a bill (EB1)', () => {
 			updatedAt: at,
 		});
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
+	});
+
+	it('hands the books no day of its own when the fee invoice it was made from is listed with that day', async () => {
+		const { service, ledger } = build();
+		await service.post('eb_1', ca, now, { bookOn: null, dayListed: true });
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-11-20', stamp: null });
 	});
 
 	it('posts as no one when no one is signed in, and refuses a bill already posted', async () => {
@@ -564,6 +575,9 @@ describe('paying a bill (EB2)', () => {
 				],
 				source: { type: 'paymentVoucher', id: voucher.id, number: 'SP/26-27/000011' },
 				idempotencyKey: `paymentVoucher:${voucher.id}`,
+				// Paid the day before it was entered: the books' own line of the log says so.
+				stamp: { date: '2026-11-24', keyedLate: 1, kind: 'money' },
+				about: { party: 'Kolkata Rentals' },
 				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
@@ -599,14 +613,18 @@ describe('paying a bill (EB2)', () => {
 			updatedAt: at,
 		});
 		expect(bills.save.mock.calls[0]?.slice(1)).toEqual([2, { session: 'tx' }]);
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'paymentVoucher.issue', 'paymentVoucher', voucher.id, [], {
-			number: 'SP/26-27/000011',
-			against: 'EB/26-27/000003',
-			// Paid the day before it was entered.
-			date: '2026-11-24',
-			keyedLate: 1,
-			lateKind: 'money',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'paymentVoucher.issue',
+			'paymentVoucher',
+			voucher.id,
+			[],
+			{
+				number: 'SP/26-27/000011',
+				against: 'EB/26-27/000003',
+			},
+			{ session: 'tx' },
+		);
 	});
 
 	it('pays in cash from the cash role without reading the banks, as no one when no one is signed in', async () => {
@@ -654,7 +672,7 @@ describe('paying a bill (EB2)', () => {
 		).rejects.toMatchObject(refusal('payment_needs_a_bank_ledger'));
 	});
 
-	it('refuses a bill not posted, one changed since, more than is owed, a day ahead, or a day before the bill', async () => {
+	it('refuses a bill not posted, one changed since, more than is owed, or a day ahead', async () => {
 		const refused = async (stored: ExpenseBill, write: unknown) =>
 			build({ stored, chart: ONE_BANK }).service.pay('eb_1', write as never, ca, now);
 		await expect(refused(bill(), pay())).rejects.toBeInstanceOf(ConflictException);
@@ -665,11 +683,44 @@ describe('paying a bill (EB2)', () => {
 		await expect(refused(POSTED(), pay({ paidOn: '2026-11-26' }))).rejects.toMatchObject(
 			dayRefusal('paid_in_future'),
 		);
-		await expect(refused(POSTED(), pay({ paidOn: '2026-11-19' }))).rejects.toMatchObject(
-			dayRefusal('expense_bill_paid_before_bill'),
-		);
-		// Paid on the bill's own day: allowed.
-		expect((await refused(POSTED(), pay({ paidOn: '2026-11-20' }))).voucher.date).toBe('2026-11-20');
+	});
+
+	it('is an advance when the money left before the bill’s day, set against the bill on that day', async () => {
+		const sent = async (over: Record<string, unknown>, tdsINR?: number) => {
+			const { service, ledger } = build({ stored: POSTED(), chart: ONE_BANK, tdsINR });
+			const { bill: paid, voucher } = await service.pay('eb_1', pay(over), ca, now);
+			const request = ledger.post.mock.calls[0]?.[0] as { date: string; lines: unknown[]; then?: object };
+			return { request, voucher, paid, ledger };
+		};
+		const before = await sent({ paidOn: '2026-11-19', amountINR: 11_600, tds: { key: 'rent_building' } }, 2_000);
+		expect(before.request).toMatchObject({
+			date: '2026-11-19',
+			lines: [
+				{ ledger: { id: 'led_advances_to_suppliers' }, debitPaise: 13_600_00, locationId: 'loc_bar' },
+				{ ledger: { id: 'led_hdfc' }, creditPaise: 11_600_00, locationId: 'loc_bar' },
+				{ ledger: { role: 'tds_payable' }, creditPaise: 2_000_00, locationId: 'loc_bar' },
+			],
+			then: {
+				date: '2026-11-20',
+				narration: 'Paid ahead on 2026-11-19, set against EB/26-27/000003 · Kolkata Rentals',
+				lines: [
+					{ ledger: { role: 'creditors_control' }, debitPaise: 13_600_00, locationId: 'loc_bar' },
+					{ ledger: { id: 'led_advances_to_suppliers' }, creditPaise: 13_600_00, locationId: 'loc_bar' },
+				],
+			},
+		});
+		// The voucher and the bill are what they are for a payment on any other day.
+		expect(before.voucher).toMatchObject({ date: '2026-11-19', amountINR: 11_600, tdsINR: 2_000 });
+		expect(before.paid.paidINR).toBe(23_600);
+		expect(before.ledger.voucherByKey).toHaveBeenCalledWith('expenseBill:eb_1', { session: 'tx' });
+		// On the bill's own day the supplier is paid, and nothing is held as an advance.
+		const same = await sent({ paidOn: '2026-11-20' });
+		expect(same.request).toMatchObject({
+			date: '2026-11-20',
+			lines: [{ ledger: { role: 'creditors_control' } }, {}],
+		});
+		expect(same.request).not.toHaveProperty('then');
+		expect(same.ledger.ensureRoleLedger).not.toHaveBeenCalled();
 	});
 
 	it('lists the payment vouchers that paid a bill', async () => {

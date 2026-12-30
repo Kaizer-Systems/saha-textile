@@ -79,7 +79,7 @@ export interface SettlementRepository {
 	feeInvoices(month?: string): Promise<FeeInvoice[]>;
 	feeInvoice(id: string): Promise<FeeInvoice | null>;
 	/** Refused with `fee_invoice_month_taken` when the provider's month has one already. */
-	insertFeeInvoice(invoice: FeeInvoice): Promise<void>;
+	insertFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void>;
 	saveFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void>;
 	/**
 	 * NB-01: saves a fee invoice whose match was undone, only while it is still matched on the run read (`run`). False

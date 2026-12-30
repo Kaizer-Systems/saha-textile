@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
 	type DateFieldId,
+	type DateStamp,
 	GovCorrection,
 	type GovCorrectionDecision,
 	type GovCorrectionDecisionWrite,
@@ -65,7 +66,6 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { appealFacts, decidedFacts, demandPaidFacts, orderedFacts } from '../date-rules/records-books';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -204,7 +204,7 @@ export class GovCorrectionsService {
 
 	private async found(id: string): Promise<GovCorrection> {
 		const correction = await this.register.get(id);
-		if (!correction) throw new NotFoundException('gov_correction_not_found');
+		if (!correction) throw new NotFoundException(accountsRefusal('gov_correction_not_found'));
 		return correction;
 	}
 
@@ -453,7 +453,14 @@ export class GovCorrectionsService {
 	/** Posts a step's lines at the correction's location, in its transaction; the lines as posted, with their ledgers. */
 	private async post(
 		correction: GovCorrection,
-		step: { date: string; narration: string; key: string; lines: readonly GovCorrectionPostingLine[] },
+		step: {
+			date: string;
+			narration: string;
+			key: string;
+			lines: readonly GovCorrectionPostingLine[];
+			/** The day typed and how late, of a payment. */
+			stamp?: DateStamp | null;
+		},
 		context: TransactionContext,
 		actor: string | null,
 		/** A-22: the signed-in person may post into a month closed for staff. */
@@ -472,6 +479,7 @@ export class GovCorrectionsService {
 				})),
 				source: { type: ENTITY, id: correction.id, number: correction.number },
 				idempotencyKey: `${ENTITY}:${correction.id}:${step.key}`,
+				stamp: step.stamp ?? null,
 				mayPostWhenClosed: mayPost,
 			},
 			context,
@@ -524,7 +532,7 @@ export class GovCorrectionsService {
 		return this.tx.withTransaction(async (context) => {
 			const posted = await this.post(
 				correction,
-				{ date: write.paidOn, narration, key: paymentId, lines },
+				{ date: write.paidOn, narration, key: paymentId, lines, stamp },
 				context,
 				actor,
 				mayPostWhenClosed(principal),
@@ -560,18 +568,15 @@ export class GovCorrectionsService {
 				saved.status === correction.status
 					? []
 					: [{ field: 'status', before: correction.status, after: saved.status }],
-				stamped(
-					{
-						kind: write.kind,
-						against,
-						on: write.paidOn,
-						challan: write.challan,
-						totalPaise: splitTotal(write.split),
-						refundInterestPaise: write.refundInterestPaise,
-						journalNumber: posted.voucher.number,
-					},
-					stamp,
-				),
+				{
+					kind: write.kind,
+					against,
+					on: write.paidOn,
+					challan: write.challan,
+					totalPaise: splitTotal(write.split),
+					refundInterestPaise: write.refundInterestPaise,
+					journalNumber: posted.voucher.number,
+				},
 			);
 			return rowOf(saved);
 		});

@@ -35,11 +35,15 @@ import type {
 } from '@saha-textile/contracts';
 
 /** The refusals of a books start day, each with words of its own; any other failure keeps the page's general line. */
-const BOOKS_START_REFUSALS: readonly string[] = [
+const COMPANY_REFUSALS: readonly string[] = [
 	'books_start_needed',
 	'books_start_after_first_entry',
 	'books_start_earlier_super_admin',
+	'books_start_opening_received',
 	'company_profile_changed',
+	'company_profile_needed',
+	'company_edit_needed',
+	'kind_locked_books_exist',
 ];
 
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
@@ -161,9 +165,10 @@ export class CompanyProfileSettings {
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
 		const code = apiProblem(error, '');
-		if (!BOOKS_START_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
-		const { first } = apiIssueParams(error);
-		return this.transloco.translate(`co_problem_${code}`, { first: first ? shortDate(String(first)) : '' });
+		if (!COMPANY_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		const { first, from, count } = apiIssueParams(error);
+		const day = (on: unknown) => (on ? shortDate(String(on)) : '');
+		return this.transloco.translate(`co_problem_${code}`, { first: day(first), from: day(from), count });
 	}
 
 	/** Confirms the day the books start as it stands; another day is confirmed by saving it. */

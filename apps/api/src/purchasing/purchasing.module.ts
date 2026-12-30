@@ -3,12 +3,15 @@ import { Module } from '@nestjs/common';
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { CashModule } from '../cash/cash.module';
+import { CompanyModule } from '../company/company.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
 import { BillRegisterModule } from './bill-register';
+import { FoundPieces } from './found-pieces.service';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
+import { CountAgainController, LateReceipts } from './late-receipts';
 import { OpeningStockBooks } from './opening-stock-books';
 import { OpeningStockService } from './opening-stock.service';
 import {
@@ -20,7 +23,9 @@ import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseEntryBuilder } from './purchase-entry-builder';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
+import { PurchaseTwoPlacesReader } from './purchase-two-places';
 import { DocumentsModule } from '../documents/documents.module';
+import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -77,7 +82,11 @@ import { SuppliersService } from './suppliers.service';
 		BillRegisterModule,
 		// The cash a payment leaves, and the limit on cash to one person in a day.
 		CashModule,
+		// The day opening stock stands on follows the books' start.
+		CompanyModule,
 		DateRulesModule,
+		// The return that claimed a bill's credit (`CreditReturns`).
+		GstModule,
 	],
 	controllers: [
 		SuppliersController,
@@ -93,6 +102,7 @@ import { SuppliersService } from './suppliers.service';
 		StockAdjustmentPagesController,
 		StockCountsController,
 		StockCountUndoController,
+		CountAgainController,
 		OpeningStockController,
 		StockReportsController,
 		InventorySettingsController,
@@ -105,6 +115,7 @@ import { SuppliersService } from './suppliers.service';
 		SuppliersService,
 		PurchaseItemsService,
 		PurchaseLocations,
+		PurchaseTwoPlacesReader,
 		SupplierBills,
 		PurchaseEntryBuilder,
 		PurchaseEntriesService,
@@ -116,9 +127,11 @@ import { SuppliersService } from './suppliers.service';
 		PurchasingPrints,
 		StockPrints,
 		StockWriter,
+		FoundPieces,
 		StockService,
 		StockCountsService,
 		StockCountUndoService,
+		LateReceipts,
 		StockApprovalsService,
 		OpeningStockService,
 		OpeningStockBooks,
@@ -126,6 +139,6 @@ import { SuppliersService } from './suppliers.service';
 		InventorySettingsService,
 		ShopDetailsService,
 	],
-	exports: [ShopDetailsService, PurchaseEntriesService],
+	exports: [ShopDetailsService, PurchaseEntriesService, FoundPieces],
 })
 export class PurchasingModule {}

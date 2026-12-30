@@ -30,6 +30,9 @@ import type {
 type Action = 'partB' | 'extend' | 'cancel';
 type Move = 'road' | 'rail' | 'air' | 'ship';
 
+/** A refusal whose words are not under its own code: the system's own, whose sentence follows the colon. */
+const EWB_NAMED: Readonly<Record<string, string>> = { ewb_refused: 'ewb_problem_refused' };
+
 /** "3 Dec, 11:59 pm", India time, the way the portal counts the day. */
 export function ewbWhen(iso: string | null | undefined): string {
 	if (!iso) return '';
@@ -277,9 +280,10 @@ export class EWayBillActionsView {
 
 	/** A refusal in words: a closed action names why, the system's own refusal keeps its words. */
 	problemText(code: string): string {
-		const [head, rest = ''] = code.split(/:(.*)/s);
-		if (head === 'ewb_refused') return this.transloco.translate('ewb_problem_refused', { message: rest });
-		if (head?.endsWith('_closed')) return this.transloco.translate(`ewb_why_${rest}`);
+		const [head = '', rest = ''] = code.split(/:(.*)/s);
+		const named = EWB_NAMED[head];
+		if (named) return this.transloco.translate(named, { message: rest });
+		if (head.endsWith('_closed')) return this.transloco.translate(`ewb_why_${rest}`);
 		const key = `ewb_problem_${head}`;
 		const text = this.transloco.translate(key);
 		// A field the server refused without a code of its own (an empty place, a number too long).

@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
+import { dayInWords, indianDay, pickDay } from './date-box';
 import { ADMIN, expect, test } from './support';
 
 /**
@@ -264,8 +265,13 @@ test.describe('the admin Inbox', () => {
 		await page.locator('#inbox_search_options').click();
 		await page.locator('#inbox_search_from').fill('priya');
 		await page.locator('label[for="inbox_search_attachment"]').click();
+		// The calendar lies on the page itself; a day picked in it leaves the options open, with what they say.
+		const day = page.locator('#inbox_search_date');
+		await pickDay(page, day, indianDay(-1));
+		await expect(day).toHaveValue(new RegExp(dayInWords(indianDay(-1)).slice('Fri, '.length)));
+		await expect(page.locator('#inbox_search_from')).toHaveValue('priya');
 		await page.locator('#inbox_search_go').click();
-		await expect(page).toHaveURL(/q=from(:|%3A)priya(%20|\+)has(:|%3A)attachment/);
+		await expect(page).toHaveURL(/q=from(:|%3A)priya(%20|\+)after(:|%3A)\S+(%20|\+)has(:|%3A)attachment/);
 		await expect(page.locator('#inbox_status')).toContainText('Results for');
 	});
 

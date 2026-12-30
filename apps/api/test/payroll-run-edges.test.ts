@@ -266,6 +266,7 @@ describe('a login is one person’s', () => {
 				targetUserId: 'usr_new',
 				entityId: saved.id,
 			}),
+			undefined,
 		);
 	});
 });

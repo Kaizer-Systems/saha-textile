@@ -132,6 +132,7 @@ function creditNote(spec: Spec & { invoiceId: string }, undoneBy: string | null 
 		...place,
 		...m,
 		buyerAsked: null,
+		commercial: false,
 		lines: noteLines(m.lines),
 		id: spec.id,
 		number: spec.number,
@@ -165,6 +166,7 @@ function debitNote(spec: Spec & { creditNoteId: string; invoiceId: string }): De
 	return {
 		...place,
 		...m,
+		commercial: false,
 		// Undoing a goods return: the lines keep where the pieces had gone.
 		lines: noteLines(m.lines).map((line) => ({ ...line, outcome: 'restock' as const })),
 		id: spec.id,

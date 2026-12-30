@@ -175,10 +175,10 @@ describe('the welcome coupon mark (consent brief, 23 Dec 2026)', () => {
 		expect(steps.slice(3)).toEqual(['begin', 'clear:system', 'save:true']);
 	});
 
-	it('saves an ordinary coupon without a transaction, and one without a transaction store as before', async () => {
+	it('leaves the mark where it is for an ordinary coupon, and saves one without a transaction store as well', async () => {
 		const { svc, steps } = withTransactions();
 		await svc.create(write, 'adm');
-		expect(steps).toEqual(['save:false']);
+		expect(steps).toEqual(['begin', 'save:false']);
 		const plain = setup();
 		expect((await plain.svc.create(welcome, 'adm')).newsletterWelcome).toBe(true);
 	});

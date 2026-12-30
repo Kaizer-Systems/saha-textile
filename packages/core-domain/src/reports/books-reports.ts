@@ -3,6 +3,7 @@
  */
 import type {
 	BusinessSetOffShare,
+	DateLateKind,
 	ExpenseBill,
 	PartyOpening,
 	PaymentVoucher,
@@ -12,6 +13,7 @@ import type {
 	SupplierPayment,
 } from '@saha-textile/contracts';
 
+import { isKeyedLate, type LateLevels } from '../date-rules/keyed-late';
 import { voucherSettledINR } from '../ledger/expense-bills';
 import { openingDueOn } from '../ledger/party-openings';
 import { istDay } from '../purchasing/fiscal-year';
@@ -362,10 +364,14 @@ export function isBooksAudit(entry: Pick<AuditLike, 'action'>): boolean {
 
 /**
  * U8's chips an entry falls under: cancelled (cancel, void, reverse), unlocks (a period lock made looser, or a GST filing
- * taken back), take-overs, edits (update, edit, save), backdated (dated before the day it was made, in India), and
- * anything a super admin did.
+ * taken back), take-overs, edits (update, edit, save), backdated (keyed later than the level of its kind in Settings ›
+ * Date rules; a kind with no level: dated before the day it was made, in India), and anything a super admin did.
  */
-export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<string>): AuditCategory[] {
+export function auditCategories(
+	entry: AuditLike,
+	superAdmins: ReadonlySet<string>,
+	levels: Readonly<LateLevels>,
+): AuditCategory[] {
 	const out: AuditCategory[] = [];
 	const action = entry.action;
 	if (/cancel|void|reverse/.test(action)) out.push('cancelled');
@@ -379,9 +385,11 @@ export function auditCategories(entry: AuditLike, superAdmins: ReadonlySet<strin
 		out.push('unlocks');
 	if (action.includes('take_over')) out.push('takeovers');
 	if (/\.(update|edit|save)$/.test(action) || action.endsWith('_template.edit')) out.push('edits');
-	const dated = entry.metadata['date'];
-	if (entry.metadata['backdated'] === true || (typeof dated === 'string' && dated < istDay(entry.createdAt)))
-		out.push('backdated');
+	const { date: dated, backdated, keyedLate, lateKind } = entry.metadata;
+	const late = lateKind
+		? isKeyedLate({ action, keyedLate: Number(keyedLate), kind: lateKind as DateLateKind }, levels)
+		: typeof dated === 'string' && dated < istDay(entry.createdAt);
+	if (backdated === true || late) out.push('backdated');
 	if (entry.actorUserId && superAdmins.has(entry.actorUserId)) out.push('superAdmin');
 	return out;
 }

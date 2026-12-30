@@ -3,7 +3,7 @@ title: Release steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - apps/api/src/infra/cluster/release-lease.ts
@@ -19,6 +19,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/release/refund-money-check.ts
     - packages/adapters-db-mongo/src/release/invoiced-line-key.ts
     - packages/adapters-db-mongo/src/release/order-to-invoice-check.ts
+    - packages/adapters-db-mongo/src/release/opening-stock-day.ts
     - packages/adapters-db-mongo/src/models/guarded-indexes.ts
     - docker/production/bin/deploy.sh
     - package.json
@@ -40,6 +41,7 @@ One runner does every refresh a release needs, in order, before the new apps tak
 | Refunds tie with payments (`refund-money-check`)     | every release | Lists the orders whose refunds do not tie with their payments. Changes nothing and never stops the release (see below).                                                                                                                        |
 | One tax invoice per order line (`invoiced-line-key`) | when changed  | Builds the unique key that keeps an order line to one issued tax invoice, only once no line is on two. Lines that are get listed for a person and the release goes on without the key (see below). Never changes an invoice.                   |
 | Orders under way (`order-to-invoice-check`)          | every release | Lists the orders under way that need a person's look before they leave. Changes nothing and never stops the release (see below).                                                                                                               |
+| Opening stock’s day (`opening-stock-day`)            | once          | Counts the opening stock that still stands on the day it was keyed, and moves it to the day before the books start once a person asks for it with `--opening-stock-day` (see below).                                                           |
 | Law rule sets and templates (`accounts-templates`)   | every release | Installs new law rule sets and newer law versions that change no recorded document; leaves the others waiting for a person (see [How rule sets and templates install](../accounts/accounts-templates.md#how-rule-sets-and-templates-install)). |
 | Postal places (`postal-places`)                      | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                                                                                                                                                          |
 | Search index (`search-index`)                        | every release | See [Search index](../backend/search-index.md#search-at-release-time).                                                                                                                                                                         |
@@ -122,7 +124,12 @@ The file holds every migration. The ones below bring stored data to rules that o
 | `0138-tds-challans-by-line`                                                                                                         | Builds the guarded key `tds_challan_month_section_line_cin` and then drops the one it replaces (`tds_challan_month_section_cin`), so one bank challan can be recorded for each line of a section it paid. Names each standing challan recorded for a section as a whole whose line is not certain, with the deductions it was matched to, for a person to undo and record on its row. Changes no challan, deduction or voucher ([TDS](../accounts/tds.md#the-challan-of-a-deduction))                                                                                                                                                                                                                              |
 | `0139-staff-advances-off-their-entries`                                                                                             | Changes nothing: names, for a person, each staff advance that stands while its entry in the books was reversed or changed to another amount on the voucher page, by the entry's number, day and amount. An advance never given is undone on Payroll › Advances and loans ([Undoing an advance](../payroll/employees-and-pay.md#undoing-an-advance)); a changed amount is put right in **Advance still owed** on Payroll › Employees                                                                                                                                                                                                                                                                                |
 | `0140-counter-phones-as-numbers`                                                                                                    | Reads the buyer's phone of each older counter bill, saved as it was typed, as a number with its country's code, as the counter saves it ([the counter](../accounts/counter.md#the-buyers-phone)), and puts the bill's search words right. A phone that can't be read as a number stays as typed, and its bill is named by its order number for a person to look at. Changes nothing else of an order                                                                                                                                                                                                                                                                                                               |
-| `0146-policies-without-paypal-share`                                                                                                | Puts new lines about orders paid through PayPal on the Refund & Returns and Shipping Policy pages, in English and Bengali: they say what a customer gets back, without naming the 6% in PayPal prices. Only a line that still reads as `0019-wallet-refund-policy` wrote it is replaced; the rest of a page stays as staff wrote it, and one that still names a 6% is named in the step's result, for a person to read. The version replaced is kept                                                                                                                                                                                                                                                            |
+| `0146-policies-without-paypal-share`                                                                                                | Puts new lines about orders paid through PayPal on the Refund & Returns and Shipping Policy pages, in English and Bengali: they say what a customer gets back, without naming the 6% in PayPal prices. Only a line that still reads as `0019-wallet-refund-policy` wrote it is replaced; the rest of a page stays as staff wrote it, and one that still names a 6% is named in the step's result, for a person to read. The version replaced is kept                                                                                                                                                                                                                                                               |
+| `0147-pf-ceiling-in-payroll-rules`                                                                                                  | Brings the PF wage ceiling in force from 17 September 2026 (₹25,000 a month, at most ₹2,083 to the pension scheme) to the company's own [payroll rules](../accounts/payroll-rules.md): a version from that day, copied from the one in force, when that one still holds ₹15,000 and ₹1,250. A later version on those figures is put right when no approved payroll has used it. One that was used, or that holds a lower ceiling somebody typed, is only named, in the step's result and in Governance › Audit. Changes no payroll, payslip or voucher: an approved month keeps its figures, and a draft is prepared again before it is approved                                                                   |
+| `0148-challans-in-no-return`                                                                                                        | Puts the delivery challan of a parcel that was keyed after its month's GSTR-1 was closed into the first GSTR-1 of the GSTIN that is still open: such a challan was in no table 13 ([A sale entered late](../accounts/gst-returns.md#a-sale-entered-late)). Each is named with its month. One goes into none when the last day for a paper entered late has passed, and is named for the accountant. No challan, number, parcel or return changes; a draft that gets one says that its figures changed, and is prepared again                                                                                                                                                                                       |
+| `0149-categories-under-moved-parents`                                                                                               | Puts right the line of parents of each category that says something else than its parent does: those under a category given another parent went on taking the delivery charges, zone prices and sales of the parent the branch had left ([What a save does](../admin/catalogue-setup.md#what-a-save-does)). Prices change with it: each one is named with its old and new line, and with how many of its live products pay something else. Circles, missing parents, and places in the menu that are wrong or under a deleted category are only named, for a person to decide                                                                                                                                      |
+
+`pnpm --filter @saha-textile/adapters-db-mongo category:places -- --dry-run` says what `0149-categories-under-moved-parents` would change, with the same counts, and writes nothing.
 
 The other steps write what a feature starts from, or fit stored settings to it:
 
@@ -164,6 +171,25 @@ These three steps read and report. None of them changes an order, a payment or a
 
 **Orders under way.** The step lists two kinds of order, the first 20 of each by number: paid orders with pieces that have no location to go from (assign one, and the stock-out note is made), and packed or part-shipped orders with pieces that were never on a stock-out note (those pieces are sold and invoiced as their parcel leaves).
 
+### Opening stock’s day
+
+Opening stock stands on the day before the books start: the load, its stock moves and its cost layers ([Opening stock](../admin/purchases-and-stock.md#opening-stock)). A load keyed before loads had a day of their own still stands on the day it was keyed. This step moves such loads, and only when a person asks.
+
+A release says what the step would do and changes nothing: how many loads and items move, to which day, how many items had no received day of their own, and which items have a received day after that day. It waits while Settings › Company has no day the books start, while that day is not confirmed, and once the first year of the books is closed.
+
+To move them, a person:
+
+1. Takes a backup of the database.
+2. Reads what the last run of the release steps said about the step.
+3. Runs the release steps once with `--opening-stock-day`.
+
+Each load then moves in a transaction of its own, with an `openingStock.dated` row in Governance › Audit. Its number stays.
+
+- **An item left blank** took the keying day as its received day. It gets the day before the books start, so those pieces become the oldest the shop has of the item. What was sold from them already stays as it is; only later sales see the new order.
+- **A received day typed after that day** stays as typed and is listed by SKU, the first 20 of them. Goods that came once the books had started belong on a purchase entry.
+
+A second run finds nothing to move. If someone moves the books' start while the step runs, it stops with "run the release steps again"; the loads done by then have moved with the start.
+
 ### Postal places
 
 The Insights order globe places orders with the `postalPlaces` reference. A deploy loads it from the environment's own Spaces bucket:
@@ -188,6 +214,7 @@ Options:
 - `--json` prints one JSON event per line, for tools such as the Release Console.
 - `--without-search` leaves the search step out, for a computer with no search engine running.
 - `--postal-places` adds the postal places step. Only deploys pass it, so local runs and test stacks never load the 13 MB file. On a development machine, `pnpm --filter @saha-textile/api postal-places:load` loads it from the map build.
+- `--opening-stock-day` moves opening stock keyed before loads had a day of their own. Without it the step only says what it would do. A person passes it once, after a backup.
 - `--release <id>` names the release that the law rule sets step records its installs against. Deploys pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); without it the id is `local-<yyyymmdd-hhmmss>`.
 
 The runner exits with code 1 at the first failed step.

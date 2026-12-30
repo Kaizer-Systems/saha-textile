@@ -117,6 +117,8 @@ export const COLLECTION_NAMES = {
 	PendingAccountMessage: 'pendingAccountMessages',
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
+	/** Who has seen a line of Accounts › Keyed late, keyed by the audit line's id. */
+	KeyedLateMark: 'keyedLateMarks',
 	ConsentEvent: 'consentEvents',
 	/** Offers by email and SMS: one record per person (consent brief, approved 23 Dec 2026). */
 	MarketingConsent: 'marketingConsents',
@@ -185,6 +187,8 @@ export const COLLECTION_NAMES = {
 	DocumentLock: 'documentLocks',
 	VoucherDraft: 'voucherDrafts',
 	GstReturn: 'gstReturns',
+	/** Entries on a day the date rules refuse that can't be undone, signed off with a reason: one per entry. */
+	OldDaySignOff: 'oldDaySignOffs',
 	TaxInvoice: 'taxInvoices',
 	/** Returns, credit notes and debit notes (accounts brief B). */
 	OrderReturn: 'orderReturns',
@@ -233,6 +237,8 @@ export const COLLECTION_NAMES = {
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
+	/** A quarter's TDS return marked filed, with its corrections: one document per quarter. */
+	TdsFiling: 'tdsFilings',
 	/** Brief 26 revision 10, H7: TDS customers deducted from what they paid us. */
 	TdsReceivable: 'tdsReceivables',
 	CashSheetLine: 'cashSheetLines',
@@ -277,6 +283,8 @@ export const COLLECTION_NAMES = {
 	PayrollRun: 'payrollRuns',
 	/** Dated payroll rule versions (S1), salary structure templates (S4), returns marked filed (S7), advances (S9). */
 	PayrollRules: 'payrollRules',
+	/** A State's minimum-wage notice, `wn_<State>_<starting day>`; it may start in a month already paid. */
+	WageNotice: 'wageNotices',
 	SalaryTemplate: 'salaryTemplates',
 	/** Brief 26 SR3: increment plans saved by name. */
 	IncrementPlan: 'incrementPlans',
@@ -303,6 +311,9 @@ export const COLLECTION_NAMES = {
 	Sequence: 'sequences',
 	/** The register of issued numbers (numbering review, 23 Dec 2026): one line per document number given out. */
 	IssuedNumber: 'issuedNumbers',
+	/** Paper invoice books for sales while the system is down, and one line per leaf entered or cancelled. */
+	PaperBook: 'paperBooks',
+	PaperLeaf: 'paperLeaves',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',

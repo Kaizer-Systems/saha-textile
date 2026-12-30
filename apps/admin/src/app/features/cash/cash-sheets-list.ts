@@ -92,13 +92,13 @@ export class CashSheetsListPage {
 		return {
 			columns: [
 				{ title: 'date', dataField: 'dateText', holds: 'date' },
-				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name', html: true },
 				{ title: 'cash_opening', dataField: 'openingText', holds: 'money', align: 'end' },
 				{ title: 'cash_in', dataField: 'inText', holds: 'money', align: 'end' },
 				{ title: 'cash_out', dataField: 'outText', holds: 'money', align: 'end' },
 				{ title: 'cash_counted', dataField: 'countedText', holds: 'money', align: 'end' },
 				{ title: 'cash_difference', dataField: 'differenceText', holds: 'money', align: 'end' },
-				{ title: 'status', dataField: 'statusHtml', holds: 'pill' },
+				{ title: 'status', dataField: 'statusHtml', holds: 'pill', html: true },
 			],
 			rowActions: [{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'cash.index' }],
 			data: (page?.items ?? []).map((row) => ({

@@ -15,6 +15,7 @@ import {
 	type GovCorrectionRepository,
 	type LocationRepository,
 	type OrderReturnRepository,
+	type PaperBookRepository,
 	type PaymentDisputeRepository,
 	type PaymentVoucherRepository,
 	placesOf,
@@ -47,6 +48,7 @@ import {
 	GOV_CORRECTION_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ORDER_RETURN_REPOSITORY,
+	PAPER_BOOK_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
@@ -129,6 +131,7 @@ export class PlaceResolvers {
 		@Inject(EMPLOYEE_REPOSITORY) employees: Pick<EmployeeRepository, 'get'>,
 		@Inject(SETTLEMENT_REPOSITORY) settlements: Pick<SettlementRepository, 'get'>,
 		@Inject(LOCATION_REPOSITORY) locations: Pick<LocationRepository, 'list'>,
+		@Inject(PAPER_BOOK_REPOSITORY) paperBooks: Pick<PaperBookRepository, 'get'>,
 	) {
 		/** An order belongs to every location it goes from (a split order: each note's and invoice's location). */
 		const orderAt = async (id: string) => found(await orders.findById(id), (order) => placesOf(order));
@@ -279,6 +282,10 @@ export class PlaceResolvers {
 			settlement: {
 				locate: async (id) => found(await settlements.get(id), (settlement) => one(settlement.locationId)),
 				missing: coded('settlement_not_found'),
+			},
+			paperBook: {
+				locate: async (id) => found(await paperBooks.get(id), (book) => one(book.locationId)),
+				missing: coded('paper_book_not_found'),
 			},
 		};
 	}

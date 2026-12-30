@@ -1,18 +1,20 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
-import { signal, type Type } from '@angular/core';
+import { ApplicationRef, signal, type TemplateRef, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { istDay } from '@saha-textile/core-domain/days';
+import { addDays, istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -20,6 +22,8 @@ import { CashSheetsListPage, CASH_PRESETS, SHEET_CHIPS } from './cash-sheets-lis
 import cashRoutes from './cash.routes';
 import { CashClaimsListPage, CLAIM_CHIPS, CLAIM_PILL } from './claims-list';
 import { CashPettyListPage } from './petty-list';
+
+import type { DateBounds } from '@saha-textile/contracts';
 
 /** Cash › Cash sheets (O11), Differences to resolve, Petty expenses (O13) and Expense claims (O12). */
 
@@ -74,11 +78,21 @@ const choices = {
 	manager: true,
 };
 
+/** The limits of a day that asks no reason. */
+const IN_TIME: DateBounds = { meaning: 'event', grain: 'day', first: null, last: null, shut: [], posts: [] };
+
+/** Meera, who may claim for herself and, where the choices say she is a manager, for others. */
+const SIGNED_IN = {
+	permissions: signal(['cash.index', 'expense_claim.create']),
+	user: signal({ id: 'adm_meera' }),
+};
+
 function setup<T>(
 	component: Type<T>,
 	gatewayPatch: Record<string, unknown> = {},
 	answers: unknown[] = [],
 	data: Record<string, unknown> = {},
+	words: Record<string, string> = {},
 ) {
 	const queue = [...answers];
 	const modals = {
@@ -141,20 +155,20 @@ function setup<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: words },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
 		],
 		providers: [
-			dayRules(istDay(new Date())).provider,
+			dayRules(istDay(new Date()), {}, (asked) => ({ forAnother: !!asked.about })).provider,
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CashGateway, useValue: gateway },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: Router, useValue: router },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: ActivatedRoute, useValue: { snapshot: { data } } },
-			{ provide: AuthStore, useValue: { permissions: signal(['cash.index', 'expense_claim.create']) } },
+			{ provide: AuthStore, useValue: SIGNED_IN },
 		],
 	});
 	const fixture = TestBed.createComponent(component);
@@ -286,7 +300,7 @@ describe('expense claims (O12)', () => {
 		await page.pickBill();
 		await page.pickBill();
 		expect(page.bill()?.assetId).toBe('med_bill');
-		await page.save();
+		await page.save(IN_TIME);
 		expect(gateway.createClaim).toHaveBeenCalledWith(
 			expect.objectContaining({
 				staffUserId: null,
@@ -294,22 +308,105 @@ describe('expense claims (O12)', () => {
 				amountPaise: 45_000,
 				whatFor: 'Auto to Barasat',
 				billMediaId: 'med_bill',
+				lateReason: null,
 			}),
 		);
 		expect(router.navigate).toHaveBeenCalledWith(['/cash/claims', 'ec9']);
 		page.staff.set('adm_rahul');
 		page.bill.set(null);
-		await page.save();
+		await page.save(IN_TIME);
 		expect(gateway.createClaim).toHaveBeenLastCalledWith(
 			expect.objectContaining({ staffUserId: 'adm_rahul', billMediaId: null }),
 		);
 		const refused = setup(CashClaimsListPage, { createClaim: vi.fn(() => throwError(() => new Error('x'))) });
-		await refused.page.save();
+		await refused.page.save(IN_TIME);
 		expect(refused.notifier.showError).toHaveBeenCalledWith('something_went_wrong_please_try_again');
 		// With no locations yet, a new claim starts with none chosen.
 		refused.gateway.choices.mockReturnValue(of({ ...choices, locations: [] }));
 		refused.page.newClaim({} as never);
 		expect(refused.page.location()).toBe('');
+	});
+
+	it('asks a manager why somebody’s claim is late, and tells staff the first day they can claim from', async () => {
+		const today = istDay(new Date());
+		const [limit, older] = [addDays(today, -90), addDays(today, -91)];
+		const words = shippedWords('en', /^(claim_|cash_)/);
+		/** The window as it opens from the page's button, on the page. */
+		const opened = async (choicePatch: Record<string, unknown> = {}) => {
+			const s = setup(
+				CashClaimsListPage,
+				{ choices: vi.fn(() => of({ ...choices, ...choicePatch })) },
+				[],
+				{},
+				words,
+			);
+			s.fixture.detectChanges();
+			await vi.waitFor(() => expect(s.page.choices.data()).toBeTruthy());
+			(s.fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('#claim_new')?.click();
+			const [template] = s.modals.open.mock.lastCall as unknown as [TemplateRef<unknown>];
+			const view = template.createEmbeddedView({ $implicit: { dismiss: vi.fn() } });
+			TestBed.inject(ApplicationRef).attachView(view);
+			const settle = async () => {
+				view.detectChanges();
+				await s.fixture.whenStable();
+				view.detectChanges();
+			};
+			await settle();
+			const root = document.createElement('div');
+			root.append(...(view.rootNodes as Node[]));
+			const find = <E extends HTMLElement>(id: string) => root.querySelector<E>(`#${id}`);
+			s.page.head.set('led_conv');
+			s.page.amount.set('450');
+			s.page.whatFor.set('Auto to Barasat');
+			return { ...s, settle, find, save: () => find<HTMLButtonElement>('claim_save') as HTMLButtonElement };
+		};
+
+		const { page, gateway, settle, find, save } = await opened();
+		expect(find('claim_limit')).toBeNull();
+		page.staff.set('adm_rahul');
+		await settle();
+		page.spentOn.set(older);
+		await settle();
+		expect(find('claim_late_help')?.textContent?.trim()).toBe(
+			`Spent before ${shortDate(limit)}, more than 90 days back. You can enter it for them; the reason stays on the claim.`,
+		);
+		expect(save().disabled).toBe(true);
+		// The lock taken off in the page: nothing is sent without the reason.
+		save().disabled = false;
+		save().click();
+		expect(gateway.createClaim).not.toHaveBeenCalled();
+		const reason = find<HTMLInputElement>('claim_late_reason') as HTMLInputElement;
+		reason.value = ' On leave till May ';
+		reason.dispatchEvent(new Event('input'));
+		await settle();
+		expect(save().disabled).toBe(false);
+		save().click();
+		expect(gateway.createClaim).toHaveBeenCalledWith(
+			expect.objectContaining({ staffUserId: 'adm_rahul', spentOn: older, lateReason: 'On leave till May' }),
+		);
+		// The limit's own day is in time: the box goes, and what was typed isn't sent.
+		page.spentOn.set(limit);
+		await settle();
+		expect(find('claim_late_reason')).toBeNull();
+		await page.save(IN_TIME);
+		expect(gateway.createClaim).toHaveBeenLastCalledWith(
+			expect.objectContaining({ spentOn: limit, lateReason: null }),
+		);
+		// Her own claim, also under her own name in the list, asks no reason: the day itself isn't taken.
+		for (const own of ['', 'adm_meera']) {
+			page.staff.set(own);
+			page.spentOn.set(older);
+			await settle();
+			expect([find('claim_late_reason'), save().disabled]).toEqual([null, true]);
+		}
+
+		const staff = await opened({ manager: false });
+		expect(staff.find('claim_limit')?.textContent?.trim()).toBe(
+			`You can claim a spend from ${shortDate(limit)}. For an older one, ask your manager.`,
+		);
+		staff.page.spentOn.set(older);
+		await staff.settle();
+		expect([staff.find('claim_late_reason'), staff.save().disabled]).toEqual([null, true]);
 	});
 });
 

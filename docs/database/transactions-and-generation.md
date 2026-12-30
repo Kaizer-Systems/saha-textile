@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-30'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -63,20 +63,22 @@ sequenceDiagram
 
 Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                                    | Records that commit together                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Signup finalisation                         | Customer, password credential, provider identity                                            |
-| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                          |
-| Customer soft delete and restore            | Status change, provider release, audit record                                               |
-| Admin invite                                | Invite, audit record                                                                        |
-| Product save and discontinuation            | Product, variants, redirect for a changed address                                           |
-| Review moderation and edit                  | Review decision, product rating aggregate                                                   |
-| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals |
-| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                    |
-| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself |
-| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                   |
-| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                    |
-| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage  |
+| Workflow                                    | Records that commit together                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Signup finalisation                         | Customer, password credential, provider identity                                                |
+| Contact-change confirmation                 | Proof consumption, identifier change, audit record                                              |
+| Customer soft delete and restore            | Status change, provider release, audit record                                                   |
+| Admin invite                                | Invite, audit record                                                                            |
+| Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
+| Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
+| Draft product from a supplier's bill line   | Product, its variant, the supplier's code for it, audit record                                  |
+| Review moderation and edit                  | Review decision, product rating aggregate                                                       |
+| Shop order placement                        | Order number, stock reservation, the order, the wallet spend and the order's updated totals     |
+| Order creation from a cart (`POST /orders`) | Order save, cart removal                                                                        |
+| Credit notes, returns and refund vouchers   | Document number, stock put back, books voucher, the order's account and the document itself     |
+| Payment disputes                            | The dispute, its books voucher, the wallet hold and the note on the order                       |
+| Posting a voucher by hand                   | The voucher with its lines, and deletion of the draft it was posted from                        |
+| Stock transfers                             | Document number, the transfer, its log entry and the stock and voucher steps of each stage      |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
@@ -122,6 +124,7 @@ Document numbers come from `DocumentNumbersService`, the one allocator. Nothing 
 - A paper has one date: the date it prints as its date is the date that decides the year of its number. Which day that is, is the paper's `date` entry in the same table (`PAPER_KINDS`): `own`, the document's own date (a tax invoice, a credit or debit note, a delivery challan, a self-invoice, a journal, a bill), or `issued`, the India day the paper is issued (a receipt voucher, a refund voucher, a payment voucher, a money receipt, a supplier payment; rules 50 to 52 ask for the date of issue).
 - Every caller hands the allocator the document's own date, for a money paper the day the money was received or paid as typed, and the allocator applies the table (`paperDay`), so changing a paper's date is a change of its one entry. A receipt or a payment entered later than the money moved prints the day it is issued, with "received on" or "paid on" beside it (`moneyMovedDay`).
 - A parcel's delivery challan is dated the day the parcel left, which the server keeps between the order's day and today, and never before the tax invoice whose pieces it carries; a supplementary invoice is dated the day it is made. A shipped day typed earlier than the invoice therefore cannot back-date either paper or its number's year.
+- The day also decides the GSTR-1 whose table 13 lists the number. A number whose paper is entered after that return was closed keeps the return that lists it on its register line (`reportedIn`).
 - A business set-off's journal is dated and numbered by the day picked for it, which is refused when it is after today (`setoff_on_after_today`).
 
 ### Counters and the register

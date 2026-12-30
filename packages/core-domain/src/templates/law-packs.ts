@@ -983,6 +983,53 @@ export const GST_LAW_V2: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * RS-GST v3: until when a sale left out of a filed return can still be put into a later one, for GSTR-1 (s.37(3)) and
+ * for the return the tax is paid with (s.39(9)). The entries come last, so an entry a document kept by its place in an
+ * earlier version stays the same one.
+ */
+export const GST_LAW_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...GST_LAW_V2.entries,
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.37(3) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'sales_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'A sale left out of a filed GSTR-1: reported by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-1', 30, 8),
+			source: `CGST Act 2017 s.37(3) proviso as amended by the Finance Act 2022 s.103 (in force 1 October 2022, Notification 18/2022-Central Tax), for sales from 2021-22; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by the September return after its year (or the annual return, if filed earlier)',
+			from: '2017-07-01',
+			to: '2021-03-31',
+			due: afterYearEnd('GSTR-3B', 20, 7),
+			source: `CGST Act 2017 s.39(9) proviso as enacted; ${CA}`,
+		}),
+		entry({
+			key: 'return_correction_deadline',
+			testedOn: 'invoice_year',
+			name: 'Tax left out of a filed return: paid by 30 November after its year (or the annual return, if filed earlier)',
+			from: '2021-04-01',
+			due: afterYearEnd('GSTR-3B', 30, 8),
+			source: `CGST Act 2017 s.39(9) proviso as amended by the Finance Act 2022 s.105 (in force 1 October 2022, Notification 18/2022-Central Tax), for returns from 2021-22; ${CA}`,
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-HSN-RATES v1: the GST rate by HSN and price band (today's `gstRateFor`, exactly)              */
 /* ---------------------------------------------------------------------------------------------- */
@@ -1338,6 +1385,27 @@ export const LAW_YEARS_V2: TaxRuleSetContent = {
 			from: '2026-12-24',
 			testedOn: 'document_date',
 			source: 'The company’s own rule (owner, 24 December 2026); no law fixes it.',
+		}),
+	],
+};
+
+/**
+ * RS-YEARS v3 (developer, 26 December 2026, the approved "TDS return filed"): how long a correction of a TDS return is
+ * taken, in years from the end of the income-tax year in which the return was due. Read by the quarter's last day: a
+ * quarter of the 1961 Act has no entry until its limit is confirmed, so no last day is shown for one.
+ */
+export const LAW_YEARS_V3: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		...LAW_YEARS_V2.entries,
+		entry({
+			key: 'tds_correction_years',
+			name: 'A correction of a TDS return is taken for two years after the tax year in which the return was due',
+			count: { value: 2, unit: 'years' },
+			from: ACT_2025_FROM,
+			testedOn: 'document_date',
+			source: `Income-tax Act 2025 s.397(3)(f) (wm.incometaxindia.gov.in/w/section-397-6, read 25 Dec 2026); ${CA}`,
 		}),
 	],
 };

@@ -1,3 +1,4 @@
+import { istDay } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SessionService } from '../src/auth/session.service';
@@ -88,7 +89,8 @@ const resetDaysAgo = (days: number) => {
 			...(config as object),
 			cookies: { ...(config as { cookies: object }).cookies, sessionsResetAt: at },
 		},
-		day: at.slice(0, 10),
+		// The notice names India's day, which between midnight and 5:30 there is a day ahead of the text's own.
+		day: istDay(new Date(at)),
 	};
 };
 

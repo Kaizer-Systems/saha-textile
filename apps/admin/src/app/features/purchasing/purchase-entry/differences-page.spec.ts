@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
@@ -10,6 +12,7 @@ import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -67,9 +70,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-async function differences(options: { rows?: PurchaseDifference[]; now?: string } = {}) {
-	vi.useFakeTimers({ toFake: ['Date'] });
-	vi.setSystemTime(new Date(options.now ?? '2026-11-28T06:00:00.000Z'));
+async function differences(options: { rows?: PurchaseDifference[]; today?: string } = {}) {
 	TestBed.resetTestingModule();
 	const gateway = { differences: vi.fn((_query: PurchaseDifferenceQuery) => of(options.rows ?? ROWS)) };
 	TestBed.configureTestingModule({
@@ -83,6 +84,7 @@ async function differences(options: { rows?: PurchaseDifference[]; now?: string 
 		],
 		providers: [
 			provideRouter([]),
+			dayLimits(options.today ?? '2026-11-28').provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: PurchasingGateway, useValue: gateway },
 		],
@@ -103,13 +105,11 @@ async function differences(options: { rows?: PurchaseDifference[]; now?: string 
 		[...el.querySelectorAll('#pe_differences tbody tr')].map((tr) =>
 			[...tr.querySelectorAll('td')].map((td) => text(td)),
 		);
-	const enter = async (id: string, value: string) => {
-		const box = el.querySelector(`#${id}`) as HTMLInputElement;
-		box.value = value;
-		box.dispatchEvent(new Event('input'));
+	const pick = async (id: string, day: string) => {
+		pickDay(el.querySelector(`#${id}`), day);
 		await settle();
 	};
-	return { fixture, page: fixture.componentInstance, gateway, el, cells, enter };
+	return { fixture, page: fixture.componentInstance, gateway, el, cells, pick };
 }
 
 const capture = () => {
@@ -143,18 +143,17 @@ describe('Bills that differ (B12)', () => {
 		const { page, gateway } = await differences();
 		expect([page.from(), page.to()]).toEqual(['2026-04-01', '2026-11-28']);
 		expect(gateway.differences.mock.calls).toEqual([[{ from: '2026-04-01', to: '2026-11-28' }]]);
-		// Half past midnight on 1 April in India starts the next year, though it is still 31 March in UTC.
-		const april = await differences({ now: '2027-03-31T19:00:00.000Z' });
+		// The API's today on 1 April starts the next year, whatever this computer's clock says.
+		const april = await differences({ today: '2027-04-01' });
 		expect([april.page.from(), april.page.to()]).toEqual(['2027-04-01', '2027-04-01']);
 	});
 
-	it('reads again for the days picked, and not while they run backwards or one is missing', async () => {
-		const { gateway, enter } = await differences();
-		await enter('pe_diff_from', '2026-10-01');
+	it('reads again for the days picked, and not while they run backwards', async () => {
+		const { gateway, pick } = await differences();
+		await pick('pe_diff_from', '2026-10-01');
 		expect(gateway.differences.mock.lastCall).toEqual([{ from: '2026-10-01', to: '2026-11-28' }]);
 		const asked = gateway.differences.mock.calls.length;
-		await enter('pe_diff_from', '2026-12-01');
-		await enter('pe_diff_from', '');
+		await pick('pe_diff_to', '2026-09-30');
 		expect(gateway.differences.mock.calls).toHaveLength(asked);
 	});
 
@@ -213,8 +212,9 @@ describe('Bills that differ (B12)', () => {
 	});
 
 	it('exports only the headings before the lines are read', async () => {
-		const { page, enter } = await differences();
-		await enter('pe_diff_to', '');
+		const { page } = await differences();
+		page.to.set('');
+		TestBed.tick();
 		const { lines } = capture();
 		page.exportRows();
 		expect(await lines()).toHaveLength(1);

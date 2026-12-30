@@ -19,14 +19,17 @@ import {
 	type CategoryHsnImpact,
 	type Product,
 } from '@saha-textile/contracts';
-import type {
-	AttributeDefinitionRepository,
-	CategoryPlacementRepository,
-	CategoryRepository,
-	ProductRepository,
-	SearchOutboxRepository,
+import {
+	categoryPlaces,
+	placesToCorrect,
+	type AttributeDefinitionRepository,
+	type CategoryPlacementRepository,
+	type CategoryRepository,
+	type ProductRepository,
+	type SearchOutboxRepository,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { SearchVocabularyService } from './search-vocabulary.service';
 import { CatalogPublicService } from './catalog-public.service';
 import { CatalogService } from './catalog.service';
@@ -50,10 +53,10 @@ function sameNames(a: Readonly<Record<string, string>>, b: Readonly<Record<strin
 	return [...languages].every((language) => a[language] === b[language]);
 }
 
-/** Undefined leaves an image alone, and null clears it. */
+/** Undefined leaves an image alone, and null clears it. A category stored without one may hold null for it. */
 function imageChange(key: 'bannerImage' | 'iconImage', id: string | null | undefined, existing: Category | null) {
-	const kept = id === undefined ? existing?.media?.[key] : (id ?? undefined);
-	return { [key]: kept };
+	const kept = id === undefined ? existing?.media?.[key] : id;
+	return { [key]: kept ?? undefined };
 }
 
 /**
@@ -169,29 +172,18 @@ export class TaxonomyService {
 		body: AdminCategoryWrite,
 		actorUserId: string | null,
 	): Promise<AdminCategorySaved> {
-		// A search word or "show first" category reaches the categories under it through the tree.
-		this.vocabulary?.invalidate();
 		if (!body.name['en']?.trim()) throw new BadRequestException('A category needs an English name');
 		const existing = id ? await this.categories.findById(id) : null;
 		if (id && !existing) throw new NotFoundException(`Category not found: ${id}`);
 		const taken = await this.categories.findBySlug(body.slug);
 		if (taken && taken.id !== id) throw new BadRequestException('That address is already taken');
-		const parent = body.parentId ? await this.categories.findById(body.parentId) : null;
-		if (body.parentId && !parent) throw new BadRequestException('The parent category does not exist');
 		const categoryId = id ?? `cat_${randomUUID()}`;
-		if (body.parentId === categoryId || parent?.ancestors.includes(categoryId)) {
-			throw new BadRequestException('A category may never sit under itself');
-		}
-		const ancestors = parent ? [...parent.ancestors, parent.id] : [];
-		const category = Category.parse({
+		const written = {
 			...existing,
 			id: categoryId,
 			name: { ...body.name, en: body.name['en'] },
 			slug: body.slug,
 			parentId: body.parentId,
-			ancestors,
-			path: [...ancestors, categoryId],
-			depth: ancestors.length,
 			displayOrder: body.displayOrder ?? existing?.displayOrder ?? 0,
 			description: body.description,
 			seo: { title: body.seoTitle, description: body.seoDescription },
@@ -199,9 +191,9 @@ export class TaxonomyService {
 			hsnCode: body.hsnCode === undefined ? (existing?.hsnCode ?? null) : body.hsnCode,
 			returnable: body.returnable ?? existing?.returnable ?? true,
 			shipping: body.shipping === undefined ? existing?.shipping : body.shipping,
-		});
+		};
 		const oldHsn = existing?.hsnCode ?? null;
-		const hsnChanged = Boolean(existing) && category.hsnCode !== oldHsn;
+		const hsnChanged = Boolean(existing) && written.hsnCode !== oldHsn;
 		const followers =
 			hsnChanged && body.updateProductsHsn
 				? (await this.products.listByMainCategory(categoryId)).filter(
@@ -210,63 +202,131 @@ export class TaxonomyService {
 				: [];
 		const current = await this.placements.findCanonical(categoryId);
 		const oldPaths = current ? await this.subtreePaths(current.id) : new Map<string, string>();
-		// Copy check 8: each product's search entry holds its categories' names, so a rename refreshes them: queued in
-		// the save's own transaction (a committed rename is never missing from the queue), then sent at once.
-		const named = existing && !sameNames(existing.name, category.name) ? await this.productsIn(categoryId) : [];
-		await this.catalog.inTransaction(async () => {
+		const renamed = existing && !sameNames(existing.name, written.name) ? [categoryId] : [];
+		const { category, moved, inSearch } = await this.catalog.inTransaction(async (context) => {
+			// Read in the step, so a parent moved at the same moment is read where it stands after its move.
+			const tree = await this.categories.tree(context);
+			if (body.parentId && !tree.some((row) => row.id === body.parentId))
+				throw new BadRequestException('The parent category does not exist');
+			const alsoUnder = await this.secondParents(categoryId, body.alsoUnder, tree);
+			const { places } = categoryPlaces([...tree.filter((row) => row.id !== categoryId), written]);
+			const place = places.get(categoryId);
+			const also = alsoUnder.flatMap((parentId) => places.get(parentId)?.path ?? []);
+			if (!place || also.includes(categoryId))
+				throw new BadRequestException('A category may never sit under itself');
+			const category = Category.parse({ ...written, ...place });
+			const moved = placesToCorrect(tree, places).filter((row) => row.path.includes(categoryId));
+			await this.categories.hold([...new Set([...place.ancestors, ...also])], context);
 			await this.categories.save(category);
-			await this.syncPlacements(category, existing, body.alsoUnder);
+			// Copied value: where the categories under it stand follows it in this same transaction, and with it the
+			// delivery charges, zone prices, sales and coupons, which read the tree as it is.
+			await this.categories.savePlaces(moved, context);
+			await this.syncPlacements(category, alsoUnder);
 			for (const product of followers) await this.products.save({ ...product, hsnCode: category.hsnCode });
-			if (named.length)
+			// Copied values (copy check 8): each product's search entry holds its categories' names, and the search words,
+			// "show first" and sale price that reach it from the categories above. They follow a new name or a new place by
+			// the search queue: asked for here (what is saved is never missing from the queue), then sent at once.
+			const inSearch = await this.productsIn([...new Set([...renamed, ...moved.map((row) => row.id)])]);
+			if (inSearch.length)
 				await this.searchOutbox?.request(
-					named.map((product) => product.id),
+					inSearch.map((product) => product.id),
 					new Date(),
 				);
+			await this.catalog.record(
+				actorUserId,
+				'catalog.category.save',
+				categoryId,
+				{
+					slug: body.slug,
+					...(hsnChanged
+						? {
+								hsnFrom: oldHsn,
+								hsnTo: category.hsnCode,
+								productsUpdated: followers.map((product) => product.sku),
+							}
+						: {}),
+					...(existing && existing.returnable !== category.returnable
+						? { returnableFrom: existing.returnable, returnableTo: category.returnable }
+						: {}),
+				},
+				undefined,
+				context,
+			);
+			return { category, moved, inSearch };
 		});
-		if (named.length) await this.catalog.syncSearchMany(named);
+		// Every copy's search words are read again now the tree is saved, before the entries are written with them.
+		this.vocabulary?.invalidate();
+		if (moved.length) await this.catalog.pricesMoved(inSearch);
+		else if (inSearch.length) await this.catalog.syncSearchMany(inSearch);
 		await this.forwardMovedPaths(category, oldPaths);
-		await this.catalog.record(actorUserId, 'catalog.category.save', categoryId, {
-			slug: body.slug,
-			...(hsnChanged
-				? { hsnFrom: oldHsn, hsnTo: category.hsnCode, productsUpdated: followers.map((product) => product.sku) }
-				: {}),
-			...(existing && existing.returnable !== category.returnable
-				? { returnableFrom: existing.returnable, returnableTo: category.returnable }
-				: {}),
-		});
 		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
 		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}
 
-	/** Every product filed under the category (any status), read a page at a time. */
-	private async productsIn(categoryId: string): Promise<Product[]> {
+	/** Every product filed in one of the categories (any status), read a page at a time. */
+	private async productsIn(categoryIds: string[]): Promise<Product[]> {
 		const found: Product[] = [];
+		if (!categoryIds.length) return found;
 		for (let page = 1; ; page += 1) {
-			const { items } = await this.products.list({ audience: 'admin', categoryId, page, pageSize: PRODUCT_PAGE });
+			const { items } = await this.products.list({
+				audience: 'admin',
+				categoryIds,
+				page,
+				pageSize: PRODUCT_PAGE,
+			});
 			found.push(...items);
 			if (items.length < PRODUCT_PAGE) return found;
 		}
 	}
 
-	private async syncPlacements(category: Category, before: Category | null, alsoUnder: readonly string[]) {
-		const canonical = await this.placements.findCanonical(category.id);
-		if (!canonical) {
+	/**
+	 * The categories it also appears under, as this save leaves them. One that is not there refuses the save that adds it;
+	 * a place left behind under one deleted earlier is taken away by the next save, for its form still names it.
+	 */
+	private async secondParents(categoryId: string, asked: readonly string[], tree: readonly Category[]) {
+		const there = new Set(tree.map((row) => row.id));
+		const gone = asked.filter((parentId) => !there.has(parentId));
+		if (gone.length) {
+			const now = new Set((await this.placements.listForCategory(categoryId)).map((row) => row.parentCategoryId));
+			if (gone.some((parentId) => !now.has(parentId)))
+				throw new BadRequestException('The parent category does not exist');
+		}
+		return asked.filter((parentId) => there.has(parentId));
+	}
+
+	/**
+	 * Puts the category's places in the menu where its form says: the main one under its parent, with everything under
+	 * it, and one more under each other parent. Each is compared with the place itself, so one that stands wrong is put
+	 * right by the next save.
+	 */
+	private async syncPlacements(category: Category, alsoUnder: readonly string[]) {
+		const others = new Set(alsoUnder.filter((parentId) => parentId !== category.parentId));
+		const second = (await this.placements.listForCategory(category.id)).filter((row) => !row.isCanonical);
+		// The places that go first, each with the second places under it: the main one may move to where one of them was.
+		for (const row of second) {
+			if (others.has(row.parentCategoryId as string)) continue;
+			for (const under of await this.placements.listSubtree(row.id, 'admin')) {
+				const below = row.pathCategoryIds.every((step, index) => under.pathCategoryIds[index] === step);
+				if (below && !under.isCanonical) await this.placements.deleteById(under.id);
+			}
+		}
+		const main = await this.placements.findCanonical(category.id);
+		if (!main) {
 			await this.placements.save(await this.newPlacement(category, category.parentId, true));
 		} else {
-			if (before?.parentId !== category.parentId) {
-				await this.placements.moveSubtree({
-					placementId: canonical.id,
+			if (main.parentCategoryId !== category.parentId) {
+				const rows = await this.placements.moveSubtree({
+					placementId: main.id,
 					newParentCategoryId: category.parentId,
 				});
+				// One of its new parents also stands under it, in a second place that moved along.
+				if (rows.some((row) => new Set(row.pathCategoryIds).size < row.pathCategoryIds.length))
+					throw new BadRequestException('A category may never sit under itself');
 			}
-			if (before?.slug !== category.slug) await this.renameInPaths(category, canonical.id);
+			if (main.pathSlugs.at(-1) !== category.slug) await this.renameInPaths(category, main.id);
 		}
-		const current = (await this.placements.listForCategory(category.id)).filter((row) => !row.isCanonical);
-		for (const row of current) {
-			if (!alsoUnder.includes(row.parentCategoryId as string)) await this.placements.deleteById(row.id);
-		}
-		const held = new Set(current.map((row) => row.parentCategoryId));
-		for (const parentId of alsoUnder) {
+		const held = new Set(second.map((row) => row.parentCategoryId));
+		for (const parentId of others) {
 			if (!held.has(parentId)) await this.placements.save(await this.newPlacement(category, parentId, false));
 		}
 	}
@@ -312,6 +372,7 @@ export class TaxonomyService {
 			parentCategoryId: parentId,
 			pathCategoryIds: [...(parent?.pathCategoryIds ?? []), category.id],
 			pathSlugs: [...(parent?.pathSlugs ?? []), category.slug],
+			// Kept as made on purpose: the shop shows today's names of `pathCategoryIds`, and this only for one that is gone.
 			pathLabel: parent ? `${parent.pathLabel} / ${name}` : name,
 			depth: parent ? parent.depth + 1 : 0,
 			isCanonical,
@@ -320,20 +381,52 @@ export class TaxonomyService {
 		});
 	}
 
+	/**
+	 * Takes an empty category out, with its places in the menu, and writes its line in the edit log, all in one step.
+	 * What stands under it is read inside the step, and a save that puts a category under it, or files a product in it,
+	 * holds it (`hold`): at the same moment the two meet on its record, so the later one runs again with what the other
+	 * saved, and is refused.
+	 */
 	async deleteCategory(id: string, actorUserId: string | null) {
+		await this.catalog.inTransaction(async (context) => {
+			const tree = await this.categories.tree(context);
+			const row = tree.find((category) => category.id === id);
+			if (!row) throw new NotFoundException(`Category not found: ${id}`);
+			if (tree.some((category) => category.parentId === id))
+				throw new BadRequestException(
+					codedRefusal('category_has_children', 'Move or delete its child categories first', 'id'),
+				);
+			// Not among its child categories: their main parent is another one.
+			const second = (await this.placements.listChildren(id, 'admin')).filter((place) => !place.isCanonical);
+			const names = namesInWords(
+				tree.flatMap(({ id: other, name }) =>
+					second.some((place) => place.categoryId === other) ? [name.en] : [],
+				),
+			);
+			if (names)
+				throw new BadRequestException(
+					codedRefusal('category_is_second_parent', `Also appears under this category: ${names}`, 'id', {
+						names,
+					}),
+				);
+			if (await this.products.anyInCategory(id, context))
+				throw new BadRequestException(
+					codedRefusal('category_has_products', 'Move its products to another category first', 'id'),
+				);
+			for (const placement of await this.placements.listForCategory(id)) {
+				await this.placements.deleteById(placement.id, context);
+			}
+			await this.categories.deleteById(id);
+			await this.catalog.record(
+				actorUserId,
+				'catalog.category.delete',
+				id,
+				{ slug: row.slug },
+				undefined,
+				context,
+			);
+		});
 		this.vocabulary?.invalidate();
-		const row = await this.categories.findById(id);
-		if (!row) throw new NotFoundException(`Category not found: ${id}`);
-		if ((await this.categories.listChildren(id)).length) {
-			throw new BadRequestException('Move or delete its child categories first');
-		}
-		const { total } = await this.products.list({ audience: 'admin', categoryId: id, page: 1, pageSize: 1 });
-		if (total > 0) throw new BadRequestException('Move its products to another category first');
-		for (const placement of await this.placements.listForCategory(id)) {
-			await this.placements.deleteById(placement.id);
-		}
-		await this.categories.deleteById(id);
-		await this.catalog.record(actorUserId, 'catalog.category.delete', id, { slug: row.slug });
 	}
 
 	listAttributes(): Promise<AttributeDefinition[]> {

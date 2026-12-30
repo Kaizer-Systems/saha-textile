@@ -29,6 +29,7 @@ const PLACED_RECORD_WORDS: Readonly<Record<string, string>> = {
 	gov_correction_not_found: 'location_problem_not_found',
 	invoice_not_found: 'location_problem_not_found',
 	order_missing: 'location_problem_not_found',
+	paper_book_not_found: 'location_problem_not_found',
 	payment_dispute_not_found: 'location_problem_not_found',
 	payment_voucher_not_found: 'location_problem_not_found',
 	refund_voucher_not_found: 'location_problem_not_found',

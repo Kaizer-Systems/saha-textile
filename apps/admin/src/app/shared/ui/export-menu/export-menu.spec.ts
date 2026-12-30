@@ -12,7 +12,8 @@ import { setDateLanguage } from '@core/i18n/date-language';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExportMenu, captured, exportColumns, exportRefusal, exportRequest, type ExportSource } from './export-menu';
+import { ExportMenu } from './export-menu';
+import { captured, exportColumns, exportRefusal, exportRequest, type ExportSource } from './export-source';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),

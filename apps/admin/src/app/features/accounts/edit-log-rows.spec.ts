@@ -344,4 +344,12 @@ describe("the document History (B9-HIST: the voucher page's History on every doc
 			['ri-information-line', []],
 		]);
 	});
+
+	it('names the GST we bear on a commercial credit note, which lowers no output tax (date rules, QG)', () => {
+		const posted = { number: 'CC/1', stock: [], outputTaxINR: 0, gstBorneINR: 250, refund: 'due', totalINR: 5250 };
+		const rows = editLogRows([entry('creditNote.posted', { metadata: posted })], t, inr);
+		expect(rows.map((r) => r.after)).toEqual([
+			'log_posted_gst_borne{"amount":"₹250"} · log_posted_refund_due{"amount":"₹5250"}',
+		]);
+	});
 });

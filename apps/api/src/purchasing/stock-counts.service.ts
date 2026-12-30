@@ -12,8 +12,11 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
+	type CashRepository,
+	type PurchaseEntryRepository,
 	roundMoney,
 	StaleVersionError,
+	STOCK_COUNT_TURN,
 	type StockCountRepository,
 	StockMovementRefusedError,
 	type StockOutNoteRepository,
@@ -25,6 +28,7 @@ import {
 	formatQuantity,
 	formatRupees,
 	istDay,
+	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -32,6 +36,8 @@ import { YearEndStockService } from '../ledger/year-end-stock';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
+	CASH_REPOSITORY,
+	PURCHASE_ENTRY_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
 	STOCK_OUT_NOTE_REPOSITORY,
 	STOCK_READ_REPOSITORY,
@@ -69,6 +75,15 @@ export class StockCountsService {
 		@Optional()
 		@Inject(STOCK_OUT_NOTE_REPOSITORY)
 		private readonly notes: Pick<StockOutNoteRepository, 'openPieces' | 'invoicedAwaitingDispatch'> | null = null,
+		/**
+		 * The items waiting to be counted again: what a posted count counted leaves the list. Not optional to the API (a
+		 * missing provider stops the start); a service built by hand without it keeps the list as it is.
+		 */
+		@Inject(PURCHASE_ENTRY_REPOSITORY)
+		private readonly entries: Pick<PurchaseEntryRepository, 'settleCountAgain'> | null = null,
+		/** Its turn with the bills being posted (`STOCK_COUNT_TURN`); as above, only a service built by hand lacks it. */
+		@Inject(CASH_REPOSITORY)
+		private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 	) {}
 
 	/** V-17: a count of everything near an open year's end, whose blank lines need a reason at Finish and Post. */
@@ -138,37 +153,6 @@ export class StockCountsService {
 			text: `${name} confirmed none found for the rest of ${count.number}: ${empty.size} line${empty.size === 1 ? '' : 's'} with nothing in the books counted as nought.`,
 		});
 		return { ...(await this.get(id, principal)), version };
-	}
-
-	/**
-	 * A-27 (second-pass review): late goods receipts. The surplus posted counts found on items, from a day on, at a
-	 * location: a receipt dated on or before a count but entered after it brings pieces the count already added, so the
-	 * receipt must take them from that surplus, never add them again.
-	 */
-	async countedSurplus(
-		variantIds: readonly string[],
-		receivedOn: string,
-		locationId: string | null,
-	): Promise<{ countId: string; number: string; variantId: string; surplus: number }[]> {
-		const out: { countId: string; number: string; variantId: string; surplus: number }[] = [];
-		const wanted = new Set(variantIds);
-		for (let page = 1; ; page += 1) {
-			const { items, total } = await this.counts.list({ filter: 'posted', page, pageSize: 100 });
-			for (const summary of items) {
-				if (istDay(summary.startedAt) < receivedOn || summary.reversal) continue;
-				if (summary.locationId !== null && locationId !== null && summary.locationId !== locationId) continue;
-				const count = await this.counts.findById(summary.id);
-				for (const line of count?.lines ?? [])
-					if (wanted.has(line.variantId) && (line.difference ?? 0) > 0)
-						out.push({
-							countId: summary.id,
-							number: summary.number,
-							variantId: line.variantId,
-							surplus: line.difference as number,
-						});
-			}
-			if (!items.length || page * 100 >= total) return out;
-		}
 	}
 
 	private async load(id: string, context?: TransactionContext): Promise<StockCount> {
@@ -257,9 +241,10 @@ export class StockCountsService {
 			yearEnd: null,
 			version: 1,
 		});
+		const by = await this.support.nameOf(actor);
 		// The number is taken in the same transaction as the count's save (numbering review, 23 Dec 2026): a count that
 		// fails to save uses none. It is numbered in the year of the day it is started.
-		const count = await this.support.inTransaction(async (context) => {
+		return this.support.inTransaction(async (context) => {
 			const made = started(
 				await this.numbers.issue(
 					'stockCount',
@@ -268,17 +253,18 @@ export class StockCountsService {
 				),
 			);
 			await this.counts.save(made, null, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'stock.count.start',
+					entityType: 'stock_count',
+					entityId: id,
+					text: `${by} started count ${made.number} (${made.label}): ${made.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
+				},
+				context,
+			);
 			return made;
 		});
-		const { number } = count;
-		await this.support.record({
-			actor,
-			action: 'stock.count.start',
-			entityType: 'stock_count',
-			entityId: count.id,
-			text: `${await this.support.nameOf(actor)} started count ${number} (${count.label}): ${count.lines.length} SKUs, ${body.blind ? 'blind' : 'expected figures shown'}.`,
-		});
-		return count;
 	}
 
 	/**
@@ -314,17 +300,9 @@ export class StockCountsService {
 			});
 			let valueINR: number | null = null;
 			if (seeCost && difference) {
-				const own = layers.filter((layer) => layer.variantId === line.variantId);
-				if (difference < 0)
-					valueINR = -fifoDraw(
-						here.filter((layer) => layer.variantId === line.variantId),
-						-difference,
-						line.soldBy,
-					).valueINR;
-				else {
-					const latest = [...own].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-					valueINR = roundMoney(difference * (latest?.unitCostINR ?? 0));
-				}
+				const ofItem = (layer: { variantId: string }) => layer.variantId === line.variantId;
+				if (difference < 0) valueINR = -fifoDraw(here.filter(ofItem), -difference, line.soldBy).valueINR;
+				else valueINR = roundMoney(difference * latestKnownCostINR(layers.filter(ofItem)));
 			} else if (seeCost) valueINR = 0;
 			return {
 				...line,
@@ -639,28 +617,32 @@ export class StockCountsService {
 		selfApproved: boolean,
 		alongside?: (context: TransactionContext) => Promise<void>,
 	): Promise<StockCount> {
-		const fresh = await this.refreshed(await this.load(countId), true);
-		if (fresh.status !== 'review' && fresh.status !== 'awaiting_approval') {
-			throw fresh.status === 'posted'
-				? refuse('count_already_posted', `Count ${fresh.number} is already posted.`, null, {
-						number: fresh.number,
-					})
-				: refuse('count_still_open', `Count ${fresh.number} is still being counted.`, null, {
-						number: fresh.number,
-					});
-		}
-		const differing = fresh.lines.filter(
-			(line): line is DifferingLine => line.difference !== null && line.difference !== 0,
-		);
-		const notCounted = fresh.lines.filter((line) => line.counted === null).length;
-		const now = new Date().toISOString();
-		const books = differing.length ? this.adjustmentBooks : null;
-		// A-27: differences booked to the closing year are dated its last day; the input tax goes into the first open
-		// GST month from there, naming the count.
-		const closingYear = fresh.yearEnd?.differencesTo === 'closing_year' ? fresh.yearEnd : null;
-		const booksAt = closingYear ? new Date(`${closingYear.yearEnd}T06:30:00.000Z`) : new Date(now);
 		const posted = await this.support
 			.inTransaction(async (context) => {
+				await this.turns?.takeTurns([STOCK_COUNT_TURN], null, context);
+				const read = await this.load(countId, context);
+				if (read.status !== 'review' && read.status !== 'awaiting_approval') {
+					throw read.status === 'posted'
+						? refuse('count_already_posted', `Count ${read.number} is already posted.`, null, {
+								number: read.number,
+							})
+						: refuse('count_still_open', `Count ${read.number} is still being counted.`, null, {
+								number: read.number,
+							});
+				}
+				// Read once this transaction has its turn: a bill or a sale booked just before is in the figures, a bill
+				// waits for the count, and a sale that takes a differing item from now on makes the whole step run again.
+				const fresh = await this.refreshed(read, true);
+				const differing = fresh.lines.filter(
+					(line): line is DifferingLine => line.difference !== null && line.difference !== 0,
+				);
+				const notCounted = fresh.lines.filter((line) => line.counted === null).length;
+				const now = new Date().toISOString();
+				const books = differing.length ? this.adjustmentBooks : null;
+				// A-27: differences booked to the closing year are dated its last day; the input tax goes into the first open
+				// GST month from there, naming the count.
+				const closingYear = fresh.yearEnd?.differencesTo === 'closing_year' ? fresh.yearEnd : null;
+				const booksAt = closingYear ? new Date(`${closingYear.yearEnd}T06:30:00.000Z`) : new Date(now);
 				// The stock adjustment number is taken first, so the stock rows and the vouchers carry it.
 				const adjustmentNumber = books
 					? await books.number(context, booksAt, { holder: { kind: 'stockCount', id: fresh.id }, by: actor })
@@ -757,6 +739,15 @@ export class StockCountsService {
 					updatedBy: actor,
 				};
 				const version = await this.counts.save(next, fresh.version, context);
+				// Copied value, in the count's own transaction: a bill's goods an earlier count didn't see are counted now.
+				await this.entries?.settleCountAgain(
+					{
+						countedIn: fresh.id,
+						variantIds: lines.filter((line) => line.counted !== null).map((line) => line.variantId),
+						locationId: fresh.locationId ?? null,
+					},
+					context,
+				);
 				if (alongside) await alongside(context);
 				await this.support.record(
 					{
@@ -781,7 +772,7 @@ export class StockCountsService {
 			})
 			.catch(async (error: unknown) => {
 				if (error instanceof StockMovementRefusedError) {
-					const line = fresh.lines.find((row) => row.variantId === error.variantId);
+					const line = (await this.load(countId)).lines.find((row) => row.variantId === error.variantId);
 					const short = line ? await this.writer.shortHere(error, line) : null;
 					throw (
 						short ??
@@ -804,6 +795,7 @@ function settled(count: StockCount, seeCost: boolean): StockCount {
 		valueINR: seeCost ? (line.valueINR ?? 0) : null,
 		beingChecked: 0,
 		soldToShip: 0,
+		...(line.cameWith && !seeCost ? { cameWith: line.cameWith.map((bill) => ({ ...bill, gainINR: null })) } : {}),
 	}));
 	return { ...count, lines, totals: totalsOf(lines, seeCost) };
 }

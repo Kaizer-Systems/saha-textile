@@ -12,6 +12,7 @@ import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { type AdminLayoutView, type PageSection, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { apiIssueParams } from '@core/purchasing/purchasing-format';
+import { translateCount } from '@shared/pipes/language.pipes';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 import {
@@ -22,6 +23,7 @@ import {
 	newSection,
 	removeSection,
 	replaceSection,
+	rowNoteFor,
 } from './builder-state';
 import { PbAddSection, type PbAddChoice } from './pb-add-section';
 import { type GoLiveOutcome, PbGoLive } from './pb-go-live';
@@ -97,6 +99,8 @@ export class PbBuilder {
 	readonly savedSection = computed(
 		() => this.view()?.draft?.sections.find((section) => section.id === this.selectedId()) ?? null,
 	);
+	/** What the API said of the chosen product row. */
+	readonly selectedNote = computed(() => rowNoteFor(this.selected(), this.view()));
 	/** Someone else is editing (E4): look and preview only. */
 	readonly readOnly = computed(() => this.saveState() === 'locked');
 	/** The outline picture of the sections shown (hidden ones left out), as the layout cards draw it. */
@@ -219,6 +223,15 @@ export class PbBuilder {
 		this.change(moveSection(this.sections(), from, to), 'pb_log_moved', {
 			name: moved ? this.sectionName(moved) : '',
 		});
+	}
+
+	/** Beneath a product row's name in the outline (FX-12): why the shop does not draw it, or how much of it is missing. */
+	rowNote(section: PageSection): string {
+		const note = rowNoteFor(section, this.view());
+		if (!note) return '';
+		return note.notDrawn
+			? this.transloco.translate(`pb_row_off_${note.notDrawn}`)
+			: translateCount(this.transloco, 'pb_row_missing', note.missing.length);
 	}
 
 	drop(event: CdkDragDrop<PageSection[]>): void {

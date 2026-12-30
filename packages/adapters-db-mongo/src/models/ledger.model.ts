@@ -110,6 +110,14 @@ const GstReturnSchema = new Schema<AggregateDoc>(
 export const GstReturnModel: Model<AggregateDoc> =
 	(models.GstReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('GstReturn', GstReturnSchema);
 
+/** "Days to put right": an entry signed off with a reason; `_id` is `<kind>:<the entry's id>`, so it is signed once. */
+const OldDaySignOffSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true }, at: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.OldDaySignOff },
+);
+export const OldDaySignOffModel: Model<AggregateDoc> =
+	(models.OldDaySignOff as Model<AggregateDoc>) ?? model<AggregateDoc>('OldDaySignOff', OldDaySignOffSchema);
+
 /** Tax invoices (accounts brief D1); a number is unique within its GSTIN, and a shipment has one invoice. */
 const TaxInvoiceSchema = new Schema<AggregateDoc>(
 	{
@@ -118,6 +126,8 @@ const TaxInvoiceSchema = new Schema<AggregateDoc>(
 		gstin: { type: String, required: true },
 		status: { type: String },
 		locationId: { type: String },
+		reportedIn: { type: String },
+		taxIn: { type: String },
 		// An invoice on credit (days, due day, settled day), and the messages about it that went to its buyer: read and
 		// written by the reminder round and "Send tax invoice". Both are absent on an invoice that has none.
 		credit: { type: Schema.Types.Mixed },
@@ -129,6 +139,9 @@ TaxInvoiceSchema.index({ gstin: 1, number: 1 }, { unique: true });
 TaxInvoiceSchema.index({ shipmentId: 1 }, { unique: true, partialFilterExpression: { shipmentId: IS_TEXT } });
 TaxInvoiceSchema.index({ orderId: 1 });
 TaxInvoiceSchema.index({ date: -1, number: -1, _id: -1 });
+// The few papers entered after their own month's return was closed, by the return that takes them.
+TaxInvoiceSchema.index({ gstin: 1, reportedIn: 1 }, { partialFilterExpression: { reportedIn: IS_TEXT } });
+TaxInvoiceSchema.index({ gstin: 1, taxIn: 1 }, { partialFilterExpression: { taxIn: IS_TEXT } });
 /** Invoices on credit by the day their money is due: the payment reminder round reads them (not a "once per" rule). */
 TaxInvoiceSchema.index({ 'credit.dueOn': 1 }, { partialFilterExpression: { 'credit.dueOn': { $type: 'string' } } });
 export const TaxInvoiceModel: Model<AggregateDoc> =

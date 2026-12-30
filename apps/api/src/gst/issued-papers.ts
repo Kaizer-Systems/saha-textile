@@ -140,12 +140,16 @@ export class IssuedPapers {
 		}
 	}
 
-	/** The registration's issued papers dated from `from` to `to`, and the rows table 13 lists them in. */
+	/**
+	 * The registration's issued papers dated from `from` to `to`, and the rows table 13 lists them in. `months` are the
+	 * return's: with them, a paper entered late is in the return it is reported in (`IssuedNumber.reportedIn`).
+	 */
 	async between(
 		registration: Pick<GstRegistration, 'id'>,
 		from: string,
 		to: string,
 		known: PapersAlreadyRead,
+		months?: readonly string[],
 	): Promise<{ issued: IssuedPaper[]; documentRows: TaxRuleEntry[] }> {
 		const documentRows = await this.templates.ruleSetEntries(DOCUMENTS_ISSUED_SET);
 		const numbered = new Set<string>(NumberedDocumentType.options);
@@ -157,6 +161,7 @@ export class IssuedPapers {
 			scopes: [registration.id, COMPANY_NUMBER_SCOPE],
 			from,
 			to,
+			...(months ? { months } : {}),
 		});
 		const homeId = lines.some((line) => line.scope === COMPANY_NUMBER_SCOPE)
 			? ((await this.places.home())?.id ?? null)

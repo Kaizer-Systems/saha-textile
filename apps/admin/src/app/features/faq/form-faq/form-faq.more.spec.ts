@@ -4,10 +4,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, Subject, of } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FaqService } from '@data-access/services/faq.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
 
 import { FormFaq } from './form-faq';
 
@@ -25,7 +26,7 @@ describe('the FAQ form', () => {
 				{
 					provide: ActivatedRoute,
 					useValue: {
-						params: new BehaviorSubject(faq ? { id: 1 } : {}),
+						params: new BehaviorSubject(faq ? { id: 'f1' } : {}),
 						snapshot: { paramMap: { get: () => null } },
 					},
 				},
@@ -45,14 +46,56 @@ describe('the FAQ form', () => {
 	it('saves nothing until the question it was opened for is read', () => {
 		const save = vi.fn(() => of({}));
 		const answer = new Subject<{ data: object[] }>();
-		const form = make({ id: 1, title: 'Q' }, { getFaqs: () => answer, save });
+		const form = make({ id: 'f1', title: 'Q' }, { getFaqs: () => answer, save });
 		form.ngOnInit();
 		expect(form.waiting()).toBe(true);
 		form.submit();
 		expect(save).not.toHaveBeenCalled();
-		answer.next({ data: [{ id: 1, faqId: 'f1', title: 'Q', description: 'A', productIds: ['p1', 'gone'] }] });
+		answer.next({ data: [{ id: 'f1', title: 'Q', description: 'A', productIds: ['p1', 'gone'] }] });
 		expect(form.waiting()).toBe(false);
 		form.submit();
-		expect(save).toHaveBeenCalledWith(expect.objectContaining({ productIds: ['p1', 'gone'] }));
+		expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1', productIds: ['p1', 'gone'] }));
+	});
+});
+
+describe('the address of a question', () => {
+	const entry = (id: string, question: string) => ({
+		id,
+		question: { en: question },
+		answer: { en: `${question}, answered` },
+		status: 'live',
+		scope: 'global',
+		categoryIds: [],
+		productIds: [],
+	});
+	/** The edit page as a person has it in front of them, over a list that has these questions by now. */
+	const open = async (id: string, items: object[]) => {
+		vi.useFakeTimers();
+		const shop = new ShopAnswers();
+		shop.answers.set('catalog/faq', { items, total: items.length });
+		const opened = await openForm(shop, FormFaq, { id, picker: 0, inputs: { type: 'edit' } });
+		return { ...opened, shop };
+	};
+	afterEach(() => {
+		vi.useRealTimers();
+		document.body.innerHTML = '';
+	});
+
+	it('opens that question, wherever it stands in the list by now', async () => {
+		const { page, el, shop, settle } = await open('f1', [entry('f0', 'Added since'), entry('f1', 'Do you ship?')]);
+		expect(el.querySelector<HTMLInputElement>('#title, [name=title]')?.value).toBe('Do you ship?');
+		page.submit();
+		await settle();
+		expect(shop.saved('catalog/faq')).toMatchObject({ id: 'f1', question: { en: 'Do you ship?' } });
+	});
+
+	it.each(['f_gone', '1'])('says that nobody has it, and saves nothing, at %s', async (id) => {
+		const { page, el, shop, settle } = await open(id, [entry('f1', 'Do you ship?')]);
+		expect(el.querySelector('.alert.alert-warning')?.textContent?.trim()).toBe('answer_not_found');
+		expect(el.querySelector('form')).toBeNull();
+		page.form.patchValue({ title: 'New', description: 'New' });
+		page.submit();
+		await settle();
+		expect(shop.sent).toEqual([]);
 	});
 });

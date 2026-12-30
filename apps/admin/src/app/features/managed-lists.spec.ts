@@ -569,8 +569,8 @@ describe('FAQ list', () => {
 		expect(page.tableConfig().total).toBe(0);
 		data.set({
 			data: [
-				{ id: 1, status: true },
-				{ id: 2, status: false },
+				{ id: 'f1', status: true },
+				{ id: 'f2', status: false },
 			],
 			total: 2,
 		});
@@ -585,31 +585,25 @@ describe('FAQ list', () => {
 
 	it('edits, flips the status and deletes', () => {
 		const { page, router, service } = setup();
-		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
-		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq/edit/1');
-		page.onActionClicked({ actionToPerform: 'status', data: { id: 1, status: 0 } } as never);
-		expect(service.save).toHaveBeenCalledWith({ id: 1, status: false });
-		page.onActionClicked({ actionToPerform: 'status', data: { id: 1, status: 1 } } as never);
-		expect(service.save).toHaveBeenLastCalledWith({ id: 1, status: true });
-		page.onActionClicked({ actionToPerform: 'delete', data: { faqId: 'f1' } } as never);
+		page.onActionClicked({ actionToPerform: 'edit', data: { id: 'f1' } } as never);
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq/edit/f1');
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 0 } } as never);
+		expect(service.save).toHaveBeenCalledWith({ id: 'f1', status: false });
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 1 } } as never);
+		expect(service.save).toHaveBeenLastCalledWith({ id: 'f1', status: true });
+		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'f1' } } as never);
 		expect(service.remove).toHaveBeenCalledWith('f1');
 		page.onActionClicked({ actionToPerform: 'other', data: {} } as never);
 		expect(refetch).toHaveBeenCalledTimes(3);
 	});
 
-	it('deletes the chosen rows together', () => {
+	it('deletes the ticked questions together, whatever stands in their place by now', () => {
 		const { page, service } = setup();
-		data.set({
-			data: [
-				{ id: 1, faqId: 'f1' },
-				{ id: 2, faqId: 'f2' },
-			],
-			total: 2,
-		});
+		// f1 and f3 were ticked; since then another question came in at the top.
+		data.set({ data: [{ id: 'f0' }, { id: 'f1' }, { id: 'f2' }, { id: 'f3' }], total: 4 });
 		TestBed.tick();
-		page.onActionClicked({ actionToPerform: 'deleteAll', data: [2] } as never);
-		expect(service.remove).toHaveBeenCalledWith('f2');
-		expect(service.remove).toHaveBeenCalledOnce();
+		page.onActionClicked({ actionToPerform: 'deleteAll', data: ['f1', 'f3'] } as never);
+		expect(service.remove.mock.calls).toEqual([['f1'], ['f3']]);
 		expect(refetch).toHaveBeenCalledOnce();
 	});
 });

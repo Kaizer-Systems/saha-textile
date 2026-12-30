@@ -153,11 +153,15 @@ services:
     # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
     # then goes back to the queue (every job is keyed).
     stop_grace_period: 90s
-    # Ready once it consumes its queues, not ready from the first moment of a stop (the image's check is the API's).
+    # The worker runs beside a first process of its own, so its health check can end it, and what is left of a browser that
+    # was ended is cleared away.
+    init: true
+    # Ready once it consumes its queues, not ready from the first moment of a stop (the image's check is the API's). A worker
+    # that gives no answer at all for eight checks is ended here and started again by the restart rule above.
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1']
+      test: ['CMD', 'worker-health']
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       start_period: 30s
       retries: 5
     depends_on:

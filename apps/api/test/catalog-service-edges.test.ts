@@ -91,6 +91,7 @@ interface Options {
 	redirects?: unknown[];
 	assets?: unknown[];
 	outbox?: unknown;
+	attributes?: unknown;
 }
 
 const build = (options: Options = {}) => {
@@ -171,7 +172,7 @@ const build = (options: Options = {}) => {
 				storage as never,
 				search as never,
 				stockAlerts as never,
-				undefined,
+				options.attributes as never,
 				undefined,
 				(options as { faqs?: unknown }).faqs as never,
 				undefined,
@@ -396,6 +397,53 @@ describe('admin list and detail', () => {
 		const row = product({ media: { gallery: ['m1', 'gone'], compound: [], altOverrides: {} } });
 		const detail = await build({ row, rows: [variant()], assets: [asset] }).service.adminDetail('red-saree');
 		expect(detail.images).toMatchObject([{ assetId: 'm1', url: 'https://cdn.test/k' }]);
+	});
+
+	it('names a switched-off variant by its value, also when the product or the attribute has it no more', async () => {
+		const term = (code: string, en: string) => ({ code, label: { en }, slug: code });
+		const row = product({
+			type: 'variable',
+			optionGroups: [
+				{
+					attributeCode: 'color',
+					label: { en: 'Colour' },
+					semanticRole: 'variation_axis',
+					displayStyle: 'rectangle',
+					terms: [{ code: 'red', label: { en: 'Crimson' } }],
+				},
+			],
+		});
+		const colour = (termCode: string, status = 'disabled') =>
+			variant({
+				id: termCode,
+				sku: termCode,
+				status,
+				optionSelections: [{ attributeCode: 'color', termCode }],
+				optionSelectionHash: `color:${termCode}`,
+				isBaseVariant: false,
+			});
+		const rows = [colour('red', 'live'), colour('blue'), colour('maroon')];
+		const attributes = {
+			findByCode: vi.fn(async (code: string) => ({ code, terms: [term('red', 'Red'), term('blue', 'Blue')] })),
+		};
+		const named = async (options: Options) =>
+			(await build({ row, ...options }).service.adminDetail('red-saree')).variants.map((one) => one.label);
+
+		expect(await named({ rows, attributes })).toEqual(['Crimson', 'Blue', 'maroon']);
+		// One look for the attribute, however many of its values are gone; none while the product has them all.
+		expect(attributes.findByCode.mock.calls).toEqual([['color']]);
+		expect(await named({ rows: rows.slice(0, 1), attributes })).toEqual(['Crimson']);
+		expect(attributes.findByCode).toHaveBeenCalledTimes(1);
+		// Nothing to ask.
+		expect(await named({ rows })).toEqual(['Crimson', 'Red saree', 'Red saree']);
+	});
+
+	it('calls the one variant of a product without options by the product’s name', async () => {
+		const base = variant({ optionSelections: [{ attributeCode: 'base', termCode: 'base' }] });
+		const attributes = { findByCode: vi.fn(async () => null) };
+		const detail = await build({ rows: [base], attributes }).service.adminDetail('red-saree');
+		expect(detail.variants.map((one) => one.label)).toEqual(['Red saree']);
+		expect(attributes.findByCode).toHaveBeenCalledWith('base');
 	});
 
 	it('gives the form the FAQ switch and the product’s own questions', async () => {

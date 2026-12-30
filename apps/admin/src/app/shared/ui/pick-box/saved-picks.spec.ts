@@ -312,7 +312,7 @@ const CASES: Case[] = [
 				],
 				total: 1,
 			}),
-		open: () => openForm(shop, FormFaq as never, { id: '1', picker: '#productIds, [formcontrolname=productIds]' }),
+		open: () => openForm(shop, FormFaq as never, { id: 'f1', picker: '#productIds, [formcontrolname=productIds]' }),
 		save: (page: FormFaq) => page.submit(),
 		sent: () => shop.saved<{ productIds: string[] }>('catalog/faq').productIds,
 	},

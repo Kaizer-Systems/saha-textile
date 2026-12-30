@@ -1,3 +1,11 @@
+@if (missing()) {
+<div
+	class="alert alert-warning"
+	role="status"
+>
+	{{ 'answer_not_found' | transloco }}
+</div>
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -109,3 +117,4 @@
 		{{ (type() === 'create' ? 'save_faq' : 'update_faq') | transloco }}
 	</app-button>
 </form>
+}

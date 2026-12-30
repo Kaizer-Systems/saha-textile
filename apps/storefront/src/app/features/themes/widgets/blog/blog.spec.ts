@@ -16,7 +16,7 @@ const model = (...ids: string[]) => ({ data: ids.map((id) => ({ id }) as unknown
  * from a subscription left the placeholders in the server HTML. The real template (carousel,
  * router links) is replaced with a thin one that reads the same bindings.
  */
-function harness(blogIds: string[]) {
+function harness(blogIds: string[] | undefined) {
 	const responses: Subject<IBlogModel>[] = [];
 	const client = new QueryClient();
 	TestBed.resetTestingModule();
@@ -73,8 +73,8 @@ describe('the home blog rail', () => {
 		expect(el.querySelector('.placeholder')).toBeNull();
 	});
 
-	it('shows the newest posts when none are chosen', async () => {
-		const { cards, answer, responses } = harness([]);
+	it.each([[[]], [undefined]])('shows the newest posts when none are chosen (%s)', async (none) => {
+		const { cards, answer, responses } = harness(none);
 		await vi.waitFor(() => expect(responses).toHaveLength(1));
 		answer(model('9', '8'));
 		await vi.waitFor(() => expect(cards()).toEqual(['9', '8']));

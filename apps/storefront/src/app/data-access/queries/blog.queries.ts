@@ -1,4 +1,4 @@
-import { inject } from '@angular/core';
+import { computed, inject } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -19,6 +19,24 @@ export function injectBlogsQuery(params: () => Params) {
 		queryFn: () => firstValueFrom(blogService.getBlogs(params())),
 		staleTime: STALE_MS,
 	}));
+}
+
+/**
+ * What a row of posts shows: the chosen ones among the six newest live posts, or all six when none is chosen. Whoever
+ * asks gets the same answer from one request, so a section knows whether its row has anything to draw.
+ */
+export function injectBlogRow(chosen: () => readonly string[] | null | undefined) {
+	const query = injectBlogsQuery(() => ({ paginate: 6 }));
+	return {
+		// Waiting only until the first data. A background refetch keeps the cards on screen, and signals here let the
+		// server render the real cards rather than the placeholders.
+		loading: computed(() => query.isPending()),
+		posts: computed(() => {
+			const posts = query.data()?.data ?? [];
+			const ids = chosen() ?? [];
+			return ids.length ? posts.filter((post) => ids.includes(post.id)) : posts;
+		}),
+	};
 }
 
 /** The newest posts for the sidebar, as a list. */

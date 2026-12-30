@@ -88,14 +88,24 @@ class MemoryFull extends DocumentRenderError {
 	}
 }
 
+/** Nobody watched the memory any more while a document was drawn: the thread that does it failed. */
+class Unwatched extends DocumentRenderError {
+	constructor(why: unknown) {
+		super('document_too_slow', `nobody watched the memory: ${why instanceof Error ? why.message : String(why)}`);
+	}
+}
+
 /** A browser, and the thread that ends it before the container is full; none where there is no limit. */
 interface Opened {
 	browser: Browser;
 	watch: MemoryWatch | null;
+	/** The next document gets a new browser. */
+	forget: () => void;
 }
 
 /** Lets a browser go. One that has no memory left may not close in peace. */
-async function letGo({ browser, watch }: Opened): Promise<void> {
+async function letGo({ browser, watch, forget }: Opened): Promise<void> {
+	forget();
 	watch?.end();
 	await browser.close().catch(() => undefined);
 }
@@ -134,15 +144,27 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		};
 	}
 
-	private async launch(): Promise<Opened> {
+	/**
+	 * Starts a browser. It is forgotten as soon as it has gone, so that a crashed one is replaced on the next document instead of
+	 * failing every one after it. News of an end can come late, when the next browser has taken its place: that one stays.
+	 */
+	private start(): Promise<Opened> {
+		const forget = () => {
+			if (this.opened === opening) this.opened = null;
+		};
+		const opening: Promise<Opened> = this.launch(forget);
+		opening.catch(forget);
+		return opening;
+	}
+
+	private async launch(forget: () => void): Promise<Opened> {
 		const browser = await chromium.launch(this.launchOptions());
 		const watch = this.memory && new MemoryWatch(this.memory, await groupsOf(browser).catch(() => []));
-		// A crashed browser is replaced on the next document instead of failing every one after it.
 		browser.on('disconnected', () => {
 			watch?.end();
-			this.opened = null;
+			forget();
 		});
-		return { browser, watch };
+		return { browser, watch, forget };
 	}
 
 	private async open(): Promise<Opened> {
@@ -150,17 +172,11 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			clearTimeout(this.idleTimer);
 			this.idleTimer = null;
 		}
-		this.opened ??= this.launch();
-		try {
-			const opened = await this.opened;
-			if (!opened.watch?.full()) return opened;
+		for (;;) {
+			const opened = await (this.opened ??= this.start());
+			if (!opened.watch?.hasEnded()) return opened;
 			// It was ended just as its last document was done.
-			this.opened = this.launch();
 			await letGo(opened);
-			return await this.opened;
-		} catch (error) {
-			this.opened = null;
-			throw error;
 		}
 	}
 
@@ -191,11 +207,13 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		try {
 			const until = performance.now() + this.config.timeoutMs;
 			let room = FOR_A_SHORT_PAPER;
+			let unwatched = 0;
 			for (;;) {
 				await this.roomFor(room, until);
 				try {
 					return await this.drawOnce(request, until);
 				} catch (error) {
+					if (error instanceof Unwatched && ++unwatched === 1) continue;
 					// Too large by itself: no other work took memory meanwhile, so drawn again it would come as far as now.
 					if (!(error instanceof MemoryFull && error.besideOthers)) throw error;
 					await after(GIVEN_BACK_MS);
@@ -227,10 +245,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		} catch (caught) {
 			const error = named(caught);
 			// What is left of a document too large still holds the memory the next one needs: the browser goes first.
-			if (error instanceof DocumentRenderError) {
-				this.opened = null;
-				await letGo(opened);
-			}
+			if (error instanceof DocumentRenderError) await letGo(opened);
 			throw error;
 		}
 	}
@@ -241,8 +256,8 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 */
 	private async within(until: number, drawing: Promise<Uint8Array>, watch: MemoryWatch | null): Promise<Uint8Array> {
 		const others = () => this.config.othersAtWork?.() ?? false;
-		let beside = others();
-		const asking = setInterval(() => (beside ||= others()), LOOK_EVERY_MS);
+		let beside = false;
+		const asking = watch ? setInterval(() => (beside ||= others()), LOOK_EVERY_MS) : undefined;
 		let timer: NodeJS.Timeout | undefined;
 		const tooSlow = new Promise<never>((_, refuse) => {
 			timer = setTimeout(
@@ -251,7 +266,10 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			);
 		});
 		// With its browser gone nothing more comes of a drawing, whether it says so or not.
-		const ended = watch?.ended.then(() => Promise.reject(new DocumentRenderError('document_too_large')));
+		const ended = watch?.ended.then(
+			() => Promise.reject(new DocumentRenderError('document_too_large')),
+			(why: unknown) => Promise.reject(new Unwatched(why)),
+		);
 		const drawn = watch?.drawing();
 		try {
 			return await Promise.race([drawing, tooSlow, ...(ended ? [ended] : [])]);
@@ -259,7 +277,8 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			// The end is told in several ways, and when this thread was held up all of them are due at once, the time limit too. What
 			// the watch wrote down before it ended the browser says which it was.
 			const full = watch?.full();
-			throw full ? new MemoryFull(full, beside) : error;
+			if (full) throw new MemoryFull(full, beside);
+			throw watch?.hasEnded() ? new Unwatched('its figures could not be read') : error;
 		} finally {
 			clearTimeout(timer);
 			clearInterval(asking);

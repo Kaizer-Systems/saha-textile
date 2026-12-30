@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ContainerMemory, containerMemory } from '../src/container-memory';
 import { MemoryWatch } from '../src/memory-watch';
-import { DRAWN, HELD, OVER, watchMemory } from '../src/memory-watch-thread';
+import { DRAWN, HELD, OVER, UNREAD, watchMemory } from '../src/memory-watch-thread';
 
 const MB = 1024 * 1024;
 let folder: string;
@@ -100,6 +100,25 @@ describe('the thread that watches the memory for one browser', () => {
 		const watch = new MemoryWatch(memory(), null as unknown as number[]);
 		watch.drawing();
 		await expect(watch.ended).rejects.toThrow(/iterable/);
+		expect(watch.hasEnded()).toBe(false);
+		// Also when it can't even start, or ends without having seen anything.
+		const wontCopy = (() => undefined) as unknown as number;
+		await expect(new MemoryWatch(memory(), [wontCopy]).ended).rejects.toThrow(/could not be cloned/);
+		const nowhere = { ...memory(), folder: join(folder, 'none') };
+		await expect(new MemoryWatch(nowhere, [group]).ended).rejects.toThrow('its thread ended by itself');
+	});
+
+	it('ends the browser when the figures can’t be read several times in a row, and passes over a single time', async () => {
+		const watch = new MemoryWatch(memory(), [group]);
+		watch.drawing();
+		await sleep(150);
+		const at = join(folder, 'memory.stat');
+		renameSync(at, join(folder, 'away'));
+		const stopped = expect(watch.ended).rejects.toThrow('its figures could not be read');
+		await once(program, 'exit');
+		await stopped;
+		expect(watch.hasEnded()).toBe(true);
+		expect(watch.full()).toBeNull();
 	});
 });
 
@@ -128,6 +147,38 @@ describe('one look after the other', () => {
 		]);
 		expect(ended).toHaveBeenCalledTimes(1);
 		expect(state[HELD]).toBe(850 * 1024);
+	});
+
+	it('ends the browser at the fifth look in a row that could read nothing, and writes that down for the main thread', () => {
+		const state = new Int32Array(new SharedArrayBuffer(8));
+		state[DRAWN] = 1;
+		const ended = vi.fn();
+		rmSync(join(folder, 'memory.stat'));
+		kill.mockReturnValue(true);
+		const watching = () => watchMemory({ folder, groups: [41], shared: state.buffer as SharedArrayBuffer }, ended);
+		expect(watching).toThrow('its figures could not be read');
+		expect(kill.mock.calls.map(([, signal]) => signal)).toEqual([0, 0, 0, 0, 'SIGKILL']);
+		expect(state[HELD]).toBe(UNREAD);
+		expect(ended).not.toHaveBeenCalled();
+	});
+
+	it('starts counting anew after a look that could read again', () => {
+		const state = new Int32Array(new SharedArrayBuffer(8));
+		state[DRAWN] = 1;
+		const ended = vi.fn();
+		const at = join(folder, 'memory.stat');
+		kill.mockImplementation(() => {
+			const look = kill.mock.calls.length;
+			// Unread at the looks 2 to 5 and 7 to 10, four in a row each time; the container is full at the 11th.
+			if (look === 1 || look === 6) renameSync(at, join(folder, 'away'));
+			if (look === 5) holds(400);
+			if (look === 10) holds(900);
+			return true;
+		});
+		watchMemory({ folder, groups: [41], shared: state.buffer as SharedArrayBuffer }, ended);
+		expect(kill).toHaveBeenCalledTimes(11);
+		expect(kill).toHaveBeenLastCalledWith(-41, 'SIGKILL');
+		expect(ended).toHaveBeenCalledTimes(1);
 	});
 
 	it('ends with its browser, and where there is no limit', () => {

@@ -14,15 +14,18 @@ export interface Watched {
 
 /** How many documents are being drawn; `OVER` once the browser is let go. */
 export const DRAWN = 0;
-/** What the last look saw, in KB. */
+/** What the last look saw, in KB; `UNREAD` once it has seen nothing too often. */
 export const HELD = 1;
 export const OVER = -1;
+export const UNREAD = -1;
 
 /**
  * How often the container's memory is looked at while a document is drawn, in milliseconds. A long one takes up to 1 MB in each
  * of them (55 MB in 50 ms, measured on 30 Dec 2026), so it is seen some 20 MB after it has passed the mark.
  */
 export const LOOK_EVERY_MS = 20;
+/** After so many looks in a row that saw nothing, the browser is ended: a document isn't drawn while nobody watches the memory. */
+const UNREAD_AT_MOST = 5;
 
 /**
  * Looks at the container's memory while documents are drawn, and ends the browser with all its parts at once when it is about to
@@ -36,19 +39,24 @@ export const LOOK_EVERY_MS = 20;
 export function watchMemory({ folder, groups, shared }: Watched, ended: () => void): void {
 	const memory = containerMemory(folder);
 	const state = new Int32Array(shared);
+	let unread = 0;
 	for (let drawn = 0; memory && drawn !== OVER; drawn = Atomics.load(state, DRAWN)) {
 		if (drawn > 0) {
 			const held = memory.held();
-			const full = held > memory.mark;
-			Atomics.store(state, HELD, Math.ceil(held / 1024));
+			// A container always holds something: at nothing its figures couldn't be read, which the next look may do.
+			unread = held ? 0 : unread + 1;
+			const blind = unread === UNREAD_AT_MOST;
+			const end = blind || held > memory.mark;
+			Atomics.store(state, HELD, blind ? UNREAD : Math.ceil(held / 1024));
 			for (const group of groups) {
 				try {
-					process.kill(-group, full ? 'SIGKILL' : 0);
+					process.kill(-group, end ? 'SIGKILL' : 0);
 				} catch {
 					// It has ended by itself meanwhile.
 				}
 			}
-			if (full) return ended();
+			if (blind) throw new Error('its figures could not be read');
+			if (end) return ended();
 		}
 		// Asleep until the next look, or until there is something to look at; woken when the count changes.
 		Atomics.wait(state, DRAWN, drawn, drawn > 0 ? LOOK_EVERY_MS : Infinity);

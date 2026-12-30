@@ -4,7 +4,7 @@ wide: true
 description: Testing approach and completion checks for storefront and admin changes.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - apps/storefront/vite.config.ts
     - apps/storefront/package.json
@@ -37,7 +37,7 @@ Both applications have unit tests beside their source (`vitest run`, run with `p
 | The test areas and Tests at 100% coverage | `pnpm coverage` split into six jobs by area, each skipped when its code did not change ([The test areas in CI](../backend/testing-and-coverage.md#the-test-areas-in-ci)); the last job answers for all of them |
 | Production builds                         | Builds the apps                                                                                                                                                                                                |
 | Developer portal                          | The portal's pages checked and the whole portal built                                                                                                                                                          |
-| Browser tests on production builds        | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only                                                        |
+| Browser tests on production builds        | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only; then every kind of PDF, read back word by word        |
 | Business flows with two of every part     | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks                                     |
 | Speed gate                                | Lighthouse on the shop's Home, in parts                                                                                                                                                                        |
 

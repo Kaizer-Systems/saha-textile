@@ -218,6 +218,10 @@ Every visible piece of text on the shop reaches WCAG AA (4.5 : 1) in both modes.
 
 `e2e/dark-mode.spec.ts` checks it (see [Quality and Definition of Done](../frontend/quality-and-definition-of-done.md)).
 
+### Buttons reached with the Tab key
+
+A button reached with the Tab key wears the ring the product options wear, 2 px in `--st-accent-text` and 2 px away from it, so it shows on dark surfaces too; the mouse never shows it (`components/_button.scss`). It keeps its fill and its words. Bootstrap draws such a button in its `hover` colours, and a kind that names none loses its fill: Buy now stood in white words on a white page. So `btn bg-theme`, `btn-theme-outline` and `st-measure-btn` repeat their colours in a `:focus-visible:not(:hover)` rule, and a new filled kind does the same. The saving button of the product's sheets (`st-sheet-save`) lost its fill under the cursor too, so its rule covers both. `src/scss/button-focus.spec.ts` reads the compiled rules; `e2e/dark-mode.spec.ts` reaches Buy now and the sign-in button with the real Tab key in both modes.
+
 ### How the mode is chosen
 
 - **When it applies.** `ThemeModeStore` (`core/brand/theme-mode.ts`), created by `App`, decides the mode: the shopper's choice from the `st_theme` cookie, or, without a choice, `general.mode` in `site-config.json` (the site mode). When the Brand Kit's **Show the light/dark switch in the shop** is off, the cookie is ignored and everyone gets the site mode. `applyThemeMode`, run by the store whenever the mode changes, adds the `dark` class to `<html>` and appends a stylesheet link with the id `theme-dark` that loads `theme-dark.gen.css` when the mode is `dark`, and removes both otherwise.

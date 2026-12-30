@@ -103,5 +103,10 @@
 	.item-button {
 		background-color: $white;
 		color: var(--theme-color);
+
+		// The ring of a button reached with the Tab key, white on this bar, which has the shop colour itself.
+		&:focus-visible {
+			outline-color: #ffffff;
+		}
 	}
 }

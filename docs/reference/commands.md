@@ -284,17 +284,17 @@ See [Generated surfaces and runtime](../tooling/generated-surfaces-and-runtime.m
 
 A pull request runs these jobs (`.github/workflows/ci.yml`). `pnpm pipeline:local -- --only checks` runs the same commands on a developer machine, and a script test fails when the two lists differ.
 
-| Job                                        | Command                                                              |
-| ------------------------------------------ | -------------------------------------------------------------------- |
-| Lint & Typecheck                           | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`         |
-| Tests by area, then Tests at 100% coverage | `pnpm coverage`, one job for each area whose code changed            |
-| Production builds                          | `pnpm build:product-apps`                                            |
-| Developer portal                           | `node scripts/portal/build-site.mjs --out <folder>`                  |
-| Browser tests on production builds         | `pnpm e2e:stack`, then `node e2e/stack/dev-servers.mjs`              |
-| Business flows with two of every part      | `pnpm e2e:stack -- --two-copies`                                     |
-| Speed gate                                 | `pnpm e2e:stack -- --speed`                                          |
-| Release Console                            | `pnpm check:console`, only when the console or shared set-up changes |
-| Layouts                                    | `pnpm layout:check -- plans`, then `links`                           |
+| Job                                        | Command                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Lint & Typecheck                           | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                         |
+| Tests by area, then Tests at 100% coverage | `pnpm coverage`, one job for each area whose code changed                            |
+| Production builds                          | `pnpm build:product-apps`                                                            |
+| Developer portal                           | `node scripts/portal/build-site.mjs --out <folder>`                                  |
+| Browser tests on production builds         | `pnpm e2e:stack`, then `node e2e/stack/dev-servers.mjs`, then the words of every PDF |
+| Business flows with two of every part      | `pnpm e2e:stack -- --two-copies`                                                     |
+| Speed gate                                 | `pnpm e2e:stack -- --speed`                                                          |
+| Release Console                            | `pnpm check:console`, only when the console or shared set-up changes                 |
+| Layouts                                    | `pnpm layout:check -- plans`, then `links`                                           |
 
 ## Related pages
 

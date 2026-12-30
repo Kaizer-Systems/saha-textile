@@ -210,13 +210,6 @@ $ins-accent-soft: color-mix(in srgb, var(--theme-color) 12%, transparent);
 	font-size: 12.5px;
 	padding: 2px 10px;
 }
-// Four classes, so the dark file's filled active outline button does not hide the words.
-.ins-seg .btn.btn-outline.active {
-	border-color: var(--theme-ink);
-	background: $ins-accent-soft;
-	color: var(--theme-ink);
-	font-weight: 600;
-}
 
 /* --------------------------------------------- plain-words strip and tiles ---- */
 .ins-say {

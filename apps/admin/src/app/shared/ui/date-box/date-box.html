@@ -26,6 +26,7 @@
 			(blur)="touched()"
 			(click)="open(menu)"
 			(keydown)="keyed($event, menu)"
+			#shown
 		/>
 		@if (!required() && !off() && value()) {
 		<button
@@ -48,10 +49,14 @@
 			<i class="ri-calendar-line"></i>
 		</button>
 	</div>
+	<!-- It lies on the page itself: a menu the box stands in would take a click or an Esc in it for one beside that menu. -->
 	<div
 		ngbDropdownMenu
 		class="mw-100"
 		[style.min-width.px]="290"
+		(mousedown)="$event.stopPropagation()"
+		(mouseup)="$event.stopPropagation()"
+		(keydown.escape)="keyed($any($event), menu); shown.focus()"
 	>
 		<!-- Drawn only while it is open: a closed box is a text box and nothing more. -->
 		@if (menu.isOpen()) {

@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -288,7 +288,7 @@ Every night at 04:15 IST the worker runs the Spaces check: it lists what Spaces 
 
 ## On a phone
 
-Below 576 px wide (the same width the Media styles switch at) the screens change for a phone. The sidebar becomes a strip of buttons. The folder's own **New folder** and **Upload here** buttons sit under the breadcrumb, side by side. Files are rows rather than the wide table: picture or type, name, size and type, places used, a state line while a file is not ready, the star and **⋮** (`FmPhone`). Trash keeps its table, which scrolls sideways inside its card. The selection bar wraps onto a second line. The upload review lists each file as a card: tick, file and remove, then size and shape with the checks, then a photo's profiles. The picker keeps a margin inside its popup and shows three Recent photos, with **See all** for the rest. The floating .zip box and the tray span the width. Nothing on these screens scrolls the page sideways at 390 px; the e2e test checks it.
+Below 576 px wide (the same width the Media styles switch at) the screens change for a phone. The sidebar becomes a strip of buttons. The folder's own **New folder** and **Upload here** buttons sit under the breadcrumb, side by side. Files are rows rather than the wide table: picture or type, name, size and type, places used, a state line while a file is not ready, the star and **⋮** (`FmPhone`). Trash keeps its table, which scrolls sideways inside its card. The selection bar wraps onto a second line. The upload review lists each file as a card: tick, file and remove, then size and shape with the checks, then a photo's profiles. It does so on a tablet too (below 1200 px), where its pop-up is narrower than the table, and there the links of a file are cards as well: a frame in a Media pop-up doesn't scroll sideways, so that the menus in its table aren't cut off. The picker keeps a margin inside its popup and shows three Recent photos, with **See all** for the rest. The floating .zip box and the tray span the width. Nothing on these screens scrolls the page sideways at 390 px; the e2e test checks it.
 
 ## Code
 

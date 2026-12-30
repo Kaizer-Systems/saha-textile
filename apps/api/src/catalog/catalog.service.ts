@@ -34,7 +34,6 @@ import {
 	swatchesLeftBehind,
 	normaliseSourcePath,
 	productGallery,
-	repointedRows,
 	mrpPriceINR,
 	resolveImage,
 	namedSkus,
@@ -74,6 +73,7 @@ import { randomUUID } from 'node:crypto';
 import { productReadModel, skuView } from './catalog-read-model';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { priceNotAllowed, type ProductRights, publishNotAllowed } from './product-rights';
+import { type AddressChange, followAddresses, saveOldAddress, typedRowsGone } from './old-addresses';
 import { applyProductContent, syncVariantRows, tagsAfter } from './product-content';
 import type { BundleReader } from './bundles/bundle-reader';
 import { SearchVocabularyService } from './search-vocabulary.service';
@@ -110,6 +110,9 @@ import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
+
+/** A product's page on the shop, without its language. */
+export const productPath = (product: Pick<Product, 'slug'>): string => `/product/${product.slug}`;
 
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
 
@@ -426,7 +429,7 @@ export class CatalogService {
 		let saved: SeoRedirect | undefined;
 		try {
 			await this.inTransaction(async (context) => {
-				const row = await this.upsertRedirect({ ...input, sourcePath }, context);
+				const row = await saveOldAddress(this.redirects, { ...input, sourcePath }, context);
 				await this.record(
 					actorUserId,
 					'catalog.redirect.save',
@@ -449,15 +452,16 @@ export class CatalogService {
 	}
 
 	/**
-	 * Saves where an old address leads and repoints the ones that led to it. Call it inside a transaction: the list is
-	 * read in it, and saves of old addresses take turns (`OLD_ADDRESSES_TURN`).
+	 * The old addresses follow pages that moved or came onto the shop (`followAddresses`), in the step that saves the
+	 * page. A row somebody typed that goes for it is named in the edit log, with where it led.
 	 */
-	async upsertRedirect(input: Omit<SeoRedirect, 'id'>, context?: TransactionContext): Promise<SeoRedirect> {
-		const existing = await this.redirects.findBySource(input.sourcePath, context);
-		const saved = await this.redirects.save({ ...input, id: existing?.id ?? `redir_${randomUUID()}` }, context);
-		const others = (await this.redirects.list(context)).filter((row) => row.sourcePath !== saved.sourcePath);
-		for (const row of repointedRows(others, saved)) await this.redirects.save(row, context);
-		return saved;
+	async followAddresses(
+		change: AddressChange,
+		actorUserId: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		for (const row of typedRowsGone(await followAddresses(this.redirects, change, context)))
+			await this.record(actorUserId, 'catalog.redirect.remove', row.sourcePath, row, undefined, context);
 	}
 
 	/**
@@ -477,7 +481,8 @@ export class CatalogService {
 		const targetPath = replacement?.path ?? null;
 		const stored = await this.inTransaction(async (context) => {
 			const gone = await this.changeProduct(product, next, context);
-			await this.upsertRedirect(
+			await saveOldAddress(
+				this.redirects,
 				{
 					// Its address as it is now, also when it was given another since it was read.
 					sourcePath: `/product/${gone.slug}`,
@@ -966,25 +971,26 @@ export class CatalogService {
 			const filedUnder = await this.holdNewCategories(product, next, context);
 			// What the form leaves as it was is not written: a purchase entry, an attribute or the weekly badges may have
 			// changed it since it was read.
-			const saved = await this.products.change(product, next, { while: { status: product.status }, context });
+			const saved = await this.products.change(product, next, {
+				// A new address leaves its old one a row: the one it has now, not one somebody else changed meanwhile.
+				while: { status: product.status, ...(renamed ? { slug: product.slug } : {}) },
+				context,
+			});
 			if (!saved) return null;
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
-			if (renamed) {
-				// One locale-free row: the resolver gives /en/ and /fr/ their own target.
-				await this.upsertRedirect(
+			// One locale-free row: the resolver gives each language its own target.
+			if (renamed || (isShownOnShop(next) && !isShownOnShop(product)))
+				await this.followAddresses(
 					{
-						sourcePath: `/product/${product.slug}`,
-						statusCode: 301,
-						targetPath: `/product/${next.slug}`,
-						reason: 'slug_change',
-						entityType: 'product',
-						entityId: product.id,
+						moves: renamed ? [{ from: productPath(product), to: productPath(next) }] : [],
+						live: isShownOnShop(next) ? [productPath(next)] : [],
+						about: { reason: 'slug_change', entityType: 'product', entityId: product.id },
 					},
+					actorUserId,
 					context,
 				);
-			}
 			// In the same transaction, so a committed change is never missing from the queue. The sets holding it are
 			// worked out again as well: its price or status may change what they can make (V3), and so may a category it
 			// entered or left, for the sets filled from one.
@@ -1011,7 +1017,8 @@ export class CatalogService {
 			);
 			return { ...saved, tags: next.tags };
 		});
-		// It went live, was taken off or was discontinued since it was read: the save is judged again as it stands now.
+		// It went live, was taken off, was discontinued or was given another address since it was read: the save is judged
+		// again as it stands now.
 		if (!stored) return this.updateMerchandising(product.id, body, actorUserId, rights);
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(stored);

@@ -9,6 +9,7 @@ import {
 	MongoBlogTagRepository,
 } from '../src/repositories/blog.repository';
 import { MEDIA_OWNER_REGISTRY } from '../src/repositories/media-owner-registry';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
 
 /**
@@ -66,6 +67,24 @@ describe.runIf(hasMongoEnv())('blog persistence (rs0)', () => {
 		const counts = await posts.countVisibleByTerm(now);
 		expect(counts.categories[`${prefix}cat`]).toBe(3);
 		expect(counts.tags[`${prefix}tag`]).toBe(1);
+	});
+
+	it('saves and deletes a post in the step that is running, with all it writes or not at all', async () => {
+		const [kept, gone] = [post('step-kept'), post('step-gone')];
+		await posts.save(kept);
+		const stopped = new MongoTransactionManager().withTransaction(async () => {
+			await posts.save({ ...kept, title: { en: 'Renamed' } });
+			expect((await posts.findById(kept.id))?.title.en).toBe('Renamed');
+			await posts.save(gone);
+			await posts.remove(kept.id);
+			expect(await posts.findById(kept.id)).toBeNull();
+			throw new Error('the step did not finish');
+		});
+		await expect(stopped).rejects.toThrow('the step did not finish');
+		expect((await posts.findById(kept.id))?.title.en).toBe('Post step-kept');
+		expect(await posts.findById(gone.id)).toBeNull();
+		await posts.remove(kept.id);
+		expect(await posts.findById(kept.id)).toBeNull();
 	});
 
 	it('round-trips every field and keeps the picture list GC reads', async () => {

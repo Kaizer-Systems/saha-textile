@@ -60,7 +60,7 @@ function build(options: { products?: number; outbox?: boolean } = {}) {
 			steps.push(`prices ${products.length}`);
 		}),
 		record: vi.fn(async () => undefined),
-		upsertRedirect: vi.fn(async () => undefined),
+		followAddresses: vi.fn(async () => undefined),
 		syncSearchMany: vi.fn(async (products: readonly unknown[]) => {
 			steps.push(`send ${products.length}`);
 			return products.length;

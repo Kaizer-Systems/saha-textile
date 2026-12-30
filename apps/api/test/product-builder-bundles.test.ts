@@ -44,6 +44,7 @@ function build(rows: Product[], options: Options = {}) {
 		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 		askForSets: vi.fn(async () => undefined),
+		followAddresses: vi.fn(async () => undefined),
 		productFaq: vi.fn(async () => []),
 		// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 		mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),

@@ -144,6 +144,7 @@ describe('ProductBuilderService', () => {
 			syncSaved: vi.fn(async (_before: unknown, _after: unknown) => undefined),
 			inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 			askForSets: vi.fn(async () => undefined),
+			followAddresses: vi.fn(async () => undefined),
 			productFaq: vi.fn(async () => [{ question: { en: 'Silk?' }, answer: { en: 'Yes' } }]),
 			// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 			mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
@@ -209,9 +210,19 @@ describe('ProductBuilderService', () => {
 			expect.objectContaining({ status: 'disabled' }),
 			expect.objectContaining({ status: 'live' }),
 		);
+		// Its address is a page from now on, and leads nowhere else.
+		expect(catalog.followAddresses).toHaveBeenCalledExactlyOnceWith(
+			{ moves: [], live: [`/product/${product().slug}`], about: { reason: 'slug_change' } },
+			'adm_1',
+			undefined,
+		);
 		const already = build([product({ status: 'live', lifecycle: { liveAt: '2026-01-01T00:00:00.000Z' } })]);
 		await expect(already.service.goLive('prd_1', null)).resolves.toMatchObject({ live: true });
 		expect(already.products.save).not.toHaveBeenCalled();
+		// One that is sold only inside sets has no page of its own.
+		const hidden = build([product({ showOnShop: false })]);
+		await expect(hidden.service.goLive('prd_1', null)).resolves.toMatchObject({ live: true });
+		expect(hidden.catalog.followAddresses).not.toHaveBeenCalled();
 	});
 
 	it('checks again a product saved while it was being checked, and puts it live as it stands then', async () => {
@@ -376,7 +387,7 @@ describe('TaxonomyService', () => {
 		const catalog = {
 			inTransaction: vi.fn(async (write: (context: object) => Promise<unknown>) => write(TX)),
 			record: vi.fn(async () => undefined),
-			upsertRedirect: vi.fn(async () => undefined),
+			followAddresses: vi.fn(async () => undefined),
 			pricesMoved: vi.fn(async () => undefined),
 			syncSearchMany: vi.fn(async () => 0),
 			syncSearch: vi.fn(async () => undefined),
@@ -624,17 +635,20 @@ describe('TaxonomyService', () => {
 		await service.saveCategory('cat_1', body({ slug: 'sarees-new' }), null);
 		expect(placements.save.mock.calls[0]?.[0]).toMatchObject({ pathSlugs: ['sarees-new'] });
 		expect(placements.save.mock.calls[1]?.[0]).toMatchObject({ pathSlugs: ['sarees-new', 'silk'] });
-		expect(catalog.upsertRedirect).toHaveBeenCalledWith(
-			expect.objectContaining({
-				sourcePath: '/collections/sarees',
-				targetPath: '/collections/sarees-new',
-				reason: 'category_move',
-			}),
+		// Both addresses in the step that saves the category.
+		expect(catalog.followAddresses).toHaveBeenCalledExactlyOnceWith(
+			{
+				moves: [
+					{ from: '/collections/sarees', to: '/collections/sarees-new' },
+					{ from: '/collections/sarees/silk', to: '/collections/sarees-new/silk' },
+				],
+				live: ['/collections/sarees-new', '/collections/sarees-new/silk'],
+				about: { reason: 'category_move', entityType: 'category', entityId: 'cat_1' },
+			},
+			null,
 			TX,
 		);
-		// Both addresses in one step of their own, after the places are saved.
-		expect(catalog.upsertRedirect).toHaveBeenCalledTimes(2);
-		expect(catalog.inTransaction).toHaveBeenCalledTimes(2);
+		expect(catalog.inTransaction).toHaveBeenCalledTimes(1);
 	});
 
 	it('moves under a new parent, and writes nothing when the path stands', async () => {
@@ -642,10 +656,9 @@ describe('TaxonomyService', () => {
 		const { service, placements, catalog } = repositories();
 		await service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null);
 		expect(placements.moveSubtree).toHaveBeenCalledWith({ placementId: 'plc_1', newParentCategoryId: 'cat_2' });
-		expect(catalog.upsertRedirect).not.toHaveBeenCalled();
-		placements.findById.mockResolvedValueOnce(null);
 		await service.saveCategory('cat_1', body(), null);
-		expect(catalog.upsertRedirect).not.toHaveBeenCalled();
+		for (const [change] of catalog.followAddresses.mock.calls as unknown as [object][])
+			expect(change).toMatchObject({ moves: [], live: [] });
 		expect(catalog.inTransaction).toHaveBeenCalledTimes(2);
 	});
 

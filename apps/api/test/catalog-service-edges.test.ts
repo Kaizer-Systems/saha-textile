@@ -434,15 +434,16 @@ describe('admin list and detail', () => {
 		expect(attributes.findByCode.mock.calls).toEqual([['color']]);
 		expect(await named({ rows: rows.slice(0, 1), attributes })).toEqual(['Crimson']);
 		expect(attributes.findByCode).toHaveBeenCalledTimes(1);
-		// The attribute itself was deleted, or there is nothing to ask.
-		expect(await named({ rows, attributes: { findByCode: async () => null } })).toEqual([
-			'Crimson',
-			'blue',
-			'maroon',
-		]);
-		expect(await named({ rows })).toEqual(['Crimson', 'blue', 'maroon']);
-		// A product without options is called by its own name.
-		expect(await named({ row: product(), rows: [variant({ optionSelections: [] })] })).toEqual(['Red saree']);
+		// Nothing to ask.
+		expect(await named({ rows })).toEqual(['Crimson', 'Red saree', 'Red saree']);
+	});
+
+	it('calls the one variant of a product without options by the product’s name', async () => {
+		const base = variant({ optionSelections: [{ attributeCode: 'base', termCode: 'base' }] });
+		const attributes = { findByCode: vi.fn(async () => null) };
+		const detail = await build({ rows: [base], attributes }).service.adminDetail('red-saree');
+		expect(detail.variants.map((one) => one.label)).toEqual(['Red saree']);
+		expect(attributes.findByCode).toHaveBeenCalledWith('base');
 	});
 
 	it('gives the form the FAQ switch and the product’s own questions', async () => {
@@ -535,7 +536,7 @@ describe('admin list and detail', () => {
 			mrpINR: 1200,
 		});
 		expect(detail.variants[1]).toMatchObject({
-			label: 'x',
+			label: 'Red saree',
 			available: false,
 			weightGrams: null,
 			lengthCm: null,

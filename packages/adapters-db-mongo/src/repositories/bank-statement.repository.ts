@@ -153,14 +153,19 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		voucherIds: readonly string[],
 		context: TransactionContext,
 	): Promise<boolean> {
-		return !!(await BankLineModel.exists({
-			bankAccountId: line.bankAccountId,
-			'match.voucherIds': { $in: [...voucherIds] },
-			status: 'accepted',
-			_id: { $ne: line.id },
-		})
-			.session(sessionFrom(context) ?? null)
-			.exec());
+		const held = await BankLineModel.findOne(
+			{
+				bankAccountId: line.bankAccountId,
+				'match.voucherIds': { $in: [...voucherIds] },
+				status: 'accepted',
+				_id: { $ne: line.id },
+			},
+			{ _id: 1 },
+			{ session: sessionFrom(context) },
+		)
+			.lean()
+			.exec();
+		return !!held;
 	}
 
 	async acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>> {

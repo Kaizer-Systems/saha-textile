@@ -283,8 +283,25 @@ describe('AdminNotificationsService', () => {
 		};
 		const templates = {
 			list: vi.fn(async () => ['template']),
-			findByKey: vi.fn(async (_key: string, _channel: string) => null as unknown),
-			upsert: vi.fn(async (entry: unknown) => entry),
+			findByKey: vi.fn(async (_key: string, _channel: string, _context?: unknown) => null as unknown),
+			// As the store does it: the row as stored, or a new one's defaults, with the changes over it.
+			saveChanges: vi.fn(
+				async (
+					at: { key: string; channel: string },
+					changes: object,
+					_context?: unknown,
+				): Promise<unknown> => ({
+					status: 'draft',
+					dltHeaderId: null,
+					dltTemplateId: null,
+					msg91SmsTemplateId: null,
+					whatsappTemplateId: null,
+					emailTemplateId: null,
+					...((await templates.findByKey.getMockImplementation()?.(at.key, at.channel)) as object | null),
+					...at,
+					...changes,
+				}),
+			),
 		};
 		const audit = { append: vi.fn(async () => {}) };
 		const context = { session: 'tx' };
@@ -401,8 +418,8 @@ describe('AdminNotificationsService', () => {
 		expect(saved.id).toMatch(/^ntpl_/);
 	});
 
-	it('keeps stored values unless replaced', async () => {
-		const { service, templates } = harness();
+	it('writes only the fields the form carries, so the others stay as stored', async () => {
+		const { service, templates, audit, context } = harness();
 		const existing = {
 			id: 'ntpl_1',
 			description: 'D',
@@ -417,7 +434,16 @@ describe('AdminNotificationsService', () => {
 		};
 		templates.findByKey.mockResolvedValue(existing);
 		expect(await service.upsertTemplate('a1', body as never, 'r1')).toMatchObject(existing);
-		expect(templates.findByKey).toHaveBeenCalledWith('k', 'email');
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'email', context);
+		expect(templates.saveChanges).toHaveBeenLastCalledWith(
+			{ id: 'ntpl_1', key: 'k', channel: 'email' },
+			{ category: 'transactional', name: 'N' },
+			context,
+		);
+		expect(audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({ action: 'notification.template.upsert', entityId: 'ntpl_1' }),
+			context,
+		);
 		const replaced = await service.upsertTemplate(
 			'a1',
 			{
@@ -444,14 +470,14 @@ describe('AdminNotificationsService', () => {
 	});
 
 	it('keeps or replaces the MSG91 SMS template ID of one row', async () => {
-		const { service, templates } = harness();
+		const { service, templates, context } = harness();
 		templates.findByKey.mockResolvedValue({ id: 'ntpl_s', msg91SmsTemplateId: 'm_old' });
 		const sms = { ...body, channel: 'sms' };
 		expect(await service.upsertTemplate('a1', sms as never, null)).toMatchObject({ msg91SmsTemplateId: 'm_old' });
 		expect(
 			await service.upsertTemplate('a1', { ...sms, msg91SmsTemplateId: 'm_new' } as never, null),
 		).toMatchObject({ msg91SmsTemplateId: 'm_new' });
-		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms');
+		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms', context);
 	});
 
 	describe('saving one message (Settings › Notifications edit form)', () => {
@@ -492,7 +518,19 @@ describe('AdminNotificationsService', () => {
 				emailTemplateId: null,
 				whatsappTemplateId: null,
 			});
-			expect(templates.upsert).toHaveBeenCalledWith(expect.objectContaining({ channel: 'sms' }), context);
+			expect(templates.findByKey).toHaveBeenCalledWith('order_shipped', 'sms', context);
+			expect(templates.saveChanges).toHaveBeenCalledWith(
+				{ id: saved[1]?.id, key: 'order_shipped', channel: 'sms' },
+				{
+					category: 'transactional',
+					name: 'Shipped',
+					status: 'pending_approval',
+					dltHeaderId: 'SAHAT',
+					dltTemplateId: '1777179795511148022',
+					msg91SmsTemplateId: null,
+				},
+				context,
+			);
 			expect(audit.append).toHaveBeenCalledTimes(2);
 			expect(audit.append).toHaveBeenLastCalledWith(
 				expect.objectContaining({
@@ -507,7 +545,7 @@ describe('AdminNotificationsService', () => {
 		});
 
 		it('copies name and category onto every stored row; a box left Not used keeps its row as it is', async () => {
-			const { service, templates } = harness();
+			const { service, templates, context } = harness();
 			const stored = {
 				email: { id: 'tpl_e', status: 'approved', emailTemplateId: 'saha_textile_email_x', createdAt: 'c1' },
 				sms: {
@@ -546,6 +584,16 @@ describe('AdminNotificationsService', () => {
 				msg91SmsTemplateId: 'm1',
 				description: 'D',
 			});
+			// Nothing of those two boxes is written, so what somebody else saves in them meanwhile stays.
+			for (const [id, channel] of [
+				['tpl_e', 'email'],
+				['tpl_s', 'sms'],
+			])
+				expect(templates.saveChanges).toHaveBeenCalledWith(
+					{ id, key: 'order_shipped', channel },
+					{ category: 'marketing', name: 'Sent' },
+					context,
+				);
 			// The WhatsApp field emptied: its row stays, without an ID.
 			expect(saved[2]).toMatchObject({ id: 'tpl_w', status: 'draft', whatsappTemplateId: null });
 		});
@@ -567,7 +615,7 @@ describe('AdminNotificationsService', () => {
 			expect(
 				await service.upsertMessage('a1', message({ sms: null, email: null, whatsappTemplateId: null }), null),
 			).toEqual([]);
-			expect(templates.upsert).not.toHaveBeenCalled();
+			expect(templates.saveChanges).not.toHaveBeenCalled();
 			expect(audit.append).not.toHaveBeenCalled();
 		});
 	});

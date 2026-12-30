@@ -962,9 +962,12 @@ describe('e-invoice and e-way bill', () => {
 
 	it('raises through the connection: the tax invoice first, then the record with its document', async () => {
 		const { service, edocs, invoices, current } = harness({
-			eInvoice: { connected: true, raise: async () => ({ kind: 'raised', record: record as never }) },
+			eInvoice: {
+				connected: true,
+				raise: async () => ({ kind: 'raised', record: record as never, invoice: { id: 'inv_1' } as never }),
+			},
 			edocs: true,
-			invoices: { current: { id: 'inv_1' } },
+			invoices: { current: { id: 'inv_2' } },
 		});
 		const result = await service.raise('ord_1', 'eInvoice', nobody, NOW);
 		expect(result.outcome).toBe('raised');
@@ -976,17 +979,13 @@ describe('e-invoice and e-way bill', () => {
 		const bill = harness({ edocs: true });
 		(bill.service as unknown as { eWayBill: unknown }).eWayBill = {
 			connected: true,
-			raise: async () => ({ kind: 'raised', record: { number: '331001234567' } }),
+			raise: async () => ({ kind: 'raised', record: { number: '331001234567' }, invoice: { id: 'inv_1' } }),
 		};
 		await bill.service.raise('ord_1', 'eWayBill', actor, NOW);
 		expect(bill.current().eWayBill).toMatchObject({ number: '331001234567', by: 'adm_1' });
-		expect(bill.edocs.recordForOrder).toHaveBeenCalledWith(
-			expect.anything(),
-			'eWayBill',
-			'ewbDirect',
-			'adm_1',
-			null,
-		);
+		expect(bill.edocs.recordForOrder).toHaveBeenCalledWith(expect.anything(), 'eWayBill', 'ewbDirect', 'adm_1', {
+			id: 'inv_1',
+		});
 	});
 
 	it('records documents typed by hand with the e-document settings, by an unnamed actor too', async () => {

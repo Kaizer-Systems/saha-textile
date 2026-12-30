@@ -426,7 +426,7 @@ export class CatalogService {
 		let saved: SeoRedirect | undefined;
 		try {
 			await this.inTransaction(async (context) => {
-				const row = await this.upsertRedirect({ ...input, sourcePath });
+				const row = await this.upsertRedirect({ ...input, sourcePath }, context);
 				await this.record(
 					actorUserId,
 					'catalog.redirect.save',
@@ -448,11 +448,15 @@ export class CatalogService {
 		return saved as unknown as SeoRedirect;
 	}
 
-	async upsertRedirect(input: Omit<SeoRedirect, 'id'>): Promise<SeoRedirect> {
-		const existing = await this.redirects.findBySource(input.sourcePath);
-		const saved = await this.redirects.save({ ...input, id: existing?.id ?? `redir_${randomUUID()}` });
-		const others = (await this.redirects.list()).filter((row) => row.sourcePath !== saved.sourcePath);
-		for (const row of repointedRows(others, saved)) await this.redirects.save(row);
+	/**
+	 * Saves where an old address leads and repoints the ones that led to it. Call it inside a transaction: the list is
+	 * read in it, and saves of old addresses take turns (`OLD_ADDRESSES_TURN`).
+	 */
+	async upsertRedirect(input: Omit<SeoRedirect, 'id'>, context?: TransactionContext): Promise<SeoRedirect> {
+		const existing = await this.redirects.findBySource(input.sourcePath, context);
+		const saved = await this.redirects.save({ ...input, id: existing?.id ?? `redir_${randomUUID()}` }, context);
+		const others = (await this.redirects.list(context)).filter((row) => row.sourcePath !== saved.sourcePath);
+		for (const row of repointedRows(others, saved)) await this.redirects.save(row, context);
 		return saved;
 	}
 
@@ -473,15 +477,18 @@ export class CatalogService {
 		const targetPath = replacement?.path ?? null;
 		const stored = await this.inTransaction(async (context) => {
 			const gone = await this.changeProduct(product, next, context);
-			await this.upsertRedirect({
-				// Its address as it is now, also when it was given another since it was read.
-				sourcePath: `/product/${gone.slug}`,
-				statusCode,
-				...(targetPath ? { targetPath } : {}),
-				reason: 'product_archived',
-				entityType: 'product',
-				entityId: product.id,
-			});
+			await this.upsertRedirect(
+				{
+					// Its address as it is now, also when it was given another since it was read.
+					sourcePath: `/product/${gone.slug}`,
+					statusCode,
+					...(targetPath ? { targetPath } : {}),
+					reason: 'product_archived',
+					entityType: 'product',
+					entityId: product.id,
+				},
+				context,
+			);
 			// Auto-pause: other products stop offering this one as related, upsell or cross-sell.
 			await this.relations?.disableForTarget(product.id);
 			// In the same transaction, so a committed change is never missing from the queue, for its sets as well.
@@ -943,14 +950,17 @@ export class CatalogService {
 			for (const row of synced) await this.variants.save(row);
 			if (renamed) {
 				// One locale-free row: the resolver gives /en/ and /fr/ their own target.
-				await this.upsertRedirect({
-					sourcePath: `/product/${product.slug}`,
-					statusCode: 301,
-					targetPath: `/product/${next.slug}`,
-					reason: 'slug_change',
-					entityType: 'product',
-					entityId: product.id,
-				});
+				await this.upsertRedirect(
+					{
+						sourcePath: `/product/${product.slug}`,
+						statusCode: 301,
+						targetPath: `/product/${next.slug}`,
+						reason: 'slug_change',
+						entityType: 'product',
+						entityId: product.id,
+					},
+					context,
+				);
 			}
 			// In the same transaction, so a committed change is never missing from the queue. The sets holding it are
 			// worked out again as well: its price or status may change what they can make (V3), and so may a category it
@@ -958,6 +968,7 @@ export class CatalogService {
 			await this.askForSets(
 				product.id,
 				filedUnder.filter((id) => !next.categoryIds.includes(id)),
+				context,
 			);
 			await this.record(
 				actorUserId,
@@ -1087,15 +1098,15 @@ export class CatalogService {
 	 * Asks for the sets this product reaches (itself, when it is a set) to be worked out again: its price, status or
 	 * make-up changed what they can make. Call it inside the transaction of the change (`inTransaction`).
 	 *
-	 * The worker finds the sets by the product as it is then, so the sets filled from a category the product has just
-	 * left (`leftCategoryIds`) are asked for by their own ids here.
+	 * The worker finds the sets by the product as it is then, once this change is final. The categories the product leaves
+	 * with it (`leftCategoryIds`) go with the request, for the sets filled from one of them.
 	 */
-	async askForSets(productId: string, leftCategoryIds: readonly string[] = []): Promise<void> {
-		const left = leftCategoryIds.length ? ((await this.bundleRepo?.listFilledFrom(leftCategoryIds)) ?? []) : [];
-		await this.searchOutbox?.requestStockMoved(
-			[...new Set([productId, ...left.map((set) => set.productId)])],
-			new Date(),
-		);
+	async askForSets(
+		productId: string,
+		leftCategoryIds: readonly string[] = [],
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.searchOutbox?.requestStockMoved([productId], new Date(), context, leftCategoryIds);
 	}
 
 	async inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {
@@ -1232,8 +1243,10 @@ export class CatalogService {
 	}
 
 	async removeRedirect(sourcePath: string, actorUserId: string | null = null): Promise<void> {
-		await this.redirects.remove(sourcePath);
-		await this.record(actorUserId, 'catalog.redirect.remove', sourcePath, { sourcePath });
+		await this.inTransaction(async (context) => {
+			await this.redirects.remove(sourcePath, context);
+			await this.record(actorUserId, 'catalog.redirect.remove', sourcePath, { sourcePath }, undefined, context);
+		});
 	}
 
 	listAddonTemplates() {

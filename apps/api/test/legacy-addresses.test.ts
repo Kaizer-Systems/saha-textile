@@ -86,10 +86,10 @@ describe('the redirect store that signals its writes', () => {
 		await signalled.remove('/a', context);
 		expect(store.remove).toHaveBeenCalledWith('/a', context);
 		expect(signals.bump.mock.calls).toEqual([[LEGACY_REDIRECTS_TOPIC], [LEGACY_REDIRECTS_TOPIC]]);
-		// Reads pass straight through and signal nothing.
-		await signalled.list();
-		await signalled.findBySource('/a');
-		expect(store.findBySource).toHaveBeenCalledWith('/a');
+		// Reads pass straight through, in the step that asks, and signal nothing.
+		await signalled.list(context);
+		await signalled.findBySource('/a', context);
+		expect([store.list.mock.calls, store.findBySource.mock.calls]).toEqual([[[context]], [['/a', context]]]);
 		expect(signals.bump).toHaveBeenCalledTimes(2);
 	});
 

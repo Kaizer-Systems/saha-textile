@@ -34,7 +34,7 @@ import {
 	ProductMerchandisingWrite,
 	ProductVariant,
 } from '@saha-textile/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { OrderStock } from '../src/admin-orders/order-stock';
@@ -44,6 +44,7 @@ import { LocationsService } from '../src/locations/locations.service';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { composeBundleStockSync } from '../src/worker/bundle-stock-sync';
 import { composeWebsiteStockSync } from '../src/worker/website-stock-sync';
+import { meanwhile } from './accuracy/meanwhile';
 
 /**
  * A set's stock is worked out from its pieces and kept on the set. Every stock move of a piece asks, in its own
@@ -54,6 +55,7 @@ import { composeWebsiteStockSync } from '../src/worker/website-stock-sync';
  * - a sale, a staff hold and a location taken off the website by two copies, all at once, are all counted;
  * - a location taken off the website by a copy that stops before it counts is counted by the worker;
  * - a product two people move to different categories at once leaves every set filled from a category right;
+ * - a set filled from a category, saved at the moment a product leaves it, is worked out again without that product;
  * - an API copy killed right after its commit (a process of its own, SIGKILL) loses nothing: the next pass refreshes;
  * - an order that is undone leaves no request, and a pass over nothing changes nothing;
  * - an older figure never lands over a newer one, and a move made while a set is worked out is not lost.
@@ -276,6 +278,7 @@ describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its piece
 		expect([await setsPossible('p_set'), await setsPossible('p_filled')]).toEqual([START, START]);
 	});
 
+	afterEach(() => vi.restoreAllMocks());
 	afterAll(async () => {
 		await getMongoose().connection.db?.dropDatabase();
 		await disconnectMongo();
@@ -473,6 +476,23 @@ describe.skipIf(!hasMongoEnv())('a set’s stock follows the orders of its piece
 			0,
 			START,
 		]);
+	});
+
+	it('works out a set filled from a category again when it was saved while a product was leaving that category', async () => {
+		const [set] = await bundles.listByProductIds(['p_filled']);
+		await bundles.save({ ...(set as ProductBundle), levels: [] });
+		// Filled from the category and worked out just before the leaving is final: the product still counts.
+		const fillTheSet = async () => {
+			await bundles.save(set as ProductBundle);
+			await new MongoSearchOutboxRepository().requestStockMoved(['p_filled'], new Date());
+			await composeBundleStockSync()();
+			expect(await setsPossible('p_filled')).toBe(START);
+		};
+		meanwhile(MongoSearchOutboxRepository.prototype, 'requestStockMoved', 'before', fillTheSet);
+		await fileUnder(['cat_silk']);
+		await composeBundleStockSync()();
+		expect(await setsPossible('p_filled')).toBe(0);
+		expect(await waiting()).toEqual([]);
 	});
 
 	it('refreshes the set after a copy was killed right after its commit, a set filled from a category too', async () => {

@@ -61,6 +61,7 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 			[
 				{ row: 1, sku: CATALOGUE.tant.sku, quantity: 20, unitCostINR: 1_000, receivedOn: null, note: '' },
 				{ row: 2, sku: CATALOGUE.kurta.sku, quantity: 20, unitCostINR: 2_000, receivedOn: null, note: '' },
+				{ row: 3, sku: CATALOGUE.banarasi.sku, quantity: 1, unitCostINR: 9_000, receivedOn: null, note: '' },
 			],
 			`opening-${key()}`,
 			OWNER_ID,
@@ -236,5 +237,37 @@ describe.skipIf(!canRun())('a counter bill sent twice', () => {
 				exchanges.exchange(first.orderId, { ...plain, back: [{ ...plain.back[0]!, goes: 'damaged' }] }, owner),
 			),
 		).toBe('counter_exchange_already_made');
+	});
+
+	it('hands out again the piece that just came back, when it is the last one', { timeout: 120_000 }, async () => {
+		const exchanges = service(app, CounterExchangeService);
+		const { productId, priceINR } = CATALOGUE.banarasi;
+		const sold = await service(app, CounterSalesService).sell(
+			bill({
+				lines: [{ productId, quantity: 1 }],
+				payments: [{ method: 'upi', amountINR: priceINR, reference: 'UPI 3' }],
+				cashHandedINR: 0,
+				expectedTotalINR: priceINR,
+			}),
+			owner,
+		);
+		const line = (await exchanges.bill(sold.orderId, owner)).lines[0];
+		const swapped = await exchanges.exchange(
+			sold.orderId,
+			CounterExchangeWrite.parse({
+				back: [{ lineId: line?.lineId, quantity: 1, goes: 'stock' }],
+				out: [{ productId, quantity: 1 }],
+				settle: 'cash',
+				expectedBackINR: priceINR,
+				expectedOutINR: priceINR,
+				requestKey: key(),
+			}),
+			owner,
+		);
+		expect(swapped).toMatchObject({ backINR: priceINR, outINR: priceINR, differenceINR: 0 });
+		// Out with the new bill: none is left to sell.
+		expect(
+			await refusal(service(app, CounterSalesService).sell(bill({ lines: [{ productId, quantity: 1 }] }), owner)),
+		).toMatch(/^counter_line_problem:/);
 	});
 });

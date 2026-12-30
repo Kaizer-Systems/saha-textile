@@ -214,7 +214,7 @@ export class EDocsOrderBridge implements OnModuleInit {
 			signedQr: result.signedQr,
 			source: 'api',
 		};
-		return { kind: 'raised', record: record as T };
+		return { kind: 'raised', record: record as T, invoice };
 	}
 
 	/**

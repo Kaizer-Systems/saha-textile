@@ -159,37 +159,19 @@ export class AdminNotificationsService {
 		body: NotificationTemplateUpsertRequest,
 		requestId: string | null,
 	): Promise<NotificationTemplate> {
-		const existing = await this.templates.findByKey(body.key, body.channel);
-		const now = new Date().toISOString();
-		const template: NotificationTemplate = {
-			id: existing?.id ?? `ntpl_${randomUUID()}`,
-			key: body.key,
-			channel: body.channel,
-			category: body.category,
-			name: body.name,
-			description: body.description ?? existing?.description,
-			dltHeaderId: body.dltHeaderId !== undefined ? body.dltHeaderId : (existing?.dltHeaderId ?? null),
-			dltTemplateId: body.dltTemplateId !== undefined ? body.dltTemplateId : (existing?.dltTemplateId ?? null),
-			msg91SmsTemplateId:
-				body.msg91SmsTemplateId !== undefined
-					? body.msg91SmsTemplateId
-					: (existing?.msg91SmsTemplateId ?? null),
-			whatsappTemplateId:
-				body.whatsappTemplateId !== undefined
-					? body.whatsappTemplateId
-					: (existing?.whatsappTemplateId ?? null),
-			// Left out = the stored MSG91 email template ID stays.
-			emailTemplateId:
-				body.emailTemplateId !== undefined ? body.emailTemplateId : (existing?.emailTemplateId ?? null),
-			emailSubject: body.emailSubject ?? existing?.emailSubject,
-			emailBody: body.emailBody ?? existing?.emailBody,
-			status: body.status ?? existing?.status ?? 'draft',
-			createdAt: existing?.createdAt ?? now,
-			updatedAt: now,
-		};
-		const saved = await this.templates.upsert(template);
-		await this.audit.append(this.templateEntry(actorUserId, existing, saved, requestId));
-		return saved;
+		const { key, channel, category, name, ...chosen } = body;
+		return this.transactions.withTransaction(async (context) => {
+			// Read in this step, so the edit log says what this save itself replaced.
+			const existing = await this.templates.findByKey(key, channel, context);
+			// A field left out = the stored one stays.
+			const saved = await this.templates.saveChanges(
+				{ id: existing?.id ?? `ntpl_${randomUUID()}`, key, channel },
+				{ category, name, ...definedOf(chosen) },
+				context,
+			);
+			await this.audit.append(this.templateEntry(actorUserId, existing, saved, requestId), context);
+			return saved;
+		});
 	}
 
 	/**
@@ -221,32 +203,14 @@ export class AdminNotificationsService {
 				},
 			};
 		return this.transactions.withTransaction(async (context) => {
-			const now = new Date().toISOString();
 			const saved: NotificationTemplate[] = [];
 			for (const channel of CHANNELS) {
-				const stored = await this.templates.findByKey(body.key, channel);
+				const stored = await this.templates.findByKey(body.key, channel, context);
 				const values = boxes[channel](stored);
 				if (!stored && !values) continue;
-				const row = await this.templates.upsert(
-					{
-						id: stored?.id ?? `ntpl_${randomUUID()}`,
-						key: body.key,
-						channel,
-						category: body.category,
-						name: body.name,
-						description: stored?.description,
-						dltHeaderId: stored?.dltHeaderId ?? null,
-						dltTemplateId: stored?.dltTemplateId ?? null,
-						msg91SmsTemplateId: stored?.msg91SmsTemplateId ?? null,
-						whatsappTemplateId: stored?.whatsappTemplateId ?? null,
-						emailTemplateId: stored?.emailTemplateId ?? null,
-						emailSubject: stored?.emailSubject,
-						emailBody: stored?.emailBody,
-						status: stored?.status ?? 'draft',
-						...values,
-						createdAt: stored?.createdAt ?? now,
-						updatedAt: now,
-					},
+				const row = await this.templates.saveChanges(
+					{ id: stored?.id ?? `ntpl_${randomUUID()}`, key: body.key, channel },
+					{ category: body.category, name: body.name, ...values },
 					context,
 				);
 				await this.audit.append(this.templateEntry(actorUserId, stored, row, requestId), context);

@@ -5,8 +5,8 @@ export interface BundleStockSyncDeps {
 	queue: Pick<StockMovedQueue, 'stockMoved' | 'endStockMoved'>;
 	/** Runs once in a pass that has something waiting, before the first set is worked out (today's sale prices). */
 	prepare(): Promise<void>;
-	/** Every set a stock change of this product reaches, by product id. */
-	setsOf(productId: string): Promise<readonly string[]>;
+	/** Every set a stock change of this product reaches, by product id, those filled from a category it left included. */
+	setsOf(productId: string, leftCategoryIds: readonly string[]): Promise<readonly string[]>;
 	/** Works out one set's stock from its pieces as they are now and saves it. */
 	refreshSet(setId: string): Promise<void>;
 	/** Queues these sets' search entries. */
@@ -46,7 +46,7 @@ export async function drainStockMoved(
 		const done = new Set<string>();
 		for (const entry of waiting) {
 			try {
-				const sets = await deps.setsOf(entry.productId);
+				const sets = await deps.setsOf(entry.productId, entry.leftCategoryIds);
 				for (const setId of sets) {
 					if (done.has(setId)) continue;
 					await deps.refreshSet(setId);

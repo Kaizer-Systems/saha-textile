@@ -351,22 +351,31 @@ export class TaxonomyService {
 		}
 	}
 
-	/** Runs after the save commits, so it reads the new paths. */
+	/**
+	 * Runs after the save commits, so it reads the new paths. The old addresses are saved in a step of their own, which
+	 * takes its turn among the saves of old addresses; a move that changes no address takes none.
+	 */
 	private async forwardMovedPaths(category: Category, oldPaths: ReadonlyMap<string, string>) {
-		for (const [placementId, oldPath] of oldPaths) {
+		const changed: Array<{ sourcePath: string; targetPath: string }> = [];
+		for (const [placementId, sourcePath] of oldPaths) {
 			const moved = await this.placements.findById(placementId);
-			const nextPath = moved ? collectionPath(moved) : oldPath;
-			if (nextPath !== oldPath) {
-				await this.catalog.upsertRedirect({
-					sourcePath: oldPath,
-					statusCode: 301,
-					targetPath: nextPath,
-					reason: 'category_move',
-					entityType: 'category',
-					entityId: category.id,
-				});
-			}
+			const targetPath = moved ? collectionPath(moved) : sourcePath;
+			if (targetPath !== sourcePath) changed.push({ sourcePath, targetPath });
 		}
+		if (!changed.length) return;
+		await this.catalog.inTransaction(async (context) => {
+			for (const paths of changed)
+				await this.catalog.upsertRedirect(
+					{
+						...paths,
+						statusCode: 301,
+						reason: 'category_move',
+						entityType: 'category',
+						entityId: category.id,
+					},
+					context,
+				);
+		});
 	}
 
 	private async subtreePaths(placementId: string): Promise<Map<string, string>> {

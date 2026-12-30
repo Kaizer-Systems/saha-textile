@@ -81,6 +81,7 @@ describe('Msg91NotificationAdapter', () => {
 			findByKey: async () => null,
 			list: async () => [],
 			upsert: async (t) => t,
+			saveChanges: async (row, changes) => ({ ...row, ...changes }) as never,
 		};
 		const offers = { findByCustomer: async () => null, findByGuestEmail: async () => null };
 
@@ -167,6 +168,7 @@ describe('Msg91NotificationAdapter', () => {
 				}) as never,
 			list: async () => [],
 			upsert: async (t) => t,
+			saveChanges: async (row, changes) => ({ ...row, ...changes }) as never,
 		};
 		const offers = { findByCustomer: async () => null, findByGuestEmail: async () => null };
 
@@ -261,6 +263,7 @@ describe('Msg91NotificationAdapter', () => {
 				}) as never,
 			list: async () => [],
 			upsert: async (t) => t,
+			saveChanges: async (row, changes) => ({ ...row, ...changes }) as never,
 		};
 		// The customer's SMS offers are off: the cookie box is never read for messages.
 		const offers = {

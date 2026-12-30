@@ -3,7 +3,7 @@ title: API overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-29'
+last_verified: '2026-12-30'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/main.ts

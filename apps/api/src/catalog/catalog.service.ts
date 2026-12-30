@@ -716,7 +716,7 @@ export class CatalogService {
 		actorUserId: string | null = null,
 		/** The person's price and publish rights (the route passes them; a job or a script passes none and is not checked). */
 		rights?: ProductRights,
-	) {
+	): Promise<{ id: string; slug: string }> {
 		const product = await this.getProduct(idOrSlug, 'admin');
 		// Field rule: taking a product off the shop, or hiding it, needs Put products live or take them off.
 		if (rights && !rights.publish) {

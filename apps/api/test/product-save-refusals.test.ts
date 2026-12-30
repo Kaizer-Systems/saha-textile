@@ -390,7 +390,11 @@ describe('a set in the builder', () => {
 		};
 		const save = vi.fn(async (saved: unknown) => saved);
 		const products = { save, change: changeThrough(save) };
-		const bundles = { findByProductId: async () => bundle, putLive: vi.fn(async () => undefined) };
+		const bundles = {
+			findByProductId: async () => bundle,
+			save: vi.fn(async (saved: unknown) => saved),
+			putLive: vi.fn(async () => undefined),
+		};
 		const image = { derivatives: ['thumb', 'card', 'gallery'].map((role) => ({ role })), text: { alt: both } };
 		const service = new ProductBuilderService(
 			catalog as never,

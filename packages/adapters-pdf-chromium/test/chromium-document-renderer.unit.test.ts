@@ -398,8 +398,10 @@ describe('Chromium document renderer', () => {
 				{ groups: [41_001], over: true },
 				{ groups: [41_001], over: false },
 			]);
-			await vi.advanceTimersByTimeAsync(5_000);
+			// Each of them is ended once: the first by its watch, the second when it had been idle.
 			expect(kill).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(kill).toHaveBeenCalledTimes(2);
 		});
 
 		it('draws a document again that lacked room beside other work, once there is more room than it had taken', async () => {
@@ -681,6 +683,42 @@ describe('Chromium document renderer', () => {
 			await drawn;
 			expect(othersAtWork).not.toHaveBeenCalled();
 			await renderer.close();
+		});
+
+		it('ends a browser at once whose document took too long, and watches it until then: asked to close, it may not get to it', async () => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			page.pdf.mockReturnValueOnce(new Promise<never>(() => undefined));
+			// Nearly full, but under the mark: every program crawls, and this browser never gets to closing by itself.
+			let gone = false;
+			const closed = deferred<undefined>();
+			kill.mockImplementation((group, signal) => {
+				expect([group, signal, watches[0]?.over]).toEqual([-41_001, 'SIGKILL', false]);
+				gone = true;
+				closed.resolve(undefined);
+				return true;
+			});
+			browser.close.mockImplementationOnce(() => closed.promise);
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => 790 * MB) });
+			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_slow' });
+			const next = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(config.timeoutMs);
+			expect(gone).toBe(true);
+			await said;
+			await expect(next).resolves.toEqual(new Uint8Array(bytes));
+			expect(kill).toHaveBeenCalledTimes(1);
+		});
+
+		it('lets a browser go that has gone by itself meanwhile', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			page.pdf.mockRejectedValueOnce(new Error('page.pdf: Target page, context or browser has been closed'));
+			kill.mockImplementation(() => {
+				throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+			});
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => 430 * MB) });
+			await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_large' });
+			await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
 		});
 
 		it('looks the memory up by itself when it isn’t given, and asks for no process where there is none', async () => {

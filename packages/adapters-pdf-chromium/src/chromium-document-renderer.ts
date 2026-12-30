@@ -98,14 +98,28 @@ class Unwatched extends DocumentRenderError {
 /** A browser, and the thread that ends it before the container is full; none where there is no limit. */
 interface Opened {
 	browser: Browser;
+	/** Its process group, where its memory is watched. */
+	groups: readonly number[];
 	watch: MemoryWatch | null;
 	/** The next document gets a new browser. */
 	forget: () => void;
 }
 
-/** Lets a browser go. One that has no memory left may not close in peace. */
-async function letGo({ browser, watch, forget }: Opened): Promise<void> {
+/**
+ * Lets a browser go, and ends it at once where its memory is watched. In a container that is nearly full every program crawls:
+ * asked to close, a browser whose document had run out of time never got to it, and went on growing when nobody watched it any more.
+ */
+async function letGo({ browser, groups, watch, forget }: Opened): Promise<void> {
 	forget();
+	if (!watch?.hasEnded()) {
+		for (const group of groups) {
+			try {
+				process.kill(-group, 'SIGKILL');
+			} catch {
+				// It has gone by itself meanwhile.
+			}
+		}
+	}
 	watch?.end();
 	await browser.close().catch(() => undefined);
 }
@@ -159,12 +173,13 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 
 	private async launch(forget: () => void): Promise<Opened> {
 		const browser = await chromium.launch(this.launchOptions());
-		const watch = this.memory && new MemoryWatch(this.memory, await groupsOf(browser).catch(() => []));
+		const groups = this.memory ? await groupsOf(browser).catch(() => []) : [];
+		const watch = this.memory && new MemoryWatch(this.memory, groups);
 		browser.on('disconnected', () => {
 			watch?.end();
 			forget();
 		});
-		return { browser, watch, forget };
+		return { browser, groups, watch, forget };
 	}
 
 	private async open(): Promise<Opened> {

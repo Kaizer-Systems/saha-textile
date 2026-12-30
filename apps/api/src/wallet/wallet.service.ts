@@ -206,8 +206,8 @@ export class WalletService {
 			}));
 	}
 
-	listForOrder(orderId: string): Promise<WalletEntry[]> {
-		return this.wallets.listForOrder(orderId);
+	listForOrder(orderId: string, context?: TransactionContext): Promise<WalletEntry[]> {
+		return this.wallets.listForOrder(orderId, context);
 	}
 
 	/** Wallet brief W12: an order's entries for its Payments card, each with what its refund voucher kept. */

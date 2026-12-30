@@ -115,8 +115,12 @@ export class MongoWalletRepository implements WalletRepository {
 		return last ? Number(last['balanceAfterINR']) : 0;
 	}
 
-	async listForOrder(orderId: string): Promise<WalletEntry[]> {
-		const docs = await WalletEntryModel.find({ orderId }).sort({ at: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
+	async listForOrder(orderId: string, context?: TransactionContext): Promise<WalletEntry[]> {
+		const docs = await WalletEntryModel.find({ orderId })
+			.sort({ at: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(entryOf);
 	}
 

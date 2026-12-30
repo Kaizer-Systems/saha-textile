@@ -1,21 +1,30 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	CustomerModel,
 	MongoGeneralLedgerRepository,
+	MongoOrderPaymentRepository,
 	MongoSelfInvoiceRepository,
+	MongoWalletRepository,
 	SelfInvoiceModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	type CashBox,
 	CashSettingsWrite,
 	CashSettleWrite,
+	CreditNoteRefundWrite,
 	JournalVoucherWrite,
+	Order,
+	OrderPayment,
+	PriceAdjustmentWrite,
 	SelfInvoiceWrite,
 } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { CashService } from '../src/cash/cash.service';
+import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { addStaff, bootOn, canRun, count, key, owner, OWNER_ID, refusal, rs, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
@@ -164,5 +173,110 @@ describe.skipIf(!canRun())('a money step reads what it judges by with itself', {
 			expect(await cash().count(sheet.id, count(4_500), manager)).toEqual({ result: 'closed', attempt: 1 });
 			expect((await cash().view(sheet.id, owner)).sheet).toMatchObject({ status: 'closed', differencePaise: 0 });
 		});
+	});
+
+	it('holds what a refund puts into the wallet at the moment a dispute is reported', async () => {
+		const id = 'disputed_1';
+		const address = {
+			fullName: 'Priya Sharma',
+			line1: '10 Sample Street',
+			city: 'Kolkata',
+			state: 'West Bengal',
+			stateCode: '19',
+			postalCode: '700016',
+			country: 'IN',
+		};
+		await CustomerModel.create({
+			_id: 'cus_1',
+			email: 'priya@example.test',
+			displayName: 'Priya Sharma',
+			status: 'active',
+		} as never);
+		await shop.orders.create(
+			Order.parse({
+				id,
+				orderNumber: `ST-${id}`,
+				currency: 'INR',
+				lines: [
+					{
+						lineId: `${id}_1`,
+						productId: 'p_1',
+						variationId: 'v_1',
+						title: { en: 'Tant Saree' },
+						sku: 'ST-1',
+						quantity: 1,
+						unitPriceINR: 2_100,
+						unitPricePaid: 2_100,
+						lineTotalINR: 2_100,
+						lineTotalPaid: 2_100,
+						held: true,
+						fromLocationId: shop.storeId,
+						tax: { hsn: '520852' },
+					},
+				],
+				subtotalINR: 2_100,
+				subtotalPaid: 2_100,
+				totalINR: 2_100,
+				totalPaid: 2_100,
+				status: 'packed',
+				paymentStatus: 'paid',
+				channel: 'shop',
+				shipsFromLocationId: shop.storeId,
+				buyer: { kind: 'person', customerId: 'cus_1', name: 'Priya Sharma' },
+				addresses: { billing: address, delivery: address },
+				createdAt: new Date().toISOString(),
+			}),
+			null,
+		);
+		await new MongoOrderPaymentRepository().save(
+			OrderPayment.parse({
+				id: `pay_${id}`,
+				orderId: id,
+				method: 'gateway',
+				state: 'received',
+				amountINR: 2_100,
+				currency: 'GBP',
+				amount: 20,
+				reference: `CAP${id}`,
+				gateway: { id: 'paypal', attemptId: `att_${id}`, reference: `CAP${id}`, requestId: null },
+				receivedOn: TODAY,
+				receiptNumber: null,
+				recordedBy: null,
+				recordedAt: `${TODAY}T06:00:00.000Z`,
+			}),
+		);
+		await shop.invoice(id);
+		const note = await at(ReturnsController).priceAdjustment(
+			id,
+			PriceAdjustmentWrite.parse({
+				lines: [{ lineId: `${id}_1`, lowerByINR: 500 }],
+				reason: 'A pulled thread',
+				refundTo: 'original_payment',
+			}),
+			owner,
+		);
+		await at(CreditNotesController).issue(note.id, { version: note.version }, owner);
+		const refund = () =>
+			at(CreditNotesController).refund(note.id, CreditNoteRefundWrite.parse({ how: 'wallet' }), owner);
+		const notice = () =>
+			at(PaymentDisputesService).draft({
+				gateway: 'paypal',
+				caseId: 'PP-1',
+				paymentReference: `CAP${id}`,
+				amount: 20,
+				currency: 'GBP',
+				reason: 'Not received',
+				kind: 'dispute',
+				source: 'webhook',
+				openedOn: TODAY,
+			});
+		const wallet = new MongoWalletRepository();
+		meanwhile(MongoWalletRepository.prototype, 'listForOrder', 'after', refund);
+
+		// The refund moved the order, so nothing of the first notice is kept; the gateway sends it again.
+		await expect(notice()).rejects.toThrow('was changed by another save');
+		expect([await wallet.balance('cus_1'), await wallet.held('cus_1')]).toEqual([500, 0]);
+		expect(await notice()).toMatchObject({ status: 'draft', walletHeldINR: 500 });
+		expect(await wallet.held('cus_1')).toBe(500);
 	});
 });

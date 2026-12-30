@@ -138,7 +138,11 @@ describe.skipIf(!canRun())('an option value of a product with stock', { timeout:
 		// The trace the list of suspects looks for: switched off, pieces on hand, and a value the product does not have.
 		const without = await opened();
 		expect(without.content.optionGroups[0]?.terms.map((row) => row.code)).toEqual(['red']);
-		expect(without.variants.find((row) => row.id === BLUE)).toMatchObject({ available: false, quantity: 5 });
+		expect(without.variants.find((row) => row.id === BLUE)).toMatchObject({
+			label: 'Blue',
+			available: false,
+			quantity: 5,
+		});
 
 		// The value alone, put on the product again, does not sell them: the variant is still set to Not available.
 		await saved(changed(without, both, false));

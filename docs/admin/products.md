@@ -185,7 +185,7 @@ Looks drawn from a picture (picture swatch, picture tile, picture row, picture c
 On every save that carries the options, the API works out every combination of the variation groups and brings the rows into line:
 
 - A combination that has no row gets one. It copies the base row's prices and measures, starts live with no stock, and takes the SKU of the product followed by its value codes (`ST-TNT-014-RED-FREE`).
-- A row whose combination the options have stopped offering is switched off, never deleted, because an order may point at it. This includes the single base row once a product gains its first variation.
+- A row whose combination the options have stopped offering is switched off, never deleted, because an order may point at it. This includes the single base row once a product gains its first variation. The row stays under **Variants** under its value's name, or under the value's code once the value was deleted from the attribute: picking the value again and setting **Availability** to Available sells its pieces again, in one save.
 - Rows that still match keep their price, stock and SKU.
 
 Changing a group's role away from Variation retires its saved rows, so the form asks first.

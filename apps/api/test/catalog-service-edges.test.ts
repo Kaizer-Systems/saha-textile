@@ -91,6 +91,7 @@ interface Options {
 	redirects?: unknown[];
 	assets?: unknown[];
 	outbox?: unknown;
+	attributes?: unknown;
 }
 
 const build = (options: Options = {}) => {
@@ -171,7 +172,7 @@ const build = (options: Options = {}) => {
 				storage as never,
 				search as never,
 				stockAlerts as never,
-				undefined,
+				options.attributes as never,
 				undefined,
 				(options as { faqs?: unknown }).faqs as never,
 				undefined,
@@ -398,6 +399,52 @@ describe('admin list and detail', () => {
 		expect(detail.images).toMatchObject([{ assetId: 'm1', url: 'https://cdn.test/k' }]);
 	});
 
+	it('names a switched-off variant by its value, also when the product or the attribute has it no more', async () => {
+		const term = (code: string, en: string) => ({ code, label: { en }, slug: code });
+		const row = product({
+			type: 'variable',
+			optionGroups: [
+				{
+					attributeCode: 'color',
+					label: { en: 'Colour' },
+					semanticRole: 'variation_axis',
+					displayStyle: 'rectangle',
+					terms: [{ code: 'red', label: { en: 'Crimson' } }],
+				},
+			],
+		});
+		const colour = (termCode: string, status = 'disabled') =>
+			variant({
+				id: termCode,
+				sku: termCode,
+				status,
+				optionSelections: [{ attributeCode: 'color', termCode }],
+				optionSelectionHash: `color:${termCode}`,
+				isBaseVariant: false,
+			});
+		const rows = [colour('red', 'live'), colour('blue'), colour('maroon')];
+		const attributes = {
+			findByCode: vi.fn(async (code: string) => ({ code, terms: [term('red', 'Red'), term('blue', 'Blue')] })),
+		};
+		const named = async (options: Options) =>
+			(await build({ row, ...options }).service.adminDetail('red-saree')).variants.map((one) => one.label);
+
+		expect(await named({ rows, attributes })).toEqual(['Crimson', 'Blue', 'maroon']);
+		// One look for the attribute, however many of its values are gone; none while the product has them all.
+		expect(attributes.findByCode.mock.calls).toEqual([['color']]);
+		expect(await named({ rows: rows.slice(0, 1), attributes })).toEqual(['Crimson']);
+		expect(attributes.findByCode).toHaveBeenCalledTimes(1);
+		// The attribute itself was deleted, or there is nothing to ask.
+		expect(await named({ rows, attributes: { findByCode: async () => null } })).toEqual([
+			'Crimson',
+			'blue',
+			'maroon',
+		]);
+		expect(await named({ rows })).toEqual(['Crimson', 'blue', 'maroon']);
+		// A product without options is called by its own name.
+		expect(await named({ row: product(), rows: [variant({ optionSelections: [] })] })).toEqual(['Red saree']);
+	});
+
 	it('gives the form the FAQ switch and the product’s own questions', async () => {
 		const faqs = {
 			listForProduct: vi.fn(async () => [{ id: 'f1', question: { en: 'Q?' }, answer: { en: 'A' } }]),
@@ -488,7 +535,7 @@ describe('admin list and detail', () => {
 			mrpINR: 1200,
 		});
 		expect(detail.variants[1]).toMatchObject({
-			label: 'Red saree',
+			label: 'x',
 			available: false,
 			weightGrams: null,
 			lengthCm: null,

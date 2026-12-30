@@ -588,16 +588,37 @@ export class CatalogService {
 		return out;
 	}
 
+	/**
+	 * What each variant's values are called: as on the product. A variant that was switched off together with its value
+	 * keeps that value's name from the attribute itself, or its code once it was deleted there too, so that somebody can
+	 * still tell which one it is and put it back on sale.
+	 */
+	private async valueNames(product: Product, variants: readonly ProductVariant[]): Promise<Map<string, string>> {
+		const names = new Map(
+			product.optionGroups.flatMap((group) =>
+				group.terms.map((term) => [`${group.attributeCode}:${term.code}`, term.label.en] as const),
+			),
+		);
+		const lost = variants
+			.flatMap((row) => row.optionSelections)
+			.filter((one) => !names.has(`${one.attributeCode}:${one.termCode}`));
+		for (const attribute of new Set(lost.map((one) => one.attributeCode))) {
+			const terms = (await this.attributes?.findByCode(attribute))?.terms ?? [];
+			for (const { termCode } of lost.filter((one) => one.attributeCode === attribute))
+				names.set(
+					`${attribute}:${termCode}`,
+					terms.find((term) => term.code === termCode)?.label.en ?? termCode,
+				);
+		}
+		return names;
+	}
+
 	async adminDetail(idOrSlug: string): Promise<AdminProductDetail> {
 		const product = await this.getProduct(idOrSlug, 'admin');
 		const variants = await this.variants.listForProduct(product.id, 'admin');
 		const facts = await this.soldByFacts(product, variants);
 		const relationIds = await this.manualRelationIds(product.id);
-		const termLabel = new Map(
-			product.optionGroups.flatMap((group) =>
-				group.terms.map((term) => [`${group.attributeCode}:${term.code}`, term.label.en] as const),
-			),
-		);
+		const termLabel = await this.valueNames(product, variants);
 		return AdminProductDetail.parse({
 			id: product.id,
 			slug: product.slug,

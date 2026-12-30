@@ -220,6 +220,48 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('message templates per channel (
 		).rejects.toThrow(/duplicate key/);
 	});
 
+	it('writes only the changes named on a stored row, and adds a message’s missing row as a draft', async () => {
+		const repo = new MongoNotificationTemplateRepository();
+		const row = { id: 'tpl_part_a', key: 'part_message', channel: 'sms' as const };
+		const named = { category: 'transactional' as const, name: 'Part' };
+		expect(await repo.saveChanges(row, { ...named, dltTemplateId: '17' })).toMatchObject({
+			...row,
+			...named,
+			dltTemplateId: '17',
+			dltHeaderId: null,
+			msg91SmsTemplateId: null,
+			whatsappTemplateId: null,
+			emailTemplateId: null,
+			status: 'draft',
+		});
+		await repo.saveChanges(
+			{ ...row, id: 'tpl_part_b' },
+			{ ...named, msg91SmsTemplateId: 'm1', status: 'approved' },
+		);
+		expect(await repo.saveChanges({ ...row, id: 'tpl_part_c' }, { ...named, name: 'Part 2' })).toMatchObject({
+			id: 'tpl_part_a',
+			name: 'Part 2',
+			dltTemplateId: '17',
+			msg91SmsTemplateId: 'm1',
+			status: 'approved',
+		});
+	});
+
+	it('finds in a transaction what the transaction itself wrote', async () => {
+		const repo = new MongoNotificationTemplateRepository();
+		const row = { id: 'tpl_seen', key: 'seen_message', channel: 'email' as const };
+		const session = await mongoose.startSession();
+		try {
+			await session.withTransaction(async () => {
+				await repo.saveChanges(row, { category: 'transactional', name: 'Seen' }, { session });
+				expect(await repo.findByKey('seen_message', 'email', { session })).toMatchObject(row);
+				expect(await repo.findByKey('seen_message', 'email')).toBeNull();
+			});
+		} finally {
+			await session.endSession();
+		}
+	});
+
 	it('writes inside a transaction and leaves nothing when it aborts', async () => {
 		const repo = new MongoNotificationTemplateRepository();
 		const session = await mongoose.startSession();

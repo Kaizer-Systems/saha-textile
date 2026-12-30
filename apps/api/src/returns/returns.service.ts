@@ -53,6 +53,7 @@ import {
 	type ReturnStep,
 	type TaxInvoice,
 	type VoucherSourceType,
+	type WalletEntryPart,
 } from '@saha-textile/contracts';
 import {
 	annualFiledOn,
@@ -255,6 +256,7 @@ const roundPrefix = (base: string, note: Pick<CreditNote, 'refund'>): string =>
 /** The undos a new refund keeps, when there were any. */
 const undosOf = (note: Pick<CreditNote, 'refund'>): Pick<CreditNoteRefund, 'undone'> =>
 	note.refund?.undone ? { undone: note.refund.undone } : {};
+const isPaypal = (payment: OrderPayment): boolean => payment.method === 'gateway' && payment.gateway?.id === 'paypal';
 /** How a refund went, part by part: money by hand, through a gateway, card machine or PayPal, or the rest. */
 const BY_HAND: ReadonlySet<string> = new Set(['bank_transfer', 'upi', 'cash']);
 const OUTSIDE: ReadonlySet<string> = new Set(['gateway', 'card_machine', 'paypal']);
@@ -342,7 +344,7 @@ export class ReturnsService {
 		// Owner, 29 Nov: an order paid through PayPal is refunded to the customer's wallet, never through PayPal.
 		@Optional()
 		@Inject(WalletService)
-		private readonly wallet: Pick<WalletService, 'move' | 'available'> | null = null,
+		private readonly wallet: Pick<WalletService, 'move' | 'availableToUndo'> | null = null,
 		// Wallet brief W24: Refund now set off against the business account's unpaid tax invoices.
 		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
 		// Gift cards (7 Dec 2026): a gift card payment's share of a refund comes back to the gift card balance as new lots.
@@ -1996,7 +1998,10 @@ export class ReturnsService {
 		let walletShortINR = 0;
 		if (made.walletINR > 0) {
 			const customerId = walletOwner((await this.order(note.orderId)).buyer);
-			const available = customerId && this.wallet ? await this.wallet.available(customerId) : 0;
+			const available =
+				customerId && this.wallet
+					? await this.wallet.availableToUndo(customerId, this.walletUndo(note, made.walletINR))
+					: 0;
 			walletShortINR = Math.max(0, roundMoney(made.walletINR - available));
 		}
 		// B10-PROMO: promotional balance this refund gave back counts as a gift card share: undone only while unspent.
@@ -2133,14 +2138,11 @@ export class ReturnsService {
 					const order = await this.order(note.orderId);
 					await (this.wallet as Pick<WalletService, 'move'>).move(
 						{
+							...this.walletUndo(note, made.walletINR),
 							customerId: walletOwner(order.buyer) as string,
 							kind: 'refund_undone',
-							amountINR: made.walletINR,
-							order: { id: note.orderId, number: note.orderNumber },
-							document: { type: 'creditNote', id: note.id, number: note.number },
 							note: write.reason,
 							by: actorId,
-							generation: round,
 						},
 						now,
 						context,
@@ -2472,7 +2474,7 @@ export class ReturnsService {
 	): Promise<{ paise: number; percent: number; why: NonNullable<CreditNoteRefundSplit['markupWhy']> }> {
 		const sum = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		const paypalPaise = sum(walletPays.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
+		const paypalPaise = sum(walletPays.filter(isPaypal));
 		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
 		// W10: the return's reason, the fault its price adjustment names, or the note's own kind (a parcel lost, a price
 		// agreed lower, refused at the door).
@@ -2529,6 +2531,25 @@ export class ReturnsService {
 				backINR: share / 100,
 			})),
 		};
+	}
+
+	/** What takes a note's refund out of the wallet again: the same document, under the count of its undos. */
+	private walletUndo(note: CreditNote, amountINR: number) {
+		return {
+			amountINR,
+			order: { id: note.orderId, number: note.orderNumber },
+			document: { type: 'creditNote' as const, id: note.id, number: note.number },
+			generation: refundUndos(note) + 1,
+		};
+	}
+
+	/** The payments a refund to the wallet came from, each with its share; the mark-up given back is PayPal's own. */
+	private walletFrom(shares: readonly [OrderPayment, number][], markupPaise: number): WalletEntryPart[] {
+		const paypal = shares.flatMap(([payment]) => (isPaypal(payment) ? [payment] : []));
+		const markups = new Map(this.giftCardShares(paypal, markupPaise).map(([{ id }, paise]) => [id, paise]));
+		return shares
+			.map(([{ id }, paise]) => ({ paymentId: id, amountINR: fromPaise(paise + (markups.get(id) ?? 0)) }))
+			.filter(({ amountINR }) => amountINR > 0);
 	}
 
 	/** A gift card share spread over the order's gift card payments (usually one), to the paisa. */
@@ -3047,6 +3068,13 @@ export class ReturnsService {
 						amountINR: ((atRequest ? totalPaise : walletPaise) + markupPaise) / 100,
 						order: { id: note.orderId, number: note.orderNumber },
 						document: { type: 'creditNote', id: note.id, number: note.number },
+						from: this.walletFrom(
+							[
+								...this.giftCardShares(walletPays, walletPaise),
+								...(atRequest ? this.restShares(otherPays, restPaise) : []),
+							],
+							markupPaise,
+						),
 						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
 						by: actorId,
 						generation: refundUndos(note),
@@ -3338,6 +3366,15 @@ export class ReturnsService {
 						amountINR: (walletPaise + atRequestPaise + markupPaise) / 100,
 						order: { id: note.orderId, number: note.orderNumber },
 						document: { type: 'creditNote', id: note.id, number: note.number },
+						from: this.walletFrom(
+							[
+								...this.giftCardShares(walletPays, walletPaise),
+								...parts.flatMap(({ payment, paise, way }): [OrderPayment, number][] =>
+									way.how === 'wallet' ? [[payment, paise]] : [],
+								),
+							],
+							markupPaise,
+						),
 						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
 						by: actorId,
 						generation: refundUndos(note),

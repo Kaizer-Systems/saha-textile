@@ -12,6 +12,7 @@ import {
 	disconnectMongo,
 	getMongoose,
 } from '@saha-textile/adapters-db-mongo';
+import type { OrderPayment, PaymentDispute } from '@saha-textile/contracts';
 import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -97,19 +98,39 @@ describe.skipIf(!hasMongoEnv())('one operation at a time on a transaction sessio
 		await disconnectMongo();
 	}, 180_000);
 
-	it('holds wallet money inside a transaction, reading the balance and then what is held', async () => {
-		await CustomerWalletModel.create({ _id: 'cus_1', balancePaise: 50_000, heldPaise: 10_000 });
+	it('holds wallet money inside a transaction, one read after the other', async () => {
+		await CustomerWalletModel.create({ _id: 'cus_1', balancePaise: 20_000, heldPaise: 10_000 });
 		const wallets = new MongoWalletRepository();
+		await wallets.apply({
+			id: 'wal_1',
+			customerId: 'cus_1',
+			kind: 'refund',
+			amountINR: 300,
+			orderId: 'ord_1',
+			orderNumber: 'ST-2611-482190',
+			document: { type: 'creditNote', id: 'cn_1', number: null },
+			from: [{ paymentId: 'pay_1', amountINR: 300 }],
+			note: '',
+			key: 'creditNote:cn_1:refund',
+			at: '2026-11-29T10:00:00.000Z',
+			by: 'adm_1',
+		});
 		const calls: Call[] = [];
-		watch(wallets, 'balance', calls, 1);
-		watch(wallets, 'held', calls, 1);
-		const wallet = new WalletService(wallets);
+		for (const name of ['takeTurn', 'entriesInTurn', 'balance', 'held'] as const) watch(wallets, name, calls, 1);
+		const wallet = new WalletService(
+			wallets,
+			null,
+			null,
+			{ listForOrder: async () => [], listOpen: async () => [], save: async (dispute) => dispute },
+			{ listByOrder: async () => [{ id: 'pay_1', amount: 100, amountINR: 10_600 } as OrderPayment] },
+		);
+		const dispute = { id: 'pdp_1', orderId: 'ord_1', paymentId: 'pay_1', amount: 100, walletHeldINR: 0 };
 
 		// As a payment dispute's draft does: the hold is the transaction's first work on its session.
-		const held = await tx.withTransaction((context) => wallet.hold('cus_1', 300, context));
+		const held = await tx.withTransaction((context) => wallet.holdFor('cus_1', dispute as PaymentDispute, context));
 
 		expect(held).toBe(300);
-		expect(calls.map((call) => call.name)).toEqual(['balance', 'held']);
+		expect(calls.map((call) => call.name)).toEqual(['takeTurn', 'entriesInTurn', 'balance', 'held']);
 		expect(overlapsOnASession(calls)).toEqual([]);
 		expect(calls.every((call) => call.session !== null)).toBe(true);
 		expect(await wallets.held('cus_1')).toBe(400);

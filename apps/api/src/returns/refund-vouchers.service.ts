@@ -1307,11 +1307,13 @@ export class RefundVouchersService {
 	): Promise<void> {
 		const customerId = walletOwner(order?.buyer);
 		if (!this.wallet || !customerId) throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+		const amountINR = round2(voucher.amountINR + voucher.markupINR);
 		await this.wallet.move(
 			{
 				customerId,
 				kind: 'refund',
-				amountINR: round2(voucher.amountINR + voucher.markupINR),
+				amountINR,
+				from: [{ paymentId: voucher.paymentId, amountINR }],
 				order: { id: voucher.orderId, number: voucher.orderNumber },
 				document: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
 				note: voucher.markupINR ? `PayPal mark-up refunded: ₹${voucher.markupINR}` : '',

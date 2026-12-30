@@ -45,7 +45,8 @@ interface Options {
 	customerId?: string | null;
 	locations?: unknown[];
 	shipsFrom?: string | null;
-	walletEntries?: { kind: string; amountINR: number }[];
+	/** What is left in the wallet of the disputed payment's money, which the case holds; a list: at each asking in turn. */
+	walletLeft?: number | number[];
 	invoiced?: boolean;
 	vouchers?: unknown[];
 	note?: unknown;
@@ -68,6 +69,9 @@ function setup(options: Options = {}) {
 	const records = new Map<string, PaymentDispute>();
 	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[]; source: unknown }[] = [];
 	const held: unknown[][] = [];
+	const settled: unknown[][] = [];
+	const lefts = [options.walletLeft ?? 0].flat();
+	const leftNow = () => (lefts.length > 1 ? lefts.shift() : lefts[0]) as number;
 	const released: unknown[][] = [];
 	const moves: unknown[] = [];
 	const paymentsSaved: unknown[] = [];
@@ -165,8 +169,9 @@ function setup(options: Options = {}) {
 			isSuperAdmin: async () => options.superAdmin ?? false,
 		} as never,
 		{
-			listForOrder: async () => options.walletEntries ?? [],
-			hold: async (...args: unknown[]) => (held.push(args), Math.min(args[1] as number, 5_000)),
+			holdFor: async (...args: unknown[]) => (held.push(args), leftNow()),
+			heldFor: async () => leftNow(),
+			settleHolds: async (...args: unknown[]) => void settled.push(args),
 			release: async (...args: unknown[]) => void released.push(args),
 			move: async (input: unknown) => void moves.push(input),
 		} as never,
@@ -228,6 +233,7 @@ function setup(options: Options = {}) {
 		records,
 		posted,
 		held,
+		settled,
 		released,
 		moves,
 		paymentsSaved,
@@ -255,12 +261,7 @@ const lines = (posted: ReturnType<typeof setup>['posted'], i: number) =>
 
 describe('stage 1: the gateway took the money', () => {
 	it('records it by hand, posts it to the hold and holds the order’s wallet money', async () => {
-		const made = setup({
-			walletEntries: [
-				{ kind: 'refund', amountINR: 9_400 },
-				{ kind: 'spent', amountINR: -100 },
-			],
-		});
+		const made = setup({ walletLeft: 5_000 });
 		const record = await made.service.open('ord_1', { ...open, feeINR: 1_250 }, 'adm_1', NOW);
 		expect(record).toMatchObject({
 			status: 'open',
@@ -269,7 +270,10 @@ describe('stage 1: the gateway took the money', () => {
 			walletHeldINR: 5_000,
 			openVoucherId: 'jv_1',
 		});
-		expect(made.held[0]?.slice(0, 2)).toEqual(['cus_1', 9_400]);
+		// The case itself says which payment's money, and up to how much of it.
+		expect(made.held).toEqual([
+			['cus_1', expect.objectContaining({ id: record.id, paymentId: 'pay_pp', amount: 100 }), { tx: 1 }],
+		]);
 		expect(lines(made.posted, 0)).toEqual([
 			[{ role: 'gateway_dispute_held' }, 1_030_000, 0],
 			[{ role: 'gateway_clearing' }, 0, 1_030_000],
@@ -322,7 +326,7 @@ describe('stage 1: the gateway took the money', () => {
 	});
 
 	it('makes a draft from a gateway’s notice once, holding the wallet money, and confirms it with the gateway’s figures', async () => {
-		const made = setup({ walletEntries: [{ kind: 'refund', amountINR: 300 }] });
+		const made = setup({ walletLeft: [300, 450] });
 		const notice = {
 			gateway: 'paypal',
 			caseId: 'PP-D-777',
@@ -341,20 +345,46 @@ describe('stage 1: the gateway took the money', () => {
 		expect(await setup({ noOrder: true }).service.draft({ ...notice, caseId: 'PP-D-9' })).toBeNull();
 		expect(made.posted).toEqual([]);
 		const confirmed = await made.service.confirm(draft.id, { version: 0, ...open, heldINR: 10_200 }, 'adm_1', NOW);
-		expect(confirmed).toMatchObject({ status: 'open', heldINR: 10_200, confirmedBy: 'adm_1', version: 1 });
+		// What the case holds is worked out again as it is confirmed.
+		expect(confirmed).toMatchObject({
+			status: 'open',
+			heldINR: 10_200,
+			walletHeldINR: 450,
+			confirmedBy: 'adm_1',
+			version: 1,
+		});
 		expect(made.posted).toHaveLength(1);
 		expect(await code(made.service.confirm(draft.id, { version: 1, ...open }, null))).toBe(
 			'payment_dispute_not_draft',
 		);
 		const plain = setup({ customerId: null });
 		expect((await plain.service.draft({ ...notice, caseId: 'PP-D-10' }))?.walletHeldINR).toBe(0);
-		const empty = setup({
-			walletEntries: [
-				{ kind: 'refund', amountINR: 100 },
-				{ kind: 'paid_in_paypal', amountINR: -100 },
-			],
-		});
+		const empty = setup();
 		expect((await empty.service.draft({ ...notice, caseId: 'PP-D-11' }))?.walletHeldINR).toBe(0);
+	});
+
+	it('refuses to confirm a draft that changed since the form was opened, and posts nothing', async () => {
+		const made = setup();
+		const draft = (await made.service.draft(
+			{
+				gateway: 'paypal',
+				caseId: 'PP-D-12',
+				paymentReference: 'CAP-1',
+				amount: 100,
+				currency: 'GBP',
+				reason: '',
+				kind: 'dispute',
+				source: 'webhook',
+				openedOn: '2026-11-30',
+			},
+			NOW,
+		)) as PaymentDispute;
+		// A refund made meanwhile changed what the case holds.
+		made.records.set(draft.id, { ...draft, version: 1, walletHeldINR: 500 });
+		expect(await code(made.service.confirm(draft.id, { version: 0, ...open }, null, NOW))).toBe(
+			'payment_dispute_changed',
+		);
+		expect(made.posted).toEqual([]);
 	});
 
 	it('takes the money out of the gateway’s own clearing once it has one, else where gateway money lands', async () => {
@@ -391,7 +421,7 @@ describe('stage 3: the dispute ends', () => {
 		made.service.open('ord_1', { ...open, ...patch }, 'adm_1', NOW);
 
 	it('closes won: the money back out of the hold, the gap to exchange, the wallet let go', async () => {
-		const made = setup({ walletEntries: [{ kind: 'refund', amountINR: 1_000 }] });
+		const made = setup({ walletLeft: 1_000 });
 		const record = await opened(made);
 		const won = await made.service.close(
 			record.id,
@@ -413,6 +443,8 @@ describe('stage 3: the dispute ends', () => {
 			close: { outcome: 'won', backINR: 10_100, differenceINR: 200 },
 		});
 		expect(made.released[0]?.slice(0, 2)).toEqual(['cus_1', 1_000]);
+		// Another open case of the payment may hold what this one let go of.
+		expect(made.settled).toEqual([['cus_1', 'ord_1', { tx: 1 }]]);
 		expect(
 			await code(
 				made.service.close(
@@ -439,11 +471,11 @@ describe('stage 3: the dispute ends', () => {
 			null,
 			NOW,
 		);
-		expect(nobody.released).toEqual([]);
+		expect([nobody.held, nobody.released, nobody.settled]).toEqual([[], [], []]);
 	});
 
 	it('closes lost: the wallet’s money taken back, then the advance, the rest owed by the customer', async () => {
-		const made = setup({ walletEntries: [{ kind: 'refund', amountINR: 3_000 }], vouchers: [] });
+		const made = setup({ walletLeft: 3_000, vouchers: [] });
 		const record = await opened(made);
 		// Wallet brief W16: the popup shows the same settlement before it is saved, and nothing is written.
 		expect(await made.service.lostPreview(record.id, null)).toEqual({
@@ -468,12 +500,35 @@ describe('stage 3: the dispute ends', () => {
 			receivableINR: 0,
 			differenceINR: -300,
 		});
-		expect(made.moves[0]).toMatchObject({ kind: 'taken_back_dispute', amountINR: 3_000 });
+		expect(made.moves[0]).toMatchObject({
+			kind: 'taken_back_dispute',
+			amountINR: 3_000,
+			from: [{ paymentId: 'pay_pp', amountINR: 3_000 }],
+		});
+		expect(made.released[0]?.slice(0, 2)).toEqual(['cus_1', 3_000]);
+		expect(made.settled).toHaveLength(1);
 		expect(made.paymentsSaved).toEqual([
 			{ claim: 'pay_pp', paise: 760_000 },
 			{ settle: 'pay_pp', paise: 760_000 },
 		]);
 		expect(made.released).toHaveLength(1);
+	});
+
+	it('refuses to close lost when the wallet’s money moved between the reading and the step', async () => {
+		// Held as it was opened, read for the settlement, and worked out again in the step.
+		const made = setup({ walletLeft: [3_000, 3_000, 2_000] });
+		const record = await opened(made);
+		expect(
+			await code(
+				made.service.close(
+					record.id,
+					{ outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: null, note: '' },
+					null,
+					NOW,
+				),
+			),
+		).toBe('payment_dispute_changed');
+		expect([made.released, made.moves]).toEqual([[], []]);
 	});
 
 	it('settles an invoiced order’s dispute on its credit note when the goods came back, or as owed', async () => {

@@ -183,6 +183,7 @@ export class PaypalRefundsService {
 							amountINR: owed.owedINR,
 							order: { id: orderId, number: order.orderNumber },
 							document: { type: 'paypalRefund', id, number: write.transactionId },
+							from: [{ paymentId: payment.id, amountINR: owed.owedINR }],
 							note: write.reason,
 							by: actorId,
 						},

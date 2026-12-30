@@ -64,7 +64,7 @@ Each value has:
 - The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request, and changes the names alone: whatever somebody else saves to such a product at the same moment stays.
 - A product's own choices for the group (its role, its look, its swatch pictures, its prices, its picked values) are left as they are.
 - A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
-- A hidden value keeps its chip on the product form, marked as hidden, until someone takes it out there. Taking out a value of a variation switches its variant off, whatever stock it has; to sell that stock again, add the value back and set the variant to Available.
+- A hidden value keeps its chip on the product form, marked as hidden, until someone takes it out there. Taking out a value of a variation switches its variant off, whatever stock it has. To sell that stock again, on the product form's **Inventory** tab pick the value under **Values** and set its variant's **Availability** to Available under **Variants**; one save takes both. A hidden value is offered there again only after **Show** is pressed on it here.
 - A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
 
 An attribute that any product uses cannot be deleted.

@@ -198,9 +198,9 @@ describe('the real admin theme', () => {
 				// Only the plain states: no hover, no before or after, no rule for one screen width.
 				if (rule.parent?.type !== 'root') return;
 				for (const written of rule.selectors) {
-					const selector = reached
-						? written.replace(/:focus(-visible)?(?![\w-])|:not\(:hover\)/g, '') || '*'
-						: written;
+					// The cursor is elsewhere in both states, so what holds only without it holds here.
+					const away = written.replaceAll(':not(:hover)', '');
+					const selector = reached ? away.replace(/:focus(-visible)?(?![\w-])/g, '') || '*' : away;
 					if (/:(?!not\(|root)/.test(selector)) continue;
 					found.unshift({ selector, value: decl.value, rank: weight(written) + (decl.important ? 1e6 : 0) });
 				}
@@ -233,7 +233,10 @@ describe('the real admin theme', () => {
 		const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
 		if (name) return asSeen(inherited(element, name), element, ground);
 		const [, top, share, under] = /^color-mix\(in srgb, (\S+) (\d+)%, (\S+)\)$/.exec(value) ?? [];
-		if (top && share && under) return over(asSeen(top, element), asSeen(under, element), Number(share) / 100);
+		if (top && share && under) {
+			const below = under === 'transparent' ? ground : asSeen(under, element);
+			return over(asSeen(top, element), below, Number(share) / 100);
+		}
 		const strength = /^rgba\(255, 255, 255, ([\d.]+)\)$/.exec(value)?.[1];
 		if (strength) return over('#ffffff', ground, Number(strength));
 		return value.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3');
@@ -414,6 +417,64 @@ describe('the real admin theme', () => {
 			});
 		},
 	);
+
+	it.each([
+		['light', '#ffffff'],
+		['light', '#f9f9f6'],
+		['dark', '#1c2128'],
+		['dark', '#0b141d'],
+	] as const)(
+		'writes a picked button and one whose menu is open so that they can be read, in %s mode on %s',
+		(mode, under) => {
+			shown(
+				mode,
+				`<div class="btn-group btn-group-sm"><button class="btn btn-outline active">None</button>
+			<button class="btn btn-outline">S</button></div>
+			<div class="btn-group ins-seg"><button class="btn btn-outline active">Month</button></div>
+			<button class="btn btn-outline dropdown-toggle show">Export</button>`,
+				(at) => {
+					for (const button of at.querySelectorAll('.active, .show')) {
+						// At rest and reached with the Tab key; under the cursor it is filled like every outline button.
+						for (const reached of [false, true]) {
+							const fill = asSeen(painted(button, 'background-color', reached), button, under);
+							const words = asSeen(painted(button, 'color', reached), button, fill);
+							expect(fill, button.outerHTML).toMatch(HEX);
+							expect(fill, 'picked is seen').not.toBe(under);
+							expect(words).toMatch(HEX);
+							expect(contrast(words, fill), button.outerHTML).toBeGreaterThanOrEqual(AA_TEXT);
+						}
+					}
+					// Media's two views are icons only: the picked one keeps the full fill, its white icon reaching 3 : 1.
+					const view = document.createElement('div');
+					view.innerHTML =
+						'<div class="fm-view"><button class="btn btn-outline active"><i></i></button></div>';
+					at.append(view);
+					const picked = view.querySelector('.btn') as Element;
+					expect(painted(picked, 'background')).toBe('var(--theme-color)');
+					expect(painted(picked.firstElementChild as Element, 'color')).toBe('#fff');
+					expect(contrast('#ffffff', themeColour)).toBeGreaterThanOrEqual(3);
+				},
+			);
+		},
+	);
+
+	it.each([
+		['light', '#ffffff'],
+		['dark', '#1c2128'],
+	] as const)('keeps the digit of a pressed PIN key readable, in %s mode', (mode, card) => {
+		const pad = postcss.parse(compile(resolve('src/app/shared/ui/pin-pad/pin-pad.scss')).css);
+		const pressed: Record<string, string> = {};
+		pad.walkRules(/\.pin-pad-key\.active$/, (rule) => {
+			if (rule.parent?.type === 'root') rule.walkDecls((decl) => void (pressed[decl.prop] = decl.value));
+		});
+		expect(pressed['background-color']).toBe('rgba(0, 0, 0, 0.06)');
+		shown(mode, '<button class="btn">1</button>', (at) => {
+			const ground = over('#000000', card, 0.06);
+			const digit = asSeen(pressed['color'] ?? '', at.querySelector('.btn') as Element);
+			expect(digit).toMatch(HEX);
+			expect(contrast(digit, ground)).toBeGreaterThanOrEqual(AA_TEXT);
+		});
+	});
 
 	it('draws that ring in white in a coloured box of dark mode', () => {
 		inTheDark(

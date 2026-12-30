@@ -332,9 +332,11 @@ describe('TaxonomyService', () => {
 	let spots: Array<ReturnType<typeof placement>>;
 	const repositories = () => {
 		const catalog = {
-			inTransaction: vi.fn(async (write: (context: object) => Promise<void>) => write(TX)),
+			inTransaction: vi.fn(async (write: (context: object) => Promise<unknown>) => write(TX)),
 			record: vi.fn(async () => undefined),
 			upsertRedirect: vi.fn(async () => undefined),
+			pricesMoved: vi.fn(async () => undefined),
+			syncSearchMany: vi.fn(async () => 0),
 			syncSearch: vi.fn(async () => undefined),
 			dropLeftBehindSwatches: vi.fn(async () => undefined),
 		};
@@ -344,6 +346,8 @@ describe('TaxonomyService', () => {
 			findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),
 			listChildren: vi.fn(async (id: string) => rows.filter((row) => row.parentId === id)),
 			save: vi.fn(async (row: unknown) => row),
+			hold: vi.fn(async () => undefined),
+			savePlaces: vi.fn(async () => undefined),
 			deleteById: vi.fn(async () => undefined),
 		};
 		const placements = {

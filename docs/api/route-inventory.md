@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts

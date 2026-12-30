@@ -3,7 +3,7 @@ title: Commands
 description: Every pnpm command a developer or operator runs, grouped by task, with what each does and when to use it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-29'
 search_keywords: pnpm commands scripts cheat sheet dev lint typecheck test coverage e2e build mongo redis stack secrets deploy server layout console portal seed search rebuild local refresh format
 source_of_truth:
     - package.json
@@ -170,13 +170,14 @@ Each of these is for a developer machine. The API's tools refuse to run without 
 
 These read the same database settings as the API and are safe to run again.
 
-| Command                                                                      | What it does                                                   |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email <address>` | Creates the first administrator and prints its credential once |
-| `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles`            | Seeds the system roles. Run it after adding a permission       |
-| `pnpm --filter @saha-textile/api search:rebuild`                             | Rebuilds the search index from the database                    |
-| `pnpm --filter @saha-textile/adapters-db-mongo ratings:recompute`            | Recomputes every product's rating from its approved reviews    |
-| `pnpm --filter @saha-textile/api postal-places:load`                         | Loads the order globe's postal places into the database        |
+| Command                                                                      | What it does                                                    |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `pnpm --filter @saha-textile/api bootstrap:first-admin -- --email <address>` | Creates the first administrator and prints its credential once  |
+| `pnpm --filter @saha-textile/adapters-db-mongo seed:system-roles`            | Seeds the system roles. Run it after adding a permission        |
+| `pnpm --filter @saha-textile/api search:rebuild`                             | Rebuilds the search index from the database                     |
+| `pnpm --filter @saha-textile/adapters-db-mongo ratings:recompute`            | Recomputes every product's rating from its approved reviews     |
+| `pnpm --filter @saha-textile/adapters-db-mongo category:places -- --dry-run` | Names categories whose line of parents is wrong, writes nothing |
+| `pnpm --filter @saha-textile/api postal-places:load`                         | Loads the order globe's postal places into the database         |
 
 ### One-off data migrations
 

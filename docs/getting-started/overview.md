@@ -3,7 +3,7 @@ title: Developer portal overview
 description: Start here when maintaining the Saha Textile platform.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - docs/_data/portal-manifest.json
     - scripts/serve-developer-portal-persistent.mjs

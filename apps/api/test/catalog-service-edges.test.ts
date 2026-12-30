@@ -317,7 +317,10 @@ describe('discontinue', () => {
 		expect(renamed.stored[0]).toMatchObject({ sourcePath: '/product/crimson-saree', statusCode: 410 });
 		const deleted = build();
 		deleted.products.change.mockResolvedValueOnce(null);
-		await expect(deleted.service.discontinue('red-saree', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(deleted.service.discontinue('red-saree', null)).rejects.toMatchObject({
+			status: 404,
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
 		expect([deleted.stored, deleted.audit.append.mock.calls]).toEqual([[], []]);
 	});
 

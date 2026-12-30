@@ -274,7 +274,7 @@ export class CatalogService {
 	/** Saves what a step changes of a product (`ProductRepository.change`); one deleted meanwhile is not found. */
 	async changeProduct(before: Product, after: Product, context?: TransactionContext): Promise<Product> {
 		const stored = await this.products.change(before, after, { context });
-		if (!stored) throw new NotFoundException(`Product not found: ${before.id}`);
+		if (!stored) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		return stored;
 	}
 

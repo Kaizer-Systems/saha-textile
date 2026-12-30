@@ -368,6 +368,7 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | `400 product_discontinued`                                    | Saving a discontinued product, or Go Live on one                                                                                             |
 | `400 product_use_go_live`                                     | Sending status `live` for a product that is not live                                                                                         |
 | `400 published_sku_kept`                                      | Changing the SKU of a product, or of a variant, that has been live; `params` name it                                                         |
+| `400 product_category_missing`                                | A category newly chosen here was deleted meanwhile                                                                                           |
 | `400 web_address_taken`                                       | The URL slug belongs to another product                                                                                                      |
 | `400 sold_by_fixed`                                           | Changing Sold by on a product with stock, stock history or orders                                                                            |
 | `400 metre_fields_needed`                                     | A metre product without its shortest cut or its weight per metre                                                                             |

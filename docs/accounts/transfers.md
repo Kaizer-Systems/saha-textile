@@ -3,7 +3,7 @@ title: Stock transfers
 description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses, the claim on the carrier (paid, written off, undone), and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim carrier paid write off the rest claim open input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
@@ -53,7 +53,7 @@ A transfer runs between two locations of Settings › Locations. The list of loc
 
 ## Dispatch
 
-- The pieces leave the sender oldest first: its own cost layers, and layers that carry no location when it is the default stock location. A piece with no recorded cost is refused.
+- The pieces leave the sender oldest first: its own cost layers, and layers that carry no location when it is the default stock location. Of one item on two lines, the second takes what the first left. A piece with no recorded cost is refused.
 - **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax. The number comes from Settings › Document numbering's Delivery challan series of the registration the sending location falls under (its own, else the home registration whose GSTIN is on Shop details; counter `DC@<gstRegistrationId>`, `GstLocations.registrationIdAt`). Order parcels and purchase returns under that GSTIN take the same counter, so no `DC/…` number repeats under one GSTIN in a financial year. A challan that was numbered on the series' counter of no registration keeps its number.
 - **To another GSTIN:** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate. The HSN is the one the piece is sold under when it leaves ([HSN and GST](../admin/products.md#hsn-and-gst)), so a code put right after the request counts; the transfer keeps it from then on. The rate is the one in force on the day of dispatch (for garments, that day's price bands). The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
 - **Another State needs a registration at each end.** A location in another State with no GST registration of its own can't send or receive a transfer; within one State such a location shares the challan path.

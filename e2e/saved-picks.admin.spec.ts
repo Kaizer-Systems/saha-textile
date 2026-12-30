@@ -377,6 +377,11 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 				await expect(card.locator('.srb-step-head .switch')).toBeInViewport({ ratio: 1 });
 				await expect(card.locator('.srb-step-head [title="Delete"]')).toBeInViewport({ ratio: 1 });
+				// Beside a long name the switch keeps the width of the card's other one, and so stays off the handle.
+				const [inHead, below] = await card
+					.locator('label.switch')
+					.evaluateAll((all) => all.map((one) => one.clientWidth));
+				expect(inHead).toBe(below);
 				expect(await pastTheScreen(page)).toEqual([]);
 				await save(page, 'button.btn-outline:has-text("Save")', `/admin/zones/${id}`);
 			});

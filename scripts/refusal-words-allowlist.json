@@ -235,16 +235,6 @@
 			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
 		},
 		{
-			"file": "catalog/taxonomy.service.ts",
-			"by": "saveCategory",
-			"reason": "Gets its codes on work/writes-in-their-step, which rewrites this function. Take this entry out when that has joined."
-		},
-		{
-			"file": "catalog/taxonomy.service.ts",
-			"by": "deleteCategory",
-			"reason": "Gets its codes on work/writes-in-their-step, which rewrites this function. Take this entry out when that has joined."
-		},
-		{
 			"file": "date-rules/date-rules.service.ts",
 			"by": "bounds",
 			"text": "That record does not exist",

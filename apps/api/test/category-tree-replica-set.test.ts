@@ -181,7 +181,9 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 		expect(await line(ghicha)).toEqual(under(festive, silk, tussar)(ghicha));
 
 		// The parent it left can stand under it now; the one it stands under can't.
-		await expect(save(festive, form('Festive', ghicha))).rejects.toThrow('under itself');
+		await expect(save(festive, form('Festive', ghicha))).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		await save(everyday, form('Everyday', ghicha, charge(60)));
 		expect(await line(everyday)).toEqual(under(festive, silk, tussar, ghicha)(everyday));
 	});
@@ -222,10 +224,14 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 		// The same where the category under it is asked for as its parent and as its second one.
 		const child = await added('Child', top);
-		await expect(save(top, form('Top', child, { alsoUnder: [child] }))).rejects.toThrow('under itself');
+		await expect(save(top, form('Top', child, { alsoUnder: [child] }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		expect(await line(top)).toEqual(under()(top));
 		// A second parent that is not there: the place it would have replaced stays too.
-		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toThrow('does not exist');
+		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'alsoUnder' }] },
+		});
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 	});
 

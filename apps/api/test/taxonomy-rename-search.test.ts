@@ -201,7 +201,9 @@ describe('a category moved under another parent', () => {
 		const h = build();
 		h.rows.splice(0, 1, ...branch());
 		for (const wrong of [{ parentId: 'cat_child' }, { parentId: 'cat_old', alsoUnder: ['cat_child'] }])
-			await expect(h.service.saveCategory('cat_1', body(wrong), null)).rejects.toThrow('under itself');
+			await expect(h.service.saveCategory('cat_1', body(wrong), null)).rejects.toMatchObject({
+				response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+			});
 		expect(h.steps).toEqual(['begin', 'begin']);
 	});
 });

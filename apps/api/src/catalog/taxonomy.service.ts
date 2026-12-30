@@ -173,11 +173,16 @@ export class TaxonomyService {
 		body: AdminCategoryWrite,
 		actorUserId: string | null,
 	): Promise<AdminCategorySaved> {
-		if (!body.name['en']?.trim()) throw new BadRequestException('A category needs an English name');
+		if (!body.name['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'A category needs an English name', 'name'),
+			);
 		const existing = id ? await this.categories.findById(id) : null;
-		if (id && !existing) throw new NotFoundException(`Category not found: ${id}`);
+		if (id && !existing)
+			throw new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
 		const taken = await this.categories.findBySlug(body.slug);
-		if (taken && taken.id !== id) throw new BadRequestException('That address is already taken');
+		if (taken && taken.id !== id)
+			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
 		const categoryId = id ?? `cat_${randomUUID()}`;
 		const written = {
 			...existing,
@@ -208,13 +213,17 @@ export class TaxonomyService {
 			// Read in the step, so a parent moved at the same moment is read where it stands after its move.
 			const tree = await this.categories.tree(context);
 			if (body.parentId && !tree.some((row) => row.id === body.parentId))
-				throw new BadRequestException('The parent category does not exist');
+				throw new BadRequestException(
+					codedRefusal('picked_category_not_found', 'The parent category does not exist', 'parentId'),
+				);
 			const alsoUnder = await this.secondParents(categoryId, body.alsoUnder, tree);
 			const { places } = categoryPlaces([...tree.filter((row) => row.id !== categoryId), written]);
 			const place = places.get(categoryId);
 			const also = alsoUnder.flatMap((parentId) => places.get(parentId)?.path ?? []);
 			if (!place || also.includes(categoryId))
-				throw new BadRequestException('A category may never sit under itself');
+				throw new BadRequestException(
+					codedRefusal('category_under_itself', 'A category may never sit under itself', 'parentId'),
+				);
 			const category = Category.parse({ ...written, ...place });
 			const moved = placesToCorrect(tree, places).filter((row) => row.path.includes(categoryId));
 			await this.categories.hold([...new Set([...place.ancestors, ...also])], context);
@@ -290,7 +299,9 @@ export class TaxonomyService {
 		if (gone.length) {
 			const now = new Set((await this.placements.listForCategory(categoryId)).map((row) => row.parentCategoryId));
 			if (gone.some((parentId) => !now.has(parentId)))
-				throw new BadRequestException('The parent category does not exist');
+				throw new BadRequestException(
+					codedRefusal('picked_category_not_found', 'The parent category does not exist', 'alsoUnder'),
+				);
 		}
 		return asked.filter((parentId) => there.has(parentId));
 	}
@@ -397,7 +408,8 @@ export class TaxonomyService {
 		await this.catalog.inTransaction(async (context) => {
 			const tree = await this.categories.tree(context);
 			const row = tree.find((category) => category.id === id);
-			if (!row) throw new NotFoundException(`Category not found: ${id}`);
+			if (!row)
+				throw new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
 			if (tree.some((category) => category.parentId === id))
 				throw new BadRequestException(
 					codedRefusal('category_has_children', 'Move or delete its child categories first', 'id'),

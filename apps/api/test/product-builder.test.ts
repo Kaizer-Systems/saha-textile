@@ -535,15 +535,30 @@ describe('TaxonomyService', () => {
 
 	it('refuses bad categories', async () => {
 		const { service } = repositories();
-		await expect(service.saveCategory(null, body({ name: { en: ' ' } }), null)).rejects.toThrow('English name');
-		await expect(service.saveCategory('nope', body({ slug: 'x' }), null)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.saveCategory(null, body(), null)).rejects.toThrow('already taken');
-		await expect(service.saveCategory(null, body({ slug: 'x', parentId: 'nope' }), null)).rejects.toThrow(
-			'does not exist',
-		);
-		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_1' }), null)).rejects.toThrow('under itself');
+		await expect(service.saveCategory(null, body({ name: { en: ' ' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed', path: 'name' }] },
+		});
+		const gone = service.saveCategory('nope', body({ slug: 'x' }), null);
+		await expect(gone).rejects.toBeInstanceOf(NotFoundException);
+		await expect(gone).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
+		});
+		await expect(service.saveCategory(null, body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'web_address_taken', path: 'slug' }] },
+		});
+		await expect(service.saveCategory(null, body({ slug: 'x', parentId: 'nope' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'parentId' }] },
+		});
+		await expect(service.saveCategory(null, body({ slug: 'x', alsoUnder: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'alsoUnder' }] },
+		});
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_1' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		rows = [category(), category({ id: 'cat_2', slug: 'two', ancestors: ['cat_1'], parentId: 'cat_1' })];
-		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toThrow('under itself');
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		spots = [];
 		await expect(service.saveCategory(null, body({ slug: 'y', parentId: 'cat_1' }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_parent_has_no_address' }] },
@@ -620,7 +635,9 @@ describe('TaxonomyService', () => {
 
 	it('deletes only an empty category', async () => {
 		const { service, categories, placements, products } = repositories();
-		await expect(service.deleteCategory('nope', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.deleteCategory('nope', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
+		});
 		rows = [category(), category({ id: 'cat_2', slug: 'two', parentId: 'cat_1' })];
 		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_has_children' }] },

@@ -85,7 +85,7 @@ The repository is a pnpm and Turborepo workspace. This table lists each top-leve
 
 ## Tests
 
-Unit tests sit beside their source files. `e2e/` holds the Playwright suite. `apps/api/e2e/` holds API end-to-end scripts.
+The Angular apps keep unit tests beside their source files (`*.spec.ts`); the API and the packages keep them in `test/`. `e2e/` holds the Playwright suite. `apps/api/e2e/` holds API end-to-end scripts.
 
 ## Documentation
 

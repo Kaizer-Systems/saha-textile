@@ -8,6 +8,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PAGE_EXPLAINS_ERRORS, refusalCodes, staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type {
 	AdminCommissionRuleSetDetail,
@@ -218,7 +219,7 @@ export function commissionProblemKey(error: unknown): string | null {
 	// The rule pages' refusals carry their code in `issues[].code`; the counter's and payroll's send it as the message.
 	const codes = [...refusalCodes(error), apiProblem(error, '')];
 	const known = codes.find((code) => code in COMMISSION_PROBLEMS);
-	return known ? (COMMISSION_PROBLEMS[known] as string) : null;
+	return known ? (COMMISSION_PROBLEMS[known] as string) : saidRefusalKey(error);
 }
 
 /**

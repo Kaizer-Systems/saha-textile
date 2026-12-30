@@ -14,7 +14,7 @@ type MoveInput = Parameters<StockMovementPort['move']>[0];
  * What the shop can sell of a product: the free pieces of its live variants, the figure its cards and product page
  * use. `freed` is added to one variant first, to see the product as a move leaves it.
  */
-function sellable(rows: readonly ProductVariant[], variantId: string | null = null, freed = 0): number {
+export function sellable(rows: readonly ProductVariant[], variantId: string | null = null, freed = 0): number {
 	return rows.reduce(
 		(sum, row) =>
 			sum + (row.status === 'live' ? Math.max(0, freeToSellOf(row) + (row.id === variantId ? freed : 0)) : 0),
@@ -39,7 +39,7 @@ function sellable(rows: readonly ProductVariant[], variantId: string | null = nu
 export class BackInStockMovement implements StockMovementPort {
 	constructor(
 		private readonly inner: StockMovementPort,
-		private readonly products: Pick<ProductRepository, 'findById' | 'save'>,
+		private readonly products: Pick<ProductRepository, 'findById' | 'change'>,
 		private readonly variants: Pick<ProductVariantRepository, 'listForProduct'>,
 	) {}
 
@@ -56,7 +56,7 @@ export class BackInStockMovement implements StockMovementPort {
 		const rows = await this.variants.listForProduct(input.productId, 'admin');
 		const result = await this.inner.move(input, context);
 		if (sellable(rows) === 0 && sellable(rows, input.variantId, freed) > 0) {
-			await this.products.save({ ...product, backInStockAt: input.at });
+			await this.products.change(product, { ...product, backInStockAt: input.at }, { context });
 		}
 		return result;
 	}

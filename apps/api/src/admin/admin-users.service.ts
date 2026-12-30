@@ -215,7 +215,7 @@ export class AdminUsersService {
 	async authority(userId: string): Promise<AdminUserAuthorityResponse> {
 		const access = await this.access.of(userId);
 		const user = access ? await this.adminUsers.findById(userId) : null;
-		if (!access || !user) throw new NotFoundException('User not found');
+		if (!access || !user) throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
 		const byId = new Map(access.roles.map((role) => [role.id, role]));
 		const givers = await this.adminUsers.namesOf(
 			access.extras.flatMap((extra) => (extra.givenByUserId ? [extra.givenByUserId] : [])),
@@ -276,7 +276,7 @@ export class AdminUsersService {
 			this.transactions.withTransaction(async (context) => {
 				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 				const role = await this.roles.findById(roleId, context);
-				if (!role) throw new NotFoundException('Role not found');
+				if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 				this.allow(mayGiveRole(this.access.giver(actor), role));
 
@@ -289,7 +289,7 @@ export class AdminUsersService {
 				// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
 				// Administrator role, can then never both commit on what each read.
 				if (!(await this.roles.markHoldersChanging(role.id, context)))
-					throw new NotFoundException('Role not found');
+					throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 				if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
 					await this.access.assertAdministratorRemains(targetUserId, context);
 
@@ -344,7 +344,7 @@ export class AdminUsersService {
 			this.transactions.withTransaction(async (context) => {
 				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 				const role = await this.roles.findById(roleId, context);
-				if (!role) throw new NotFoundException('Role not found');
+				if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 
 				await this.roles.markHoldersChanging(role.id, context);
@@ -361,7 +361,10 @@ export class AdminUsersService {
 					},
 					context,
 				);
-				if (!revoked) throw new NotFoundException('That role is not assigned to this user');
+				if (!revoked)
+					throw new NotFoundException(
+						codedRefusal('role_not_held', 'That role is not assigned to this user', 'role'),
+					);
 				await this.users.bumpPermissionsVersion(targetUserId, context);
 				await this.audit.append(
 					this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
@@ -459,7 +462,14 @@ export class AdminUsersService {
 				{ userId: targetUserId, code, takenAwayByUserId: actorUserId, takenAwayAt: new Date().toISOString() },
 				context,
 			);
-			if (!taken) throw new NotFoundException('This person does not hold that extra permission');
+			if (!taken)
+				throw new NotFoundException(
+					codedRefusal(
+						'extra_permission_not_held',
+						'This person does not hold that extra permission',
+						'permission',
+					),
+				);
 			await this.users.bumpPermissionsVersion(targetUserId, context);
 			const before = target.extras.map((extra) => extra.code).sort();
 			await this.audit.append(
@@ -555,7 +565,8 @@ export class AdminUsersService {
 			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 			const standing = await this.users.findStanding(targetUserId, context);
 			const saved = await this.adminUsers.setName(targetUserId, { ...name, displayName }, context);
-			if (!saved || !standing) throw new NotFoundException('User not found');
+			if (!saved || !standing)
+				throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
 			if (standing.displayName !== displayName) {
 				await this.audit.append(
 					this.entry(actorUserId, targetUserId, 'admin.user.name.change', null, requestId, [
@@ -602,7 +613,7 @@ export class AdminUsersService {
 		const actor = await this.access.of(actorUserId, context);
 		if (!actor || actor.status !== 'active') throw new ForbiddenException('Your account is not active');
 		const target = actorUserId === targetUserId ? actor : await this.access.of(targetUserId, context);
-		if (!target) throw new NotFoundException('User not found');
+		if (!target) throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
 		return { actor, target };
 	}
 

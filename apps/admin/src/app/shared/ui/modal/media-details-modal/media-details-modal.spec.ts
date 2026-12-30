@@ -89,13 +89,24 @@ describe('MediaDetailsModal', () => {
 	});
 
 	it('says so when the photo is busy and the new name has to wait', async () => {
-		const busy = new HttpErrorResponse({ status: 400, error: { issues: [{ code: 'rename_waits' }] } });
+		const busy = new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code: 'rename_waits' }] } } });
 		const { modal, notifier, uploads } = render(() => throwError(() => busy) as never);
 		await modal.openModal('med_1');
 		modal.setSlug('Red Silk Saree');
 		await modal.save({ close: vi.fn() } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('file_name_rename_waits');
 		expect(uploads.followRename).not.toHaveBeenCalled();
+	});
+
+	it('says a picture somebody deleted meanwhile is gone', async () => {
+		const gone = new HttpErrorResponse({
+			status: 404,
+			error: { error: { issues: [{ code: 'media_file_not_found', message: 'File not found' }] } },
+		});
+		const { modal, notifier } = render(() => throwError(() => gone) as never);
+		await modal.openModal('med_1');
+		await modal.save({ close: vi.fn() } as never);
+		expect(notifier.showError).toHaveBeenCalledWith('refused_media_file_not_found');
 	});
 
 	it('refuses an empty file name, and reports a refused save', async () => {

@@ -10,6 +10,10 @@ const block = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
+/** What a check refuses: its code, and the field it stands on. */
+const refusals = (input: unknown) =>
+	(ContentBlockInput.safeParse(input).error?.issues ?? []).map(({ message, path }) => [message, path.join('.')]);
+
 describe('ContentBlockInput', () => {
 	it('accepts a text-free hero with live text', () => {
 		expect(
@@ -17,19 +21,20 @@ describe('ContentBlockInput', () => {
 		).toBe(true);
 	});
 	it('requires a phone image when a wide banner bakes text into the art', () => {
-		expect(ContentBlockInput.safeParse(block({ containsText: true })).success).toBe(false);
+		expect(refusals(block({ containsText: true }))).toEqual([['banner_phone_picture_needed', 'images.phone']]);
 		expect(
 			ContentBlockInput.safeParse(block({ containsText: true, images: { desktop: 'd', phone: 'p' } })).success,
 		).toBe(true);
+		// So does a language that has pictures of its own.
 		expect(
-			ContentBlockInput.safeParse(
+			refusals(
 				block({
 					containsText: true,
 					images: { desktop: 'd', phone: 'p' },
 					localeImages: { bn: { desktop: 'fd' } },
 				}),
-			).success,
-		).toBe(false);
+			),
+		).toEqual([['banner_phone_picture_needed', 'localeImages.bn.phone']]);
 	});
 	it('does not require a phone image on a narrow slot', () => {
 		expect(
@@ -43,11 +48,9 @@ describe('ContentBlockInput', () => {
 		);
 	});
 	it('rejects a schedule that ends before it starts', () => {
-		expect(
-			ContentBlockInput.safeParse(
-				block({ startsAt: '2026-11-10T00:00:00.000Z', endsAt: '2026-11-01T00:00:00.000Z' }),
-			).success,
-		).toBe(false);
+		expect(refusals(block({ startsAt: '2026-11-10T00:00:00.000Z', endsAt: '2026-11-01T00:00:00.000Z' }))).toEqual([
+			['banner_ends_before_start', 'endsAt'],
+		]);
 		// The moments are compared, not their texts: 5:00 am in India is before 00:00 in UTC.
 		expect(
 			ContentBlockInput.safeParse(

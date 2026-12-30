@@ -9,6 +9,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { MenuStore } from '@core/state/menu.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
@@ -145,6 +146,13 @@ describe('Products › Drafts', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(toasts.showError).toHaveBeenCalledWith('draft_not_saved');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		drafts.discard.mockReturnValueOnce(throwError(() => refusedWith('product_draft_not_found')) as never);
+		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'pdr_2' } });
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 });
 

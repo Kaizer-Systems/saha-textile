@@ -121,6 +121,8 @@ export interface ProductBundleRepository {
 	/** True when the product is backed by a bundle — the nesting guard. */
 	isBundleProduct(productId: string): Promise<boolean>;
 	save(bundle: ProductBundle, context?: TransactionContext): Promise<ProductBundle>;
+	/** Puts the set on the shop with its product, and changes nothing else of it. */
+	putLive(bundleId: string, context?: TransactionContext): Promise<void>;
 	/** The bundle of this product, any status, with the revision its worked-out stock is saved against. */
 	readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null>;
 	/**

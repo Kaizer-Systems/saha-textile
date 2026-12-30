@@ -25,6 +25,7 @@ import {
 	type ProductVariantRepository,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { CatalogService } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -129,7 +130,10 @@ export class ProductBuilderService {
 
 	/** The first free address from this base: `saree`, then `saree-2`, `saree-3`… */
 	async freeSlug(base: string): Promise<string> {
-		if (!base) throw new BadRequestException('A product needs an English name');
+		if (!base)
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'A product needs an English name', 'title'),
+			);
 		for (let attempt = 1; ; attempt += 1) {
 			const slug = attempt === 1 ? base : `${base}-${attempt}`;
 			if (!(await this.products.findBySlug(slug, 'admin'))) return slug;
@@ -140,7 +144,9 @@ export class ProductBuilderService {
 	async goLive(idOrSlug: string, actorUserId: string | null): Promise<GoLiveResult> {
 		const product = await this.catalog.getProduct(idOrSlug, 'admin');
 		if (product.status === 'discontinued') {
-			throw new BadRequestException('A discontinued product cannot go live');
+			throw new BadRequestException(
+				codedRefusal('product_discontinued', 'A discontinued product cannot go live', 'status'),
+			);
 		}
 		const gaps = [...(await this.gapsFor(product)), ...(await this.bundleGaps(product))];
 		if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
@@ -158,10 +164,14 @@ export class ProductBuilderService {
 		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
 		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
 		if (goesLive || setGoesLive) {
-			await this.catalog.inTransaction(async (context) => {
-				if (goesLive) await this.products.save(next);
+			const stored = await this.catalog.inTransaction(async (context) => {
+				// Only as it was checked: one saved since then is checked again below, as it stands now.
+				const live = goesLive
+					? await this.products.change(product, next, { while: { updatedAt: product.updatedAt }, context })
+					: product;
+				if (!live) return null;
 				// The set follows its product onto the shop.
-				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
+				if (setGoesLive) await this.bundles?.putLive(setGoesLive.id, context);
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
 				await this.catalog.askForSets(product.id);
 				if (goesLive)
@@ -173,9 +183,11 @@ export class ProductBuilderService {
 						undefined,
 						context,
 					);
+				return live;
 			});
+			if (!stored) return this.goLive(product.id, actorUserId);
+			if (goesLive) await this.catalog.syncSaved(product, stored);
 		}
-		if (goesLive) await this.catalog.syncSearch(next);
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
 
@@ -256,14 +268,28 @@ export class ProductBuilderService {
 			...new Set([...body.levels.flatMap((level) => level.items), ...body.extras].map((item) => item.productId)),
 		];
 		for (const id of itemIds) {
-			if (id === product.id) throw new BadRequestException('A bundle may not contain itself');
-			if (await bundles.isBundleProduct(id)) throw new BadRequestException('A bundle may not contain a bundle');
+			if (id === product.id)
+				throw new BadRequestException(
+					codedRefusal('set_inside_itself', 'A bundle may not contain itself', 'levels'),
+				);
+			if (await bundles.isBundleProduct(id))
+				throw new BadRequestException(
+					codedRefusal('set_inside_a_set', 'A bundle may not contain a bundle', 'levels'),
+				);
 			const target = await this.products.findById(id, 'admin');
-			if (!target) throw new NotFoundException(`Product not found: ${id}`);
-			if (target.type === 'bundle') throw new BadRequestException('A bundle may not contain a bundle');
+			if (!target)
+				throw new NotFoundException(
+					codedRefusal('picked_product_not_found', 'A chosen product does not exist', 'levels'),
+				);
+			if (target.type === 'bundle')
+				throw new BadRequestException(
+					codedRefusal('set_inside_a_set', 'A bundle may not contain a bundle', 'levels'),
+				);
 		}
 		if (this.methods && !(await this.methods.findById(body.pricing.methodId))) {
-			throw new BadRequestException('Choose how the set is priced');
+			throw new BadRequestException(
+				codedRefusal('picked_price_method_not_found', 'Choose how the set is priced', 'pricing.methodId'),
+			);
 		}
 		const existing = await bundles.findByProductId(product.id, 'admin');
 		// Field rule (ROLES-A change 5): how a set is priced is a price. Without Change prices the pricing must come

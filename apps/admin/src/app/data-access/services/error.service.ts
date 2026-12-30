@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
+import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
 import { pageCallWords } from '@core/accounts/page-refusals';
@@ -18,6 +18,7 @@ import { purchaseCallWords } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { countryName } from '@shared/util/country-names';
 import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 /**
  * Refusals every screen words the same way, by the code of the API's first issue: the product save's two field
@@ -48,9 +49,28 @@ const CODED_WORDS: Readonly<Record<string, string>> = {
 	order_settings_unreadable: 'order_settings_unreadable',
 };
 
+/**
+ * What a failure says that carries no reason, by its kind. The API says no more than that about a right that is missing,
+ * a try too many, an address typed wrongly and a fault of its own.
+ */
+const GENERAL_WORDS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+	bad_request: 'answer_bad_request',
+	conflict: 'answer_conflict',
+	forbidden: 'answer_forbidden',
+	internal: 'something_went_wrong_please_try_again',
+	not_found: 'answer_not_found',
+	payload_too_large: 'answer_payload_too_large',
+	rate_limited: 'too_many_tries_wait',
+	unsupported_media_type: 'answer_unsupported_media_type',
+};
+
+/** The words that come before those of an area: the place guard's, and the ones in `CODED_WORDS`. */
+const firstWordsKey = (error: unknown): string | null =>
+	placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
+
 /** The word key of a refusal that has the same words on every screen; null for any other failure. */
 export function codedRefusalKey(error: unknown): string | null {
-	return placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
+	return firstWordsKey(error) ?? saidRefusalKey(error);
 }
 
 /** What a refusal's words need; a country it names is said in the page's language. */
@@ -76,7 +96,8 @@ export class ErrorService {
 	private readonly platformId = inject<Object>(PLATFORM_ID);
 	private readonly transloco = inject(TranslocoService, { optional: true });
 
-	getClientErrorMessage(error: unknown): string {
+	/** The reason of a failed call in the reader's language; `failed` names the words of one that gave no reason at all. */
+	getClientErrorMessage(error: unknown, failed = 'something_went_wrong_please_try_again'): string {
 		const transloco = this.transloco;
 		// `navigator` does not exist during SSR, so it is reached only in a browser.
 		if (isPlatformBrowser(this.platformId) && navigator.onLine === false) {
@@ -88,14 +109,10 @@ export class ErrorService {
 		if (day) return day;
 		// A refusal with one set of words for every screen (a location the person can only look at, a figure that
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
-		const coded = codedRefusalKey(error);
+		const coded = firstWordsKey(error);
 		if (transloco && coded) return transloco.translate(coded, refusalWords(error, transloco.getActiveLang()));
 		const message = readApiErrorMessage(error);
-		if (!message)
-			return (
-				transloco?.translate('something_went_wrong_please_try_again') ??
-				'Something went wrong. Please try again.'
-			);
+		if (!message) return transloco?.translate(failed) ?? 'Something went wrong. Please try again.';
 		if (!transloco) return message;
 		const values = apiIssueParams(error);
 		// A leaf of a paper book, the cash pages, the counter, a supplier's bill that is already in the books and a set's
@@ -107,16 +124,26 @@ export class ErrorService {
 			billSeenKey(message) ??
 			setRefusalKey(message);
 		if (own) return transloco.translate(own.key, own.params);
+		// Gift card codes are found on any page. For one with shared words, only the gift card screens keep their own: they
+		// ask to choose another customer, which means nothing on the customer's own page.
+		const shared = saidRefusalKey(error);
 		const itsPages =
-			giftCardRefusal(error, transloco) ??
+			(shared ? null : giftCardRefusal(error, transloco)) ??
 			purchaseCallWords(error, transloco) ??
 			orderCallWords(error, transloco) ??
 			pageCallWords(error, transloco);
 		if (itsPages) return itsPages;
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2): with a sentence beside
 		// it, it was found above by its code.
-		const placed = placedRecordKey(error);
-		if (placed) return transloco.translate(placed);
+		const placed = placedRecordKey(error) ?? shared;
+		if (placed) return transloco.translate(placed, values);
+		const kind = readApiErrorCode(error);
+		const general = kind && GENERAL_WORDS[kind];
+		if (general) {
+			const words = transloco.translate(general);
+			// Before the language file has come, Transloco answers with the key: the API's own sentence is better.
+			return words === general ? message : words;
+		}
 		return booksWords(message, (key, params) => transloco.translate(key, params), values);
 	}
 

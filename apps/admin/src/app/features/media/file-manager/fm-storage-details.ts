@@ -2,13 +2,13 @@ import { Component, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { MediaLibraryGateway, type StorageSummary } from '@core/media-library/media-library.gateway';
 import { MEDIA_LIBRARY_KEY, injectNightlyCheckQuery } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { FileSizePipe } from '@shared/pipes/language.pipes';
 
 /** The storage rows the API counts today (A47), each with what it holds. */
@@ -35,6 +35,7 @@ export class FmStorageDetails {
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	/** Set by `start()` right after the popup opens. */
 	readonly summary = signal<StorageSummary | null>(null);
@@ -68,7 +69,7 @@ export class FmStorageDetails {
 			this.others.set(saved.othersMayUseOnDemand);
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.error.set(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			this.saving.set(false);
 		}

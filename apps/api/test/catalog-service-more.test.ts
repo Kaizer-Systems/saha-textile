@@ -1,9 +1,9 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Product, ProductVariant } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
+import { changeThrough } from './change-through';
 
 type Row = z.output<typeof Product>;
 type VariantRow = z.output<typeof ProductVariant>;
@@ -96,6 +96,7 @@ const build = (options: Options = {}) => {
 		targetPath?: string;
 		statusCode: number;
 	}>;
+	const save = vi.fn(async (saved: unknown) => saved);
 	const products = {
 		findById: vi.fn(async (id: string) =>
 			row && id === row.id ? row : ((options.others ?? []).find((other) => other.id === id) ?? null),
@@ -105,7 +106,8 @@ const build = (options: Options = {}) => {
 			const items = [...(row ? [row] : []), ...(options.others ?? [])];
 			return { items, total: items.length, page: 1, pageSize: 20 };
 		}),
-		save: vi.fn(async (saved: unknown) => saved),
+		save,
+		change: changeThrough(save),
 		deleteById: vi.fn(async () => undefined),
 	};
 	const categories = {
@@ -372,13 +374,13 @@ describe('catalog service: free items on the form', () => {
 		const { service } = build({ others });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_1') })),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'product_free_with_itself' }] } });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_gone') })),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'picked_product_not_found' }] } });
 		await expect(
 			service.updateMerchandising('red-saree', form({ freeWith: freeWith('prd_set') })),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'free_item_is_bundle' }] } });
 	});
 
 	it('saves a real product as a free item, and the Show on shop switch when sent', async () => {

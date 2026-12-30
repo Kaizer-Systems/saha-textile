@@ -75,7 +75,7 @@ export interface PlaceResolver {
 	 */
 	locate(id: string, params: Record<string, unknown>): Promise<PlacesOfRecord | undefined>;
 	/** The not-found body, the same for a record that does not exist and one outside the person's reach. */
-	missing(): object;
+	missing(): { readonly issues: readonly object[] };
 }
 
 /** A not-found body carrying the kind's own code, as the kind's routes already answer a missing record. */

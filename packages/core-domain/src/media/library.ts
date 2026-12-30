@@ -31,6 +31,9 @@ export const TRASH_DAYS = 30;
 
 // --- Names --------------------------------------------------------------------------------------
 
+/** The longest name a file or folder may have, in characters. */
+export const MEDIA_NAME_MAX = 120;
+
 export type NameRefusal = 'empty' | 'too_long' | 'bad_character' | 'reserved';
 
 /**
@@ -41,7 +44,7 @@ export type NameRefusal = 'empty' | 'too_long' | 'bad_character' | 'reserved';
 export function cleanMediaName(raw: string): { ok: true; name: string } | { ok: false; reason: NameRefusal } {
 	const name = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
 	if (!name) return { ok: false, reason: 'empty' };
-	if ([...name].length > 120) return { ok: false, reason: 'too_long' };
+	if ([...name].length > MEDIA_NAME_MAX) return { ok: false, reason: 'too_long' };
 	// eslint-disable-next-line no-control-regex
 	if (/[\\/\u0000-\u001f\u007f]/.test(name)) return { ok: false, reason: 'bad_character' };
 	if (name === '.' || name === '..') return { ok: false, reason: 'reserved' };

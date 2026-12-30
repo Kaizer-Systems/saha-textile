@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
+import { changeThrough } from './change-through';
 
 type Variant = z.output<typeof ProductVariant>;
 type ProductRow = z.output<typeof Product>;
@@ -52,7 +53,7 @@ function harness(start: ProductRow = product(), faqs: unknown = null) {
 				return product({ id: 'prd_draft', slug, status: 'draft' });
 			return null;
 		},
-		save: async (row: ProductRow) => (saved = row),
+		change: changeThrough((row: ProductRow) => (saved = row)),
 	};
 	const variantRepo = {
 		listForProduct: async () => [...variants.values()],
@@ -319,21 +320,23 @@ describe('admin product save', () => {
 
 	it('keeps a published SKU and a published variant SKU', async () => {
 		const { catalog } = harness();
-		await expect(catalog.updateMerchandising('prd_kurti', form({ sku: 'KPS-NEW' }))).rejects.toThrow(
-			'keeps its SKU',
-		);
+		await expect(catalog.updateMerchandising('prd_kurti', form({ sku: 'KPS-NEW' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'published_sku_kept' }] },
+		});
 		const renamed = form();
 		renamed.variants[0] = { ...renamed.variants[0]!, sku: 'KPS-9' };
-		await expect(catalog.updateMerchandising('prd_kurti', renamed)).rejects.toThrow('keeps its SKU');
+		await expect(catalog.updateMerchandising('prd_kurti', renamed)).rejects.toMatchObject({
+			response: { issues: [{ code: 'published_sku_kept' }] },
+		});
 	});
 
 	it('lets a never-published draft change its SKU and stamps the first publish', async () => {
 		const { catalog, current } = harness(product({ status: 'draft', lifecycle: { liveAt: null } }));
 		await catalog.updateMerchandising('prd_kurti', form({ sku: 'KPS-RENAMED', status: 'disabled' }));
 		expect(current().sku).toBe('KPS-RENAMED');
-		await expect(catalog.updateMerchandising('prd_kurti', form({ sku: 'KPS-RENAMED' }))).rejects.toThrow(
-			'Use Go Live',
-		);
+		await expect(catalog.updateMerchandising('prd_kurti', form({ sku: 'KPS-RENAMED' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_use_go_live' }] },
+		});
 	});
 
 	it('disables without discontinuing, and refuses a variant that is not the product’s', async () => {
@@ -348,23 +351,29 @@ describe('admin product save', () => {
 
 	it('discontinues to a live replacement only', async () => {
 		const { catalog, redirects, current } = harness();
-		await expect(catalog.discontinue('prd_kurti', '/product/draft-saree')).rejects.toThrow('live product');
-		await expect(catalog.discontinue('prd_kurti', '/product/kurti-palazzo-set')).rejects.toThrow('live product');
+		await expect(catalog.discontinue('prd_kurti', '/product/draft-saree')).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
+		await expect(catalog.discontinue('prd_kurti', '/product/kurti-palazzo-set')).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
 		await catalog.discontinue('prd_kurti', '/product/live-saree');
 		expect(redirects[0]).toMatchObject({ statusCode: 301, targetPath: '/product/live-saree' });
 		expect(current().replacementTarget).toEqual({ kind: 'product', path: '/product/live-saree' });
-		await expect(catalog.updateMerchandising('prd_kurti', form())).rejects.toThrow('discontinued');
+		await expect(catalog.updateMerchandising('prd_kurti', form())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_discontinued' }] },
+		});
 	});
 
 	it('fixes Sold by once the product has stock, and asks a metre product for its cut and weight (P11, A01)', async () => {
 		const { catalog, variants, current } = harness();
-		await expect(catalog.updateMerchandising('prd_kurti', form({ soldBy: 'metre' }))).rejects.toThrow(
-			'Sold by stays piece: it has stock',
-		);
+		await expect(catalog.updateMerchandising('prd_kurti', form({ soldBy: 'metre' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'sold_by_fixed' }] },
+		});
 		for (const [id, row] of variants) variants.set(id, { ...row, stock: { ...row.stock, quantity: 0 } });
-		await expect(catalog.updateMerchandising('prd_kurti', form({ soldBy: 'metre' }))).rejects.toThrow(
-			'needs a shortest cut and a weight per metre',
-		);
+		await expect(catalog.updateMerchandising('prd_kurti', form({ soldBy: 'metre' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'metre_fields_needed' }] },
+		});
 		await catalog.updateMerchandising(
 			'prd_kurti',
 			form({

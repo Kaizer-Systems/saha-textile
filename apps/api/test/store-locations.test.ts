@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { type MediaAsset, type StoreLocation, StoreLocationWrite, WEEKDAYS } from '@saha-textile/contracts';
 import { compareStoreLocations } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -169,14 +169,18 @@ describe('StoreLocationsAdminService', () => {
 	});
 
 	it('refuses a missing English name or address and photos outside the library', async () => {
-		await expect(h.admin.create(body({ name: { bn: 'নাম' } }), null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.create(body({ address: { en: ' ' } }), null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.create(body({ photoAssetIds: ['med_missing'] }), null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
-		await expect(h.admin.create(body({ photoAssetIds: ['med_gone'] }), null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
+		await expect(h.admin.create(body({ name: { bn: 'নাম' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed' }] },
+		});
+		await expect(h.admin.create(body({ address: { en: ' ' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_address_needed' }] },
+		});
+		await expect(h.admin.create(body({ photoAssetIds: ['med_missing'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_picture_not_found' }] },
+		});
+		await expect(h.admin.create(body({ photoAssetIds: ['med_gone'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_picture_not_found' }] },
+		});
 		expect((await h.admin.create(body({ photoAssetIds: [] }), null)).active).toBe(true);
 	});
 
@@ -186,7 +190,9 @@ describe('StoreLocationsAdminService', () => {
 		await h.admin.update(id, body({ landmark: {} }), 'admin_2');
 		expect(h.stores.get(id)).toMatchObject({ landmark: {}, displayOrder: 0 });
 		expect(h.audit.at(-1)).toMatchObject({ action: 'store_location.update', entityId: id });
-		await expect(h.admin.update('nope', body(), null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.admin.update('nope', body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'store_not_found' }] },
+		});
 	});
 
 	it('lists and details stores with photo previews and gaps', async () => {
@@ -203,7 +209,9 @@ describe('StoreLocationsAdminService', () => {
 		]);
 		expect(row?.gaps).toEqual([]);
 		expect((await h.admin.detail(id)).store.id).toBe(id);
-		await expect(h.admin.detail('nope')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.admin.detail('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'store_not_found' }] },
+		});
 		const empty = await h.admin.create(body({ photoAssetIds: [] }), null);
 		expect((await h.admin.detail(empty.id)).photos).toEqual([]);
 	});
@@ -232,14 +240,18 @@ describe('StoreLocationsAdminService', () => {
 		await h.admin.reorder([c.id, a.id], null);
 		expect((await h.admin.list()).map((row) => row.store.id)).toEqual([c.id, a.id, b.id]);
 		await expect(h.admin.reorder([a.id, a.id], null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.reorder(['nope'], null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.reorder(['nope'], null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'store_list_changed' }] },
+		});
 	});
 
 	it('deletes a store', async () => {
 		const { id } = await h.admin.create(body(), null);
 		await h.admin.remove(id, null);
 		expect(h.stores.has(id)).toBe(false);
-		await expect(h.admin.remove(id, null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.admin.remove(id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'store_not_found' }] },
+		});
 	});
 
 	it('works without an audit log', async () => {

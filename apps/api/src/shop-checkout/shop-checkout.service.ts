@@ -949,7 +949,7 @@ export class ShopCheckoutService {
 		const couponLines = goods.map((line, index) => ({
 			lineId: line.id,
 			productId: line.productId,
-			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
+			categoryPaths: facts[index]?.facts.categoryPaths ?? [],
 			tagIds: facts[index]?.product.tags ?? [],
 			amountINR: line.lineTotalINR,
 			// On sale when a sale set the price in the bag, never by reading the sales a second time.

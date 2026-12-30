@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
+import { changeThrough } from './change-through';
 
 type ProductRow = z.output<typeof Product>;
 
@@ -51,7 +52,7 @@ function harness(gallery: string[], assets: z.output<typeof MediaAsset>[]) {
 		{
 			findById: async () => saved,
 			findBySlug: async () => saved,
-			save: async (row: ProductRow) => (saved = row),
+			change: changeThrough((row: ProductRow) => (saved = row)),
 		} as never,
 		{ findById: async () => null } as never,
 		{ listForProduct: async () => [variant], save: async (row: unknown) => row } as never,

@@ -1,5 +1,5 @@
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import type { Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -212,7 +212,7 @@ describe('AdminCustomersService', () => {
 					phone: '',
 					activationChannels: ['sms'],
 				}),
-			).rejects.toBeInstanceOf(BadRequestException);
+			).rejects.toMatchObject({ response: { issues: [{ code: 'activation_phone_needed' }] } });
 			expect(customers.create).not.toHaveBeenCalled();
 		});
 	});

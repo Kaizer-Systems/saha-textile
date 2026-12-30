@@ -8,6 +8,7 @@ import { quoteBundle } from '@saha-textile/core-domain/bundle';
 import { firstValueFrom } from 'rxjs';
 
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -147,8 +148,9 @@ export class PriceMethodBuilder {
 			else await firstValueFrom(this.bundles.updateMethod(this.id, body));
 			this.notifier.showSuccess(this.transloco.translate('bundle_method_saved'));
 			void this.router.navigate(['/product/bundle-price-methods']);
-		} catch {
-			this.notifier.showError(this.transloco.translate('bundle_method_not_saved'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bundle_method_not_saved'));
 		}
 	}
 }

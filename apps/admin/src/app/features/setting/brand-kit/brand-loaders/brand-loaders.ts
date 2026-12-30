@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, model, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -6,6 +5,7 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { firstValueFrom } from 'rxjs';
 
 import { BrandGateway } from '@core/brand/brand.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import type { BrandLoader, BrandLoaderUpload, LoaderScreen } from '@saha-textile/contracts';
@@ -35,11 +35,8 @@ export function readAsBase64(file: Blob): Promise<string> {
 
 /** The API's own reason for refusing a file, when it gave one. */
 function refusalOf(error: unknown): string | null {
-	const code: unknown =
-		error instanceof HttpErrorResponse
-			? (error.error as { issues?: { code?: unknown }[] })?.issues?.[0]?.code
-			: null;
-	return typeof code === 'string' && REFUSALS.has(code) ? code : null;
+	const code = apiIssues(error)[0]?.code ?? '';
+	return REFUSALS.has(code) ? code : null;
 }
 
 /**

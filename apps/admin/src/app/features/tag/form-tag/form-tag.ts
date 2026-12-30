@@ -11,6 +11,7 @@ import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@co
 import { ITag } from '@data-access/interfaces/tag.interface';
 import { injectTagQuery } from '@data-access/queries/tag.queries';
 import { BlogService } from '@data-access/services/blog.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -131,7 +132,8 @@ export class FormTag {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
-					this.notifier.showError(this.transloco.translate('blog_rejected'));
+					// The notice of the failed call says a reason that has words.
+					if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('blog_rejected'));
 					return;
 				}
 				goLiveToast(

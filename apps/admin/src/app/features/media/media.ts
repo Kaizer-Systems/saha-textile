@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -24,6 +25,7 @@ export class Media {
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	public images: IAttachment[] = [];
 
@@ -49,10 +51,7 @@ export class Media {
 			this.images = this.images.filter((image) => image.id !== id);
 			await this.queryClient.invalidateQueries({ queryKey: ['attachments'] });
 		} catch (error) {
-			this.notifications.showError(
-				(error as { error?: { message?: string } }).error?.message ??
-					this.transloco.translate('media_delete_failed'),
-			);
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'media_delete_failed'));
 		}
 	}
 }

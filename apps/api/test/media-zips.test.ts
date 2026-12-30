@@ -101,9 +101,15 @@ describe('MediaZipsService (media step 5, A30, A30B, A48)', () => {
 	it('shows, cancels and links only the person’s own .zip; another admin is told it does not exist', async () => {
 		const run = harness();
 		const zip = await run.service.create('adm_1', { folderIds: ['fld_1'], fileIds: [] }, NOW);
-		await expect(run.service.get('adm_2', zip.id)).rejects.toThrow('No such .zip');
-		await expect(run.service.cancel('adm_2', zip.id)).rejects.toThrow('No such .zip');
-		await expect(run.service.link('adm_2', zip.id, NOW)).rejects.toThrow('No such .zip');
+		await expect(run.service.get('adm_2', zip.id)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_zip_not_found' }] },
+		});
+		await expect(run.service.cancel('adm_2', zip.id)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_zip_not_found' }] },
+		});
+		await expect(run.service.link('adm_2', zip.id, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_zip_not_found' }] },
+		});
 		expect((await run.service.list('adm_2', NOW)).zips).toEqual([]);
 		expect((await run.service.list('adm_1', NOW)).zips.map((row) => row.id)).toEqual([zip.id]);
 	});

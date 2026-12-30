@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -9,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { MediaProfilesGateway, type MediaProfileListItem } from '@core/media-profiles/media-profiles.gateway';
+import { profileRefusalKey } from '@core/media-profiles/profile-refusal';
 import { AuthStore } from '@core/state/auth.store';
 import { MEDIA_PROFILES_QUERY_KEY, injectMediaProfilesQuery } from '@data-access/queries/media-profiles.queries';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -131,10 +131,6 @@ export class ImageProfilesSettings {
 	}
 
 	private refused(error: unknown) {
-		const code =
-			error instanceof HttpErrorResponse
-				? (error.error as { issues?: { code?: string }[] } | null)?.issues?.[0]?.code
-				: undefined;
-		this.notifier.showError(this.transloco.translate(code ? `profile_error_${code}` : 'profile_error_unknown'));
+		this.notifier.showError(this.transloco.translate(profileRefusalKey(error)));
 	}
 }

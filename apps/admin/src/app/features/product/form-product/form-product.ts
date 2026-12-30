@@ -85,6 +85,7 @@ import { injectTaxesQuery } from '@data-access/queries/tax.queries';
 import { AddonTemplateRow, AddonTemplateService } from '@data-access/services/addon-template.service';
 import { AttributeService } from '@data-access/services/attribute.service';
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductService } from '@data-access/services/product.service';
@@ -1846,8 +1847,9 @@ export class FormProduct implements DraftMarks {
 			this.notifier.showSuccess(t('draft_saved'));
 			this.refreshDraftBadge();
 			return true;
-		} catch {
-			this.notifier.showError(t('draft_not_saved'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error)) this.notifier.showError(t('draft_not_saved'));
 			return false;
 		}
 	}
@@ -1961,8 +1963,8 @@ export class FormProduct implements DraftMarks {
 		if (!yes) return;
 		try {
 			await firstValueFrom(this.drafts.discard(id));
-		} catch {
-			this.notifier.showError(this.transloco.translate('draft_not_saved'));
+		} catch (error) {
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('draft_not_saved'));
 			return;
 		}
 		this.waitingDraft.set(null);

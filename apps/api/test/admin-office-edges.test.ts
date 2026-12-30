@@ -191,9 +191,9 @@ describe('media storage past the plan', () => {
 		const write = { othersMayUseOnDemand: true };
 		expect(await harness(1).service.saveSettings('adm_1', write)).toEqual(write);
 		for (const administrator of [false, null])
-			await expect(harness(1, administrator).service.saveSettings('adm_1', write)).rejects.toThrow(
-				'Only a super admin can change this',
-			);
+			await expect(harness(1, administrator).service.saveSettings('adm_1', write)).rejects.toMatchObject({
+				response: { issues: [{ code: 'storage_by_super_admin_only' }] },
+			});
 	});
 });
 

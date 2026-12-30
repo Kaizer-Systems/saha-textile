@@ -233,7 +233,8 @@ describe('small reads', () => {
 			displayStyle: 'dropdown',
 			terms: [term('a'), term('b')],
 		};
-		const problems = problemsOf(ProductOptionGroup.safeParse(group)).map(([message]) => message);
-		expect(problems).toContain('The option "blouse" may have only one base value.');
+		expect(ProductOptionGroup.safeParse(group).error?.issues).toContainEqual(
+			expect.objectContaining({ message: 'option_two_base_values', params: { option: 'blouse' } }),
+		);
 	});
 });

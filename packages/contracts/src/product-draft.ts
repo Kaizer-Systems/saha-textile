@@ -25,7 +25,7 @@ export const PRODUCT_DRAFT_MAX_BYTES = 512 * 1024;
 /** The form as it was, unchecked: the form's own values, its language text and its lists. */
 const DraftForm = z
 	.record(z.string(), z.unknown())
-	.refine((form) => JSON.stringify(form).length <= PRODUCT_DRAFT_MAX_BYTES, 'The draft is too large to keep');
+	.refine((form) => JSON.stringify(form).length <= PRODUCT_DRAFT_MAX_BYTES, 'product_draft_too_large');
 
 /** One changed field of an `edit` draft, and its value in the product when the draft began. */
 export const ProductDraftChange = z.object({

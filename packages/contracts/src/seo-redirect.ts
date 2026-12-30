@@ -33,7 +33,7 @@ export const SeoRedirect = z
 	})
 	.superRefine((row, ctx) => {
 		if ((row.statusCode === 301 || row.statusCode === 302) && !row.targetPath) {
-			ctx.addIssue({ code: 'custom', message: 'a redirect needs a target path', path: ['targetPath'] });
+			ctx.addIssue({ code: 'custom', message: 'redirect_target_needed', path: ['targetPath'] });
 		}
 		if (row.statusCode === 410 && row.targetPath) {
 			ctx.addIssue({ code: 'custom', message: 'a 410 has no target', path: ['targetPath'] });
@@ -45,14 +45,14 @@ export const SeoRedirectWrite = z
 	.object({
 		sourcePath: z.string().min(1),
 		statusCode: SeoRedirectStatus,
-		targetPath: z.string().min(1).optional(),
+		targetPath: z.string().min(1, 'redirect_target_needed').optional(),
 		reason: SeoRedirectReason,
 		entityType: z.string().min(1).optional(),
 		entityId: Id.optional(),
 	})
 	.superRefine((row, ctx) => {
 		if ((row.statusCode === 301 || row.statusCode === 302) && !row.targetPath) {
-			ctx.addIssue({ code: 'custom', message: 'a redirect needs a target path', path: ['targetPath'] });
+			ctx.addIssue({ code: 'custom', message: 'redirect_target_needed', path: ['targetPath'] });
 		}
 		if (row.statusCode === 410 && row.targetPath) {
 			ctx.addIssue({ code: 'custom', message: 'a 410 has no target', path: ['targetPath'] });

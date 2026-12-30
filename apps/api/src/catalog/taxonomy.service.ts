@@ -150,7 +150,8 @@ export class TaxonomyService {
 	 */
 	async hsnImpact(id: string): Promise<CategoryHsnImpact> {
 		const category = await this.categories.findById(id);
-		if (!category) throw new NotFoundException(`Category not found: ${id}`);
+		if (!category)
+			throw new NotFoundException(codedRefusal('category_not_found', 'Category not found', 'category'));
 		const products = await this.products.listByMainCategory(id);
 		const follows = (code: string | null) => code === null || code === (category.hsnCode ?? null);
 		return {
@@ -172,11 +173,16 @@ export class TaxonomyService {
 		body: AdminCategoryWrite,
 		actorUserId: string | null,
 	): Promise<AdminCategorySaved> {
-		if (!body.name['en']?.trim()) throw new BadRequestException('A category needs an English name');
+		if (!body.name['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'A category needs an English name', 'name'),
+			);
 		const existing = id ? await this.categories.findById(id) : null;
-		if (id && !existing) throw new NotFoundException(`Category not found: ${id}`);
+		if (id && !existing)
+			throw new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
 		const taken = await this.categories.findBySlug(body.slug);
-		if (taken && taken.id !== id) throw new BadRequestException('That address is already taken');
+		if (taken && taken.id !== id)
+			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
 		const categoryId = id ?? `cat_${randomUUID()}`;
 		const written = {
 			...existing,
@@ -207,13 +213,17 @@ export class TaxonomyService {
 			// Read in the step, so a parent moved at the same moment is read where it stands after its move.
 			const tree = await this.categories.tree(context);
 			if (body.parentId && !tree.some((row) => row.id === body.parentId))
-				throw new BadRequestException('The parent category does not exist');
+				throw new BadRequestException(
+					codedRefusal('picked_category_not_found', 'The parent category does not exist', 'parentId'),
+				);
 			const alsoUnder = await this.secondParents(categoryId, body.alsoUnder, tree);
 			const { places } = categoryPlaces([...tree.filter((row) => row.id !== categoryId), written]);
 			const place = places.get(categoryId);
 			const also = alsoUnder.flatMap((parentId) => places.get(parentId)?.path ?? []);
 			if (!place || also.includes(categoryId))
-				throw new BadRequestException('A category may never sit under itself');
+				throw new BadRequestException(
+					codedRefusal('category_under_itself', 'A category may never sit under itself', 'parentId'),
+				);
 			const category = Category.parse({ ...written, ...place });
 			const moved = placesToCorrect(tree, places).filter((row) => row.path.includes(categoryId));
 			await this.categories.hold([...new Set([...place.ancestors, ...also])], context);
@@ -222,7 +232,13 @@ export class TaxonomyService {
 			// delivery charges, zone prices, sales and coupons, which read the tree as it is.
 			await this.categories.savePlaces(moved, context);
 			await this.syncPlacements(category, alsoUnder);
-			for (const product of followers) await this.products.save({ ...product, hsnCode: category.hsnCode });
+			const updated: string[] = [];
+			for (const product of followers) {
+				const hsnCode = category.hsnCode ?? null;
+				// One given a code of its own since it was read follows the category no longer.
+				const still = { while: { hsnCode: product.hsnCode }, context };
+				if (await this.products.change(product, { ...product, hsnCode }, still)) updated.push(product.sku);
+			}
 			// Copied values (copy check 8): each product's search entry holds its categories' names, and the search words,
 			// "show first" and sale price that reach it from the categories above. They follow a new name or a new place by
 			// the search queue: asked for here (what is saved is never missing from the queue), then sent at once.
@@ -242,7 +258,7 @@ export class TaxonomyService {
 						? {
 								hsnFrom: oldHsn,
 								hsnTo: category.hsnCode,
-								productsUpdated: followers.map((product) => product.sku),
+								productsUpdated: updated,
 							}
 						: {}),
 					...(existing && existing.returnable !== category.returnable
@@ -289,7 +305,9 @@ export class TaxonomyService {
 		if (gone.length) {
 			const now = new Set((await this.placements.listForCategory(categoryId)).map((row) => row.parentCategoryId));
 			if (gone.some((parentId) => !now.has(parentId)))
-				throw new BadRequestException('The parent category does not exist');
+				throw new BadRequestException(
+					codedRefusal('picked_category_not_found', 'The parent category does not exist', 'alsoUnder'),
+				);
 		}
 		return asked.filter((parentId) => there.has(parentId));
 	}
@@ -321,7 +339,9 @@ export class TaxonomyService {
 				});
 				// One of its new parents also stands under it, in a second place that moved along.
 				if (rows.some((row) => new Set(row.pathCategoryIds).size < row.pathCategoryIds.length))
-					throw new BadRequestException('A category may never sit under itself');
+					throw new BadRequestException(
+						codedRefusal('category_under_itself', 'A category may never sit under itself', 'alsoUnder'),
+					);
 			}
 			if (main.pathSlugs.at(-1) !== category.slug) await this.renameInPaths(category, main.id);
 		}
@@ -364,7 +384,10 @@ export class TaxonomyService {
 
 	private async newPlacement(category: Category, parentId: string | null, isCanonical: boolean) {
 		const parent = parentId ? await this.placements.findCanonical(parentId) : null;
-		if (parentId && !parent) throw new BadRequestException('The parent category has no address yet');
+		if (parentId && !parent)
+			throw new BadRequestException(
+				codedRefusal('category_parent_has_no_address', 'The parent category has no address yet', 'parentId'),
+			);
 		const name = category.name.en;
 		return CategoryPlacement.parse({
 			id: `plc_${randomUUID()}`,
@@ -391,7 +414,8 @@ export class TaxonomyService {
 		await this.catalog.inTransaction(async (context) => {
 			const tree = await this.categories.tree(context);
 			const row = tree.find((category) => category.id === id);
-			if (!row) throw new NotFoundException(`Category not found: ${id}`);
+			if (!row)
+				throw new NotFoundException(codedRefusal('category_not_found', `Category not found: ${id}`, 'id'));
 			if (tree.some((category) => category.parentId === id))
 				throw new BadRequestException(
 					codedRefusal('category_has_children', 'Move or delete its child categories first', 'id'),
@@ -439,7 +463,10 @@ export class TaxonomyService {
 	 * caller that is not a person passes none and is not asked.
 	 */
 	async saveAttribute(body: AdminAttributeWrite, actorUserId: string | null, held?: readonly string[]) {
-		if (!body.label['en']?.trim()) throw new BadRequestException('An attribute needs an English name');
+		if (!body.label['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'An attribute needs an English name', 'label'),
+			);
 		const existing = await this.attributes.findByCode(body.code);
 		if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
 			throw new ForbiddenException('Insufficient permissions');
@@ -448,7 +475,12 @@ export class TaxonomyService {
 		const removed = [...used].filter((code) => !kept.has(code));
 		if (removed.length) {
 			throw new BadRequestException(
-				`These values are used by a product, so hide them instead: ${removed.join(', ')}`,
+				codedRefusal(
+					'attribute_values_in_use',
+					'These values are used by a product, so hide them instead',
+					'terms',
+					{ values: namesInWords(removed) },
+				),
 			);
 		}
 		const saved = await this.attributes.save(
@@ -470,30 +502,17 @@ export class TaxonomyService {
 	 * large catalogue would move this one loop onto the job queue.
 	 */
 	private async copyToProducts(definition: AttributeDefinition): Promise<void> {
-		const terms = new Map(definition.terms.map((term) => [term.code, term]));
-		for (const product of await this.productsUsing(definition.code)) {
-			const optionGroups = product.optionGroups.map((group) =>
-				group.attributeCode === definition.code
-					? {
-							...group,
-							label: definition.label,
-							terms: group.terms.map((term) => ({
-								...term,
-								label: terms.get(term.code)?.label ?? term.label,
-							})),
-						}
-					: group,
-			);
-			const next = { ...product, optionGroups };
-			await this.products.save(next);
-			await this.catalog.syncSearch(next);
-		}
+		await this.products.renameOption(definition);
+		for (const product of await this.productsUsing(definition.code)) await this.catalog.syncSearch(product);
 	}
 
 	async deleteAttribute(code: string, actorUserId: string | null) {
-		if (!(await this.attributes.findByCode(code))) throw new NotFoundException(`Attribute not found: ${code}`);
+		if (!(await this.attributes.findByCode(code)))
+			throw new NotFoundException(codedRefusal('attribute_not_found', 'Attribute not found', 'attribute'));
 		if ((await this.usedTerms(code)).size) {
-			throw new BadRequestException('A product uses this attribute, so it cannot be deleted');
+			throw new BadRequestException(
+				codedRefusal('attribute_in_use', 'A product uses this attribute, so it cannot be deleted', 'attribute'),
+			);
 		}
 		await this.attributes.deleteByCode(code);
 		await this.catalog.record(actorUserId, 'catalog.attribute.delete', code, { code });

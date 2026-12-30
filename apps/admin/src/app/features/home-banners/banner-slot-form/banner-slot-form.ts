@@ -5,12 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
@@ -62,6 +62,7 @@ export class BannerSlotForm implements OnInit {
 	private readonly media = inject(MediaGateway);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly ownerType = input<'home' | 'global'>('home');
 	readonly position = input<'hero' | 'promo_wide' | 'newsletter_popup'>('hero');
@@ -183,11 +184,7 @@ export class BannerSlotForm implements OnInit {
 			this.notifications.showSuccess(this.transloco.translate('banner_saved'));
 			this.saved.emit();
 		} catch (error) {
-			const body = (error as { error?: { message?: string | string[] } }).error;
-			this.notifications.showError(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					[body?.message ?? this.transloco.translate('banner_not_saved')].flat().join(' '),
-			);
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'banner_not_saved'));
 		} finally {
 			this.saving.set(false);
 		}

@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
@@ -133,6 +134,11 @@ describe('Product list bulk actions', () => {
 		service.bulk.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await page.runBulk('duplicate', ['p1']);
 		expect(toasts.showError).toHaveBeenCalledWith('bulk_failed');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		service.bulk.mockReturnValueOnce(throwError(() => refusedWith('replacement_not_live')) as never);
+		await page.runBulk('discontinue', ['p1']);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('runs nothing for a bulk action that arrives with no ids', async () => {
@@ -153,6 +159,10 @@ describe('Product list bulk actions', () => {
 		service.bulk.mockReturnValueOnce(throwError(() => new Error('no')) as never);
 		page.statusSwitch({ id: 'p1' } as never, 0);
 		expect(toasts.showError).toHaveBeenCalledWith('bulk_failed');
+		toasts.showError.mockClear();
+		service.bulk.mockReturnValueOnce(throwError(() => refusedWith('product_discontinued')) as never);
+		page.statusSwitch({ id: 'p1' } as never, 0);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('puts picks on sale: a new draft sale opens in Events, an existing one reports', async () => {

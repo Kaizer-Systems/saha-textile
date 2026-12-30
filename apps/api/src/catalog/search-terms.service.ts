@@ -136,7 +136,8 @@ export class SearchTermsService {
 		const existing = id ? await this.requireTerm(id) : null;
 		const name = cleanText(body.name);
 		const english = name['en'];
-		if (!english) throw new BadRequestException('A name in English is required');
+		if (!english)
+			throw new BadRequestException(codedRefusal('english_name_needed', 'A name in English is required', 'name'));
 		await this.requireTags(body.categoryIds, body.productIds);
 		const term = SearchTerm.parse({
 			id: existing?.id ?? `sterm_${randomUUID()}`,
@@ -283,17 +284,23 @@ export class SearchTermsService {
 
 	private async requireTerm(id: string): Promise<SearchTerm> {
 		const term = await this.terms.findById(id);
-		if (!term) throw new NotFoundException('No such search word');
+		if (!term) throw new NotFoundException(codedRefusal('search_word_not_found', 'No such search word', 'word'));
 		return term;
 	}
 
 	private async requireTags(categoryIds: readonly string[], productIds: readonly string[]): Promise<void> {
 		if (categoryIds.length) {
 			const known = new Set((await this.categories.tree()).map((row) => row.id));
-			if (categoryIds.some((id) => !known.has(id))) throw new BadRequestException('Unknown category');
+			if (categoryIds.some((id) => !known.has(id)))
+				throw new BadRequestException(
+					codedRefusal('picked_category_not_found', 'Unknown category', 'categoryIds'),
+				);
 		}
 		for (const id of new Set(productIds)) {
-			if (!(await this.products.findById(id, 'admin'))) throw new BadRequestException('Unknown product');
+			if (!(await this.products.findById(id, 'admin')))
+				throw new BadRequestException(
+					codedRefusal('picked_product_not_found', 'Unknown product', 'productIds'),
+				);
 		}
 	}
 

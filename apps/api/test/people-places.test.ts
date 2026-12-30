@@ -83,7 +83,7 @@ describe('the places of a person', () => {
 		expect(await save('keeper', 'packer')).toBe('places_beyond_own');
 		expect(await save('keeper', 'boss')).toBe('person_above_you');
 		expect(await save('boss', 'packer', write({ worksAt: ['loc_off'] }))).toBe('location_unknown');
-		expect(await save('boss', 'nobody')).toBe('User not found');
+		expect(await save('boss', 'nobody')).toBe('user_not_found');
 		expect(await save('nobody', 'packer')).toBe('Your account is not active');
 		o.hire('away', 'r_admin', { status: 'disabled' });
 		expect(await save('away', 'packer')).toBe('Your account is not active');

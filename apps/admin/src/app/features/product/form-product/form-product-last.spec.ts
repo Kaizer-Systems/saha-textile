@@ -9,6 +9,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
@@ -686,6 +687,14 @@ describe('FormProduct: drafts', () => {
 		failing.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
 		await failing.page.discardDraft();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('draft_not_saved');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const gone = render({
+			type: 'create',
+			drafts: { discard: vi.fn(() => throwError(() => refusedWith('product_draft_not_found'))) },
+		});
+		gone.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
+		await gone.page.discardDraft();
+		expect(gone.toasts.showError).not.toHaveBeenCalled();
 		const fresh = render({ type: 'create' });
 		fresh.page.draft.set({ id: 'pdr_1', kind: 'new', savedAt: 'x', createdAt: 'y' });
 		await fresh.page.discardDraft();

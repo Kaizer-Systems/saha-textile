@@ -6,6 +6,7 @@ import { AdminContentController } from '../src/media/admin-content.controller';
 import { AdminMediaController } from '../src/media/admin-media.controller';
 import { AdminReviewsController } from '../src/media/admin-reviews.controller';
 import { ContentBlocksService } from '../src/media/content-blocks.service';
+import { profileLimits } from '../src/media/media-refusal';
 import { MediaService } from '../src/media/media.service';
 import { ReviewsService } from '../src/media/reviews.service';
 import {
@@ -148,10 +149,46 @@ describe('MediaService', () => {
 
 	it('refuses an upload the policy rejects, with a message for each reason', async () => {
 		const { service } = mediaDeps();
-		const refused = await statusOf(
-			service.presign(admin, { ...(upload as object), contentType: 'image/tiff' } as never),
-		);
-		expect(refused.status).toBe(422);
+		const refused = async (extra: Record<string, unknown>) => {
+			const { status, body } = await statusOf(service.presign(admin, uploadWith(extra)));
+			const { code, message, params } = (body as { issues: Record<string, unknown>[] }).issues[0] ?? {};
+			return { status, code, message, params };
+		};
+		const types = 'JPEG, PNG, WEBP, GIF, AVIF';
+		expect(await refused({ contentType: 'image/tiff' })).toEqual({
+			status: 422,
+			code: 'type_not_accepted',
+			message: `Upload a picture of one of these types: ${types}.`,
+			params: { types },
+		});
+		expect(await refused({ byteSize: 100 * 1024 * 1024 + 1 })).toEqual({
+			status: 422,
+			code: 'too_large',
+			message: 'The file is larger than 100 MB.',
+			params: { mb: 100 },
+		});
+		expect(await refused({ width: 9000 })).toEqual({
+			status: 422,
+			code: 'too_many_pixels',
+			message: 'The image is larger than 8192 px on its long edge or 50 megapixels.',
+			params: { px: 8192, mp: 50 },
+		});
+		expect(await refused({ width: 900 })).toEqual({
+			status: 422,
+			code: 'below_minimum',
+			message: 'Product and category photos need at least 1600 px on the short edge.',
+			params: { px: 1600 },
+		});
+	});
+
+	it('gives the limits of an image profile as the words of a refusal name them', () => {
+		const profile = { accepts: ['image/jpeg', 'image/png'], maxBytes: 5 * 1024 * 1024 };
+		expect(profileLimits({ ...profile, minSize: { edge: 'short', px: 512, mode: 'refuse' } } as never)).toEqual({
+			types: 'JPEG, PNG',
+			mb: 5,
+			px: 512,
+		});
+		expect(profileLimits({ ...profile, minSize: null } as never)).toEqual({ types: 'JPEG, PNG', mb: 5 });
 	});
 
 	it('starts an admin upload as public, with a slug from the file name', async () => {
@@ -252,7 +289,9 @@ describe('MediaService', () => {
 		await expect(mediaDeps(theirs).service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps(theirs).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
 		await expect(mediaDeps().service.status(customer, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(mediaDeps(null).service.status(admin, 'med_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		await expect(mediaDeps(asset({ uploadedBy: null })).service.status(customer, 'med_1')).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
@@ -631,10 +670,12 @@ describe('ReviewsService', () => {
 		);
 		expect(assets.findManyByIds).toHaveBeenCalledWith(['m2']);
 		expect(reviews.recomputeAggregate).toHaveBeenCalledWith('p1');
-		await expect(build().service.update('someone', 'r1', edit)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(build().service.update('someone', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+		await expect(build({ review: null }).service.update('c1', 'r1', edit)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 	});
 
 	it('refuses a new photo it cannot attach, and an edit that vanished', async () => {
@@ -642,20 +683,20 @@ describe('ReviewsService', () => {
 		expect((await statusOf(build().service.update('c1', 'r1', edit))).status).toBe(422);
 		const vanished = build({ transactional: false });
 		vanished.reviews.updateByAuthor.mockResolvedValue(null as never);
-		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.update('c1', 'r1', { ...edit, imageAssetIds: ['m1'] })).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
 	});
 
 	it('refuses an unknown review, or one that vanished mid-way', async () => {
 		await expect(
 			build({ review: null }).service.moderate('a1', 'r1', { decision: 'approve' } as never),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'review_not_found' }] } });
 		const vanished = build({ moderated: null });
-		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(vanished.service.moderate('a1', 'r1', { decision: 'approve' } as never)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
 	});
 });
@@ -745,11 +786,19 @@ describe('ContentBlocksService', () => {
 
 	it('needs alt text in every language to go live', async () => {
 		const refused = await statusOf(build().service.upsert(input({ status: 'active', alt: { en: 'A', bn: ' ' } })));
-		expect(JSON.stringify(refused.body)).toContain('bn');
+		expect(refused).toMatchObject({
+			status: 422,
+			body: {
+				issues: [{ code: 'alt_missing', message: 'Add alt text for: বাংলা.', params: { languages: 'বাংলা' } }],
+			},
+		});
 		await expect(build().service.upsert(input({ status: 'active' }))).resolves.toMatchObject({
 			key: expect.any(String),
 		});
-		expect((await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).status).toBe(422);
+		expect(await statusOf(build().service.upsert(input({ status: 'active', alt: {} })))).toMatchObject({
+			status: 422,
+			body: { issues: [{ code: 'alt_missing', params: { languages: 'English, বাংলা' } }] },
+		});
 	});
 
 	it('keeps the version each picture was chosen with, for its own pictures only (R4-1, step 4d)', async () => {
@@ -768,7 +817,9 @@ describe('ContentBlocksService', () => {
 	});
 
 	it('removes, and refuses a stranger', async () => {
-		await expect(build().service.remove('k')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(build().service.remove('k')).rejects.toMatchObject({
+			response: { issues: [{ code: 'banner_not_found' }] },
+		});
 		const { service, blocks } = build([], { id: 'x' });
 		await service.remove('k');
 		expect(blocks.deleteByKey).toHaveBeenCalledWith('k');
@@ -1029,6 +1080,27 @@ describe('media controllers', () => {
 		expect(await controller.status()).toBe('status');
 		await controller.refresh();
 		expect(youtube.refreshNow).toHaveBeenCalledOnce();
+	});
+
+	it('looks an app up in its store, and says so when the store does not answer', async () => {
+		const controller = new AdminContentController({} as never, {} as never, {} as never);
+		const link = { store: 'android', url: 'https://play.google.com/store/apps/details?id=com.shop.app' } as const;
+		vi.stubGlobal(
+			'fetch',
+			vi
+				.fn()
+				.mockResolvedValueOnce(new Response('<title>Saha Textile - Apps on Google Play</title>'))
+				.mockRejectedValueOnce(new Error('offline')),
+		);
+		try {
+			expect(await controller.checkBrandAppLink(link)).toEqual({ found: true, name: 'Saha Textile' });
+			await expect(controller.checkBrandAppLink(link)).rejects.toMatchObject({
+				status: 503,
+				response: { issues: [{ code: 'app_store_unreachable', path: 'url' }] },
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('hands review moderation to the service', async () => {

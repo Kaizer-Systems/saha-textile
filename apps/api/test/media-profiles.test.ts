@@ -126,7 +126,9 @@ describe('MediaProfilesService: adding, editing and deleting (F01–F03, step 2c
 		expect(await refusal(service.update('adm_1', 'hero_21x9', { widths: { thumb: [100] } }))).toBe(
 			'unknown_family',
 		);
-		await expect(service.update('adm_1', 'nope', { enabled: false })).rejects.toThrow('No such image profile');
+		await expect(service.update('adm_1', 'nope', { enabled: false })).rejects.toMatchObject({
+			response: { issues: [{ code: 'image_profile_not_found' }] },
+		});
 	});
 
 	it('never deletes a built-in profile or one photos use (F03), and deletes the rest', async () => {

@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-29'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -134,7 +134,7 @@ An account has one of four statuses: `active`, `pending`, `disabled` or `locked`
 | `PATCH /admin/users/:userId/name`           | `admin_user.update`      | Body `{ firstName, surname }`. An account with no staff ID gets one. Audited.                                                                              |
 | `PATCH /admin/users/:userId/status`         | `admin_user.update`      | Body `{ status, reason? }`. Disabling ends every session of the user and withdraws the invitations they sent. Audited.                                     |
 
-Besides the grant rules above, the API refuses a person disabling their own account (`403`).
+Besides the grant rules above, the API refuses a person disabling their own account (`403 own_account`).
 
 A role held above its holder's level shows on the account and grants nothing.
 `GET /admin/users/roles-above-tier` lists each one with its holder, holder's level and who gave it. Giving the person a role on the edit page settles it, because the level is written with the role.
@@ -228,7 +228,7 @@ A role opens read only for a built-in role and for someone without `role.update`
 | ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `GET /admin/roles`              | `role.index`                         | Every role.                                                                                                                 |
 | `GET /admin/roles/:id`          | `role.index`                         | One role.                                                                                                                   |
-| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409`. Audited.                                                                        |
+| `POST /admin/roles`             | `role.create`                        | Create. A key already in use answers `409 role_key_taken`. Audited.                                                         |
 | `PATCH /admin/roles/:id`        | `role.update`                        | Label, description, permissions (at least one field). Audited.                                                              |
 | `GET /admin/roles/:id/see-kept` | `role.update` and `admin_user.index` | `without` (codes, separated by commas). How many holders would keep a See if the role were saved without these. Reads only. |
 | `DELETE /admin/roles/:id`       | `role.destroy`                       | Delete a role nobody holds (`role_in_use` otherwise). Audited.                                                              |

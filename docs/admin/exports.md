@@ -3,7 +3,7 @@ title: Exports
 description: The Export menu on admin lists and reports, which downloads what the screen shows as CSV, Excel or PDF, made on the server.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: export menu download csv excel xlsx pdf report list exceljs byte order mark bengali audit log accounts filters parts next part balance brought forward
 source_of_truth:
     - packages/contracts/src/exports.ts
@@ -94,7 +94,7 @@ The rows travel in the request, so its size is limited too, and the limits are s
 - The route takes a request of 12 MB (`EXPORT_BODY_MAX_BYTES`): 20,000 rows of the widest lists come to about 8 MB. It names that limit with `@RouteConfig({ bodyLimit })`, and the edge has a location of its own for `/admin/exports` with the same one ([Request lifecycle](../backend/request-lifecycle.md)). Every other address keeps the ordinary limits.
 - A PDF takes 4,000 cells (`EXPORT_PDF_CELLS_MAX`: 333 rows of twelve columns, 1,000 of four) and 512 KB of rows (`EXPORT_PDF_ROWS_MAX_BYTES`). The browser in the worker lays out every row at once, and its memory grows with the cells and the length of their text: a worker of 1 GB prints a list at these limits, and less has not been shown to be enough. CSV and Excel hold any list one file takes.
 - A PDF the server still can't draw ends as a named failure, never as a wait without an end: [PDFs in the worker](../backend/queues-and-worker.md#pdfs-in-the-worker).
-- Excel is written row by row, never as a whole workbook in memory.
+- Excel is written row by row, never as a whole workbook in memory. After every 500 rows it pauses, also while it looks for the longest value of each column, so the server answers others meanwhile.
 
 | Format | Made with             | Holds                                                                                                                                                                                                                                                          |
 | ------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

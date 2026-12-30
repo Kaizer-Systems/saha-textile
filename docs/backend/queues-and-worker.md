@@ -70,7 +70,7 @@ What a photo is counted with, and how photos share the room among themselves, is
 
 A browser keeps some of the memory of every document it has drawn, and node keeps the finished PDFs until it runs short itself. So a long document can lack room after ten others that it has in a new worker. When its browser had drawn others before, it is drawn once more: in a new browser, after node has cleared away what is done with. That, and the same after each photo, is what the worker's `--expose-gc` is for.
 
-The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
+The limits are for a worker of 1 GB, the least the planner gives one on a server of any size (`LEAST_BYTES` in `scripts/deploy/layout/memory.mjs`). In a worker that is given less by hand, a print may end with one of these two codes.
 
 The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
 

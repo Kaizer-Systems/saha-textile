@@ -288,6 +288,13 @@ test.describe('Page Builder on the shop (step 3)', () => {
 			expect(await cards('Row picked')).toEqual(slugs(picked));
 			// A row with nothing in it is not drawn, its title neither.
 			await expect(drawn.getByText('Row nothing')).toHaveCount(0);
+			// Neither is the space its frame would carry (the row asks for some below itself).
+			const height = (on: typeof page) =>
+				on
+					.locator('[data-pb-section="product_row"]')
+					.nth(rows.length - 1)
+					.evaluate((frame) => frame.getBoundingClientRect().height);
+			expect(await height(drawn)).toBe(0);
 			// Which tag chose the products stays with the staff.
 			expect(await answer!.text()).not.toContain(TAG);
 			await asleep.close();
@@ -297,6 +304,7 @@ test.describe('Page Builder on the shop (step 3)', () => {
 			const awake = page.locator('[data-pb-section="product_row"]', { hasText: 'Row picked' });
 			await awake.scrollIntoViewIfNeeded();
 			await expect(awake.locator('.owl-item:not(.cloned) h3.name')).toHaveCount(3);
+			expect(await height(page)).toBe(0);
 		} finally {
 			await lay(sections);
 			await withDatabase((db) =>

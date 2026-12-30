@@ -19,6 +19,9 @@ const rails = { data: signal<unknown>(undefined), isPending: signal(true) };
 const videos = signal<unknown>(undefined);
 const asked = vi.hoisted(() => ({ placement: '' }));
 
+vi.mock('@data-access/queries/blog.queries', () => ({
+	injectBlogRow: (chosen: () => string[]) => ({ loading: signal(false), posts: () => chosen() }),
+}));
 vi.mock('@data-access/queries/product.queries', () => ({ injectHomeRailsQuery: () => rails }));
 vi.mock('@data-access/queries/youtube.queries', () => ({
 	injectVideoRailQuery: (placement: () => string) => {
@@ -241,8 +244,10 @@ describe('Page Builder sections', () => {
 	});
 
 	it('blog posts and promos: their container, and promos’ early picture switch', () => {
-		const blog = render(PbBlogPosts, { section: section() }).part;
+		const blog = render(PbBlogPosts, { section: section({ sourceIds: ['b2'] }) }).part;
 		expect(blog.container()).toBe('container-fluid-lg');
+		// Whether it has anything to draw is asked of the posts this section chose.
+		expect(blog.row.posts()).toEqual(['b2']);
 		expect(blog.slider).toBeTruthy();
 		const promos = render(PbPromos, { section: section({ look: { width: 'full' } }), early: true }).part;
 		expect(promos.container()).toBe('container-fluid px-0');

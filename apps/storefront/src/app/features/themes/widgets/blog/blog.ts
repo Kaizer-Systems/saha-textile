@@ -1,10 +1,10 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { CarouselModule, OwlOptions } from 'ngx-owl-carousel-o';
 
-import { injectBlogsQuery } from '@data-access/queries/blog.queries';
+import { injectBlogRow } from '@data-access/queries/blog.queries';
 import { ServerSlidesDirective } from '@shared/directives/server-slides.directive';
 import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { ShopDatePipe } from '@shared/pipes/shop-date.pipe';
@@ -27,9 +27,6 @@ import { SkeletonBlog } from '../../../blog/skeleton-blog/skeleton-blog';
 	],
 })
 export class Blog {
-	/** The newest live posts, sticky ones first (brief § 3). */
-	private readonly blogsQuery = injectBlogsQuery(() => ({ paginate: 6 }));
-
 	/** Picks posts by id when given; empty shows the newest. */
 	readonly blogIds = input<string[]>([]);
 	// TODO: Skipped for migration because:
@@ -40,12 +37,8 @@ export class Blog {
 	public skeletonItems = Array.from({ length: 5 }, (_, index) => index);
 	public bannerSlider = data.customOptionsItem3;
 
-	// Skeleton only until the first data. A background refetch keeps the cards on screen, and
-	// signals here let the server render the real cards rather than the placeholders.
-	readonly loading = computed(() => this.blogsQuery.isPending());
-	readonly blogs = computed(() => {
-		const posts = this.blogsQuery.data()?.data ?? [];
-		const ids = this.blogIds() ?? [];
-		return ids.length ? posts.filter((blog) => ids.includes(blog.id)) : posts;
-	});
+	/** The newest live posts, sticky ones first (brief § 3). */
+	private readonly row = injectBlogRow(this.blogIds);
+	readonly loading = this.row.loading;
+	readonly blogs = this.row.posts;
 }

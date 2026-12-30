@@ -4,7 +4,7 @@ wide: true
 description: Store Front › Page Builder arranges the shop's pages from layouts stored as data — page types, sections, pieces, append-only revisions and a schedule — drawn by the shop's server with section kinds shipped ahead of time. Home is the registered page type.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/page-builder.ts
     - packages/core-domain/src/page-builder/registry.ts
@@ -106,7 +106,9 @@ With the switch on, Home draws `app-page-layout`: the first section at once, wit
 | A tag                                        | the layout answer (`products`)       | live products shown on the shop that carry the tag, newest first                              |
 | Products I choose                            | the layout answer (`products`)       | the products named, in the order they were given; one that is not on the shop now is left out |
 
-`PageBuilderService.withRowCards` reads the cards of the last three kinds with `CatalogPublicService.rowCards`, in the page's language, so the shop asks once for the whole page and its server draws the rows. The preview of a draft goes the same way. A row by tag comes with its products only: the answer never names the tag, which is for staff. With **Leave out sold-out products** on, a row by category or tag looks through the newest 96 products, so it may show fewer cards than it asks for. The four shared rows leave their sold-out products out in the shop's own row (`pb-product-row.ts`), from the home page's 12 newest cards of that kind, so they may be shorter too. A row with no products is not drawn, and a row that can't be read is logged and left out while the rest of the page is answered.
+`PageBuilderService.withRowCards` reads the cards of the last three kinds with `CatalogPublicService.rowCards`, in the page's language, so the shop asks once for the whole page and its server draws the rows. The preview of a draft goes the same way. A row by tag comes with its products only: the answer never names the tag, which is for staff. With **Leave out sold-out products** on, a row by category or tag looks through the newest 96 products, so it may show fewer cards than it asks for. The four shared rows leave their sold-out products out in the shop's own row (`pb-product-row.ts`), from the home page's 12 newest cards of that kind, so they may be shorter too. A row that can't be read is logged and left out while the rest of the page is answered.
+
+**Nothing to show.** A product row, the videos, the blog posts and what the shopper viewed are not drawn while they have nothing in them, and neither is the space above and below them. One rule does it for every kind (`scss/components/_render-near-screen.scss`): a section component that has nothing to show draws no element, and a frame that holds only such a component has no space. A frame whose code is still on its way keeps its place, and so does a row that is still waiting for its products or posts. The empty frame stays in the page with no height, because the row of what the shopper viewed asks for its products when its frame comes near the screen. `empty-section.spec.ts` asks the rule of every kind.
 
 The layout answer to the builder carries `rowNotes` (`PageRowNotes`, `rowNoteFor` in the admin): one note for each visible product row of the saved draft with something to say. They only show; they never hold Go Live and are not counted in the number to fix.
 

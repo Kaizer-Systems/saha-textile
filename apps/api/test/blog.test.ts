@@ -276,10 +276,30 @@ describe('blog admin service', () => {
 		expect(h.redirects.get('/blog/how-to-spot-a-real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 		expect(h.redirects.get('/blog/real-banarasi')?.targetPath).toBe('/blog/real-banarasi-checks');
 
-		// Going back to an old address makes it a page again.
+		// Going back to an old address makes it its own again.
 		await h.admin.update(post.id, write({ slug: 'real-banarasi', categoryIds: [categoryId()] }), null);
 		expect(h.redirects.has('/blog/real-banarasi')).toBe(false);
 		expect(h.redirects.get('/blog/real-banarasi-checks')?.targetPath).toBe('/blog/real-banarasi');
+	});
+
+	it('ends what stood at the address a live post moves to', async () => {
+		const { post } = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
+		await h.admin.goLive(post.id, null);
+		h.redirects.set('/blog/banarasi', {
+			id: 'r1',
+			sourcePath: '/blog/banarasi',
+			statusCode: 302,
+			targetPath: '/offers',
+			reason: 'manual',
+		});
+		await h.admin.update(post.id, write({ slug: 'banarasi', categoryIds: [categoryId()] }), 'adm_1');
+		expect([...h.redirects.values()].map((row) => [row.sourcePath, row.targetPath])).toEqual([
+			['/blog/how-to-spot-a-real-banarasi', '/blog/banarasi'],
+		]);
+		expect(h.audit.find((entry) => entry.action === 'catalog.redirect.remove')).toMatchObject({
+			entityId: '/blog/banarasi',
+			metadata: { targetPath: '/offers' },
+		});
 	});
 
 	it('takes a post down, and a deleted published post leaves its address gone', async () => {
@@ -294,9 +314,15 @@ describe('blog admin service', () => {
 			response: { issues: [{ code: 'blog_post_not_found' }] },
 		});
 
-		// A new post at that address clears the 410.
-		await h.admin.create(write(), null);
+		// A new post at that address ends the 410 once it is a page: not while it is a draft.
+		const again = await h.admin.create(write({ categoryIds: [categoryId()] }), null);
+		expect(h.redirects.get(`/blog/${post.slug}`)?.statusCode).toBe(410);
+		await h.admin.goLive(again.post.id, 'adm_1');
 		expect(h.redirects.has(`/blog/${post.slug}`)).toBe(false);
+		expect(h.audit.find((entry) => entry.action === 'catalog.redirect.remove')).toMatchObject({
+			entityId: `/blog/${post.slug}`,
+			metadata: { statusCode: 410, targetPath: null },
+		});
 	});
 
 	it('saves a live term only with every language, and detaches a deleted one', async () => {

@@ -63,7 +63,7 @@ export interface ProductRepository {
 		before: Product,
 		after: Product,
 		options?: {
-			while?: Partial<Pick<Product, 'status' | 'hsnCode' | 'updatedAt'>>;
+			while?: Partial<Pick<Product, 'status' | 'slug' | 'hsnCode' | 'updatedAt'>>;
 			context?: TransactionContext;
 		},
 	): Promise<Product | null>;

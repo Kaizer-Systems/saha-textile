@@ -15,6 +15,7 @@ import {
 	firstMomentOf,
 	goLiveGaps,
 	indiaMoment,
+	isShownOnShop,
 	istDay,
 	productGallery,
 	selectionHash,
@@ -26,7 +27,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { CatalogService } from './catalog.service';
+import { CatalogService, productPath } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
@@ -174,7 +175,14 @@ export class ProductBuilderService {
 				if (setGoesLive) await this.bundles?.putLive(setGoesLive.id, context);
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
 				await this.catalog.askForSets(product.id);
-				if (goesLive)
+				if (goesLive) {
+					// Its address is a page now: an old address of another product, or a row somebody typed, ends here.
+					if (isShownOnShop(live))
+						await this.catalog.followAddresses(
+							{ moves: [], live: [productPath(live)], about: { reason: 'slug_change' } },
+							actorUserId,
+							context,
+						);
 					await this.catalog.record(
 						actorUserId,
 						'catalog.product.go-live',
@@ -183,6 +191,7 @@ export class ProductBuilderService {
 						undefined,
 						context,
 					);
+				}
 				return live;
 			});
 			if (!stored) return this.goLive(product.id, actorUserId);

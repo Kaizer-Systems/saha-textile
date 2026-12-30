@@ -42,7 +42,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
 import { SharpImageAnalysis, SharpImageCodec } from '@saha-textile/adapters-image-sharp';
-import { ChromiumDocumentRenderer } from '@saha-textile/adapters-pdf-chromium';
+import { ChromiumDocumentRenderer, containerMemory } from '@saha-textile/adapters-pdf-chromium';
 import {
 	BullMqMediaJobQueue,
 	type MediaJobHandlers,
@@ -109,6 +109,7 @@ import { composeBundleStockSync } from './bundle-stock-sync';
 import { countedJobs } from './counted-jobs';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
+import { photosThatFit } from './room-for-photos';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 import { composeWebsiteStockSync } from './website-stock-sync';
@@ -595,7 +596,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	);
 	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
-	const media = countedJobs(handlers);
+	const memory = containerMemory();
+	const media = countedJobs(photosThatFit(handlers, assets, memory));
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers: media.handlers,
@@ -614,6 +616,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		timeoutMs: config.documents.renderTimeoutMs,
 		idleCloseMs: 60_000,
 		concurrency: 1,
+		memory,
 		othersAtWork: media.atWork,
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 1);

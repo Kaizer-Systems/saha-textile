@@ -584,6 +584,17 @@ describe('TaxonomyService', () => {
 		expect(catalog.upsertRedirect).not.toHaveBeenCalled();
 	});
 
+	it('refuses a move that would leave one of its parents both above and under it', async () => {
+		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
+		const { service, placements } = repositories();
+		placements.moveSubtree.mockResolvedValueOnce([
+			placement({ id: 'plc_2', pathCategoryIds: ['cat_2', 'cat_1', 'cat_2'] }),
+		] as never);
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'alsoUnder' }] },
+		});
+	});
+
 	it('adds and removes extra placements', async () => {
 		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
 		spots = [

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi } from './business-setup';
 import { withDatabase } from './database';
@@ -162,6 +162,125 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 			});
 			const saved = await api.ok('GET', path);
 			for (const list of lists) expect(saved[list], list).toEqual([ids.kept, ids.gone, ids.more]);
+		});
+
+		test('a product keeps a hidden option value with its pieces, and a lost one goes back on sale', async ({
+			page,
+		}) => {
+			const { id } = await copyProduct(`shades-${run.replace(' ', '-')}`, 0);
+			const code = `shade-${run.replace(' ', '-')}`;
+			const value = (name: string, more: object = {}) => ({
+				code: name.toLowerCase(),
+				label: { en: name, bn: name },
+				slug: name.toLowerCase(),
+				...more,
+			});
+			const settings = (blue: object) =>
+				api.ok('POST', '/admin/catalog/attributes', {
+					code,
+					label: { en: `Shade ${run}`, bn: `Shade ${run}` },
+					defaultRole: 'variation_axis',
+					terms: [value('Red'), value('Blue', blue), value('Green')],
+				});
+			const path = `/admin/catalog/products/${id}`;
+			const now = async () => {
+				const saved = await api.ok<{
+					content: { optionGroups: { terms: { code: string }[] }[] };
+					variants: { label: string; available: boolean; quantity: number }[];
+				}>('GET', path);
+				return {
+					values: saved.content.optionGroups[0]?.terms.map((term) => term.code),
+					blue: saved.variants.find((row) => row.label.includes('Blue')),
+				};
+			};
+			try {
+				await settings({});
+				await withDatabase((db) =>
+					db
+						.collection('products')
+						.updateOne({ _id: id as never }, { $set: { type: 'variable', hsnCode: '5007' } }),
+				);
+				const { shippingCharges: _charges, metre: _metre, ...write } = await api.ok('GET', path);
+				const term = (name: string, sortOrder: number) => ({
+					code: name.toLowerCase(),
+					label: { en: name, bn: name },
+					isBase: false,
+					addonTemplateIds: [],
+					requiresMeasurements: false,
+					sortOrder,
+				});
+				const optionGroups = [
+					{
+						attributeCode: code,
+						label: { en: `Shade ${run}`, bn: `Shade ${run}` },
+						semanticRole: 'variation_axis',
+						displayStyle: 'rectangle',
+						requiredSelection: true,
+						defaultTermCode: null,
+						terms: [term('Red', 0), term('Blue', 1)],
+					},
+				];
+				await api.ok('POST', path, { ...write, content: { ...(write['content'] as object), optionGroups } });
+				await withDatabase((db) =>
+					db
+						.collection('productVariants')
+						.updateOne(
+							{ productId: id, 'optionSelections.termCode': 'blue' },
+							{ $set: { 'stock.quantity': 5 } },
+						),
+				);
+				await settings({ hidden: true });
+
+				// The hidden value has its chip, and a save with one value more keeps it and its five pieces on sale.
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await expect(chips(page, 'values_0')).toHaveCount(2);
+				await expect(chips(page, 'values_0').nth(1)).toContainText('Blue: hidden');
+				const choose = async (picker: Locator, name: RegExp) => {
+					await openDropdown(picker);
+					await page.locator('.select2-results__option', { hasText: name }).click();
+					await page.keyboard.press('Escape');
+				};
+				await choose(box(page, 'values_0'), /^\s*Green\s*$/);
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'blue', 'green'],
+					blue: { available: true, quantity: 5 },
+				});
+
+				// Taken out on purpose, the pieces go off the shop.
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await chips(page, 'values_0')
+					.filter({ hasText: 'Blue' })
+					.locator('.select2-selection__choice__remove')
+					.click();
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'green'],
+					blue: { available: false, quantity: 5 },
+				});
+
+				// Shown again in Attributes, picked again, and its variant set to Available: one save sells them again.
+				await settings({});
+				await open(page, `/product/edit/${id}`, /Inventory/);
+				await choose(box(page, 'values_0'), /^\s*Blue\s*$/);
+				const variant = page.locator('.accordion-item', {
+					has: page.locator('.accordion-button', { hasText: 'Blue' }),
+				});
+				const availability = variant.locator('app-form-fields', { hasText: 'Availability' }).locator('select2');
+				await expect(availability).toContainText('Not available');
+				await choose(availability, /^\s*Available\s*$/);
+				await save(page, '#product_btn button, button#product_btn', path);
+				expect(await now()).toMatchObject({
+					values: ['red', 'green', 'blue'],
+					blue: { available: true, quantity: 5 },
+				});
+			} finally {
+				await withDatabase(async (db) => {
+					await db.collection('products').deleteOne({ _id: id as never });
+					await db.collection('productVariants').deleteMany({ productId: id });
+					await db.collection('attributeDefinitions').deleteOne({ code });
+				});
+			}
 		});
 
 		test('a coupon keeps its products and its customers', async ({ page }) => {

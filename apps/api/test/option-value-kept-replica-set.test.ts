@@ -149,6 +149,13 @@ describe.skipIf(!canRun())('an option value of a product with stock', { timeout:
 		await saved(changed(await opened(), both, true));
 		expect(await blueRow()).toMatchObject({ status: 'live', priceINR: 3_200, salePriceINR: 2_900 });
 		expect(await sellsBlue()).toBe(true);
+
+		// Left out again: one save brings back both, for the form lists the variant all along.
+		await saved(changed(await opened(), both.slice(0, 1), true));
+		expect(await sellsBlue()).toBe(false);
+		await saved(changed(await opened(), both, true));
+		expect(await blueRow()).toMatchObject({ status: 'live', stock: { quantity: 5 } });
+		expect(await sellsBlue()).toBe(true);
 		expect(await ProductVariantModel.countDocuments({ productId })).toBe(2);
 	});
 });

@@ -15,6 +15,7 @@ import {
 	sameCutRegion,
 	SWATCH_CUT_PROFILE,
 } from '../src/media';
+import type { MediaAssetChange } from '../src/ports/media.repository';
 
 // A 3:4 product photo, 1800 × 2400.
 const photo = { kind: 'image' as const, width: 1800, height: 2400, originalStorageKey: 'originals/med_1.jpg' };
@@ -123,11 +124,14 @@ describe('cutSwatch: the worker’s cut job', () => {
 			['med_2', cut],
 			['med_1', photoRow],
 		]);
-		const updated: Record<string, unknown>[] = [];
+		const updated: MediaAssetChange[] = [];
 		const deps = {
 			assets: {
 				findById: vi.fn(async (id: string) => (rows.get(id) ?? null) as never),
-				update: vi.fn(async (row: never) => (updated.push(row), row)),
+				change: vi.fn(async (_id: string, change: MediaAssetChange) => {
+					updated.push(change);
+					return null;
+				}),
 			},
 			storage: {
 				download: vi.fn(async () => new Uint8Array([9])),
@@ -154,6 +158,16 @@ describe('cutSwatch: the worker’s cut job', () => {
 		);
 		expect(updated[0]).toMatchObject({ width: 600, height: 600, originalByteSize: 10, derivatives: [] });
 		expect(updated[0]).not.toHaveProperty('keptFiles');
+		// Only what the cut makes is written: its folder, its texts and Trash stay as somebody left them meanwhile.
+		expect(deps.assets.change).toHaveBeenCalledWith('med_2', updated[0]);
+		expect(Object.keys(updated[0] as object).sort()).toEqual([
+			'derivatives',
+			'height',
+			'originalByteSize',
+			'processing',
+			'versions',
+			'width',
+		]);
 		expect(deps.process).toHaveBeenCalledWith('med_2');
 	});
 

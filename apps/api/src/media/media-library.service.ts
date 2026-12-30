@@ -844,10 +844,7 @@ export class MediaLibraryService {
 					throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 				await this.storage.completeMultipartUpload({ key: asset.originalStorageKey, uploadId });
 			}
-			await this.assets.update({
-				...asset,
-				processing: { ...asset.processing, state: 'ready', processedAt: now.toISOString() },
-			});
+			await this.assets.change(id, { processing: { state: 'ready', processedAt: now.toISOString() } });
 			await this.storageCheck.release(`res_${id}`);
 			await this.recount([asset.folderId]);
 			await this.record(actor, 'media.upload', { name: fileName(asset), bytes: asset.originalByteSize }, id);
@@ -860,7 +857,10 @@ export class MediaLibraryService {
 		if (asset.processing.state === 'awaiting_upload') {
 			if (asset.uploadedBy?.id !== actor)
 				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
-			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
+			// A second call at the same moment finds it in line already, or its versions made.
+			const inLine = { processing: { state: 'queued' as const } };
+			if (!(await this.assets.change(asset.id, inLine, ['awaiting_upload'])))
+				return { assetId: asset.id, state: 'ready' };
 			await this.queue.enqueue({ type: 'process', assetId: asset.id });
 			await this.storageCheck.release(`res_${asset.id}`);
 			await this.recount([asset.folderId ?? null]);
@@ -892,7 +892,7 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file' || !asset.originalStorageKey) throw refuse('not_a_plain_file');
 		if (asset.visibility !== visibility) {
 			await this.storage.setVisibility(asset.originalStorageKey, visibility);
-			await this.assets.update({ ...asset, visibility });
+			await this.assets.change(id, { visibility });
 			if (visibility === 'private') {
 				await this.queue.enqueue({ type: 'purge', urls: [this.storage.getUrl(asset.originalStorageKey)] });
 			}

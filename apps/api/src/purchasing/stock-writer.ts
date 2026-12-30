@@ -16,6 +16,7 @@ import {
 	type TransactionContext,
 	defaultStockLocation,
 	fifoDraw,
+	holdShort,
 	latestKnownCostINR,
 } from '@saha-textile/core-domain';
 
@@ -26,7 +27,7 @@ import {
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
-import { missing, stockShortHere } from './purchasing-support';
+import { missing, refuseProblem, stockShortHere } from './purchasing-support';
 
 export interface StockChange {
 	variantId: string;
@@ -228,8 +229,26 @@ export class StockWriter {
 		return new Map(rows.filter((row) => row.locationId === locationId).map((row) => [row.variantId, row.onHand]));
 	}
 
+	/**
+	 * The hold a release or a held write-off takes its pieces from, read and judged in the step that takes them: another
+	 * release, a write-off or a return to the supplier may have emptied it since the change was checked. None for a
+	 * change that takes from no hold.
+	 */
+	private async holdFor(
+		change: StockChange,
+		fact: StockItemFacts,
+		context: TransactionContext,
+	): Promise<StockHoldRecord | null> {
+		if (!change.holdId || (change.action !== 'release' && change.action !== 'remove')) return null;
+		const hold = await this.holds.findById(change.holdId, context);
+		const short = holdShort(hold, change.quantity, fact.soldBy);
+		if (short) throw refuseProblem(short, 'quantity');
+		return hold;
+	}
+
 	async apply(change: StockChange, context: TransactionContext): Promise<StockChangeResult> {
 		const fact = await this.facts(change.variantId);
+		const hold = await this.holdFor(change, fact, context);
 		const here = await this.placeOf(change.locationId);
 		const at = new Date().toISOString();
 		let quantityDelta = 0;
@@ -333,9 +352,7 @@ export class StockWriter {
 				},
 				context,
 			);
-		} else if (change.holdId && (change.action === 'release' || change.action === 'remove')) {
-			const hold = await this.holds.findById(change.holdId, context);
-			if (!hold) throw missing('Hold');
+		} else if (hold) {
 			const left = hold.quantity - change.quantity;
 			await this.holds.save(
 				left > 0

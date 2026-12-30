@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-30'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -367,6 +367,8 @@ screens, records, books, prints and GSTR-1 carry none of the parts below. `Admin
 | `state-regression`             | The status would move the attempt backwards, or a paid attempt reads pending. |
 
 The checks run in that order. Only the status answer can change an attempt, so a re-posted callback, or an old failure arriving after a success, meets the same status and resolves to `duplicate`. The function is pure; the caller applies the decision to the attempt and its order in one transaction.
+
+**Several askers at once.** The return page, the gateway's server notice and the sweep may ask about one attempt at the same moment, and an answer can be on its way while a newer one is saved. An answer writes only its own fields (`PaymentAttemptRepository.answered`), and only while the stored attempt stands in a state that may still make the move (`attemptStatesBefore`). One that comes too late writes nothing, flags nothing and tells nobody: a paid attempt stays paid, and a refund stays on it.
 
 ## Ownership and authorization
 

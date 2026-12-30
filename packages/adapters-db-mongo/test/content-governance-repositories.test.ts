@@ -827,7 +827,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 		});
 
 		it('updates, and counts no references', async () => {
-			await repo.update(asset('m1', { slug: `${P}renamed`.toLowerCase() }));
+			await repo.change(`${P}m1`, { slug: `${P}renamed`.toLowerCase() });
 			expect((await repo.findById(`${P}m1`))?.slug).toBe(`${P}renamed`.toLowerCase());
 			expect(await repo.countReferences(`${P}m1`)).toBe(0);
 		});
@@ -835,9 +835,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 		it('claims once, unless a ready asset may be reprocessed', async () => {
 			expect((await repo.claimForProcessing(`${P}m1`))?.processing.state).toBe('processing');
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
-			await repo.update(
-				asset('m1', { processing: { state: 'ready', attempts: 1, error: null, processedAt: null } }),
-			);
+			await repo.change(`${P}m1`, { processing: { state: 'ready' } });
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
 			expect((await repo.claimForProcessing(`${P}m1`, { allowReady: true }))?.processing.state).toBe(
 				'processing',
@@ -845,21 +843,19 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 		});
 
 		it('lists stale derivatives', async () => {
-			await repo.update(
-				asset('m1', {
-					derivatives: [
-						{
-							role: `${P}role`,
-							storageKey: 'k',
-							width: 1,
-							height: 1,
-							byteSize: 1,
-							format: 'image/webp',
-							roleVersion: 1,
-						},
-					],
-				}),
-			);
+			await repo.change(`${P}m1`, {
+				derivatives: [
+					{
+						role: `${P}role`,
+						storageKey: 'k',
+						width: 1,
+						height: 1,
+						byteSize: 1,
+						format: 'image/webp',
+						roleVersion: 1,
+					},
+				],
+			});
 			const rows = await repo.listStaleForRole({ role: `${P}role`, version: 2, limit: 5 });
 			expect(rows.map((row) => row.id)).toEqual([`${P}m1`]);
 		});

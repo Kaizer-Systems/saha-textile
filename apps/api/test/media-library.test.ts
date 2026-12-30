@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
+import { changeIn } from './media-asset-change';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
 function harness() {
@@ -156,7 +157,7 @@ function harness() {
 	};
 	const assetRepo = {
 		create: async (asset: MediaAsset) => (files.set(asset.id, MediaAsset.parse(asset)), asset),
-		update: async (asset: MediaAsset) => (files.set(asset.id, asset), asset),
+		change: changeIn(files),
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),

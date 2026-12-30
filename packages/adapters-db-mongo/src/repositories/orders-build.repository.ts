@@ -44,6 +44,7 @@ import {
 	type LedgerRepository,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	type PaymentAttemptAnswer,
 	type PaymentAttemptRepository,
 	type PaymentRequestEnd,
 	type PaymentRequestChange,
@@ -906,6 +907,36 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 			{ upsert: true, session: sessionFrom(context) },
 		).exec();
 		return parsed;
+	}
+
+	async answered(
+		id: string,
+		from: readonly PaymentAttempt['state'][],
+		answer: PaymentAttemptAnswer,
+		context?: TransactionContext,
+	): Promise<PaymentAttempt | null> {
+		const doc = await PaymentAttemptModel.findOneAndUpdate(
+			{ _id: id, state: { $in: [...from] } },
+			{ $set: answer, $inc: { checks: 1 } },
+			{ returnDocument: 'after', session: sessionFrom(context) },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return doc ? PaymentAttempt.parse(fromDoc(doc)) : null;
+	}
+
+	async refundAnswered(
+		id: string,
+		outcome: NonNullable<PaymentAttempt['refund']>['outcome'],
+	): Promise<PaymentAttempt> {
+		const doc = await PaymentAttemptModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: { 'refund.outcome': outcome } },
+			{ returnDocument: 'after', session: joined() },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return PaymentAttempt.parse(fromDoc(doc));
 	}
 
 	async listDue(now: Date, limit: number): Promise<PaymentAttempt[]> {

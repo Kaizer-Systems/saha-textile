@@ -76,7 +76,7 @@ const assetsOf = (rows: MediaAsset[]) =>
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 		findManyByIds: vi.fn(async (ids: string[]) => rows.filter((row) => ids.includes(row.id))),
 		create: vi.fn(async (row: MediaAsset) => row),
-		update: vi.fn(async (row: MediaAsset) => row),
+		change: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 		countReferences: vi.fn(async () => 0),
 		restore: vi.fn(),
 	}) as unknown as MediaAssetRepository;

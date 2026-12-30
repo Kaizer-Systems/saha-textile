@@ -75,6 +75,8 @@ interface Options {
 	locations?: unknown[];
 	insertError?: string;
 	walletError?: string;
+	/** Another refund took from the payment after it was read: its cap has less left than this record needs. */
+	taken?: boolean;
 	/** What the order money rule lets the note give back; its total when left out. */
 	refundableINR?: number;
 	/** PayPal's own clearing (brief 26 revision 8), once it has a bank. */
@@ -85,7 +87,9 @@ function setup(options: Options = {}) {
 	const records: PaypalRefund[] = [];
 	const posted: { lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[]; source: unknown }[] = [];
 	const notesSaved: unknown[][] = [];
-	const paymentsSaved: unknown[] = [];
+	/** What the record took of the payment's cap, and what it raised its refunded total by, in paise. */
+	const claimed: unknown[][] = [];
+	const settled: unknown[][] = [];
 	const walletMoves: unknown[] = [];
 	const logged: unknown[][] = [];
 	const ensured: unknown[][] = [];
@@ -110,7 +114,8 @@ function setup(options: Options = {}) {
 		{ findById: async () => (options.noOrder ? null : order) } as never,
 		{
 			listByOrder: async () => options.payments ?? [paypal()],
-			save: async (payment: unknown) => void paymentsSaved.push(payment),
+			claimRefund: async (...args: unknown[]) => (claimed.push(args), !options.taken),
+			settleRefund: async (...args: unknown[]) => void settled.push(args),
 		} as never,
 		{ get: async () => (options.note === undefined ? noteOf() : options.note) } as never,
 		{
@@ -153,7 +158,7 @@ function setup(options: Options = {}) {
 		} as never,
 		{ gatewayClearing: async () => options.clearing ?? null },
 	);
-	return { service, records, posted, notesSaved, paymentsSaved, walletMoves, logged, ensured };
+	return { service, records, posted, notesSaved, claimed, settled, walletMoves, logged, ensured };
 }
 
 const code = async (promise: Promise<unknown>) =>
@@ -285,8 +290,8 @@ describe('recording a refund made in PayPal', () => {
 		expect(posted[0]?.lines[1]).toMatchObject({ ledger: { id: 'led_clearing_paypal' }, creditPaise: 981_250 });
 	});
 
-	it('settles a cancelled order’s PayPal payment still held: the advance, and the payment reads Refunded', async () => {
-		const { service, posted, paymentsSaved } = setup({
+	it('settles a cancelled order’s PayPal payment still held: the advance, and the payment’s cap and refunded total', async () => {
+		const { service, posted, claimed, settled } = setup({
 			status: 'cancelled',
 			vouchers: [voucherOf({ paymentId: 'pay_other', amountINR: 100 })],
 		});
@@ -297,7 +302,34 @@ describe('recording a refund made in PayPal', () => {
 		);
 		expect(record).toMatchObject({ owedINR: 9_400, locationId: 'loc_wh', against: { number: 'ST-2611-482190' } });
 		expect(posted[0]?.lines[0]).toMatchObject({ ledger: { role: 'customer_advances' }, debitPaise: 940_000 });
-		expect(paymentsSaved).toEqual([expect.objectContaining({ id: 'pay_1', state: 'refunded' })]);
+		// In the record's own transaction, from the stored figures: the payment as it was read is never saved back.
+		expect(claimed).toEqual([['pay_1', 940_000, { tx: 1 }]]);
+		expect(settled).toEqual([['pay_1', 940_000, { tx: 1 }]]);
+	});
+
+	it('gives back only what earlier vouchers left on the cancelled order’s payment', async () => {
+		const { service, claimed, settled } = setup({
+			status: 'cancelled',
+			vouchers: [voucherOf({ amountINR: 2_000, chargeINR: 0 })],
+		});
+		const record = await service.record(
+			'ord_1',
+			write({ against: { type: 'cancellation', id: 'ord_1' }, rupeesDebitedINR: 7_400 }),
+			'adm_1',
+			NOW,
+		);
+		expect(record).toMatchObject({ owedINR: 7_400, differenceINR: 0 });
+		expect([claimed, settled].map((rows) => rows.map((row) => row[1]))).toEqual([[740_000], [740_000]]);
+	});
+
+	it('refuses the cancelled order’s payment when another refund took from it after it was read', async () => {
+		const { service, settled, logged } = setup({ status: 'cancelled', taken: true });
+		expect(
+			await code(
+				service.record('ord_1', write({ against: { type: 'cancellation', id: 'ord_1' } }), 'adm_1', NOW),
+			),
+		).toBe('paypal_refund_not_open');
+		expect([settled, logged]).toEqual([[], []]);
 	});
 
 	it('refuses an order that is missing or has no PayPal payment', async () => {

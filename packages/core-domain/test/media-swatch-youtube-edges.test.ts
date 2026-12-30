@@ -14,10 +14,10 @@ describe('cutting a swatch: the remaining cases', () => {
 			processing: { state: 'ready' },
 		};
 		const photo = { id: 'med_photo', originalStorageKey: 'media/med_photo/original.jpg' };
-		const update = vi.fn();
+		const change = vi.fn();
 		const outcome = await cutSwatch(
 			{
-				assets: { findById: async (id: string) => (id === 'med_cut' ? cut : photo), update },
+				assets: { findById: async (id: string) => (id === 'med_cut' ? cut : photo), change },
 				storage: { download: async () => new Uint8Array(4), upload: vi.fn() },
 				cutter: { cut: async () => ({ bytes: new Uint8Array(4), width: 600, height: 600 }) },
 				now: () => new Date('2026-11-20T00:00:00Z'),
@@ -26,8 +26,8 @@ describe('cutting a swatch: the remaining cases', () => {
 			{ assetId: 'med_cut' },
 		);
 		expect(outcome).toEqual({ status: 'made', px: 600 });
-		expect(update).toHaveBeenCalledWith(expect.objectContaining({ versions: [] }));
-		expect(update.mock.calls[0]?.[0]).not.toHaveProperty('keptFiles');
+		expect(change).toHaveBeenCalledWith('med_cut', expect.objectContaining({ versions: [] }));
+		expect(change.mock.calls[0]?.[1]).not.toHaveProperty('keptFiles');
 	});
 });
 

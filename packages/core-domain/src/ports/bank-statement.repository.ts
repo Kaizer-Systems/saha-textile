@@ -21,8 +21,11 @@ export interface BankStatementRepository {
 	saveRule(rule: MatchRule): Promise<void>;
 	line(id: string, context?: TransactionContext): Promise<BankLine | null>;
 	saveLine(line: BankLine, context?: TransactionContext): Promise<void>;
-	/** V-15: a statement line taken out (imported by mistake); the books never held it. */
-	removeLine(id: string): Promise<void>;
+	/**
+	 * V-15: a statement line taken out (imported by mistake); the books never held it. Only while it isn't matched:
+	 * false, and nothing is taken out, when somebody matched it meanwhile or it is gone already.
+	 */
+	removeLine(id: string): Promise<boolean>;
 	/**
 	 * Every line of the account in the period, however many there are, oldest first (BA7 works them all): a list cut
 	 * short would leave the newest lines out of what is reconciled. `open`: only the lines not accepted yet.
@@ -35,6 +38,15 @@ export interface BankStatementRepository {
 	importById(id: string): Promise<BankImport | null>;
 	/** Entries already held by the account's lines in these states, so no other line is offered them. */
 	heldVoucherIds(bankAccountId: string, statuses: readonly BankLine['status'][]): Promise<Set<string>>;
+	/**
+	 * Whether another accepted line of the same account holds one of these entries, read in the caller's transaction.
+	 * Asked after `claimForBankLine` took the entries, so two lines never end up with one entry.
+	 */
+	heldByAnother(
+		line: Pick<BankLine, 'id' | 'bankAccountId'>,
+		voucherIds: readonly string[],
+		context: TransactionContext,
+	): Promise<boolean>;
 	/** Brief 26 revision 8 (E3): the day of the accepted bank line that holds each of these entries, for those matched. */
 	acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>>;
 	/** Copy-check fix 7: the accepted lines, on any account, whose match holds this entry (read in the transaction). */

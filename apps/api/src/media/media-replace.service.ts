@@ -67,6 +67,8 @@ const refuse = (code: RefusalCode, versions: ReplaceCheck['versions'] = []) =>
 				{ count: versions.length },
 			)
 		: domainRefusal(code, REFUSALS[code], LIMIT_VALUES[code]);
+/** A new web file name waits while the worker is making the photo's files under the name it has. */
+export const renameWaits = () => refuse('rename_waits');
 
 /**
  * Replace a photo (media step 3b; brief S7, C05, C08; S6's “Replace the existing file”, B12, B13). The new photo

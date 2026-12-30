@@ -45,8 +45,8 @@ export type AdjustmentRefusal = EntryProblem<
 	| 'adjust_over_stock'
 >;
 
-/** What a hold can still give: null when it covers the quantity. */
-function holdShort(
+/** Why a hold can't give this many of its pieces, or null when it covers them. */
+export function holdShort(
 	hold: { quantity: number; status: string } | null,
 	quantity: number,
 	soldBy: SoldBy,

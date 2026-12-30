@@ -565,7 +565,7 @@ export const SCREENS = [
 	// its reason, and anything else by its code.
 	{
 		file: 'edocs/ewb-actions.service.ts',
-		by: ['open'],
+		by: ['open', 'saved'],
 		prefix: 'ewb_why_',
 		strip: /^ewb_[a-zA-Z]+_closed:/,
 		also: 'ewb_problem_',

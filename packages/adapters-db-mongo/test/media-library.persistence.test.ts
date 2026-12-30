@@ -139,10 +139,7 @@ describe.runIf(hasMongoEnv())('media library persistence (rs0)', () => {
 			),
 		).toEqual(['med_red']);
 		// Search (4e): a caption in any language given, and the folder a file sits in.
-		const blue = await assets.findById('med_blue');
-		if (!blue) throw new Error('med_blue is missing');
-		await assets.update({
-			...blue,
+		await assets.change('med_blue', {
 			text: { alt: { hi: 'नीली साड़ी' }, title: {}, caption: { bn: 'হাতে বোনা টাঙ্গাইল' } },
 		});
 		expect((await page({ search: 'টাঙ্গাইল' })).items.map((row) => row.id)).toEqual(['med_blue']);

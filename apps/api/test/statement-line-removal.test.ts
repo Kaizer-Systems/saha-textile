@@ -27,8 +27,13 @@ const line = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-function build(found: unknown) {
-	const statements = { line: vi.fn(async () => found), removeLine: vi.fn(async () => undefined) };
+function build(found: unknown, options: { takenOut?: boolean; then?: unknown } = {}) {
+	// Read once before the line is taken out, and once more when it wasn't.
+	const reads = [found, options.then];
+	const statements = {
+		line: vi.fn(async () => reads.shift()),
+		removeLine: vi.fn(async () => options.takenOut ?? true),
+	};
 	const audit = { append: vi.fn(async () => undefined) };
 	return { service: new StatementLineRemovalService(statements as never, audit as never), statements, audit };
 }
@@ -77,6 +82,18 @@ describe('taking out a statement line (V-15)', () => {
 			await expect(removing).rejects.toMatchObject({ response: { message: 'bank_line_not_found' } });
 			expect([statements.removeLine.mock.calls.length, audit.append.mock.calls.length]).toEqual([0, 0]);
 		}
+	});
+
+	it('takes nothing out, and logs nothing, when the line was matched or taken out since it was read', async () => {
+		const matched = build(line(), { takenOut: false, then: line({ status: 'accepted' }) });
+		await expect(matched.service.remove('bank_hdfc', 'bl_1', accountant, now)).rejects.toMatchObject({
+			response: { message: 'bank_line_accepted' },
+		});
+		const gone = build(line(), { takenOut: false, then: null });
+		await expect(gone.service.remove('bank_hdfc', 'bl_1', accountant, now)).rejects.toMatchObject({
+			response: { message: 'bank_line_not_found' },
+		});
+		expect([matched.audit.append.mock.calls.length, gone.audit.append.mock.calls.length]).toEqual([0, 0]);
 	});
 
 	it('is a route under the bank accounts, with accounts.edit, wired into the banks module', async () => {

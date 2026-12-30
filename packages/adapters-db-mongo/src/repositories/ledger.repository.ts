@@ -70,7 +70,8 @@ const locationFilter = (set: PlaceSet) => (set.every ? {} : { locationId: { $in:
 
 /**
  * The general ledger in Mongo (accounts brief Q, T). A voucher and its line rows are written in the caller's
- * session, so a document and its posting commit together; posted rows are never updated except the reversal link.
+ * session, so a document and its posting commit together; posted rows are never updated except the reversal link and the
+ * count of bank lines matched to them.
  */
 export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 	async chart(): Promise<ChartOfAccounts> {
@@ -174,6 +175,18 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			{ session: sessionFrom(context) },
 		).exec();
 		if (result.matchedCount !== 1) throw new Error('already_reversed');
+	}
+
+	async claimForBankLine(voucherIds: readonly string[], context: TransactionContext): Promise<boolean> {
+		// One order of ids for every match, as in `claimForPayout`.
+		const ids = [...new Set(voucherIds)].sort();
+		if (!ids.length) return true;
+		const taken = await JournalVoucherModel.updateMany(
+			{ _id: { $in: ids }, replaced: { $ne: true } },
+			{ $inc: { bankLineRevision: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return taken.matchedCount === ids.length;
 	}
 
 	async replaceVersion(

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
+import { changeIn } from './media-asset-change';
 
 /** The Media page's in-memory stores, as media-library.test.ts builds them, with the stores handed back. */
 function harness() {
@@ -151,7 +152,7 @@ function harness() {
 	};
 	const assetRepo = {
 		create: async (asset: MediaAsset) => (files.set(asset.id, MediaAsset.parse(asset)), asset),
-		update: async (asset: MediaAsset) => (files.set(asset.id, asset), asset),
+		change: changeIn(files),
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
@@ -674,6 +675,24 @@ describe('uploads: the remaining cases', () => {
 		await expect(h.service.finalizeFile('adm_2', picture.assetId)).rejects.toMatchObject({
 			response: { issues: [{ code: 'media_upload_not_found' }] },
 		});
+	});
+
+	it('puts a photo in line once when its upload is finished twice at one moment', async () => {
+		const h = harness();
+		const picture = await h.service.presignFile('adm_1', photo(null));
+		const read = h.assetRepo.findById;
+		// The second call has read the photo when the first one puts it in line.
+		vi.spyOn(h.assetRepo, 'findById').mockImplementationOnce(async (id) => {
+			const found = await read(id);
+			await h.service.finalizeFile('adm_1', picture.assetId);
+			return found;
+		});
+		expect(await h.service.finalizeFile('adm_1', picture.assetId)).toEqual({
+			assetId: picture.assetId,
+			state: 'ready',
+		});
+		expect(h.jobs).toEqual([{ type: 'process', assetId: picture.assetId }]);
+		expect(h.audit.filter((row) => row.action === 'media.upload')).toHaveLength(1);
 	});
 
 	it('leaves a file’s visibility alone when it already has it', async () => {

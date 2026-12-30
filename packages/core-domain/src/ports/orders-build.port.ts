@@ -197,6 +197,10 @@ export interface AdminOrderRepository {
 	): Promise<void>;
 }
 
+/** What a gateway's answer writes on the attempt it was asked about; a field left out stays as it is stored. */
+export type PaymentAttemptAnswer = Pick<PaymentAttempt, 'nextCheckAt' | 'lastCheckedAt' | 'updatedAt'> &
+	Partial<Pick<PaymentAttempt, 'state' | 'gatewayReference' | 'failureReason' | 'reviewReason' | 'refund'>>;
+
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */
 export interface PaymentAttemptRepository {
 	findById(id: string): Promise<PaymentAttempt | null>;
@@ -206,7 +210,20 @@ export interface PaymentAttemptRepository {
 	 * moment one writes it: false for the other, and nothing changes.
 	 */
 	claim(attempt: PaymentAttempt): Promise<boolean>;
+	/** The whole attempt, by the press that started it. What a gateway says of it later goes through `answered`. */
 	save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt>;
+	/**
+	 * Writes what a gateway's answer changes, and nothing else, while the attempt stands in one of the states `from`, and
+	 * counts the check. Null when a newer answer has moved it on meanwhile: then nothing is written.
+	 */
+	answered(
+		id: string,
+		from: readonly PaymentAttempt['state'][],
+		answer: PaymentAttemptAnswer,
+		context?: TransactionContext,
+	): Promise<PaymentAttempt | null>;
+	/** Writes how the refund this attempt asked for ended, and nothing else. */
+	refundAnswered(id: string, outcome: NonNullable<PaymentAttempt['refund']>['outcome']): Promise<PaymentAttempt>;
 	/** Pending attempts whose next status enquiry is due, oldest first. */
 	listDue(now: Date, limit: number): Promise<PaymentAttempt[]>;
 }

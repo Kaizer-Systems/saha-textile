@@ -39,7 +39,7 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
-import { MediaReplaceService } from './media-replace.service';
+import { MediaReplaceService, renameWaits } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
 import { LanguageStore } from '../languages/language-store';
 import {
@@ -210,11 +210,13 @@ export class MediaService implements OnModuleInit {
 		};
 	}
 
-	/** The browser finished its PUT: queue processing. Idempotent per asset. */
+	/** The browser finished its PUT: queue processing. Two calls at one moment queue it once. */
 	async finalize(uploader: MediaUploader, assetId: string): Promise<MediaUploadStatus> {
 		const asset = await this.ownedAsset(uploader, assetId);
-		if (asset.processing.state === 'awaiting_upload') {
-			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
+		if (
+			asset.processing.state === 'awaiting_upload' &&
+			(await this.assets.change(assetId, { processing: { state: 'queued' } }, ['awaiting_upload']))
+		) {
 			await this.queue.enqueue({ type: 'process', assetId });
 			if (uploader.type === 'admin') await this.storageCheck.release(`res_${assetId}`);
 		}
@@ -287,25 +289,28 @@ export class MediaService implements OnModuleInit {
 	/**
 	 * SEO identity edits. A new slug renames every file: on a photo with versions it runs like a Replace (R5-6: new
 	 * files under the new name, pages switch together, old files kept 7 days, the name changes with the files);
-	 * refused before anything is saved while that photo is busy. Older assets queue a reprocess as before.
+	 * refused before anything is saved while that photo is busy. A photo without versions queues a reprocess, and is
+	 * refused the same way while the worker is making its files.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
 		const slugChanged = update.slug !== undefined && update.slug !== asset.slug;
 		const renames = slugChanged && !!this.renamer?.renames(asset);
-		const next: MediaAsset = {
-			...asset,
-			slug: renames ? asset.slug : (update.slug ?? asset.slug),
-			text: {
-				alt: update.alt ?? asset.text.alt,
-				title: update.title ?? asset.text.title,
-				caption: update.caption ?? asset.text.caption,
+		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
+		const renamed = slugChanged && !renames;
+		const asRead = asset.processing.state === 'processing' ? [] : [asset.processing.state];
+		const saved = await this.assets.change(
+			assetId,
+			{
+				slug: renamed ? update.slug : undefined,
+				text: { alt: update.alt, title: update.title, caption: update.caption },
 			},
-		};
-		await this.assets.update(next);
+			renamed ? asRead : undefined,
+		);
+		if (renamed && !saved) throw renameWaits();
 		if (renames && update.slug && this.renamer) {
 			await this.renamer.rename(actorId, assetId, update.slug);
-		} else if (slugChanged && asset.processing.state === 'ready') {
+		} else if (renamed && asset.processing.state === 'ready') {
 			await this.queue.enqueue({ type: 'reprocess', assetId, reason: 'slug' });
 		}
 		await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged });

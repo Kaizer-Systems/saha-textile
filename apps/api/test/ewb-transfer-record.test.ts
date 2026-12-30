@@ -25,12 +25,11 @@ function setup(shopGstin: string | null = '19DBYPS6736R1ZZ') {
 		findActive: async (_kind: string, documentId: string) =>
 			docs.find((d) => d.documentId === documentId && d.status === 'active') ?? null,
 		insert: async (doc: EDocument) => void docs.push(doc),
-		replace: async (doc: EDocument) =>
-			void docs.splice(
-				docs.findIndex((d) => d.id === doc.id),
-				1,
-				doc,
-			),
+		change: async (id: string, change: Partial<EDocument>) => {
+			const at = docs.findIndex((d) => d.id === id);
+			docs[at] = { ...(docs[at] as EDocument), ...change };
+			return docs[at];
+		},
 		logCall: async (call: EDocCall) => void calls.push(call),
 	};
 	const shop = { get: async () => ({ gstin: shopGstin }) };

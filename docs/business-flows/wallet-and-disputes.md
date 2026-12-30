@@ -3,7 +3,7 @@ title: Customer wallet, refund rules and payment disputes
 description: How a customer's wallet is filled and spent, where each refund goes, when the PayPal mark-up goes back, how a refund is set off against a business customer's unpaid invoices, and how PayPal disputes are recorded.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-30'
 source_of_truth:
     - apps/api/src/wallet/wallet.controller.ts
     - apps/api/src/wallet/wallet.service.ts
@@ -93,7 +93,7 @@ The mark-up given back is the order's percent applied to the PayPal share of the
 
 ## Refunds recorded from PayPal
 
-Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date PayPal gives (from the day of the payment to today in India, also when it is before the credit note's own day: the books take each on its own day), the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
+Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date PayPal gives (from the day of the payment to today in India, also when it is before the credit note's own day: the books take each on its own day), the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`). A record for a cancelled order takes what is still held of its PayPal payment from the payment's refund cap (`claimRefund`, `settleRefund`) in the step that records it, as a refund voucher does: when another refund took from the payment meanwhile, nothing is recorded and the answer is `paypal_refund_not_open`.
 
 ## Set-off against a business customer's unpaid invoices
 

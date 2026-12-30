@@ -13417,6 +13417,7 @@
 	"bank_problem_bank_line_not_found": "এই ব্যাংক লাইন আর নেই।",
 	"bank_problem_bank_line_accepted": "এই লাইন এন্ট্রির সঙ্গে মেলানো। আগে মিল ভেঙে দিন।",
 	"bank_problem_bank_link_entry_taken": "বাছা একটি এন্ট্রি আগেই অন্য লাইনের সঙ্গে মিলেছে।",
+	"bank_problem_bank_entry_changed": "এই লাইনের একটি এন্ট্রি এইমাত্র বদলানো হয়েছে। পেজটি আবার খুলে লাইনটি আবার মেলান।",
 	"bank_problem_bank_link_entry_not_on_account": "বাছা একটি এন্ট্রি এই ব্যাংক অ্যাকাউন্টের নয়।",
 	"bank_problem_bank_link_amount_differs": "বাছা এন্ট্রিগুলো মিলে {{amount}}, লাইনের অঙ্ক নয়।",
 	"bank_brs_title": "ব্যাংক রিকনসিলিয়েশন স্টেটমেন্ট",

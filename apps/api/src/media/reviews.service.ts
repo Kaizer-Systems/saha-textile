@@ -229,7 +229,7 @@ export class ReviewsService {
 				return [locale, `${name} — ${label}`.replace(/^ — /, '')];
 			}),
 		);
-		for (const asset of photos.assets) await this.assets.update({ ...asset, text: { ...asset.text, alt } });
+		for (const asset of photos.assets) await this.assets.change(asset.id, { text: { alt } });
 
 		const review: Review = {
 			id: `rev_${randomUUID()}`,

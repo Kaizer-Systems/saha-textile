@@ -46,6 +46,8 @@ BankLineSchema.index({ bankAccountId: 1, key: 1 }, { unique: true });
 BankLineSchema.index({ bankAccountId: 1, date: -1, status: 1 });
 // A statement's page in its own order; the one above counts its lines by status.
 BankLineSchema.index({ bankAccountId: 1, date: -1, _id: -1 });
+// The lines of an account that hold an entry, asked in the step that matches one.
+BankLineSchema.index({ bankAccountId: 1, 'match.voucherIds': 1 });
 export const BankLineModel = reuse('BankLine', BankLineSchema);
 
 /** Each statement import. */

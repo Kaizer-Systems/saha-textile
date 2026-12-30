@@ -35,6 +35,13 @@ export interface GeneralLedgerRepository {
 	insertVoucher(voucher: JournalVoucher, context?: TransactionContext): Promise<void>;
 	markReversed(voucherId: string, reversedById: string, context?: TransactionContext): Promise<void>;
 	/**
+	 * Takes these entries for the bank line being matched to them in this transaction: a write on the records an edit, a
+	 * reversal and any other line's match share, so of two at one moment the second starts again and reads what the
+	 * first one did. Nothing of the entry itself changes. False when a later version took one's place, or one isn't
+	 * there: the match is refused then.
+	 */
+	claimForBankLine(voucherIds: readonly string[], context: TransactionContext): Promise<boolean>;
+	/**
 	 * E1: the version a later one replaces, with the voucher that reverses it: both become `replaced` (they and their
 	 * line rows leave the lists and statements, never the balances), and the earlier version names its successor and
 	 * its reversal. Refused with `StaleRevisionError` when that version was replaced or reversed meanwhile.

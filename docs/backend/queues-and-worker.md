@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-30'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -32,7 +32,7 @@ Background work runs in the worker process (`node dist/worker.js`, the same imag
 | `saha-textile-documents`  | the API (PDFs)                                                                           | the worker (Chromium)           | none: the API waits up to 45 s for the PDF, the job is tried once and the person can press again                                                                                                           |
 | `saha-textile-gift-cards` | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                              |
 
-A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original.
+A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began.
 
 The queue counts on the operations address (`BullMqQueueStats`) read the media and document queues.
 

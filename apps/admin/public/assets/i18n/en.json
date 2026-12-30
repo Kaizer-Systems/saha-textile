@@ -13390,6 +13390,7 @@
 	"bank_problem_bank_line_not_found": "That bank line no longer exists.",
 	"bank_problem_bank_line_accepted": "This line is matched to entries. Break the match first.",
 	"bank_problem_bank_link_entry_taken": "An entry picked is already matched to another line.",
+	"bank_problem_bank_entry_changed": "An entry for this line was changed just now. Open the page again and match the line once more.",
 	"bank_problem_bank_link_entry_not_on_account": "An entry picked isn't on this bank account.",
 	"bank_problem_bank_link_amount_differs": "The entries picked come to {{amount}}, not the line's amount.",
 	"bank_brs_title": "Bank reconciliation statement",

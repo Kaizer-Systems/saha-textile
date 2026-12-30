@@ -386,7 +386,7 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		).rejects.toThrow('location_unknown');
 	});
 
-	it('puts pieces from a hold back into it: reopened when sending closed it, topped up when it was left open', async () => {
+	it('puts pieces from a hold back into it: topped up while it is open, else opened again with just these', async () => {
 		const closed = setup({
 			doc: {
 				holdId: 'hold_1',
@@ -411,10 +411,22 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 			lines: [line(), line({ lineId: 'prl_2', quantity: 3 })],
 		});
 		await closed.service.undo('pr_1', write(), closed.owner);
-		expect(closed.moves.map((m) => m['heldDelta'])).toEqual([2, 2]);
+		expect(closed.moves.map((m) => m['heldDelta'])).toEqual([2, 3]);
 		expect(closed.holdSaves).toEqual([
-			{ id: 'hold_1', variantId: 'v_seq', quantity: 4, status: 'open', closedAt: null, closedBy: null },
+			{ id: 'hold_1', variantId: 'v_seq', quantity: 5, status: 'open', closedAt: null, closedBy: null },
 		]);
+		// Another return emptied it after this one, or the rest was released or written off: only this one's two are back.
+		for (const status of ['returned', 'released', 'written_off']) {
+			const since = setup({
+				doc: { holdId: 'hold_1' },
+				hold: { id: 'hold_1', variantId: 'v_seq', quantity: 1, status, closedAt: SENT, closedBy: 'adm_x' },
+			});
+			await since.service.undo('pr_1', write(), since.owner);
+			expect(since.moves.map((m) => m['heldDelta'])).toEqual([2]);
+			expect(since.holdSaves).toEqual([
+				{ id: 'hold_1', variantId: 'v_seq', quantity: 2, status: 'open', closedAt: null, closedBy: null },
+			]);
+		}
 		const open = setup({
 			doc: {
 				holdId: 'hold_1',

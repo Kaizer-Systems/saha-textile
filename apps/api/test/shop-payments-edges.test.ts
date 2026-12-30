@@ -4,7 +4,7 @@ import type { PaymentReport } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
-import { outOfStock } from './shop-payments-harness';
+import { answeredIn, outOfStock } from './shop-payments-harness';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const LATER = new Date('2026-11-20T10:30:00.000Z');
@@ -249,6 +249,7 @@ function harness(options: Options = {}) {
 				attempts.set(attempt.id, attempt);
 				return attempt;
 			},
+			...answeredIn(attempts),
 			listDue: async (now: Date) =>
 				[...attempts.values()].filter(
 					(row) => row.state === 'pending' && row.nextCheckAt && new Date(row.nextCheckAt) <= now,

@@ -8,6 +8,7 @@ import { BlogAdminService } from '../src/blog/blog-admin.service';
 import { BlogPublicController } from '../src/blog/blog-public.controller';
 import { BlogPublicService } from '../src/blog/blog-public.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeIn } from './media-asset-change';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 
@@ -108,10 +109,7 @@ function harness() {
 	const assetRepo = {
 		findById: async (id: string) => assets.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => assets.get(id) ?? []),
-		update: vi.fn(async (next: MediaAsset) => {
-			assets.set(next.id, next);
-			return next;
-		}),
+		change: vi.fn(changeIn(assets)),
 	};
 	const redirectRepo = {
 		list: async () => [...redirects.values()],

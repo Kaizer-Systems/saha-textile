@@ -40,6 +40,7 @@ const BANK_CODES = new Set([
 	'bank_line_not_found',
 	'bank_line_accepted',
 	'bank_link_entry_taken',
+	'bank_entry_changed',
 	'bank_link_entry_not_on_account',
 	'bank_link_amount_differs',
 	'bank_link_one_way',

@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -22,13 +22,9 @@ import { ProductService } from '@data-access/services/product.service';
 import { DraftMarkDirective } from './draft-mark';
 import { FormProduct } from './form-product';
 
-const catalog = signal<unknown>(undefined);
 const categories = signal<unknown>(undefined);
 const taxes = signal<unknown>(undefined);
 
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: catalog }),
-}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
 }));
@@ -108,6 +104,8 @@ const render = (
 		params?: Record<string, unknown>;
 		type?: string;
 		product?: unknown;
+		/** How the product arrives: at once unless this says otherwise. */
+		reads?: Observable<unknown>;
 		platform?: string;
 		query?: Record<string, string>;
 		drafts?: Record<string, unknown>;
@@ -117,7 +115,7 @@ const render = (
 	} = {},
 ) => {
 	const service = {
-		getCatalogProduct: vi.fn(() => of(options.product ?? detail())),
+		getCatalogProduct: vi.fn(() => options.reads ?? of(options.product ?? detail())),
 		getReplacementTargets: vi.fn(() =>
 			of([
 				{ path: '/product/silk', label: 'Silk' },
@@ -202,7 +200,7 @@ const editing = (overrides: Record<string, unknown> = {}) =>
 	render({ params: { id: 'p1' }, product: detail(overrides) });
 
 afterEach(() => {
-	for (const value of [catalog, categories, taxes, shippingOverview, shippingExceptions]) value.set(undefined);
+	for (const value of [categories, taxes, shippingOverview, shippingExceptions]) value.set(undefined);
 	confirmed.yes = true;
 	sessionStorage.clear();
 	vi.useRealTimers();
@@ -341,20 +339,29 @@ describe('FormProduct: drawn fields and shipping', () => {
 		expect(page.shippingWeights()).toEqual({ volumetric: null, chargeable: null });
 	});
 
-	it('offers free items from the product list but never this product or a set, with the chosen ones first', () => {
+	it('offers no product to itself, no set as a free item, and only what can be added at once beside it', () => {
 		const { page } = editing();
-		catalog.set({
-			items: [
-				{ id: 'p1', title: 'Self', type: 'simple' },
-				{ id: 'b1', title: 'Set', type: 'bundle' },
-				{ id: 'f2', title: 'Pin', type: 'simple' },
-			],
-		});
-		page.freeItemInfo.set(new Map([['f9', { title: 'Old pin', sku: 'P9', variants: [] }]]));
-		expect(page.freeWithData()).toEqual([
-			{ label: 'Old pin', value: 'f9' },
-			{ label: 'Pin', value: 'f2' },
-		]);
+		const offered = (offers: (row: never) => boolean) =>
+			[
+				{ id: 'p1', type: 'simple', variantCount: 1, stock: 1 },
+				{ id: 'set', type: 'bundle', variantCount: 1, stock: 1 },
+				{ id: 'sizes', type: 'variable', variantCount: 3, stock: 9 },
+				{ id: 'none', type: 'simple', variantCount: 1, stock: 0 },
+				{ id: 'pin', type: 'simple', variantCount: 1, stock: 4 },
+			].flatMap((product) => (offers({ id: product.id, product } as never) ? product.id : []));
+		expect(offered(page.notItself)).toEqual(['set', 'sizes', 'none', 'pin']);
+		expect(offered(page.freeItems)).toEqual(['sizes', 'none', 'pin']);
+		expect(offered(page.crossSells)).toEqual(['set', 'pin']);
+		// One whose stock and sizes the list did not say.
+		expect(page.crossSells({ id: 'bare', name: 'Bare', code: '', product: null })).toBe(false);
+	});
+
+	it('saves nothing, not even a draft, before the product it was opened for has been read', async () => {
+		const { page, service, drafts } = render({ params: { id: 'p1' }, reads: NEVER });
+		page.submit();
+		expect(await page.saveDraft()).toBe(false);
+		expect(service.saveCatalogProduct).not.toHaveBeenCalled();
+		expect(drafts.save).not.toHaveBeenCalled();
 	});
 
 	it('offers the compound galleries’ photos once each as swatch pictures', () => {

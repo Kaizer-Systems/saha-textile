@@ -15,7 +15,7 @@ import {
 	injectSwitchedOnCouponsQuery,
 	injectWelcomeCouponQuery,
 } from '@core/coupons/coupons.gateway';
-import { OrdersGateway } from '@core/orders/orders.gateway';
+import { PickNames } from '@core/picks/pick-names';
 import { rupees } from '@core/purchasing/purchasing-format';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -25,6 +25,7 @@ import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
 import { isoToLocalInput, localInputToIso } from '@features/zone/zone-editor';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
 
 import type { Coupon, CouponFields, CouponTryResult, CouponWrite, OfferChannel } from '@saha-textile/contracts';
 
@@ -172,13 +173,13 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 @Component({
 	selector: 'app-coupon-builder',
 	templateUrl: './coupon-builder.html',
-	imports: [DateBox, NgbNavModule, RouterModule, Select2, TagBox, TranslocoModule],
+	imports: [DateBox, NgbNavModule, PickBox, RouterModule, Select2, TagBox, TranslocoModule],
+	providers: [PickNames],
 })
 export class CouponBuilder {
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(CouponsGateway);
-	private readonly orders = inject(OrdersGateway);
 	private readonly products = inject(ProductService);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -194,6 +195,8 @@ export class CouponBuilder {
 	readonly draft = signal<CouponWrite>(blankCoupon());
 	active: CouponTab = 'discount';
 	readonly saving = signal(false);
+	/** The coupon this page was opened for (or from) is still on its way, or could not be read: nothing is saved yet. */
+	readonly waiting = signal(false);
 	readonly error = signal<string | null>(null);
 
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product' }));
@@ -203,9 +206,10 @@ export class CouponBuilder {
 	);
 	/** The tags' names as they are now, for the plain words. */
 	private readonly tagsQuery = injectProductTagOptionsQuery();
+	/** Names of the products Try it has listed. */
 	private readonly names = signal<Map<string, string>>(new Map());
+	/** Try it's list: what a search found. */
 	readonly productOptions = signal<Select2Data>([]);
-	readonly buyerOptions = signal<Select2Data>([]);
 	private readonly productSearch = new Subject<string>();
 
 	/** The other switched-on coupons that combine (cp04's "Can be used with" and Try it). */
@@ -261,27 +265,15 @@ export class CouponBuilder {
 				for (const row of list.items) names.set(row.id, `${row.title} · ${row.sku}`);
 				this.names.set(names);
 				this.productOptions.set(
-					this.keepChosen(list.items.map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` }))),
+					list.items.map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` })),
 				);
 			});
 		this.productSearch.next('');
 		const id = this.id();
 		const from = this.route.snapshot.queryParamMap.get('from');
+		this.waiting.set(!!(id ?? from));
 		if (id) void this.load(id, false);
 		else if (from) void this.load(from, true);
-	}
-
-	private chosenProducts(): string[] {
-		const d = this.draft();
-		return [...(d.scope.kind === 'products' ? d.scope.productIds : []), ...d.excludedProductIds];
-	}
-
-	private keepChosen(rows: Select2Data): Select2Data {
-		const seen = new Set(rows.map((row) => String((row as { value: unknown }).value)));
-		const extra = [...new Set(this.chosenProducts())]
-			.filter((id) => !seen.has(id))
-			.map((id) => ({ value: id, label: this.names().get(id) ?? id }));
-		return [...extra, ...rows];
 	}
 
 	/** Edit loads the coupon; Duplicate loads a copy with an empty code and no days, switched off. */
@@ -294,7 +286,7 @@ export class CouponBuilder {
 				...(copy ? { code: '', validFrom: null, validUntil: null } : {}),
 			});
 			if (!copy) this.saved.set(coupon);
-			this.productOptions.update((rows) => this.keepChosen(rows));
+			this.waiting.set(false);
 		} catch (error) {
 			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
 		}
@@ -336,7 +328,10 @@ export class CouponBuilder {
 	setScopeIds(event: Select2UpdateEvent): void {
 		const scope = this.draft().scope;
 		if (scope.kind === 'categories') this.patch({ scope: { ...scope, categoryIds: this.ids(event) as [string] } });
-		if (scope.kind === 'products') this.patch({ scope: { ...scope, productIds: this.ids(event) as [string] } });
+	}
+
+	setScopeProducts(ids: readonly string[]): void {
+		this.patch({ scope: { kind: 'products', productIds: [...ids] as [string] } });
 	}
 
 	setScopeTags(ids: string[]): void {
@@ -354,7 +349,6 @@ export class CouponBuilder {
 	}
 
 	setAudience(kind: CouponWrite['audience']['kind']): void {
-		this.buyerOptions.set([]);
 		if (kind === 'customers') this.patch({ audience: { kind, customerIds: [] as unknown as [string] } });
 		// A business has no offer switches: the "only for customers who get our offers" choice is hidden and cleared.
 		else if (kind === 'businesses')
@@ -379,32 +373,11 @@ export class CouponBuilder {
 				: [];
 	}
 
-	setAudienceIds(event: Select2UpdateEvent): void {
+	setAudienceIds(ids: readonly string[]): void {
 		const audience = this.draft().audience;
-		if (audience.kind === 'customers')
-			this.patch({ audience: { ...audience, customerIds: this.ids(event) as [string] } });
+		if (audience.kind === 'customers') this.patch({ audience: { ...audience, customerIds: [...ids] as [string] } });
 		if (audience.kind === 'businesses')
-			this.patch({ audience: { ...audience, businessIds: this.ids(event) as [string] } });
-	}
-
-	/** Customers by name, phone or email; businesses by name, phone or GSTIN (the Create order searches). */
-	async searchBuyers(event: Select2SearchEvent): Promise<void> {
-		const q = event.search.trim();
-		if (!q) return;
-		const kind = this.draft().audience.kind;
-		const rows =
-			kind === 'businesses'
-				? (await firstValueFrom(this.orders.searchBusinesses(q))).map((row) => ({
-						value: row.id,
-						label: row.tradeName || row.legalName,
-					}))
-				: (await firstValueFrom(this.orders.searchCustomers(q))).map((row) => ({
-						value: row.id,
-						label: row.name,
-					}));
-		const chosen = new Set(this.audienceIds());
-		const kept = this.buyerOptions().filter((row) => chosen.has(String((row as { value: unknown }).value)));
-		this.buyerOptions.set([...kept, ...rows.filter((row) => !chosen.has(row.value))]);
+			this.patch({ audience: { ...audience, businessIds: [...ids] as [string] } });
 	}
 
 	searchProducts(event: Select2SearchEvent): void {
@@ -456,6 +429,7 @@ export class CouponBuilder {
 		const d = this.draft();
 		return (
 			!this.saving() &&
+			!this.waiting() &&
 			/^[A-Z0-9][A-Z0-9-]{2,23}$/.test(d.code) &&
 			!!d.title.trim() &&
 			(d.channels.shop || d.channels.admin) &&

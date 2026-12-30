@@ -3,7 +3,7 @@ title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money, the payment cards and the order date, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open order date keyed later orderedOn place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts
@@ -200,8 +200,8 @@ All routes need `order.create` unless said otherwise. Routes that price or read 
 
 | Method and path                               | Place mark             | What it does                                                                                                                       |
 | --------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/orders/customers`                 | Not place-bound        | Shop customers by name, phone or email (`q`, `limit` up to 25).                                                                    |
-| `GET /admin/businesses/buyers`                | Not place-bound        | Businesses that buy from the shop, by name, phone or GSTIN.                                                                        |
+| `GET /admin/orders/customers`                 | Not place-bound        | Shop customers by name, phone or email (`q`, `limit` up to 25), or the names of up to 50 saved ones (`ids`).                       |
+| `GET /admin/businesses/buyers`                | Not place-bound        | Businesses that buy from the shop, by name, phone or GSTIN (`q`, `limit` up to 25), or the names of up to 50 saved ones (`ids`).   |
 | `GET /admin/orders/cards`                     | Named, `act`, optional | Product cards priced for the buyer (`q`, `categoryId`, `businessId`, `currency`, `page`, `pageSize` up to 60, `at` for a counter). |
 | `GET /admin/orders/cards/:productId/variants` | Named, `act`, optional | A product's variants priced for the buyer.                                                                                         |
 | `GET /admin/orders/cards/:productId/stock`    | Named, `act`, optional | The card's stock in every location.                                                                                                |

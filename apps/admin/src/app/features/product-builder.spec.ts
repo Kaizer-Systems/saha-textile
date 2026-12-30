@@ -392,11 +392,13 @@ describe('OptionGroups', () => {
 	});
 
 	it('titles a group, offers only named visible values, and flags the unnamed', () => {
-		const page = render();
+		const page = render([group()]);
 		expect(page.title(group())).toBe('লাল');
 		expect(page.title(group({ label: {} }))).toBe('color');
-		expect(page.valueOptions(group())).toEqual([{ value: 'red', label: 'লাল' }]);
-		expect(page.valueOptions(group({ attributeCode: 'none' }))).toEqual([]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
+		// An attribute that is no longer there offers nothing, and says nothing about the values picked from it.
+		page.groups.set([group({ attributeCode: 'none' })]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
 		expect(page.picked(group())).toEqual(['red']);
 		const unnamed = group({ terms: [{ code: 'blue', label: { en: 'Blue' } }] });
 		expect(page.unnamed(unnamed)).toHaveLength(1);

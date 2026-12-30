@@ -7,7 +7,6 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
-import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 
@@ -39,7 +38,6 @@ function builder() {
 			},
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
 			{ provide: CouponsGateway, useValue: { get: vi.fn(), save: vi.fn(), tryIt: vi.fn() } },
-			{ provide: OrdersGateway, useValue: {} },
 			{ provide: ProductService, useValue: { getCatalogProducts: () => of({ items: [] }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { PostalAddressInput } from './address-book';
+import { BuyerSearchQuery } from './business';
 import { CartAddonValue, CartViewChild } from './cart';
 import { FreePick } from './free-with';
 import { BundleChoice } from './product-bundle';
@@ -441,11 +442,8 @@ export const AdminOrderBuyerQuery = z.object({
 });
 export type AdminOrderBuyerQuery = z.infer<typeof AdminOrderBuyerQuery>;
 
-/** The shop-customer picker on Create order: found by name, phone or email (owner, 2026-11-20). */
-export const CustomerBuyerQuery = z.object({
-	q: z.string().trim().min(1).max(100),
-	limit: z.coerce.number().int().min(1).max(25).default(10),
-});
+/** The shop-customer picker on Create order: found by name, phone or email (owner, 2026-11-20), or named by `ids`. */
+export const CustomerBuyerQuery = BuyerSearchQuery;
 export type CustomerBuyerQuery = z.infer<typeof CustomerBuyerQuery>;
 
 /** How the admin checkout takes the money (ck01–ck08). */

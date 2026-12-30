@@ -18,6 +18,7 @@ import {
 	type AdminOrderCreate,
 	type AppliedCoupon,
 	type Business,
+	type BuyerName,
 	type CouponOption,
 	type CouponTryRequest,
 	type CouponTryResult,
@@ -239,14 +240,30 @@ export class AdminOrderCreateService {
 		return this.orderMoney ? (await this.orderMoney.moneyOf(order)).money.heldINR : left.amountINR;
 	}
 
+	private customerName(customer: Customer): string {
+		return customer.displayName?.trim() || customer.email || customer.phone || customer.id;
+	}
+
+	private canOrder(customer: Customer): boolean {
+		return customer.status === 'active' || customer.status === 'pending';
+	}
+
+	/** What the customers a form has saved are called now: the ones the search offers, and nothing but the name. */
+	async customerNames(ids: readonly string[]): Promise<BuyerName[]> {
+		const found = await this.customers.findManyByIds(ids);
+		return found
+			.filter((customer) => this.canOrder(customer))
+			.map((customer) => ({ id: customer.id, name: this.customerName(customer) }));
+	}
+
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
 	async searchCustomers(q: string, limit: number): Promise<CustomerBuyerOption[]> {
 		const page = await this.customers.list({ q, page: 1, pageSize: limit });
 		return page.items
-			.filter((customer) => customer.status === 'active' || customer.status === 'pending')
+			.filter((customer) => this.canOrder(customer))
 			.map((customer) => ({
 				id: customer.id,
-				name: customer.displayName?.trim() || customer.email || customer.phone || customer.id,
+				name: this.customerName(customer),
 				email: customer.email,
 				phone: customer.phone,
 				addressCount: customer.addresses.length,

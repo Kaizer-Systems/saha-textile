@@ -374,6 +374,8 @@ export interface BusinessRepository {
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;
+	/** Those of these ids the picker would offer. */
+	buyersByIds(ids: readonly string[]): Promise<Business[]>;
 	save(business: Business, expectedRevision: number | null, context?: TransactionContext): Promise<Business>;
 	countByZone(zoneId: string): Promise<number>;
 }

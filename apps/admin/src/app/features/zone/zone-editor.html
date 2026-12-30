@@ -179,17 +179,12 @@
 							<div class="srb-line">
 								<span class="srb-kw">{{ 'zone_for' | transloco }}</span>
 								<div class="flex-grow-1">
-									<select2
-										class="custom-select"
-										[data]="productOptions()"
-										[value]="productIdsOf(rule)"
-										[multiple]="true"
-										[customSearchEnabled]="true"
-										[disabled]="readOnly()"
-										[placeholder]="'zone_pick_products' | transloco"
-										[noResultMessage]="'no_data_found' | transloco"
-										(search)="searchProducts($event)"
-										(update)="setProducts(rule, $event)"
+									<app-pick-box
+										[boxId]="'zone_products_' + rule.id"
+										[chosen]="productIdsOf(rule)"
+										[locked]="readOnly()"
+										[placeholder]="'zone_pick_products'"
+										(chosenChange)="setProducts(rule, $event)"
 									/>
 								</div>
 							</div>

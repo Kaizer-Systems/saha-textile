@@ -4,7 +4,7 @@ wide: true
 description: Attributes and their values, the reusable lists that product options are picked from, with the attribute form, default role and style, hiding a value, how a renamed value reaches the products that use it, and the routes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: attributes attribute values colour size fabric default role style swatch use as a filter hide value search words option groups
 source_of_truth:
     - apps/admin/src/app/features/attribute
@@ -64,6 +64,7 @@ Each value has:
 - The attribute's name and each value's name, in every language, are copied onto every product that uses them, and each of those products is sent to search again. The copy is written during the request, and changes the names alone: whatever somebody else saves to such a product at the same moment stays.
 - A product's own choices for the group (its role, its look, its swatch pictures, its prices, its picked values) are left as they are.
 - A value that a product uses cannot be removed: the save is refused and names the values to hide instead.
+- A hidden value keeps its chip on the product form, marked as hidden, until someone takes it out there. Taking out a value of a variation switches its variant off, whatever stock it has; to sell that stock again, add the value back and set the variant to Available.
 - A default swatch picture that the save replaces is deleted once nothing uses it, when it was a swatch cut.
 
 An attribute that any product uses cannot be deleted.

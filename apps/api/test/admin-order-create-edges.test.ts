@@ -164,6 +164,7 @@ function harness(options: Options = {}) {
 						}
 					: null,
 			list: async () => ({ items: options.customers ?? [], meta: {} }),
+			findManyByIds: async () => options.customers ?? [],
 		} as never,
 		{ balance: async () => 0, append: async () => undefined } as never,
 		{
@@ -220,6 +221,21 @@ describe('create order: the remaining cases', () => {
 			customers: [{ id: 'cus_9', displayName: '  ', email: null, phone: null, status: 'active', addresses: [] }],
 		});
 		expect((await svc.searchCustomers('', 10))[0]?.name).toBe('cus_9');
+	});
+
+	it('names the customers a form has saved, the ones the picker offers, and gives nothing else of them', async () => {
+		const person = { email: 'asha@example.test', phone: '+91 9831122334', addresses: [] };
+		const { svc } = harness({
+			customers: [
+				{ ...person, id: 'cus_1', displayName: 'Asha Sen', status: 'active' },
+				{ ...person, id: 'cus_2', displayName: 'Ria Dey', status: 'pending' },
+				{ ...person, id: 'cus_3', displayName: 'Mou Das', status: 'disabled' },
+			],
+		});
+		expect(await svc.customerNames(['cus_1', 'cus_2', 'cus_3', 'cus_gone'])).toEqual([
+			{ id: 'cus_1', name: 'Asha Sen' },
+			{ id: 'cus_2', name: 'Ria Dey' },
+		]);
 	});
 
 	it('lists usable coupons by what they would take off, delivery included, refused ones last', async () => {

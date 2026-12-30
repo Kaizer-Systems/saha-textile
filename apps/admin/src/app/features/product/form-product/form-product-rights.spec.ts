@@ -25,9 +25,6 @@ import { FormProduct } from './form-product';
  */
 
 const h = vi.hoisted(() => ({ sees: [] as (() => boolean)[] }));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: () => undefined }),
-}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: () => undefined }),
 }));

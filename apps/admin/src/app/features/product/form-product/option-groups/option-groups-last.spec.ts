@@ -81,7 +81,7 @@ function mount(groups: ProductOptionGroup[], result: Promise<unknown> = Promise.
 	fixture.componentRef.setInput('locale', 'bn');
 	fixture.detectChanges();
 	TestBed.tick();
-	return { page: fixture.componentInstance, modals, media, start };
+	return { page: fixture.componentInstance, fixture, modals, media, start };
 }
 
 describe('the base value of an add-on group', () => {
@@ -119,6 +119,13 @@ describe('OptionGroups: the last cases', () => {
 		expect(media.get).toHaveBeenCalledWith('gone');
 		expect(page.tiles().has('gone')).toBe(false);
 		expect(page.termLabel(term('plain', { label: {} }))).toBe('plain');
+	});
+
+	it('keeps a value without any name on the list by its code, and says when Settings has it no more', () => {
+		const { page, fixture } = mount([group([term('plain', { label: {} })])]);
+		expect(page.valueOptions()[0]?.map((row) => row.label)).toEqual(['option_value_off_list', 'লাল']);
+		fixture.componentRef.setInput('definitions', []);
+		expect(page.valueOptions()[0]).toEqual([{ value: 'plain', label: 'plain' }]);
 	});
 
 	it('a picked value brings its cut picture with the cut’s own version', () => {

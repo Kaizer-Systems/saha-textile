@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -176,6 +176,8 @@ A business holds at least one of the two roles; a save with neither is refused (
 The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API
+
+`GET /admin/businesses/buyers` finds buyers by what is typed (`q`), or answers the `id` and name of up to 50 a form has saved (`ids`): only businesses that are active and buy from the shop.
 
 | Method and path                                                                    | Permission                         |
 | ---------------------------------------------------------------------------------- | ---------------------------------- |

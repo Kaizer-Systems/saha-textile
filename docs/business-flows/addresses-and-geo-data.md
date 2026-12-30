@@ -3,7 +3,7 @@ title: Addresses and country data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts

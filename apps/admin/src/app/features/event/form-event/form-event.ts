@@ -19,6 +19,7 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { PickNames, type PickRow } from '@core/picks/pick-names';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
@@ -38,6 +39,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
 
 import { istLabel } from '../events';
 
@@ -139,9 +141,11 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		DateBox,
 		ConfirmationModal,
 		HasPermissionDirective,
+		PickBox,
 		TagBox,
 		TranslocoModule,
 	],
+	providers: [PickNames],
 })
 export class FormEvent {
 	/** The most popup pictures the picker lets the field hold. */
@@ -155,6 +159,7 @@ export class FormEvent {
 	private queryClient = inject(QueryClient);
 	private modal = inject(NgbModal);
 	private media = inject(MediaGateway);
+	private picks = inject(PickNames);
 	private page = inject<Document>(DOCUMENT);
 	readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 	/** The message's rich editor, as on the blog form. Browser only. */
@@ -181,6 +186,8 @@ export class FormEvent {
 	active = 'general';
 	readonly type = signal<ShopEventType>('sale');
 	readonly event = signal<ShopEvent | null>(null);
+	/** The event this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
+	readonly waiting = signal(false);
 	readonly review = signal<ShopEventReview | null>(null);
 	readonly problems = signal<ShopEventProblem[]>([]);
 	readonly locales = inject(ActiveLanguages).list();
@@ -203,10 +210,10 @@ export class FormEvent {
 	readonly saleProducts = signal<SaleProductLine[]>([]);
 	/** The sets switch: off (the default) leaves every set at its own price. */
 	readonly saleIncludeSets = signal(false);
-	/** Product titles seen so far, from searches and Review. */
+	/** Product titles as Review gives them. */
 	private readonly titles = signal(new Map<string, string>());
-
-	readonly productOptions = signal<Select2Data>([]);
+	/** A launch offers what is not on the shop yet. */
+	readonly notLive = (row: PickRow): boolean => row.product?.status !== 'live';
 
 	// "Link to".
 	/** The admin's language file; the pickers' labels are read again once it has loaded. */
@@ -268,6 +275,7 @@ export class FormEvent {
 			.pipe(
 				switchMap((params) => {
 					if (params['type'] === 'launch' || params['type'] === 'sale') this.type.set(params['type']);
+					this.waiting.set(!!params['id']);
 					return params['id'] ? this.events.get(params['id']) : of(null);
 				}),
 				takeUntil(this.destroy$),
@@ -283,9 +291,6 @@ export class FormEvent {
 				takeUntil(this.destroy$),
 			)
 			.subscribe((list) => {
-				const titles = new Map(this.titles());
-				for (const row of list.items) titles.set(row.id, `${row.title} · ${row.sku}`);
-				this.titles.set(titles);
 				const saved = this.form.controls.link_href.value;
 				const links = list.items.map((row) => ({
 					value: `/product/${row.slug}`,
@@ -295,21 +300,13 @@ export class FormEvent {
 					links.unshift({ value: saved, label: saved });
 				}
 				this.productLinks.set(links);
-				this.productOptions.set(
-					list.items
-						.filter((row) => this.type() === 'sale' || row.status !== 'live')
-						.map((row) => ({
-							value: row.id,
-							label: `${row.title} · ${row.sku}`,
-							data: { name: row.title },
-						})),
-				);
 			});
 		this.search$.next('');
 	}
 
 	private load(event: ShopEvent) {
 		this.event.set(event);
+		this.waiting.set(false);
 		this.type.set(event.type);
 		this.form.patchValue({
 			name: event.name,
@@ -339,6 +336,7 @@ export class FormEvent {
 		this.saleTags.set(event.sale.tags);
 		for (const line of event.sale.tags) this.countTag(line.tagId);
 		this.saleProducts.set(event.sale.products);
+		this.picks.need('product', [...event.sale.products.map((line) => line.productId), ...event.launch.productIds]);
 		this.saleIncludeSets.set(event.sale.includeSets ?? false);
 		// Fetched together from the library so the pictures keep their slide order, as on the
 		// store form; one deleted since is left out.
@@ -407,8 +405,9 @@ export class FormEvent {
 			.subscribe(({ products }) => this.tagCounts.update((all) => ({ ...all, [tagId]: products.length })));
 	}
 
+	/** A product's name and SKU; one that is gone, or that could not be read, says so. */
 	productName(id: string): string {
-		return this.titles().get(id) ?? id;
+		return this.titles().get(id) ?? this.picks.nameOf('product', id);
 	}
 
 	istText(local: string): string {
@@ -474,9 +473,8 @@ export class FormEvent {
 		this.launchCategoryIds.set(ids.map(String));
 	}
 
-	pickLaunchProducts(event: Select2UpdateEvent) {
-		const ids = Array.isArray(event.value) ? event.value.map(String) : [];
-		this.launchProductIds.set(ids);
+	pickLaunchProducts(ids: readonly string[]) {
+		this.launchProductIds.set([...ids]);
 	}
 
 	toggleHeld(productId: string, held: boolean) {
@@ -519,8 +517,8 @@ export class FormEvent {
 	 */
 	readonly saleCategoryIds = computed(() => this.saleCategories().map((line) => line.categoryId));
 
-	pickSaleProducts(event: Select2UpdateEvent) {
-		const wanted = Array.isArray(event.value) ? event.value.map(String) : [];
+	/** As for categories: every product already in the sale keeps its rule. */
+	pickSaleProducts(wanted: readonly string[]) {
 		const kept = this.saleProducts().filter((line) => wanted.includes(line.productId));
 		const added = wanted
 			.filter((id) => !kept.some((line) => line.productId === id))
@@ -722,7 +720,7 @@ export class FormEvent {
 	}
 
 	submit() {
-		if (this.readOnly()) return;
+		if (this.readOnly() || this.waiting()) return;
 		if (!this.form.controls.name.value.trim()) {
 			this.active = 'general';
 			this.form.controls.name.setErrors({ required: true });

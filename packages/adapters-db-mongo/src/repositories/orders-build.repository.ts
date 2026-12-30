@@ -1245,6 +1245,9 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 	});
 }
 
+/** A business Create order offers: there, switched on, and a buyer. */
+const BUYS_FROM_US = { deletedAt: null, active: { $ne: false }, 'roles.customer': { $type: 'object' } } as const;
+
 export class MongoBusinessRepository implements BusinessRepository {
 	async findById(id: string): Promise<Business | null> {
 		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null }).lean<OrdersBuildDoc>().exec();
@@ -1318,14 +1321,16 @@ export class MongoBusinessRepository implements BusinessRepository {
 				{ 'contacts.mobile.number': new RegExp(escapeRegex(digits)) },
 			);
 		}
-		const docs = await SupplierModel.find({
-			deletedAt: null,
-			active: { $ne: false },
-			'roles.customer': { $type: 'object' },
-			$or: or,
-		})
+		const docs = await SupplierModel.find({ ...BUYS_FROM_US, $or: or })
 			.sort({ legalName: 1 })
 			.limit(limit)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map(toBusiness);
+	}
+
+	async buyersByIds(ids: readonly string[]): Promise<Business[]> {
+		const docs = await SupplierModel.find({ ...BUYS_FROM_US, _id: { $in: [...ids] } })
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map(toBusiness);

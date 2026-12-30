@@ -41,6 +41,7 @@ import {
 	injectCommissionWhereQuery,
 } from '@core/commission/commission.gateway';
 import { commissionPlainWords } from '@core/commission/plain-words';
+import { PickNames } from '@core/picks/pick-names';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
@@ -104,7 +105,7 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 	// The builder's block layout is the shipping rule builder's own stylesheet: one look for both (decision S1).
 	styleUrls: ['../../shipping/builder/rule-builder.scss'],
 	// The products and sale events its conditions pick from: one list source for this page's blocks.
-	providers: [CommissionPicks],
+	providers: [PickNames, CommissionPicks],
 	imports: [
 		DateBox,
 		FormFields,

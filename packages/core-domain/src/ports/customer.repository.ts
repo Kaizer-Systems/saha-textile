@@ -61,6 +61,8 @@ export type SignInAddressChange = {
  */
 export interface CustomerRepository {
 	findById(id: string): Promise<Customer | null>;
+	/** Those of these ids that are not deleted, whatever else their status is. */
+	findManyByIds(ids: readonly string[]): Promise<Customer[]>;
 	findByEmail(email: string): Promise<Customer | null>;
 	/**
 	 * Resolves a customer by phone number.

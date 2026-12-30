@@ -8,7 +8,6 @@ import { Select2 } from 'ng-select2-component';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
-import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
@@ -45,7 +44,7 @@ describe('a coupon tried on cloth', () => {
 			providers: [
 				provideRouter([]),
 				provideTanStackQuery(new QueryClient()),
-				...[CouponsGateway, OrdersGateway, ProductService, NotificationService].map((provide) => ({
+				...[CouponsGateway, ProductService, NotificationService].map((provide) => ({
 					provide,
 					useValue: {},
 				})),

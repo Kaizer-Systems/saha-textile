@@ -250,29 +250,21 @@
 													(changed)="setScopeTags($event)"
 												/>
 												} @else if (d.scope.kind === 'products') {
-												<select2
-													class="custom-select mb-3"
-													[data]="productOptions()"
-													[value]="scopeIds()"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="'zone_pick_products' | transloco"
-													[noResultMessage]="'no_data_found' | transloco"
-													(search)="searchProducts($event)"
-													(update)="setScopeIds($event)"
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_products'"
+													[chosen]="scopeIds()"
+													[placeholder]="'zone_pick_products'"
+													(chosenChange)="setScopeProducts($event)"
 												/>
 												}
 												<label class="form-label">{{ 'cpn_left_out' | transloco }}</label>
-												<select2
-													class="custom-select mb-3"
-													[data]="productOptions()"
-													[value]="d.excludedProductIds"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="'zone_pick_products' | transloco"
-													[noResultMessage]="'no_data_found' | transloco"
-													(search)="searchProducts($event)"
-													(update)="patch({ excludedProductIds: ids($event) })"
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_left_out'"
+													[chosen]="d.excludedProductIds"
+													[placeholder]="'zone_pick_products'"
+													(chosenChange)="patch({ excludedProductIds: [...$event] })"
 												/>
 												<p class="help-text mt-n2 mb-3">
 													{{ 'cpn_left_out_help' | transloco }}
@@ -356,16 +348,15 @@
 												</div>
 												@if (d.audience.kind === 'customers' || d.audience.kind ===
 												'businesses') {
-												<select2
-													class="custom-select mb-3"
-													[data]="buyerOptions()"
-													[value]="audienceIds()"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="(d.audience.kind === 'customers' ? 'ord_find_customer' : 'ord_find_business') | transloco"
-													[noResultMessage]="'ord_no_buyer_found' | transloco"
-													(search)="searchBuyers($event)"
-													(update)="setAudienceIds($event)"
+												<!-- Customers by name, phone or email; businesses by name, phone or GSTIN (the Create order searches). -->
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_buyers'"
+													[kind]="d.audience.kind === 'customers' ? 'customer' : 'business'"
+													[chosen]="audienceIds()"
+													[placeholder]="d.audience.kind === 'customers' ? 'ord_find_customer' : 'ord_find_business'"
+													[nothing]="'ord_no_buyer_found'"
+													(chosenChange)="setAudienceIds($event)"
 												/>
 												}
 												<!-- Consent brief: a business has no offer switches, so the choice is hidden for it. -->

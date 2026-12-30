@@ -61,6 +61,7 @@ function setup(options: Setup = {}) {
 				counts: { customer: 1 },
 			}),
 			searchBuyers: async () => options.found ?? [],
+			buyersByIds: async () => options.found ?? [],
 		} as never,
 		{
 			balance: async () => 0,
@@ -131,6 +132,24 @@ describe('businesses: the last cases', () => {
 				phone: '+91 9830012345',
 				zone: { id: 'zone_retail', code: 'RETAIL', name: 'Retail' },
 			}),
+		]);
+	});
+
+	it('names the businesses a form has saved as the picker does, and gives nothing else of them', async () => {
+		const { service } = setup({
+			found: [
+				{
+					id: 'biz_1',
+					legalName: 'Nila Textiles Private Limited',
+					tradeName: 'Nila',
+					gstin: '19AAAAA0000A1ZZ',
+				},
+				{ id: 'biz_2', legalName: 'Loom House', tradeName: '' },
+			],
+		});
+		expect(await service.buyerNames(['biz_1', 'biz_2', 'biz_gone'])).toEqual([
+			{ id: 'biz_1', name: 'Nila' },
+			{ id: 'biz_2', name: 'Loom House' },
 		]);
 	});
 

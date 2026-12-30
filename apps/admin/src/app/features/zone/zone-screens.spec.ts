@@ -1,4 +1,4 @@
-import { signal, type Type } from '@angular/core';
+import { type Provider, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { AuthStore } from '@core/state/auth.store';
 import {
 	conditionWords,
@@ -55,10 +56,10 @@ vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => h
 const t = (key: string, params?: Record<string, unknown>) =>
 	key === 'zone_trace_unknown' ? key : params ? `${key}(${Object.values(params).join('|')})` : key;
 
-const bare = <T>(type: Type<T>, providers: unknown[] = []) => {
+const bare = <T>(type: Type<T>, providers: unknown[] = [], own: Provider[] = []) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({ providers: providers as never[] });
-	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(type, { set: { imports: [], template: '', providers: own } });
 	return TestBed.createComponent(type);
 };
 
@@ -99,20 +100,25 @@ function editor(options: { id?: string | null; permissions?: string[]; zone?: Pr
 	const router = { navigate: vi.fn(async () => true) };
 	const queryClient = { invalidateQueries: vi.fn(async () => undefined) };
 	const permissions = signal(options.permissions ?? ['price_zone.edit', 'price_zone.create', 'stock.cost']);
-	const fixture = bare(ZoneEditor, [
-		{
-			provide: ActivatedRoute,
-			useValue: { snapshot: { paramMap: { get: () => (options.id === undefined ? 'zone_1' : options.id) } } },
-		},
-		{ provide: Router, useValue: router },
-		{ provide: ZonesGateway, useValue: gateway },
-		{ provide: ProductService, useValue: products },
-		{ provide: NotificationService, useValue: notifier },
-		{ provide: TranslocoService, useValue: { translate: t } },
-		{ provide: QueryClient, useValue: queryClient },
-		{ provide: AuthStore, useValue: { permissions } },
-	]);
-	return { c: fixture.componentInstance, gateway, products, notifier, router, queryClient, permissions };
+	const names = namesKnown();
+	const fixture = bare(
+		ZoneEditor,
+		[
+			{
+				provide: ActivatedRoute,
+				useValue: { snapshot: { paramMap: { get: () => (options.id === undefined ? 'zone_1' : options.id) } } },
+			},
+			{ provide: Router, useValue: router },
+			{ provide: ZonesGateway, useValue: gateway },
+			{ provide: ProductService, useValue: products },
+			{ provide: NotificationService, useValue: notifier },
+			{ provide: TranslocoService, useValue: { translate: t } },
+			{ provide: QueryClient, useValue: queryClient },
+			{ provide: AuthStore, useValue: { permissions } },
+		],
+		[names],
+	);
+	return { c: fixture.componentInstance, names, gateway, products, notifier, router, queryClient, permissions };
 }
 
 const settle = async () => {
@@ -153,24 +159,23 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		expect(c.categoryOptions()).toHaveLength(3);
 		await vi.advanceTimersByTimeAsync(300);
 		expect(products.getCatalogProducts).toHaveBeenCalledWith({ search: '', pageSize: 15 });
-		expect(c.productNames().get('p1')).toBe('Silk · S-1');
+		expect(c.productOptions()[0]).toEqual({ value: 'p1', label: 'Silk · S-1' });
 		c.searchProducts({ search: 'cot' } as never);
 		await vi.advanceTimersByTimeAsync(300);
 		expect(products.getCatalogProducts).toHaveBeenLastCalledWith({ search: 'cot', pageSize: 15 });
 	});
 
-	it('keeps chosen products in the list, named when known', async () => {
-		const { c } = editor({ zone: zone({ rules: [productRule(['p1', 'p9']), newZoneRule('allProducts')] }) });
+	it('names the products of its rules and of their conditions in the plain words, and asks for those names', async () => {
+		const asks = (id: string) => ({ ...newZoneCondition(), field: 'line.productId', op: 'isOneOf', value: [id] });
+		const when = { ...newZoneGroup(), items: [asks('p5'), { ...newZoneGroup(), items: [asks('p6')] }] };
+		const rules = [productRule(['p1', 'p9'], { when } as never), newZoneRule('allProducts')];
+		const { c, names } = editor({ zone: zone({ rules }) });
 		await settle();
-		expect(c.productOptions()).toEqual([
-			{ value: 'p1', label: 'p1' },
-			{ value: 'p9', label: 'p9' },
-		]);
-		await vi.advanceTimersByTimeAsync(300);
-		const options = c.productOptions() as Array<{ value: string; label: string }>;
-		expect(options[0]).toEqual({ value: 'p9', label: 'p9' });
-		expect(options.filter((row) => row.value === 'p1')).toEqual([{ value: 'p1', label: 'Silk · S-1' }]);
+		TestBed.tick();
+		expect(names.need).toHaveBeenLastCalledWith('product', ['p1', 'p9', 'p5', 'p6']);
 		expect(c.words()[0]?.text).toContain('zone_words_scope_products(2)');
+		expect(c.words()[0]?.text).toContain('name of p5');
+		expect(c.words()[0]?.text).toContain('name of p6');
 	});
 
 	it('starts empty for a new zone', async () => {
@@ -241,9 +246,9 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		expect(allTier()).toEqual([before[1], before[0]]);
 		c.addConditions(product);
 		expect(c.rules().find((rule) => rule.id === product.id)?.when?.kind).toBe('group');
-		c.setProducts(product, { value: ['p1', 2] } as never);
+		c.setProducts(product, ['p1', '2']);
 		expect(c.productIdsOf(c.rules().find((rule) => rule.id === product.id) as ZoneRule)).toEqual(['p1', '2']);
-		c.setProducts(product, { value: 'p1' } as never);
+		c.setProducts(product, []);
 		expect(c.productIdsOf(c.rules().find((rule) => rule.id === product.id) as ZoneRule)).toEqual([]);
 		expect(c.productIdsOf(all)).toEqual([]);
 		c.setCategories(category, { value: ['1'] } as never);
@@ -302,7 +307,7 @@ describe('the zone editor (DEC-B2B-ZONES)', () => {
 		]);
 		const words = c.words().map((row) => row.text);
 		expect(words).toHaveLength(4);
-		expect(words[3]).toContain('Silk, Silk · S-1, zz');
+		expect(words[3]).toContain('Silk, name of p1, zz');
 		expect(words[2]).toContain('zone_words_scope_categories(Silk)');
 		expect(c.toLocal(null)).toBe('');
 		expect(c.fromLocal('')).toBeNull();

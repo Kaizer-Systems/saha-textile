@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { refusedByCode, refusedStep } from '@core/accounts/refused-screen.testing';
 import { SAID_REFUSALS } from '@shared/util/said-refusals';
 
-import bn from '../../../../public/assets/i18n/bn.json';
 import { ErrorService, codedRefusalKey } from './error.service';
+import bn from '../../../../public/assets/i18n/bn.json';
 
 const refused = (code: string, params?: Record<string, string | number>) => ({
 	error: { error: { code: 'validation_failed', issues: [{ code, message: 'In English', path: ['x'], params }] } },

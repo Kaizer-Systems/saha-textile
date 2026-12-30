@@ -1,4 +1,11 @@
-import type { BannerArrangement, PageSection, PiecePicture, SectionType } from '@saha-textile/contracts';
+import type {
+	AdminLayoutView,
+	BannerArrangement,
+	PageSection,
+	PiecePicture,
+	RowNote,
+	SectionType,
+} from '@saha-textile/contracts';
 
 /*
  * The admin reads `@saha-textile/contracts` for types only (its CommonJS build does not load in the browser), so the
@@ -149,6 +156,19 @@ export function removeSection(sections: readonly PageSection[], id: string): Pag
 /** Replaces one section. Every value the forms offer is a choice or a clamped number; the API checks it again. */
 export function replaceSection(sections: readonly PageSection[], section: PageSection): PageSection[] {
 	return sections.map((candidate) => (candidate.id === section.id ? section : candidate));
+}
+
+/**
+ * What the API said of a product row at the last save (brief FX-12), while the row on screen still asks for the same
+ * products: a changed row waits for its own save, so a note never speaks of what was there before.
+ */
+export function rowNoteFor(section: PageSection | null, view: AdminLayoutView | null): RowNote | null {
+	const note = view?.rowNotes?.find((candidate) => candidate.sectionId === section?.id);
+	const saved = view?.draft?.sections.find((candidate) => candidate.id === section?.id);
+	if (!note || section?.type !== 'product_row' || saved?.type !== 'product_row' || section.hidden) return null;
+	const asks = (row: Extract<PageSection, { type: 'product_row' }>) =>
+		JSON.stringify([row.source, row.sourceIds, row.leaveOutSoldOut]);
+	return asks(section) === asks(saved) ? note : null;
 }
 
 /** A new picture for a piece: the photo and the version chosen in the picker, everything else at its default. */

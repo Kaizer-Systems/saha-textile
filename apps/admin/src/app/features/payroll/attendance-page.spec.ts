@@ -930,6 +930,12 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 				h.find('#att_blocker_closed_2026-11-27') === null,
 				h.find('#att_blocker_everyone_2026-11-27') === null,
 			]).toEqual([false, false]);
+			// The day's buttons wrap on a phone and a tablet, and keep to one row on a desktop.
+			const row = h.find('#att_blocker_everyone_2026-11-27')?.parentElement;
+			expect([row?.classList.contains('flex-wrap'), row?.classList.contains('flex-xl-nowrap')]).toEqual([
+				true,
+				true,
+			]);
 			h.find<HTMLButtonElement>('#att_view_calendar')?.click();
 			await h.settle();
 			// K A: the Calendar view is the organisation calendar; the month-end notes stay with the days.

@@ -72,7 +72,8 @@ export class AdminProductTagsController {
 	@RequirePermissions('tag.destroy')
 	@ApiOperation({
 		operationId: 'deleteProductTag',
-		summary: 'Delete a product tag and take it off its products; refused while a sale, launch or coupon uses it',
+		summary:
+			'Delete a product tag and take it off its products; refused while a sale, launch, coupon or page uses it',
 	})
 	remove(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.tags.remove(id, actor(principal));

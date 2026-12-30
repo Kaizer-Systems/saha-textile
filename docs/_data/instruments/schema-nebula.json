@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-29",
+	"lastVerified": "2026-12-30",
 	"route": "/database/schema-nebula",
 	"title": "Schema Nebula",
 	"summary": "A map of existing and planned MongoDB collections, with one star per collection.",
@@ -198,7 +198,7 @@
 			"targetAction": "refactor",
 			"owningChunks": ["F"],
 			"blockingDecisions": [],
-			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events and coupons hold the tag's id, never its name. No shop answer carries one.",
+			"purpose": "Staff-only labels that group products, such as a season or a display, with no hierarchy: a name, one of each whatever its capitals and spaces, and a description. Products, sale and launch events, coupons and the product rows of a page's layout hold the tag's id, never its name. No shop answer carries one.",
 			"source": "catalog §7.4",
 			"currentModel": "packages/adapters-db-mongo/src/models/product-tag.model.ts",
 			"references": []

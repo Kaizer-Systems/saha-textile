@@ -32,6 +32,10 @@
 	color: var(--admin-warn) !important;
 }
 
+.text-info {
+	color: var(--admin-info) !important;
+}
+
 // Yellow badges carry dark text: white on the theme's yellow and orange was below 2 : 1.
 .badge.bg-warning,
 .badge.badge-warning {

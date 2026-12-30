@@ -16,6 +16,7 @@ import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PluralPipe } from '@shared/pipes/language.pipes';
+import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { CountPage } from './count-page';
 
@@ -49,7 +50,7 @@ const came = (gainINR: number | null, units = 3) => ({
 	gainINR,
 });
 
-async function notes(lines: StockCountLine[], lang: 'en' | 'bn' = 'en') {
+async function notes(lines: StockCountLine[], lang: 'en' | 'bn' = 'en', narrow = false) {
 	const count = {
 		id: 'cnt_1',
 		number: 'SC-9',
@@ -73,6 +74,7 @@ async function notes(lines: StockCountLine[], lang: 'en' | 'bn' = 'en') {
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: 'cnt_1' }) } } },
 			{ provide: StockGateway, useValue: { count: () => of(count), places: () => of([]) } },
 			{ provide: LocationsGateway, useValue: { chip: () => of({ current: null }) } },
+			{ provide: NarrowScreen, useValue: { is: signal(narrow) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{
@@ -94,6 +96,10 @@ async function notes(lines: StockCountLine[], lang: 'en' | 'bn' = 'en') {
 	return {
 		said: [...page.querySelectorAll('.count-came-with')].map((of) => of.textContent?.replace(/\s+/g, ' ').trim()),
 		links: [...page.querySelectorAll('.count-came-with a')].map((of) => of.getAttribute('href')),
+		under: [...page.querySelectorAll('tbody td:first-child small')].map((of) => [
+			of.textContent?.replace(/\s+/g, ' ').trim(),
+			of.classList.contains('text-wrap'),
+		]),
 	};
 }
 
@@ -114,6 +120,18 @@ describe('a counted item whose bill was entered after the count', () => {
 			'12.5 m of these came with a bill entered on 26 Dec 2026, for goods of 8 Dec 2026. PE/26-27/00041',
 		]);
 	});
+
+	it.each([true, false])(
+		'wraps the line about pieces that moved after the count on a card only (%s)',
+		async (card) => {
+			const lines = [line('TANT-1', { movedAfter: -1 }), line('SILK-3', { movedAfter: 2 })];
+			const page = await notes(lines, 'en', card);
+			expect(page.under.filter(([words]) => String(words).includes('after this was counted'))).toEqual([
+				[expect.stringMatching(/^1 left stock/), card],
+				[expect.stringMatching(/^2 came into stock/), card],
+			]);
+		},
+	);
 
 	it('says it in Bengali', async () => {
 		const page = await notes([line('TANT-1', { cameWith: [came(9_000)] })], 'bn');

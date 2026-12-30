@@ -25,6 +25,19 @@
 		box-shadow: none;
 	}
 
+	// Reached with the Tab key, a button wears the ring the shop's options wear (_option-looks.scss), in the shop
+	// colour as text, which shows on dark surfaces too. The mouse never shows it.
+	&:focus-visible {
+		outline: 2px solid var(--st-accent-text);
+		outline-offset: 2px;
+	}
+
+	// Bootstrap draws a button reached with the Tab key in its `hover` colours. This one names none, so its fill was gone:
+	// Buy now stood in white words on a white page. It keeps its fill; under the cursor it looks as it always does.
+	&.bg-theme:focus-visible:not(:hover) {
+		background-color: var(--theme-color);
+	}
+
 	&:hover {
 		.icon {
 			transform: translateX(3px);
@@ -85,8 +98,9 @@
 			transition: 0.3s ease;
 		}
 
+		// The words stay white in dark mode too, where `$white` is the dark theme's charcoal (2.8 : 1 on the red).
 		&:focus-visible {
-			color: $white !important;
+			color: #ffffff !important;
 		}
 	}
 
@@ -153,6 +167,11 @@
 	color: var(--theme-color);
 	border: 1px solid var(--theme-color);
 	transition: all 0.5s ease;
+	// Reached with the Tab key it keeps its frame and its words' colour, which Bootstrap's focus rule took away.
+	&:focus-visible:not(:hover) {
+		border-color: var(--theme-color);
+		color: var(--theme-color);
+	}
 	&:hover {
 		background-color: var(--theme-color);
 		color: white;

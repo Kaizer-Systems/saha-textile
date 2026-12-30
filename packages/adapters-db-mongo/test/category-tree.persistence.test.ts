@@ -7,10 +7,12 @@ import {
 	CategoryPlacementModel,
 	InsightOrderChangeModel,
 	OrderModel,
+	ProductModel,
 } from '../src/models/index';
 import { MongoCategoryPlacementRepository } from '../src/repositories/catalog-structure.repository';
 import { MongoCategoryRepository } from '../src/repositories/category.repository';
 import { MongoInsightsRepository } from '../src/repositories/insights.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
@@ -34,6 +36,19 @@ const place = (id: string, above: string[]): CategoryPlace => ({
 	ancestors: above,
 	path: [...above, id],
 	depth: above.length,
+});
+const spot = (id: string, path: string[], isCanonical = true): Doc => ({
+	_id: id,
+	categoryId: path.at(-1),
+	parentCategoryId: path.at(-2) ?? null,
+	pathCategoryIds: path,
+	pathSlugs: path,
+	pathKey: path.join('/'),
+	pathLabel: path.join(' / '),
+	depth: path.length - 1,
+	isCanonical,
+	displayOrder: 0,
+	status: 'live',
 });
 const sold = (id: string, categoryId: string, grain = 'sales', orderId = `order_${id}`): Doc => ({
 	_id: `${grain}_${id}`,
@@ -67,6 +82,26 @@ describe.runIf(hasMongoEnv())('the category tree inside a step', () => {
 			expect(await seen(categories.tree())).toEqual(['a']);
 		});
 		expect((await categories.tree({} as never)).map((one) => one.id).sort()).toEqual(['a', 'b']);
+	});
+
+	it('reads the products and the places in the menu under a category as its step has left them', async () => {
+		await put(ProductModel as never, { _id: 'p', sku: 'p', slug: 'p', status: 'draft', categoryIds: ['b'] });
+		await put(CategoryPlacementModel as never, spot('second', ['a', 'b'], false));
+		const [products, placements] = [new MongoProductRepository(), new MongoCategoryPlacementRepository()];
+		await tx.withTransaction(async (context) => {
+			expect([await products.anyInCategory('b', context), await products.anyInCategory('a', context)]).toEqual([
+				true,
+				false,
+			]);
+			expect((await placements.listChildren('a', 'admin')).map((place) => place.id)).toEqual(['second']);
+			await products.deleteById('p');
+			await placements.deleteById('second', context);
+			expect(await products.anyInCategory('b', context)).toBe(false);
+			expect(await placements.listChildren('a', 'admin')).toEqual([]);
+		});
+		// Of any status: one ended for good is still filed there.
+		await put(ProductModel as never, { _id: 'q', sku: 'q', slug: 'q', status: 'discontinued', categoryIds: ['a'] });
+		expect(await products.anyInCategory('a')).toBe(true);
 	});
 
 	it('writes only where they stand, and lists each order that sold from them once', async () => {
@@ -107,7 +142,9 @@ describe.runIf(hasMongoEnv())('the category tree inside a step', () => {
 						.updateOne({ _id: 'a' as never }, { $set: { ancestors: ['b'] } })
 						.then(() => done(), failed);
 				});
-			await categories.hold(['a'], context);
+			// Those still there, each once, in the order asked for.
+			expect(await categories.hold(['gone', 'a', 'a'], context)).toEqual(['a']);
+			expect(await categories.hold([], context)).toEqual([]);
 		});
 		expect(runs).toBe(2);
 		expect(await stored(CategoryModel as never, 'a')).toEqual({ ...row('a', []), ancestors: ['b'], claims: 1 });
@@ -115,19 +152,6 @@ describe.runIf(hasMongoEnv())('the category tree inside a step', () => {
 
 	it('moves what stands under the main place, never a second place or what stands under that', async () => {
 		const placements = new MongoCategoryPlacementRepository();
-		const spot = (id: string, path: string[], isCanonical = true): Doc => ({
-			_id: id,
-			categoryId: path.at(-1),
-			parentCategoryId: path.at(-2) ?? null,
-			pathCategoryIds: path,
-			pathSlugs: path,
-			pathKey: path.join('/'),
-			pathLabel: path.join(' / '),
-			depth: path.length - 1,
-			isCanonical,
-			displayOrder: 0,
-			status: 'live',
-		});
 		await put(
 			CategoryPlacementModel as never,
 			spot('a', ['a']),

@@ -295,6 +295,7 @@ export class BundleAdminService {
 			lowStockThreshold: body.lowStockThreshold,
 		};
 		await this.catalog.inTransaction(async (context) => {
+			await this.catalog.holdNewCategories(product, next, context);
 			await this.products.save(next);
 			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
 			// Its low-stock line decides when the set reads as low.

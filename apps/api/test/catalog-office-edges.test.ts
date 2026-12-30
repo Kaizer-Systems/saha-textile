@@ -233,6 +233,7 @@ describe('a set whose piece has no HSN of its own', () => {
 			saveProductFaq: vi.fn(async () => undefined),
 			syncSaved: vi.fn(async () => undefined),
 			inTransaction: vi.fn(async (work: () => Promise<void>) => work()),
+			holdNewCategories: vi.fn(async () => [] as string[]),
 			changeTags: vi.fn(async () => undefined),
 			askForSets: vi.fn(async () => undefined),
 			record: vi.fn(async () => undefined),

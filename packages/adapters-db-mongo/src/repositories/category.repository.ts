@@ -45,13 +45,21 @@ export class MongoCategoryRepository implements CategoryRepository {
 		return toCategory(doc as CategoryDoc);
 	}
 
-	async hold(ids: readonly string[], context?: TransactionContext): Promise<void> {
+	async hold(ids: readonly string[], context?: TransactionContext): Promise<string[]> {
+		const asked = [...new Set(ids)];
+		if (!asked.length) return [];
+		const session = sessionFrom(context);
 		// Nothing of the category itself changed, so the time of its last change stays.
 		await CategoryModel.updateMany(
-			{ _id: { $in: [...ids] } },
+			{ _id: { $in: asked } },
 			{ $inc: { claims: 1 } },
-			{ session: sessionFrom(context), timestamps: false },
+			{ session, timestamps: false },
 		).exec();
+		const docs = await CategoryModel.find({ _id: { $in: asked } }, { _id: 1 }, { session })
+			.lean<Array<Pick<CategoryDoc, '_id'>>>()
+			.exec();
+		const there = new Set(docs.map((doc) => doc._id));
+		return asked.filter((id) => there.has(id));
 	}
 
 	async savePlaces(places: readonly CategoryPlace[], context?: TransactionContext): Promise<void> {

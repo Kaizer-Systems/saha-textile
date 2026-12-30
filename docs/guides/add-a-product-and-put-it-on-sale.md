@@ -92,7 +92,7 @@ A saved product shows its **Stock** as three figures: on hand, held and free to 
 1. Choose the **Categories**. The first is the main category.
 2. Check the **HSN**. It comes from the main category; type the product's own code only when it differs. An HSN has 4, 6 or 8 digits.
 3. Check **Can be returned**. It follows the main category unless you set it for this product.
-4. Add **Tags** if they help you group and find products. Tags are for staff only: the shop never shows them. The product list, sales, launches and coupons choose products by them. To make a new tag, type its name and press Enter (this needs **Add tags**, `tag.create`).
+4. Add **Tags** if they help you group and find products. Tags are for staff only: the shop never shows them. The product list, sales, launches, coupons and a page's product rows choose products by them. To make a new tag, type its name and press Enter (this needs **Add tags**, `tag.create`).
 5. Choose **Related Products**, **Up Sell Products** and **Cross Sell Products** if you want to set them by hand. When fewer than six related products are picked, the shop fills the rest from the product's own category.
 6. Under **Free with this product**, add any product given at no charge with it, such as a petticoat or a bag. Say whether the shopper **Always gets it** or **May take it**, and whether they get all the items or choose among them. If a free item runs out, the product keeps selling and the free row hides.
 

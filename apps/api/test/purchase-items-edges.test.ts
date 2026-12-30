@@ -5,6 +5,8 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
 
+const TX = { session: 'tx' };
+
 const fact = (over: Record<string, unknown> = {}) => ({
 	variantId: 'v1',
 	productId: 'p1',
@@ -34,6 +36,7 @@ interface Parts {
 	takenSkus?: Set<string>;
 	takenSlugs?: Set<string>;
 	outbox?: () => Promise<void>;
+	deletedMeanwhile?: boolean;
 }
 
 function build(parts: Parts = {}) {
@@ -64,6 +67,7 @@ function build(parts: Parts = {}) {
 		thumbnails: async () => new Map([['img_1', 'https://cdn.test/img_1.webp']]),
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Rina',
+		inTransaction: async <T>(work: (context: object) => Promise<T>) => work(TX),
 	};
 	const service = new PurchaseItemsService(
 		stock as never,
@@ -73,6 +77,7 @@ function build(parts: Parts = {}) {
 		variants as never,
 		{
 			findById: async () => ('category' in parts ? parts.category : { hsnCode: '5007', returnable: true }),
+			hold: async (ids: readonly string[]) => (parts.deletedMeanwhile ? [] : [...ids]),
 		} as never,
 		support as never,
 		{ request: vi.fn(parts.outbox ?? (async () => undefined)) } as never,
@@ -276,9 +281,10 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 			compareAtPriceINR: 1200,
 			salePriceINR: 1000,
 		});
-		expect(itemCodes.remember).toHaveBeenCalledWith('sup_1', 'BL-1', expect.stringMatching(/^var_/));
+		expect(itemCodes.remember).toHaveBeenCalledWith('sup_1', 'BL-1', expect.stringMatching(/^var_/), TX);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('(HSN 5007 from the category)') }),
+			TX,
 		);
 		expect(option?.supplierItemCode).toBe('BL-22');
 	});
@@ -294,11 +300,19 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 		expect(itemCodes.remember).not.toHaveBeenCalled();
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('(HSN not set from the category)') }),
+			TX,
 		);
 		const plain = build({ skus: ['ST-0001'] });
 		await plain.service.createDraftProduct(body({ supplierId: 'sup_1' }) as never, null);
 		expect(plain.variants.save.mock.calls[0]?.[0]).toMatchObject({ priceINR: 1000, compareAtPriceINR: null });
 		expect(plain.itemCodes.remember).not.toHaveBeenCalled();
+	});
+
+	it('keeps nothing of a draft whose category was deleted meanwhile', async () => {
+		const { service, products, support } = build({ skus: ['ST-0001'], deletedMeanwhile: true });
+		await expect(service.createDraftProduct(body() as never, null)).rejects.toThrow('Category not found');
+		expect(products.save).not.toHaveBeenCalled();
+		expect(support.record).not.toHaveBeenCalled();
 	});
 
 	it('gives up after fifty taken SKUs, and says the product is missing if it can’t be read back', async () => {

@@ -83,6 +83,7 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	): Promise<CategoryPlacement[]> {
 		const docs = await CategoryPlacementModel.find({ parentCategoryId, ...statusClause(audience) })
 			.sort({ displayOrder: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
 		return docs.map(toPlacement);

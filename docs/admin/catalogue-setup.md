@@ -71,7 +71,17 @@ What else holds a category's place follows by a queue asked for in the same tran
 
 A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 
-`DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first").
+A parent that is not there refuses the save, under **Parent** as well as under **Also appears under**. A place left behind under a category that was deleted is the exception: the next save of what stands there takes it away.
+
+### Deleting a category
+
+`DELETE /admin/catalog/categories/:id` is refused, in this order, while:
+
+1. the category has child categories (`category_has_children`);
+2. other categories also appear under it (`category_is_second_parent`). Their main parent is another one, so the message names them: open each and take this category off **Also appears under**;
+3. products of any status are filed in it (`category_has_products`).
+
+Its places in the menu, the category and the audit line `catalog.category.delete` go in one transaction, which looks for all three inside itself. Whatever names a category holds it in its own transaction: a category put under it, a product newly filed in it by its form, by a set's page, by a copy or from a line of a supplier's bill. At the same moment as a deletion only the first of the two goes through. A product's form or a set's page is then refused with `product_category_missing`, a draft made from a bill's line is not made, and a copy leaves the category out. A save that leaves a product's categories as they are holds nothing, so such saves never wait for each other.
 
 | Method and path                                | Permission         |
 | ---------------------------------------------- | ------------------ |
@@ -87,19 +97,20 @@ Categories live in `categories`; their addresses in `categoryPlacements`. The co
 
 A tag is a word staff put on products to group them in ways the shop's categories do not, such as "Puja 2027" or "Photo shoot 3". Tags are for staff only: no shop page, public route, search entry or feed carries one. A product can have any number of tags, and there can be any number of tags.
 
-A tag does four jobs:
+A tag does five jobs:
 
 - it filters the product list, and the list's search box finds products by a tag's name;
 - it chooses the products of a sale or the draft products of a launch ([Launch and sale events](../business-flows/events.md#sale-rules-and-pricing));
 - it chooses what a coupon covers ([Coupons](./coupons.md#the-builder));
+- it fills a product row of a page ([Page Builder](./page-builder.md));
 - it is put on or taken off many products at once ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md#tags-on-many-products)).
 
-**Products › Tags** (`/tag`, `tag.index`) lists **Name**, **Products**, **Used in** and **Created At**. The number of products opens the product list filtered to that tag. **Used in** names each sale, launch and coupon that chooses its items by the tag and is still to come or running; a dash means none. Below desktop width (1200 pixels) each tag is a small card with the same facts, its tick box and its actions.
+**Products › Tags** (`/tag`, `tag.index`) lists **Name**, **Products**, **Used in** and **Created At**. The number of products opens the product list filtered to that tag. **Used in** names each sale, launch and coupon that chooses its items by the tag and is still to come or running, and each page's layout with a product row by it; a dash means none. Below desktop width (1200 pixels) each tag is a small card with the same facts, its tick box and its actions.
 
 - **Add** (`/tag/create`, `tag.create`) and **Edit** (`/tag/edit/:id`, `tag.edit`) hold a **Name** (up to 60 characters) and a **Description** (up to 500). Staff who hold `tag.create` can also add a tag from the Tags box of a product, a set or many products at once: when no tag on the list has the typed letters, Enter adds the name as a tag.
-- **Renaming** shows everywhere at once. Products, sales, launches and coupons keep the tag's id, never its name.
+- **Renaming** shows everywhere at once. Products, sales, launches, coupons and a page's product rows keep the tag's id, never its name.
 - Two names that differ only in capital letters or spaces are one tag. The second is refused with `product_tag_name_taken` (`409`).
-- **Delete** (`tag.destroy`) asks first and says how many products the tag comes off; the products stay as they are. A tag used by a draft, scheduled or running sale, by a draft or scheduled launch, or by a coupon that has not ended is refused with `product_tag_in_use` (`409`), which names what uses it and links there.
+- **Delete** (`tag.destroy`) asks first and says how many products the tag comes off; the products stay as they are. A tag used by a draft, scheduled or running sale, by a draft or scheduled launch, by a coupon that has not ended, or by a product row of a page's layout is refused with `product_tag_in_use` (`409`), which names what uses it and links there. A layout counts with its draft, with what shoppers see now or will see by the schedule, and with a Go Live that waits for pictures (`layoutsNaming`); a version only **History** still holds does not.
 
 A save names the `revision` it was made from, so a second person's older copy is refused with `product_tag_changed` (`409`). A save that newly names a tag (a product's, a sale's or launch's, a coupon's) holds that tag inside its own transaction, so a tag can not be deleted in the same moment.
 

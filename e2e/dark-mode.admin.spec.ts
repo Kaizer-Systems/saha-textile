@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
 
-import { firstScreen, lowContrast, type ContrastOptions } from './colour-checks';
-import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild } from './support';
+import { buttonLook, firstScreen, lowContrast, type ContrastOptions } from './colour-checks';
+import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild, reachWithTab } from './support';
 
 /**
  * The admin's light and dark modes, the same guards as the shop's `dark-mode.spec.ts`:
@@ -14,6 +14,7 @@ import { ADMIN, ADMIN_STATE, API_URL, needsAdminBuild } from './support';
  * 3. Contrast: every visible piece of text on every screen, at desktop and phone size, and in the
  *    menus, lists and popups people open, reaches WCAG AA in both modes, with see-through layers
  *    blended as the eye sees them.
+ * 4. The keyboard: a button reached with the Tab key keeps its fill and its words, and a ring shows where the person is.
  */
 
 test.skip(!process.env['E2E_ADMIN_EMAIL'], 'needs `pnpm e2e:stack`');
@@ -319,6 +320,22 @@ test.describe('Admin light and dark: layout and contrast on every screen', () =>
 });
 
 test.describe('Admin light and dark: menus, lists and popups', () => {
+	test('a button reached with the Tab key keeps its fill and its words, and wears a ring', async ({ browser }) => {
+		// Tags: "Add Tag" lost its fill, white words on a white card (27 Dec 2026).
+		const page = await open(browser, 'light', '/tag');
+		const button = page.locator('.title-header .btn-theme').first();
+		for (const mode of ['light', 'dark'] as const) {
+			if (mode === 'dark') await switchMode(page, 'dark');
+			const before = await button.evaluate(buttonLook);
+			expect(before.ring, `at rest in ${mode} mode`).toBe(0);
+			await reachWithTab(button);
+			const reached = await button.evaluate(buttonLook);
+			expect(reached, `${mode} mode`).toMatchObject({ words: before.words, fill: before.fill });
+			expect(reached.ring, `the ring in ${mode} mode`).toBeGreaterThanOrEqual(3);
+		}
+		await page.context().close();
+	});
+
 	for (const mode of ['light', 'dark'] as const) {
 		test(`what people open is readable in ${mode} mode`, async ({ browser }) => {
 			// The product list: every database the suite runs on has products.

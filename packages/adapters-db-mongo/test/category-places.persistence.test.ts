@@ -262,7 +262,7 @@ describe.runIf(hasMongoEnv())('release step 0149: categories under a moved one',
 		);
 	});
 
-	it('names a circle, a parent that is gone and a wrong place in the menu, and changes none of them', async () => {
+	it('names a circle, a parent that is gone, and places in the menu that are wrong or left behind, and changes none', async () => {
 		await put(
 			CategoryModel as never,
 			category('ring', 'loop', ['old']),
@@ -278,6 +278,8 @@ describe.runIf(hasMongoEnv())('release step 0149: categories under a moved one',
 			CategoryPlacementModel as never,
 			spot('top', ['top']),
 			spot('moved', ['moved'], { parentCategoryId: undefined }),
+			spot('moved', ['deleted', 'moved'], { _id: 'plc_left', isCanonical: false }),
+			spot('moved', ['absent', 'moved'], { _id: 'plc_second', isCanonical: false }),
 		);
 		const before = await everything();
 		expect(await putCategoryPlacesRight({ now: NOW })).toBe(
@@ -285,7 +287,9 @@ describe.runIf(hasMongoEnv())('release step 0149: categories under a moved one',
 				'TO DECIDE: 1 circle of categories standing under one another, left alone with what is under them: Ring › Loop › Ring. ' +
 				'TO DECIDE: 1 category under a parent that is not there, left alone with what is under them: Orphan (orphan). ' +
 				'TO DECIDE: 2 places in the menu not where the category says, left alone. Open the category, choose the parent that is meant and save it: ' +
-				'Absent has none, and belongs at absent | Moved is at moved, its category says top/moved',
+				'Absent has none, and belongs at absent | Moved is at moved, its category says top/moved. ' +
+				'TO DECIDE: 1 place in the menu from "Also appears under", under a category that is not there, left alone. Open what stands there and save it, and the place is gone: ' +
+				'Moved at deleted/moved',
 		);
 		expect(await everything()).toEqual(before);
 	});

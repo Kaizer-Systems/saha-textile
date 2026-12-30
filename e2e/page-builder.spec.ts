@@ -5,7 +5,8 @@ import { expect, test } from './support';
 /**
  * Page Builder step 3 (the shop): with the `storefront.pageBuilder` switch on, Home is drawn from its live layout;
  * off, the fixed home page shows as before. The test lays a layout on Home's schedule (a three-picture hero slider
- * and a newsletter strip), checks what the shop draws, and puts everything back.
+ * and a newsletter strip; then rows by category, by tag and of picked products under them), checks what the shop
+ * draws, and puts everything back.
  */
 const LAYOUT = 'lay_e2e_pb';
 const REVISION = 'rev_e2e_pb';
@@ -202,5 +203,105 @@ test.describe('Page Builder on the shop (step 3)', () => {
 		await page.goto('/bn/');
 		await expect(page.locator('[data-pb-section="newsletter"]')).toContainText('বিল্ডার নিউজলেটার');
 		await expect(page.locator('.pb-slide img').first()).toHaveAttribute('alt', 'শাড়ি main');
+	});
+
+	test('switch on: rows by category, by tag and of picked products come drawn from the server', async ({
+		page,
+		browser,
+	}) => {
+		const TAG = 'tag_e2e_pb';
+		const onShop = { status: 'live', showOnShop: { $ne: false } };
+		const products = await withDatabase(async (db) => {
+			// A category above one that holds a product: the row shows what is filed under it too.
+			const holding = await db.collection('products').distinct('categoryIds', onShop);
+			const child = await db
+				.collection('categories')
+				.findOne({ _id: { $in: holding }, 'ancestors.0': { $exists: true } });
+			const parent = String(child?.['ancestors'][0]);
+			const under = await db.collection('categories').distinct('_id', { ancestors: parent });
+			const newest = (filter: object) =>
+				db
+					.collection('products')
+					.find({ ...onShop, ...filter })
+					.sort({ createdAt: -1, _id: 1 })
+					.limit(12)
+					.project<{ _id: string; slug: string }>({ slug: 1 })
+					.toArray();
+			return {
+				parent,
+				filed: await newest({ categoryIds: { $in: [parent, ...under] } }),
+				live: await newest({}),
+			};
+		});
+		expect(products.filed.length).toBeGreaterThan(0);
+		// Tagged newest first; picked in an order of its own, with one that is not on the shop between them.
+		const tagged = products.live.slice(0, 2);
+		const picked = [products.live[3]!, products.live[0]!, products.live[2]!];
+		const row = (id: string, source: string, sourceIds: string[]) => ({
+			...common,
+			id,
+			type: 'product_row',
+			title: { en: `Row ${id}`, bn: `সারি ${id}` },
+			source,
+			sourceIds,
+			cards: 12,
+			leaveOutSoldOut: false,
+		});
+		const rows = [
+			row('category', 'category', [products.parent]),
+			row('tag', 'tag', [TAG]),
+			row('picked', 'picked', [picked[0]!._id, 'prd_e2e_gone', picked[1]!._id, picked[2]!._id]),
+			row('nothing', 'picked', ['prd_e2e_gone']),
+		];
+		const taggedIds = { _id: { $in: tagged.map((product) => product._id) as never[] } };
+		const lay = (list: object[]) =>
+			withDatabase((db) =>
+				db
+					.collection('pageLayoutRevisions')
+					.updateOne({ _id: REVISION as never }, { $set: { sections: list } }),
+			);
+		await setSwitch(true);
+		try {
+			await withDatabase((db) =>
+				db.collection('products').updateMany(taggedIds, { $addToSet: { tags: TAG } as never }),
+			);
+			await lay([...sections, ...rows]);
+
+			// The page as the server sent it: no script runs.
+			const asleep = await browser.newContext({
+				javaScriptEnabled: false,
+				ignoreHTTPSErrors: true,
+				viewport: page.viewportSize(),
+			});
+			const drawn = await asleep.newPage();
+			const answer = await drawn.goto('/en/');
+			const cards = async (title: string) => {
+				const links = await drawn
+					.locator('[data-pb-section="product_row"]', { hasText: title })
+					.locator('.owl-item:not(.cloned) a:has(h3.name)')
+					.evaluateAll((found) => found.map((link) => (link as HTMLAnchorElement).pathname));
+				return links.map((path) => path.split('/').pop());
+			};
+			const slugs = (list: { slug: string }[]) => list.map((product) => product.slug);
+			expect(await cards('Row category')).toEqual(slugs(products.filed));
+			expect(await cards('Row tag')).toEqual(slugs(tagged));
+			expect(await cards('Row picked')).toEqual(slugs(picked));
+			// A row with nothing in it is not drawn, its title neither.
+			await expect(drawn.getByText('Row nothing')).toHaveCount(0);
+			// Which tag chose the products stays with the staff.
+			expect(await answer!.text()).not.toContain(TAG);
+			await asleep.close();
+
+			// Awake, the row stands as it was sent.
+			await page.goto('/en/');
+			const awake = page.locator('[data-pb-section="product_row"]', { hasText: 'Row picked' });
+			await awake.scrollIntoViewIfNeeded();
+			await expect(awake.locator('.owl-item:not(.cloned) h3.name')).toHaveCount(3);
+		} finally {
+			await lay(sections);
+			await withDatabase((db) =>
+				db.collection('products').updateMany(taggedIds, { $pull: { tags: TAG } as never }),
+			);
+		}
 	});
 });

@@ -164,6 +164,8 @@ ProductSchema.index({ status: 1, featured: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, onSale: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, insightBadges: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ createdAt: -1, _id: 1 });
+// A page's product row by tag (Page Builder): the newest live products under a tag, however many products carry it.
+ProductSchema.index({ status: 1, tags: 1, createdAt: -1, _id: 1 });
 ProductSchema.index({ status: 1, slug: 1 });
 // The Worklist reads which HSN codes are on sale from the index alone, then the few products under one with no GST rate.
 ProductSchema.index({ status: 1, hsnCode: 1 });

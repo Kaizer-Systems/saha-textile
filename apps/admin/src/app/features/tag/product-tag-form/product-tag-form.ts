@@ -49,11 +49,13 @@ export class ProductTagForm {
 	readonly follows = computed(() => {
 		this.words();
 		const tag = this.query.data();
-		if (!tag || (!tag.products && !tag.usedIn.length)) return '';
+		if (!tag) return '';
 		const parts = [
 			...(tag.products ? [translateCount(this.transloco, 'tag_products', tag.products)] : []),
-			...tag.usedIn.map((use) => use.name),
+			// A page's product row shows the tag's products and nowhere its name.
+			...tag.usedIn.flatMap((use) => (use.kind === 'page' ? [] : [use.name])),
 		];
+		if (!parts.length) return '';
 		return this.transloco.translate('tag_new_name_shows', {
 			where: new Intl.ListFormat(this.transloco.getActiveLang()).format(parts),
 		});

@@ -62,7 +62,7 @@ Each action asks first with a **dry run** — the same call with `dryRun: true`,
 | Put on sale   | `POST /admin/events/sale-products`            | `event.edit` (existing sale) or `event.create` (new sale) | See below.                                                                                                                                                                                                            |
 | Tags          | `tags`                                        | `product.edit`                                            | Puts tags on every ticked product and takes others off. See [Tags on many products](#tags-on-many-products).                                                                                                          |
 
-Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines).
+Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines). A copy leaves out a category or a tag that was deleted meanwhile.
 
 ## Put on sale
 

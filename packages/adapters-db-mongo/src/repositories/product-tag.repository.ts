@@ -17,6 +17,7 @@ import {
 	type ShopEventDoc,
 } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
+import { layoutsNaming } from './layouts-naming';
 
 const toTag = (doc: ProductTagDoc): ProductTag =>
 	ProductTag.parse({
@@ -196,6 +197,8 @@ export class MongoProductTagRepository implements ProductTagRepository {
 			.exec();
 		for (const coupon of coupons)
 			note(coupon.scope.tagIds, { kind: 'coupon', id: String(coupon._id), name: coupon.code });
+		for (const { id, name, pageType, ids: named } of await layoutsNaming('tag', [...asked], now))
+			note(named, { kind: 'page', id, name, pageType });
 		return found;
 	}
 

@@ -3,7 +3,7 @@ title: Testing and coverage
 description: The test layers and where each lives, how pnpm coverage measures every workspace against the 100% floor, database tests and their test databases, the opt-in suites, race tests, browser tests on production builds, the speed gate and what CI runs.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 search_keywords: tests vitest unit coverage 100 floor COVERAGE_FLOOR pnpm coverage denominator database tests RUN_DB_IT test database saha_textile_it test login race tests two copies playwright e2e stack speed gate lighthouse pagespeed CI jobs pipeline local
 source_of_truth:
     - package.json
@@ -156,13 +156,13 @@ node scripts/secrets/test-login.mjs run saha_textile_accuracy_kr_test -- pnpm --
 
 These need a service that a plain `pnpm test` does not start, and are skipped without their switch.
 
-| Switch                   | Suite                                                                                             | Needs                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `RUN_DB_IT=1`            | Every database test of `apps/api` and `packages/adapters-db-mongo`                                | The replica set and a test database                                           |
-| `RUN_REDIS_IT=1`         | `shared-limit-redis.test.ts` and `request-limit.test.ts` in the API; `bullmq-media-queue.test.ts` | Redis (`pnpm redis:up`, with `REDIS_PASSWORD`); database 15 is the tests' own |
-| `RUN_SEARCH_IT=1`        | `listing-parity.test.ts`: the same catalogue through the search engine and MongoDB gives one page | `MEILISEARCH_HOST` and `MEILISEARCH_API_KEY`                                  |
-| `RUN_SEARCH_COPIES_IT=1` | `search-copies-two-servers.test.ts`: two search servers kept in step                              | `MEILISEARCH_HOSTS` naming two servers with one key                           |
-| `RUN_PDF_IT=1`           | `chromium-document-renderer.test.ts`: a real document from a real browser                         | Chrome (`PDF_CHROMIUM_CHANNEL=chrome`)                                        |
+| Switch                   | Suite                                                                                                                                                           | Needs                                                                         |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `RUN_DB_IT=1`            | Every database test of `apps/api` and `packages/adapters-db-mongo`                                                                                              | The replica set and a test database                                           |
+| `RUN_REDIS_IT=1`         | `shared-limit-redis.test.ts` and `request-limit.test.ts` in the API; `bullmq-media-queue.test.ts`                                                               | Redis (`pnpm redis:up`, with `REDIS_PASSWORD`); database 15 is the tests' own |
+| `RUN_SEARCH_IT=1`        | `listing-parity.test.ts`: the same catalogue through the search engine and MongoDB gives one page                                                               | `MEILISEARCH_HOST` and `MEILISEARCH_API_KEY`                                  |
+| `RUN_SEARCH_COPIES_IT=1` | `search-copies-two-servers.test.ts`: two search servers kept in step                                                                                            | `MEILISEARCH_HOSTS` naming two servers with one key                           |
+| `RUN_PDF_IT=1`           | `prints-say-their-words.test.ts` in the API: every kind of print from a real browser, its words read back out of the file; `chromium-document-renderer.test.ts` | Chrome (`PDF_CHROMIUM_CHANNEL=chrome`)                                        |
 
 ## Race tests
 
@@ -249,18 +249,18 @@ Three workflows use it:
 
 `.github/workflows/ci.yml` runs on every pull request to `main`, `dev` or `staging` and on every push to `main` or `dev`; the image build for `staging` calls it first. A newer push to the same branch cancels the run in progress.
 
-| Job                                   | Command                                                                                                                | Fails when                                                                                |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                           | A guard, ESLint, a script test or a type fails                                            |
-| The test areas (six jobs)             | `pnpm coverage -- --area=<area> --tests`, then `node scripts/test-report/floor.mjs`; only the areas whose code changed | A test fails, or a workspace is below the floor                                           |
-| Tests at 100% coverage                | `node scripts/test-report/join-areas.mjs`, after the six                                                               | An area's job did not pass and was not skipped                                            |
-| Production builds                     | `pnpm build:product-apps`                                                                                              | The storefront, the admin or the API does not build                                       |
-| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                         | A page is stale or breaks a rule of the validator, or a part of the portal does not build |
-| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs`      | A browser test fails, or a page stays blank on a development server                       |
-| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                      | A test, a race or a duplicate check fails                                                 |
-| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                          | A score is below the floor while enforcement is on                                        |
-| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                                   | Its lint, types, tests or build fail                                                      |
-| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                               | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`          |
+| Job                                   | Command                                                                                                                                                  | Fails when                                                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                      | `pnpm lint:shop`, `pnpm test:scripts`, `pnpm typecheck:shop`                                                                                             | A guard, ESLint, a script test or a type fails                                                              |
+| The test areas (six jobs)             | `pnpm coverage -- --area=<area> --tests`, then `node scripts/test-report/floor.mjs`; only the areas whose code changed                                   | A test fails, or a workspace is below the floor                                                             |
+| Tests at 100% coverage                | `node scripts/test-report/join-areas.mjs`, after the six                                                                                                 | An area's job did not pass and was not skipped                                                              |
+| Production builds                     | `pnpm build:product-apps`                                                                                                                                | The storefront, the admin or the API does not build                                                         |
+| Developer portal                      | `node scripts/portal/build-site.mjs`, on the whole git history                                                                                           | A page is stale or breaks a rule of the validator, or a part of the portal does not build                   |
+| Browser tests on production builds    | `pnpm e2e:stack`, with MongoDB, Redis, Meilisearch and a local S3 stand-in; then `node e2e/stack/dev-servers.mjs`; then `prints-say-their-words.test.ts` | A browser test fails, a page stays blank on a development server, or a PDF lacks a word that is on its page |
+| Business flows with two of every part | `pnpm e2e:stack -- --two-copies`, then the two-server search test                                                                                        | A test, a race or a duplicate check fails                                                                   |
+| Speed gate (seven parts)              | `pnpm e2e:stack -- --speed`, on pull requests                                                                                                            | A score is below the floor while enforcement is on                                                          |
+| Release Console                       | `pnpm check:console`, only when the console or shared set-up changed                                                                                     | Its lint, types, tests or build fail                                                                        |
+| Layouts                               | `node scripts/deploy/layout-check.mjs plans` and `links`                                                                                                 | A layout file does not plan cleanly, or a server-to-server link fails `nginx -t`                            |
 
 CI does not deploy. [Engineering standards](../governance/engineering-standards.md#the-lint-guards-one-by-one) explains each guard of the first job, and [GitHub workflows](../reference/workflows.md) lists every workflow with what starts it.
 
@@ -275,7 +275,8 @@ CI does not deploy. [Engineering standards](../governance/engineering-standards.
 3. `pnpm coverage -- <each workspace you touched>`; none of your files has a missed line.
 4. `pnpm e2e:stack -- <the specs your change touches>`, and `pnpm e2e:stack -- --two-copies` for anything that sends, posts, charges, imports or runs on a timer.
 5. `node e2e/stack/dev-servers.mjs` after a change to an app's modules or their imports, once the packages both apps read are built.
-6. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
+6. The PDF suites ([Opt-in suites](#opt-in-suites)) after a change to a paper that prints, to its fonts or to the PDF renderer.
+7. `pnpm --filter @saha-textile/developer-portal validate` when a portal page or one of its sources changed.
 
 The browser suite walks production builds, and a unit test loads one file at a time, so neither sees two modules that import each other: the build orders them, while the development server sends each one as the browser asks for it, and the page can stay blank. The same goes for a value taken from the roots of `contracts` or `core-domain`, which the build bundles and the development server sends as it is. `e2e/stack/dev-servers.mjs` starts each app's development server on a port of its own (4301 for the admin, 4201 for the shop; `E2E_DEV_ADMIN_PORT` and `E2E_DEV_SHOP_PORT` name others) and opens, in Chrome:
 
@@ -286,6 +287,6 @@ It fails on an error the page did not catch, an empty page, a shop page the brow
 
 ## Limitations
 
-- The PDF suite does not run in CI. Run it by hand after a change to the PDF renderer. The Redis and search suites run in the API area's job, which starts both services; a plain `pnpm coverage` on a developer's machine leaves them out.
+- The Redis and search suites run in the API area's job, which starts both services, and the PDF suites in the browser job, on the runner's own Chrome. A plain `pnpm coverage` on a developer's machine leaves all of them out. The Chromium of the server's image is not the runner's: a sign that only the image's own fonts lack is caught by `prints-have-their-fonts.test.ts`, which needs no browser.
 - The speed gate reports without failing a pull request until the repository variable `SPEED_GATE_ENFORCE` is set to `true`.
 - Sign-in through a social provider and a payment at a real gateway are not in the automated suite: a provider's own pages need a real account. The gateway simulator stands in for the gateways.

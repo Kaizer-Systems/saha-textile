@@ -290,7 +290,7 @@
 	<select
 		class="form-select mb-3"
 		id="pb_source"
-		(change)="set('source', $any($event.target).value)"
+		(change)="setSource($any($event.target).value)"
 	>
 		@for (option of sources; track option) {
 		<option
@@ -316,7 +316,15 @@
 		(change)="setIds($any($event.target).value)"
 	/>
 	<p class="help-text">{{ 'pb_source_ids_help' | transloco }}</p>
-	}
+	@for (thing of note()?.missing; track thing.id) {
+	<p class="fm-warn mb-2">
+		<i
+			class="ri-error-warning-line"
+			aria-hidden="true"
+		></i>
+		<span>{{ 'pb_missing_' + (thing.why === 'gone' ? 'gone' : s.source) | transloco: thing }}</span>
+	</p>
+	} }
 	<label
 		class="form-label-title"
 		for="pb_cards"

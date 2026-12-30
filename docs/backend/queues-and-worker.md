@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-27'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -50,6 +50,8 @@ After either, the browser is closed and the next document gets a new one. A fail
 The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
 
 The server has no fonts of a desktop, so a character that a page's own fonts lack prints as a blank there and looks right everywhere else. Every print loads the three files of `apps/api/src/documents/document-fonts.ts` (Public Sans with ₹, Noto Sans Bengali). The image adds DejaVu for three signs those files lack (→ ✓ └). `prints-have-their-fonts.test.ts` reads each print against the fonts it carries, and fails when a new place that prints is not among them.
+
+A page also counts as loaded before its fonts have come: the browser asks for the second and the third only once the first is there, and text whose font is still on its way prints as nothing. So the renderer asks the page until every font has come, within the time limit of one document, and prints then. `prints-say-their-words.test.ts` draws every kind of print in a real browser, once with fonts that come late, and reads the words back out of the PDF.
 
 ## One Redis connection builder
 

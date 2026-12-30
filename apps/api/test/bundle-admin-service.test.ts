@@ -135,6 +135,7 @@ function setup(options: Setup = {}) {
 		syncSearch: vi.fn(async () => undefined),
 		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: (context: object) => Promise<void>) => write(TX)),
+		holdNewCategories: vi.fn(async () => [] as string[]),
 		changeTags: vi.fn(async () => undefined),
 		askForSets: vi.fn(async () => undefined),
 		record: vi.fn(async () => undefined),
@@ -437,6 +438,12 @@ describe('bundle details', () => {
 			seo: { title: both, description: both },
 		});
 		expect(catalog.saveProductFaq).toHaveBeenCalledWith('prd_b', []);
+		// The categories it is newly filed in are held in that transaction too.
+		expect(catalog.holdNewCategories).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'prd_b', categoryIds: [] }),
+			expect.objectContaining({ id: 'prd_b', categoryIds: ['cat_1'] }),
+			TX,
+		);
 		// Its line in the edit log is written in the save's own transaction.
 		expect(catalog.record).toHaveBeenCalledWith(
 			'adm_1',

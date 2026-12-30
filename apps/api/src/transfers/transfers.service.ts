@@ -783,8 +783,13 @@ export class TransfersService implements OnModuleInit {
 	}
 
 	/** The sender's open layers for a variant: its own, or those with no location when it is the default one. */
-	private async layersAt(variantId: string, locationId: string, defaultId: string | null) {
-		return (await this.layers.listOpenLayers(variantId)).filter(
+	private async layersAt(
+		variantId: string,
+		locationId: string,
+		defaultId: string | null,
+		context?: TransactionContext,
+	) {
+		return (await this.layers.listOpenLayers(variantId, context)).filter(
 			(layer) => (layer.locationId ?? defaultId) === locationId,
 		);
 	}
@@ -795,11 +800,11 @@ export class TransfersService implements OnModuleInit {
 	}
 
 	/** What the pieces would cost if they left now (N5 decides the e-way bill on it). */
-	async estimate(transfer: StockTransfer): Promise<number> {
+	async estimate(transfer: StockTransfer, context?: TransactionContext): Promise<number> {
 		const fallback = await this.defaultLocation();
 		let paise = 0;
 		for (const line of transfer.lines) {
-			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
+			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback, context);
 			paise += Math.round(fifoDraw(open, line.quantity, line.soldBy).valueINR * 100);
 		}
 		return paise / 100;
@@ -1009,7 +1014,7 @@ export class TransfersService implements OnModuleInit {
 	): Promise<StockTransfer> {
 		const at = now.toISOString();
 		const threshold = await this.eWayBillLimitFor(transfer, istDay(now));
-		const estimated = await this.estimate(transfer);
+		const estimated = await this.estimate(transfer, context);
 		const blockers = dispatchBlockers({
 			lines: transfer.lines,
 			sealNumber: transfer.sealNumber,
@@ -1025,7 +1030,8 @@ export class TransfersService implements OnModuleInit {
 		const hsnNow = await this.hsnNow(transfer);
 		const lines: TransferLine[] = [];
 		for (const line of transfer.lines) {
-			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
+			// Read in this step, so a second line of the same item finds what the first one left.
+			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback, context);
 			const draw = fifoDraw(open, line.quantity, line.soldBy);
 			if (draw.uncosted > 0) throw conflict(`cost_layers_missing:${line.sku}`);
 			for (const part of draw.parts) await this.stock.consumeLayer(part.layerId, part.quantity, context);

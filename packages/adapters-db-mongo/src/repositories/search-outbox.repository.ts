@@ -37,8 +37,13 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository, Stoc
 	}
 
 	/** The same request, with a mark no other move shares, so ending one move never ends another. */
-	async requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void> {
-		await this.write(productIds, at, { stockMovedMark: randomUUID() }, context);
+	async requestStockMoved(
+		productIds: readonly string[],
+		at: Date,
+		context?: TransactionContext,
+		leftCategoryIds: readonly string[] = [],
+	): Promise<void> {
+		await this.write(productIds, at, { stockMovedMark: randomUUID() }, context, leftCategoryIds);
 	}
 
 	async stockMoved(limit: number, afterProductId?: string): Promise<StockMovedEntry[]> {
@@ -48,15 +53,19 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository, Stoc
 		})
 			.sort({ _id: 1 })
 			.limit(limit)
-			.lean<Array<{ _id: string; stockMovedMark: string }>>()
+			.lean<Array<{ _id: string; stockMovedMark: string; leftCategoryIds?: string[] }>>()
 			.exec();
-		return rows.map((row) => ({ productId: row._id, mark: row.stockMovedMark }));
+		return rows.map((row) => ({
+			productId: row._id,
+			mark: row.stockMovedMark,
+			leftCategoryIds: row.leftCategoryIds ?? [],
+		}));
 	}
 
-	async endStockMoved({ productId, mark }: StockMovedEntry): Promise<void> {
+	async endStockMoved({ productId, mark }: Pick<StockMovedEntry, 'productId' | 'mark'>): Promise<void> {
 		await SearchOutboxModel.updateOne(
 			{ _id: productId, stockMovedMark: mark },
-			{ $set: { stockMovedMark: null } },
+			{ $set: { stockMovedMark: null }, $unset: { leftCategoryIds: 1 } },
 		).exec();
 	}
 
@@ -66,6 +75,7 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository, Stoc
 		at: Date,
 		more: { stockMovedMark?: string },
 		context?: TransactionContext,
+		leftCategoryIds: readonly string[] = [],
 	): Promise<void> {
 		if (!productIds.length) return;
 		await SearchOutboxModel.bulkWrite(
@@ -82,6 +92,10 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository, Stoc
 							copiesDone: [],
 							...more,
 						},
+						// Added to those of an earlier request that still waits.
+						...(leftCategoryIds.length
+							? { $addToSet: { leftCategoryIds: { $each: [...leftCategoryIds] } } }
+							: {}),
 					},
 					upsert: true,
 				},

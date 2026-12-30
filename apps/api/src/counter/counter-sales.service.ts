@@ -343,6 +343,8 @@ export class CounterSalesService {
 		fromCreditINR = 0,
 		/** The buyer of an exchange's first bill, whose account the new bill keeps. */
 		firstBuyer: Order['buyer'] | null = null,
+		/** The exchange's own step: the piece that just came back in it is free to go out again. */
+		context?: TransactionContext,
 	): Promise<CounterSale> {
 		const access = await this.cash.access(principal);
 		if (!access.all && !access.locationIds.includes(write.locationId))
@@ -351,7 +353,7 @@ export class CounterSalesService {
 		if (made) return made;
 		try {
 			const onPaper = write.paper ? await this.onPaper(write.paper, write.locationId, principal, now) : null;
-			return await this.make(write, access.userId, now, exchangeOf, fromCreditINR, firstBuyer, onPaper);
+			return await this.make(write, access.userId, now, exchangeOf, fromCreditINR, firstBuyer, onPaper, context);
 		} catch (error) {
 			// An exchange's bill is undone with the exchange, which answers its own repeat.
 			const first = exchangeOf ? null : await this.madeBefore(write);
@@ -384,6 +386,7 @@ export class CounterSalesService {
 		firstBuyer: Order['buyer'] | null,
 		/** The leaf the sale was written on: every rule of the bill is then its day's, never today's. */
 		onPaper: OnPaper | null,
+		exchange: TransactionContext | undefined,
 	): Promise<CounterSale> {
 		const leaf = onPaper?.leaf ?? null;
 		const today = istDay(now);
@@ -401,6 +404,7 @@ export class CounterSalesService {
 			now,
 			write.locationId,
 			!!leaf,
+			exchange,
 		);
 		// A leaf's pieces left the shop on its day: what stock says today stops nothing, and what is missing comes in first.
 		for (const { problem, sku } of priced.lines)

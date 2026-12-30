@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
+import { OLD_ADDRESSES_TURN } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { CashTurnModel } from '../src/models/cash.model';
 import { SeoRedirectModel } from '../src/models/index';
 import { MongoSeoRedirectRepository } from '../src/repositories/seo-redirect.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 /**
  * Redirect rows against the replica set: the unique source path, a collapsed
@@ -92,5 +95,26 @@ describe.runIf(hasMongoEnv())('seo redirect persistence (rs0)', () => {
 		const loaded = await repo.findBySource(path('gone'));
 		expect(loaded?.statusCode).toBe(410);
 		expect(loaded?.targetPath).toBeUndefined();
+	});
+
+	it('takes the turn of the old addresses once for each row a step saves or removes, and none outside a step', async () => {
+		const turns = async () =>
+			Number((await CashTurnModel.findById(OLD_ADDRESSES_TURN).lean<{ turns: number }>().exec())?.turns ?? 0);
+		const row = {
+			id: randomUUID(),
+			sourcePath: path('moved'),
+			statusCode: 410 as const,
+			reason: 'manual' as const,
+		};
+		const before = await turns();
+		await repo.save(row);
+		expect(await turns()).toBe(before);
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			await repo.save({ ...row, id: randomUUID(), sourcePath: path('moved-too') }, context);
+			await repo.remove(row.sourcePath, context);
+		});
+		expect(await turns()).toBe(before + 2);
+		expect(await repo.findBySource(row.sourcePath)).toBeNull();
+		expect((await repo.list()).map((one) => one.sourcePath)).toContain(path('moved-too'));
 	});
 });

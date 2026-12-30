@@ -23,6 +23,7 @@ import type {
 	PriceZone,
 	Shipment,
 	ShipmentStatus,
+	TaxInvoice,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -513,10 +514,13 @@ export interface GeoDataPort {
 /* E-invoice and e-way bill (no adapter yet: the admin types the details)                          */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). */
+/**
+ * `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). `raised` names the tax
+ * invoice the portal was sent, the one the record is kept against.
+ */
 export type EDocumentOutcome<T> =
 	| { kind: 'notConnected'; why?: EDocumentByHandReason }
-	| { kind: 'raised'; record: T }
+	| { kind: 'raised'; record: T; invoice: Pick<TaxInvoice, 'id' | 'number' | 'date' | 'totalINR'> }
 	| { kind: 'refused'; message: string };
 
 export interface EInvoicePort {

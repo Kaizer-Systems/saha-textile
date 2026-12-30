@@ -3,7 +3,7 @@ title: Counter sales
 description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice paper book leaf exchange return credit note counter summary cashier copy rule 46 address 269ST
 source_of_truth:
     - packages/contracts/src/counter.ts
@@ -116,7 +116,7 @@ A leaf is entered once, whichever counter or copy of the API writes it: its line
 
 ## Exchange at the counter
 
-Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. A line sold as not returnable says so, and takes a quantity only when the reason is damaged on arrival, wrong item sent or not as described. **Going out instead** is scanned by SKU; left empty, it is a plain return.
+Cash › Exchange at the counter finds a counter bill by its order number or the tax invoice number on the roll. **Coming back** takes a quantity of each line still returnable, back to stock or kept as damaged, with the reason. A line sold as not returnable says so, and takes a quantity only when the reason is damaged on arrival, wrong item sent or not as described. **Going out instead** is scanned by SKU; left empty, it is a plain return. A piece that comes back to stock can go out again in the same exchange, also when it is the last one.
 
 One transaction then: the return is recorded, received and checked, its credit note is made and issued against the bill, the new items are a new counter sale paid first with the credit note's money, and the credit note is paid back in cash from the store's till. The till's sheet therefore shows two lines (the sale in, the refund out) that net to the difference, and the till only has to hold what is really handed back. Money given back is always cash from the till; a difference the buyer pays may be cash, UPI or card.
 

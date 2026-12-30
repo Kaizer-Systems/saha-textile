@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import type { SeoRedirect } from '@saha-textile/contracts';
-import { collapseRedirectTarget, type SeoRedirectRepository, type TransactionContext } from '@saha-textile/core-domain';
+import {
+	collapseRedirectTarget,
+	OLD_ADDRESSES_TURN,
+	type SeoRedirectRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
+import { CashTurnModel } from '../models/cash.model';
 import { SeoRedirectModel, type SeoRedirectDoc } from '../models/merchandising.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -23,14 +29,31 @@ function toRow(doc: SeoRedirectDoc): SeoRedirect {
 }
 
 export class MongoSeoRedirectRepository implements SeoRedirectRepository {
-	async list(): Promise<SeoRedirect[]> {
-		const docs = await SeoRedirectModel.find().lean<SeoRedirectDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<SeoRedirect[]> {
+		const docs = await SeoRedirectModel.find()
+			.session(sessionFrom(context) ?? null)
+			.lean<SeoRedirectDoc[]>()
+			.exec();
 		return docs.map(toRow);
 	}
 
-	async findBySource(sourcePath: string): Promise<SeoRedirect | null> {
-		const doc = await SeoRedirectModel.findOne({ sourcePath }).lean<SeoRedirectDoc>().exec();
+	async findBySource(sourcePath: string, context?: TransactionContext): Promise<SeoRedirect | null> {
+		const doc = await SeoRedirectModel.findOne({ sourcePath })
+			.session(sessionFrom(context) ?? null)
+			.lean<SeoRedirectDoc>()
+			.exec();
 		return doc ? toRow(doc) : null;
+	}
+
+	/** The turn of every step that changes an old address; a write on its own (a seed) has no step to keep apart. */
+	private async takeTurn(context?: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session) return;
+		await CashTurnModel.updateOne(
+			{ _id: OLD_ADDRESSES_TURN },
+			{ $inc: { turns: 1 }, $set: { expiresAt: null } },
+			{ upsert: true, session },
+		).exec();
 	}
 
 	/**
@@ -38,7 +61,8 @@ export class MongoSeoRedirectRepository implements SeoRedirectRepository {
 	 * this source is excluded so a rename of an existing row cannot point at itself.
 	 */
 	async save(row: SeoRedirect, context?: TransactionContext): Promise<SeoRedirect> {
-		const others = (await this.list()).filter((existing) => existing.sourcePath !== row.sourcePath);
+		await this.takeTurn(context);
+		const others = (await this.list(context)).filter((existing) => existing.sourcePath !== row.sourcePath);
 		const collapsed = collapseRedirectTarget(row.sourcePath, row.targetPath, row.statusCode, others);
 		if ('error' in collapsed) throw new Error('redirect loop');
 		const id = row.id || randomUUID();
@@ -62,6 +86,7 @@ export class MongoSeoRedirectRepository implements SeoRedirectRepository {
 	}
 
 	async remove(sourcePath: string, context?: TransactionContext): Promise<void> {
+		await this.takeTurn(context);
 		await SeoRedirectModel.deleteOne({ sourcePath }, { session: sessionFrom(context) ?? undefined }).exec();
 	}
 }

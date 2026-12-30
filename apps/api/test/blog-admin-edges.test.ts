@@ -130,6 +130,9 @@ function harness() {
 		storage as never,
 		config,
 		auditRepo as never,
+		null,
+		null,
+		{ withTransaction: (work: (context: object) => Promise<void>) => work({}) } as never,
 	);
 	const shop = new BlogPublicService(
 		postRepo as never,

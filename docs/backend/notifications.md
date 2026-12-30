@@ -4,7 +4,7 @@ wide: true
 description: How the system sends email and SMS through NotificationPort - the MSG91 adapter and its stand-ins, what a send checks in order, the switches by channel and by message, one template row per message and channel, consent and hours for offers, the outbox and send-once keys, delivery reports, short links and held offer SMS.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: notifications NotificationPort MSG91 email SMS WhatsApp template DLT sender SAHAT outbox messageOutbox idempotency key send once claim kill switch plan limit communications switch group consent marketing offer promotional hours held SMS short link attachment console provider sandbox delivery report webhook undelivered MSG91_RECEIPT_TOKEN
 source_of_truth:
     - packages/core-domain/src/ports/notification.port.ts
@@ -150,7 +150,7 @@ The provider's id is always read from the row (`templateProviderId` in core) and
 
 Before a page promises a code or a link, the sender's `canGo` (`NotificationReadiness`) says whether that message can leave at all. The result of a send carries `providerAsked` with `failed` when MSG91 was asked, so a caller can tell a refusal that may have cost something from a message that never left.
 
-Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
+Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, a save writes only the ids and texts it was sent and leaves the rest of the row as it stands, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
 
 ## Email
 

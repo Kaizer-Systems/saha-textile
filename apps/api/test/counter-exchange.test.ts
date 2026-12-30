@@ -13,6 +13,8 @@ refusalsInWords('counter_problem_', 'ret_problem_', 'cash_problem_');
 /** Exchange at the counter (accounts brief P3): a credit note for what comes back, a new sale for what goes out. */
 
 const NOW = new Date('2026-11-24T06:00:00.000Z');
+/** The exchange's own step. */
+const TX = { session: 'exchange' };
 const ORDERS: Record<string, unknown> = {
 	ord_c: {
 		id: 'ord_c',
@@ -103,7 +105,7 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 			findByNumber: async (n: string) => (n === 'ST-2611-000009' ? ORDERS['ord_c'] : null),
 			update: async (order: unknown) => order,
 		} as never,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work(TX) } as never,
 		{
 			list: async (q: { search: string }) => ({
 				items: [
@@ -174,6 +176,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			650,
 			expect.objectContaining({ name: 'Shreya Ghosh' }),
+			TX,
 		);
 	});
 
@@ -217,6 +220,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			650,
 			expect.objectContaining({ name: 'Bose Textiles' }),
+			TX,
 		);
 		// Even money by card: nothing is owed, so the credit's cash pays it all.
 		const even = setup({ backINR: 1250 });
@@ -228,6 +232,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			1250,
 			expect.objectContaining({ name: 'Shreya Ghosh' }),
+			TX,
 		);
 	});
 
@@ -247,6 +252,7 @@ describe('an exchange at the counter (P3)', () => {
 			'cn_1',
 			1250,
 			expect.objectContaining({ name: 'Rina Sen' }),
+			TX,
 		);
 		// A bill with no day of its own reads today's limit.
 		await service.bill('ord_c', principal, NOW);

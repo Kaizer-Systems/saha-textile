@@ -314,7 +314,7 @@ export class AdminOrderCreateService {
 			return {
 				lineId: line.lineId,
 				productId: line.productId,
-				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				categoryPaths: fact.facts.categoryPaths,
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
 				onSale: line.setOnSale || !!line.sale,
@@ -1174,7 +1174,7 @@ export class AdminOrderCreateService {
 			return {
 				lineId: line.lineId,
 				productId: line.productId,
-				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				categoryPaths: fact.facts.categoryPaths,
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
 				// On sale when a sale set the line's price, never by reading the sales a second time.

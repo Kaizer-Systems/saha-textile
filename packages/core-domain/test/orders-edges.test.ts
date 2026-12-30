@@ -62,7 +62,7 @@ const business: CouponContext = { ...ctx, buyer: { kind: 'business', businessId:
 const line = (lineId: string, productId: string, amountINR: number): CouponLine => ({
 	lineId,
 	productId,
-	categoryIds: [],
+	categoryPaths: [],
 	tagIds: [],
 	amountINR,
 	onSale: false,

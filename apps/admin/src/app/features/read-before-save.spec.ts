@@ -1,18 +1,30 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import type { Type } from '@angular/core';
 
+import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { HttpAdminCustomersGateway } from '@core/admin-customers/http-admin-customers.gateway';
+import { dayRules } from '@core/date-rules/day-rules.testing';
 import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
 import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
 
+import { AddonTemplate } from './addon-template/addon-template';
+import { FormAttribute } from './attribute/form-attribute/form-attribute';
+import { FormBlog } from './blog/form-blog/form-blog';
+import { FormCategory } from './category/form-category/form-category';
 import { FormCustomer } from './customer/form-customer/form-customer';
+import { PbBuilder } from './page-builder/builder/pb-builder';
 import { PriceMethodBuilder } from './product/bundles/price-method-builder';
+import { EntryForm } from './purchasing/purchase-entry/entry-form';
+import { OrderForm } from './purchasing/purchase-order/order-form';
 import { ImageProfileForm } from './setting/image-profiles/image-profile-form/image-profile-form';
 import { FormStoreLocation } from './setting/stores/form-store-location/form-store-location';
+import { FormTag } from './tag/form-tag/form-tag';
 import { ProductTagForm } from './tag/product-tag-form/product-tag-form';
 
 /**
@@ -157,13 +169,194 @@ const FORMS: Opened[] = [
 		typed: { '#name': 'Puja 2027' },
 		save: '#tag_btn',
 	},
+	{
+		form: 'an attribute',
+		type: FormAttribute,
+		read: 'catalog/attributes',
+		inList: true,
+		answer: [
+			{
+				code: 'one',
+				label: { en: 'Fabric' },
+				defaultRole: 'variant',
+				defaultDisplayStyle: 'chip',
+				valueType: 'term',
+				terms: [{ code: 'silk', slug: 'silk', label: { en: 'Silk' }, aliases: [], sortOrder: 0 }],
+				filterConfig: { visible: true, sortOrder: 0, defaultFacetDisplayStyle: 'checkbox' },
+			},
+		],
+		typed: { '#name': 'Cloth' },
+		save: '#attribute_btn',
+		with: { inputs: { type: 'edit' } },
+	},
+	{
+		form: 'a category',
+		type: FormCategory,
+		read: 'catalog/categories',
+		inList: true,
+		answer: [
+			{
+				id: 'one',
+				slug: 'sarees',
+				name: { en: 'Sarees' },
+				description: { en: 'Sarees' },
+				seoTitle: {},
+				seoDescription: {},
+				parentId: null,
+				alsoUnder: [],
+				hsnCode: null,
+				returnable: true,
+				shipping: null,
+				image: null,
+				icon: null,
+				imageVersions: {},
+				status: 'live',
+			},
+		],
+		typed: { '[formControlName=name]': 'Silk sarees', '#slug': 'silk-sarees' },
+		save: '#category_btn',
+		saved: 'catalog/categories/one',
+		with: { inputs: { type: 'edit', categoryType: 'product' } },
+	},
+	{
+		form: 'a blog category',
+		type: FormCategory,
+		read: 'blog/categories',
+		inList: true,
+		answer: [{ id: 'one', slug: 'care', name: { en: 'Care' }, description: {}, status: 'live' }],
+		typed: { '[formControlName=name]': 'Saree care' },
+		save: '#category_btn',
+		saved: 'blog/categories/one',
+		with: { inputs: { type: 'edit', categoryType: 'post' } },
+	},
+	{
+		form: 'a blog tag',
+		type: FormTag,
+		read: 'blog/tags',
+		inList: true,
+		answer: [{ id: 'one', slug: 'care', name: { en: 'Care' }, description: {}, status: 'live' }],
+		typed: { '[formControlName=name]': 'Saree care' },
+		save: '#tag_btn',
+		saved: 'blog/tags/one',
+		with: { inputs: { type: 'edit' } },
+	},
+	{
+		form: 'an add-on template',
+		type: AddonTemplate,
+		read: 'catalog/addon-templates',
+		inList: true,
+		answer: [{ code: 'one', label: { en: 'Petticoat' }, priceINR: 450, fields: [], sizeGuide: [] }],
+		typed: { '#label': 'Cotton petticoat', '#code': 'one' },
+		save: '#save-addon',
+		with: { url: '/addon-template/edit/one' },
+	},
+	{
+		form: 'a blog post',
+		type: FormBlog,
+		read: 'blog/posts/one',
+		answer: {
+			post: {
+				id: 'one',
+				slug: 'care',
+				title: { en: 'Caring for silk' },
+				excerpt: {},
+				content: {},
+				author: {},
+				seoTitle: {},
+				seoDescription: {},
+				categoryIds: [],
+				tagIds: [],
+				coverAssetId: null,
+				shareImageAssetId: null,
+				imageVersions: {},
+				featured: false,
+				sticky: false,
+				status: 'live',
+				publishedAt: '2026-12-01T00:00:00.000Z',
+			},
+			cover: null,
+			shareImage: null,
+		},
+		typed: { '#title': 'Caring for silk sarees' },
+		save: '#blog_btn',
+		with: { inputs: { type: 'edit' } },
+	},
+	{
+		form: 'a purchase order',
+		type: OrderForm,
+		read: 'purchase-orders/one',
+		answer: {
+			id: 'one',
+			number: 'PO-1',
+			status: 'draft',
+			version: 3,
+			supplierId: 'sup_1',
+			supplierName: 'Silk House',
+			expectedBy: '2027-01-10',
+			deliverToLocationId: 'loc_1',
+			noteToSupplier: null,
+			internalNote: null,
+			lines: [],
+		},
+		typed: {},
+		pick: (page: OrderForm) => {
+			page.supplierId.set('sup_1');
+			page.deliverToLocationId.set('loc_1');
+		},
+		save: '#po_save',
+		with: { providers: [dayRules('2026-12-31').provider] },
+	},
+	{
+		form: 'a purchase entry',
+		type: EntryForm,
+		read: 'purchases/entries/one',
+		answer: {
+			id: 'one',
+			status: 'draft',
+			version: 2,
+			supplierId: 'sup_1',
+			purchaseOrderId: null,
+			billNumber: 'B-7',
+			billDate: '2026-12-20',
+			goodsReceivedOn: '2026-12-21',
+			locationId: 'loc_1',
+			pricesIncludeGst: false,
+			freightINR: 0,
+			roundOffINR: 0,
+			totals: { printedTotalINR: null },
+			billAttachment: null,
+			lines: [],
+		},
+		typed: {},
+		pick: (page: EntryForm) => {
+			page.supplierId.set('sup_1');
+			page.billNumber.set('B-7');
+			page.billDate.set('2026-12-20');
+			page.goodsReceivedOn.set('2026-12-21');
+			page.locationId.set('loc_1');
+		},
+		save: '#pe_save',
+		with: { providers: [dayRules('2026-12-31').provider] },
+	},
 ];
+
+const PLACE = {
+	id: 'loc_1',
+	name: 'Barasat',
+	shortCode: 'BAR',
+	address: 'KB Basu Road',
+	city: 'Barasat',
+	stateCode: '19',
+	pin: '700124',
+	isDefault: true,
+};
 
 let shop: ShopAnswers;
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	shop = new ShopAnswers();
+	shop.answers.set('purchases/places', [PLACE]);
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -238,5 +431,29 @@ describe.each(FORMS)('$form', (one) => {
 		expect(first?.url).toBe(one.saved ?? one.read);
 		// Saved by its code in the body, where the address holds none.
 		if (one.inList && !one.saved) expect(first?.body).toMatchObject({ code: 'one' });
+	});
+});
+
+describe('the Page Builder', () => {
+	const openBuilder = () =>
+		openForm(shop, PbBuilder, {
+			id: 'lay_1',
+			providers: [{ provide: ToastrService, useValue: { error: vi.fn() } }],
+		});
+	const off = (el: HTMLElement) =>
+		['#pb_go_live', '#pb_add_section'].map((id) => el.querySelector<HTMLButtonElement>(id)?.disabled);
+
+	it('offers Go Live and Add section once its layout is read', async () => {
+		shop.refuses.set('page-builder/layouts/lay_1', 503);
+		expect(off((await openBuilder()).el)).toEqual([true, true]);
+		shop.refuses.clear();
+		shop.answers.set('page-builder/layouts/lay_1', {
+			layout: { id: 'lay_1', name: 'Home', pageType: 'home' },
+			draft: { id: 'rev_1', number: 1, sections: [] },
+			allowedSections: [],
+			problems: [],
+		});
+		shop.answers.set('POST page-builder/layouts/lay_1/lock', { granted: true });
+		expect(off((await openBuilder()).el)).toEqual([false, false]);
 	});
 });

@@ -14,6 +14,7 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
@@ -27,6 +28,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { AdminCategoryRow, AdminCategoryWrite, BlogCategory } from '@saha-textile/contracts';
 
@@ -58,6 +60,7 @@ const picked = (id: unknown): string | null => (id ? String(id) : null);
 		Button,
 		TranslocoModule,
 		RouterLink,
+		RecordMissing,
 	],
 })
 export class FormCategory {
@@ -90,6 +93,7 @@ export class FormCategory {
 	private imageVersions: Record<string, string> = {};
 	public id: string;
 
+	readonly opened = new OpenedRecord();
 	readonly locales = inject(ActiveLanguages).list();
 	readonly fields: LocalizedFields;
 	/** The tree beside this form follows its language. */
@@ -143,9 +147,11 @@ export class FormCategory {
 				.pipe(
 					switchMap((params) =>
 						params['id']
-							? this.blogs
-									.getTerms('categories')
-									.pipe(map((rows) => rows.find((row) => row.id === params['id']) ?? null))
+							? this.opened.read(
+									this.blogs
+										.getTerms('categories')
+										.pipe(map((rows) => rows.find((row) => row.id === params['id']) ?? null)),
+								)
 							: of(null),
 					),
 					takeUntil(this.destroy$),
@@ -160,14 +166,15 @@ export class FormCategory {
 			.pipe(
 				switchMap((params) => {
 					if (!params['id']) return of();
-					return this.categoryService
-						.getCategoryRows()
-						.pipe(map((rows) => rows.find((row) => row.id == params['id']) ?? null));
+					return this.opened.read(
+						this.categoryService
+							.getCategoryRows()
+							.pipe(map((rows) => rows.find((row) => row.id == params['id']) ?? null)),
+					);
 				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((row) => {
-				if (!row) return;
 				this.id = row.id;
 				this.savedHsn = row.hsnCode ?? null;
 				this.form.patchValue({
@@ -338,6 +345,7 @@ export class FormCategory {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		const english = name['en']?.trim();

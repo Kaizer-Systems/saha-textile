@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BLOG_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go-live-report';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
+import { openedByQuery } from '@core/state/opened-record';
 import { ITag } from '@data-access/interfaces/tag.interface';
 import { injectTagQuery } from '@data-access/queries/tag.queries';
 import { BlogService } from '@data-access/services/blog.service';
@@ -16,6 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const LANGUAGE_FIELDS = ['name', 'description'];
 
@@ -32,7 +34,7 @@ const slugFrom = (name: string): string =>
 	selector: 'app-form-tag',
 	templateUrl: './form-tag.html',
 	styleUrls: ['./form-tag.scss'],
-	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, Button, TranslocoModule],
+	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, Button, TranslocoModule, RecordMissing],
 })
 export class FormTag {
 	private router = inject(Router);
@@ -55,6 +57,7 @@ export class FormTag {
 
 	private readonly tagId = signal<number | string | undefined>(undefined);
 	readonly tagQuery = injectTagQuery(() => this.tagId());
+	readonly opened = openedByQuery(() => this.tagId() !== undefined, this.tagQuery);
 
 	constructor() {
 		this.form = this.formBuilder.group({
@@ -105,6 +108,7 @@ export class FormTag {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		if (!name['en']?.trim()) {

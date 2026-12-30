@@ -127,6 +127,8 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(
 			tx.withTransaction(async (context) => {
 				await repo.insertVoucher(voucher('v9', 'key-nine-0009', '2026-11-06', 500), context);
+				// The step's own lines count in it.
+				expect(await repo.balanceBefore('rent', '2026-11-30', EVERY_PLACE, context)).toBe(1_500_500);
 				throw new Error('document_failed');
 			}),
 		).rejects.toThrow('document_failed');

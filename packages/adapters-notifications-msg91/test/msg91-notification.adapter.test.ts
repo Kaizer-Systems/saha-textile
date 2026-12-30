@@ -324,7 +324,12 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 		const adapter = new Msg91NotificationAdapter({
 			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@example.test' },
 			settings,
-			templates: { findByKey: async () => null, list: async () => [], upsert: async (t) => t },
+			templates: {
+				findByKey: async () => null,
+				list: async () => [],
+				upsert: async (t) => t,
+				saveChanges: async (row, changes) => ({ ...row, ...changes }) as never,
+			},
 			outbox,
 			offers: { findByCustomer: async () => null, findByGuestEmail: async () => null },
 			gate: { allows: vi.fn(async (templateKey: string) => allows(templateKey)) },

@@ -4,7 +4,7 @@ wide: true
 description: The product form tab by tab, options and variants, prices in whole rupees, HSN and GST, fabric sold by the metre, free items, videos, the product's own FAQ, Show on shop, the Go Live checks and the permissions behind price and status.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-30'
 search_keywords: product form add product edit product variants options variation add-on no stitching blouse design colour MRP selling price HSN GST sold by metre quick lengths free with this product videos FAQ show on shop go live discontinue SKU made to order badges
 source_of_truth:
     - apps/admin/src/app/features/product/product.routes.ts
@@ -368,6 +368,7 @@ The stock quantity is never part of a save: on-hand and held stock stay exactly 
 | `400 product_discontinued`                                    | Saving a discontinued product, or Go Live on one                                                                                             |
 | `400 product_use_go_live`                                     | Sending status `live` for a product that is not live                                                                                         |
 | `400 published_sku_kept`                                      | Changing the SKU of a product, or of a variant, that has been live; `params` name it                                                         |
+| `400 product_category_missing`                                | A category newly chosen here was deleted meanwhile                                                                                           |
 | `400 web_address_taken`                                       | The URL slug belongs to another product                                                                                                      |
 | `400 sold_by_fixed`                                           | Changing Sold by on a product with stock, stock history or orders                                                                            |
 | `400 metre_fields_needed`                                     | A metre product without its shortest cut or its weight per metre                                                                             |

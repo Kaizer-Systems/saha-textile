@@ -3,7 +3,7 @@ title: Repository scripts
 description: A map of the scripts folder and the server's own scripts, with what each file does, how it is run and the page that explains its subject.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-30'
 search_keywords: scripts folder map check guards secrets deploy layout server pipeline geo spaces db accounts-e2e split-server portal release-console test-support test-report fonts speed gate bin deploy.sh receive-release observe
 source_of_truth:
     - scripts
@@ -43,7 +43,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-law-values.mjs`          | `pnpm check:law-values`, with its allowlist `scripts/law-values-allowlist.json`                                           |
 | `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                            |
 | `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                                       |
-| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list` and `--sentences`, all it reads         |
+| `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list`, codes; `--sentences`, sentences        |
 | `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                              |
 | `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                   |
 | `scripts/check-days.mjs`                | `pnpm check:days`, with `scripts/days-allowlist.json`; `--list`, every place found; `--prune`, entries that match nothing |

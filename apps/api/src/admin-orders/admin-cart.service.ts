@@ -56,6 +56,7 @@ import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { CurrencyService } from '../currency/currency.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { readEach } from '../infra/read-each';
 import {
 	BUSINESS_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -182,12 +183,13 @@ export class AdminCartService {
 		const rate = await this.rate(input.currency);
 		const { pricing } = await this.buyerZone(input.buyer);
 		// A counter reads every location's stock for what can be sold at all, then narrows it to the store below.
-		const reads = await Promise.all(
-			input.lines.map((line) =>
+		const reads = await readEach(
+			input.lines,
+			(line) =>
 				sold
 					? this.catalog.soldRead(line.productId)
 					: this.catalog.cartRead(line.productId, at ? 'everywhere' : 'website'),
-			),
+			!!context,
 		);
 		const priced = input.lines.map((line, index) => {
 			const page = reads[index]?.page ?? null;

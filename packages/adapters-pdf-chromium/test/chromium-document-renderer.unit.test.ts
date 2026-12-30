@@ -2,10 +2,49 @@ import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/c
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChromiumDocumentRenderer } from '../src/chromium-document-renderer';
-import { containerMemory } from '../src/container-memory';
+import { type ContainerMemory, containerMemory } from '../src/container-memory';
 
 const { launch } = vi.hoisted(() => ({ launch: vi.fn() }));
 vi.mock('playwright-core', () => ({ chromium: { launch } }));
+
+/**
+ * The thread that watches the memory, on this one's timers: it looks every 20 ms while a document is drawn, and ends the browser
+ * by its process group. What the real one does is tested in memory-watch.test.ts, and with a real browser beside this file.
+ */
+const { watches } = vi.hoisted(() => ({
+	watches: [] as Array<{ groups: readonly number[]; over: boolean; deaf: boolean }>,
+}));
+vi.mock('../src/memory-watch', () => ({
+	MemoryWatch: class {
+		over = false;
+		/** The news that the browser was ended doesn't reach the main thread. */
+		deaf = false;
+		private held = 0;
+		private tell: () => void = () => undefined;
+		readonly ended = new Promise<void>((resolve) => (this.tell = resolve));
+		constructor(
+			private readonly memory: ContainerMemory,
+			readonly groups: readonly number[],
+		) {
+			watches.push(this);
+		}
+		drawing() {
+			const looking = setInterval(() => {
+				const held = this.memory.held();
+				if (held <= this.memory.mark) return;
+				clearInterval(looking);
+				this.held = held;
+				for (const group of this.groups) process.kill(-group, 'SIGKILL');
+				if (!this.deaf) this.tell();
+			}, 20);
+			return () => clearInterval(looking);
+		}
+		full = () => (this.held ? { memory: this.memory, held: this.held } : null);
+		end() {
+			this.over = true;
+		}
+	},
+}));
 
 const origin = 'https://document.render.invalid';
 const bytes = Buffer.from('%PDF-test');
@@ -68,7 +107,10 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
-beforeEach(() => launch.mockReset());
+beforeEach(() => {
+	launch.mockReset();
+	watches.length = 0;
+});
 afterEach(() => vi.useRealTimers());
 
 describe('Chromium document renderer', () => {
@@ -305,7 +347,7 @@ describe('Chromium document renderer', () => {
 
 	describe('in a container that is nearly full', () => {
 		const MB = 1024 * 1024;
-		const memory = (held: () => number) => ({ limit: 1024 * MB, mark: 800 * MB, held });
+		const memory = (held: () => number) => ({ folder: '', limit: 1024 * MB, mark: 800 * MB, held });
 		const kill = vi.spyOn(process, 'kill');
 		beforeEach(() => void kill.mockReset().mockReturnValue(true));
 		afterAll(() => kill.mockRestore());
@@ -332,6 +374,11 @@ describe('Chromium document renderer', () => {
 			expect(kill).toHaveBeenCalledExactlyOnceWith(-41_001, 'SIGKILL');
 			await expect(next).resolves.toEqual(new Uint8Array(bytes));
 			expect(launch).toHaveBeenCalledTimes(2);
+			// The new browser has a watch of its own, told its process group before anything is drawn.
+			expect(watches).toMatchObject([
+				{ groups: [41_001], over: true },
+				{ groups: [41_001], over: false },
+			]);
 			await vi.advanceTimersByTimeAsync(5_000);
 			expect(kill).toHaveBeenCalledTimes(1);
 		});
@@ -417,19 +464,61 @@ describe('Chromium document renderer', () => {
 			expect(page.pdf).not.toHaveBeenCalled();
 		});
 
-		it('refuses the document also when the browser has ended by itself, or never said which process it is', async () => {
+		it('refuses the document also when the browser never said which process it is', async () => {
 			const { browser, page, session } = browserFixture();
 			page.pdf.mockReturnValue(new Promise<never>(() => undefined));
 			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => 900 * MB) });
-			kill.mockImplementationOnce(() => {
-				throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
-			});
-			await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_large' });
-			expect(kill).toHaveBeenCalledTimes(1);
 			session.send.mockRejectedValueOnce(new Error('no such method'));
 			await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_large' });
+			expect(kill).not.toHaveBeenCalled();
+			expect(browser.close).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			['its time limit is due first', false],
+			['the browser’s own end is heard first', true],
+		])('calls a document too large, not too slow, when this thread was held up: %s', async (_what, says) => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			const printed = deferred<typeof bytes>();
+			page.pdf.mockReturnValueOnce(printed.promise);
+			let held = 430;
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => held * MB) });
+			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
+				fault: 'document_too_large',
+				detail: '850 of 1024 MB held, the mark is 800 MB',
+			});
+			await vi.advanceTimersByTimeAsync(100);
+			for (const watch of watches) watch.deaf = true;
+			held = 850;
+			await vi.advanceTimersByTimeAsync(100);
 			expect(kill).toHaveBeenCalledTimes(1);
-			expect(browser.close).toHaveBeenCalledTimes(2);
+			if (says) printed.reject(new Error('page.pdf: Target page, context or browser has been closed'));
+			await vi.advanceTimersByTimeAsync(says ? 0 : config.timeoutMs);
+			await said;
+		});
+
+		it('starts a new browser when the last one was ended just as its document was done', async () => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			const printed = deferred<typeof bytes>();
+			page.pdf.mockReturnValueOnce(printed.promise);
+			let held = 430;
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => held * MB) });
+			const first = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(100);
+			for (const watch of watches) watch.deaf = true;
+			held = 850;
+			await vi.advanceTimersByTimeAsync(20);
+			printed.resolve(bytes);
+			await expect(first).resolves.toEqual(new Uint8Array(bytes));
+			held = 250;
+			await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
+			expect(launch).toHaveBeenCalledTimes(2);
+			expect(browser.close).toHaveBeenCalledTimes(1);
+			expect(watches).toMatchObject([{ over: true }, { over: false }]);
+			await renderer.close();
+			expect(watches).toMatchObject([{ over: true }, { over: true }]);
 		});
 
 		it('looks the memory up by itself when it isn’t given, and asks for no process where there is none', async () => {

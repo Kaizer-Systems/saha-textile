@@ -1,6 +1,26 @@
+import { mkdtempSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChromiumDocumentRenderer } from '../src/chromium-document-renderer';
+import { containerMemory } from '../src/container-memory';
+import type * as watching from '../src/memory-watch';
+
+/** The process groups of the browsers that were started, as their watches are told them. */
+const { groups } = vi.hoisted(() => ({ groups: [] as number[] }));
+vi.mock('../src/memory-watch', async (original) => {
+	const { MemoryWatch } = await original<typeof watching>();
+	return {
+		MemoryWatch: class extends MemoryWatch {
+			constructor(...told: ConstructorParameters<typeof MemoryWatch>) {
+				super(...told);
+				groups.push(...told[1]);
+			}
+		},
+	};
+});
 
 /**
  * Renders a real document with a real browser. Needs a Chromium: the installed Chrome locally
@@ -48,14 +68,21 @@ describe.skipIf(!enabled)('Chromium document renderer (real browser)', () => {
 
 	it('ends a real browser with all its parts when the container is nearly full, and prints the next document', async () => {
 		const MB = 1024 * 1024;
-		let held = 300 * MB;
+		const folder = mkdtempSync(join(tmpdir(), 'saha-textile-memory-'));
+		/** What the container holds from now on, where the watching thread reads it. */
+		const holds = (megabytes: number) => {
+			writeFileSync(join(folder, 'next'), `anon ${megabytes * MB}\n`);
+			renameSync(join(folder, 'next'), join(folder, 'memory.stat'));
+		};
+		writeFileSync(join(folder, 'memory.max'), `${1024 * MB}\n`);
+		holds(300);
 		const guarded = new ChromiumDocumentRenderer({
 			channel: process.env.PDF_CHROMIUM_CHANNEL || undefined,
 			executablePath: process.env.PDF_CHROMIUM_EXECUTABLE || undefined,
 			timeoutMs: 30_000,
 			idleCloseMs: 1_000,
 			concurrency: 1,
-			memory: { limit: 1024 * MB, mark: 800 * MB, held: () => held },
+			memory: containerMemory(folder),
 		});
 		const row = '<tr><td>Kanjivaram silk saree</td><td>₹15,900</td><td>12</td></tr>';
 		const paper = (rows: number) => ({
@@ -67,19 +94,18 @@ describe.skipIf(!enabled)('Chromium document renderer (real browser)', () => {
 			page,
 		});
 		await guarded.renderPdf(paper(5));
-		const kill = vi.spyOn(process, 'kill');
 		const long = guarded.renderPdf(paper(40_000));
 		const said = expect(long).rejects.toMatchObject({ name: 'DocumentRenderError', fault: 'document_too_large' });
 		await new Promise((wait) => setTimeout(wait, 300));
-		held = 850 * MB;
+		holds(850);
+		// This thread does nothing at all meanwhile, as when the container is nearly full: the browser is ended without it.
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);
 		const from = performance.now();
 		await said;
 		expect(performance.now() - from).toBeLessThan(5_000);
-		const group = kill.mock.calls[0]?.[0] as number;
-		kill.mockRestore();
-		expect(group).toBeLessThan(-1);
-		await vi.waitFor(() => expect(() => process.kill(group, 0)).toThrow(/ESRCH/), 5_000);
-		held = 300 * MB;
+		expect(groups).toHaveLength(1);
+		await vi.waitFor(() => expect(() => process.kill(-(groups[0] as number), 0)).toThrow(/ESRCH/), 5_000);
+		holds(300);
 		const next = await guarded.renderPdf(paper(5));
 		expect(Buffer.from(next.slice(0, 5)).toString()).toBe('%PDF-');
 		await guarded.close();

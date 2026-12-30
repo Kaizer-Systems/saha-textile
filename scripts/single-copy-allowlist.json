@@ -1404,7 +1404,7 @@
 			"text": "private taken = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
-			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/worker/room-for-photos.ts",
@@ -1414,7 +1414,7 @@
 			"text": "private large = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
-			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/worker/room-for-photos.ts",
@@ -1424,7 +1424,7 @@
 			"text": "private readonly held = { large: 0, all: 0 };",
 			"fix": "F-SIGNAL",
 			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
-			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/worker/room-for-photos.ts",
@@ -1434,7 +1434,7 @@
 			"text": "private readonly waiting: Array<{ bytes: number; enter: () => void }> = [];",
 			"fix": "F-SIGNAL",
 			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
-			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",

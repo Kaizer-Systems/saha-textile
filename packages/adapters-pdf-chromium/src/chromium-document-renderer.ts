@@ -279,8 +279,12 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 */
 	private async roomFor(bytes: number, until: number): Promise<void> {
 		const { memory, others } = this;
-		// A photo takes its memory little by little: a large one is waited for also when it holds hardly any yet.
-		while (memory && others?.atWork() && (others.leavesNoRoom() || memory.held() + bytes > memory.mark)) {
+		// A photo takes its memory little by little: a large one is waited for from when it is let in, before it is at work.
+		while (
+			memory &&
+			others &&
+			(others.leavesNoRoom() || (others.atWork() && memory.held() + bytes > memory.mark))
+		) {
 			if (performance.now() >= until)
 				throw new DocumentRenderError('document_too_slow', 'other work held the memory');
 			await after(LOOK_EVERY_MS);

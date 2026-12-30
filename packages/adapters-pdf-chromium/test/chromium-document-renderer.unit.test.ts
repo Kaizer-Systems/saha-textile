@@ -598,6 +598,36 @@ describe('Chromium document renderer', () => {
 			expect(said).toEqual(['hold back large', 'let on large']);
 		});
 
+		it('waits for a large photo that is let in as the paper before it ends, also before the photo’s work has begun', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			// The photo waits for the first paper. It is let in at once then, and counts as at work only a moment later.
+			let inTheRoom = false;
+			let atWork = false;
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				waitMs: 3_000,
+				memory: memory(() => 240 * MB),
+				others: {
+					atWork: () => atWork,
+					leavesNoRoom: () => inTheRoom,
+					holdBack: () => () => {
+						if (page.pdf.mock.calls.length > 1) return;
+						inTheRoom = true;
+						setTimeout(() => (atWork = true), 5);
+						setTimeout(() => (inTheRoom = atWork = false), 2_000);
+					},
+				},
+			});
+			const papers = [renderer.renderPdf(request), renderer.renderPdf(request)];
+			await vi.advanceTimersByTimeAsync(1_900);
+			expect(page.pdf).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(300);
+			await expect(Promise.all(papers)).resolves.toHaveLength(2);
+			expect(page.pdf).toHaveBeenCalledTimes(2);
+			await renderer.close();
+		});
+
 		it('lets no photo begin from when it lacked room beside one until it is drawn', async () => {
 			vi.useFakeTimers();
 			const { page } = browserFixture();

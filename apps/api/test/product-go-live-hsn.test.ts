@@ -40,6 +40,7 @@ function build(
 		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 		askForSets: vi.fn(async () => undefined),
+		followAddresses: vi.fn(async () => undefined),
 		productFaq: vi.fn(async () => []),
 		mainCategoryOf: vi.fn(async (_product: Product) =>
 			options.category === undefined ? { hsnCode: null } : options.category,

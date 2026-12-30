@@ -7,12 +7,11 @@ export interface IFaqModel extends IPaginateModel {
 }
 
 export interface IFaq {
-	id: number;
+	id: string;
 	title: string;
 	description: string;
 	titleBn?: string;
 	descriptionBn?: string;
-	faqId?: string;
 	created_by_id: boolean;
 	status: boolean;
 	scope?: FaqScope;

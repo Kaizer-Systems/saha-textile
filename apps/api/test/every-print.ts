@@ -17,7 +17,7 @@ import { exportPages } from './export-pages';
 /** A name in Bengali and Latin letters, as a shopper, a supplier or a company may write it. */
 export const NAME = 'রিনা ঘোষ Tant';
 
-type Print = Pick<DocumentRenderRequest, 'html' | 'assets'>;
+type Print = Pick<DocumentRenderRequest, 'html' | 'assets' | 'footerHtml'>;
 
 const STATEMENTS: readonly DocumentKind[] = ['profitAndLoss', 'balanceSheet', 'plByLocation'];
 

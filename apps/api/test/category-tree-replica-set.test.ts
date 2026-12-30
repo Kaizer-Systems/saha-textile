@@ -219,7 +219,7 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 		expect(await line(top)).toEqual(under()(top));
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 		// A second parent that is not there: the place it would have replaced stays too.
-		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toThrow('no address yet');
+		await expect(save(other, form('Other', null, { alsoUnder: ['cat_none'] }))).rejects.toThrow('does not exist');
 		expect(await addresses(other)).toEqual([`main other-${round}`, `second top-${round}/other-${round}`]);
 	});
 

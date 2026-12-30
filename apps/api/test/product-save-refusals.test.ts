@@ -161,7 +161,7 @@ function shop(shelf: Shelf = {}) {
 		(shelf.tags === false ? null : tags) as never,
 		sales as never,
 	);
-	return { service, products, variants, addons, tags, hsnRates, sales, search };
+	return { service, products, variants, addons, tags, categories, hsnRates, sales, search };
 }
 const refusal = (work: Promise<unknown>) =>
 	work.then(

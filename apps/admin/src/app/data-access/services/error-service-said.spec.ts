@@ -3,6 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { refusedByCode, refusedStep } from '@core/accounts/refused-screen.testing';
+import { SAID_REFUSALS } from '@shared/util/said-refusals';
+
 import bn from '../../../../public/assets/i18n/bn.json';
 import { ErrorService, codedRefusalKey } from './error.service';
 
@@ -36,6 +39,15 @@ describe('the error notice of a refusal every page says the same way', () => {
 		expect(service.getClientErrorMessage(refused('published_sku_kept', { sku: 'ST-KAT-01' }))).toBe(
 			bn.refused_published_sku_kept.replace('{{sku}}', 'ST-KAT-01'),
 		);
+	});
+
+	it.each([...SAID_REFUSALS])('says %s in its shared words, with what it names', (code) => {
+		const sentence = String((bn as Record<string, string>)[`refused_${code}`]);
+		const names = [...sentence.matchAll(/\{\{(\w+)\}\}/g)].map(([, name]) => String(name));
+		const params = Object.fromEntries(names.map((name) => [name, `‹${name}›`]));
+		const words = sentence.replace(/\{\{(\w+)\}\}/g, '‹$1›');
+		expect(service.getClientErrorMessage(refusedStep(code, params))).toBe(words);
+		expect(service.getClientErrorMessage(refusedByCode(code, params))).toBe(words);
 	});
 
 	it('tells a page with a notice of its own that the reason is said already', () => {

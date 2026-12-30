@@ -119,15 +119,18 @@ export class ErrorService {
 			billSeenKey(message) ??
 			setRefusalKey(message);
 		if (own) return transloco.translate(own.key, own.params);
+		// Gift card codes are found on any page. For one with shared words, only the gift card screens keep their own: they
+		// ask to choose another customer, which means nothing on the customer's own page.
+		const shared = saidRefusalKey(error);
 		const itsPages =
-			giftCardRefusal(error, transloco) ??
+			(shared ? null : giftCardRefusal(error, transloco)) ??
 			purchaseCallWords(error, transloco) ??
 			orderCallWords(error, transloco) ??
 			pageCallWords(error, transloco);
 		if (itsPages) return itsPages;
 		// A step the books refused carries a code, shown in words (Postings and Convert brief AP2): with a sentence beside
 		// it, it was found above by its code.
-		const placed = placedRecordKey(error) ?? saidRefusalKey(error);
+		const placed = placedRecordKey(error) ?? shared;
 		if (placed) return transloco.translate(placed, values);
 		const kind = readApiErrorCode(error);
 		const general = kind && GENERAL_WORDS[kind];

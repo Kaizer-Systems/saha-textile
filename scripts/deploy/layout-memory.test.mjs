@@ -246,6 +246,12 @@ test('a layout whose parts and copies do not fit is refused before it runs, with
 		problems(one({ size: 's-1vcpu-1gb', parts: ['worker'] })),
 		/On 1 GB not even one copy of each part fits; what is asked for needs a server of 2 GB\./,
 	);
+	// No layout may ask for more than four copies of a part; a count above that, asked of the planner itself, reads as a figure.
+	assert.ok(['shop', 'api', 'worker'].every((name) => Math.max(...PARTS[name].copies.counts) === 4));
+	const many = (parts, copies) =>
+		serverMemory({ size: 's-8vcpu-16gb', parts }, { copies, edge: false, link: false }).problem;
+	assert.match(many(['api'], { api: 40 }), / On 16 GB there is room for \d+ API; what is asked for needs /);
+	assert.match(many(['shop', 'api'], { shop: 40, api: 1 }), / there is room for \d+ shop and one API; /);
 	// The live release's layout is read as it ran.
 	assert.ok(validateLayout(one({ size: 's-2vcpu-4gb', parts: FULL }, { shop: 3 }), { fit: false }).layout);
 	// Every example layout fits.

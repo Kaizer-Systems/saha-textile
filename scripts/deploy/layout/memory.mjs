@@ -126,9 +126,10 @@ export function amount(mb) {
 }
 
 /**
- * How a count reads in a refusal. @param {number} count @param {string} part
+ * How a count reads in a refusal: "one shop", from five on "5 shop". @param {number} count @param {string} part
  */
-const counted = (count, part) => `${['one', 'two', 'three', 'four'][count - 1]} ${part === 'api' ? 'API' : part}`;
+const counted = (count, part) =>
+	`${['one', 'two', 'three', 'four'][count - 1] ?? count} ${part === 'api' ? 'API' : part}`;
 /** "one shop, one API and one worker". @param {Record<string, number>} copies @param {string[]} parts */
 const countsInWords = (copies, parts) => {
 	const words = parts.map((part) => counted(copies[part], part));

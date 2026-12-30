@@ -1,17 +1,21 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CustomerModel,
+	MongoEmployeeRepository,
 	MongoGeneralLedgerRepository,
 	MongoOrderPaymentRepository,
 	MongoSelfInvoiceRepository,
 	MongoWalletRepository,
+	PayrollRunModel,
 	SelfInvoiceModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
+	AdvanceGive,
 	type CashBox,
 	CashSettingsWrite,
 	CashSettleWrite,
 	CreditNoteRefundWrite,
+	EmployeeWrite,
 	JournalVoucherWrite,
 	Order,
 	OrderPayment,
@@ -24,6 +28,9 @@ import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { CashService } from '../src/cash/cash.service';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { AttendanceDaysService } from '../src/payroll/attendance-days';
+import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
+import { PayrollService } from '../src/payroll/payroll.service';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { addStaff, bootOn, canRun, count, key, owner, OWNER_ID, refusal, rs, service, shutDown } from './accuracy/boot';
@@ -278,5 +285,57 @@ describe.skipIf(!canRun())('a money step reads what it judges by with itself', {
 		expect([await wallet.balance('cus_1'), await wallet.held('cus_1')]).toEqual([500, 0]);
 		expect(await notice()).toMatchObject({ status: 'draft', walletHeldINR: 500 });
 		expect(await wallet.held('cus_1')).toBe(500);
+	});
+
+	it('lets one of two months take a staff advance, of two people approving at the same moment', async () => {
+		await shop.switches({ payroll: true });
+		const payroll = at(PayrollService);
+		const attendance = at(AttendanceDaysService);
+		const asha = await payroll.createEmployee(
+			EmployeeWrite.parse({
+				name: 'Asha Das',
+				locationId: shop.storeId,
+				joinedOn: '2026-09-01',
+				pfOn: false,
+				esiOn: false,
+				structure: { basic: 10_000, special: 10_000 },
+			}),
+		);
+		await at(PayrollAdvancesService).give(
+			asha.id,
+			AdvanceGive.parse({
+				amountINR: 2_000,
+				givenOn: '2026-09-10',
+				ledgerId: shop.bankId,
+				perMonthINR: 2_000,
+				version: asha.version,
+			}),
+			owner,
+		);
+		const worked = [
+			{ month: '2026-09', days: 30 },
+			{ month: '2026-10', days: 31 },
+		];
+		for (const { month, days } of worked) {
+			for (let day = 1; day <= days; day += 1)
+				await attendance.markEveryone(owner, shop.storeId, `${month}-${String(day).padStart(2, '0')}`, {
+					status: 'present',
+					reason: 'Full attendance',
+				});
+			await attendance.lock(owner, month);
+		}
+		const approve = async (month: string) => {
+			const { version } = await payroll.prepare(month);
+			return payroll.step(month, { to: 'approved', bankLedgerId: null, paidOn: null, version }, owner);
+		};
+		// October is worked out while September has no run, so each asks for the whole ₹2,000.
+		meanwhile(MongoEmployeeRepository.prototype, 'get', 'before', () => approve('2026-09'));
+
+		expect(await refusal(approve('2026-10'))).toBe('payroll_advance_over');
+		const runs = await PayrollRunModel.find({}).sort({ month: 1 }).lean();
+		expect(runs.map(({ month, status }) => [month, status])).toEqual([
+			['2026-09', 'approved'],
+			['2026-10', 'draft'],
+		]);
 	});
 });

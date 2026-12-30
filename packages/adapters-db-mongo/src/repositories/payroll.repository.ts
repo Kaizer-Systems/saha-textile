@@ -112,8 +112,11 @@ export class MongoEmployeeRepository implements EmployeeRepository {
 		return docs.map((doc) => this.fromDoc(doc));
 	}
 
-	async get(id: string): Promise<Employee | null> {
-		const doc = await EmployeeModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<Employee | null> {
+		const doc = await EmployeeModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? this.fromDoc(doc) : null;
 	}
 
@@ -397,8 +400,12 @@ export class MongoAttendanceRepository implements AttendanceRepository {
 
 /** Payroll runs in MongoDB (`payrollRuns`, one per month). */
 export class MongoPayrollRunRepository implements PayrollRunRepository {
-	async list(): Promise<PayrollRun[]> {
-		const docs = await PayrollRunModel.find({}).sort({ month: -1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<PayrollRun[]> {
+		const docs = await PayrollRunModel.find({})
+			.sort({ month: -1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => {
 			const { _id, ...rest } = doc;
 			return PayrollRun.parse({ ...rest, id: _id });

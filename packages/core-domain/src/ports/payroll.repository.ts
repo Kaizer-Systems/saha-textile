@@ -21,7 +21,7 @@ import type { TransactionContext } from './transaction-manager.port';
  */
 export interface EmployeeRepository {
 	list(): Promise<Employee[]>;
-	get(id: string): Promise<Employee | null>;
+	get(id: string, context?: TransactionContext): Promise<Employee | null>;
 	/** Refused with `employee_login_taken` when the login is already linked to another employee. */
 	insert(employee: Employee): Promise<void>;
 	/**
@@ -77,7 +77,7 @@ export interface CalendarDayRepository {
 
 /** Payroll runs (S5), one per month. */
 export interface PayrollRunRepository {
-	list(): Promise<PayrollRun[]>;
+	list(context?: TransactionContext): Promise<PayrollRun[]>;
 	/** The months that have a run, at any status. */
 	months(): Promise<string[]>;
 	get(month: string): Promise<PayrollRun | null>;

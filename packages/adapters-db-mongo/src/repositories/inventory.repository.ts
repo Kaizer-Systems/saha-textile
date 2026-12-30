@@ -207,9 +207,10 @@ const toCostLayer = (doc: InventoryCostLayerDoc): InventoryCostLayer => ({
 });
 
 export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepository {
-	async listOpenLayers(variantId: string): Promise<InventoryCostLayer[]> {
+	async listOpenLayers(variantId: string, context?: TransactionContext): Promise<InventoryCostLayer[]> {
 		const docs = await InventoryCostLayerModel.find({ variantId, quantityRemaining: { $gt: 0 } })
 			.sort({ receivedAt: 1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<InventoryCostLayerDoc[]>()
 			.exec();
 		return docs.map(toCostLayer);

@@ -44,7 +44,8 @@ export interface InventoryRepository {
  * customer-facing (owner lock), so no public DTO may be derived from these shapes.
  */
 export interface InventoryCostLayerRepository {
-	listOpenLayers(variantId: string): Promise<InventoryCostLayer[]>;
+	/** With a transaction, as that transaction sees them, what it drew from them itself included. */
+	listOpenLayers(variantId: string, context?: TransactionContext): Promise<InventoryCostLayer[]>;
 	/** The layers with these ids, used up or not; one that isn't there is left out. */
 	layersByIds(ids: readonly string[], context?: TransactionContext): Promise<InventoryCostLayer[]>;
 	/**

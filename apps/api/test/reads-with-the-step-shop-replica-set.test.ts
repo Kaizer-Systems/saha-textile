@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	MongoCashRepository,
+	MongoInventoryCostLayerRepository,
 	MongoNotificationTemplateRepository,
 	MongoSeoRedirectRepository,
 } from '@saha-textile/adapters-db-mongo';
@@ -11,11 +12,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
-import { bootOn, canRun, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, gstin, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
+import { buy } from './accuracy/buying';
+import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
+import { addPlace, sendStock } from './accuracy/moving';
+import { oneStore, supplierOf } from './accuracy/one-store';
 
 /**
- * What a step of the message texts and the shop's old addresses judges by is read in the step's own
+ * What a step of the message texts, the shop's old addresses and a transfer judges by is read in the step's own
  * transaction, on the whole API and the replica set: another person's save at that moment is kept, or makes the step run
  * again, and a step finds what it wrote itself.
  *
@@ -131,5 +136,39 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 			]);
 			expect(await turns()).toBeGreaterThan(before);
 		});
+	});
+
+	it('sends one item on two lines, the second out of what the first one left', async () => {
+		const { storeId } = await oneStore(app, '2026-04-01');
+		const shop = await addPlace(app, 'Gariahat shop', 'GRH');
+		await addCatalogue();
+		const { id: supplierId } = await supplierOf(app, 'Phulia Weavers', {
+			kind: 'regular',
+			gstin: gstin('19', 'AAACP1234A'),
+			pan: 'AAACP1234A',
+		});
+		const { variantId } = CATALOGUE.kurta;
+		for (const [number, date, unitPriceINR] of [
+			['PW-1', '2026-08-10', 1_000],
+			['PW-2', '2026-08-11', 1_200],
+		] as const)
+			await buy(app, {
+				supplierId,
+				locationId: storeId,
+				number,
+				date,
+				lines: [{ variantId, quantity: 3, unitPriceINR }],
+			});
+		const gone = await sendStock(app, {
+			from: storeId,
+			to: shop,
+			lines: [
+				{ variantId, quantity: 2 },
+				{ variantId, quantity: 3 },
+			],
+		});
+		expect(gone.lines.map((line) => line.valueINR)).toEqual([2_000, 3_400]);
+		const left = await new MongoInventoryCostLayerRepository().listOpenLayers(variantId);
+		expect(left.map((layer) => [layer.unitCostINR, layer.quantityRemaining])).toEqual([[1_200, 1]]);
 	});
 });

@@ -19,6 +19,7 @@ import {
 	storeLocationGaps,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
 import { AUDIT_LOG_REPOSITORY, MEDIA_ASSET_REPOSITORY, STORAGE_PORT, STORE_LOCATION_REPOSITORY } from '../infra/tokens';
 
@@ -85,7 +86,8 @@ export class StoreLocationsAdminService {
 		const known = new Set(stored.map((store) => store.id));
 		if (new Set(ids).size !== ids.length) throw new BadRequestException('Each store may appear once');
 		const unknown = ids.filter((id) => !known.has(id));
-		if (unknown.length) throw new BadRequestException('Unknown store in the new order');
+		if (unknown.length)
+			throw new BadRequestException(codedRefusal('store_list_changed', 'Unknown store in the new order', 'ids'));
 		// Stores the request left out keep their relative order after the ones it names.
 		const rest = stored.map((store) => store.id).filter((id) => !ids.includes(id));
 		await this.stores.setOrder([...ids, ...rest]);
@@ -107,8 +109,12 @@ export class StoreLocationsAdminService {
 	): Promise<StoreLocationSaveResult> {
 		const name = clean(body.name);
 		const address = clean(body.address);
-		if (!name['en']) throw new BadRequestException('A name in English is required');
-		if (!address['en']) throw new BadRequestException('An address in English is required');
+		if (!name['en'])
+			throw new BadRequestException(codedRefusal('english_name_needed', 'A name in English is required', 'name'));
+		if (!address['en'])
+			throw new BadRequestException(
+				codedRefusal('english_address_needed', 'An address in English is required', 'address'),
+			);
 		await this.assertPhotos(body.photoAssetIds);
 		const draft = StoreLocation.parse({
 			id,
@@ -144,12 +150,14 @@ export class StoreLocationsAdminService {
 			found.filter((asset) => !asset.deletedAt && asset.kind === 'image').map((asset) => asset.id),
 		);
 		if (ids.some((id) => !usable.has(id)))
-			throw new BadRequestException('A chosen photo is not in the media library');
+			throw new BadRequestException(
+				codedRefusal('picked_picture_not_found', 'A chosen photo is not in the media library', 'photoAssetIds'),
+			);
 	}
 
 	private async require(id: string): Promise<StoreLocation> {
 		const store = await this.stores.findById(id);
-		if (!store) throw new NotFoundException('No such store');
+		if (!store) throw new NotFoundException(codedRefusal('store_not_found', 'No such store', 'store'));
 		return store;
 	}
 

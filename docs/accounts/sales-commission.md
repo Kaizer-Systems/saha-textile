@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -153,4 +153,4 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 
 ## Refusals
 
-`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`, `commission_statement_none` (Print for a month in which nobody the reader may see has commission).
+`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `rule_set_not_found`, `exception_not_found`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`, `commission_statement_none` (Print for a month in which nobody the reader may see has commission).

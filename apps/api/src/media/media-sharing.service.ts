@@ -28,6 +28,7 @@ import {
 import { lastDayOf } from '@saha-textile/core-domain/days';
 
 import { AuthService } from '../auth/auth.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -156,7 +157,7 @@ export class MediaSharingService {
 	 */
 	async update(actor: string, linkId: string, body: ShareLinkUpdate, now = new Date()): Promise<ShareLinkView> {
 		const link = await this.links.findById(linkId);
-		if (!link) throw new NotFoundException('No such link');
+		if (!link) throw new NotFoundException(codedRefusal('share_link_not_found', 'No such link', 'link'));
 		if (body.stop) {
 			if (await this.links.stop(linkId, now.toISOString()))
 				await this.record(actor, 'media.share.stop', link.assetId, { linkId });
@@ -255,7 +256,8 @@ export class MediaSharingService {
 
 	private async requireAsset(id: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('No such file');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 

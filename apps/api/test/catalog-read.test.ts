@@ -120,7 +120,7 @@ describe('catalog read model', () => {
 				targetPath: '/en/product/a',
 				reason: 'slug_change',
 			}),
-		).rejects.toThrow('That redirect would loop');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'redirect_would_loop' }] } });
 		expect(stored.has('/en/product/c')).toBe(false);
 	});
 });

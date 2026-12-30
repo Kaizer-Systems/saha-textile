@@ -2,10 +2,13 @@ import { BadRequestException } from '@nestjs/common';
 import type { Product, ProductContentWrite, ProductTagChange, ProductVariant } from '@saha-textile/contracts';
 import { variantMatrix } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
+
 /** The language-bound text, categories, options and images, applied to a product. */
 export function applyProductContent(product: Product, content: ProductContentWrite): Partial<Product> {
 	const english = content.title['en']?.trim();
-	if (!english) throw new BadRequestException('A product needs an English name');
+	if (!english)
+		throw new BadRequestException(codedRefusal('english_name_needed', 'A product needs an English name', 'title'));
 	const leadTime = content.estimatedDeliveryText['en']?.trim();
 	return {
 		title: { ...content.title, en: english },

@@ -25,6 +25,7 @@ import { ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { BlogService } from '@data-access/services/blog.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
@@ -360,6 +361,8 @@ export class FormBlog {
 	}
 
 	private rejected(error: unknown) {
+		// The notice of the failed call says a reason that has words.
+		if (codedRefusalKey(error)) return;
 		const refused = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		this.notifier.showError(refused ?? this.transloco.translate('blog_rejected'));
 	}

@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AdminNotificationsGateway } from '@core/admin-notifications/admin-notifications.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -579,6 +580,12 @@ describe('FormTag', () => {
 		other.page.form.patchValue({ name: 'Silk' });
 		other.page.submit();
 		expect(failing.toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const named = tagProviders(() => throwError(() => refusedWith('web_address_taken')) as never);
+		const last = render(FormTag, named.providers);
+		last.page.form.patchValue({ name: 'Silk' });
+		last.page.submit();
+		expect(named.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 

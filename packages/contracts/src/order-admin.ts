@@ -722,7 +722,7 @@ export type RupeeOrderWrite = z.infer<typeof RupeeOrderWrite>;
 /** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
 export const ParcelWrite = z.object({
 	shipped: ShippedWrite.refine((shipped) => !!shipped.lineIds?.length || !!shipped.pieces?.length, {
-		message: 'Pick the pieces in this parcel',
+		message: 'parcel_pieces_needed',
 		path: ['pieces'],
 	}),
 	comment: z.string().trim().max(1000).nullable().default(null),
@@ -755,7 +755,7 @@ export const ParcelStatusWrite = z
 		revision: z.number().int().nonnegative(),
 	})
 	.refine((write) => write.to !== null || write.courier !== null, {
-		message: 'Change the status or the courier details',
+		message: 'parcel_change_needed',
 		path: ['to'],
 	});
 export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;

@@ -328,7 +328,9 @@ describe('discontinue', () => {
 		['a missing collection', '/collections/none'],
 		['anything else', '/about'],
 	])('refuses %s as a replacement', async (_label, path) => {
-		await expect(build().service.discontinue('red-saree', path)).rejects.toThrow('live product or collection');
+		await expect(build().service.discontinue('red-saree', path)).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
 	});
 
 	it('refuses a collection when placements are not wired in', async () => {
@@ -504,16 +506,16 @@ describe('saving the product form', () => {
 	it('refuses a discontinued product', async () => {
 		await expect(
 			build({ row: product({ status: 'discontinued' }) }).service.updateMerchandising('red-saree', form()),
-		).rejects.toThrow('discontinued');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'product_discontinued' }] } });
 	});
 
 	it('keeps a published SKU, on the product and on a variant', async () => {
-		await expect(build().service.updateMerchandising('red-saree', form({ sku: 'NEW' }))).rejects.toThrow(
-			'keeps its SKU',
-		);
+		await expect(build().service.updateMerchandising('red-saree', form({ sku: 'NEW' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'published_sku_kept' }] },
+		});
 		await expect(
 			build().service.updateMerchandising('red-saree', form({ variants: [write({ sku: 'NEW' })] })),
-		).rejects.toThrow('A published variant keeps its SKU');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'published_sku_kept' }] } });
 	});
 
 	it('lets a draft change its SKUs', async () => {
@@ -531,7 +533,7 @@ describe('saving the product form', () => {
 	it('refuses an unknown variant', async () => {
 		await expect(
 			build().service.updateMerchandising('red-saree', form({ variants: [write({ id: 'nope' })] })),
-		).rejects.toThrow('Unknown variant');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'variant_not_found' }] } });
 	});
 
 	it('writes prices, stock, shipping and tax', async () => {
@@ -673,7 +675,7 @@ describe('saving the product form', () => {
 				'red-saree',
 				form({ slug: 'crimson' }),
 			),
-		).rejects.toThrow('already taken');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'web_address_taken' }] } });
 	});
 
 	it('gives search the names of its categories', async () => {
@@ -787,7 +789,9 @@ describe('saving the product form', () => {
 describe('stock alerts', () => {
 	it('needs a signed-in customer and a real variant', async () => {
 		await expect(build().service.requestStockAlert('red-saree', 'V1', null)).rejects.toThrow('Sign in');
-		await expect(build().service.requestStockAlert('red-saree', 'NOPE', 'c1')).rejects.toThrow('Variant not found');
+		await expect(build().service.requestStockAlert('red-saree', 'NOPE', 'c1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'variant_not_found' }] },
+		});
 	});
 
 	it('saves the request, and still answers with no store', async () => {

@@ -89,6 +89,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -107,7 +108,7 @@ import {
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
-import { PHOTO_LIMIT_WORDS, mediaRefusal } from './media-refusal';
+import { LIMIT_VALUES, PHOTO_LIMIT_WORDS, type RefusalValues, mediaRefusal, profileLimits } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
@@ -149,7 +150,8 @@ const REFUSALS = {
 type RefusalCode = keyof typeof REFUSALS;
 
 /** Every refusal the page can meet has its own words, so the code is one of the list's keys. */
-const refuse = (code: RefusalCode) => domainRefusal(code, REFUSALS[code]);
+const refuse = (code: RefusalCode, values: RefusalValues | undefined = LIMIT_VALUES[code]) =>
+	domainRefusal(code, REFUSALS[code], values);
 /** How long a Preview or Download address from the Media page works. */
 export const FILE_ADDRESS_SECONDS = 300;
 
@@ -219,7 +221,8 @@ export class MediaLibraryService {
 
 	private async makeCut(actor: string, photoId: string, region: MediaCutRegion, now: Date): Promise<MediaCutResult> {
 		const photo = await this.assets.findById(photoId);
-		if (!photo || photo.deletedAt) throw new NotFoundException();
+		if (!photo || photo.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const check = checkCut(photo, region);
 		if (!check.ok) throw mediaRefusal(HttpStatus.BAD_REQUEST, `cut_${check.reason}`, CUT_REFUSALS[check.reason]);
 		const versionId = `${SWATCH_CUT_PROFILE}.as_is`;
@@ -699,7 +702,7 @@ export class MediaLibraryService {
 				byteSize: request.byteSize,
 				contentType: request.contentType,
 			});
-			if (refusal) throw refuse(refusal);
+			if (refusal) throw refuse(refusal, profile ? profileLimits(profile) : undefined);
 			// checkVersionRequest refuses a missing profile (profile_unknown), so there is one here.
 			const known = profile as NonNullable<typeof profile>;
 			if (checkProfileMinSize(known, { width, height }).result === 'warn' && !warnings.length) {
@@ -837,7 +840,8 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file') throw refuse('not_a_plain_file');
 		if (asset.processing.state === 'awaiting_upload') {
 			if (uploadId && asset.originalStorageKey) {
-				if (asset.uploadedBy?.id !== actor) throw new NotFoundException('Upload not found');
+				if (asset.uploadedBy?.id !== actor)
+					throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 				await this.storage.completeMultipartUpload({ key: asset.originalStorageKey, uploadId });
 			}
 			await this.assets.update({
@@ -854,7 +858,8 @@ export class MediaLibraryService {
 	/** A photo's upload finished: its versions go in line for the image worker; the storage hold ends. */
 	private async finalizePhoto(actor: string, asset: MediaAsset): Promise<{ assetId: string; state: 'ready' }> {
 		if (asset.processing.state === 'awaiting_upload') {
-			if (asset.uploadedBy?.id !== actor) throw new NotFoundException('Upload not found');
+			if (asset.uploadedBy?.id !== actor)
+				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
 			await this.queue.enqueue({ type: 'process', assetId: asset.id });
 			await this.storageCheck.release(`res_${asset.id}`);
@@ -1049,7 +1054,8 @@ export class MediaLibraryService {
 	 */
 	async cutSource(id: string): Promise<MediaCutSource> {
 		const chosen = await this.assets.findById(id);
-		if (!chosen || chosen.deletedAt) throw new NotFoundException();
+		if (!chosen || chosen.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const photo = chosen.cutFrom ? await this.assets.findById(chosen.cutFrom.assetId) : chosen;
 		if (!photo || photo.deletedAt || photo.kind !== 'image' || !photo.width || !photo.height) {
 			throw mediaRefusal(HttpStatus.BAD_REQUEST, 'cut_no_photo', 'This picture has no photo to cut from.');
@@ -1229,7 +1235,7 @@ export class MediaLibraryService {
 	async fileAddress(id: string, as: 'view' | 'save'): Promise<MediaFileAddress> {
 		const asset = await this.requireFile(id);
 		if (!asset.originalStorageKey || asset.processing.state === 'awaiting_upload')
-			throw new NotFoundException('File not found');
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const url = await this.storage.createSignedDownloadUrl({
 			key: asset.originalStorageKey,
 			expiresInSeconds: FILE_ADDRESS_SECONDS,
@@ -1293,7 +1299,7 @@ export class MediaLibraryService {
 
 	private async requireFolder(id: string): Promise<MediaFolder> {
 		const folder = await this.folders.findById(id);
-		if (!folder) throw new NotFoundException('Folder not found');
+		if (!folder) throw new NotFoundException(codedRefusal('media_folder_not_found', 'Folder not found', 'folder'));
 		return folder;
 	}
 
@@ -1306,13 +1312,14 @@ export class MediaLibraryService {
 			asset.uploadedBy?.id !== actor ||
 			!asset.originalStorageKey
 		)
-			throw new NotFoundException('Upload not found');
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		return asset;
 	}
 
 	private async requireFile(id: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('File not found');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 
@@ -1424,7 +1431,8 @@ export class MediaLibraryService {
 		for (const id of new Set(input.fileIds)) {
 			const asset = await this.assets.findById(id);
 			if (!asset || asset.trashedAt || asset.deletedAt) {
-				if (!input.many) throw new NotFoundException();
+				if (!input.many)
+					throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 				continue;
 			}
 			// A photo being replaced gets its versions remade by the Replace; new ones wait until it is done (3b).
@@ -1488,7 +1496,8 @@ export class MediaLibraryService {
 	 */
 	async removeVersion(actor: string, id: string, versionId: string): Promise<void> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException();
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const version = asset.versions?.find((row) => row.id === versionId);
 		if (!version) throw refuse('version_unknown');
 		if (version.state === 'making') throw refuse('version_making');

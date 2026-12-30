@@ -21,7 +21,7 @@ export type Weekday = z.infer<typeof Weekday>;
 export const WEEKDAYS: readonly Weekday[] = Weekday.options;
 
 /** A 24-hour clock time, `HH:MM`. */
-export const StoreTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time such as 10:00');
+export const StoreTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'store_time_wrong');
 export type StoreTime = z.infer<typeof StoreTime>;
 
 export const StoreDayHours = z
@@ -34,12 +34,12 @@ export const StoreDayHours = z
 	.superRefine((value, ctx) => {
 		if (!value.open) return;
 		if (!value.opens || !value.closes) {
-			ctx.addIssue({ code: 'custom', path: ['opens'], message: 'An open day needs opening and closing times' });
+			ctx.addIssue({ code: 'custom', path: ['opens'], message: 'store_hours_needed' });
 			return;
 		}
 		// Hours that run past midnight are not supported (stores brief): closing must come later.
 		if (value.closes <= value.opens) {
-			ctx.addIssue({ code: 'custom', path: ['closes'], message: 'Closing time must be after opening time' });
+			ctx.addIssue({ code: 'custom', path: ['closes'], message: 'store_closes_before_opening' });
 		}
 	})
 	.transform((value) => (value.open ? value : { ...value, opens: null, closes: null }));
@@ -85,15 +85,11 @@ export const isGoogleMapsUrl = (value: string): boolean => {
  * A Google Maps link: the share link (`maps.app.goo.gl`), the old short link (`goo.gl/maps`), the
  * permanent listing link (`maps.google.com/?cid=`) or any `google.com/maps` address.
  */
-export const GoogleMapsUrl = z
-	.string()
-	.trim()
-	.max(2_000)
-	.refine(isGoogleMapsUrl, { message: 'Paste a Google Maps link' });
+export const GoogleMapsUrl = z.string().trim().max(2_000).refine(isGoogleMapsUrl, { message: 'store_map_link_wrong' });
 export type GoogleMapsUrl = z.infer<typeof GoogleMapsUrl>;
 
 /** A phone number in E.164 form (`+919836663137`). */
-export const E164Phone = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Use the international form, such as +919836663137');
+export const E164Phone = z.string().regex(/^\+[1-9]\d{7,14}$/, 'store_phone_wrong');
 export type E164Phone = z.infer<typeof E164Phone>;
 
 export { normalisePhone };
@@ -156,7 +152,7 @@ export const StoreLocationWrite = z.object({
 	pinCode: z
 		.string()
 		.transform((value) => toLatinDigits(value).replace(/\s/g, ''))
-		.pipe(z.string().regex(/^\d{6}$/, 'A PIN code has six digits')),
+		.pipe(z.string().regex(/^\d{6}$/, 'store_pin_code_wrong')),
 	mapUrl: GoogleMapsUrl,
 	/** The map position for the page's structured data. Absent keeps the stored one (the form has no box for it); null clears it. */
 	geo: StoreGeo.nullable().optional(),

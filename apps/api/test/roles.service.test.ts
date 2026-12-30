@@ -18,7 +18,7 @@ describe('RolesService', () => {
 			'packer',
 		]);
 		expect((await o.rolesService.get('r_packer')).label).toBe('Packer');
-		expect(await o.refused(o.rolesService.get('gone'))).toBe('Role not found');
+		expect(await o.refused(o.rolesService.get('gone'))).toBe('role_not_found');
 	});
 
 	describe('create', () => {
@@ -83,11 +83,11 @@ describe('RolesService', () => {
 		it('answers 404 for a role that does not exist, or went while it was being changed', async () => {
 			const o = office();
 			expect(await o.refused(o.rolesService.update('boss', 'missing', { label: 'X' }, null))).toBe(
-				'Role not found',
+				'role_not_found',
 			);
 			o.rolesRepo.update.mockResolvedValueOnce(null);
 			expect(await o.refused(o.rolesService.update('boss', 'r_packer', { label: 'X' }, null))).toBe(
-				'Role not found',
+				'role_not_found',
 			);
 		});
 
@@ -209,10 +209,10 @@ describe('RolesService', () => {
 
 		it('answers 404 for a role that does not exist, or went at that moment', async () => {
 			const o = office();
-			expect(await o.refused(o.rolesService.remove('boss', 'missing', null))).toBe('Role not found');
+			expect(await o.refused(o.rolesService.remove('boss', 'missing', null))).toBe('role_not_found');
 			o.roles.set('r_old', roleOf({ id: 'r_old' }));
 			o.rolesRepo.deleteById.mockResolvedValueOnce(false);
-			expect(await o.refused(o.rolesService.remove('boss', 'r_old', null))).toBe('Role not found');
+			expect(await o.refused(o.rolesService.remove('boss', 'r_old', null))).toBe('role_not_found');
 		});
 	});
 });

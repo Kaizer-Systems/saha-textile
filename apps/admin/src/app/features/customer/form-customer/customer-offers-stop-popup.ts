@@ -5,7 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { CustomerOffersGateway } from '@core/admin-customers/customer-offers.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { ErrorService } from '@data-access/services/error.service';
 
 import type { AdminOfferSwitchView, OfferChannel, OfferStopHow } from '@saha-textile/contracts';
 
@@ -41,6 +41,7 @@ export class CustomerOffersStopPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(CustomerOffersGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly hows: readonly OfferStopHow[] = ['phone', 'email', 'store', 'letter'];
 
@@ -98,7 +99,7 @@ export class CustomerOffersStopPopup {
 			);
 			this.modal.close(view);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			this.error.set(this.errors.getClientErrorMessage(error, 'ord_action_failed'));
 		} finally {
 			this.busy.set(false);
 		}

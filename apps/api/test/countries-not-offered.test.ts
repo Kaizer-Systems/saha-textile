@@ -1,4 +1,4 @@
-import { type BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { type BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
@@ -229,16 +229,24 @@ describe('Settings › Countries we don’t offer: the page', () => {
 				diffs: [{ field: 'country', before: 'San Marino', after: null }],
 			}),
 		]);
-		await expect(service.remove(ACTOR, 'SM')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.change(ACTOR, 'SM', { code: 'SM', note: '' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.remove(ACTOR, 'SM')).rejects.toMatchObject({
+			response: { issues: [{ code: 'country_not_listed' }] },
+		});
+		await expect(service.change(ACTOR, 'SM', { code: 'SM', note: '' })).rejects.toMatchObject({
+			response: { issues: [{ code: 'country_not_listed' }] },
+		});
 	});
 
 	it('says so when somebody else took the country off in the same moment', async () => {
 		const { service, repo, audited } = page();
 		vi.spyOn(repo, 'remove').mockResolvedValue(false);
 		vi.spyOn(repo, 'changeNote').mockResolvedValue(false);
-		await expect(service.remove(ACTOR, 'SM')).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.change(ACTOR, 'SM', { code: 'SM', note: 'x' })).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.remove(ACTOR, 'SM')).rejects.toMatchObject({
+			response: { issues: [{ code: 'country_not_listed' }] },
+		});
+		await expect(service.change(ACTOR, 'SM', { code: 'SM', note: 'x' })).rejects.toMatchObject({
+			response: { issues: [{ code: 'country_not_listed' }] },
+		});
 		expect(audited).toEqual([]);
 	});
 

@@ -391,7 +391,7 @@ export class CatalogService {
 	async getProduct(idOrSlug: string, audience: CatalogAudience = 'public'): Promise<Product> {
 		const byId = await this.products.findById(idOrSlug, audience);
 		const product = byId ?? (await this.products.findBySlug(idOrSlug, audience));
-		if (!product) throw new NotFoundException(`Product not found: ${idOrSlug}`);
+		if (!product) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		return product;
 	}
 
@@ -431,7 +431,9 @@ export class CatalogService {
 			});
 		} catch (error) {
 			if (error instanceof Error && error.message === 'redirect loop') {
-				throw new BadRequestException('That redirect would loop');
+				throw new BadRequestException(
+					codedRefusal('redirect_would_loop', 'That redirect would loop', 'targetPath'),
+				);
 			}
 			throw error;
 		}
@@ -499,7 +501,13 @@ export class CatalogService {
 			const placement = await this.placements.findByPath(rest, 'public');
 			if (placement) return { kind: 'collection', path };
 		}
-		throw new BadRequestException('The replacement must be a live product or collection');
+		throw new BadRequestException(
+			codedRefusal(
+				'replacement_not_live',
+				'The replacement must be a live product or collection',
+				'replacementPath',
+			),
+		);
 	}
 
 	async adminList(query: AdminProductListQuery): Promise<AdminProductList> {
@@ -718,21 +726,36 @@ export class CatalogService {
 		if (rights && !rights.price && body.addonPriceINR !== (product.addonPriceINR ?? null))
 			throw priceNotAllowed('addonPriceINR');
 		if (product.status === 'discontinued') {
-			throw new BadRequestException('A discontinued product cannot be edited here');
+			throw new BadRequestException(
+				codedRefusal('product_discontinued', 'A discontinued product cannot be edited here', 'status'),
+			);
 		}
 		if (body.status === 'live' && product.status !== 'live') {
-			throw new BadRequestException('Use Go Live, which checks that the product is ready');
+			throw new BadRequestException(
+				codedRefusal('product_use_go_live', 'Use Go Live, which checks that the product is ready', 'status'),
+			);
 		}
 		const published = isPublished(product);
 		if (published && body.sku !== product.sku) {
-			throw new BadRequestException('A published product keeps its SKU');
+			throw new BadRequestException(
+				codedRefusal('published_sku_kept', 'A published product keeps its SKU', 'sku', { sku: product.sku }),
+			);
 		}
 		// Free items are real products (P8): never the product itself, never a bundle, never missing.
 		for (const item of body.freeWith?.items ?? []) {
-			if (item.productId === product.id) throw new BadRequestException('A product cannot be free with itself');
+			if (item.productId === product.id)
+				throw new BadRequestException(
+					codedRefusal('product_free_with_itself', 'A product cannot be free with itself', 'freeWith'),
+				);
 			const target = await this.products.findById(item.productId, 'admin');
-			if (!target) throw new NotFoundException(`Product not found: ${item.productId}`);
-			if (target.type === 'bundle') throw new BadRequestException('A bundle cannot be a free item');
+			if (!target)
+				throw new NotFoundException(
+					codedRefusal('picked_product_not_found', 'A chosen product does not exist', 'freeWith'),
+				);
+			if (target.type === 'bundle')
+				throw new BadRequestException(
+					codedRefusal('free_item_is_bundle', 'A bundle cannot be a free item', 'freeWith'),
+				);
 		}
 		const rows = new Map((await this.variants.listForProduct(product.id, 'admin')).map((row) => [row.id, row]));
 		const soldBy = body.soldBy ?? product.soldBy;
@@ -742,7 +765,7 @@ export class CatalogService {
 				to: soldBy,
 				...(await this.soldByFacts(product, [...rows.values()])),
 			});
-			if (problem) throw new BadRequestException(problem.detail);
+			if (problem) throw new BadRequestException(codedRefusal(problem.code, problem.detail, 'soldBy'));
 		}
 		const metre = body.metre ?? {
 			shortestCutTenths: product.shortestCutTenths,
@@ -751,13 +774,26 @@ export class CatalogService {
 			weightPerMetreGrams: product.weightPerMetreGrams,
 		};
 		if (soldBy === 'metre' && (metre.shortestCutTenths === null || metre.weightPerMetreGrams === null)) {
-			throw new BadRequestException('Fabric sold by the metre needs a shortest cut and a weight per metre');
+			throw new BadRequestException(
+				codedRefusal(
+					'metre_fields_needed',
+					'Fabric sold by the metre needs a shortest cut and a weight per metre',
+					'metre',
+				),
+			);
 		}
 		const nextRows: ProductVariant[] = body.variants.map((write) => {
 			const row = rows.get(write.id);
-			if (!row) throw new BadRequestException(`Unknown variant: ${write.id}`);
+			if (!row)
+				throw new BadRequestException(
+					codedRefusal('variant_not_found', 'A variant of the form does not exist', 'variants'),
+				);
 			if (published && write.sku !== row.sku) {
-				throw new BadRequestException(`A published variant keeps its SKU: ${row.sku}`);
+				throw new BadRequestException(
+					codedRefusal('published_sku_kept', 'A published variant keeps its SKU', 'variants', {
+						sku: row.sku,
+					}),
+				);
 			}
 			const discounted = write.mrpINR !== null && write.sellingINR < write.mrpINR;
 			// Field rule: a variant's prices as they would be saved, against the stored row.
@@ -845,7 +881,7 @@ export class CatalogService {
 		// Units received and "back in stock" are set by purchase entries: this form never changes stock (F01).
 		const renamed = next.slug !== product.slug;
 		if (renamed && (await this.products.findBySlug(next.slug, 'admin'))) {
-			throw new BadRequestException('That address is already taken');
+			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
 		}
 		// The rows the options add or switch off, worked out once: they are saved below, and their prices checked here.
 		const synced = body.content ? syncVariantRows(next, priced) : [];
@@ -1161,7 +1197,7 @@ export class CatalogService {
 		const product = await this.getProduct(idOrSlug, 'public');
 		const rows = await this.variants.listForProduct(product.id, 'public');
 		const variant = rows.find((row) => row.sku === variantSku);
-		if (!variant) throw new NotFoundException('Variant not found');
+		if (!variant) throw new NotFoundException(codedRefusal('variant_not_found', 'Variant not found', 'variantSku'));
 		await this.stockAlerts?.save({
 			customerId,
 			productId: product.id,

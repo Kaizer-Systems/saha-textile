@@ -34,6 +34,7 @@ import {
 
 import { accountLink } from '../auth/account-links';
 import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -76,7 +77,8 @@ export class AdminCustomersService {
 
 	async get(customerId: string): Promise<Customer> {
 		const customer = await this.customers.findById(customerId);
-		if (!customer || customer.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!customer || customer.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return customer;
 	}
 
@@ -125,7 +127,10 @@ export class AdminCustomersService {
 		await this.countries?.refuseMobile(phone, 'phone');
 
 		const existing = await this.customers.findByEmail(email);
-		if (existing) throw new ConflictException('A customer with that email already exists');
+		if (existing)
+			throw new ConflictException(
+				codedRefusal('customer_identifier_taken', 'A customer with that email already exists', 'email'),
+			);
 
 		const customer = await this.withIdentifierGuard(() =>
 			this.customers.create({
@@ -190,7 +195,7 @@ export class AdminCustomersService {
 		}
 
 		const updated = await this.customers.update(customerId, patch);
-		if (!updated) throw new NotFoundException('Customer not found');
+		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		// Offers follow the account: a closed or blocked account stops both, with its own history row.
 		if (this.consents && (patch.status === 'disabled' || patch.status === 'locked'))
 			await this.consents.accountClosed(customerId);
@@ -205,7 +210,9 @@ export class AdminCustomersService {
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
 		const customer = await this.get(customerId);
 		if (customer.status === 'active') {
-			throw new BadRequestException('Customer is already active');
+			throw new BadRequestException(
+				codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
+			);
 		}
 		this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
 		await this.mintAndSendActivation(customer, body.activationChannels);
@@ -216,26 +223,26 @@ export class AdminCustomersService {
 		await this.get(customerId);
 		const address = { ...body, id: `addr_${randomUUID()}` };
 		const updated = await this.customers.addAddress(customerId, address);
-		if (!updated) throw new NotFoundException('Customer not found');
+		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return updated;
 	}
 
 	async updateAddress(customerId: string, addressId: string, body: UpdateCustomerAddressRequest): Promise<Customer> {
 		await this.get(customerId);
 		const updated = await this.customers.updateAddress(customerId, addressId, body);
-		if (!updated) throw new NotFoundException('Address not found');
+		if (!updated) throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		const stillThere = updated.addresses.some((row) => row.id === addressId);
-		if (!stillThere) throw new NotFoundException('Address not found');
+		if (!stillThere) throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		return updated;
 	}
 
 	async deleteAddress(customerId: string, addressId: string): Promise<Customer> {
 		const before = await this.get(customerId);
 		if (!before.addresses.some((row) => row.id === addressId)) {
-			throw new NotFoundException('Address not found');
+			throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		}
 		const updated = await this.customers.deleteAddress(customerId, addressId);
-		if (!updated) throw new NotFoundException('Customer not found');
+		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return updated;
 	}
 
@@ -255,10 +262,18 @@ export class AdminCustomersService {
 	): void {
 		for (const channel of channels) {
 			if (channel === 'email' && !email) {
-				throw new BadRequestException('Email is required when activating via email');
+				throw new BadRequestException(
+					codedRefusal('activation_email_needed', 'Email is required when activating via email', 'email'),
+				);
 			}
 			if ((channel === 'sms' || channel === 'whatsapp') && !phone) {
-				throw new BadRequestException('Phone is required when activating via SMS or WhatsApp');
+				throw new BadRequestException(
+					codedRefusal(
+						'activation_phone_needed',
+						'Phone is required when activating via SMS or WhatsApp',
+						'phone',
+					),
+				);
 			}
 		}
 	}

@@ -159,6 +159,14 @@ describe('BrandKit', () => {
 		expect(notifier.showError).toHaveBeenCalledWith('brand_rejected');
 	});
 
+	it('adds nothing to the notice that names the wrong profile address', () => {
+		const { page, gateway, notifier } = setup();
+		const issues = [{ path: ['socials', 'facebook'], message: 'social_address_wrong' }];
+		gateway.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		page.save();
+		expect(notifier.showError).not.toHaveBeenCalled();
+	});
+
 	it('loads the loaders and their file addresses, and saves the list with the kit', () => {
 		const loader = {
 			id: 'ldr_drape01',

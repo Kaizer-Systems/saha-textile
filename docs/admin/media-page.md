@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-27'
+last_verified: '2026-12-30'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts
@@ -93,6 +93,8 @@ Move to Trash comes from the menu, the bulk bar or the Delete key.
 Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders first. A change still running after 0.3 s gets a row in the tray that counts as each part is answered (“31 of 48”) and then reads Done; a quicker one shows no bar.
 
 ## Undo
+
+A step the API refuses is said in the admin's language, with the limit it breaks (`media_refused_<code>` in both language files, found by the call's address through `MEDIA_PAGES` in `core/accounts/page-refusals.ts`). The limits come with the refusal from the ingest policy or the image profile, so no sentence holds a figure of its own.
 
 A move, a rename or a Trash shows the theme's toast with **Undo** for 8 seconds. ⌘/Ctrl+Z undoes the same change until the next one. The server undoes a change once, and only for the admin who made it. The toast is `FmUndoToast`, ngx-toastr's own toast with one link; its words are plain text.
 

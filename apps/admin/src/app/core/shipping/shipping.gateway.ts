@@ -7,6 +7,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateWords } from '@core/i18n/date-language';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type {
 	AdminProductList,
@@ -261,7 +262,7 @@ export function shippingProblemText(error: unknown, transloco: { translate: Tran
  */
 export function shippingProblemKey(error: unknown): string {
 	const code = refusalCodes(error).find((candidate) => KNOWN_PROBLEMS.has(candidate));
-	return code ? `ship_err_${code}` : 'ship_err_general';
+	return code ? `ship_err_${code}` : (saidRefusalKey(error) ?? 'ship_err_general');
 }
 
 const KNOWN_PROBLEMS = new Set([

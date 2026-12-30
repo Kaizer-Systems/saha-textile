@@ -13,6 +13,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, map, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -314,6 +315,13 @@ describe('Tag list', () => {
 		expect(toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 0 } } as never);
 		expect(toasts.showError).toHaveBeenCalledTimes(1);
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = tagSetup(() => throwError(() => refusedWith('web_address_taken')) as never);
+		said.page.onActionClicked({
+			actionToPerform: 'status',
+			data: { id: 'btag_1', status: 1, blog: blogTag },
+		} as never);
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -421,6 +429,11 @@ describe('Blog list', () => {
 		blogs.deletePost.mockReturnValueOnce(throwError(() => new Error('no')) as never);
 		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'blg_1' } } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		blogs.deletePost.mockReturnValueOnce(throwError(() => refusedWith('blog_post_not_found')) as never);
+		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'blg_1' } } as never);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -855,6 +868,9 @@ describe('Redirects', () => {
 		page.form.patchValue({ sourcePath: '/a' });
 		page.save();
 		expect(page.error()).toBe('redirect_rejected');
+		api.save.mockReturnValue(throwError(() => refusedWith('redirect_would_loop')) as never);
+		page.save();
+		expect(page.error()).toBe('refused_redirect_would_loop');
 	});
 });
 

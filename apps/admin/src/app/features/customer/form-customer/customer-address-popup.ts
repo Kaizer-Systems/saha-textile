@@ -5,7 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { ErrorService } from '@data-access/services/error.service';
 import { PostalAddressForm, type PostalAddressDraft } from '@shared/ui/postal-address-form/postal-address-form';
 
 import type { Address, PostalAddressInput, SavedAddressWrite } from '@saha-textile/contracts';
@@ -192,6 +192,7 @@ export class CustomerAddressPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(CustomerAddressBookGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly customerId = signal<string | null>(null);
 	readonly customerName = signal('');
@@ -236,7 +237,7 @@ export class CustomerAddressPopup {
 			await firstValueFrom(this.gateway.save(customerId, this.addressId(), body));
 			this.modal.close(body);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('cust_address_not_saved')));
+			this.error.set(this.errors.getClientErrorMessage(error, 'cust_address_not_saved'));
 		} finally {
 			this.busy.set(false);
 		}

@@ -488,7 +488,8 @@ export class CommissionRulesService {
 		actor: string | null,
 	): Promise<CommissionException> {
 		const before = id === null ? null : ((await this.rules.listExceptions()).find((e) => e.id === id) ?? null);
-		if (id !== null && !before) throw new NotFoundException('Exception not found');
+		if (id !== null && !before)
+			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		if (input.target.kind === 'employee' && !(await this.employees.get(input.target.employeeId)))
 			throw issue('target.employeeId', 'Employee not found', 'employee_not_found');
 		if (input.locationId !== null && !(await this.locations.list()).some((l) => l.id === input.locationId))
@@ -514,7 +515,8 @@ export class CommissionRulesService {
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {
-		if (!(await this.rules.deleteException(id))) throw new NotFoundException('Exception not found');
+		if (!(await this.rules.deleteException(id)))
+			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		await this.record(actor, 'commission_exception.delete', id, {}, 'financial_security');
 	}
 
@@ -671,7 +673,7 @@ export class CommissionRulesService {
 
 	private async require(id: string): Promise<CommissionRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(id);
-		if (!ruleSet) throw new NotFoundException('Rule set not found');
+		if (!ruleSet) throw new NotFoundException(codedRefusal('rule_set_not_found', 'Rule set not found', 'ruleSet'));
 		return ruleSet;
 	}
 

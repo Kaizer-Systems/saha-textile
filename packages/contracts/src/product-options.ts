@@ -75,12 +75,13 @@ export const ProductOptionGroup = z
 			});
 		}
 
-		// The sentences below reach the person who saved the product, so they name what to do on the form.
-		const named = `"${group.label.en || group.attributeCode}"`;
+		// The refusals below reach the person who saved the product: the screen's words name the option.
+		const params = { option: group.label.en || group.attributeCode };
 		if (group.terms.filter((term) => term.isBase).length > 1) {
 			ctx.addIssue({
 				code: 'custom',
-				message: `The option ${named} may have only one base value.`,
+				message: 'option_two_base_values',
+				params,
 				path: ['terms'],
 			});
 		}
@@ -90,27 +91,30 @@ export const ProductOptionGroup = z
 			if (!base) {
 				ctx.addIssue({
 					code: 'custom',
-					message: `The add-on option ${named} needs a base value: the value a shopper gets without choosing anything, such as "No Stitching". Choose it under Base value.`,
+					message: 'option_base_value_needed',
+					params,
 					path: ['terms'],
 				});
 			}
 			if (base && !group.defaultTermCode) {
 				ctx.addIssue({
 					code: 'custom',
-					message: `The add-on option ${named} needs its base value chosen under Base value.`,
+					message: 'option_base_value_not_chosen',
+					params,
 					path: ['defaultTermCode'],
 				});
 			} else if (base && group.defaultTermCode !== base.code) {
 				ctx.addIssue({
 					code: 'custom',
-					message: `The add-on option ${named} must start on its base value.`,
+					message: 'option_starts_elsewhere',
+					params,
 					path: ['defaultTermCode'],
 				});
 			}
 		}
 
 		if (group.semanticRole === 'variation_axis' && group.terms.length < 1) {
-			ctx.addIssue({ code: 'custom', message: 'a variation axis needs at least one term', path: ['terms'] });
+			ctx.addIssue({ code: 'custom', message: 'option_values_needed', params, path: ['terms'] });
 		}
 	});
 export type ProductOptionGroup = z.infer<typeof ProductOptionGroup>;

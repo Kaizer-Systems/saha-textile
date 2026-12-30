@@ -152,6 +152,23 @@ describe('a save of a set that is refused', () => {
 		expect(await saved).toBe(false);
 		expect(notifier.showError.mock.calls).toEqual([[said], [words['bundle_not_saved']]]);
 	});
+
+	it.each([
+		['en', 'Not saved. A bundle can’t hold another bundle. Take it out and save again.'],
+		['bn', 'সেভ হয়নি। একটা বান্ডেলের ভেতরে আরেকটা বান্ডেল রাখা যায় না। সেটা সরিয়ে আবার সেভ করুন।'],
+	] as const)('says once what is wrong with the set (%s)', async (lang, said) => {
+		const { page, http } = open(lang);
+		const saved = page.save();
+		http.expectOne((request) => request.url.endsWith('/bundle/details')).flush({ id: 'prd_1', slug: 'set' });
+		await vi.advanceTimersByTimeAsync(0);
+		const issue = { path: ['levels'], message: 'A bundle may not contain a bundle', code: 'set_inside_a_set' };
+		http.expectOne((request) => request.url.endsWith('/bundle/build')).flush(
+			{ error: { code: 'validation_failed', message: 'x', issues: [issue] } },
+			{ status: 400, statusText: 'Bad Request' },
+		);
+		expect(await saved).toBe(false);
+		expect(notifier.showError.mock.calls).toEqual([[said]]);
+	});
 });
 
 describe('a level’s number boxes', () => {

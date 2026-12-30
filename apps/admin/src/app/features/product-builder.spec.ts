@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { OPTION_LOOKS } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
@@ -1105,6 +1106,11 @@ describe('FormCategory', () => {
 		refused.page.form.patchValue({ name: 'New', slug: 'new' });
 		refused.page.submit();
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(undefined, {}, () => throwError(() => refusedWith('category_under_itself')) as never);
+		said.page.form.patchValue({ name: 'New', slug: 'new' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('saves a blog category through the blog API, its address made from the English name', () => {
@@ -1146,6 +1152,15 @@ describe('FormCategory', () => {
 		plain.page.form.patchValue({ name: 'Care', slug: 'care' });
 		plain.page.submit();
 		expect(plain.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		const said = render(
+			undefined,
+			{ categoryType: 'post' },
+			undefined,
+			() => throwError(() => refusedWith('web_address_taken')) as never,
+		);
+		said.page.form.patchValue({ name: 'Care', slug: 'care' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1270,6 +1285,10 @@ describe('Attribute list', () => {
 		const { page, toasts } = render(() => throwError(() => new Error('used')) as never);
 		page.delete({ id: 'color' } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(() => throwError(() => refusedWith('attribute_in_use')) as never);
+		said.page.delete({ id: 'color' } as never);
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1484,6 +1503,10 @@ describe('FormAttribute', () => {
 		page.form.patchValue({ name: 'New' });
 		page.submit();
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		const said = render(undefined, () => throwError(() => refusedWith('attribute_values_in_use')) as never);
+		said.page.form.patchValue({ name: 'New' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 

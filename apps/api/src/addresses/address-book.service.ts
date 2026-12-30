@@ -17,6 +17,7 @@ import {
 	type GeoDataPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CUSTOMER_REPOSITORY, GEO_DATA_PORT } from '../infra/tokens';
 
@@ -98,7 +99,7 @@ export class AddressBookService {
 			label: input.label,
 			isDefault: input.isDefault,
 		});
-		if (!updated) throw new NotFoundException('Customer not found');
+		if (!updated) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return updated;
 	}
 
@@ -112,7 +113,7 @@ export class AddressBookService {
 		const customer = await this.customers.findById(customerId);
 		const row =
 			customer?.status === 'deleted' ? undefined : customer?.addresses.find((one) => one.id === addressId);
-		if (!row) throw new NotFoundException('Address not found');
+		if (!row) throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		const sent = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
 		const whole = SavedAddressWrite.safeParse({ ...savedAsWritten(row), ...sent });
 		if (!whole.success) {
@@ -134,7 +135,7 @@ export class AddressBookService {
 			isDefault: input.isDefault,
 		});
 		if (!updated || !updated.addresses.some((row) => row.id === addressId)) {
-			throw new NotFoundException('Address not found');
+			throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		}
 		return updated;
 	}

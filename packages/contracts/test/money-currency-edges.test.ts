@@ -38,7 +38,7 @@ describe('CatalogRupee edge values', () => {
 	it('refuses paise with the whole-rupee reason', () => {
 		const result = CatalogRupee.safeParse(1499.99);
 		expect(result.success).toBe(false);
-		expect(result.error?.issues[0]?.message).toBe('catalog prices are whole rupees');
+		expect(result.error?.issues[0]?.message).toBe('price_whole_rupees');
 	});
 
 	it('refuses a negative whole rupee and infinity before the whole-rupee rule', () => {

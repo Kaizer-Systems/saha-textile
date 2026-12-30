@@ -212,7 +212,7 @@ export const ShopEventWrite = z.object({
 		.string()
 		.trim()
 		.max(500)
-		.regex(/^\/[^\s]*$/, 'must be a shop path such as /collections/durga-puja')
+		.regex(/^\/[^\s]*$/, 'event_link_wrong')
 		.nullable()
 		.default(null),
 	showCountdown: z.boolean().default(true),

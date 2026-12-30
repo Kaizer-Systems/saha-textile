@@ -1,5 +1,6 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { localized } from './catalog-locale';
 import { randomUUID } from 'node:crypto';
 
@@ -99,7 +100,7 @@ export class ContentService {
 	) {
 		if (!this.questions) throw new NotFoundException('Questions are unavailable');
 		const product = await this.products.findBySlug(body.productSlug, 'public');
-		if (!product) throw new NotFoundException('Product not found');
+		if (!product) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		// A double submit answers with the first row instead of writing a second.
 		const repeat = await this.questions.findPendingDuplicate({
 			productId: product.id,
@@ -168,7 +169,8 @@ export class ContentService {
 	private async requireQuestion(questionId: string) {
 		const repo = this.questions;
 		const question = repo ? await repo.findById(questionId) : null;
-		if (!repo || !question) throw new NotFoundException('Question not found');
+		if (!repo || !question)
+			throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
 		return { repo, question };
 	}
 
@@ -183,7 +185,7 @@ export class ContentService {
 			answeredByUserId: actorUserId,
 			answeredAt: new Date().toISOString(),
 		});
-		if (!saved) throw new NotFoundException('Question not found');
+		if (!saved) throw new NotFoundException(codedRefusal('question_not_found', 'Question not found', 'question'));
 		await this.record(actorUserId, 'catalog.question.answer', saved.id, { productId: saved.productId });
 		let emailStatus: 'sent' | 'not_sent' = 'not_sent';
 		if (this.notifications && firstAnswer) {

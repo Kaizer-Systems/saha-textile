@@ -5,6 +5,7 @@ import type { CustomerRepository } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CUSTOMER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -64,7 +65,8 @@ export class AdminCustomerAddressBookController {
 
 	private async existing(customerId: string): Promise<void> {
 		const customer = await this.customers.findById(customerId);
-		if (!customer || customer.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!customer || customer.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 	}
 
 	@Post()

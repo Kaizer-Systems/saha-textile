@@ -354,13 +354,19 @@ describe('CartLinesService', () => {
 		});
 
 		it('hides a line that is not in this shopper cart', async () => {
-			await expect(h.service.update('line_1', { quantity: 1 }, {})).rejects.toBeInstanceOf(NotFoundException);
+			await expect(h.service.update('line_1', { quantity: 1 }, {})).rejects.toMatchObject({
+				response: { issues: [{ code: 'cart_line_not_found' }] },
+			});
 			h.carts.findByUserId.mockResolvedValue(owned());
-			await expect(h.service.update('other', { quantity: 1 }, signedIn)).rejects.toBeInstanceOf(
-				NotFoundException,
-			);
-			await expect(h.service.remove('other', signedIn)).rejects.toBeInstanceOf(NotFoundException);
-			await expect(h.service.remove('line_1', {})).rejects.toBeInstanceOf(NotFoundException);
+			await expect(h.service.update('other', { quantity: 1 }, signedIn)).rejects.toMatchObject({
+				response: { issues: [{ code: 'cart_line_not_found' }] },
+			});
+			await expect(h.service.remove('other', signedIn)).rejects.toMatchObject({
+				response: { issues: [{ code: 'cart_line_not_found' }] },
+			});
+			await expect(h.service.remove('line_1', {})).rejects.toMatchObject({
+				response: { issues: [{ code: 'cart_line_not_found' }] },
+			});
 		});
 
 		it('moves a line to new choices, and folds it into its twin', async () => {

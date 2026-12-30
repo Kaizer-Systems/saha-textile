@@ -35,6 +35,8 @@ const PROBLEM_WORDS: Readonly<Record<string, string>> = {
 	rate_limited: 'ofr_try_later',
 	offers_undo_stale: 'ofr_undo_stale',
 	newsletter_link_expired: 'ofr_link_run_out',
+	newsletter_link_invalid: 'ofr_link_no_longer_works',
+	offers_link_invalid: 'ofr_link_no_longer_works',
 };
 
 /**

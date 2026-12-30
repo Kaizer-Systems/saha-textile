@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { LegalPagesGateway } from '@core/legal-pages/legal-pages.gateway';
 import { BlogService } from '@data-access/services/blog.service';
@@ -212,6 +213,13 @@ describe('FormBlog', () => {
 		const plain = render({ params: { id: 'blg_1' } }, { savePost: vi.fn(() => throwError(() => new Error('x'))) });
 		plain.page.submit();
 		expect(plain.toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(
+			{ params: { id: 'blg_1' } },
+			{ savePost: vi.fn(() => throwError(() => refusedWith('web_address_taken'))) },
+		);
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('goes live after saving, and lists the gaps when it cannot', () => {

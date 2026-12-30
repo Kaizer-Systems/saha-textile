@@ -3,7 +3,6 @@ import { Injectable, type TemplateRef, computed, inject, signal } from '@angular
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalOptions } from '@ng-bootstrap/ng-bootstrap';
 import { CAMERA_RAW } from '@saha-textile/core-domain/media-files';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
 import { heicToJpeg } from '@core/media-library/heic';
@@ -14,6 +13,7 @@ import {
 } from '@core/media-library/media-library.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { injectMediaProfilesQuery } from '@data-access/queries/media-profiles.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import {
@@ -106,6 +106,7 @@ export class FmUploadFlow {
 	private readonly modals = inject(NgbModal);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly uploads = inject(MediaUploads);
 
 	private readonly profilesQuery = injectMediaProfilesQuery();
@@ -628,7 +629,7 @@ export class FmUploadFlow {
 	}
 
 	private failed(error: unknown): void {
-		this.notifications.showError(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+		this.notifications.showError(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 	}
 
 	/** Opens a popup and answers what it was closed with, or null when it was dismissed. */

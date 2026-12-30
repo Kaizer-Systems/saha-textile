@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { SearchTerm } from '@saha-textile/contracts';
 import { searchTermNameKey, termWords } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -166,9 +166,15 @@ describe('search words', () => {
 		await expect(service.save(null, body({ categoryIds: ['nope'] }), null)).rejects.toBeInstanceOf(
 			BadRequestException,
 		);
-		await expect(service.save(null, body({ productIds: ['nope'] }), null)).rejects.toThrow('Unknown product');
-		await expect(service.save(null, body({ name: { bn: 'পুজো' } }), null)).rejects.toThrow('English');
-		await expect(service.save('missing', body(), null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.save(null, body({ productIds: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_product_not_found' }] },
+		});
+		await expect(service.save(null, body({ name: { bn: 'পুজো' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed' }] },
+		});
+		await expect(service.save('missing', body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'search_word_not_found' }] },
+		});
 		expect(stored.size).toBe(0);
 		await expect(
 			service.save(null, body({ status: 'draft', name: { en: 'Puja' }, categoryIds: [] }), null),
@@ -248,7 +254,9 @@ describe('search words', () => {
 		]);
 		await service.remove(id, null);
 		expect(stored.size).toBe(0);
-		await expect(service.remove(id, null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.remove(id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'search_word_not_found' }] },
+		});
 	});
 
 	it('logs, and does not throw, when the index cannot be refreshed', async () => {
@@ -305,9 +313,9 @@ describe('storefront settings › search', () => {
 		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_sarees'] });
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
-		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toThrow(
-			'Unknown category',
-		);
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found' }] },
+		});
 	});
 
 	it('keeps the saved settings and logs when the shop cannot be queued for re-indexing', async () => {

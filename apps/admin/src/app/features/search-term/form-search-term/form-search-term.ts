@@ -14,6 +14,7 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { injectSearchTermQuery } from '@data-access/queries/search-term.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
@@ -186,6 +187,8 @@ export class FormSearchTerm {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
+					// The notice of the failed call says a reason that has words.
+					if (codedRefusalKey(error)) return;
 					const issue = apiIssues(error)[0];
 					this.notifier.showError(
 						this.transloco.translate(

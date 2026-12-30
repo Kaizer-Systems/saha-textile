@@ -6,6 +6,7 @@ import {
 	type ProductRepository,
 	resolveProductStatusFilter,
 	type CategorySummary,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { toProduct } from '../mappers';
@@ -120,6 +121,13 @@ export class MongoProductRepository implements ProductRepository {
 			.lean<ProductDoc>()
 			.exec();
 		return toProduct(doc as ProductDoc);
+	}
+
+	async anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean> {
+		const found = await ProductModel.exists({ categoryIds: categoryId })
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return found !== null;
 	}
 
 	async storedCategoryIds(id: string): Promise<string[]> {

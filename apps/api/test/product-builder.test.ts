@@ -344,9 +344,8 @@ describe('TaxonomyService', () => {
 			tree: vi.fn(async () => rows),
 			findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 			findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),
-			listChildren: vi.fn(async (id: string) => rows.filter((row) => row.parentId === id)),
 			save: vi.fn(async (row: unknown) => row),
-			hold: vi.fn(async () => undefined),
+			hold: vi.fn(async (ids: readonly string[]) => [...ids]),
 			savePlaces: vi.fn(async () => undefined),
 			deleteById: vi.fn(async () => undefined),
 		};
@@ -356,6 +355,7 @@ describe('TaxonomyService', () => {
 				async (id: string) => spots.find((row) => row.categoryId === id && row.isCanonical) ?? null,
 			),
 			findById: vi.fn(async (id: string) => spots.find((row) => row.id === id) ?? null),
+			listChildren: vi.fn(async (id: string | null) => spots.filter((row) => row.parentCategoryId === id)),
 			listSubtree: vi.fn(async () => spots),
 			moveSubtree: vi.fn(async () => []),
 			save: vi.fn(async (row: ReturnType<typeof placement>) => {
@@ -374,6 +374,7 @@ describe('TaxonomyService', () => {
 		};
 		const products = {
 			list: vi.fn(async (): Promise<unknown> => ({ items: [], total: 0 })),
+			anyInCategory: vi.fn(async () => false),
 			save: vi.fn(async (row: unknown) => row),
 			listByMainCategory: vi.fn(async (): Promise<unknown[]> => []),
 		};
@@ -595,12 +596,25 @@ describe('TaxonomyService', () => {
 		const { service, categories, placements, products } = repositories();
 		await expect(service.deleteCategory('nope', null)).rejects.toBeInstanceOf(NotFoundException);
 		rows = [category(), category({ id: 'cat_2', slug: 'two', parentId: 'cat_1' })];
-		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('child categories');
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_has_children' }] },
+		});
+		// Its main parent is another one, or none: named by its English name.
+		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
+		const own = spots;
+		const under = placement({ id: 'plc_2', categoryId: 'cat_2', parentCategoryId: 'cat_1', isCanonical: false });
+		spots = [...own, under];
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_is_second_parent', params: { names: 'Sarees' } }] },
+		});
+		// One whose own category is gone is nobody's to take off, so it stops nothing.
 		rows = [category()];
-		products.list.mockResolvedValueOnce({ items: [], total: 1 });
-		await expect(service.deleteCategory('cat_1', null)).rejects.toThrow('its products');
+		products.anyInCategory.mockResolvedValueOnce(true);
+		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_has_products' }] },
+		});
 		await service.deleteCategory('cat_1', 'adm_1');
-		expect(placements.deleteById).toHaveBeenCalledWith('plc_1');
+		expect(placements.deleteById).toHaveBeenCalledWith('plc_1', TX);
 		expect(categories.deleteById).toHaveBeenCalledWith('cat_1');
 	});
 

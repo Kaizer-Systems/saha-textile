@@ -205,6 +205,20 @@ async function placesInMenuToCheck(
 	});
 }
 
+/** Second places in the menu under a category that is not there: a category deleted before its delete asked for them. */
+async function secondPlacesLeftBehind(
+	categories: ReadonlyMap<string, Category>,
+	nameOf: (id: string) => string,
+): Promise<string[]> {
+	const rows = await CategoryPlacementModel.find({ isCanonical: false, parentCategoryId: { $ne: null } })
+		.sort({ pathKey: 1 })
+		.lean<Array<CategoryPlacementDoc & { parentCategoryId: string }>>()
+		.exec();
+	return rows
+		.filter((row) => !categories.has(row.parentCategoryId))
+		.map((row) => `${nameOf(row.categoryId)} at ${row.pathKey}`);
+}
+
 const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 /**
@@ -219,7 +233,8 @@ const counted = (count: number, one: string, many: string): string => `${count} 
  * the orders that sold from it follow by their own queues, asked for in the same transaction.
  *
  * Left alone and named, for a person to decide: categories that stand under one another in a circle, one whose parent
- * is not there (and what is under these), and a place in the menu that stands somewhere else than its category says.
+ * is not there (and what is under these), a place in the menu that stands somewhere else than its category says, and a
+ * second place ("Also appears under") left behind under a category that was deleted.
  *
  * With `dryRun` it says the same and writes nothing. Safe to run twice: a line already right is left alone.
  */
@@ -282,6 +297,11 @@ export async function putCategoryPlacesRight(options: { dryRun?: boolean; now?: 
 	if (inMenu.length)
 		said.push(
 			`TO DECIDE: ${counted(inMenu.length, 'place', 'places')} in the menu not where the category says, left alone. Open the category, choose the parent that is meant and save it: ${inMenu.join(' | ')}`,
+		);
+	const leftBehind = await secondPlacesLeftBehind(stored, nameOf);
+	if (leftBehind.length)
+		said.push(
+			`TO DECIDE: ${counted(leftBehind.length, 'place', 'places')} in the menu from "Also appears under", under a category that is not there, left alone. Open what stands there and save it, and the place is gone: ${leftBehind.join(' | ')}`,
 		);
 	return `${options.dryRun ? 'DRY RUN, nothing is written. ' : ''}${said.join('. ')}`;
 }

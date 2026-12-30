@@ -1220,6 +1220,12 @@ describe('TreeNode', () => {
 		const refused = render(() => throwError(() => new Error('no')) as never);
 		refused.node.delete({ id: 'c', type: 'product' } as never);
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// The one toast has already named the categories that still appear under it.
+		const issues = [{ code: 'category_is_second_parent', message: 'in English', params: { names: 'Silk' } }];
+		const named = render(() => throwError(() => ({ error: { error: { issues } } })) as never);
+		named.node.delete({ id: 'c', type: 'product' } as never);
+		expect(named.toasts.showError).not.toHaveBeenCalled();
+		expect(named.router.navigateByUrl).not.toHaveBeenCalled();
 	});
 });
 

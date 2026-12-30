@@ -24,6 +24,7 @@ import {
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoCashRepository,
+	MongoCategoryRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
@@ -209,6 +210,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				? { id: doc._id, hsnCode: (doc as { hsnCode?: string }).hsnCode ?? null, returnable: true }
 				: null;
 		},
+		hold: (...given: Parameters<MongoCategoryRepository['hold']>) => new MongoCategoryRepository().hold(...given),
 	} as never;
 	const dues = new SupplierDues(
 		repos.entries,

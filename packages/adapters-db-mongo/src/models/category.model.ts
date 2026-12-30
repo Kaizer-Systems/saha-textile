@@ -12,7 +12,7 @@ export interface CategoryDoc {
 	path: string[];
 	ancestors: string[];
 	depth: number;
-	/** Counts the saves that stood on it (`hold`); its only use is to make a move at the same moment run again. */
+	/** Counts the saves that named it (`hold`); its only use is to make a move or a delete at the same moment run again. */
 	claims?: number;
 	isBannerCollection: boolean;
 	displayOrder: number;

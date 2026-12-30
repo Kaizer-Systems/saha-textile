@@ -241,6 +241,7 @@ export class ExportsService {
 			const printedBy = await this.printedBy(principal);
 			data = await this.formats.renderPage({
 				html: (fontFaces) => exportHtml(request, company, printedBy, now, fontFaces),
+				kind: 'export',
 				title: request.title,
 				author: company,
 				landscape: request.columns.length > 6,

@@ -15,6 +15,8 @@ export interface DocumentRenderRequest {
 	/** A whole HTML document. Nothing outside `assets` is fetched: the network stays closed. */
 	html: string;
 	assets: readonly DocumentAsset[];
+	/** Which paper it is, for the log of one that couldn't be drawn (`taxInvoice`, `labels`, `export`): never a name. */
+	kind: string;
 	/** Shown by PDF readers and kept in the file's details. */
 	title: string;
 	author: string;
@@ -40,7 +42,11 @@ export type DocumentRenderFault = 'document_too_large' | 'document_too_slow';
 
 /** A PDF that couldn't be drawn, by name. Any other fault keeps its own error. */
 export class DocumentRenderError extends Error {
-	constructor(readonly fault: DocumentRenderFault) {
+	constructor(
+		readonly fault: DocumentRenderFault,
+		/** What the log says beside the name, such as the memory it had taken; never shown to a person. */
+		readonly detail = '',
+	) {
 		super(fault);
 		this.name = 'DocumentRenderError';
 	}

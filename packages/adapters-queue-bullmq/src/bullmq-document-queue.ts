@@ -15,6 +15,7 @@ interface RenderJobData {
 	html: string;
 	/** File bytes travel as base64: BullMQ stores job data as JSON in Redis. */
 	assets: Array<{ path: string; contentType: string; data: string }>;
+	kind: string;
 	title: string;
 	author: string;
 	page: DocumentRenderRequest['page'];
@@ -82,6 +83,7 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 				contentType: asset.contentType,
 				data: Buffer.from(asset.data).toString('base64'),
 			})),
+			kind: request.kind,
 			title: request.title,
 			author: request.author,
 			page: request.page,
@@ -119,6 +121,7 @@ export function startDocumentWorker(
 					contentType: asset.contentType,
 					data: new Uint8Array(Buffer.from(asset.data, 'base64')),
 				})),
+				kind: job.data.kind,
 				title: job.data.title,
 				author: job.data.author,
 				page: job.data.page,

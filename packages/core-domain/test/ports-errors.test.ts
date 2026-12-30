@@ -16,7 +16,9 @@ import { StaleVersionError, StockMovementRefusedError } from '../src/ports/purch
 
 describe('the errors ports raise', () => {
 	it('carry what went wrong, by name', () => {
+		expect(new DocumentRenderError('document_too_large', '812 of 1024 MB').detail).toBe('812 of 1024 MB');
 		expect(new DocumentRenderError('document_too_slow')).toMatchObject({
+			detail: '',
 			name: 'DocumentRenderError',
 			fault: 'document_too_slow',
 			message: 'document_too_slow',

@@ -452,7 +452,7 @@ describe('the media worker’s jobs', () => {
 		await handlers();
 		const [failed] = h.documentFailed;
 		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
-		expect(() => failed?.({ id: 'doc_1' }, new Error('timeout'))).not.toThrow();
+		expect(() => failed?.({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout'))).not.toThrow();
 	});
 });
 

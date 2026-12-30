@@ -224,6 +224,7 @@ export class GiftCardPicturesService {
 		const picture = await this.compose(card, code);
 		return this.documents.renderPage({
 			html: (fontFaces) => printableCardHtml(card, code, picture, fontFaces),
+			kind: 'giftCard',
 			title: 'Saha Textile gift card',
 			author: 'Saha Textile',
 			landscape: false,
@@ -256,6 +257,7 @@ export class GiftCardPicturesService {
 			contentType: 'application/pdf',
 			data: await this.documents.renderPage({
 				html: (fontFaces) => statementHtml(name, items, fontFaces),
+				kind: 'giftCardStatement',
 				title: 'Gift card statement',
 				author: 'Saha Textile',
 				landscape: false,

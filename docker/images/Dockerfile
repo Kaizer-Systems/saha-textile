@@ -64,6 +64,8 @@ RUN apk add --no-cache --virtual .unpack woff2 \
 	&& cd /usr/share/fonts/saha-textile \
 	&& for font in *.woff2; do woff2_decompress "$font" && rm "$font" || exit 1; done \
 	&& apk del .unpack && fc-cache -f
+# The worker's own health check (docker/production/parts/worker.yaml).
+COPY --chmod=755 docker/images/worker-health.sh /usr/local/bin/worker-health
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \

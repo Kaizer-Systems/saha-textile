@@ -93,7 +93,7 @@ async function page(html: (fontFaces: string) => string): Promise<Print> {
 		renderer: { renderPdf: async (request: DocumentRenderRequest) => ((sent = request), new Uint8Array()) },
 		paperwork: new PurchaseOrderDocument(),
 	};
-	const about = { title: 'x', author: 'x', landscape: false, footerHtml: '' };
+	const about = { kind: 'x', title: 'x', author: 'x', landscape: false, footerHtml: '' };
 	await DocumentFormatsService.prototype.renderPage.call(own as never, { html, ...about });
 	return sent as unknown as Print;
 }

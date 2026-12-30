@@ -3,10 +3,11 @@ title: Deploy and recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
+    - docker/images/worker-health.sh
     - docker/production/bin/scale.sh
     - docker/production/bin/traffic.sh
     - scripts/deploy/scale-part.sh
@@ -127,8 +128,8 @@ The API, storefront, admin and worker swap this way, one after another, at whate
 API copies start beside the two old ones. A copy is ready when its health check passes; for the API that means
 `/health/ready` answers inside the copy (its database is reachable and it is not stopping), not only that the process
 is alive, and for the shop its own `/health/ready` (it has drawn its first page and is not stopping; a full page queue
-never makes it unready). The shop finishes its pages within `NITRO_SHUTDOWN_TIMEOUT` (30 s), inside its 35 s grace. The worker's health check is its own `/health/ready` on its container's loopback (port 4001), which answers
-once it consumes its queues.
+never makes it unready). The shop finishes its pages within `NITRO_SHUTDOWN_TIMEOUT` (30 s), inside its 35 s grace. The worker's health check asks its own `/health/ready` on its container's loopback (port 4001), which answers
+once it consumes its queues ([When a worker stands still](#when-a-worker-stands-still)).
 
 Before the old copies stop, the edge stops sending them new requests: `bin/lib.sh` rewrites the part's list of copies
 (`edge/snippets/upstreams/<service>.conf`) with each copy by its container's name, the old ones `down`, and reloads Nginx
@@ -277,6 +278,25 @@ A part that is not back within `BOOT_TIMEOUT` (600 seconds) is written to `statu
 ```bash
 sudo /opt/saha-textile/current/bin/boot.sh
 ```
+
+## When a worker stands still
+
+Docker's restart rule acts only when a container's program ends. A program that still runs and answers nothing is marked unhealthy and left so. That happened to the worker when a very long paper took nearly all of its memory: photos, emails and timed jobs stood still with it, for as long as it was watched. The renderer now ends such a paper before that ([Queues and the worker](../backend/queues-and-worker.md#pdfs-in-the-worker)). For any other cause the worker's own health check ends the worker (`worker-health` in the image, from `docker/images/worker-health.sh`):
+
+1. Every 15 seconds the check asks the worker's `/health/live`, then `/health/ready`.
+2. It counts the checks in a row in which `/health/live` gives no answer at all. Any answer sets the count back to 0. "Not ready" and "held" are answers, and a worker with much to do answers too. A worker that hasn't answered since its container started is still starting, and isn't counted.
+3. At the eighth, about three minutes after the last answer, the worker gets the signal of an ordinary stop. If it still hears that, it finishes its running jobs within its 75 seconds.
+4. Two checks later it is ended outright, and Docker's restart rule starts it again.
+
+A job that was cut off is not lost and not done twice. The queue gives a photo's job out again under its own key, a timed job starts again once the dead run's lease is over, and a PDF fails, so the person can press again. The pull-the-plug drill shows this every night: it kills copies outright and then looks for doubles ([Any number of copies](../maintenance/any-number-of-copies.md)).
+
+Each container judges only itself, so it is right with any number of copies, on servers with a scaler and without one. Only the worker has this check.
+
+A person sees it in three places:
+
+- the Release Console's alerts: "Container unhealthy" while it stands still, then "Container restarting" ([Alerts and push](../tooling/release-console/alerts-and-push.md#rules-for-servers));
+- the restarts on the container's page under Fleet, or on the server `docker inspect --format '{{.RestartCount}}' <container>`;
+- one line in the container's log: "No answer from the worker for 8 checks in a row: it is told to stop, and ended if it does not, so that it starts again".
 
 ## Back-in-a-moment pages
 

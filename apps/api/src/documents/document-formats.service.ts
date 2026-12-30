@@ -602,6 +602,7 @@ export class DocumentFormatsService {
 				: documentHtml(format, data, brand, { band: !!band }),
 			...(band ? { footerHtml: band } : {}),
 			assets: logo.asset ? [...assets, logo.asset] : assets,
+			kind: data.doc,
 			title: `${data.title} ${data.number}`,
 			author: data.seller.name,
 			// The HTML's own @page rule sets the paper (A4, A5 or the 80 mm roll) and its margins.
@@ -623,6 +624,7 @@ export class DocumentFormatsService {
 	 */
 	async renderPage(page: {
 		html: (fontFaces: string) => string;
+		kind: string;
 		title: string;
 		author: string;
 		landscape: boolean;
@@ -636,6 +638,7 @@ export class DocumentFormatsService {
 		return this.renderer.renderPdf({
 			html: page.html(DOCUMENT_FONT_FACES),
 			assets: await this.paperwork.loadStatic(),
+			kind: page.kind,
 			title: page.title,
 			author: page.author,
 			page: {

@@ -106,7 +106,9 @@ import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
 import { composeBundleStockSync } from './bundle-stock-sync';
+import { countedJobs } from './counted-jobs';
 import { leaseScheduledHandlers } from './leased-schedules';
+import { lostDocument } from './lost-document';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 import { composeWebsiteStockSync } from './website-stock-sync';
@@ -593,9 +595,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	);
 	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
+	const media = countedJobs(handlers);
 	const worker = startMediaWorker({
 		connection: config.redis,
-		handlers,
+		handlers: media.handlers,
 		concurrency: config.media.workerConcurrency,
 		onFailed: (job, error) => logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`),
 	});
@@ -611,9 +614,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		timeoutMs: config.documents.renderTimeoutMs,
 		idleCloseMs: 60_000,
 		concurrency: 1,
+		othersAtWork: media.atWork,
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 1);
-	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
+	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 

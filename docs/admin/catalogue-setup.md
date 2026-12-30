@@ -131,7 +131,7 @@ A template describes a priced add-on (for example stitching) and what the custom
 
 The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
 
-- **Name** per language (required in English), **Code** (the template's key; saving under an existing code replaces that template) and **Price**, in whole rupees. A product may override the price.
+- **Name** per language (required in English), **Code** (the template's key: adding one under a code that exists replaces that template, and a saved template's code can't be changed) and **Price**, in whole rupees. A product may override the price.
 - **Add Measurement** adds a field. Each field has a label per language (the English label makes its code), a unit (inches or centimetres), **Min**, **Max** and **Step**. An empty range allows any value. A range must have **Min** below **Max** and divide evenly by the step.
 - **Size guide**: rows of a **Size** and a value for each measurement. It is written once and shown on every product that uses the template. Leaving it empty hides the link on the product page.
 

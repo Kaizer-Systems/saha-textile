@@ -4,8 +4,8 @@ import type { IAttachment } from '@data-access/interfaces/attachment.interface';
 
 import { type MediaGateway, PICTURE_PLACEHOLDER } from './media.gateway';
 
-/** A saved picture before it is read: its id and the version it was chosen with, which is all a save sends. */
-const standIn = (id: string, versionId: string | undefined): IAttachment =>
+/** A saved picture nobody has read: its id and the version it was chosen with, which is all a save sends. */
+export const pictureById = (id: string, versionId: string | undefined): IAttachment =>
 	({ id, original_url: PICTURE_PLACEHOLDER, ...(versionId ? { versionId } : {}) }) as unknown as IAttachment;
 
 /**
@@ -19,7 +19,7 @@ export function showSavedPictures(
 	ids: readonly string[],
 	versions: Readonly<Record<string, string>> | undefined,
 ): void {
-	const saved = ids.map((id) => ({ id, versionId: versions?.[id], tile: standIn(id, versions?.[id]) }));
+	const saved = ids.map((id) => ({ id, versionId: versions?.[id], tile: pictureById(id, versions?.[id]) }));
 	tiles.set(saved.map(({ tile }) => tile));
 	for (const { id, versionId, tile } of saved) {
 		media.get(id).subscribe({

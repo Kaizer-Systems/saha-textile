@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { HttpAdminCustomersGateway } from '@core/admin-customers/http-admin-customers.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { PICTURE_PLACEHOLDER } from '@core/media/media.gateway';
 import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
@@ -23,6 +24,7 @@ import { PriceMethodBuilder } from './product/bundles/price-method-builder';
 import { EntryForm } from './purchasing/purchase-entry/entry-form';
 import { OrderForm } from './purchasing/purchase-order/order-form';
 import { ImageProfileForm } from './setting/image-profiles/image-profile-form/image-profile-form';
+import { BrandKit } from './setting/brand-kit/brand-kit';
 import { FormStoreLocation } from './setting/stores/form-store-location/form-store-location';
 import { FormTag } from './tag/form-tag/form-tag';
 import { ProductTagForm } from './tag/product-tag-form/product-tag-form';
@@ -431,6 +433,71 @@ describe.each(FORMS)('$form', (one) => {
 		expect(first?.url).toBe(one.saved ?? one.read);
 		// Saved by its code in the body, where the address holds none.
 		if (one.inList && !one.saved) expect(first?.body).toMatchObject({ code: 'one' });
+	});
+});
+
+describe('a category whose picture can’t be shown', () => {
+	const category = FORMS.find((one) => one.form === 'a category') as Opened;
+	const saveAfter = async (pick?: (page: FormCategory) => void) => {
+		// The API names no picture it has no address for; the version it was chosen with still comes with the row.
+		const [row] = category.answer as Record<string, unknown>[];
+		shop.answers.set(category.read, [{ ...row, imageVersions: { gone: 'wide.as_is' } }]);
+		const { sent } = await typeAndSave({ ...category, pick: pick as Opened['pick'] });
+		return (await sent())[0]?.body as Record<string, unknown>;
+	};
+
+	it('keeps it, with its version, when nobody touched it', async () => {
+		const body = await saveAfter();
+		expect(body).toMatchObject({ name: { en: 'Silk sarees' }, imageVersions: { gone: 'wide.as_is' } });
+		// Left out, the API keeps what is saved; null takes it off.
+		expect([body['imageId'], body['iconId']]).toEqual([undefined, undefined]);
+	});
+
+	it('sends the one that was chosen, and none for the one that was taken off', async () => {
+		const body = await saveAfter((page) => {
+			page.selectCategoryImage({ id: 'new' } as never);
+			page.selectCategoryIcon(null as never);
+		});
+		expect(body).toMatchObject({ imageId: 'new', iconId: null });
+	});
+});
+
+describe('the Brand Kit, saved whole', () => {
+	const kit = { logoAssetId: 'logo', shopName: 'Saha Textile', apps: { android: '', ios: '' } };
+	const save = async () => {
+		const page = await openForm(shop, BrandKit, { pictures: true });
+		const button = page.el.querySelector<HTMLButtonElement>('#save_brand_btn');
+		button?.click();
+		await page.settle();
+		expect(page.errors).toEqual([]);
+		const tiles = [...page.el.querySelectorAll('app-image-upload img')].map((img) => img.getAttribute('src'));
+		return { off: button?.disabled, sent: shop.sent, tiles };
+	};
+
+	it('sends nothing while it is on its way', async () => {
+		shop.answers.set('settings/brand', kit);
+		shop.late.set('settings/brand', 60_000);
+		const { off, sent } = await save();
+		expect(sent).toEqual([]);
+		expect(off).toBe(true);
+	});
+
+	it('sends nothing when its reading failed', async () => {
+		shop.refuses.set('settings/brand', 503);
+		expect(await save()).toMatchObject({ off: true, sent: [] });
+	});
+
+	it('keeps every logo once it is read, one that can’t be shown too', async () => {
+		shop.answers.set('settings/brand', kit);
+		shop.refuses.set('media/logo', 404);
+		const { off, sent, tiles } = await save();
+		expect(off).toBe(false);
+		// Its tile stands there with the library's placeholder, to be taken off or kept.
+		expect(tiles).toEqual([PICTURE_PLACEHOLDER]);
+		expect(sent[0]).toMatchObject({
+			url: 'settings/brand',
+			body: { logoAssetId: 'logo', shopName: 'Saha Textile' },
+		});
 	});
 });
 

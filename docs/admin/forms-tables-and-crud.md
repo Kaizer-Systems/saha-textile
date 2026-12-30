@@ -11,6 +11,9 @@ source_of_truth:
     - apps/admin/src/app/shared/directives/cell-words.directive.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
+    - apps/admin/src/app/shared/ui/record-missing
+    - apps/admin/src/app/core/state/opened-record.ts
+    - apps/admin/src/app/core/media/saved-pictures.ts
     - apps/admin/src/app/shared/ui/tool-row
     - apps/admin/src/app/features/product/form-product
     - apps/admin/src/app/shared/ui/toast
@@ -131,6 +134,19 @@ Large forms such as product editing combine:
 - product-type and variation logic; and
 - tab/accordion presentation.
 
+**Save waits for the record.** A form opened for a record by the id in its address keeps Save off, and sends nothing,
+until that record is read (`OpenedRecord` and `openedByQuery`, `core/state/opened-record.ts`). When the reading failed,
+the notice of the failed call says so and Save stays off. When nobody has the record (`404`, or an id that is not in the
+list it is read from), `<app-record-missing>` (`shared/ui/record-missing`) stands in place of the form. So an address
+with an id never adds a record, and an empty form never writes over a saved one. The Brand Kit, which is saved whole,
+follows the same rule, and the Page Builder's **Go Live** and **Add section** wait for the layout.
+
+**Saved pictures and files stay by their ids.** `showSavedPictures` (`core/media/saved-pictures.ts`) puts every saved
+picture in its tile at once, in its order and with the version it was chosen with; the picture itself follows. One that
+can't be read keeps a placeholder tile until someone takes it off, so a save never drops a picture unseen. A category
+sends its picture or icon only when someone changed it. `<app-attachments-box>` lists the files its document holds
+(`filesOf`), also while their links are being read.
+
 Keep the parts of such a form separate. The form component coordinates the form; mapping, validation, variant generation and mutation payload construction move into small typed helpers once they can be tested on their own.
 
 ## Dropdowns
@@ -162,7 +178,7 @@ browser's own `<select>`. The same component shows a search box once its list is
   until someone takes it out, also a product that is out of stock, hidden, live, or not among what the search finds.
   The page provides `PickNames` (`core/picks/pick-names.ts`), which reads the names of all its saved ids together
   (`ids=`, up to 50 a request). A deleted one says so on its chip. When the names could not be read, the box says that
-  and is closed, and the ids stay as they were. A form saves nothing until the record it was opened for is read.
+  and is closed, and the ids stay as they were.
 - The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
   lists of values are theme dropdowns.
 

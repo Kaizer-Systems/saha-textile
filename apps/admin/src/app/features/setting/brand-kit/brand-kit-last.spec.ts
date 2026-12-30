@@ -6,7 +6,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BrandGateway } from '@core/brand/brand.gateway';
-import { MediaGateway } from '@core/media/media.gateway';
+import { MediaGateway, PICTURE_PLACEHOLDER } from '@core/media/media.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BrandKit } from './brand-kit';
@@ -32,13 +32,15 @@ const SAVED = {
 	adminThemeColor: '#0da487',
 };
 
-const setup = (saved = SAVED, check: unknown = { found: true, name: 'Shop app' }) => {
+const setup = (saved = SAVED, check: unknown = { found: true, name: 'Shop app' }, unread = false) => {
 	const gateway = {
 		settings: () => of(saved),
 		save: vi.fn((value: unknown) => of(value)),
 		checkAppLink: vi.fn(() => (check instanceof Error ? throwError(() => check) : of(check))),
 	};
-	const media = { get: vi.fn((id: string) => of({ id })) };
+	const media = {
+		get: vi.fn((id: string) => (unread ? throwError(() => new Error('unread')) : of({ id }))),
+	};
 	const client = { invalidateQueries: vi.fn() };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
@@ -62,5 +64,23 @@ describe('BrandKit: the last cases', () => {
 		const { page } = setup({ ...older, imageVersions: { l: 'logo_wide.as_is' } } as never);
 		expect(page.sealAsFavicon.admin()).toBe(true);
 		expect(page.previews.shop.logoAssetId()).toEqual({ id: 'l', versionId: 'logo_wide.as_is' });
+	});
+
+	it('a logo that can’t be read keeps its tile, its version and its place in the save', () => {
+		const { page, gateway } = setup(
+			{ ...SAVED, imageVersions: { l: 'logo_wide.as_is' } } as never,
+			undefined,
+			true,
+		);
+		expect(page.previews.shop.logoAssetId()).toEqual({
+			id: 'l',
+			original_url: PICTURE_PLACEHOLDER,
+			versionId: 'logo_wide.as_is',
+		});
+		page.save();
+		expect(gateway.save.mock.calls[0]?.[0]).toMatchObject({
+			logoAssetId: 'l',
+			imageVersions: { l: 'logo_wide.as_is' },
+		});
 	});
 });

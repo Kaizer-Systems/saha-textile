@@ -21,7 +21,7 @@ import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { AttachmentsBox, filesOf } from '@shared/ui/attachments-box/attachments-box';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import { BookOnDeclined, sendOrBookOn } from './book-on';
@@ -99,6 +99,8 @@ export class SelfInvoicePage {
 		queryFn: () => firstValueFrom(this.gateway.attachments(this.id())),
 		enabled: !!this.id(),
 	}));
+
+	readonly keptFiles = computed(() => filesOf(this.invoice.data()?.attachments, this.files.data()));
 
 	/** H6: a new list of files kept with it. */
 	keepFiles(invoice: SelfInvoice, attachments: VoucherAttachment[]): Promise<void> {

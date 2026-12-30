@@ -126,6 +126,8 @@ export interface OpenWith {
 	/** The text on the tab the picker stands on. */
 	tab?: string;
 	leaveOut?: unknown[];
+	/** The picture fields are drawn too. */
+	pictures?: boolean;
 	/** The services the app itself chooses, for a form that asks for one by its abstract class. */
 	providers?: Provider[];
 }
@@ -181,14 +183,20 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 			{
 				provide: AuthStore,
 				useValue: {
-					permissions: () => ['price_zone.edit', 'product.edit', 'product.price', 'product.publish'],
+					permissions: () => [
+						'price_zone.edit',
+						'product.edit',
+						'product.price',
+						'product.publish',
+						'setting.edit',
+					],
 				},
 			},
 			...(options.providers ?? []),
 		],
 	});
 	TestBed.overrideComponent(type, {
-		remove: { imports: [ImageUpload, ...((options.leaveOut ?? []) as [])] },
+		remove: { imports: [...(options.pictures ? [] : [ImageUpload]), ...((options.leaveOut ?? []) as [])] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.url) {

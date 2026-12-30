@@ -304,6 +304,7 @@ export class FormCategory {
 		if (!Array.isArray(value)) {
 			this.keepVersion(data);
 			this.form.controls['category_image_id'].setValue(data ? data.id : '');
+			this.form.controls['category_image_id'].markAsDirty();
 		}
 	}
 
@@ -312,6 +313,7 @@ export class FormCategory {
 		if (!Array.isArray(value)) {
 			this.keepVersion(data);
 			this.form.controls['category_icon_id'].setValue(data ? data.id : '');
+			this.form.controls['category_icon_id'].markAsDirty();
 		}
 	}
 
@@ -342,6 +344,15 @@ export class FormCategory {
 			yes: 'category_hsn_update',
 			no: 'category_hsn_only',
 		});
+	}
+
+	/**
+	 * A picture somebody chose or took off here. Any other is left out, and stays as it is saved: one that can't be
+	 * shown (deleted from the library, or still being made ready) reads as none, and would be taken off unseen.
+	 */
+	private pickedPicture(name: 'category_image_id' | 'category_icon_id'): string | null | undefined {
+		const control = this.form.controls[name];
+		return control.dirty ? picked(control.value) : undefined;
 	}
 
 	submit() {
@@ -383,8 +394,8 @@ export class FormCategory {
 			slug: String(raw['slug']),
 			parentId: typeof parent === 'string' && parent ? parent : null,
 			alsoUnder: Array.isArray(also) ? also.map(String) : [],
-			imageId: picked(raw['category_image_id']),
-			iconId: picked(raw['category_icon_id']),
+			imageId: this.pickedPicture('category_image_id'),
+			iconId: this.pickedPicture('category_icon_id'),
 			imageVersions: this.imageVersions,
 		};
 		// F03: a changed HSN on a saved category first asks about the products that follow it.

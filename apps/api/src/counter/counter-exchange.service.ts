@@ -237,6 +237,7 @@ export class CounterExchangeService {
 					note.id,
 					fromCredit,
 					order.buyer ?? null,
+					context,
 				);
 			}
 			// The credit note is paid back in cash from the till, after the new sale has put its cash in: the credit note's

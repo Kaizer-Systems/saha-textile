@@ -46,6 +46,7 @@ import {
 	type PurchaseOrderRepository,
 	type StockMovementPort,
 	type StockReadRepository,
+	type TransactionContext,
 	type TransferRepository,
 	type ZoneForPricing,
 } from '@saha-textile/core-domain';
@@ -169,12 +170,14 @@ export class AdminCartService {
 	 * `at`: a counter sale at that store (part 7, locations brief §8, approved 7 Dec 2026): each line counts only the
 	 * store's own free stock. Left out, an online order (8.3): the website's free stock, at the locations that ship
 	 * online orders, as the shop counts it. `sold`: the lines of a paper leaf, whose items may be off sale by now.
+	 * `context`: the step the counter sale is a part of; the store's pieces are counted as that step sees them.
 	 */
 	async price(
 		input: AdminCartWrite,
 		now = new Date(),
 		at: string | null = null,
 		sold = false,
+		context?: TransactionContext,
 	): Promise<AdminCartView> {
 		const rate = await this.rate(input.currency);
 		const { pricing } = await this.buyerZone(input.buyer);
@@ -195,7 +198,7 @@ export class AdminCartService {
 			const soldOut = !!at && !!row && row.available !== null && row.available <= 0;
 			return { line, page, title: reads[index]?.title ?? '', row, soldOut };
 		});
-		if (at) await this.narrowToStore(at, priced);
+		if (at) await this.narrowToStore(at, priced, context);
 		// A set keeps its own price method; zone prices apply to products sold on their own.
 		const zoned = pricing.retail ? [] : priced.filter((entry) => entry.row && !entry.page?.bundle);
 		const facts = zoned.length
@@ -528,6 +531,7 @@ export class AdminCartService {
 	private async narrowToStore(
 		at: string,
 		priced: { line: { productId: string }; page: CatalogProductPage | null; row: PricedCartLine | null }[],
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.stockSplit) return;
 		const key = (productId: string, variantId: string | null) => `${productId}:${variantId ?? ''}`;
@@ -549,7 +553,7 @@ export class AdminCartService {
 		const variantOf = new Map<string, string>();
 		for (const [k, { productId, variantId }] of wanted)
 			placeVariant(variantOf, k, variantId ?? (await this.baseVariantOf(productId)));
-		const rows = await this.stockSplit.locationStock([...new Set(variantOf.values())]);
+		const rows = await this.stockSplit.locationStock([...new Set(variantOf.values())], context);
 		const freeHere = (productId: string, variantId: string | null): number => {
 			const id = variantOf.get(key(productId, variantId));
 			return id ? Math.max(0, freeOf(rows.find((r) => r.variantId === id && r.locationId === at))) : 0;

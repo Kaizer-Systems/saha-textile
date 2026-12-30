@@ -489,9 +489,9 @@ describe('a sale entered from a paper book', () => {
 	it('reads its items as sold ones, on sale or not; an ordinary bill reads what is on sale', async () => {
 		const { service, price } = setup({ paper: leafRules() });
 		await service.sell(fromLeaf(), principal, NOW);
-		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', true);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', true, undefined);
 		await service.sell(sale(), principal, NOW);
-		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', false);
+		expect(price).toHaveBeenLastCalledWith(expect.anything(), NOW, 'loc_gar', false, undefined);
 	});
 
 	it('is made of its own day, at the leaf’s prices, with no sheet open and no receipt made out again', async () => {

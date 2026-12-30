@@ -1,6 +1,7 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
 import type { Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 
 import { ToastrService } from '@damjantonkli/ngx-toastr';
@@ -14,6 +15,7 @@ import { PICTURE_PLACEHOLDER } from '@core/media/media.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
 import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
 
 import { AddonTemplate } from './addon-template/addon-template';
@@ -438,6 +440,16 @@ describe.each(FORMS)('$form', (one) => {
 	});
 });
 
+it('opens a purchase draft whose order can’t be read, and says why', async () => {
+	const draft = FORMS.find((one) => one.form === 'a purchase entry') as Opened;
+	shop.answers.set(draft.read, { ...(draft.answer as object), purchaseOrderId: 'po_1' });
+	shop.refuses.set('purchase-orders/po_1', 403);
+	const { page, button } = await typeAndSave(draft);
+	expect((page.page as EntryForm).billNumber()).toBe('B-7');
+	expect(TestBed.inject(NotificationService).showError).toHaveBeenCalledOnce();
+	expect(button().disabled).toBe(false);
+});
+
 describe('a category whose picture can’t be shown', () => {
 	const category = FORMS.find((one) => one.form === 'a category') as Opened;
 	const saveAfter = async (pick?: (page: FormCategory) => void) => {
@@ -499,6 +511,8 @@ describe('the Brand Kit, saved whole', () => {
 		const page = await openForm(shop, BrandKit, { pictures: true });
 		const button = page.el.querySelector<HTMLButtonElement>('#save_brand_btn');
 		button?.click();
+		// And as Enter sends it.
+		page.el.querySelector('form')?.dispatchEvent(new Event('submit'));
 		await page.settle();
 		expect(page.errors).toEqual([]);
 		const tiles = [...page.el.querySelectorAll('app-image-upload img')].map((img) => img.getAttribute('src'));

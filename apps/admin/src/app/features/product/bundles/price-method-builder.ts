@@ -155,8 +155,8 @@ export class PriceMethodBuilder {
 		});
 	}
 
+	/** Its only way in is the Save button, which is off until the method is read. */
 	async save(): Promise<void> {
-		if (this.opened.waiting()) return;
 		const body = this.method();
 		try {
 			if (this.id === 'new') await firstValueFrom(this.bundles.createMethod(body));

@@ -1397,6 +1397,16 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/gift-cards/gift-card-pictures.service.ts",
+			"line": 94,
+			"rule": "service-state",
+			"symbol": "GiftCardPicturesService.making",
+			"text": "private making: Promise<unknown> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the design picture this copy makes now, for its next one to wait for: each takes the container’s own memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026"
+		},
+		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
 			"line": 35,
 			"rule": "service-state",

@@ -444,16 +444,32 @@ describe('the card’s messages', () => {
 
 describe('a design’s art and a sent card’s picture', () => {
 	it('checks a picture: a PNG or JPG, at most 10 MB, the card’s shape, at least 2048 wide', () => {
-		expect(checkArt({ width: 2048, height: 1292, format: 'png' }, 4_000_000)).toEqual({
+		expect(checkArt({ width: 2048, height: 1292, format: 'png', unpackedBytes: 0 }, 4_000_000)).toEqual({
 			problem: null,
 			width: 2048,
 			height: 1292,
 		});
-		expect(checkArt({ width: 4096, height: 2584, format: 'jpeg' }, 9_000_000).problem).toBeNull();
-		expect(checkArt({ width: 2048, height: 1292, format: 'webp' }, 1).problem).toBe('not_png_or_jpg');
-		expect(checkArt({ width: 2048, height: 1292, format: 'png' }, 11 * 1024 * 1024).problem).toBe('too_large');
-		expect(checkArt({ width: 1600, height: 1200, format: 'png' }, 1).problem).toBe('wrong_shape');
-		expect(checkArt({ width: 1024, height: 646, format: 'png' }, 1).problem).toBe('too_small');
+		expect(checkArt({ width: 4096, height: 2584, format: 'jpeg', unpackedBytes: 0 }, 9_000_000).problem).toBeNull();
+		expect(checkArt({ width: 2048, height: 1292, format: 'other', unpackedBytes: 0 }, 1).problem).toBe(
+			'not_png_or_jpg',
+		);
+		expect(checkArt({ width: 2048, height: 1292, format: 'png', unpackedBytes: 0 }, 11 * 1024 * 1024).problem).toBe(
+			'too_large',
+		);
+		expect(checkArt({ width: 1600, height: 1200, format: 'png', unpackedBytes: 0 }, 1).problem).toBe('wrong_shape');
+		expect(checkArt({ width: 1024, height: 646, format: 'png', unpackedBytes: 0 }, 1).problem).toBe('too_small');
+	});
+
+	it.each([
+		['read line by line, of 50 megapixels', 8_896, 5_612, 0, null],
+		['read line by line, of more', 8_920, 5_627, 0, 'too_large'],
+		['a JPEG in passes, of 16 megapixels', 5_032, 3_175, 3, null],
+		['a JPEG in passes, of more', 5_056, 3_190, 3, 'too_large'],
+		['a PNG in passes with transparency, of 12 megapixels', 4_352, 2_746, 4, null],
+		['the same with sixteen bits a colour', 4_352, 2_746, 8, 'too_large'],
+	])('checks what a picture takes unpacked, in the API’s own memory: %s', (_what, width, height, each, problem) => {
+		const facts = { width, height, format: 'png' as const, unpackedBytes: width * height * each };
+		expect(checkArt(facts, 2_000_000)).toEqual({ problem, width, height });
 	});
 
 	const design = (over: Partial<GiftCardDesign> = {}): GiftCardDesign => ({
@@ -501,7 +517,7 @@ describe('a design’s art and a sent card’s picture', () => {
 			})),
 		};
 		const art = {
-			inspect: vi.fn(async () => ({ width: 2048, height: 1292, format: 'png' as const })),
+			inspect: vi.fn(async () => ({ width: 2048, height: 1292, format: 'png' as const, unpackedBytes: 0 })),
 			master: vi.fn(async () => new Uint8Array([9])),
 			size: vi.fn(async (_b: Uint8Array, width: number, format: string) =>
 				new TextEncoder().encode(`${width}.${format}`),
@@ -513,6 +529,9 @@ describe('a design’s art and a sent card’s picture', () => {
 				url: 'https://spaces/put',
 				headers: { 'x-amz-acl': 'private' },
 			})),
+			listKeys: vi.fn(async function* (prefix: string) {
+				yield { key: prefix, bytes: 3 };
+			}),
 			download: vi.fn(async () => new Uint8Array([1, 2, 3])),
 			upload: vi.fn(async () => ({})),
 			getUrl: vi.fn((key: string) => `https://cdn/${key}`),
@@ -565,7 +584,12 @@ describe('a design’s art and a sent card’s picture', () => {
 		expect(made.storage.delete).toHaveBeenCalledWith(upload.key);
 		expect(saved.history).toEqual([]);
 		// A second picture: a JPEG, a new version, the first kept for the cards bought with it.
-		made.art.inspect.mockResolvedValueOnce({ width: 4096, height: 2584, format: 'jpeg' as never });
+		made.art.inspect.mockResolvedValueOnce({
+			width: 4096,
+			height: 2584,
+			format: 'jpeg' as never,
+			unpackedBytes: 0,
+		});
 		const next = await made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/2', null);
 		expect(next.art).toMatchObject({ version: 2, assetId: 'gift-cards/designs/gcd_1/v2/original.jpg' });
 		expect(next.history.map((a) => a.version)).toEqual([1]);
@@ -603,7 +627,7 @@ describe('a design’s art and a sent card’s picture', () => {
 				],
 			},
 		});
-		made.art.inspect.mockResolvedValueOnce({ width: 1600, height: 1200, format: 'png' });
+		made.art.inspect.mockResolvedValueOnce({ width: 1600, height: 1200, format: 'png', unpackedBytes: 0 });
 		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null)).rejects.toMatchObject(
 			refusal('wrong_shape'),
 		);
@@ -612,6 +636,50 @@ describe('a design’s art and a sent card’s picture', () => {
 		await expect(none.service.artUpload('gcd_1', 'image/png')).rejects.toMatchObject(
 			refusal('gift_card_pictures_unavailable'),
 		);
+	});
+
+	it('refuses an upload over 10 MB before it reads it', async () => {
+		const made = setup();
+		made.storage.listKeys.mockImplementationOnce(async function* (key: string) {
+			yield { key, bytes: 100 * 1024 * 1024 };
+		});
+		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null)).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({
+						code: 'too_large',
+						params: { width: 0, height: 0, needWidth: 2048, needHeight: 1292 },
+					}),
+				],
+			},
+		});
+		expect(made.storage.listKeys).toHaveBeenCalledWith('gift-cards/uploads/gcd_1/1');
+		expect(made.storage.download).not.toHaveBeenCalled();
+		// One that isn't there is asked for all the same: the store's own answer says so.
+		made.storage.listKeys.mockImplementationOnce(async function* () {});
+		made.storage.download.mockRejectedValueOnce(new Error('no such object'));
+		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/2', null)).rejects.toThrow(
+			'no such object',
+		);
+	});
+
+	it('makes one picture at a time, each in a version of its own, also after one that failed', async () => {
+		const made = setup();
+		let atOnce = 0;
+		let most = 0;
+		made.art.master.mockImplementation(async () => {
+			most = Math.max(most, (atOnce += 1));
+			await new Promise((wait) => setTimeout(wait, 5));
+			atOnce -= 1;
+			return new Uint8Array([9]);
+		});
+		made.art.inspect.mockRejectedValueOnce(new Error('not an image'));
+		const saves = [1, 2, 3].map((n) => made.service.artSave('gcd_1', `gift-cards/uploads/gcd_1/${n}`, null));
+		const [first, second, third] = await Promise.allSettled(saves);
+		expect(first).toMatchObject({ status: 'rejected' });
+		expect(second).toMatchObject({ status: 'fulfilled', value: { art: { version: 1 } } });
+		expect(third).toMatchObject({ status: 'fulfilled', value: { art: { version: 2 } } });
+		expect(most).toBe(1);
 	});
 
 	it('puts a sent card together at the version it was bought with, or plain, and makes its A5 printable', async () => {

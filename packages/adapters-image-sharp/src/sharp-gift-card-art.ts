@@ -29,10 +29,16 @@ export class SharpGiftCardArt implements GiftCardArtPort {
 	constructor(private readonly options: { maxInputPixels: number } = { maxInputPixels: 50_000_000 }) {}
 
 	async inspect(bytes: Uint8Array): Promise<GiftCardArtFacts> {
-		const { width, height, format } = await sharp(bytes, {
-			limitInputPixels: this.options.maxInputPixels,
+		// Reads the head of the file alone, so a picture of any size may say what it is.
+		const { width, height, channels, depth, format, isProgressive } = await sharp(bytes, {
+			limitInputPixels: false,
 		}).metadata();
-		return { width, height, format: format === 'png' || format === 'jpeg' ? format : 'other' };
+		return {
+			width,
+			height,
+			format: format === 'png' || format === 'jpeg' ? format : 'other',
+			unpackedBytes: isProgressive ? width * height * channels * (depth === 'ushort' ? 2 : 1) : 0,
+		};
 	}
 
 	async master(bytes: Uint8Array, width: number, height: number): Promise<Uint8Array> {

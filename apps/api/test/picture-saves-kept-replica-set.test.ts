@@ -134,7 +134,7 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 			Object.assign(Object.create(CatalogService.prototype), { media: repo, mediaJobs: queue }) as {
 				promotePrimaryImage(product: Partial<Product>): Promise<void>;
 			}
-		).promotePrimaryImage({ media: { gallery: [ID], compound: [], altOverrides: {} } });
+		).promotePrimaryImage({ media: { gallery: [ID], compound: [], altOverrides: {}, versions: {} } });
 
 	beforeAll(async () => {
 		await connectMongo();

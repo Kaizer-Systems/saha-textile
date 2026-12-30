@@ -2,6 +2,7 @@ import {
 	BankLineModel,
 	JournalLineModel,
 	JournalVoucherModel,
+	MongoAuditLogRepository,
 	MongoBankStatementRepository,
 	MongoGeneralLedgerRepository,
 	MongoTransactionManager,
@@ -211,7 +212,7 @@ describe.skipIf(!hasMongoEnv())('a bank line decided on by two people at once, o
 				},
 				removeLine: (id) => lines.removeLine(id),
 			},
-			{ append: async () => undefined },
+			new MongoAuditLogRepository(),
 		);
 		expect(await answer(removal.remove('bank_1', 'l_1', person('adm_second')))).toBe('bank_line_accepted');
 		expect(await matchOf('l_1')).toEqual(['accepted', ['jv_a'], 'adm_first']);

@@ -26,6 +26,15 @@ export function liveEntry(schedule: readonly ScheduleEntry[], now: Date): Schedu
 	return showing.reduce((best, entry) => (at(entry.from) >= at(best.from) ? entry : best));
 }
 
+/** The entries shoppers see at `now` or will see later. An entry that is over, or that a later one replaced, is out. */
+export function showingNowOrLater(schedule: readonly ScheduleEntry[], now: Date): ScheduleEntry[] {
+	const time = now.getTime();
+	const later = schedule
+		.flatMap((entry) => [at(entry.from), entry.until === null ? Number.NaN : endAt(entry.until)])
+		.filter((moment) => moment > time);
+	return [...new Set([time, ...later].flatMap((moment) => liveEntry(schedule, new Date(moment)) ?? []))];
+}
+
 /** The next moment what shows may change (a start or an end after `now`): the page's cache ends there (FX-18). */
 export function nextSwitchAt(schedule: readonly ScheduleEntry[], now: Date): Date | null {
 	const time = now.getTime();

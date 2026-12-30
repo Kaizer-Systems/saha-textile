@@ -42,15 +42,15 @@ const noSuchTag = (): NotFoundException =>
 /** A delete refused because something still chooses its items by the tag; the first use is named, with its way there. */
 const inUse = (tag: ProductTag, uses: readonly ProductTagUse[]): ConflictException => {
 	const [first] = uses as readonly [ProductTagUse, ...ProductTagUse[]];
-	return new ConflictException(
-		codedRefusal('product_tag_in_use', `${first.name} uses ${tag.name}`, 'id', {
-			tag: tag.name,
-			use: first.name,
-			kind: first.kind,
-			useId: first.id,
-			others: uses.length - 1,
-		}),
-	);
+	const params: Record<string, string | number> = {
+		tag: tag.name,
+		use: first.name,
+		kind: first.kind,
+		useId: first.id,
+		others: uses.length - 1,
+	};
+	if (first.pageType) params['pageType'] = first.pageType;
+	return new ConflictException(codedRefusal('product_tag_in_use', `${first.name} uses ${tag.name}`, 'id', params));
 };
 
 /**
@@ -58,7 +58,7 @@ const inUse = (tag: ProductTag, uses: readonly ProductTagUse[]): ConflictExcepti
  * products that no category gives, for staff alone: the shop never receives one.
  *
  * A tag is stored once and everything else holds its id, so a new name shows everywhere at once. A tag that a sale, a
- * launch or a coupon still chooses its items by is not deleted.
+ * launch, a coupon or a page's product row still chooses its items by is not deleted.
  */
 @Injectable()
 export class ProductTagsService {

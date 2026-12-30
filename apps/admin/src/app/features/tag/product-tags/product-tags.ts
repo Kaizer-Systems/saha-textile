@@ -39,17 +39,30 @@ interface RefusedTag {
 	use: ProductTagUse;
 }
 
+/** Who may open each kind of thing that uses a tag. */
+const OPEN_PERMISSION: Readonly<Record<ProductTagUse['kind'], string>> = {
+	sale: 'event.edit',
+	launch: 'event.edit',
+	coupon: 'coupon.edit',
+	page: 'theme_option.index',
+};
+
 /** What still uses the tag, from the API's refusal; null for any other failure. */
 export function useFromRefusal(error: unknown): ProductTagUse | null {
 	if (apiIssues(error)[0]?.code !== 'product_tag_in_use') return null;
-	const { kind, useId, use } = apiIssueParams(error);
-	return { kind: kind as ProductTagUse['kind'], id: String(useId), name: String(use) };
+	const { kind, useId, use, pageType } = apiIssueParams(error);
+	return {
+		kind: kind as ProductTagUse['kind'],
+		id: String(useId),
+		name: String(use),
+		...(pageType ? { pageType: String(pageType) } : {}),
+	};
 }
 
 /**
  * Products › Tags (owner, 2026-12-25; pictures 13a, 13i and 13j): staff's own names for groups of products, how many
- * products have each, and the sales, launches and coupons that choose their items by it. A tag one of these still uses
- * is not deleted; the page says which, and opens it. Blog tags are a list of their own under Blog.
+ * products have each, and the sales, launches, coupons and pages that choose their items by it. A tag one of these still
+ * uses is not deleted; the page says which, and opens it. Blog tags are a list of their own under Blog.
  */
 @Component({
 	selector: 'app-product-tags',
@@ -75,6 +88,7 @@ export class ProductTags {
 	readonly deleting = signal<ProductTagTableRow[]>([]);
 	/** The tags that were not deleted. */
 	readonly refused = signal<RefusedTag[]>([]);
+	readonly openPermission = OPEN_PERMISSION;
 
 	private readonly params = signal<Params>({});
 	readonly query = injectProductTagListQuery(() => ({
@@ -135,7 +149,7 @@ export class ProductTags {
 
 	private row(tag: AdminProductTagRow): ProductTagTableRow {
 		const uses = tag.usedIn.map((use) =>
-			escapeHtml(`${this.transloco.translate(`tag_use_${use.kind}`)}: ${use.name}`),
+			escapeHtml(`${this.transloco.translate(`tag_use_${use.kind}`)}: ${this.useName(use)}`),
 		);
 		return {
 			id: tag.id,
@@ -149,6 +163,11 @@ export class ProductTags {
 			uses: tag.usedIn,
 			createdAt: tag.createdAt,
 		};
+	}
+
+	/** What uses the tag by name: a layout with the page it arranges in front, as the builder's top bar shows it. */
+	useName(use: ProductTagUse): string {
+		return use.pageType ? `${this.transloco.translate(`pb_page_${use.pageType}`)} › ${use.name}` : use.name;
 	}
 
 	onTableChange(data?: Params): void {
@@ -169,7 +188,7 @@ export class ProductTags {
 		void this.router.navigate(['/tag/edit', row.id]);
 	}
 
-	/** Asks, then deletes each tag; the ones a sale, a launch or a coupon uses stay, and the page says which uses them. */
+	/** Asks, then deletes each tag; the ones something still uses stay, and the page says what uses them. */
 	async remove(rows: ProductTagTableRow[]): Promise<void> {
 		const free = rows.filter((row) => !row.uses.length);
 		const refused: RefusedTag[] = rows.flatMap((row) =>
@@ -203,7 +222,8 @@ export class ProductTags {
 	}
 
 	private openUse(use: ProductTagUse): void {
-		void this.router.navigate([use.kind === 'coupon' ? '/coupon/edit' : '/event/edit', use.id]);
+		if (use.pageType) void this.router.navigate(['/page-builder', use.pageType, 'layouts', use.id]);
+		else void this.router.navigate([use.kind === 'coupon' ? '/coupon/edit' : '/event/edit', use.id]);
 	}
 
 	private open(popup: TemplateRef<unknown>, title: string): NgbModalRef {

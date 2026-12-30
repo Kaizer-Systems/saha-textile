@@ -1,4 +1,4 @@
-import { NotFoundException, RequestMethod } from '@nestjs/common';
+import { ConflictException, NotFoundException, RequestMethod } from '@nestjs/common';
 import { type AuditLog, Product, type ProductTag, type ProductTagUse, ProductTagWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -95,6 +95,40 @@ describe('the Tags page', () => {
 			none,
 		);
 		await expect(service.remove('ptag_gone', 'adm')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('does not delete a tag something still uses: the refusal names the first use, and the page of a layout', async () => {
+		const layout = { kind: 'page' as const, id: 'lay_1', name: 'Winter weddings', pageType: 'home' };
+		const { service, tags, written } = office({
+			uses: {
+				[puja.id]: [layout, { ...layout, id: 'lay_2' }],
+				[slow.id]: [{ kind: 'coupon', id: 'cpn_1', name: 'CLEAR10' }],
+			},
+		});
+		const refused = async (id: string) => {
+			const error = (await service.remove(id, 'adm').catch((caught: unknown) => caught)) as ConflictException;
+			expect(error).toBeInstanceOf(ConflictException);
+			return (error.getResponse() as { issues: unknown[] }).issues;
+		};
+		expect(await refused(puja.id)).toEqual([
+			{
+				path: 'id',
+				message: 'Winter weddings uses Puja 2027',
+				code: 'product_tag_in_use',
+				params: {
+					tag: 'Puja 2027',
+					use: 'Winter weddings',
+					kind: 'page',
+					useId: 'lay_1',
+					others: 1,
+					pageType: 'home',
+				},
+			},
+		]);
+		expect(await refused(slow.id)).toMatchObject([
+			{ params: { tag: 'Slow movers', use: 'CLEAR10', kind: 'coupon', useId: 'cpn_1', others: 0 } },
+		]);
+		expect([tags.remove.mock.calls, written]).toEqual([[], []]);
 	});
 
 	it('records who added, renamed and deleted a tag, with the old name of a rename only', async () => {

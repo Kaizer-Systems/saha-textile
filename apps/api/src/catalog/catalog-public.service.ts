@@ -10,6 +10,7 @@ import {
 	type CatalogMenuCategory,
 	type CatalogSwatch,
 	type MediaAsset,
+	type PageSection,
 	type Product,
 	type ProductVariant,
 	type ResolvedImage,
@@ -23,6 +24,7 @@ import {
 	resolveImage,
 	liveRelations,
 	stepperStep,
+	withDescendants,
 	type AddonTemplateRepository,
 	type AddonTemplateRow,
 	type CategoryPlacementRepository,
@@ -32,6 +34,7 @@ import {
 	type ListingPort,
 	type MediaAssetRepository,
 	type ProductBundleRepository,
+	type ProductFilter,
 	type ProductRelationRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
@@ -65,6 +68,16 @@ import type { SalePriceBook } from '../events/sale-price-book';
 import type { BundleReader } from './bundles/bundle-reader';
 
 const RAIL = 12;
+/** A row by category or by tag that leaves sold-out products out looks through the newest 96, 24 at a time. */
+const ROW_READ = 24;
+const ROW_READS = 4;
+
+/** What a page's product row says it shows (Page Builder). */
+export type ProductRowAsk = Pick<
+	Extract<PageSection, { type: 'product_row' }>,
+	'source' | 'sourceIds' | 'cards' | 'leaveOutSoldOut'
+>;
+
 /** A category image is any library image, so take the size that suits it best. */
 /** A parent counts its children's products and borrows a child's photo. Rows run parents first. */
 function rollUp(rows: CatalogMenuCategory[]): CatalogMenuCategory[] {
@@ -545,6 +558,37 @@ export class CatalogPublicService {
 			featured: await this.cards(featured.items),
 			sale: await this.cards(sale.items),
 		});
+	}
+
+	/**
+	 * The cards of a page's row by category, by tag or of picked products (Page Builder brief, Product rows): what is on
+	 * the shop now, newest first, in the categories or under them, or with the tags; the picked ones in the order they
+	 * were picked. None for a row that names nothing, and none for the rows `home` answers.
+	 */
+	async rowCards(row: ProductRowAsk): Promise<CatalogCard[]> {
+		const ids = [...new Set(row.sourceIds)];
+		if (!ids.length) return [];
+		const drawn = (card: CatalogCard) => card.inStock || !row.leaveOutSoldOut;
+		if (row.source === 'picked') return (await this.cardsForIds(ids)).filter(drawn).slice(0, row.cards);
+		const filter = await this.rowFilter(row.source, ids);
+		if (!filter) return [];
+		const found = new Map<string, CatalogCard>();
+		for (let page = 1; page <= ROW_READS && found.size < row.cards; page += 1) {
+			const { items, total } = await this.products.list({ ...filter, page, pageSize: ROW_READ });
+			for (const card of await this.cards(items)) if (drawn(card)) found.set(card.id, card);
+			if (page * ROW_READ >= total) break;
+		}
+		return [...found.values()].slice(0, row.cards);
+	}
+
+	private async rowFilter(source: ProductRowAsk['source'], ids: string[]): Promise<ProductFilter | null> {
+		if (source === 'category') {
+			return { audience: 'public', categoryIds: withDescendants(ids, (await this.categories?.tree()) ?? []) };
+		}
+		// A public list never reads tags, so this one asks as the admin and names what a shopper may see itself. The
+		// answer holds the products only; which tag chose them stays with the staff.
+		if (source === 'tag') return { audience: 'admin', status: 'live', shop: 'shown', tagIds: ids };
+		return null;
 	}
 
 	async placement(query: CatalogPlacementQuery): Promise<CatalogPlacementPage> {

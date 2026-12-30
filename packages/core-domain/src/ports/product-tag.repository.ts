@@ -18,8 +18,8 @@ export type ProductTagSave =
 	| { saved: false; reason: 'stale' | 'name_taken' };
 
 /**
- * Staff's tags (`productTags`) and which products have them. Products, sales, launches and coupons hold a tag's id and
- * nothing else of it, so a new name needs no other write. Ids are never used again.
+ * Staff's tags (`productTags`) and which products have them. Products, sales, launches, coupons and the product rows of
+ * a page hold a tag's id and nothing else of it, so a new name needs no other write. Ids are never used again.
  */
 export interface ProductTagRepository {
 	list(filter: ProductTagFilter): Promise<Paginated<ProductTag>>;

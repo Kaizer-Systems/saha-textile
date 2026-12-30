@@ -1,4 +1,7 @@
 <app-page-wrapper [title]="storeId() ? 'edit_store' : 'add_store'">
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"
 		[formGroup]="form"
@@ -218,9 +221,11 @@
 		</app-form-fields>
 		<app-button
 			[id]="'save_store_btn'"
+			[disabled]="opened.waiting()"
 			[class]="'btn btn-theme ms-auto mt-4'"
 		>
 			{{ 'save' | transloco }}
 		</app-button>
 	</form>
+	}
 </app-page-wrapper>

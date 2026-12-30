@@ -20,7 +20,7 @@ const query = vi.hoisted(() => ({
 }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
-	injectMediaProfileQuery: () => ({ data: query.data }),
+	injectMediaProfileQuery: () => ({ data: query.data, error: () => null }),
 }));
 vi.mock('@core/brand/brand.gateway', async (original) => ({
 	...(await original<object>()),

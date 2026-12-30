@@ -35,7 +35,7 @@ vi.mock('@data-access/queries/country.queries', () => ({
 }));
 vi.mock('@data-access/queries/state.queries', () => ({ injectStatesQuery: () => ({ data: signal([]) }) }));
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
-	injectAdminCustomerQuery: () => ({ data: signal(undefined) }),
+	injectAdminCustomerQuery: () => ({ data: signal(undefined), error: () => null }),
 	injectAdminCustomerOrdersQuery: () => ({ data: signal(undefined) }),
 }));
 

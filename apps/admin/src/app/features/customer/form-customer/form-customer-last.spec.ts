@@ -61,7 +61,7 @@ vi.mock('@data-access/queries/state.queries', () => ({ injectStatesQuery: () => 
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
 	injectAdminCustomerQuery: (id: () => unknown) => {
 		id();
-		return { data: customer };
+		return { data: customer, error: () => null };
 	},
 	injectAdminCustomerOrdersQuery: (id: () => unknown, params: () => unknown) => {
 		orders.id = id;

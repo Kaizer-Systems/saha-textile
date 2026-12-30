@@ -452,7 +452,9 @@ export class SelfInvoicesService {
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
 		return this.tx.withTransaction(async (context) => {
-			const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId));
+			// Read in this step: of two issued at once, the journal's next number is taken by one, and the other runs
+			// again and finds the first.
+			const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId, context));
 			if (same && !sameMonthReason)
 				throw new ConflictException(
 					accountsRefusal('self_invoice_same_month', {

@@ -17,6 +17,7 @@ const { watches } = vi.hoisted(() => ({
 		over: boolean;
 		deaf: boolean;
 		blind: boolean;
+		look: () => void;
 		stop: (why: Error) => void;
 	}>,
 }));
@@ -26,6 +27,7 @@ vi.mock('../src/memory-watch', () => ({
 		/** The news that the browser was ended doesn't reach the main thread. */
 		deaf = false;
 		private held = 0;
+		private looking: NodeJS.Timeout | undefined;
 		private tell: () => void = () => undefined;
 		/** The thread fails: from then on nobody watches. */
 		stop: (why: Error) => void = () => undefined;
@@ -41,15 +43,17 @@ vi.mock('../src/memory-watch', () => ({
 			this.ended.catch(() => undefined);
 		}
 		drawing() {
-			const looking = setInterval(() => {
-				const held = this.memory.held();
-				if (held <= this.memory.mark) return;
-				clearInterval(looking);
-				this.held = held;
-				for (const group of this.groups) process.kill(-group, 'SIGKILL');
-				if (!this.deaf) this.tell();
-			}, 20);
-			return () => clearInterval(looking);
+			this.looking = setInterval(() => this.look(), 20);
+			return () => clearInterval(this.looking);
+		}
+		/** One look, which the real thread takes whatever the main thread does. */
+		look() {
+			const held = this.memory.held();
+			if (held <= this.memory.mark) return;
+			clearInterval(this.looking);
+			this.held = held;
+			for (const group of this.groups) process.kill(-group, 'SIGKILL');
+			if (!this.deaf) this.tell();
 		}
 		full = () => (this.held ? { memory: this.memory, held: this.held } : null);
 		/** Ended because the memory's figures could not be read. */
@@ -427,6 +431,32 @@ describe('Chromium document renderer', () => {
 			await expect(drawn).resolves.toEqual(new Uint8Array(bytes));
 			expect(page.pdf).toHaveBeenCalledTimes(2);
 			expect(kill).toHaveBeenCalledTimes(1);
+			await renderer.close();
+		});
+
+		it('draws it again also when this thread was held up from the start until the other work was done', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			const printed = deferred<typeof bytes>();
+			page.pdf.mockReturnValueOnce(printed.promise);
+			let photo = true;
+			let held = 430;
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				memory: memory(() => held * MB),
+				othersAtWork: () => photo,
+			});
+			const drawn = renderer.renderPdf(request);
+			// The document is being drawn, and no timer here has had its turn yet: the thread ends the browser meanwhile.
+			await vi.advanceTimersByTimeAsync(0);
+			expect(page.pdf).toHaveBeenCalledTimes(1);
+			held = 850;
+			watches[0]?.look();
+			[photo, held] = [false, 250];
+			printed.reject(new Error('page.pdf: Target page, context or browser has been closed'));
+			await vi.advanceTimersByTimeAsync(1_000);
+			await expect(drawn).resolves.toEqual(new Uint8Array(bytes));
+			expect(page.pdf).toHaveBeenCalledTimes(2);
 			await renderer.close();
 		});
 

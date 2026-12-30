@@ -256,7 +256,8 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 */
 	private async within(until: number, drawing: Promise<Uint8Array>, watch: MemoryWatch | null): Promise<Uint8Array> {
 		const others = () => this.config.othersAtWork?.() ?? false;
-		let beside = false;
+		// Asked at once as well: a main thread held up from here on may get to its timer only when the other work is done.
+		let beside = watch ? others() : false;
 		const asking = watch ? setInterval(() => (beside ||= others()), LOOK_EVERY_MS) : undefined;
 		let timer: NodeJS.Timeout | undefined;
 		const tooSlow = new Promise<never>((_, refuse) => {

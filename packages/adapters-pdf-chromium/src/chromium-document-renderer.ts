@@ -1,6 +1,8 @@
 import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererPort } from '@saha-textile/core-domain';
 import { type Browser, type LaunchOptions, type Page, chromium } from 'playwright-core';
 
+import { type ContainerMemory, containerMemory, inMb } from './container-memory';
+
 /**
  * Business documents as PDF through headless Chromium (owner decision 2026-11-17).
  *
@@ -26,6 +28,8 @@ export interface ChromiumRendererConfig {
 	 * scripts are off and the network is closed. Locally the sandbox stays on.
 	 */
 	noSandbox?: boolean;
+	/** The memory of the container it runs in; looked up when it is left out, null where there is none. */
+	memory?: ContainerMemory | null;
 }
 
 /** The private origin documents load from; nothing is ever served from it outside this process. */
@@ -52,6 +56,31 @@ async function fontsArrived(page: Page): Promise<void> {
 	while ((await page.evaluate<string>(FONTS)) !== 'loaded') await page.waitForTimeout(FONTS_AGAIN_MS);
 }
 
+/**
+ * How often the container's memory is looked at while a document is drawn, in milliseconds. A document takes up to 40 MB in that
+ * time (300 to 400 MB a second, measured on a long stock count).
+ */
+const LOOK_EVERY_MS = 100;
+
+/** The browser's own process: Playwright starts it as the head of a process group, and all its parts are in that group. */
+async function groupsOf(browser: Browser): Promise<number[]> {
+	const session = await browser.newBrowserCDPSession();
+	const { processInfo } = await session.send('SystemInfo.getProcessInfo');
+	await session.detach();
+	return processInfo.filter(({ type }) => type === 'browser').map(({ id }) => id);
+}
+
+/** Ends a browser with all its parts at once: asked to close, it would need memory that is no longer there. */
+function endAtOnce(groups: readonly number[]): void {
+	for (const group of groups) {
+		try {
+			process.kill(-group, 'SIGKILL');
+		} catch {
+			// It has ended by itself meanwhile.
+		}
+	}
+}
+
 /** A fault that has a name, or the error as it came. */
 const named = (error: unknown): unknown => {
 	if (!(error instanceof Error)) return error;
@@ -61,11 +90,17 @@ const named = (error: unknown): unknown => {
 
 export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	private browser: Promise<Browser> | null = null;
+	/** What the running browser can be ended by at once: its process group, known only where the memory is looked at. */
+	private groups: readonly number[] = [];
 	private idleTimer: NodeJS.Timeout | null = null;
 	private running = 0;
 	private readonly waiting: Array<() => void> = [];
 
-	constructor(private readonly config: ChromiumRendererConfig) {}
+	private readonly memory: ContainerMemory | null;
+
+	constructor(private readonly config: ChromiumRendererConfig) {
+		this.memory = config.memory === undefined ? containerMemory() : config.memory;
+	}
 
 	private launchOptions(): LaunchOptions {
 		return {
@@ -87,11 +122,13 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			clearTimeout(this.idleTimer);
 			this.idleTimer = null;
 		}
-		this.browser ??= chromium.launch(this.launchOptions()).then((browser) => {
+		this.browser ??= chromium.launch(this.launchOptions()).then(async (browser) => {
 			// A crashed browser is replaced on the next document instead of failing every one after it.
 			browser.on('disconnected', () => {
 				this.browser = null;
+				this.groups = [];
 			});
+			if (this.memory) this.groups = await groupsOf(browser).catch(() => []);
 			return browser;
 		});
 		try {
@@ -129,7 +166,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		try {
 			const browser = await this.open();
 			try {
-				return await this.inTime(this.draw(browser, request));
+				return await this.within(this.draw(browser, request));
 			} catch (caught) {
 				const error = named(caught);
 				// What is left of a document too large still holds the memory the next one needs: the browser goes first.
@@ -144,16 +181,31 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		}
 	}
 
-	/** Printing has no time limit of its own in the browser, and one short of memory never ends. */
-	private async inTime(drawing: Promise<Uint8Array>): Promise<Uint8Array> {
+	/**
+	 * Printing has no limit of its own in the browser. Two end it from here: the time a document may take, and the memory of the
+	 * container, before it is full. After that nothing here would run any more, and so nothing would end it.
+	 */
+	private async within(drawing: Promise<Uint8Array>): Promise<Uint8Array> {
+		const { memory } = this;
 		let timer: NodeJS.Timeout | undefined;
-		const late = new Promise<never>((_, refuse) => {
+		let looking: NodeJS.Timeout | undefined;
+		const stopped = new Promise<never>((_, refuse) => {
 			timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);
+			if (!memory) return;
+			looking = setInterval(() => {
+				const held = memory.held();
+				if (held <= memory.mark) return;
+				clearInterval(looking);
+				endAtOnce(this.groups);
+				const said = `${inMb(held)} of ${inMb(memory.limit)} MB held, the mark is ${inMb(memory.mark)} MB`;
+				refuse(new DocumentRenderError('document_too_large', said));
+			}, LOOK_EVERY_MS);
 		});
 		try {
-			return await Promise.race([drawing, late]);
+			return await Promise.race([drawing, stopped]);
 		} finally {
 			clearTimeout(timer);
+			clearInterval(looking);
 		}
 	}
 

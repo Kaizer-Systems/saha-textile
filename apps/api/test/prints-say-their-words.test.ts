@@ -106,7 +106,7 @@ describe.skipIf(!withBrowser)('what a PDF says once a real browser has drawn it'
 		};
 		const lost: Record<string, string[]> = {};
 		for (const [name, print] of Object.entries(await everyPrint())) {
-			const pdf = await renderer.renderPdf({ title: name, author: 'Saha Textile', page, ...print });
+			const pdf = await renderer.renderPdf({ kind: name, title: name, author: 'Saha Textile', page, ...print });
 			const words = wordsLost(`${await shownOn(renderer, print.html)} ${wordsOn(print.footerHtml ?? '')}`, pdf);
 			if (words.length) lost[name] = words;
 		}

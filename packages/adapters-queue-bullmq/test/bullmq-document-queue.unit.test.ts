@@ -45,6 +45,7 @@ const redis = { host: '127.0.0.1', port: 6379, db: 3 };
 const request: DocumentRenderRequest = {
 	html: '<p>Receipt</p>',
 	assets: [{ path: 'image.png', contentType: 'image/png', data: Uint8Array.of(4, 5) }],
+	kind: 'receipt',
 	title: 'Receipt',
 	author: 'Saha Textile',
 	page: { size: 'A4', landscape: false, marginMm: { top: 10, right: 10, bottom: 10, left: 10 } },

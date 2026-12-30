@@ -221,6 +221,7 @@ describe('a page drawn by its own code, printed the way documents print (stateme
 		const { service, rendered } = setup();
 		const page = await service.renderPage({
 			html: (fontFaces) => `<style>${fontFaces}</style><p>Balance sheet</p>`,
+			kind: 'financialStatement',
 			title: 'BALANCE SHEET',
 			author: 'K.R. Marketing',
 			landscape: true,
@@ -228,6 +229,7 @@ describe('a page drawn by its own code, printed the way documents print (stateme
 		});
 		expect(page).toEqual(new Uint8Array([37, 80]));
 		expect(rendered[0]).toMatchObject({
+			kind: 'financialStatement',
 			title: 'BALANCE SHEET',
 			assets: [],
 			footerHtml: '<span>Page</span>',
@@ -239,6 +241,7 @@ describe('a page drawn by its own code, printed the way documents print (stateme
 	it('says documents are unavailable without a renderer', async () => {
 		const page = setup({ renderer: false }).service.renderPage({
 			html: () => '',
+			kind: '',
 			title: '',
 			author: '',
 			landscape: false,

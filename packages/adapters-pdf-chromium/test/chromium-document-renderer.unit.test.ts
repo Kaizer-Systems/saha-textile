@@ -1,16 +1,18 @@
 import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/core-domain';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChromiumDocumentRenderer } from '../src/chromium-document-renderer';
+import { containerMemory } from '../src/container-memory';
 
 const { launch } = vi.hoisted(() => ({ launch: vi.fn() }));
 vi.mock('playwright-core', () => ({ chromium: { launch } }));
 
 const origin = 'https://document.render.invalid';
 const bytes = Buffer.from('%PDF-test');
-const config = { timeoutMs: 5_000, idleCloseMs: 200, concurrency: 1 };
+const config = { timeoutMs: 5_000, idleCloseMs: 200, concurrency: 1, memory: null };
 const request: DocumentRenderRequest = {
 	html: '<p>Receipt</p>',
+	kind: 'receipt',
 	title: 'Receipt',
 	author: 'Saha Textile',
 	assets: [{ path: 'receipt style.css', contentType: 'text/css', data: Buffer.from('p{color:black}') }],
@@ -30,13 +32,23 @@ const browserFixture = () => {
 		newPage: vi.fn(async () => page),
 		close: vi.fn(async () => undefined),
 	};
+	const session = {
+		send: vi.fn(async (_asked: string) => ({
+			processInfo: [
+				{ type: 'GPU', id: 41_003, cpuTime: 0 },
+				{ type: 'browser', id: 41_001, cpuTime: 0 },
+			],
+		})),
+		detach: vi.fn(async () => undefined),
+	};
 	const browser = {
+		newBrowserCDPSession: vi.fn(async () => session),
 		on: vi.fn((_event: string, _callback: () => void) => undefined),
 		newContext: vi.fn(async () => context),
 		close: vi.fn(async () => undefined),
 	};
 	launch.mockResolvedValue(browser);
-	return { browser, context, page };
+	return { browser, context, page, session };
 };
 
 type AssetRequest = {
@@ -290,5 +302,64 @@ describe('Chromium document renderer', () => {
 		await expect(renderer.renderPdf(request)).rejects.toBe('stopped');
 		expect(browser.close).toHaveBeenCalledTimes(1);
 		await renderer.close();
+	});
+
+	describe('in a container that is nearly full', () => {
+		const MB = 1024 * 1024;
+		const memory = (held: () => number) => ({ limit: 1024 * MB, mark: 800 * MB, held });
+		const kill = vi.spyOn(process, 'kill');
+		beforeEach(() => void kill.mockReset().mockReturnValue(true));
+		afterAll(() => kill.mockRestore());
+
+		it('ends the browser and all its parts at once, names the document too large, and draws the next one', async () => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			let held = 430 * MB;
+			page.pdf.mockReturnValueOnce(new Promise<never>(() => undefined));
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => held) });
+			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
+				fault: 'document_too_large',
+				detail: '812 of 1024 MB held, the mark is 800 MB',
+			});
+			const next = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(1_000);
+			held = 800 * MB;
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(kill).not.toHaveBeenCalled();
+			held = 812 * MB;
+			browser.close.mockImplementationOnce(async () => void (held = 250 * MB));
+			await vi.advanceTimersByTimeAsync(100);
+			await said;
+			expect(kill).toHaveBeenCalledExactlyOnceWith(-41_001, 'SIGKILL');
+			await expect(next).resolves.toEqual(new Uint8Array(bytes));
+			expect(launch).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(kill).toHaveBeenCalledTimes(1);
+		});
+
+		it('refuses the document also when the browser has ended by itself, or never said which process it is', async () => {
+			const { browser, page, session } = browserFixture();
+			page.pdf.mockReturnValue(new Promise<never>(() => undefined));
+			const renderer = new ChromiumDocumentRenderer({ ...config, memory: memory(() => 900 * MB) });
+			kill.mockImplementationOnce(() => {
+				throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+			});
+			await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_large' });
+			expect(kill).toHaveBeenCalledTimes(1);
+			session.send.mockRejectedValueOnce(new Error('no such method'));
+			await expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_large' });
+			expect(kill).toHaveBeenCalledTimes(1);
+			expect(browser.close).toHaveBeenCalledTimes(2);
+		});
+
+		it('looks the memory up by itself when it isn’t given, and asks for no process where there is none', async () => {
+			const { browser } = browserFixture();
+			const { memory: _none, ...asShipped } = config;
+			const renderer = new ChromiumDocumentRenderer(asShipped);
+			await expect(renderer.renderPdf(request)).resolves.toEqual(new Uint8Array(bytes));
+			// This computer may be a container itself, as CI's are.
+			expect(browser.newBrowserCDPSession).toHaveBeenCalledTimes(containerMemory() ? 1 : 0);
+			await renderer.close();
+		});
 	});
 });

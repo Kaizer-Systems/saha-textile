@@ -107,6 +107,7 @@ import { warmPage } from '../page-builder/page-warm';
 
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
+import { lostDocument } from './lost-document';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 import { composeWebsiteStockSync } from './website-stock-sync';
@@ -613,7 +614,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		concurrency: 1,
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 1);
-	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
+	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));
 	let consuming = true;
 	scheduled.onApplicationBootstrap();
 

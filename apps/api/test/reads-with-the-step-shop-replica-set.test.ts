@@ -1,19 +1,29 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MongoNotificationTemplateRepository } from '@saha-textile/adapters-db-mongo';
+import {
+	MongoCashRepository,
+	MongoNotificationTemplateRepository,
+	MongoSeoRedirectRepository,
+} from '@saha-textile/adapters-db-mongo';
+import { AdminCategoryWrite, type SeoRedirectWrite } from '@saha-textile/contracts';
+import { OLD_ADDRESSES_TURN } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { CatalogService } from '../src/catalog/catalog.service';
+import { TaxonomyService } from '../src/catalog/taxonomy.service';
+import { bootOn, canRun, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
 /**
- * What a step of the message texts judges by is read in the step's own
+ * What a step of the message texts and the shop's old addresses judges by is read in the step's own
  * transaction, on the whole API and the replica set: another person's save at that moment is kept, or makes the step run
  * again, and a step finds what it wrote itself.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_reads_shop_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/reads-with-the-step-shop-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_reads_shop_test';
+/** Longer than a save takes, shorter than a step waits for another. */
+const A_MOMENT_MS = 1_500;
 
 describe.skipIf(!canRun())('a step of the shop reads what it judges by with itself', { timeout: 60_000 }, () => {
 	let app: NestFastifyApplication;
@@ -56,6 +66,70 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 				emailTemplateId: 'mail_1',
 				emailSubject: { en: 'Your order is packed' },
 			});
+		});
+	});
+
+	describe('old addresses, saved by two people at once', () => {
+		const addresses = new MongoSeoRedirectRepository();
+		const turns = () => new MongoCashRepository().turnsTaken(OLD_ADDRESSES_TURN);
+		const lead = (sourcePath: string, targetPath: string) =>
+			at(CatalogService).saveRedirect(
+				{ sourcePath, targetPath, statusCode: 301, reason: 'manual' } as SeoRedirectWrite,
+				OWNER_ID,
+			);
+		const target = async (path: string) => (await addresses.findBySource(path))?.targetPath;
+		/** The other save, begun once mine has read the list: it is through at once, or waits until mine is saved. */
+		const begunMeanwhile = (save: () => Promise<unknown>) => {
+			let theirs: Promise<unknown> = Promise.resolve();
+			meanwhile(MongoSeoRedirectRepository.prototype, 'list', 'after', () => {
+				theirs = save();
+				return Promise.race([theirs, new Promise((done) => setTimeout(done, A_MOMENT_MS))]);
+			});
+			return () => theirs;
+		};
+
+		it('never lead to each other', async () => {
+			const theirs = begunMeanwhile(() => refusal(lead('/b', '/a')));
+			await lead('/a', '/b');
+			expect(await theirs()).toBe('redirect_would_loop');
+			expect([await target('/a'), await target('/b')]).toEqual(['/b', undefined]);
+		});
+
+		it('lead straight to the last address, never over one between', async () => {
+			const theirs = begunMeanwhile(() => lead('/second', '/third'));
+			await lead('/first', '/second');
+			await theirs();
+			expect([await target('/first'), await target('/second')]).toEqual(['/third', '/third']);
+		});
+
+		it('of a moved category take their turn, and a save that changes no address takes none', async () => {
+			const form = (name: string, slug: string) =>
+				AdminCategoryWrite.parse({
+					name: { en: name },
+					description: {},
+					seoTitle: {},
+					seoDescription: {},
+					slug,
+					imageId: null,
+					iconId: null,
+					parentId: null,
+					alsoUnder: [],
+				});
+			const save = (id: string | null, body: AdminCategoryWrite) =>
+				at(TaxonomyService).saveCategory(id, body, OWNER_ID);
+			const { id } = await save(null, form('Silk', 'silk'));
+			const before = await turns();
+			await save(id, form('Silk sarees', 'silk'));
+			expect(await turns()).toBe(before);
+
+			const theirs = begunMeanwhile(() => lead('/collections/tussar', '/collections/silk'));
+			await save(id, form('Silk sarees', 'pure-silk'));
+			await theirs();
+			expect([await target('/collections/tussar'), await target('/collections/silk')]).toEqual([
+				'/collections/pure-silk',
+				'/collections/pure-silk',
+			]);
+			expect(await turns()).toBeGreaterThan(before);
 		});
 	});
 });

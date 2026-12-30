@@ -630,7 +630,11 @@ describe('TaxonomyService', () => {
 				targetPath: '/collections/sarees-new',
 				reason: 'category_move',
 			}),
+			TX,
 		);
+		// Both addresses in one step of their own, after the places are saved.
+		expect(catalog.upsertRedirect).toHaveBeenCalledTimes(2);
+		expect(catalog.inTransaction).toHaveBeenCalledTimes(2);
 	});
 
 	it('moves under a new parent, and writes nothing when the path stands', async () => {
@@ -642,6 +646,7 @@ describe('TaxonomyService', () => {
 		placements.findById.mockResolvedValueOnce(null);
 		await service.saveCategory('cat_1', body(), null);
 		expect(catalog.upsertRedirect).not.toHaveBeenCalled();
+		expect(catalog.inTransaction).toHaveBeenCalledTimes(2);
 	});
 
 	it('refuses a move that would leave one of its parents both above and under it', async () => {

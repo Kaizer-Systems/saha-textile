@@ -4,7 +4,7 @@ wide: true
 description: Categories and their tree, the staff-only product tags, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/category
     - apps/admin/src/app/features/addon-template
@@ -161,7 +161,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses of the earlier WooCommerce shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
 
-Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
+Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page, also when two people save at once: one save is then worked out again on the other's. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
 
 | Method and path                                | Permission      |
 | ---------------------------------------------- | --------------- |

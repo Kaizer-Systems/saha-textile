@@ -77,7 +77,10 @@ ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
 ExpenseClaimSchema.index({ status: 1, paidAt: 1 });
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
 
-/** One turn on a cash box, a payee's day or a buyer's day (`cashTurns`), as `MongoCashRepository.takeTurns` writes it. */
+/**
+ * One turn (`cashTurns`): on a cash box, a payee's day or a buyer's day, and on whatever else steps have to take one
+ * after the other (`gstReturnTurn`, `OLD_ADDRESSES_TURN`), as `MongoCashRepository.takeTurns` writes it.
+ */
 export interface CashTurnDoc {
 	_id: string;
 	turns: number;

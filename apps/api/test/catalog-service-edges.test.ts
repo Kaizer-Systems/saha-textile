@@ -284,7 +284,7 @@ describe('redirects', () => {
 	it('removes a row', async () => {
 		const { service, redirects, audit } = build();
 		await service.removeRedirect('/old', 'a1');
-		expect(redirects.remove).toHaveBeenCalledWith('/old');
+		expect(redirects.remove).toHaveBeenCalledWith('/old', undefined);
 		expect(actions(audit)).toEqual(['catalog.redirect.remove']);
 	});
 });

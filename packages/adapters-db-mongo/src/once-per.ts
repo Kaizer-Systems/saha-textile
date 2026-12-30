@@ -35,6 +35,17 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  * New "once per" code adds its line here. `test/once-per.unit.test.ts` checks each line against the schemas' declared
  * indexes (and the guarded ones), and `test/once-per-indexes.test.ts` against the indexes a test database really holds.
  * A rule keyed by `_id` (a job lease per job name, a change signal per topic) is unique by nature and needs no line.
+ *
+ * Turns (`cashTurns`, one row per name, keyed by `_id`) are for steps no unique key can keep apart, because they judge by
+ * many rows. Each step writes the row in its own transaction, so of two at once one runs again on what the other saved:
+ * - `ledger:<ledger>`: what a cash box should hold, for a payment out of it and an entry of an earlier day in it;
+ * - `account:<business>`: what a business owes and is owed;
+ * - `gst-returns:<registration>`: a GST return being closed, and the papers issued under its GSTIN;
+ * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
+ * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;
+ * - `payee:<day>:<person>` and a buyer's day: the limits on cash to or from one person;
+ * - `old-addresses`: where the shop's old addresses lead. Each is worked out from all the others, so without it two saves
+ *   at once could point two addresses at each other. Written only when an address changes.
  */
 export interface OncePerRule {
 	/** The rule in words. */

@@ -25,6 +25,8 @@ import {
 	type MediaAssetRepository,
 	type SeoRedirectRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 	blogGoLiveGaps,
 	blogSlugFrom,
 	blogTermGaps,
@@ -47,6 +49,7 @@ import {
 	SEO_REDIRECT_REPOSITORY,
 	STORAGE_PORT,
 	LANGUAGE_COVERAGE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
@@ -106,7 +109,17 @@ export class BlogAdminService {
 		private readonly coverage: LanguageCoverageRepository | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
+
+	/**
+	 * A step of its own for the old addresses a save leaves: they are read in it, and it takes its turn among all saves
+	 * of old addresses (`OLD_ADDRESSES_TURN`).
+	 */
+	private inTransaction(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
+		return this.transactions ? this.transactions.withTransaction(write) : write();
+	}
 
 	// ── Posts ──────────────────────────────────────────────────────────────────
 
@@ -150,8 +163,7 @@ export class BlogAdminService {
 			...(await this.fields(body)),
 		});
 		const saved = await this.posts.save(post);
-		// An address that once answered "gone" or redirected is a page again.
-		if (await this.redirects.findBySource(postPath(slug))) await this.redirects.remove(postPath(slug));
+		await this.inTransaction((context) => this.dropRedirect(postPath(slug), context));
 		await this.writeCoverText(body);
 		await this.record(actorUserId, 'blog.post.create', saved.id, { slug });
 		return this.detail(saved.id);
@@ -178,7 +190,7 @@ export class BlogAdminService {
 			if (gaps.length) throw gapRefusal(gaps);
 		}
 		const saved = await this.posts.save(next);
-		if (slug !== current.slug) await this.moveAddress(current, slug);
+		if (slug !== current.slug) await this.inTransaction((context) => this.moveAddress(current, slug, context));
 		await this.writeCoverText(body);
 		await this.record(actorUserId, 'blog.post.save', id, {
 			slug,
@@ -216,17 +228,21 @@ export class BlogAdminService {
 	async remove(id: string, actorUserId: string | null): Promise<void> {
 		const post = await this.requirePost(id);
 		await this.posts.remove(id);
-		if (post.publishedAt) {
-			const existing = await this.redirects.findBySource(postPath(post.slug));
-			await this.redirects.save({
-				id: existing?.id ?? `redir_${randomUUID()}`,
-				sourcePath: postPath(post.slug),
-				statusCode: 410,
-				reason: 'manual',
-				entityType: 'blog_post',
-				entityId: post.id,
+		if (post.publishedAt)
+			await this.inTransaction(async (context) => {
+				const existing = await this.redirects.findBySource(postPath(post.slug), context);
+				await this.redirects.save(
+					{
+						id: existing?.id ?? `redir_${randomUUID()}`,
+						sourcePath: postPath(post.slug),
+						statusCode: 410,
+						reason: 'manual',
+						entityType: 'blog_post',
+						entityId: post.id,
+					},
+					context,
+				);
 			});
-		}
 		await this.record(actorUserId, 'blog.post.delete', id, { slug: post.slug });
 	}
 
@@ -329,21 +345,29 @@ export class BlogAdminService {
 	 * `/blog/old` now answers 301 to `/blog/new`, earlier addresses jump straight there, and a
 	 * redirect that pointed away from the new address is dropped, since that address is live again.
 	 */
-	private async moveAddress(previous: BlogPost, slug: string): Promise<void> {
+	private async moveAddress(previous: BlogPost, slug: string, context?: TransactionContext): Promise<void> {
 		const target = postPath(slug);
-		if (await this.redirects.findBySource(target)) await this.redirects.remove(target);
-		const existing = await this.redirects.findBySource(postPath(previous.slug));
-		const saved = await this.redirects.save({
-			id: existing?.id ?? `redir_${randomUUID()}`,
-			sourcePath: postPath(previous.slug),
-			statusCode: 301,
-			targetPath: target,
-			reason: 'slug_change',
-			entityType: 'blog_post',
-			entityId: previous.id,
-		});
-		const others = (await this.redirects.list()).filter((row) => row.sourcePath !== saved.sourcePath);
-		for (const row of repointedRows(others, saved)) await this.redirects.save(row);
+		await this.dropRedirect(target, context);
+		const existing = await this.redirects.findBySource(postPath(previous.slug), context);
+		const saved = await this.redirects.save(
+			{
+				id: existing?.id ?? `redir_${randomUUID()}`,
+				sourcePath: postPath(previous.slug),
+				statusCode: 301,
+				targetPath: target,
+				reason: 'slug_change',
+				entityType: 'blog_post',
+				entityId: previous.id,
+			},
+			context,
+		);
+		const others = (await this.redirects.list(context)).filter((row) => row.sourcePath !== saved.sourcePath);
+		for (const row of repointedRows(others, saved)) await this.redirects.save(row, context);
+	}
+
+	/** An address that is a page again no longer leads elsewhere, nor answers "gone". */
+	private async dropRedirect(sourcePath: string, context?: TransactionContext): Promise<void> {
+		if (await this.redirects.findBySource(sourcePath, context)) await this.redirects.remove(sourcePath, context);
 	}
 
 	private async freeSlug(base: string, ownId: string | null): Promise<string> {

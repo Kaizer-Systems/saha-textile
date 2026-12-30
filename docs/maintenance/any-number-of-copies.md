@@ -3,7 +3,7 @@ title: Any number of copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -122,6 +122,25 @@ code adds its line there. Two tests check the list:
   filter of a new key is `IS_TEXT`, never `$type` ([why](../database/current-adapter-map.md#partial-indexes-and-the-lookups-they-answer)).
 
 A rule keyed by `_id`, such as a job lease per job name, is unique by nature and needs no line.
+
+### Turns
+
+Some steps judge by many rows at once, so no unique key can keep two of them apart: the balance of a cash box, or where
+every old address leads. Such a step writes one named row of `cashTurns` in its own transaction and reads what it judges
+by in that same transaction. Of two steps at the same moment, on one copy or on two, the database lets one through and
+runs the other again on what the first one saved.
+
+| Turn                                | What the steps judge by, one after the other                                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ledger:<ledger>`                   | What a cash box should hold: a payment out of it, and an entry of an earlier day in it                                                        |
+| `account:<business>`                | What a business owes and is owed                                                                                                              |
+| `gst-returns:<registration>`        | The papers of a GST return being closed, and those issued under its GSTIN meanwhile                                                           |
+| `stockCount`                        | A stock count being posted, and goods counted before their bill was entered                                                                   |
+| `openingStock`, `broughtInBalances` | The day the books start, and the balances brought in from before it                                                                           |
+| A payee's day, a buyer's day        | The limits on cash paid to, or taken from, one person on a day                                                                                |
+| `old-addresses`                     | Where every old address leads; taken only when a product, category or post changes its address, or a row on **Redirects** is saved or removed |
+
+A new turn is listed here and in the comment at the top of `once-per.ts`.
 
 ## Race tests per claim
 

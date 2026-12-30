@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -137,7 +137,7 @@ A manual adjustment needs a reason code, and `other` also needs a note. FIFO cos
 | `eDocuments`                                  | At most one active e-invoice or e-way bill of each kind per document                                                                                                                                       |
 | `selfInvoices`, `paymentVouchers`             | A number is unique within its GST registration once issued. A payment voucher is unique per supplier payment                                                                                               |
 | `cashSheets`                                  | One sheet per box and day, and at most one open sheet per box                                                                                                                                              |
-| `cashTurns`                                   | One short row per cash box, payee's day or buyer's day, raised in the transaction of a cash payment or receipt so two at once are judged in turn; a TTL index removes a day's row a week later             |
+| `cashTurns`                                   | One short row per [turn](../maintenance/any-number-of-copies.md#turns) steps take one after the other, raised in the step's own transaction; a TTL index removes a day's row a week later                  |
 | `cashSheetLines`                              | One line per voucher and box                                                                                                                                                                               |
 | `bankLines`                                   | One row per bank account and key                                                                                                                                                                           |
 | `feeInvoices`                                 | One per payment method and month                                                                                                                                                                           |

@@ -152,7 +152,7 @@ test('memory fitted to today’s servers: production on 8 GB, staging and develo
 		assert.equal(memory.fits, true, environment);
 		assert.equal(
 			describeMemory(memory),
-			'mongo 1 GB (cache 0.5 GB), redis 192 MB, search 224 MB, api 448 MB, worker 1.16 GB, shop 448 MB (heap 256 MB), admin 64 MB, edge 128 MB, scaler 96 MB: 3.72 GB of 3.75 GB',
+			'mongo 1 GB (cache 0.5 GB), redis 192 MB, search 224 MB, api 544 MB, worker 1.09 GB, shop 416 MB (heap 224 MB), admin 64 MB, edge 128 MB, scaler 96 MB: 3.72 GB of 3.75 GB',
 		);
 		assert.equal(memory.settings.MONGO_CACHE_GB, '0.5');
 		assert.equal(memory.settings.WORKER_CPUS, '1');
@@ -206,11 +206,11 @@ test('a layout whose parts and copies do not fit is refused before it runs, with
 	const staging = (copies) => ({ ...one({ size: 's-2vcpu-4gb', parts: FULL }, copies), environment: 'staging' });
 	assert.equal(
 		problems(staging()),
-		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 2 × 384 MB, worker 1 GB, shop 2 × 384 MB need 4.19 GB, and it has 3.75 GB once 256 MB is kept for the system. On 4 GB there is room for one shop, one API and one worker; what is asked for needs a server of 8 GB. Run fewer copies, move a part, or give it a bigger size.',
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 2 × 512 MB, worker 1 GB, shop 2 × 384 MB need 4.44 GB, and it has 3.75 GB once 256 MB is kept for the system. On 4 GB there is room for one shop, one API and one worker; what is asked for needs a server of 8 GB. Run fewer copies, move a part, or give it a bigger size.',
 	);
 	assert.equal(
 		problems(one({ size: 's-2vcpu-4gb', parts: FULL })),
-		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 3 × 384 MB, worker 1 GB, shop 3 × 384 MB need 4.94 GB, and it has 3.75 GB once 256 MB is kept for the system. On 4 GB there is room for one shop, one API and one worker; what is asked for needs a server of 8 GB. Run fewer copies, move a part, or give it a bigger size. Counted at its scaling maximum: api 3, shop 3 (scaling.parts).',
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 96 MB, mongo 1 GB, redis 192 MB, search 224 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 384 MB need 5.31 GB, and it has 3.75 GB once 256 MB is kept for the system. On 4 GB there is room for one shop, one API and one worker; what is asked for needs a server of 8 GB. Run fewer copies, move a part, or give it a bigger size. Counted at its scaling maximum: api 3, shop 3 (scaling.parts).',
 	);
 	assert.equal(
 		problems({
@@ -275,14 +275,17 @@ test('a layout whose parts and copies do not fit is refused before it runs, with
 });
 
 test('what fits instead: the most copies in all, then the most even, then the shop’s first', () => {
-	const room = (parts, copies, size = 's-2vcpu-4gb') =>
-		copiesThatFit({ size, parts }, { copies, edge: true, link: true, scaler: true });
+	const room = (parts, copies, size = 's-2vcpu-4gb', link = true) =>
+		copiesThatFit({ size, parts }, { copies, edge: true, link, scaler: true });
 	const APPS = ['api', 'worker', 'shop'];
 	assert.deepEqual(room(APPS, { shop: 2, api: 2 }), { shop: 2, api: 2, worker: 1 });
-	// Six copies beside the worker are three and three, never four and two; five are three of the shop and two of the API.
-	assert.deepEqual(room(APPS, { shop: 4, api: 4 }), { shop: 3, api: 3, worker: 1 });
-	assert.deepEqual(room([...APPS, 'redis', 'search'], { shop: 4, api: 4 }), { shop: 3, api: 2, worker: 1 });
-	assert.deepEqual(room(['worker', 'api'], { api: 2 }, 's-1vcpu-2gb'), { api: 1, worker: 1 });
+	// Six copies beside the worker are three and three, never two and four; five are three of the shop and two of the API.
+	assert.deepEqual(room(FULL, { shop: 4, api: 4 }, 's-4vcpu-8gb', false), { shop: 3, api: 3, worker: 1 });
+	assert.deepEqual(room(APPS, { shop: 4, api: 4 }), { shop: 3, api: 2, worker: 1 });
+	assert.deepEqual(room(['shop', 'api'], { shop: 4, api: 4 }, 's-1vcpu-2gb'), { shop: 3, api: 1 });
+	// The link's 64 MB decide whether 2 GB hold a worker and an API copy.
+	assert.deepEqual(room(['worker', 'api'], { api: 2 }, 's-1vcpu-2gb', false), { api: 1, worker: 1 });
+	assert.equal(room(['worker', 'api'], { api: 2 }, 's-1vcpu-2gb'), null);
 	assert.equal(room(FULL, { shop: 2, api: 2 }, 's-1vcpu-2gb'), null);
 	assert.equal(room(APPS, {}, 'c-2'), null);
 	// More than the largest size can hold.
@@ -359,6 +362,13 @@ test('a server of its own: data parts share all of it; app parts grow, to twice 
 			.settings,
 		{},
 	);
+});
+
+test('an API copy has 512 MB at least and a worker 1 GB, whatever the server (measured; memory.mjs says with what)', () => {
+	for (const { gb, perCopy } of MEMORY_SIZES) {
+		assert.ok(perCopy.api >= 512, `api on ${gb} GB`);
+		assert.ok(perCopy.worker >= 1024, `worker on ${gb} GB`);
+	}
 });
 
 test('the table: sizes, vCPUs and amounts', () => {

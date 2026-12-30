@@ -39,15 +39,17 @@ import { SCALED_PARTS, peakCopies } from './scaling.mjs';
  * copies (owner, SC6: both 2 to 3 on 4 vCPU / 8 GB, so MongoDB keeps 2.25 GB and each API copy 512 MB), on 4 GB for one
  * of each.
  *
- * Two figures don't shrink with the server (measured 27 to 31 Dec 2026 on the image we ship). An API copy with 256 MB is
- * ended by the kernel as it starts; it starts and writes an Excel file of 20,000 rows with 384 MB. A worker with less
- * than 1 GB prints an invoice, but not the longest papers that print today, and doesn't make a photo of 50 megapixels.
+ * Two figures don't shrink with the server (measured 27 to 31 Dec 2026 on the image we ship); never lower one without
+ * measuring the same again. An API copy has 512 MB at least: a gift card design saved while an Excel file of 20,000 rows is
+ * written, an ordinary minute in the admin, ended a copy of 384 MB and left 108 MB free of 512 MB. With 256 MB it is ended by
+ * the kernel as it starts. A worker with less than 1 GB prints an invoice, but not the longest papers that print today, and
+ * doesn't make a photo of 50 megapixels.
  * @type {MemorySize[]}
  */
 export const MEMORY_SIZES = [
-	{ gb: 1, systemMb: 192, perCopy: { mongo: 384, redis: 128, search: 192, api: 384, worker: 1024, shop: 256 } },
-	{ gb: 2, systemMb: 256, perCopy: { mongo: 640, redis: 160, search: 256, api: 384, worker: 1024, shop: 320 } },
-	{ gb: 4, systemMb: 256, perCopy: { mongo: 1024, redis: 192, search: 320, api: 384, worker: 1024, shop: 384 } },
+	{ gb: 1, systemMb: 192, perCopy: { mongo: 384, redis: 128, search: 192, api: 512, worker: 1024, shop: 256 } },
+	{ gb: 2, systemMb: 256, perCopy: { mongo: 640, redis: 160, search: 256, api: 512, worker: 1024, shop: 320 } },
+	{ gb: 4, systemMb: 256, perCopy: { mongo: 1024, redis: 192, search: 320, api: 512, worker: 1024, shop: 384 } },
 	{ gb: 8, systemMb: 448, perCopy: { mongo: 2304, redis: 256, search: 512, api: 512, worker: 1024, shop: 640 } },
 	{ gb: 16, systemMb: 768, perCopy: { mongo: 5632, redis: 512, search: 1024, api: 768, worker: 1536, shop: 896 } },
 ];

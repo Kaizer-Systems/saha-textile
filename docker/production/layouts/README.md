@@ -163,16 +163,17 @@ a share (256 MB on 2 and 4 GB, 448 MB on 8 GB), the fixed parts take theirs (adm
 and search take their figure for the size (or share all that is left on a server of their own), the scaler's 96 MB coming out of search's figure beside the apps (out of the apps' share where no search runs), out of the first data part's on a server of data parts only, never out of the system's share, and the API, worker and shop share the rest in proportion to their figure times
 their copies, each copy between its figure and twice it. The ceilings on a server never add up to more than its memory.
 
-| Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack                        |
-| ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | -------------------------------------------- |
-| 1 GB  | 384 MB (0.25 GB) | 128 MB | 192 MB | 384 MB | 1 GB   | 256 MB          | none; one shop and one API with nothing else |
-| 2 GB  | 640 MB (0.25 GB) | 160 MB | 256 MB | 384 MB | 1 GB   | 320 MB          | none; two shop and two API, or one worker    |
-| 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 384 MB | 1 GB   | 384 MB          | one of each; two of each need 8 GB           |
-| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API, 1 worker                      |
-| 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API, 1 worker                      |
+| Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack                       |
+| ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | ------------------------------------------- |
+| 1 GB  | 384 MB (0.25 GB) | 128 MB | 192 MB | 512 MB | 1 GB   | 256 MB          | none; two shop or one API with nothing else |
+| 2 GB  | 640 MB (0.25 GB) | 160 MB | 256 MB | 512 MB | 1 GB   | 320 MB          | none; three shop and one API, or one worker |
+| 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 512 MB | 1 GB   | 384 MB          | one of each; two of each need 8 GB          |
+| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API, 1 worker                     |
+| 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API, 1 worker                     |
 
-An API copy never gets less than 384 MB and a worker never less than 1 GB. Both were measured on 30 and 31 Dec 2026: an API of
-256 MB is ended before it has started, and in a worker of less than 1 GB the largest photos and the longest papers don't fit.
+An API copy never gets less than 512 MB and a worker never less than 1 GB. Both were measured on 30 and 31 Dec 2026. A gift card
+design saved while an Excel file of 20,000 rows was written ended an API of 384 MB; at 512 MB, 108 MB stayed free. In a worker
+of less than 1 GB the largest photos and the longest papers don't fit. Don't lower either without measuring the same again.
 
 A default holds what fits. Without a layout file, production (8 GB) runs two shop and two API copies, and staging and development
 (4 GB) one of each. The size is chosen when the server is bought. To run two of each on staging, buy 8 GB and give it a layout

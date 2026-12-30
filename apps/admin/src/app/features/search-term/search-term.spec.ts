@@ -22,8 +22,6 @@ const list = signal<unknown>(undefined);
 const detail = signal<unknown>(undefined);
 const settings = signal<unknown>(undefined);
 const categories = signal<unknown>({ data: [{ id: 'cat_1', name: 'Sarees' }] });
-const products = signal<unknown>({ items: [{ id: 'prd_2', title: 'Silk', thumbnailUrl: null }] });
-let productQuery: (() => unknown) | undefined;
 
 vi.mock('@data-access/queries/search-term.queries', () => ({
 	injectSearchTermsQuery: (params: () => unknown) => (params(), { data: list }),
@@ -32,9 +30,6 @@ vi.mock('@data-access/queries/search-term.queries', () => ({
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: categories }),
-}));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (params: () => unknown) => ((productQuery = params), params(), { data: products }),
 }));
 
 const youtube = {
@@ -174,11 +169,13 @@ describe('Search word form', () => {
 		const service = { save: vi.fn(() => of({ id: 'sterm_1', shared: [] })) };
 		const { page, fixture, router, toasts } = render(FormSearchTerm, service);
 		fixture.componentRef.setInput('id', 'sterm_1');
-		vi.useFakeTimers();
+		// Until the word is read nothing is saved over it.
+		expect(page.waiting()).toBe(true);
+		page.submit();
+		expect(service.save).not.toHaveBeenCalled();
 		detail.set({ term, products: [{ id: 'prd_1', name: 'Laal Paar', image: null }] });
 		TestBed.tick();
-		vi.runAllTimers();
-		vi.useRealTimers();
+		expect(page.waiting()).toBe(false);
 		expect(page.form.value).toMatchObject({
 			name: 'Puja',
 			spellings: 'pujo, pooja',
@@ -186,7 +183,6 @@ describe('Search word form', () => {
 			status: true,
 		});
 		expect(page.selectedCategories()).toEqual(['cat_1']);
-		expect(page.productOptions().map((row) => ('value' in row ? row.value : null))).toEqual(['prd_1', 'prd_2']);
 		page.form.patchValue({ name: 'Puja festival' });
 		detail.set({ term: { ...term }, products: [] });
 		TestBed.tick();
@@ -231,15 +227,6 @@ describe('Search word form', () => {
 		expect(toasts.showError).not.toHaveBeenCalled();
 		page.openLanguageGap({ key: 'name', locale: 'bn' });
 		expect(page.fields.locale()).toBe('bn');
-	});
-
-	it('searches products after a pause', () => {
-		vi.useFakeTimers();
-		const { page } = render(FormSearchTerm, {});
-		page.searchProducts({ search: ' silk ' } as never);
-		vi.advanceTimersByTime(300);
-		expect(productQuery?.()).toEqual({ search: 'silk', pageSize: 50 });
-		vi.useRealTimers();
 	});
 });
 

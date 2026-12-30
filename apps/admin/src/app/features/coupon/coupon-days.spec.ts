@@ -10,7 +10,6 @@ import { expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
 import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
-import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -71,7 +70,6 @@ async function open(id: string | null, from: string | null = null) {
 			},
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
 			{ provide: CouponsGateway, useValue: gateway },
-			{ provide: OrdersGateway, useValue: {} },
 			{ provide: ProductService, useValue: { getCatalogProducts: () => of({ items: [] }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },

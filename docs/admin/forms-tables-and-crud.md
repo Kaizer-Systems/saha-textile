@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -156,6 +156,13 @@ browser's own `<select>`. The same component shows a search box once its list is
   It shows the saved choice in its own order and tells the page only what someone presses. `<app-tag-box>`
   (`features/tag/tag-box`) picks product tags wherever staff choose them; with `adds`, someone who holds `tag.create`
   types a new name and presses Enter to add it.
+- **Products, customers and businesses.** `<app-pick-box>` (`shared/ui/pick-box`) picks them by search and keeps their
+  ids: sale and launch products, a product's related, upsell, cross-sell and free products, a coupon's products,
+  customers and businesses, the products of a question, a search word and a zone rule. Everything saved stays in the box
+  until someone takes it out, also a product that is out of stock, hidden, live, or not among what the search finds.
+  The page provides `PickNames` (`core/picks/pick-names.ts`), which reads the names of all its saved ids together
+  (`ids=`, up to 50 a request). A deleted one says so on its chip. When the names could not be read, the box says that
+  and is closed, and the ids stay as they were. A form saves nothing until the record it was opened for is read.
 - The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
   lists of values are theme dropdowns.
 

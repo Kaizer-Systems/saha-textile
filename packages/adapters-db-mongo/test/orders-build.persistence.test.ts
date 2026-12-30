@@ -370,6 +370,16 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		);
 		expect(saved.revision).toBe(1);
 		expect((await businesses.searchBuyers(`${P} Weav`, 5)).map((row) => row.id)).toContain(`${P}sup`);
+		// By their ids, the same ones the search offers: there, switched on, and buying from us.
+		const buyer = { roles: { supplier: false, customer: { zoneId: 'zone_retail' } }, shortName: 'W', active: true };
+		await SupplierModel.collection.insertMany([
+			{ ...buyer, _id: `${P}off`, legalName: `${P} Weavers off`, active: false, deletedAt: null },
+			{ ...buyer, _id: `${P}gone`, legalName: `${P} Weavers gone`, deletedAt: now },
+			{ ...buyer, _id: `${P}sells`, legalName: `${P} Weavers sells`, roles: { supplier: true }, deletedAt: null },
+		] as never[]);
+		const asked = ['sup', 'off', 'gone', 'sells', 'none'].map((name) => `${P}${name}`);
+		expect((await businesses.buyersByIds(asked)).map((row) => row.id)).toEqual([`${P}sup`]);
+		expect((await businesses.searchBuyers(`${P} Weav`, 25)).map((row) => row.id)).toEqual([`${P}sup`]);
 		const raw = await SupplierModel.findById(`${P}sup`).lean<Record<string, unknown>>().exec();
 		expect(raw).toMatchObject({ legalName: `${P} Weavers`, address: { line: 'x' } });
 		await expect(businesses.save(saved, 0)).rejects.toBeInstanceOf(StaleRevisionError);

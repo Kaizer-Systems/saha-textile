@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { MediaGateway } from '@core/media/media.gateway';
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
@@ -138,7 +139,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});
-	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '', providers: [namesKnown()] } });
 	TestBed.overrideComponent(AdvancedDropdown, { set: { imports: [], template: '<div #dropdownContainer></div>' } });
 	const fixture = TestBed.createComponent(FormEvent);
 	const c = fixture.componentInstance;
@@ -194,7 +195,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(events.review).toHaveBeenCalledWith('evt_1');
 		expect(c.productName('p1')).toBe('Silk · S-1');
 		expect(c.productName('p2')).toBe('Cotton');
-		expect(c.productName('p9')).toBe('p9');
+		expect(c.productName('p9')).toBe('name of p9');
 		expect(c.categoryName('2')).toBe('Silk');
 		expect(c.categoryName('9')).toBe('9');
 		expect(c.categoryLinks()).toEqual([
@@ -216,7 +217,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(c.type()).toBe('launch');
 		expect(c.event()).toBeNull();
 		// A launch offers only products not yet live.
-		expect(c.productOptions().map((row) => (row as { value: string }).value)).toEqual(['p3']);
+		expect(['live', 'draft'].map((status) => c.notLive({ product: { status } } as never))).toEqual([false, true]);
 		c.form.controls.link_href.setValue('/product/old-one');
 		c.searchProduct({ search: 'si' } as never);
 		await vi.advanceTimersByTimeAsync(350);
@@ -290,9 +291,9 @@ describe('the event form: pickers, rules and exceptions', () => {
 		c.pickLaunchCategories(['2', '1']);
 		c.pickLaunchCategories('x' as never);
 		expect(c.launchCategoryIds()).toEqual(['1', '2']);
-		c.pickLaunchProducts({ value: ['p1', 3] } as never);
+		c.pickLaunchProducts(['p1', '3']);
 		expect(c.launchProductIds()).toEqual(['p1', '3']);
-		c.pickLaunchProducts({ value: 'p1' } as never);
+		c.pickLaunchProducts([]);
 		expect(c.launchProductIds()).toEqual([]);
 		c.toggleHeld('p1', true);
 		expect(c.isHeld('p1')).toBe(true);
@@ -331,12 +332,12 @@ describe('the event form: pickers, rules and exceptions', () => {
 		c.removeCategoryLine('cat_3');
 		expect(c.saleCategoryIds()).toEqual(['cat_2']);
 		expect(c.exceptionCount(line({ exceptions: [{ productId: 'p', mode: 'held', rule: null }] }))).toBe(1);
-		c.pickSaleProducts({ value: ['p1', 'p2'] } as never);
-		c.pickSaleProducts({ value: ['p2', 'p3'] } as never);
+		c.pickSaleProducts(['p1', 'p2']);
+		c.pickSaleProducts(['p2', 'p3']);
 		expect(c.saleProductIds()).toEqual(['p2', 'p3']);
-		c.pickSaleProducts({ value: null } as never);
+		c.pickSaleProducts([]);
 		expect(c.saleProductIds()).toEqual([]);
-		c.pickSaleProducts({ value: ['p1', 'p2'] } as never);
+		c.pickSaleProducts(['p1', 'p2']);
 		c.setProductRule('p1', { kind: 'fixed', value: 900, skuPrices: { 'S-RED': 800 } });
 		expect(c.skuPrices(c.saleProducts()[0] as never)).toEqual([{ sku: 'S-RED', price: 800 }]);
 		c.setProductSkuPrice('p1', 'S-BLUE', 850);

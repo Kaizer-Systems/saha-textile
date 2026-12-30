@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -912,7 +912,7 @@ invoices and order documents.
 | `GET`  | `/admin/orders/cards`                                   | `order.create`                                   | Product cards priced for the buyer; a product the zone does not price is greyed                               |
 | `GET`  | `/admin/orders/cards/:productId/stock`                  | `order.create`                                   | A card’s stock in every location, read-only: free, held and in orders                                         |
 | `GET`  | `/admin/orders/cards/:productId/variants`               | `order.create`                                   | A product’s variants priced for the buyer, for the variant picker on Create order                             |
-| `GET`  | `/admin/orders/customers`                               | `order.create`                                   | Shop customers for the Create order picker, found by name, phone or email                                     |
+| `GET`  | `/admin/orders/customers`                               | `order.create`                                   | Shop customers for the Create order picker, by name, phone or email, or the names of saved ones by ids        |
 | `GET`  | `/admin/orders/buyer-addresses`                         | `order.create`                                   | The chosen buyer’s saved addresses, for the checkout                                                          |
 | `POST` | `/admin/orders/checkout/coupons`                        | `order.create`                                   | Coupons this order can use, with what each would take off or why it cannot be used                            |
 | `POST` | `/admin/orders/checkout/quote`                          | `order.create`                                   | The checkout summary before placing: totals, shipping with its reason, coupons, credit, methods off           |
@@ -1013,7 +1013,7 @@ Coupons, price zones, order settings, business accounts, and the opening balance
 | `POST`   | `/admin/order-settings/numbering/opening-number`            | `setting.edit`                                      | Set the last number another system issued in a series for one year (go-live); once, by the Administrator role, and refused once the series has issued |
 | `POST`   | `/admin/order-settings/numbering/opening-confirmed`         | `setting.edit`                                      | The go-live answer, by the Administrator role: every series starts at 1, or the opening numbers saved are right                                       |
 | `GET`    | `/admin/businesses`                                         | `business.index`                                    | Businesses with roles, zone, both balances and standing                                                                                               |
-| `GET`    | `/admin/businesses/buyers`                                  | `order.create`                                      | Businesses that buy from us, by name, phone or GSTIN                                                                                                  |
+| `GET`    | `/admin/businesses/buyers`                                  | `order.create`                                      | Businesses that buy from us, by name, phone or GSTIN, or the names of saved ones by ids                                                               |
 | `GET`    | `/admin/businesses/:id`                                     | `business.index`                                    | One business                                                                                                                                          |
 | `POST`   | `/admin/businesses`                                         | `business.create`                                   | Add a business (zone and credit need their own permissions)                                                                                           |
 | `PUT`    | `/admin/businesses/:id`                                     | `business.edit`                                     | Save a business (names the revision it was edited from)                                                                                               |

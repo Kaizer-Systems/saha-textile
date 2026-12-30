@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -21,13 +21,9 @@ import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown
 
 import { FormProduct } from './form-product';
 
-const catalog = signal<unknown>(undefined);
 const categories = signal<unknown>(undefined);
 const taxes = signal<unknown>(undefined);
 
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (p: () => unknown) => (p(), { data: catalog }),
-}));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (p: () => unknown) => (p(), { data: categories }),
 }));
@@ -189,37 +185,15 @@ const editing = (overrides: Record<string, unknown> = {}) =>
 	render({ params: { id: 'p1' }, product: detail(overrides) });
 
 afterEach(() => {
-	for (const value of [catalog, categories, taxes, shippingOverview]) value.set(undefined);
+	for (const value of [categories, taxes, shippingOverview]) value.set(undefined);
 	vi.useRealTimers();
 	document.body.classList.remove('loader-none');
 	document.body.innerHTML = '';
 });
 
 describe('FormProduct lists', () => {
-	it('starts empty', async () => {
-		const { page } = render();
-		expect(await firstValueFrom(page.products$)).toEqual([]);
-		expect(page.taxes()).toEqual([]);
-		expect(page.collectionProduct).toEqual([]);
-	});
-
-	it('maps products, leaving out the one being edited', async () => {
-		const { page } = editing();
-		catalog.set({
-			items: [
-				{ id: 'p1', title: 'Self', variantCount: 1, stock: 1 },
-				{ id: 'a', title: 'A', slug: 'a', variantCount: 1, stock: 1, thumbnailUrl: 'i.png' },
-				{ id: 'b', title: 'B', slug: 'b', variantCount: 3, stock: 0, thumbnailUrl: null },
-				{ id: 'c', title: 'C', slug: 'c', variantCount: 1, stock: 0, thumbnailUrl: null },
-			],
-		});
-		TestBed.tick();
-		const rows = await firstValueFrom(page.products$);
-		expect(rows.map((row) => 'value' in row && row.value)).toEqual(['a', 'b', 'c']);
-		expect(rows[1]).toMatchObject({
-			data: { type: 'classified', stock_status: 'out_of_stock', image: 'assets/images/product.png' },
-		});
-		expect(page.collectionProduct).toHaveLength(1);
+	it('starts empty', () => {
+		expect(render().page.taxes()).toEqual([]);
 	});
 
 	it('maps taxes', () => {
@@ -362,41 +336,9 @@ describe('FormProduct status rules', () => {
 	});
 });
 
-describe('FormProduct search', () => {
-	it('searches after a pause', async () => {
-		vi.useFakeTimers();
-		const { page } = render();
-		page.searchProduct({ search: 'silk' } as never);
-		vi.advanceTimersByTime(300);
-		expect(page.filter.search).toBe('silk');
-		page.productDropdown({ innerSearchText: 'x' } as never);
-		vi.advanceTimersByTime(300);
-		expect(page.filter.search).toBe('');
-		page.filter.search = 'kept';
-		page.productDropdown({ innerSearchText: '' } as never);
-		vi.advanceTimersByTime(300);
-		expect(page.filter.search).toBe('kept');
-	});
-
-	it('widens the page for many related products and pins them on an empty search', () => {
-		const { page } = render();
-		page.product = { related_products: Array.from({ length: 20 }, (_, id) => id) } as never;
-		page.productFilter({ search: '' });
-		expect(page.filter).toMatchObject({ paginate: 20, ids: expect.stringContaining('19') });
-		expect(document.body.classList.contains('loader-none')).toBe(true);
-		page.product = { related_products: [1] } as never;
-		page.productFilter({ search: 'x' });
-		expect(page.filter).toMatchObject({ paginate: 15, ids: '' });
-		// No search text: an empty search.
-		page.productFilter({});
-		expect(page.filter.search).toBe('');
-	});
-
-	it('leaves the body alone on the server', () => {
-		const { page } = render({ platform: 'server' });
-		page.productFilter({ search: 'x' });
-		expect(document.body.classList.contains('loader-none')).toBe(false);
-		expect(page.editor).toBeUndefined();
+describe('FormProduct on the server', () => {
+	it('opens no editor', () => {
+		expect(render({ platform: 'server' }).page.editor).toBeUndefined();
 	});
 });
 
@@ -661,8 +603,6 @@ describe('FormProduct.submit', () => {
 		const { page, service } = editing({ freeWith });
 		await vi.waitFor(() => expect(page.freeItemInfo().get('f1')?.variants).toEqual([{ id: 'v1', label: 'Red' }]));
 		expect(page.freeSetting('f1')).toEqual({ quantity: 2, variantId: 'v1' });
-		// The chosen item is in the picker's list, so its chip shows before any search.
-		expect(page.freeWithData()).toContainEqual({ label: 'Silk', value: 'f1' });
 		expect(page.freeSetting('other')).toEqual({ quantity: 1, variantId: null });
 		page.setFreeQuantity('f1', '30');
 		page.setFreeVariant('f1', '');

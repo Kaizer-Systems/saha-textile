@@ -8,6 +8,7 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
@@ -39,6 +40,7 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 		const editor = (refusal: object, id: string | null = 'zone_1') =>
 			refusedScreen(ZoneEditor, lang, refusal, {
 				gateways: [[ZonesGateway], products as never, [CategoryService]],
+				providers: [namesKnown()],
 				permissions: ['price_zone.edit', 'price_zone.create'],
 				id,
 			});

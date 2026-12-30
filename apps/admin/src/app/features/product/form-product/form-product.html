@@ -1198,37 +1198,17 @@
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"
 									[label]="'related_products' | transloco"
-									[for]="'related_product_id'"
+									[for]="'related_products'"
 									[required]="false"
 								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[templates]="template"
-										[data]="(products$ | async)?.length ? (products$ | async) : []"
-										[placeholder]="'select_product' | transloco"
+									<app-pick-box
+										[boxId]="'related_products'"
 										formControlName="related_products"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										(close)="productDropdown($event)"
-										(search)="searchProduct($event)"
-										[multiple]="true"
-									>
-										<ng-template
-											#template
-											let-data="data"
-										>
-											<div class="image">
-												<img
-													[src]="data.image"
-													[class]="'img-fluid selection-image'"
-													alt="img"
-												/>
-											</div>
-											{{ data.name }}
-										</ng-template>
-									</select2>
-									}
+										[offers]="notItself"
+										[pictures]="'all'"
+										[codes]="false"
+										[shows]="100"
+									/>
 									<p class="help-text">{{ 'related_products_help' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
@@ -1238,15 +1218,13 @@
 									[for]="'upsell_products'"
 									[required]="false"
 								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[data]="(products$ | async)?.length ? (products$ | async) : []"
-										[placeholder]="'select_product' | transloco"
+									<app-pick-box
+										[boxId]="'upsell_products'"
 										formControlName="upsell_products"
-										[multiple]="true"
+										[offers]="notItself"
+										[codes]="false"
+										[shows]="100"
 									/>
-									}
 								</app-form-fields>
 
 								<app-form-fields
@@ -1256,34 +1234,14 @@
 									[for]="'cross_sell_products'"
 									[required]="false"
 								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[templates]="template"
-										[data]="collectionProduct?.length ? collectionProduct : []"
-										[placeholder]="'select_product' | transloco"
+									<app-pick-box
+										[boxId]="'cross_sell_products'"
 										formControlName="cross_sell_products"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										(close)="productDropdown($event)"
-										(search)="searchProduct($event)"
-										[multiple]="true"
-									>
-										<ng-template
-											#template
-											let-data="data"
-										>
-											<div class="image">
-												<img
-													[src]="data.image"
-													[class]="'img-fluid selection-image'"
-													alt="img"
-												/>
-											</div>
-											{{ data.name }}
-										</ng-template>
-									</select2>
-									}
+										[offers]="crossSells"
+										[pictures]="'all'"
+										[codes]="false"
+										[shows]="100"
+									/>
 									<p class="help-text">{{ 'cross_sell_help' | transloco }}</p>
 								</app-form-fields>
 
@@ -1295,19 +1253,14 @@
 									[for]="'free_with_products'"
 									[required]="false"
 								>
-									@if(isBrowser) {
-									<select2
-										class="custom-select"
-										[data]="freeWithData()"
-										[placeholder]="'select_product' | transloco"
+									<app-pick-box
+										[boxId]="'free_with_products'"
 										formControlName="free_with_products"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										(close)="productDropdown($event)"
-										(search)="searchProduct($event)"
-										[multiple]="true"
+										[offers]="freeItems"
+										[codes]="false"
+										[shows]="100"
 									/>
-									} @let freeCount = (form.controls['free_with_products'].value ?? []).length; @if
+									@let freeCount = (form.controls['free_with_products'].value ?? []).length; @if
 									(freeCount === 1) {
 									<div class="d-flex mt-2 gap-3">
 										<label class="form-check">
@@ -1409,9 +1362,9 @@
 													<td>
 														<span
 															class="name-lines"
-															[title]="freeInfo?.title ?? freeId"
+															[title]="picks.nameOf('product', freeId, true)"
 														>
-															{{ freeInfo?.title ?? freeId }}
+															{{ picks.nameOf('product', freeId, true) }}
 														</span>
 														<small class="help-text d-block text-nowrap">
 															{{ freeInfo?.sku }}
@@ -1999,6 +1952,7 @@
 			@if (type() !== 'create' && nextProductId()) {
 			<app-button
 				[id]="'product_next_btn'"
+				[disabled]="waiting()"
 				[class]="'btn btn-secondary'"
 				[type]="'button'"
 				(click)="saveAndNext()"
@@ -2008,13 +1962,17 @@
 			}
 			<app-button
 				[id]="'product_draft_btn'"
+				[disabled]="waiting()"
 				[class]="'btn btn-secondary'"
 				[type]="'button'"
 				(click)="saveDraft()"
 			>
 				{{ 'save_as_draft' | transloco }}
 			</app-button>
-			<app-button [id]="'product_btn'">
+			<app-button
+				[id]="'product_btn'"
+				[disabled]="waiting()"
+			>
 				{{ (type() === 'create' ? 'save_product' : 'update_product') | transloco }}
 			</app-button>
 		</div>

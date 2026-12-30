@@ -3,7 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, Subject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FaqService } from '@data-access/services/faq.service';
@@ -14,20 +14,13 @@ import { FormFaq } from './form-faq';
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: () => undefined }),
 }));
-/** What the server answers for a search (no ids) and for the chosen products by their ids. */
-const answers = vi.hoisted(() => ({ found: undefined as unknown, chosen: undefined as unknown }));
-vi.mock('@data-access/queries/product.queries', () => ({
-	injectCatalogProductsQuery: (query: () => { ids?: string[] }) => ({
-		data: () => (query().ids ? answers.chosen : answers.found),
-	}),
-}));
 
 describe('the FAQ form', () => {
-	const make = (faq?: object) => {
+	const make = (faq?: object, service: object = { getFaqs: () => of({ data: faq ? [faq] : [] }) }) => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
-				{ provide: FaqService, useValue: { getFaqs: () => of({ data: faq ? [faq] : [] }) } },
+				{ provide: FaqService, useValue: service },
 				{ provide: Router, useValue: { navigateByUrl: vi.fn() } },
 				{
 					provide: ActivatedRoute,
@@ -45,27 +38,21 @@ describe('the FAQ form', () => {
 		return TestBed.createComponent(FormFaq).componentInstance;
 	};
 
-	it('offers no products and no categories before they are read', () => {
-		const form = make();
-		expect(form.productOptions()).toEqual([]);
-		expect(form.categoryOptions()).toEqual([]);
+	it('offers no categories before they are read', () => {
+		expect(make().categoryOptions()).toEqual([]);
 	});
 
-	it('shows a chosen product by its name when the search did not bring it', () => {
-		answers.found = { items: [{ id: 'p1', title: 'Red saree' }] };
-		answers.chosen = {
-			items: [
-				{ id: 'p1', title: 'Red saree' },
-				{ id: 'p900', title: 'Tussar silk' },
-			],
-		};
-		const form = make({ id: 1, faqId: 'f1', title: 'Q', description: 'A', productIds: ['p1', 'p900', 'gone'] });
+	it('saves nothing until the question it was opened for is read', () => {
+		const save = vi.fn(() => of({}));
+		const answer = new Subject<{ data: object[] }>();
+		const form = make({ id: 1, title: 'Q' }, { getFaqs: () => answer, save });
 		form.ngOnInit();
-		expect(form.productOptions()).toEqual([
-			{ value: 'p900', label: 'Tussar silk' },
-			// A product that is no more keeps its place under its id, so it can be taken off.
-			{ value: 'gone', label: 'gone' },
-			{ value: 'p1', label: 'Red saree' },
-		]);
+		expect(form.waiting()).toBe(true);
+		form.submit();
+		expect(save).not.toHaveBeenCalled();
+		answer.next({ data: [{ id: 1, faqId: 'f1', title: 'Q', description: 'A', productIds: ['p1', 'gone'] }] });
+		expect(form.waiting()).toBe(false);
+		form.submit();
+		expect(save).toHaveBeenCalledWith(expect.objectContaining({ productIds: ['p1', 'gone'] }));
 	});
 });

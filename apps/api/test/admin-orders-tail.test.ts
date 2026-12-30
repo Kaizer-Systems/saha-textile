@@ -44,4 +44,15 @@ describe('admin orders: the last small cases', () => {
 			[{ kind: 'business', businessId: 'biz_1' }],
 		]);
 	});
+
+	it('asks for the customers a form has saved by their ids, and for the others by what is typed', async () => {
+		const checkout = { customerNames: vi.fn(async () => []), searchCustomers: vi.fn(async () => []) };
+		const controller = withParts(AdminOrdersController, { checkout });
+		await controller.searchCustomers({ ids: ['cus_1', 'cus_2'] });
+		expect(checkout.customerNames).toHaveBeenCalledExactlyOnceWith(['cus_1', 'cus_2']);
+		expect(checkout.searchCustomers).not.toHaveBeenCalled();
+		await controller.searchCustomers({ q: 'asha', limit: 5 });
+		expect(checkout.searchCustomers).toHaveBeenCalledExactlyOnceWith('asha', 5);
+		expect(checkout.customerNames).toHaveBeenCalledOnce();
+	});
 });

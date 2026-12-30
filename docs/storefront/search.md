@@ -4,7 +4,7 @@ wide: true
 description: How the menu-bar search, the Search page and the suggestion box work, how the admin's search words and Storefront settings shape results, and what search records.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/search-suggest
     - apps/storefront/src/app/layout/header/widgets/search
@@ -56,7 +56,7 @@ The index ranks by these rules, in order: every typed word found, fewest typos, 
 
 ## Search words (admin)
 
-Staff manage search words under Products › Search words. A search word has a name in every shop language, other spellings per language, and one shared set of tagged categories and products (a category also covers the categories under it).
+Staff manage search words under Products › Search words. A search word has a name in every shop language, other spellings per language, and one shared set of tagged categories and products (a category also covers the categories under it). A tagged product that was deleted keeps its place in the form and says so; the save is refused until someone takes it out.
 
 - Every live search word's names and spellings, in all languages, are synonyms of each other in the index, so "pujo" also finds a title that says "puja".
 - They are also written onto every product the word tags, in the `searchTerms` field, so a search for any of them, or a near-miss typo, finds those products even when no title says the word ("puja" finds Laal Paar and Red & White sarees).

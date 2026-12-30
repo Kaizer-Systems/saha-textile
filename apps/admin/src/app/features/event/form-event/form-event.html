@@ -358,20 +358,12 @@
 									[for]="'launch_products'"
 									[required]="false"
 								>
-									@if (isBrowser) {
-									<select2
-										class="custom-select"
-										id="launch_products"
-										[data]="productOptions()"
-										[value]="launchProductIds()"
-										[placeholder]="'select_product' | transloco"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										[multiple]="true"
-										(search)="searchProduct($event)"
-										(update)="pickLaunchProducts($event)"
+									<app-pick-box
+										[boxId]="'launch_products'"
+										[chosen]="launchProductIds()"
+										[offers]="notLive"
+										(chosenChange)="pickLaunchProducts($event)"
 									/>
-									}
 									<p class="help-text">{{ 'event_launch_products_help' | transloco }}</p>
 								</app-form-fields>
 								@if (review(); as data) {
@@ -494,20 +486,11 @@
 									[for]="'sale_products'"
 									[required]="false"
 								>
-									@if (isBrowser) {
-									<select2
-										class="custom-select"
-										id="sale_products"
-										[data]="productOptions()"
-										[value]="saleProductIds()"
-										[placeholder]="'select_product' | transloco"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										[multiple]="true"
-										(search)="searchProduct($event)"
-										(update)="pickSaleProducts($event)"
+									<app-pick-box
+										[boxId]="'sale_products'"
+										[chosen]="saleProductIds()"
+										(chosenChange)="pickSaleProducts($event)"
 									/>
-									}
 									<p class="help-text">{{ 'event_sale_products_help' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
@@ -992,7 +975,12 @@
 			</div>
 		</div>
 		@if (!readOnly()) {
-		<app-button [id]="'event_btn'">{{ 'event_save' | transloco }}</app-button>
+		<app-button
+			[id]="'event_btn'"
+			[disabled]="waiting()"
+		>
+			{{ 'event_save' | transloco }}
+		</app-button>
 		}
 	</div>
 </form>

@@ -221,11 +221,18 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 		it('soft deletes, restores, and falls back for an old row', async () => {
 			expect((await repo.softDelete(id, at))?.status).toBe('deleted');
 			expect(await repo.softDelete(id, at)).toBeNull();
+			expect(await repo.findManyByIds([id])).toEqual([]);
 			expect(await repo.findByEmail(email)).toBeNull();
 			expect((await repo.restore(id))?.status).toBe('active');
 			expect(await repo.restore(id)).toBeNull();
 			await insertRaw(CustomerModel, { _id: `${P}old`, status: 'deleted', displayName: 'O' });
 			expect((await repo.restore(`${P}old`))?.status).toBe('disabled');
+			// Several at once: those that are there, whatever their status, and no row for one that isn't.
+			const found = await repo.findManyByIds([id, `${P}old`, `${P}none`]);
+			expect(found.map((row) => [row.id, row.status]).sort()).toEqual([
+				[id, 'active'],
+				[`${P}old`, 'disabled'],
+			]);
 		});
 
 		it('translates a lost race, and passes on anything else', async () => {

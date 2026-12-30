@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts
@@ -71,6 +71,8 @@ A coupon made with **Add Coupon** starts as a 10% off, whole-order coupon with s
 **Welcome coupon for newsletter guests** marks the coupon a guest sees after confirming the newsletter, while it is on and inside its dates. One coupon holds the mark at a time. When the switch is turned on while another coupon holds the mark, an info note names that coupon and says this one takes its place on save. The other coupon keeps its own on/off switch, so codes already shown keep working. The save then says **Saved. WELCOME5 is now the welcome coupon.** When two staff save the mark at the same moment, one save is refused with `welcome_coupon_taken` and asks for a reload. **Check it** adds **Welcome coupon: shown to newsletter guests after they confirm**.
 
 **Only for customers who get our offers by** **Email** / **SMS**: both empty (the default) is no limit. Ticked, the code works only for a signed-in customer whose offers switch for that channel is on, read when the code is applied and again when the order is placed; with both ticked, either one is enough. The choice is hidden and cleared for **Chosen businesses** (a business has no offer switches; the API refuses the pair with `offers_not_for_businesses`). **Check it** reads it as **Only for customers who get our offers by email** (or **by SMS**, or **by email or SMS**). The welcome coupon has **Email** ticked.
+
+**Chosen customers** and **Chosen businesses** are found by typing a name, phone, email or GSTIN, and each one picked shows as a chip. A saved one that was deleted or disabled, or that stopped buying from the shop, keeps its chip, which says so, until someone takes it out. The names need `order.create`; without it the box is closed and the coupon keeps the ones it has.
 
 Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch on** turns it on. A coupon that has been used on orders keeps its usage count; its code stays unique across all coupons.
 

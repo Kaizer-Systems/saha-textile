@@ -212,6 +212,18 @@ export function groupWords(group: ZoneConditionGroup, t: Translate, nameOf?: (id
 	return parts.join(t(group.join === 'all' ? 'zone_words_and' : 'zone_words_or'));
 }
 
+/** Every product a rule names: its own, and those its conditions ask for. */
+export function zoneProductIds(rule: ZoneRule): string[] {
+	const inGroup = (group: ZoneConditionGroup): string[] =>
+		group.items.flatMap((item) => {
+			if (item.kind === 'group') return inGroup(item);
+			return ZONE_FIELD_TYPES[item.field] === 'product' && Array.isArray(item.value)
+				? item.value.map(String)
+				: [];
+		});
+	return [...(rule.scope.tier === 'product' ? rule.scope.productIds : []), ...(rule.when ? inGroup(rule.when) : [])];
+}
+
 /** One rule in plain words, as the builder's "In plain words" panel reads it. */
 export function ruleWords(rule: ZoneRule, t: Translate, nameOf?: (id: string) => string): string {
 	const scope =

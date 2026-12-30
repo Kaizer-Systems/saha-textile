@@ -9,7 +9,6 @@ import { firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
-import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 
@@ -84,15 +83,6 @@ function builder(options: { id?: string | null; from?: string | null; loaded?: C
 		save: vi.fn((_id: string | null, _body: unknown) => of(coupon())),
 		tryIt: vi.fn(() => of({ used: [{ code: 'A' }, { code: 'B' }] })),
 	};
-	const orders = {
-		searchCustomers: vi.fn(() => of([{ id: 'cus_2', name: 'Asha Roy' }])),
-		searchBusinesses: vi.fn(() =>
-			of([
-				{ id: 'biz_1', tradeName: 'Roy Textiles', legalName: 'Roy Textiles LLP' },
-				{ id: 'biz_2', tradeName: '', legalName: 'Kolkata Looms Pvt Ltd' },
-			]),
-		),
-	};
 	const products = {
 		getCatalogProducts: vi.fn(() => of({ items: [{ id: 'p1', title: 'Silk', sku: 'S-1' }] })),
 	};
@@ -112,13 +102,12 @@ function builder(options: { id?: string | null; from?: string | null; loaded?: C
 		},
 		{ provide: Router, useValue: router },
 		{ provide: CouponsGateway, useValue: gateway },
-		{ provide: OrdersGateway, useValue: orders },
 		{ provide: ProductService, useValue: products },
 		{ provide: NotificationService, useValue: notifier },
 		{ provide: TranslocoService, useValue: { translate: t } },
 		{ provide: QueryClient, useValue: queryClient },
 	]);
-	return { c: fixture.componentInstance, gateway, orders, products, notifier, router, queryClient };
+	return { c: fixture.componentInstance, gateway, products, notifier, router, queryClient };
 }
 
 beforeEach(() => {
@@ -262,13 +251,10 @@ describe('the coupon builder', () => {
 		expect(c.categories().map((row) => row.label)).toEqual(['Sarees', '— Silk', 'Fabric']);
 		expect(c.categoryOptions()).toHaveLength(3);
 		expect(c.combiningCodes()).toEqual(['STACK']);
-		expect(c.productOptions().map((row) => (row as { value: string }).value)).toEqual(['p1', 'p7', 'p8']);
+		// The products to try the coupon with: the first few, before a search.
+		expect(c.productOptions()).toEqual([]);
 		await vi.advanceTimersByTimeAsync(300);
-		expect(c.productOptions()).toEqual([
-			{ value: 'p7', label: 'p7' },
-			{ value: 'p8', label: 'p8' },
-			{ value: 'p1', label: 'Silk · S-1' },
-		]);
+		expect(c.productOptions()).toEqual([{ value: 'p1', label: 'Silk · S-1' }]);
 		c.patch({
 			combines: true,
 			scope: { kind: 'categories', categoryIds: ['2', 'p1', 'zz'], includeSubcategories: true },
@@ -304,7 +290,6 @@ describe('the coupon builder', () => {
 				},
 				{ provide: Router, useValue: {} },
 				{ provide: CouponsGateway, useValue: { get: () => throwError(() => refused) } },
-				{ provide: OrdersGateway, useValue: {} },
 				{ provide: ProductService, useValue: { getCatalogProducts: () => of({ items: [] }) } },
 				{ provide: NotificationService, useValue: {} },
 				{ provide: TranslocoService, useValue: { translate: t } },
@@ -339,53 +324,30 @@ describe('the coupon builder', () => {
 		c.setScopeIds({ value: ['1', 2] } as never);
 		expect(c.scopeIds()).toEqual(['1', '2']);
 		c.setScope('products');
-		c.setScopeIds({ value: 'p1' } as never);
 		expect(c.scopeIds()).toEqual([]);
-		c.setScopeIds({ value: ['p1'] } as never);
+		c.setScopeProducts(['p1']);
 		expect(c.scopeIds()).toEqual(['p1']);
 		c.setScope('wholeOrder');
 		expect(c.draft().scope).toEqual({ kind: 'wholeOrder' });
 		expect(c.audienceIds()).toEqual([]);
-		c.setAudienceIds({ value: ['x'] } as never);
+		c.setAudienceIds(['x']);
 		expect(c.draft().audience).toEqual({ kind: 'everyone' });
 		c.setAudience('customers');
-		c.setAudienceIds({ value: ['cus_1'] } as never);
+		c.setAudienceIds(['cus_1']);
 		expect(c.audienceIds()).toEqual(['cus_1']);
 		c.setAudience('businesses');
-		c.setAudienceIds({ value: ['biz_1'] } as never);
+		c.setAudienceIds(['biz_1']);
 		expect(c.audienceIds()).toEqual(['biz_1']);
 		c.setAudience('firstOrder' as never);
 		expect(c.draft().audience).toEqual({ kind: 'firstOrder' });
 	});
 
-	it('searches customers and businesses, keeping the chosen ones', async () => {
-		const { c, orders } = builder({ id: null });
+	it('searches the products to try it with', async () => {
+		const { c, products } = builder({ id: null });
 		await settle();
-		await c.searchBuyers({ search: '   ' } as never);
-		expect(orders.searchCustomers).not.toHaveBeenCalled();
-		c.setAudience('customers');
-		await c.searchBuyers({ search: 'asha' } as never);
-		expect(c.buyerOptions()).toEqual([{ value: 'cus_2', label: 'Asha Roy' }]);
-		c.setAudienceIds({ value: ['cus_2'] } as never);
-		orders.searchCustomers.mockReturnValueOnce(
-			of([
-				{ id: 'cus_2', name: 'Asha Roy' },
-				{ id: 'cus_3', name: 'Bina Das' },
-			]),
-		);
-		await c.searchBuyers({ search: 'a' } as never);
-		expect(c.buyerOptions()).toEqual([
-			{ value: 'cus_2', label: 'Asha Roy' },
-			{ value: 'cus_3', label: 'Bina Das' },
-		]);
-		c.setAudience('businesses');
-		await c.searchBuyers({ search: 'roy' } as never);
-		expect(c.buyerOptions()).toEqual([
-			{ value: 'biz_1', label: 'Roy Textiles' },
-			{ value: 'biz_2', label: 'Kolkata Looms Pvt Ltd' },
-		]);
 		c.searchProducts({ search: 'silk' } as never);
 		await vi.advanceTimersByTimeAsync(300);
+		expect(products.getCatalogProducts).toHaveBeenLastCalledWith({ search: 'silk', pageSize: 15 });
 	});
 
 	it('tries the coupon on a cart, with the coupons it combines with', async () => {

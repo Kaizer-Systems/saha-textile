@@ -17,6 +17,11 @@ const CGROUP = '/sys/fs/cgroup';
  */
 const FOR_PROGRAM_FILES = 224 * MB;
 
+/** What the browser takes for the shortest papers, an invoice or a payslip: 190 MB at most, measured in the same runs. */
+export const FOR_A_SHORT_PAPER = 200 * MB;
+/** What a paper that needed more than there was is given beside it when it is drawn again. */
+export const MORE_THAN_BEFORE = 100 * MB;
+
 /** How full the container is; in bytes. */
 export interface ContainerMemory {
 	limit: number;

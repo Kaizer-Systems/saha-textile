@@ -337,6 +337,87 @@ describe('Chromium document renderer', () => {
 			expect(kill).toHaveBeenCalledTimes(1);
 		});
 
+		it('draws a document again that lacked room beside other work, once there is more room than it had taken', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			// The worker at rest, a photo being made beside it, and what the document takes of the rest.
+			let photo = 0;
+			let paper = 0;
+			kill.mockImplementation(() => {
+				paper = 0;
+				return true;
+			});
+			page.pdf.mockReturnValueOnce(new Promise<never>(() => undefined));
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				timeoutMs: 10_000,
+				memory: memory(() => (240 + photo + paper) * MB),
+				othersAtWork: () => photo > 0,
+			});
+			const drawn = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(100);
+			[photo, paper] = [430, 160];
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(kill).toHaveBeenCalledTimes(1);
+			// 160 MB were not enough for it, and the photo leaves 130: it waits.
+			expect(page.pdf).toHaveBeenCalledTimes(1);
+			photo = 290;
+			await vi.advanceTimersByTimeAsync(100);
+			await expect(drawn).resolves.toEqual(new Uint8Array(bytes));
+			expect(page.pdf).toHaveBeenCalledTimes(2);
+			expect(kill).toHaveBeenCalledTimes(1);
+			await renderer.close();
+		});
+
+		it('names a document too large that finds too little room also when it is alone, whatever ran beside it before', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			let photo = true;
+			let held = 240;
+			kill.mockImplementation(() => {
+				held = 240;
+				return true;
+			});
+			page.pdf.mockImplementation(async () => {
+				held = 820;
+				return new Promise<never>(() => undefined);
+			});
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				memory: memory(() => held * MB),
+				othersAtWork: () => photo,
+			});
+			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
+				name: 'DocumentRenderError',
+				fault: 'document_too_large',
+			});
+			await vi.advanceTimersByTimeAsync(1_000);
+			// 580 MB were not enough and there would be 560 at most: it isn't tried until the other work is done.
+			expect(page.pdf).toHaveBeenCalledTimes(1);
+			photo = false;
+			await vi.advanceTimersByTimeAsync(1_000);
+			await said;
+			expect(page.pdf).toHaveBeenCalledTimes(2);
+		});
+
+		it('says it took too long, and never too large, when other work keeps the memory to the end', async () => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				memory: memory(() => 700 * MB),
+				othersAtWork: () => true,
+			});
+			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
+				fault: 'document_too_slow',
+				detail: 'other work held the memory',
+			});
+			await vi.advanceTimersByTimeAsync(config.timeoutMs + 100);
+			await said;
+			expect(browser.newContext).not.toHaveBeenCalled();
+			expect(page.pdf).not.toHaveBeenCalled();
+		});
+
 		it('refuses the document also when the browser has ended by itself, or never said which process it is', async () => {
 			const { browser, page, session } = browserFixture();
 			page.pdf.mockReturnValue(new Promise<never>(() => undefined));

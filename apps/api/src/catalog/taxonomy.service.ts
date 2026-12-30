@@ -27,6 +27,7 @@ import {
 	type CategoryRepository,
 	type ProductRepository,
 	type SearchOutboxRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
@@ -206,8 +207,6 @@ export class TaxonomyService {
 						(product) => product.hsnCode === null || product.hsnCode === oldHsn,
 					)
 				: [];
-		const current = await this.placements.findCanonical(categoryId);
-		const oldPaths = current ? await this.subtreePaths(current.id) : new Map<string, string>();
 		const renamed = existing && !sameNames(existing.name, written.name) ? [categoryId] : [];
 		const { category, moved, inSearch } = await this.catalog.inTransaction(async (context) => {
 			// Read in the step, so a parent moved at the same moment is read where it stands after its move.
@@ -231,7 +230,10 @@ export class TaxonomyService {
 			// Copied value: where the categories under it stand follows it in this same transaction, and with it the
 			// delivery charges, zone prices, sales and coupons, which read the tree as it is.
 			await this.categories.savePlaces(moved, context);
+			// The addresses as this step found them, and after it: a category and its old addresses are saved together.
+			const before = new Map((await this.places(categoryId)).map((row) => [row.id, collectionPath(row)]));
 			await this.syncPlacements(category, alsoUnder);
+			await this.followPlaces(categoryId, before, actorUserId, context);
 			const updated: string[] = [];
 			for (const product of followers) {
 				const hsnCode = category.hsnCode ?? null;
@@ -274,7 +276,6 @@ export class TaxonomyService {
 		this.vocabulary?.invalidate();
 		if (moved.length) await this.catalog.pricesMoved(inSearch);
 		else if (inSearch.length) await this.catalog.syncSearchMany(inSearch);
-		await this.forwardMovedPaths(category, oldPaths);
 		const hsnWithoutRate = await this.hsnRates?.categoryNote(category);
 		return { id: categoryId, ...(hsnWithoutRate ? { hsnWithoutRate } : {}) };
 	}
@@ -351,36 +352,35 @@ export class TaxonomyService {
 		}
 	}
 
-	/**
-	 * Runs after the save commits, so it reads the new paths. The old addresses are saved in a step of their own, which
-	 * takes its turn among the saves of old addresses; a move that changes no address takes none.
-	 */
-	private async forwardMovedPaths(category: Category, oldPaths: ReadonlyMap<string, string>) {
-		const changed: Array<{ sourcePath: string; targetPath: string }> = [];
-		for (const [placementId, sourcePath] of oldPaths) {
-			const moved = await this.placements.findById(placementId);
-			const targetPath = moved ? collectionPath(moved) : sourcePath;
-			if (targetPath !== sourcePath) changed.push({ sourcePath, targetPath });
-		}
-		if (!changed.length) return;
-		await this.catalog.inTransaction(async (context) => {
-			for (const paths of changed)
-				await this.catalog.upsertRedirect(
-					{
-						...paths,
-						statusCode: 301,
-						reason: 'category_move',
-						entityType: 'category',
-						entityId: category.id,
-					},
-					context,
-				);
-		});
+	/** Every place of a category and of all that stands under it, read in the running step. */
+	private async places(categoryId: string): Promise<CategoryPlacement[]> {
+		const main = await this.placements.findCanonical(categoryId);
+		return main ? this.placements.listSubtree(main.id, 'admin') : [];
 	}
 
-	private async subtreePaths(placementId: string): Promise<Map<string, string>> {
-		const rows = await this.placements.listSubtree(placementId, 'admin');
-		return new Map(rows.map((row) => [row.id, collectionPath(row)]));
+	/**
+	 * Leaves each address the save changed a row to the new one, for the category and all that moved with it. The shop
+	 * shows a category at its main place only, so only that address is a page again; a save that changes no address
+	 * takes no turn among the saves of old addresses.
+	 */
+	private async followPlaces(
+		categoryId: string,
+		before: ReadonlyMap<string, string>,
+		actorUserId: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		const changed = (await this.places(categoryId))
+			.map((row) => ({ row, from: before.get(row.id), to: collectionPath(row) }))
+			.filter(({ from, to }) => from !== to);
+		await this.catalog.followAddresses(
+			{
+				moves: changed.flatMap(({ from, to }) => (from === undefined ? [] : [{ from, to }])),
+				live: changed.filter(({ row }) => row.isCanonical && row.status === 'live').map(({ to }) => to),
+				about: { reason: 'category_move', entityType: 'category', entityId: categoryId },
+			},
+			actorUserId,
+			context,
+		);
 	}
 
 	private async renameInPaths(category: Category, placementId: string) {

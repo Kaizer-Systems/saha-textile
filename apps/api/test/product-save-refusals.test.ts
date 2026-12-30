@@ -385,6 +385,7 @@ describe('a set in the builder', () => {
 			syncSaved: vi.fn(async () => undefined),
 			inTransaction: async (write: () => Promise<void>) => write(),
 			askForSets: vi.fn(async () => undefined),
+			followAddresses: vi.fn(async () => undefined),
 			mainCategoryOf: async () => ({ hsnCode: '5007' }),
 			hasAddonTemplate: vi.fn(async (_code: string) => false),
 		};
@@ -511,6 +512,7 @@ describe('categories and attributes', () => {
 				syncSearchMany: async () => 0,
 				pricesMoved: async () => undefined,
 				dropLeftBehindSwatches: async () => undefined,
+				followAddresses: async () => undefined,
 			} as never,
 			{
 				findById: async () => category,

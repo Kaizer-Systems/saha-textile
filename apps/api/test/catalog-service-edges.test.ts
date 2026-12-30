@@ -282,6 +282,41 @@ describe('redirects', () => {
 		expect(await service.listRedirects()).toHaveLength(1);
 	});
 
+	it('goes when Show on shop puts the product of its address there, and one typed by hand is named in the edit log', async () => {
+		const { service, redirects, audit } = build({
+			row: product({ showOnShop: false }),
+			redirects: [
+				{ id: 'r1', sourcePath: '/product/red-saree', statusCode: 302, targetPath: '/sale', reason: 'manual' },
+			],
+		});
+		await service.updateMerchandising('red-saree', form({ showOnShop: true }), 'a1');
+		expect(redirects.remove).toHaveBeenCalledExactlyOnceWith('/product/red-saree', undefined);
+		expect(redirects.save).not.toHaveBeenCalled();
+		const lines = audit.append.mock.calls.map((call: unknown[]) => call[0]);
+		expect(lines).toContainEqual(
+			expect.objectContaining({
+				action: 'catalog.redirect.remove',
+				entityId: '/product/red-saree',
+				metadata: expect.objectContaining({ targetPath: '/sale', because: 'page_live' }),
+			}),
+		);
+	});
+
+	it('is left from the old address of a product that is not on the shop, and its new one keeps its own', async () => {
+		const { service, stored, redirects } = build({
+			row: product({ status: 'disabled' }),
+			redirects: [
+				{ id: 'r1', sourcePath: '/product/blue', statusCode: 302, targetPath: '/sale', reason: 'manual' },
+			],
+		});
+		await service.updateMerchandising('red-saree', form({ status: 'disabled', slug: 'blue' }), 'a1');
+		expect(redirects.remove).not.toHaveBeenCalled();
+		expect(stored.map(({ sourcePath, targetPath }) => [sourcePath, targetPath])).toEqual([
+			['/product/blue', '/sale'],
+			['/product/red-saree', '/product/blue'],
+		]);
+	});
+
 	it('removes a row', async () => {
 		const { service, redirects, audit } = build();
 		await service.removeRedirect('/old', 'a1');

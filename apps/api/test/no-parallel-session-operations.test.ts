@@ -27,11 +27,6 @@ const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [
 		reason: 'Neither read joins the session: GeneralLedgerRepository.getVoucher and CompanyRepository.getProfile read without one (checked 26 Dec 2026).',
 	},
 	{
-		file: 'apps/api/src/cash/cash.service.ts',
-		fn: 'expectedNow',
-		reason: 'Only repo.unsettled(box, context) joins the session; bookOf reads the books through GeneralLedgerRepository.balanceBefore, which takes no session (checked 12 Dec 2026).',
-	},
-	{
 		file: 'apps/api/src/expense-bills/expense-bills.ts',
 		fn: 'importSelfInvoice',
 		reason: 'Only suppliers.findById joins the session; locations.list reads without one (MongoLocationRepository.list, checked 12 Dec 2026).',

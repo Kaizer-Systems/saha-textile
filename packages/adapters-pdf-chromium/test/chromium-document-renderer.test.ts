@@ -103,8 +103,10 @@ describe.skipIf(!enabled)('Chromium document renderer (real browser)', () => {
 		const from = performance.now();
 		await said;
 		expect(performance.now() - from).toBeLessThan(5_000);
-		expect(groups).toHaveLength(1);
-		await vi.waitFor(() => expect(() => process.kill(-(groups[0] as number), 0)).toThrow(/ESRCH/), 5_000);
+		// The browser had drawn a paper before, so this one is drawn once more in a new browser: both are ended.
+		expect(groups).toHaveLength(2);
+		for (const group of groups)
+			await vi.waitFor(() => expect(() => process.kill(-group, 0)).toThrow(/ESRCH/), 5_000);
 		holds(300);
 		const next = await guarded.renderPdf(paper(5));
 		expect(Buffer.from(next.slice(0, 5)).toString()).toBe('%PDF-');

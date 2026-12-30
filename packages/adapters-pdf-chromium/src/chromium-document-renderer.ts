@@ -77,8 +77,11 @@ async function groupsOf(browser: Browser): Promise<number[]> {
 class MemoryFull extends DocumentRenderError {
 	constructor(
 		readonly full: Full,
-		/** Whether other work took memory while it was drawn: then its length may not be the reason. */
-		readonly besideOthers: boolean,
+		/**
+		 * Whether other work took memory while it was drawn, or its browser had drawn others before, of which it keeps some: then its
+		 * length may not be the reason.
+		 */
+		readonly mayFit: boolean,
 	) {
 		const { memory, held } = full;
 		super(
@@ -101,6 +104,8 @@ interface Opened {
 	/** Its process group, where its memory is watched. */
 	groups: readonly number[];
 	watch: MemoryWatch | null;
+	/** How many documents it was given. */
+	given: number;
 	/** The next document gets a new browser. */
 	forget: () => void;
 }
@@ -179,7 +184,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			watch?.end();
 			forget();
 		});
-		return { browser, groups, watch, forget };
+		return { browser, groups, watch, given: 0, forget };
 	}
 
 	private async open(): Promise<Opened> {
@@ -229,10 +234,12 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 					return await this.drawOnce(request, until);
 				} catch (error) {
 					if (error instanceof Unwatched && ++unwatched === 1) continue;
-					// Too large by itself: no other work took memory meanwhile, so drawn again it would come as far as now.
-					if (!(error instanceof MemoryFull && error.besideOthers)) throw error;
+					// Too large by itself: it had a new browser and all the room there is, so drawn again it would come as far as now.
+					if (!(error instanceof MemoryFull && error.mayFit)) throw error;
 					await after(GIVEN_BACK_MS);
 					room = error.full.held - error.full.memory.held() + MORE_THAN_BEFORE;
+					// Node keeps what is done with, such as the PDFs before this one, until it runs short itself.
+					globalThis.gc?.();
 				}
 			}
 		} finally {
@@ -255,8 +262,9 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 
 	private async drawOnce(request: DocumentRenderRequest, until: number): Promise<Uint8Array> {
 		const opened = await this.open();
+		const before = opened.given++;
 		try {
-			return await this.within(until, this.draw(opened.browser, request), opened.watch);
+			return await this.within(until, this.draw(opened.browser, request), opened.watch, before > 0);
 		} catch (caught) {
 			const error = named(caught);
 			// What is left of a document too large still holds the memory the next one needs: the browser goes first.
@@ -269,7 +277,12 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 * Printing has no limit of its own in the browser. Two end it: the time a document may take, and the memory of the container,
 	 * before it is full (`MemoryWatch`).
 	 */
-	private async within(until: number, drawing: Promise<Uint8Array>, watch: MemoryWatch | null): Promise<Uint8Array> {
+	private async within(
+		until: number,
+		drawing: Promise<Uint8Array>,
+		watch: MemoryWatch | null,
+		usedBefore: boolean,
+	): Promise<Uint8Array> {
 		const others = () => this.config.othersAtWork?.() ?? false;
 		// Asked at once as well: a main thread held up from here on may get to its timer only when the other work is done.
 		let beside = watch ? others() : false;
@@ -293,7 +306,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 			// The end is told in several ways, and when this thread was held up all of them are due at once, the time limit too. What
 			// the watch wrote down before it ended the browser says which it was.
 			const full = watch?.full();
-			if (full) throw new MemoryFull(full, beside);
+			if (full) throw new MemoryFull(full, beside || usedBefore);
 			throw watch?.hasEnded() ? new Unwatched('its figures could not be read') : error;
 		} finally {
 			clearTimeout(timer);

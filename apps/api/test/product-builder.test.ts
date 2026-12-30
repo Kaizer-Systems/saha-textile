@@ -469,6 +469,11 @@ describe('TaxonomyService', () => {
 			{ while: { hsnCode: null }, context: TX },
 		]);
 		expect(catalog.record.mock.lastCall).toContainEqual(expect.objectContaining({ productsUpdated: ['ST-2'] }));
+		// The code taken off the category: the products that followed it have none either.
+		rows = [category({ hsnCode: '5007' })];
+		await service.saveCategory('cat_1', body({ hsnCode: null, updateProductsHsn: true }), 'adm_1');
+		expect(products.save.mock.lastCall?.[0]).toMatchObject({ id: 'p2', hsnCode: null });
+		expect(products.save.mock.calls.at(-2)?.[0]).toMatchObject({ id: 'p1', hsnCode: null });
 	});
 
 	it('saves a category’s shipping charges, weight and box, and keeps them when a save leaves them out', async () => {

@@ -1,11 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import {
-	MEDIA_INGEST_POLICY,
-	MEDIA_NAME_MAX,
-	type MediaProfile,
-	PHOTO_FORMATS,
-	PROCESSED_PHOTO_TYPES,
-} from '@saha-textile/core-domain';
+import type { MediaProfile } from '@saha-textile/contracts';
+import { MEDIA_INGEST_POLICY, MEDIA_NAME_MAX, PHOTO_FORMATS, PROCESSED_PHOTO_TYPES } from '@saha-textile/core-domain';
 
 /** A byte limit in whole megabytes, as the limits are set. */
 export const megabytes = (bytes: number): number => Math.round(bytes / (1024 * 1024));

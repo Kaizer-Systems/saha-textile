@@ -304,7 +304,7 @@ describe('CatalogService bulk helpers', () => {
 		expect(next.lifecycle.disabledAt).toBeTruthy();
 		expect(products.save).toHaveBeenCalled();
 		// Its search entry and the sets holding it, in the save's own transaction.
-		expect(outbox.requestStockMoved).toHaveBeenCalledWith(['p1'], expect.any(Date));
+		expect(outbox.requestStockMoved).toHaveBeenCalledWith(['p1'], expect.any(Date), undefined, []);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'catalog.product.take-off' }),
 			undefined,

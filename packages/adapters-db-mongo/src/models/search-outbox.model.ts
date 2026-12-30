@@ -20,6 +20,11 @@ export interface SearchOutboxDoc {
 	 * out again (`requestStockMoved`, `endStockMoved`); null, or absent on older rows, when none waits.
 	 */
 	stockMovedMark?: string | null;
+	/**
+	 * The categories the product has left since that mark was first set, for the sets filled from them; gone when the
+	 * request ends, and absent on every row that names none. A worker of an earlier version doesn't read it.
+	 */
+	leftCategoryIds?: string[];
 }
 
 const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
@@ -32,6 +37,7 @@ const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
 		doneAt: { type: Date, default: null },
 		copiesDone: { type: [String], default: [] },
 		stockMovedMark: { type: String, default: null },
+		leftCategoryIds: { type: [String], default: undefined },
 	},
 	{ collection: 'searchOutbox', timestamps: false },
 );

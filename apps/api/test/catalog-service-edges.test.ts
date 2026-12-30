@@ -752,7 +752,7 @@ describe('saving the product form', () => {
 			await service.updateMerchandising('red-saree', form());
 			expect(transactions.withTransaction).toHaveBeenCalled();
 			// In the transaction with the sets that hold it; then its own entry, sent at once.
-			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date)]]);
+			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date), undefined, []]]);
 			expect(outbox.request).toHaveBeenCalledTimes(1);
 			expect(search.indexProducts).toHaveBeenCalled();
 			expect(outbox.markDone).toHaveBeenCalledWith(

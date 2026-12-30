@@ -968,6 +968,7 @@ export class CatalogService {
 			await this.askForSets(
 				product.id,
 				filedUnder.filter((id) => !next.categoryIds.includes(id)),
+				context,
 			);
 			await this.record(
 				actorUserId,
@@ -1097,15 +1098,15 @@ export class CatalogService {
 	 * Asks for the sets this product reaches (itself, when it is a set) to be worked out again: its price, status or
 	 * make-up changed what they can make. Call it inside the transaction of the change (`inTransaction`).
 	 *
-	 * The worker finds the sets by the product as it is then, so the sets filled from a category the product has just
-	 * left (`leftCategoryIds`) are asked for by their own ids here.
+	 * The worker finds the sets by the product as it is then, once this change is final. The categories the product leaves
+	 * with it (`leftCategoryIds`) go with the request, for the sets filled from one of them.
 	 */
-	async askForSets(productId: string, leftCategoryIds: readonly string[] = []): Promise<void> {
-		const left = leftCategoryIds.length ? ((await this.bundleRepo?.listFilledFrom(leftCategoryIds)) ?? []) : [];
-		await this.searchOutbox?.requestStockMoved(
-			[...new Set([productId, ...left.map((set) => set.productId)])],
-			new Date(),
-		);
+	async askForSets(
+		productId: string,
+		leftCategoryIds: readonly string[] = [],
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.searchOutbox?.requestStockMoved([productId], new Date(), context, leftCategoryIds);
 	}
 
 	async inTransaction<T>(write: (context?: TransactionContext) => Promise<T>): Promise<T> {

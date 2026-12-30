@@ -103,6 +103,22 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await stored(SearchOutboxModel, 'p2')).toMatchObject({ stockMovedMark: null, doneAt: null });
 			expect((await queue.due(at, 9)).map((one) => one.productId).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
 		});
+
+		it('keeps the categories a product left until the move that names them all is ended', async () => {
+			const waiting = async () => (await queue.stockMoved(9)).find((one) => one.productId === 'p5');
+			await queue.requestStockMoved(['p5'], at);
+			expect(await waiting()).toMatchObject({ leftCategoryIds: [] });
+			await queue.requestStockMoved(['p5'], at, undefined, ['c1']);
+			const first = await waiting();
+			expect(first).toMatchObject({ leftCategoryIds: ['c1'] });
+			// It left another before the first was worked: the later move names both.
+			await queue.requestStockMoved(['p5'], at, undefined, ['c2', 'c1']);
+			await queue.endStockMoved(first as NonNullable<typeof first>);
+			const both = await waiting();
+			expect(both).toMatchObject({ leftCategoryIds: ['c1', 'c2'] });
+			await queue.endStockMoved(both as NonNullable<typeof both>);
+			expect(await stored(SearchOutboxModel, 'p5')).not.toHaveProperty('leftCategoryIds');
+		});
 	});
 
 	it('refuses a search word whose name another holds, added or renamed', async () => {

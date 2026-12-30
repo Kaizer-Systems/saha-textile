@@ -90,10 +90,14 @@ export interface SearchOutboxRepository {
 	lastCheck(): Promise<SearchCheckResult | null>;
 }
 
-/** A product whose stock moved and whose sets wait to be worked out again; `mark` names its latest move. */
+/**
+ * A product whose stock moved and whose sets wait to be worked out again; `mark` names its latest move, and
+ * `leftCategoryIds` the categories it has left since its sets were last worked out.
+ */
 export interface StockMovedEntry {
 	productId: string;
 	mark: string;
+	leftCategoryIds: readonly string[];
 }
 
 /**
@@ -106,10 +110,19 @@ export interface StockMovedQueue {
 	 * These products' stock moved, or their price or status changed what a set can make: their own search entries, and
 	 * the stock of every set holding one, are to be refreshed. Written in the transaction of `context` (or the one running), so the move and the request commit or
 	 * fail together; outside one, call it right after the stock write.
+	 *
+	 * `leftCategoryIds`: the categories these products leave with it. The sets filled from them no longer hold the
+	 * products, so they are kept on the request and looked up when it is worked, after the leaving is final: a set saved
+	 * at the same moment is then found, or read the products as already gone.
 	 */
-	requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void>;
+	requestStockMoved(
+		productIds: readonly string[],
+		at: Date,
+		context?: TransactionContext,
+		leftCategoryIds?: readonly string[],
+	): Promise<void>;
 	/** Products whose sets wait, ordered by product id after `afterProductId`. */
 	stockMoved(limit: number, afterProductId?: string): Promise<StockMovedEntry[]>;
-	/** Ends a request, unless a newer move replaced it meanwhile. */
+	/** Ends a request with the left categories it named, unless a newer move replaced it meanwhile: that keeps them all. */
 	endStockMoved(entry: StockMovedEntry): Promise<void>;
 }

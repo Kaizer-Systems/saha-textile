@@ -2,6 +2,8 @@ import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererP
 import { type Browser, type LaunchOptions, type Page, chromium } from 'playwright-core';
 
 import { type ContainerMemory, FOR_A_SHORT_PAPER, MORE_THAN_BEFORE, containerMemory, inMb } from './container-memory';
+import { type Full, MemoryWatch } from './memory-watch';
+import { LOOK_EVERY_MS } from './memory-watch-thread';
 
 /**
  * Business documents as PDF through headless Chromium (owner decision 2026-11-17).
@@ -16,8 +18,10 @@ export interface ChromiumRendererConfig {
 	executablePath?: string;
 	/** A browser channel such as `chrome` (local development uses the installed Chrome). */
 	channel?: string;
-	/** Longest a single document may take from start to end, in milliseconds. */
+	/** Longest a single document may take to be drawn, in milliseconds. */
 	timeoutMs: number;
+	/** How much longer it may take in all when it waits for other work, in milliseconds; not at all when it is left out. */
+	waitMs?: number;
 	/** The browser closes after this long without work, so it holds no memory between bursts. */
 	idleCloseMs: number;
 	/** Documents rendered at the same time; the rest wait their turn. */
@@ -30,8 +34,21 @@ export interface ChromiumRendererConfig {
 	noSandbox?: boolean;
 	/** The memory of the container it runs in; looked up when it is left out, null where there is none. */
 	memory?: ContainerMemory | null;
-	/** Whether this program does other work now that takes memory (a photo being made). A document then waits for room. */
-	othersAtWork?: () => boolean;
+	/** What this program does beside documents in the same memory (photos being made); nothing when it is left out. */
+	others?: OtherWork;
+}
+
+/** Work that shares the memory with documents: each waits for the other where both together don't fit. */
+export interface OtherWork {
+	/** Whether any is being done now. */
+	atWork: () => boolean;
+	/** Whether some that is being done takes so much that not even a short document fits beside it. */
+	leavesNoRoom: () => boolean;
+	/**
+	 * From now on none begins that a short document doesn't fit beside, or none at all: for a document that lacked room beside it
+	 * once. Until what it gives back is called.
+	 */
+	holdBack: (what: 'large' | 'all') => () => void;
 }
 
 /** The private origin documents load from; nothing is ever served from it outside this process. */
@@ -58,12 +75,6 @@ async function fontsArrived(page: Page): Promise<void> {
 	while ((await page.evaluate<string>(FONTS)) !== 'loaded') await page.waitForTimeout(FONTS_AGAIN_MS);
 }
 
-/**
- * How often the container's memory is looked at while a document is drawn, in milliseconds. A long one takes up to 1 MB in each
- * of them (55 MB in 50 ms, measured on 30 Dec 2026), so it is seen some 20 MB after it has passed the mark.
- */
-const LOOK_EVERY_MS = 20;
-
 /** How long a browser that was ended at once takes to give its memory back; 130 ms at most, measured in the same runs. */
 const GIVEN_BACK_MS = 250;
 
@@ -77,30 +88,60 @@ async function groupsOf(browser: Browser): Promise<number[]> {
 	return processInfo.filter(({ type }) => type === 'browser').map(({ id }) => id);
 }
 
-/** Ends a browser with all its parts at once: asked to close, it would need memory that is no longer there. */
-function endAtOnce(groups: readonly number[]): void {
-	for (const group of groups) {
-		try {
-			process.kill(-group, 'SIGKILL');
-		} catch {
-			// It has ended by itself meanwhile.
-		}
-	}
-}
-
 /** The container was about to be full while a document was drawn. */
 class MemoryFull extends DocumentRenderError {
 	constructor(
-		readonly memory: ContainerMemory,
-		readonly held: number,
-		/** Whether other work took memory while it was drawn: then its length may not be the reason. */
-		readonly besideOthers: boolean,
+		readonly full: Full,
+		/**
+		 * Whether other work took memory while it was drawn, or its browser had drawn others before, of which it keeps some: then its
+		 * length may not be the reason.
+		 */
+		readonly mayFit: boolean,
 	) {
+		const { memory, held } = full;
 		super(
 			'document_too_large',
 			`${inMb(held)} of ${inMb(memory.limit)} MB held, the mark is ${inMb(memory.mark)} MB`,
 		);
 	}
+}
+
+/** Nobody watched the memory any more while a document was drawn: the thread that does it failed. */
+class Unwatched extends DocumentRenderError {
+	constructor(why: unknown) {
+		super('document_too_slow', `nobody watched the memory: ${why instanceof Error ? why.message : String(why)}`);
+	}
+}
+
+/** A browser, and the thread that ends it before the container is full; none where there is no limit. */
+interface Opened {
+	browser: Browser;
+	/** Its process group, where its memory is watched. */
+	groups: readonly number[];
+	watch: MemoryWatch | null;
+	/** How many documents it was given. */
+	given: number;
+	/** The next document gets a new browser. */
+	forget: () => void;
+}
+
+/**
+ * Lets a browser go, and ends it at once where its memory is watched. In a container that is nearly full every program crawls:
+ * asked to close, a browser whose document had run out of time never got to it, and went on growing when nobody watched it any more.
+ */
+async function letGo({ browser, groups, watch, forget }: Opened): Promise<void> {
+	forget();
+	if (!watch?.hasEnded()) {
+		for (const group of groups) {
+			try {
+				process.kill(-group, 'SIGKILL');
+			} catch {
+				// It has gone by itself meanwhile.
+			}
+		}
+	}
+	watch?.end();
+	await browser.close().catch(() => undefined);
 }
 
 /** A fault that has a name, or the error as it came. */
@@ -111,17 +152,18 @@ const named = (error: unknown): unknown => {
 };
 
 export class ChromiumDocumentRenderer implements DocumentRendererPort {
-	private browser: Promise<Browser> | null = null;
-	/** What the running browser can be ended by at once: its process group, known only where the memory is looked at. */
-	private groups: readonly number[] = [];
+	private opened: Promise<Opened> | null = null;
 	private idleTimer: NodeJS.Timeout | null = null;
 	private running = 0;
 	private readonly waiting: Array<() => void> = [];
 
 	private readonly memory: ContainerMemory | null;
+	/** Asked only where the memory has a limit. */
+	private readonly others: OtherWork | undefined;
 
 	constructor(private readonly config: ChromiumRendererConfig) {
 		this.memory = config.memory === undefined ? containerMemory() : config.memory;
+		this.others = this.memory ? config.others : undefined;
 	}
 
 	private launchOptions(): LaunchOptions {
@@ -139,25 +181,40 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		};
 	}
 
-	private async open(): Promise<Browser> {
+	/**
+	 * Starts a browser. It is forgotten as soon as it has gone, so that a crashed one is replaced on the next document instead of
+	 * failing every one after it. News of an end can come late, when the next browser has taken its place: that one stays.
+	 */
+	private start(): Promise<Opened> {
+		const forget = () => {
+			if (this.opened === opening) this.opened = null;
+		};
+		const opening: Promise<Opened> = this.launch(forget);
+		opening.catch(forget);
+		return opening;
+	}
+
+	private async launch(forget: () => void): Promise<Opened> {
+		const browser = await chromium.launch(this.launchOptions());
+		const groups = this.memory ? await groupsOf(browser).catch(() => []) : [];
+		const watch = this.memory && new MemoryWatch(this.memory, groups);
+		browser.on('disconnected', () => {
+			watch?.end();
+			forget();
+		});
+		return { browser, groups, watch, given: 0, forget };
+	}
+
+	private async open(): Promise<Opened> {
 		if (this.idleTimer) {
 			clearTimeout(this.idleTimer);
 			this.idleTimer = null;
 		}
-		this.browser ??= chromium.launch(this.launchOptions()).then(async (browser) => {
-			// A crashed browser is replaced on the next document instead of failing every one after it.
-			browser.on('disconnected', () => {
-				this.browser = null;
-				this.groups = [];
-			});
-			if (this.memory) this.groups = await groupsOf(browser).catch(() => []);
-			return browser;
-		});
-		try {
-			return await this.browser;
-		} catch (error) {
-			this.browser = null;
-			throw error;
+		for (;;) {
+			const opened = await (this.opened ??= this.start());
+			if (!opened.watch?.hasEnded()) return opened;
+			// It was ended just as its last document was done.
+			await letGo(opened);
 		}
 	}
 
@@ -184,22 +241,34 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	}
 
 	async renderPdf(request: DocumentRenderRequest): Promise<Uint8Array> {
+		const { timeoutMs, waitMs = 0 } = this.config;
 		await this.slot();
+		// While a document waits or is drawn, no other work begins that it doesn't fit beside; between two documents it may.
+		let letOn = this.others?.holdBack('large');
 		try {
-			const until = performance.now() + this.config.timeoutMs;
+			const answerBy = performance.now() + timeoutMs + waitMs;
 			let room = FOR_A_SHORT_PAPER;
+			let unwatched = 0;
 			for (;;) {
-				await this.roomFor(room, until);
+				await this.roomFor(room, answerBy);
 				try {
-					return await this.drawOnce(request, until);
+					return await this.drawOnce(request, Math.min(answerBy, performance.now() + timeoutMs));
 				} catch (error) {
-					// Too large by itself: no other work took memory meanwhile, so drawn again it would come as far as now.
-					if (!(error instanceof MemoryFull && error.besideOthers)) throw error;
+					if (error instanceof Unwatched && ++unwatched === 1) continue;
+					// Too large by itself: it had a new browser and all the room there is, so drawn again it would come as far as now.
+					if (!(error instanceof MemoryFull && error.mayFit)) throw error;
+					// Photo after photo would never leave it the room it needs: none begins until it is done.
+					const before = letOn;
+					letOn = this.others?.holdBack('all');
+					before?.();
 					await after(GIVEN_BACK_MS);
-					room = error.held - error.memory.held() + MORE_THAN_BEFORE;
+					room = error.full.held - error.full.memory.held() + MORE_THAN_BEFORE;
+					// Node keeps what is done with, such as the PDFs before this one, until it runs short itself.
+					globalThis.gc?.();
 				}
 			}
 		} finally {
+			letOn?.();
 			this.release();
 		}
 	}
@@ -209,8 +278,13 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 * is at work, there will be no more room than now.
 	 */
 	private async roomFor(bytes: number, until: number): Promise<void> {
-		const { memory } = this;
-		while (memory && this.config.othersAtWork?.() && memory.held() + bytes > memory.mark) {
+		const { memory, others } = this;
+		// A photo takes its memory little by little: a large one is waited for from when it is let in, before it is at work.
+		while (
+			memory &&
+			others &&
+			(others.leavesNoRoom() || (others.atWork() && memory.held() + bytes > memory.mark))
+		) {
 			if (performance.now() >= until)
 				throw new DocumentRenderError('document_too_slow', 'other work held the memory');
 			await after(LOOK_EVERY_MS);
@@ -218,50 +292,57 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	}
 
 	private async drawOnce(request: DocumentRenderRequest, until: number): Promise<Uint8Array> {
-		const browser = await this.open();
+		const opened = await this.open();
+		const before = opened.given++;
 		try {
-			return await this.within(until, this.draw(browser, request));
+			return await this.within(until, this.draw(opened.browser, request), opened.watch, before > 0);
 		} catch (caught) {
 			const error = named(caught);
 			// What is left of a document too large still holds the memory the next one needs: the browser goes first.
-			if (error instanceof DocumentRenderError) {
-				this.browser = null;
-				await browser.close().catch(() => undefined);
-			}
+			if (error instanceof DocumentRenderError) await letGo(opened);
 			throw error;
 		}
 	}
 
 	/**
-	 * Printing has no limit of its own in the browser. Two end it from here: the time a document may take, and the memory of the
-	 * container, before it is full. After that nothing here would run any more, and so nothing would end it.
+	 * Printing has no limit of its own in the browser. Two end it: the time a document may take, and the memory of the container,
+	 * before it is full (`MemoryWatch`).
 	 */
-	private async within(until: number, drawing: Promise<Uint8Array>): Promise<Uint8Array> {
-		const { memory } = this;
-		const others = () => this.config.othersAtWork?.() ?? false;
+	private async within(
+		until: number,
+		drawing: Promise<Uint8Array>,
+		watch: MemoryWatch | null,
+		usedBefore: boolean,
+	): Promise<Uint8Array> {
+		const others = () => this.others?.atWork() ?? false;
+		// Asked at once as well: a main thread held up from here on may get to its timer only when the other work is done.
 		let beside = others();
+		const asking = watch ? setInterval(() => (beside ||= others()), LOOK_EVERY_MS) : undefined;
 		let timer: NodeJS.Timeout | undefined;
-		let looking: NodeJS.Timeout | undefined;
-		const stopped = new Promise<never>((_, refuse) => {
+		const tooSlow = new Promise<never>((_, refuse) => {
 			timer = setTimeout(
 				() => refuse(new DocumentRenderError('document_too_slow')),
 				Math.max(0, until - performance.now()),
 			);
-			if (!memory) return;
-			looking = setInterval(() => {
-				const held = memory.held();
-				beside ||= others();
-				if (held <= memory.mark) return;
-				clearInterval(looking);
-				endAtOnce(this.groups);
-				refuse(new MemoryFull(memory, held, beside));
-			}, LOOK_EVERY_MS);
 		});
+		// With its browser gone nothing more comes of a drawing, whether it says so or not.
+		const ended = watch?.ended.then(
+			() => Promise.reject(new DocumentRenderError('document_too_large')),
+			(why: unknown) => Promise.reject(new Unwatched(why)),
+		);
+		const drawn = watch?.drawing();
 		try {
-			return await Promise.race([drawing, stopped]);
+			return await Promise.race([drawing, tooSlow, ...(ended ? [ended] : [])]);
+		} catch (error) {
+			// The end is told in several ways, and when this thread was held up all of them are due at once, the time limit too. What
+			// the watch wrote down before it ended the browser says which it was.
+			const full = watch?.full();
+			if (full) throw new MemoryFull(full, beside || usedBefore);
+			throw watch?.hasEnded() ? new Unwatched('its figures could not be read') : error;
 		} finally {
 			clearTimeout(timer);
-			clearInterval(looking);
+			clearInterval(asking);
+			drawn?.();
 		}
 	}
 
@@ -324,8 +405,9 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	async close(): Promise<void> {
 		if (this.idleTimer) clearTimeout(this.idleTimer);
 		this.idleTimer = null;
-		const browser = this.browser;
-		this.browser = null;
-		if (browser) await (await browser.catch(() => null))?.close().catch(() => undefined);
+		const opening = this.opened;
+		this.opened = null;
+		const opened = await opening?.catch(() => null);
+		if (opened) await letGo(opened);
 	}
 }

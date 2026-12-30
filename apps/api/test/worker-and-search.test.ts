@@ -82,6 +82,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 	startDocumentWorker: () => ({ close: hoisted.documentWorkerClose, on: hoisted.documentWorkerOn }),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = hoisted.rendererClose;
 		constructor(config: unknown) {

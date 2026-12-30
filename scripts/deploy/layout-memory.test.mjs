@@ -79,10 +79,23 @@ test('the compose file runs each part’s copies; the worker reports ready and s
 	const compose = renderCompose(plan.servers[0], { copies: layout.copies, root: ROOT });
 	const scale = (service) => new RegExp(`\\n {2}${service}:\\n[\\s\\S]*?\\n {4}scale: (\\d+)\\n`).exec(compose)?.[1];
 	assert.deepEqual(['api', 'worker', 'storefront', 'admin'].map(scale), ['3', '3', '4', '2']);
-	assert.match(
-		compose,
-		/\n {2}worker:\n[\s\S]*?stop_grace_period: 90s\n[\s\S]*?test: \['CMD-SHELL', 'wget -qO- http:\/\/127\.0\.0\.1:4001\/health\/ready >\/dev\/null \|\| exit 1'\]/,
+	const worker = compose.split(/^ {2}worker:$/m)[1].split(/^ {2}\w/m)[0];
+	assert.match(worker, /^ {4}stop_grace_period: 90s$/m);
+	// Its own check asks whether it takes jobs, and ends it when it gives no answer at all: that needs a first process of
+	// its own, the restart rule, and longer than the two questions it may ask.
+	assert.match(worker, /^ {4}init: true$/m);
+	assert.match(compose, /^x-hardened: &hardened\n {2}restart: unless-stopped$/m);
+	assert.match(compose, /^x-app: &app\n {2}<<: \*hardened$/m);
+	assert.match(worker, /^ {4}<<: \*app$/m);
+	assert.match(worker, /^ {6}test: \['CMD', 'worker-health'\]$/m);
+	const check = readFileSync(join(ROOT, 'docker/images/worker-health.sh'), 'utf8');
+	const wait = Number(/wget -q -T (\d+) -O \/dev\/null "http:\/\/127\.0\.0\.1:4001\/health\/\$1"/.exec(check)?.[1]);
+	assert.match(check, /^\tanswers ready$/m);
+	assert.ok(2 * wait < Number(/^ {6}timeout: (\d+)s$/m.exec(worker)?.[1]), 'the check is cut off before its answers');
+	const [stopAt, endAt] = ['STOP_AT', 'END_AT'].map((name) =>
+		Number(new RegExp(`^${name}=(\\d+)$`, 'm').exec(check)?.[1]),
 	);
+	assert.ok(stopAt > 0 && endAt > stopAt, 'it is told to stop before it is ended');
 	assert.doesNotMatch(compose, /disable: true/);
 	// The shop's own drain ends within 30 s, inside its 35 s grace.
 	assert.match(

@@ -59,9 +59,12 @@ export class FormFaq {
 	];
 
 	public form: FormGroup;
-	public faq: IFaq | null;
+	/** The question being edited; none on the page that adds one. */
+	public faq: IFaq | undefined;
 	/** The question this page was opened for is still on its way, or could not be read: nothing can be saved over it. */
 	readonly waiting = signal(false);
+	/** Nobody has the question this page was opened for: the page says so in place of the form. */
+	readonly missing = signal(false);
 	readonly fields: LocalizedFields;
 	readonly locales = inject(ActiveLanguages).list();
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
@@ -113,26 +116,28 @@ export class FormFaq {
 			.pipe(
 				switchMap((params) => {
 					this.waiting.set(!!params['id']);
+					this.missing.set(false);
 					if (!params['id']) return of();
 					return this.faqService
 						.getFaqs()
-						.pipe(map((res) => res.data.find((faq) => faq.id == params['id']) ?? null));
+						.pipe(map((res) => res.data.find((faq) => faq.id === params['id']) ?? null));
 				}),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((faq) => {
+				if (!faq) return this.missing.set(true);
 				this.faq = faq;
 				this.form.patchValue({
-					status: this.faq?.status,
-					scope: this.faq?.scope ?? 'global',
-					categoryIds: this.faq?.categoryIds ?? [],
-					productIds: this.faq?.productIds ?? [],
+					status: faq.status,
+					scope: faq.scope ?? 'global',
+					categoryIds: faq.categoryIds ?? [],
+					productIds: faq.productIds ?? [],
 				});
-				this.selectedCategories.set(this.faq?.categoryIds ?? []);
+				this.selectedCategories.set(faq.categoryIds ?? []);
 				this.waiting.set(false);
 				this.fields.load({
-					title: { en: this.faq?.title ?? '', bn: this.faq?.titleBn ?? '' },
-					description: { en: this.faq?.description ?? '', bn: this.faq?.descriptionBn ?? '' },
+					title: { en: faq.title, bn: faq.titleBn ?? '' },
+					description: { en: faq.description, bn: faq.descriptionBn ?? '' },
 				});
 				this.refreshMissing();
 			});
@@ -165,7 +170,7 @@ export class FormFaq {
 				descriptionBn: description['bn'] ?? '',
 				categoryIds: idList(raw.categoryIds),
 				productIds: idList(raw.productIds),
-				faqId: this.faq?.faqId,
+				id: this.faq?.id,
 			})
 			.pipe(takeUntil(this.destroy$))
 			.subscribe(() => void this.router.navigateByUrl('/faq'));

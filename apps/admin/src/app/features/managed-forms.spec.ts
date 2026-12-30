@@ -597,10 +597,10 @@ describe('FormFaq', () => {
 	});
 
 	it('fills from a saved question', () => {
-		const { page } = setup({ id: 1 }, [
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f0', title: 'Another question', description: 'Another answer' },
 			{
-				id: 1,
-				faqId: 'f1',
+				id: 'f1',
 				title: 'Q',
 				description: 'A',
 				scope: 'product',
@@ -617,13 +617,12 @@ describe('FormFaq', () => {
 		expect(page.selectedCategories()).toEqual(['c']);
 	});
 
-	it('fills the defaults for a sparse or missing row', () => {
-		expect(setup({ id: 1 }, [{ id: 1 }]).page.form.value).toMatchObject({
+	it('fills the defaults for a sparse row', () => {
+		expect(setup({ id: 'f1' }, [{ id: 'f1' }]).page.form.value).toMatchObject({
 			scope: 'global',
 			categoryIds: [],
 			productIds: [],
 		});
-		expect(setup({ id: 9 }, []).page.faq).toBeNull();
 	});
 
 	it('lists the categories once they are read', () => {
@@ -666,7 +665,7 @@ describe('FormFaq', () => {
 			descriptionBn: '',
 			categoryIds: ['c1', 'c2'],
 			productIds: [],
-			faqId: undefined,
+			id: undefined,
 		});
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq');
 	});
@@ -683,8 +682,8 @@ describe('FormFaq', () => {
 	});
 
 	it('keeps the Bengali text of a saved question', () => {
-		const { page } = setup({ id: 1 }, [
-			{ id: 1, title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
+		const { page } = setup({ id: 'f1' }, [
+			{ id: 'f1', title: 'Q', titleBn: 'Question', description: 'A', descriptionBn: 'R' },
 		]);
 		page.switchLanguage('bn');
 		expect(page.form.value).toMatchObject({ title: 'Question', description: 'R' });

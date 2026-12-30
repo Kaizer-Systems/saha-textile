@@ -19,8 +19,8 @@ vi.mock('@data-access/queries/faq.queries', () => ({
 		{
 			data: () => ({
 				data: [
-					{ faqId: 'faq_1', status: true },
-					{ faqId: 'faq_2', status: false },
+					{ id: 'faq_1', status: true },
+					{ id: 'faq_2', status: false },
 				],
 				total: 2,
 			}),
@@ -51,7 +51,7 @@ function render<T>(type: new (...args: never[]) => T, ids: string[], providers: 
 describe('lists filtered to one language’s missing text', () => {
 	it('FAQs: lists and counts only the questions still missing it', () => {
 		const faqs = render(Faq, ['faq_2'], [{ provide: FaqService, useValue: {} }]);
-		expect(faqs.tableConfig()).toMatchObject({ data: [{ faqId: 'faq_2', status: '0' }], total: 1 });
+		expect(faqs.tableConfig()).toMatchObject({ data: [{ id: 'faq_2', status: '0' }], total: 1 });
 	});
 
 	it('add-on templates: lists only the templates still missing it', () => {

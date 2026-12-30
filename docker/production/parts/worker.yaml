@@ -3,7 +3,8 @@
 services:
   worker:
     <<: *app
-    command: ['node', 'dist/worker.js']
+    # `--expose-gc`: before a paper that lacked memory is drawn once more, node clears away what is done with.
+    command: ['node', '--expose-gc', 'dist/worker.js']
     scale: 1
     # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
     # beside the shop or the API (all of them on its own server), shared by its copies.

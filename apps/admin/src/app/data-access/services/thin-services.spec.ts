@@ -240,19 +240,23 @@ describe('FaqService', () => {
 	it('maps each row for the table', async () => {
 		http.get.mockReturnValue(
 			of({
-				items: [row, { ...row, question: { en: 'Q' }, answer: { en: 'A', bn: 'উ' }, status: 'draft' }],
+				items: [
+					row,
+					{ ...row, id: 'f0', question: { en: 'Q' }, answer: { en: 'A', bn: 'উ' }, status: 'draft' },
+				],
 				total: 2,
 			}),
 		);
 		const page = await firstValueFrom(service().getFaqs({ page: 1 }));
 		expect(page.total).toBe(2);
-		expect(page.data[0]).toMatchObject({ id: 1, faqId: 'f1', titleBn: 'প্র', descriptionBn: '', status: true });
-		expect(page.data[1]).toMatchObject({ titleBn: '', descriptionBn: 'উ', status: false });
+		// Its own id, never its place: the place moves when another question is added or deleted.
+		expect(page.data[0]).toMatchObject({ id: 'f1', titleBn: 'প্র', descriptionBn: '', status: true });
+		expect(page.data[1]).toMatchObject({ id: 'f0', titleBn: '', descriptionBn: 'উ', status: false });
 	});
 
 	it('saves a full row', () => {
 		service().save({
-			faqId: 'f1',
+			id: 'f1',
 			title: 'Q',
 			description: 'A',
 			titleBn: 'প্র',
@@ -287,8 +291,6 @@ describe('FaqService', () => {
 	it('removes by id', () => {
 		service().remove('f 1');
 		expect(lastUrl(http.delete)).toMatch(/\/faq\/f%201$/);
-		service().remove(undefined);
-		expect(lastUrl(http.delete)).toMatch(/\/faq\/$/);
 	});
 });
 

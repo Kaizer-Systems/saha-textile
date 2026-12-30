@@ -28,6 +28,18 @@ const aclFor = (visibility: ObjectVisibility): SpacesObjectAcl => (visibility ==
 /** Spaces rejects presigned lifetimes beyond seven days; fail here rather than at upload. */
 const MAX_UPLOAD_EXPIRY_SECONDS = 604_800;
 
+/** A stream's bytes in one buffer; refused when it is not as long as it was said to be. */
+async function wholeOf(pieces: AsyncIterable<Uint8Array>, length: number): Promise<Uint8Array> {
+	const whole = new Uint8Array(length);
+	let filled = 0;
+	for await (const piece of pieces) {
+		whole.set(piece, filled);
+		filled += piece.byteLength;
+	}
+	if (filled < length) throw new Error(`cut short: ${filled} of ${length} bytes`);
+	return whole;
+}
+
 /**
  * DigitalOcean Spaces implementation of `StoragePort`.
  *
@@ -104,13 +116,17 @@ export class SpacesStorageAdapter implements StoragePort {
 		return { key: input.key, url: this.getUrl(input.key) };
 	}
 
-	/** Reads an object's bytes; the worker fetching an original to derive from. */
+	/**
+	 * Reads an object's bytes; the worker fetching an original to derive from. They go straight into one buffer of the length the
+	 * store names: collected in pieces and joined, an original of 100 MB would take twice that.
+	 */
 	async download(key: string): Promise<Uint8Array> {
 		assertValidStorageKey(key);
 		try {
 			const result = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
 			if (!result.Body) throw new Error('empty body');
-			return await result.Body.transformToByteArray();
+			if (!result.ContentLength) return await result.Body.transformToByteArray();
+			return await wholeOf(result.Body as unknown as AsyncIterable<Uint8Array>, result.ContentLength);
 		} catch (err) {
 			throw new SpacesStorageError(`Failed to download object "${key}"`, err);
 		}

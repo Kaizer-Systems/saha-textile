@@ -1397,11 +1397,51 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 27,
+			"rule": "service-state",
+			"symbol": "Room.taken",
+			"text": "private taken = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 29,
+			"rule": "service-state",
+			"symbol": "Room.large",
+			"text": "private large = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "Room.held",
+			"text": "private readonly held = { large: 0, all: 0 };",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "Room.waiting",
+			"text": "private readonly waiting: Array<{ bytes: number; enter: () => void }> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
 			"line": 35,
 			"rule": "service-state",
-			"symbol": "ChromiumDocumentRenderer.browser",
-			"text": "private browser: Promise<Browser> | null = null;",
+			"symbol": "ChromiumDocumentRenderer.opened",
+			"text": "private opened: Promise<Opened> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
@@ -1437,13 +1477,13 @@
 			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
-			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
-			"line": 116,
+			"file": "packages/adapters-pdf-chromium/src/memory-watch.ts",
+			"line": 25,
 			"rule": "service-state",
-			"symbol": "ChromiumDocumentRenderer.groups",
-			"text": "private groups: readonly number[] = [];",
+			"symbol": "MemoryWatch.drawn",
+			"text": "private drawn = 0;",
 			"fix": "F-SIGNAL",
-			"reason": "the processes of this copy’s own browser, so that this copy can end them; per copy by nature",
+			"reason": "how many documents this copy's own browser draws now, for the thread that watches this container's memory; per copy by nature",
 			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
@@ -1461,9 +1501,9 @@
 			"line": 251,
 			"rule": "timer",
 			"symbol": "ChromiumDocumentRenderer.within",
-			"text": "looking = setInterval(() => {",
+			"text": "const asking = setInterval(() => (beside ||= others()), LOOK_EVERY_MS);",
 			"fix": "F-LEASE",
-			"reason": "looks at this container’s own memory while this copy draws one document, cleared when the drawing ends",
+			"reason": "asks this copy's own jobs whether one runs beside the document it draws, cleared when the drawing ends",
 			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{

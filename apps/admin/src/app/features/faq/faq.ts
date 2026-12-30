@@ -64,14 +64,14 @@ export class Faq {
 				...config,
 				// The shared table draws a switch on only for the text '1'.
 				data: faq
-					? keepMissing(faq.data, this.missing.ids(), (row) => String(row.faqId)).map((row) => ({
+					? keepMissing(faq.data, this.missing.ids(), (row) => row.id).map((row) => ({
 							...row,
 							status: (row.status ? '1' : '0') as unknown as boolean,
 						}))
 					: [],
 				total: faq
 					? this.missing.ids()
-						? keepMissing(faq.data, this.missing.ids(), (row) => String(row.faqId)).length
+						? keepMissing(faq.data, this.missing.ids(), (row) => row.id).length
 						: faq.total
 					: 0,
 			}));
@@ -86,7 +86,7 @@ export class Faq {
 		if (action.actionToPerform == 'edit') this.edit(action.data as IFaq);
 		else if (action.actionToPerform == 'status') this.status(action.data as IFaq);
 		else if (action.actionToPerform == 'delete') this.delete(action.data as IFaq);
-		else if (action.actionToPerform == 'deleteAll') this.deleteAll(action.data as number[]);
+		else if (action.actionToPerform == 'deleteAll') this.deleteAll(action.data as string[]);
 	}
 
 	edit(data: IFaq) {
@@ -101,11 +101,10 @@ export class Faq {
 	}
 
 	delete(data: IFaq) {
-		this.faqService.remove(data.faqId).subscribe(() => void this.faqsQuery.refetch());
+		this.faqService.remove(data.id).subscribe(() => void this.faqsQuery.refetch());
 	}
 
-	deleteAll(ids: number[]) {
-		const rows = (this.tableConfig().data as IFaq[]).filter((row) => ids.includes(Number(row.id)));
-		forkJoin(rows.map((row) => this.faqService.remove(row.faqId))).subscribe(() => void this.faqsQuery.refetch());
+	deleteAll(ids: string[]) {
+		forkJoin(ids.map((id) => this.faqService.remove(id))).subscribe(() => void this.faqsQuery.refetch());
 	}
 }

@@ -7,6 +7,7 @@ import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import type { ProductRights } from '../src/catalog/product-rights';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 /**
  * What a save of the catalogue refuses, and what else moves with it: prices and the live state for someone without the
@@ -103,11 +104,13 @@ interface Shelf {
 function shop(shelf: Shelf = {}) {
 	let stored = shelf.product ?? product();
 	const templates = new Set(shelf.templates ?? []);
+	const save = vi.fn(async (saved: Product) => (stored = saved));
 	const products = {
 		findById: vi.fn(async (id: string) => (id === stored.id ? stored : null)),
 		findBySlug: vi.fn(async (slug: string) => (slug === stored.slug ? stored : null)),
 		list: vi.fn(async (_query: Record<string, unknown>) => ({ items: [], total: 0, page: 1, pageSize: 20 })),
-		save: vi.fn(async (saved: Product) => (stored = saved)),
+		save,
+		change: changeThrough(save),
 	};
 	const variants = {
 		listForProduct: vi.fn(async () => shelf.variants ?? [variant('var_a')]),
@@ -379,16 +382,18 @@ describe('a set in the builder', () => {
 		const catalog = {
 			getProduct: async () => set,
 			record: vi.fn(async () => undefined),
-			syncSearch: vi.fn(async () => undefined),
+			syncSaved: vi.fn(async () => undefined),
 			inTransaction: async (write: () => Promise<void>) => write(),
 			askForSets: vi.fn(async () => undefined),
 			mainCategoryOf: async () => ({ hsnCode: '5007' }),
 			hasAddonTemplate: vi.fn(async (_code: string) => false),
 		};
-		const products = { save: vi.fn(async (saved: unknown) => saved) };
+		const save = vi.fn(async (saved: unknown) => saved);
+		const products = { save, change: changeThrough(save) };
 		const bundles = {
 			findByProductId: async () => bundle,
 			save: vi.fn(async (saved: unknown) => saved),
+			putLive: vi.fn(async () => undefined),
 		};
 		const image = { derivatives: ['thumb', 'card', 'gallery'].map((role) => ({ role })), text: { alt: both } };
 		const service = new ProductBuilderService(
@@ -405,7 +410,7 @@ describe('a set in the builder', () => {
 	it('goes on the shop beside a product that is live already, which is not written or recorded again', async () => {
 		const { service, catalog, products, bundles } = builder(kit(), { id: 'bnd_1', status: 'draft' });
 		expect(await service.goLive('bridal-set', 'adm_1')).toEqual({ live: true, gaps: [] });
-		expect(bundles.save).toHaveBeenCalledWith({ id: 'bnd_1', status: 'live' });
+		expect(bundles.putLive).toHaveBeenCalledWith('bnd_1', undefined);
 		expect(catalog.askForSets).toHaveBeenCalledWith('prd_set');
 		expect(products.save).not.toHaveBeenCalled();
 		expect(catalog.record).not.toHaveBeenCalled();
@@ -523,7 +528,11 @@ describe('categories and attributes', () => {
 				save: async (saved: unknown) => saved,
 			} as never,
 			attributes as never,
-			{ list: async () => ({ items: [], total: 0 }), listByMainCategory: async () => [] } as never,
+			{
+				list: async () => ({ items: [], total: 0 }),
+				listByMainCategory: async () => [],
+				renameOption: async () => undefined,
+			} as never,
 			{} as never,
 			null,
 			null,

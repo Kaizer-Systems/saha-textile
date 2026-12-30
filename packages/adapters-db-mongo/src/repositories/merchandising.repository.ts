@@ -285,6 +285,14 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 		return bundle;
 	}
 
+	async putLive(bundleId: string, context?: TransactionContext): Promise<void> {
+		await ProductBundleModel.updateOne(
+			{ _id: bundleId },
+			{ $set: { status: 'live' } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null> {
 		const doc = await ProductBundleModel.findOne({ productId }).lean<ProductBundleDoc>().exec();
 		return doc ? { bundle: toBundle(doc), stockRevision: doc.stockRevision ?? 0 } : null;

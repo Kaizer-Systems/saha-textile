@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
+import { changeThrough } from './change-through';
 
 type Row = z.output<typeof Product>;
 type VariantRow = z.output<typeof ProductVariant>;
@@ -95,6 +96,7 @@ const build = (options: Options = {}) => {
 		targetPath?: string;
 		statusCode: number;
 	}>;
+	const save = vi.fn(async (saved: unknown) => saved);
 	const products = {
 		findById: vi.fn(async (id: string) =>
 			row && id === row.id ? row : ((options.others ?? []).find((other) => other.id === id) ?? null),
@@ -104,7 +106,8 @@ const build = (options: Options = {}) => {
 			const items = [...(row ? [row] : []), ...(options.others ?? [])];
 			return { items, total: items.length, page: 1, pageSize: 20 };
 		}),
-		save: vi.fn(async (saved: unknown) => saved),
+		save,
+		change: changeThrough(save),
 		deleteById: vi.fn(async () => undefined),
 	};
 	const categories = {

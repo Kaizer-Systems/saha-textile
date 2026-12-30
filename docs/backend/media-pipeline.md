@@ -317,7 +317,7 @@ The shop shows YouTube video; it hosts no video of its own.
 
 - **The channel feed.** `refreshYouTubeFeed` reads the channel's newest uploads through `YouTubePort` and stores the 24 newest videos and 12 newest Shorts in site settings (`youtube.feed`). Private and non-embeddable uploads are left out. A failed fetch keeps the previous list and records the error for the settings screen.
 - **Our own pictures.** After each refresh `copyYouTubePosters` renders each video's picture to WebP (960 × 540, or 540 × 960 for a Short) at `youtube/{videoId}-{hash8}.webp`. A changed picture gets a new key; keys that fall out of use are deleted and purged.
-- **Product videos.** A product's videos are YouTube ids, checked when they are added (`POST /admin/youtube/validate`). The weekly `product-videos-check` asks YouTube about every one: a video that stopped playing gets `unavailableSince`, which hides it on the product page, and one that plays again is cleared.
+- **Product videos.** A product's videos are YouTube ids, checked when they are added (`POST /admin/youtube/validate`). The weekly `product-videos-check` asks YouTube about every one: a video that stopped playing gets `unavailableSince`, which hides it on the product page, and one that plays again is cleared. Nothing else of the product is written (`markVideos`).
 - **Routes.** `GET /storefront/youtube/rail` (the rail for a placement) and `GET /storefront/youtube/videos` (everything the `/videos` page shows) are public; the admin's settings, status and **Refresh now** are under `/admin/youtube`.
 
 Without `YOUTUBE_API_KEY` the refresh and the check are skipped and say so in the log.

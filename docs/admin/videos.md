@@ -100,7 +100,7 @@ A product carries up to five videos, long videos and Shorts together, each once,
 
 ### The weekly check
 
-Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only products whose stamps changed are saved.
+Every Monday at 04:30 India time the worker job `product-videos-check` asks YouTube about every video on every product, 50 at a time. A video YouTube does not play any more (made private, deleted, or embedding switched off) is stamped with the day it was found. The shop then leaves it out of the product page, and the form shows it with the badge `No longer on YouTube`. A video that plays again loses the stamp and returns. Only the stamps are written, so whatever is saved to a product while YouTube answers stays.
 
 ### On the product page
 

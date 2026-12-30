@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 const both = { en: 'Text', bn: 'Texte' };
 const product = (over: Record<string, unknown> = {}) =>
@@ -40,17 +41,19 @@ function build(rows: Product[], options: Options = {}) {
 			return found;
 		}),
 		record: vi.fn(async () => undefined),
-		syncSearch: vi.fn(async () => undefined),
+		syncSaved: vi.fn(async () => undefined),
 		inTransaction: vi.fn(async (write: () => Promise<void>) => write()),
 		askForSets: vi.fn(async () => undefined),
 		productFaq: vi.fn(async () => []),
 		// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
 		mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
 	};
+	const save = vi.fn(async (row: unknown) => row);
 	const products = {
 		findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
-		save: vi.fn(async (row: unknown) => row),
+		save,
+		change: changeThrough(save),
 		list: vi.fn(async (query: Record<string, unknown>) => ({ items: options.listed?.(query) ?? [] })),
 	};
 	const variants = {
@@ -67,6 +70,7 @@ function build(rows: Product[], options: Options = {}) {
 		findByProductId: vi.fn(async (): Promise<unknown> => null),
 		isBundleProduct: vi.fn(async () => false),
 		save: vi.fn(async (row: unknown) => row),
+		putLive: vi.fn(async () => undefined),
 	};
 	const methods =
 		options.methods === 'missing'
@@ -152,7 +156,8 @@ describe('product builder: bundles', () => {
 		const draft = build([kit()]);
 		draft.bundles.findByProductId.mockResolvedValueOnce({ id: 'bnd_1', status: 'draft' });
 		expect(await draft.service.goLive('kit', 'adm_1')).toEqual({ live: true, gaps: [] });
-		expect(draft.bundles.save).toHaveBeenCalledWith({ id: 'bnd_1', status: 'live' });
+		// Its status alone: the levels and the price somebody is saving stay theirs.
+		expect(draft.bundles.putLive).toHaveBeenCalledWith('bnd_1', undefined);
 		// The product, its set and the request for the sets it reaches, in one transaction.
 		expect(draft.catalog.inTransaction).toHaveBeenCalledOnce();
 		expect(draft.catalog.askForSets).toHaveBeenCalledWith('prd_b');
@@ -160,12 +165,12 @@ describe('product builder: bundles', () => {
 		const live = build([kit({ status: 'live' })]);
 		live.bundles.findByProductId.mockResolvedValueOnce({ id: 'bnd_1', status: 'live' });
 		await live.service.goLive('kit', null);
-		expect(live.bundles.save).not.toHaveBeenCalled();
+		expect(live.bundles.putLive).not.toHaveBeenCalled();
 		expect(live.catalog.askForSets).not.toHaveBeenCalled();
 
 		const none = build([kit({ status: 'live' })]);
 		await none.service.goLive('kit', null);
-		expect(none.bundles.save).not.toHaveBeenCalled();
+		expect(none.bundles.putLive).not.toHaveBeenCalled();
 
 		const off = build([kit()], { bundles: false });
 		expect((await off.service.goLive('kit', null)).live).toBe(true);

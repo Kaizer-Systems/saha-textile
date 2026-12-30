@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
+import { changeThrough } from './change-through';
 
 /**
  * Back in stock on every stock move (owner, 2026-12-05): any move that makes a sold-out product buyable again starts
@@ -57,7 +58,7 @@ function setup(o: { product?: Row | null; rows?: Row[]; moveFails?: Error } = {}
 				calls.push('product');
 				return product;
 			},
-			save: async (next: Row) => void saved.push(next),
+			change: changeThrough((next: Row) => saved.push(next)),
 		} as never,
 		{
 			listForProduct: async () => {

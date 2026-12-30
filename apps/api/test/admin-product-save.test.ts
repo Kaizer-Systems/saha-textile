@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
+import { changeThrough } from './change-through';
 
 type Variant = z.output<typeof ProductVariant>;
 type ProductRow = z.output<typeof Product>;
@@ -52,7 +53,7 @@ function harness(start: ProductRow = product(), faqs: unknown = null) {
 				return product({ id: 'prd_draft', slug, status: 'draft' });
 			return null;
 		},
-		save: async (row: ProductRow) => (saved = row),
+		change: changeThrough((row: ProductRow) => (saved = row)),
 	};
 	const variantRepo = {
 		listForProduct: async () => [...variants.values()],

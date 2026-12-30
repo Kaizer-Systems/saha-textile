@@ -52,7 +52,6 @@ interface Options {
 	/** The SKUs the second look-up (inside the post) no longer finds. */
 	goneOnPost?: string[];
 	moveFails?: unknown;
-	products?: Record<string, Row | null>;
 	loads?: Row[];
 }
 
@@ -61,7 +60,7 @@ function setup(o: Options = {}) {
 	const moves: Row[] = [];
 	const saved: Row[] = [];
 	const audit: { action: string; text: string }[] = [];
-	const productSaves: Row[] = [];
+	const received: unknown[] = [];
 	const numbered: unknown[] = [];
 	const starts = [...(o.starts ?? [START])];
 	const turns: unknown[] = [];
@@ -115,9 +114,7 @@ function setup(o: Options = {}) {
 			names: async () => new Map([['adm_a', 'Asha']]),
 		} as never,
 		{
-			findById: async (id: string) =>
-				o.products && id in o.products ? o.products[id] : { id, lifetimeUnitsReceived: 1, backInStockAt: null },
-			save: async (product: Row) => void productSaves.push(product),
+			addReceived: async (id: string, units: number, context: object) => void received.push([id, units, context]),
 		} as never,
 		{
 			start: async () => (starts.length > 1 ? starts.shift() : starts[0]),
@@ -125,7 +122,7 @@ function setup(o: Options = {}) {
 		} as never,
 		dayChecks({ now: KEYED }),
 	);
-	return { service, layers, moves, saved, audit, productSaves, numbered, turns };
+	return { service, layers, moves, saved, audit, received, numbered, turns };
 }
 
 async function codeOf(work: Promise<unknown>): Promise<{ code: string; message: string }> {
@@ -239,9 +236,7 @@ describe('opening stock (o01)', () => {
 	});
 
 	it('posts layers, ledger rows, the record and the audit line, and counts the units as received', async () => {
-		const { service, layers, moves, saved, audit, productSaves, numbered } = setup({
-			products: { p3: null },
-		});
+		const { service, layers, moves, saved, audit, received, numbered } = setup();
 		const load = await service.post(
 			[
 				rowOf(),
@@ -290,21 +285,21 @@ describe('opening stock (o01)', () => {
 		expect(audit[0]?.text).toBe(
 			`Asha posted opening stock ${load.number}: 4 SKUs, 6 pieces and 12.5 m, ₹7,175 at cost.`,
 		);
-		// Two rows of one product add up; metres count in tenths; a product gone meanwhile is skipped.
-		expect(productSaves.map((product) => [product['id'], product['lifetimeUnitsReceived']])).toEqual([
-			['p1', 1 + 5],
-			['p2', 1 + 125],
+		// Two rows of one product add up, and metres count in tenths; added in the load's own step.
+		expect(received).toEqual([
+			['p1', 5, {}],
+			['p2', 125, {}],
+			['p3', 1, {}],
 		]);
-		expect(productSaves.every((product) => product['backInStockAt'] === null)).toBe(true);
 	});
 
 	it('refuses a SKU that left the catalogue between the check and the post', async () => {
-		const { service, productSaves } = setup({ goneOnPost: ['SAR-1'] });
+		const { service, received } = setup({ goneOnPost: ['SAR-1'] });
 		expect(await codeOf(service.post([rowOf()], 'key-5', 'adm_a'))).toEqual({
 			code: 'unknown_sku',
 			message: 'SAR-1 is not in the catalogue.',
 		});
-		expect(productSaves).toEqual([]);
+		expect(received).toEqual([]);
 	});
 
 	it('turns a stock race and a second load of the same SKU into refusals, and passes anything else on', async () => {

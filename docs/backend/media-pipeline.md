@@ -4,7 +4,7 @@ wide: true
 description: How a picture travels from a browser to the CDN - direct uploads to Spaces behind StoragePort, the worker that makes every size, image profiles and versions, focal points, swatch cuts, Replace, Trash and purge, the nightly checks and the YouTube video feed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-30'
+last_verified: '2026-12-31'
 search_keywords: media pipeline upload presign Spaces StoragePort CDN original derivative role size ladder image profile version fill focal point swatch cut Replace reprocess Trash purge garbage collection kept files nightly Spaces check safety net sharp worker BullMQ review photo email picture YouTube feed poster video
 source_of_truth:
     - packages/core-domain/src/media
@@ -21,6 +21,7 @@ source_of_truth:
     - packages/contracts/src/media-library.ts
     - apps/api/src/media
     - apps/api/src/worker/media-worker.ts
+    - apps/api/src/worker/room-for-photos.ts
 ---
 
 # Media pipeline
@@ -174,6 +175,14 @@ Stretching is never done.
 ### How one size is rendered
 
 The sharp adapter turns the photo upright from its EXIF orientation and then drops all metadata, so no location or camera detail reaches a public address. It converts through the embedded colour profile to sRGB, flattens transparency onto white (a logo keeps its transparency), resizes, and sharpens lightly after resizing. It refuses to decode more than 50 megapixels. Types the image library cannot read by itself (JPEG XL, JPEG 2000, BMP, ICO, PSD) are decoded once per job by the adapter's extra decoders, and an SVG is drawn 4096 px on its long edge.
+
+### How many photos at once
+
+A worker holds `MEDIA_WORKER_CONCURRENCY` media jobs at a time, and a photo in hand is made once it fits in the memory beside those being made (`photosThatFit` in `room-for-photos.ts`). What it takes is worked out before it is opened: the file's own size, and 8 bytes for each of its pixels. That is the most any kind needs: a JPEG written in passes ("progressive") is unpacked whole. A photo whose pixels aren't known counts as one of 50 megapixels.
+
+The room is the container's memory less 200 MB for the programs' own files and 260 MB for the worker itself, so 564 MB on a worker of 1 GB. Two ordinary photos of 12 megapixels (about 110 MB each) are made side by side there, and one of 50 megapixels and 100 MB (about 480 MB) by itself. Photos go in the order they came. One that takes more than the whole room is made alone. Where the container has no memory limit, as on a developer's Mac, nothing waits.
+
+This covers the first making, Reprocess, Replace and a swatch cut, which opens the photo it is cut from. The image library keeps no unpacked picture from one file to the next (`sharp.cache(false)`), and the original is read from storage into one buffer of its size.
 
 ### Image profiles and versions
 
@@ -340,15 +349,15 @@ A keyed job folds a second request into the one waiting or running. A finished j
 
 ## Settings
 
-| Setting                                        | Read by     | Meaning                                                                             |
-| ---------------------------------------------- | ----------- | ----------------------------------------------------------------------------------- |
-| `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET` | API, worker | The bucket and its key. All three or none; the worker does not start without them   |
-| `SPACES_REGION`, `SPACES_ENDPOINT`             | API, worker | The region and its endpoint, without the bucket                                     |
-| `SPACES_CDN_URL`                               | API, worker | The CDN address, with the bucket. A deployed server needs it, as an `https` address |
-| `MEDIA_WORKER_CONCURRENCY`                     | Worker      | Jobs one worker copy runs at once, 1 to 8 (default 2)                               |
-| `MEDIA_GC_LIVE`                                | Worker      | `true` lets the garbage collection delete                                           |
-| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | Worker      | Both or neither; without them purges are logged only                                |
-| `YOUTUBE_API_KEY`                              | API, worker | The YouTube Data API key                                                            |
+| Setting                                        | Read by     | Meaning                                                                                   |
+| ---------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
+| `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET` | API, worker | The bucket and its key. All three or none; the worker does not start without them         |
+| `SPACES_REGION`, `SPACES_ENDPOINT`             | API, worker | The region and its endpoint, without the bucket                                           |
+| `SPACES_CDN_URL`                               | API, worker | The CDN address, with the bucket. A deployed server needs it, as an `https` address       |
+| `MEDIA_WORKER_CONCURRENCY`                     | Worker      | Jobs one worker copy holds at once, 1 to 8 (default 2); photos among them wait for memory |
+| `MEDIA_GC_LIVE`                                | Worker      | `true` lets the garbage collection delete                                                 |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN` | Worker      | Both or neither; without them purges are logged only                                      |
+| `YOUTUBE_API_KEY`                              | API, worker | The YouTube Data API key                                                                  |
 
 ## Permissions
 

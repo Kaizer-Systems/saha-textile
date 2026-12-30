@@ -74,7 +74,7 @@ export interface GeneralLedgerRepository {
 	 * special meaning: "every location" is said in so many words and an empty list reads nothing (audit IB-1: an
 	 * empty list read as "no filter" showed every location's ledger to a person with none).
 	 */
-	balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number>;
+	balanceBefore(ledgerId: string, day: string, locations: PlaceSet, context?: TransactionContext): Promise<number>;
 	statementLines(ledgerId: string, from: string, to: string, locations: PlaceSet): Promise<StatementLine[]>;
 	/** Debit minus credit of every ledger up to and including a day (Q1 balances), at a set of locations. */
 	/** Year-closing entries (T3) never count here, so every report reads a closed year as it was. */

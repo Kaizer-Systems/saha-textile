@@ -258,8 +258,8 @@ export class CashService implements OnModuleInit {
 	}
 
 	/** The box's ledger balance: what the books say is in it. */
-	async bookOf(box: CashBox): Promise<number> {
-		return this.books.balanceBefore(box.ledgerId, '9999-12-31', EVERY_PLACE);
+	async bookOf(box: CashBox, context?: TransactionContext): Promise<number> {
+		return this.books.balanceBefore(box.ledgerId, '9999-12-31', EVERY_PLACE, context);
 	}
 
 	/** The differences of a box nobody has settled yet, each with what late entries left of it. */
@@ -271,12 +271,16 @@ export class CashService implements OnModuleInit {
 		}));
 	}
 
-	/** What should physically be in the box now: the books, less every difference still carried. */
+	/**
+	 * What should physically be in the box now: the books, less every difference still carried. Both are read in the
+	 * caller's step, one after the other: settling a difference moves both, and read apart it would count twice.
+	 */
 	async expectedNow(
 		box: CashBox,
 		context?: TransactionContext,
 	): Promise<{ expected: number; carried: CarriedDifference[] }> {
-		const [book, carried] = await Promise.all([this.bookOf(box), this.carriedFor(box, context)]);
+		const book = await this.bookOf(box, context);
+		const carried = await this.carriedFor(box, context);
 		return { expected: expectedInBox(book, carried), carried };
 	}
 

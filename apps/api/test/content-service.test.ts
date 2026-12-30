@@ -151,7 +151,9 @@ describe('product questions', () => {
 
 	it('refuses to take a question it cannot store', async () => {
 		await expect(build({ withAll: false }).service.ask(ask, null)).rejects.toThrow('Questions are unavailable');
-		await expect(build({ found: null }).service.ask(ask, null)).rejects.toThrow('Product not found');
+		await expect(build({ found: null }).service.ask(ask, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
 	});
 
 	it('stores a new question, and answers a repeat with the first row', async () => {
@@ -195,8 +197,12 @@ describe('product questions', () => {
 		await service.removeQuestion('q1', null);
 		expect(questions.deleteById).toHaveBeenCalledWith('q1');
 		expect(audit.append).toHaveBeenCalledTimes(2);
-		await expect(service.reject('missing', 'a')).rejects.toThrow('Question not found');
-		await expect(build({ withAll: false }).service.removeQuestion('q1', 'a')).rejects.toThrow('Question not found');
+		await expect(service.reject('missing', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
+		await expect(build({ withAll: false }).service.removeQuestion('q1', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
 	});
 
 	it('does not email again when an answer is corrected', async () => {
@@ -210,7 +216,9 @@ describe('product questions', () => {
 			'Questions are unavailable',
 		);
 		await expect(build().service.answer('q1', 'Yes', null)).rejects.toThrow('Sign in to answer');
-		await expect(build({ saved: null }).service.answer('q1', 'Yes', 'a')).rejects.toThrow('Question not found');
+		await expect(build({ saved: null }).service.answer('q1', 'Yes', 'a')).rejects.toMatchObject({
+			response: { issues: [{ code: 'question_not_found' }] },
+		});
 	});
 
 	it('emails the asker once', async () => {

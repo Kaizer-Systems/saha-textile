@@ -15,6 +15,7 @@ import { MediaModal } from './media-modal';
 /** "Insert media": pictures from the library, or new ones uploaded in the admin's language. */
 
 const words = {
+	loader_upload_failed: 'The file could not be uploaded.',
 	media_upload_limit: 'Up to 5 files at a time',
 	media_upload_letterboxed: '{{name}} was given a white border',
 	media_upload_unfinished: 'its processing did not finish',
@@ -114,7 +115,9 @@ describe('Insert media', () => {
 			.mockResolvedValueOnce({ state: 'ready', warnings: ['aspect_off_target'] })
 			.mockResolvedValueOnce({ state: 'failed', error: 'too small', warnings: [] })
 			.mockResolvedValueOnce({ state: 'processing', error: null, warnings: [] })
-			.mockRejectedValueOnce({ error: { message: 'not a picture' } })
+			.mockRejectedValueOnce({
+				error: { error: { code: 'validation_failed', issues: [{ code: 'x', message: 'not a picture' }] } },
+			})
 			.mockRejectedValueOnce(new Error('no network'));
 		const nav = tabs();
 		await c.addMedia(nav as never);
@@ -125,7 +128,7 @@ describe('Insert media', () => {
 			'small: too small',
 			'slow: its processing did not finish',
 			'refused: not a picture',
-			'offline: no network',
+			'offline: The file could not be uploaded.',
 		]);
 		expect(notifier.showSuccess.mock.calls.flat()).toEqual(['pallu was given a white border', '2 ready']);
 		expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['attachments'] });

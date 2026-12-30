@@ -19,6 +19,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { CountryOffer } from '../countries/country-offer';
 import { contactChangeWarnings } from '../storefront/contact-change-warnings';
@@ -113,7 +114,8 @@ export class CustomerLifecycleService {
 		actor: LifecycleActor,
 	): Promise<Customer> {
 		const before = await this.customers.findById(customerId);
-		if (!before || before.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!before || before.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 
 		const email = wanted.email?.trim().toLowerCase();
 		const phone = wanted.phone?.trim();
@@ -133,7 +135,9 @@ export class CustomerLifecycleService {
 		if (change.email) {
 			const holder = await this.customers.findByEmail(change.email.to);
 			if (holder && holder.id !== customerId) {
-				throw new ConflictException('A customer with that email already exists');
+				throw new ConflictException(
+					codedRefusal('customer_identifier_taken', 'A customer with that email already exists', 'email'),
+				);
 			}
 		}
 
@@ -170,7 +174,8 @@ export class CustomerLifecycleService {
 		}
 		if (!after) {
 			const current = await this.customers.findById(customerId);
-			if (!current || current.status === 'deleted') throw new NotFoundException('Customer not found');
+			if (!current || current.status === 'deleted')
+				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 			return current;
 		}
 
@@ -201,13 +206,14 @@ export class CustomerLifecycleService {
 
 	async softDelete(customerId: string, actor: LifecycleActor): Promise<Customer> {
 		const before = await this.customers.findById(customerId);
-		if (!before || before.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!before || before.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 
 		const at = new Date().toISOString();
 		const { deleted, released } = await this.transactions.withTransaction(async (context) => {
 			const row = await this.customers.softDelete(customerId, at);
 			// Lost a race with another delete: nothing was changed, so nothing is released.
-			if (!row) throw new NotFoundException('Customer not found');
+			if (!row) throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 
 			const links = await this.identities.releaseForSubject('customer', customerId, OAuthProvider.options);
 			await this.audit.append(
@@ -250,7 +256,10 @@ export class CustomerLifecycleService {
 	 */
 	async restore(customerId: string, actor: LifecycleActor): Promise<Customer> {
 		const before = await this.customers.findById(customerId);
-		if (!before || before.status !== 'deleted') throw new NotFoundException('Deleted customer not found');
+		if (!before || before.status !== 'deleted')
+			throw new NotFoundException(
+				codedRefusal('deleted_customer_not_found', 'Deleted customer not found', 'customer'),
+			);
 
 		// The courtesy check: a clear answer before any write. The unique index below is still the
 		// arbiter, because somebody can sign up with the address between this read and the write.
@@ -261,7 +270,10 @@ export class CustomerLifecycleService {
 		try {
 			return await this.transactions.withTransaction(async (context) => {
 				const restored = await this.customers.restore(customerId);
-				if (!restored) throw new NotFoundException('Deleted customer not found');
+				if (!restored)
+					throw new NotFoundException(
+						codedRefusal('deleted_customer_not_found', 'Deleted customer not found', 'customer'),
+					);
 				await this.audit.append(
 					this.entry(actor, customerId, 'customer.restore', 'warn', at, [
 						{ field: 'status', before: 'deleted', after: restored.status },
@@ -349,9 +361,10 @@ function sameNumber(sent: string, held: string | null): boolean {
 }
 
 function identifierTaken(field: 'email' | 'phone') {
-	return domainRefusal(
-		'customer_identifier_taken',
+	const reason =
 		`This customer's ${field} now belongs to another customer, so it can't be restored. ` +
-			`Change the ${field} on that account first.`,
-	);
+		`Change the ${field} on that account first.`;
+	return field === 'email'
+		? domainRefusal('customer_restore_email_taken', reason)
+		: domainRefusal('customer_restore_phone_taken', reason);
 }

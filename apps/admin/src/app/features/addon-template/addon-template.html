@@ -97,7 +97,7 @@
 					<input
 						class="form-control"
 						type="number"
-						[placeholder]="'min' | transloco"
+						[placeholder]="'minimum' | transloco"
 						[value]="row.min ?? ''"
 						(change)="setLimit(index, 'min', $any($event.target).value)"
 					/>
@@ -106,7 +106,7 @@
 					<input
 						class="form-control"
 						type="number"
-						[placeholder]="'max' | transloco"
+						[placeholder]="'maximum' | transloco"
 						[value]="row.max ?? ''"
 						(change)="setLimit(index, 'max', $any($event.target).value)"
 					/>

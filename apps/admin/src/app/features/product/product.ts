@@ -19,6 +19,7 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductBulkAction, ProductService } from '@data-access/services/product.service';
@@ -317,7 +318,10 @@ export class Product {
 		}
 		this.products.bulk('take-off', [data.id], false).subscribe({
 			next: (result) => this.report('take-off', result),
-			error: () => this.notifier.showError(this.transloco.translate('bulk_failed')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bulk_failed'));
+			},
 		});
 	}
 
@@ -327,8 +331,8 @@ export class Product {
 		let plan: ProductBulkResult;
 		try {
 			plan = await firstValueFrom(this.products.bulk(action, ids, true));
-		} catch {
-			this.notifier.showError(this.transloco.translate('bulk_failed'));
+		} catch (error) {
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bulk_failed'));
 			return;
 		}
 		const targets =

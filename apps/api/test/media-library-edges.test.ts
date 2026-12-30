@@ -668,11 +668,13 @@ describe('uploads: the remaining cases', () => {
 			byteSize: 10,
 			folderId: null,
 		});
-		await expect(h.service.finalizeFile('adm_2', pdf.assetId, NOW, 'up_1')).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(h.service.finalizeFile('adm_2', pdf.assetId, NOW, 'up_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		const picture = await h.service.presignFile('adm_1', photo(null));
-		await expect(h.service.finalizeFile('adm_2', picture.assetId)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.finalizeFile('adm_2', picture.assetId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 	});
 
 	it('puts a photo in line once when its upload is finished twice at one moment', async () => {

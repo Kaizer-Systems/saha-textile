@@ -202,7 +202,8 @@ export class CountriesNotOfferedService {
 	}
 }
 
-const notListed = () => new NotFoundException('This country is not on the list');
+const notListed = () =>
+	new NotFoundException(codedRefusal('country_not_listed', 'This country is not on the list', 'code'));
 
 const refusal = (code: string, message: string, country: GeoCountry) =>
 	new BadRequestException(codedRefusal(code, message, 'code', { country: country.name, countryCode: country.code }));

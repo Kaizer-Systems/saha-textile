@@ -7,6 +7,7 @@ import {
 	isRetryable,
 	isUnauthorized,
 	isUnrecoverableRefusal,
+	readApiErrorCode,
 	readApiErrorMessage,
 	readRefusalReason,
 	toTransportFailure,
@@ -287,6 +288,28 @@ describe('readApiErrorMessage', () => {
 		expect(readApiErrorMessage('boom')).toBeNull();
 		expect(readApiErrorMessage({ error: 'boom' })).toBeNull();
 		expect(readApiErrorMessage({ error: { error: { error: { code: 'x', message: 'too deep' } } } })).toBeNull();
+	});
+});
+
+describe('readApiErrorCode', () => {
+	it('names the kind of a failure that gives no reason', () => {
+		const forbidden = { code: 'forbidden', message: 'You do not have access to this resource.', issues: [] };
+		expect(readApiErrorCode({ status: 403, error: { error: forbidden } })).toBe('forbidden');
+		expect(readApiErrorCode({ code: 'rate_limited', message: 'Too many requests.' })).toBe('rate_limited');
+	});
+
+	it('leaves a failure that lists an issue to its own words', () => {
+		const issue = { path: ['tag'], message: 'No such tag', code: 'blog_tag_not_found' };
+		expect(
+			readApiErrorCode({ error: { error: { code: 'validation_failed', message: 'x', issues: [issue] } } }),
+		).toBeNull();
+	});
+
+	it('says nothing for a failure that is not our API’s', () => {
+		expect(readApiErrorCode(null)).toBeNull();
+		expect(readApiErrorCode('boom')).toBeNull();
+		expect(readApiErrorCode({ code: 'ECONNREFUSED', error: 'boom' })).toBeNull();
+		expect(readApiErrorCode({ error: { error: { error: { code: 'forbidden' } } } })).toBeNull();
 	});
 });
 

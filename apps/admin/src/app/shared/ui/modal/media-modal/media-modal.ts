@@ -18,6 +18,7 @@ import { NgxDropzoneChangeEvent, NgxDropzoneModule } from 'ngx-dropzone';
 
 import { MediaUploadService } from '@core/media/media-upload.service';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
@@ -48,6 +49,7 @@ import type { MediaPurpose } from '@core/media/media.gateway';
 export class MediaModal {
 	private notificationService = inject(NotificationService);
 	private transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private modalService = inject(NgbModal);
 	private uploads = inject(MediaUploadService);
 	private queryClient = inject(QueryClient);
@@ -140,7 +142,7 @@ export class MediaModal {
 					);
 				}
 			} catch (error) {
-				const message = (error as { error?: { message?: string } }).error?.message ?? (error as Error).message;
+				const message = this.errors.getClientErrorMessage(error, 'loader_upload_failed');
 				this.notificationService.showError(`${file.name}: ${message}`);
 			}
 		}

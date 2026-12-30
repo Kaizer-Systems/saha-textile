@@ -4,11 +4,11 @@ import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoService } from '@jsverse/transloco';
 import { formatBytes } from '@saha-textile/core-domain/languages';
 import { MULTIPART_FROM_BYTES, MULTIPART_PART_BYTES } from '@saha-textile/core-domain/media-files';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, lastValueFrom } from 'rxjs';
 
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { omit } from '@shared/util/omit';
 
@@ -151,6 +151,7 @@ export class MediaUploads {
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly queries = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	/** Toasts for a ready .zip; optional, so pages and tests without the toast service still work. */
 	private readonly toastr = inject(ToastrService, { optional: true });
 
@@ -268,7 +269,7 @@ export class MediaUploads {
 		} catch (error) {
 			patch({
 				state: 'failed',
-				error: readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'),
+				error: this.errors.getClientErrorMessage(error, 'fm_action_failed'),
 			});
 			throw error;
 		} finally {
@@ -483,7 +484,7 @@ export class MediaUploads {
 			},
 		]);
 		const fail = (error: unknown, said?: string) => {
-			const message = said ?? readApiErrorMessage(error) ?? words('fm_action_failed');
+			const message = said ?? this.errors.getClientErrorMessage(error, 'fm_action_failed');
 			run({ step: 'failed', error: message });
 			tray({ state: 'failed', error: message });
 		};
@@ -720,7 +721,7 @@ export class MediaUploads {
 				error:
 					error instanceof SendFailed
 						? this.transloco.translate('fm_upload_connection_lost')
-						: (readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed')),
+						: this.errors.getClientErrorMessage(error, 'fm_action_failed'),
 			});
 		} finally {
 			held.request = null;

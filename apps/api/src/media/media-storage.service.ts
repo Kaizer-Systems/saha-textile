@@ -24,6 +24,7 @@ import {
 	storageColour,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -209,7 +210,14 @@ export class MediaStorageService {
 
 	/** Storage details (A47): only a super admin lets other admins use on-demand storage. */
 	async saveSettings(userId: string, body: StorageSettingsWrite): Promise<{ othersMayUseOnDemand: boolean }> {
-		if (!(await this.isSuperAdmin(userId))) throw new ForbiddenException('Only a super admin can change this');
+		if (!(await this.isSuperAdmin(userId)))
+			throw new ForbiddenException(
+				codedRefusal(
+					'storage_by_super_admin_only',
+					'Only a super admin can change this',
+					'othersMayUseOnDemand',
+				),
+			);
 		await this.settings.set('media_storage', { othersMayUseOnDemand: body.othersMayUseOnDemand });
 		await this.record(userId, 'media.storage.settings', { othersMayUseOnDemand: body.othersMayUseOnDemand });
 		return { othersMayUseOnDemand: body.othersMayUseOnDemand };

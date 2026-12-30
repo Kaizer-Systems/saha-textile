@@ -98,9 +98,9 @@ describe('AdminUsersService', () => {
 			o.extra('packer', 'payroll.index');
 			expect(await o.refused(o.users.setRole('keeper', 'packer', 'r_store', null))).toBe('person_above_you');
 			expect(await o.refused(o.users.setRole('keeper', 'boss', 'r_packer', null))).toBe('person_above_you');
-			expect(await o.refused(o.users.setRole('boss', 'packer', 'gone', null))).toBe('Role not found');
+			expect(await o.refused(o.users.setRole('boss', 'packer', 'gone', null))).toBe('role_not_found');
 			o.rolesRepo.markHoldersChanging.mockResolvedValueOnce(false);
-			expect(await o.refused(o.users.setRole('boss', 'packer', 'r_store', null))).toBe('Role not found');
+			expect(await o.refused(o.users.setRole('boss', 'packer', 'r_store', null))).toBe('role_not_found');
 		});
 	});
 
@@ -276,7 +276,7 @@ describe('AdminUsersService', () => {
 				diffs: [{ before: ['product.edit', 'product.index'], after: ['product.index'] }],
 			});
 			expect(await o.refused(o.users.takeExtraAway('boss', 'packer', 'product.edit', null))).toBe(
-				'This person does not hold that extra permission',
+				'extra_permission_not_held',
 			);
 		});
 
@@ -337,7 +337,7 @@ describe('AdminUsersService', () => {
 			expect(o.actions()).toEqual(['admin.user.name.change']);
 			o.adminUsersRepo.setName.mockResolvedValueOnce(false);
 			expect(await o.refused(o.users.setName('boss', 'packer', { firstName: 'A', surname: 'B' }, null))).toBe(
-				'User not found',
+				'user_not_found',
 			);
 		});
 	});
@@ -393,7 +393,7 @@ describe('AdminUsersService', () => {
 
 	describe('authority', () => {
 		it('answers 404 for a user that does not exist', async () => {
-			expect(await office().refused(office().users.authority('missing'))).toBe('User not found');
+			expect(await office().refused(office().users.authority('missing'))).toBe('user_not_found');
 		});
 
 		it('returns the resolved permission set, not just the roles, and leaves out one that is gone', async () => {
@@ -418,11 +418,9 @@ describe('AdminUsersService', () => {
 			expect(await o.refused(o.users.setRole('nobody', 'packer', 'r_packer', null))).toBe(
 				'Your account is not active',
 			);
-			expect(await o.refused(o.users.setRole('boss', 'nobody', 'r_packer', null))).toBe('User not found');
-			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'gone', null))).toBe('Role not found');
-			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'r_store', null))).toBe(
-				'That role is not assigned to this user',
-			);
+			expect(await o.refused(o.users.setRole('boss', 'nobody', 'r_packer', null))).toBe('user_not_found');
+			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'gone', null))).toBe('role_not_found');
+			expect(await o.refused(o.users.revokeRole('boss', 'packer', 'r_store', null))).toBe('role_not_held');
 		});
 	});
 

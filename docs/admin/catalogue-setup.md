@@ -63,7 +63,7 @@ A category is saved with any HSN, and warns when the code has no GST rate today:
 
 `POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category, syncs its placements and writes the audit line `catalog.category.save`, with the HSN and returnable changes in its details. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working.
 
-A category keeps the line of the categories above it (`ancestors`, `path`, `depth`), a copy of what the parents say. `categoryPlaces` in core works it out from `parentId` alone. A category given another parent takes every category under it along in the same transaction, so a product two or three levels down takes the delivery charges, zone prices, sales and coupons of its new parents as soon as the save commits. The save reads the tree inside its transaction and holds the parents it stands on, so two moves at the same moment never make a circle: the second one starts from what the first saved, and is refused when it would put a category under itself.
+A category keeps the line of the categories above it (`ancestors`, `path`, `depth`), a copy of what the parents say. `categoryPlaces` in core works it out from `parentId` alone. A category given another parent takes every category under it along in the same transaction, so a product two or three levels down takes the delivery charges, zone prices, sales and coupons of its new parents as soon as the save commits. The save reads the tree inside its transaction and holds the parents it stands on, so two moves at the same moment never make a circle: the second one starts from what the first saved, and is refused when it would put a category under itself (`category_under_itself`).
 
 Only the main place moves. A place under **Also appears under** stays where it is, with what stands under it, until that parent is taken off the list. A save compares the main place with the category itself, so a place that stands wrong is put right by opening the category and saving it with the right parent.
 
@@ -71,7 +71,7 @@ What else holds a category's place follows by a queue asked for in the same tran
 
 A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entry of every product filed under it, whatever its status. The products join the search change queue in the save's own transaction, as a product save does, and are sent to search straight after the commit; whatever search refuses waits in the queue for the worker.
 
-A parent that is not there refuses the save, under **Parent** as well as under **Also appears under**. A place left behind under a category that was deleted is the exception: the next save of what stands there takes it away.
+A parent that is not there refuses the save (`picked_category_not_found`), under **Parent** as well as under **Also appears under**. A place left behind under a category that was deleted is the exception: the next save of what stands there takes it away.
 
 ### Deleting a category
 
@@ -161,7 +161,7 @@ A product points at its template with `addonTemplateCode`. The customer's measur
 
 The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses of the earlier WooCommerce shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
 
-Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused ("That redirect would loop"), and the screen shows its own message for a rejected save.
+Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused (`redirect_would_loop`), and the screen says why.
 
 | Method and path                                | Permission      |
 | ---------------------------------------------- | --------------- |

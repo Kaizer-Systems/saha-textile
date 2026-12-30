@@ -9,6 +9,7 @@ import { BrandGateway } from '@core/brand/brand.gateway';
 import { applyThemeColor } from '@core/brand/theme-color';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -264,7 +265,10 @@ export class BrandKit implements OnDestroy {
 				void this.queryClient.invalidateQueries({ queryKey: ['brand'] });
 				this.notifier.showSuccess(this.transloco.translate('brand_saved'));
 			},
-			error: () => this.notifier.showError(this.transloco.translate('brand_rejected')),
+			error: (error: unknown) => {
+				// The one notice for a failed call has said which address is wrong.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('brand_rejected'));
+			},
 		});
 	}
 }

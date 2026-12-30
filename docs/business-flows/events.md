@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-29'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events

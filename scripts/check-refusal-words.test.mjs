@@ -4,7 +4,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { codesGivenBy, judge, plainCodes, refusalsThrown, serviceFiles } from './check-refusal-words.mjs';
+import {
+	checkSentences,
+	codesGivenBy,
+	judge,
+	notAllowed,
+	plainCodes,
+	plainSentences,
+	refusalsThrown,
+	requestChecks,
+	SAID,
+	serviceFiles,
+	SHOP_WORDS,
+	WORDS,
+} from './check-refusal-words.mjs';
 
 /**
  * The refusal-words guard: which codes it reads out of a service (a helper's own parameter, a type that lists its
@@ -74,10 +87,13 @@ const FILES = {
 		export const LISTED = new Set(['account_off', 'account_in_use', 'rule_needs_words', 'rule_too_long', 'line_empty', 'line_twice', 'row_needs_price']);
 		export const NAMED = { account_unknown: 'account_gone' };`,
 };
-for (const [file, text] of Object.entries(FILES)) {
-	mkdirSync(dirname(join(root, file)), { recursive: true });
-	writeFileSync(join(root, file), text);
-}
+const writeIn = (folder, all) => {
+	for (const [file, text] of Object.entries(all)) {
+		mkdirSync(dirname(join(folder, file)), { recursive: true });
+		writeFileSync(join(folder, file), text);
+	}
+};
+writeIn(root, FILES);
 
 const files = serviceFiles(root);
 const thrown = refusalsThrown(files, root);
@@ -110,6 +126,42 @@ const judged = (more = {}) =>
 		...more,
 	});
 const problems = (list) => list.filter((one) => one.problem).map(({ code, problem }) => [code, problem]);
+
+describe('the refusals of sign-in and of the Media pages', () => {
+	const own = mkdtempSync(join(tmpdir(), 'refusal-makers-'));
+	after(() => rmSync(own, { recursive: true, force: true }));
+	writeIn(own, {
+		'apps/api/tsconfig.json': FILES['apps/api/tsconfig.json'],
+		'packages/core-domain/src/index.ts': 'export {};',
+		'apps/api/src/media/refusals.ts': `
+			export const domainRefusal = (code: string, message: string) => ({ issues: [{ code, message }] });
+			export const mediaRefusal = (status: number, code: string, message: string) => ({ status, issues: [{ code, message }] });`,
+		'apps/api/src/media/media.service.ts': `
+			import { domainRefusal, mediaRefusal } from './refusals';
+			class SignupError extends Error {
+				constructor(readonly code: 'code_wrong' | 'code_late') { super(code); }
+			}
+			export class MediaService {
+				zip() { throw mediaRefusal(422, 'zip_empty', 'In English'); }
+				private refuse(error: unknown): never {
+					if (error instanceof SignupError) throw domainRefusal(error.code, 'In English');
+					throw error;
+				}
+				finish() {
+					try { this.zip(); } catch (error) { this.refuse(error); }
+				}
+			}`,
+	});
+
+	test('a code is read at its own place among the arguments, and a caught error by its class', () => {
+		const read = refusalsThrown(serviceFiles(own), own).map(({ by, code }) => [by, code]);
+		assert.deepEqual(read, [
+			['zip', 'zip_empty'],
+			['refuse', 'code_wrong'],
+			['refuse', 'code_late'],
+		]);
+	});
+});
 
 describe('what the guard reads', () => {
 	test('every folder of the API is read, with no list to forget one in; tests are left out', () => {
@@ -150,6 +202,183 @@ describe('what the guard reads', () => {
 				['receipt_missing', 'not-sent'],
 			],
 		);
+	});
+});
+
+/** A second workspace: refusals said as sentences, the lists of what every page says, and request checks. */
+const shared = mkdtempSync(join(tmpdir(), 'refusal-words-shared-'));
+after(() => rmSync(shared, { recursive: true, force: true }));
+const SHARED_WORDS = { refused_shop_gone: 'words', refused_web_address_shape: 'words' };
+writeIn(shared, {
+	'apps/api/tsconfig.json': FILES['apps/api/tsconfig.json'],
+	'apps/api/src/ledger/accounts-refusal.ts': FILES['apps/api/src/ledger/accounts-refusal.ts'],
+	'apps/api/src/shops/shops.service.ts': `
+		import { accountsRefusal, ConflictException } from '../ledger/accounts-refusal';
+		const SAID: string = 'Kept in a constant';
+		declare const name: string;
+		declare const either: { issues: object[] } | { message: string };
+		export class ShopsService {
+			constructor(open: boolean) {
+				if (!open) throw new ConflictException('The shop is shut');
+			}
+			save() {
+				throw new ConflictException(\`No shop named \${name}\`);
+			}
+			readonly remove = () => {
+				throw new ConflictException(SAID);
+			};
+			open() {
+				throw new ConflictException();
+			}
+			shut() {
+				throw new ConflictException({ message: 'In English' });
+			}
+			some() {
+				throw new ConflictException(either);
+			}
+			coded() {
+				throw new ConflictException({ ...accountsRefusal('shop_shut'), at: 1 });
+			}
+		}
+		new ConflictException('Outside any function');`,
+	[SAID.admin[0]]: "export const SAID_REFUSALS = new Set(['shop_gone', 'web_address_shape', 'word_missing']);",
+	[SAID.shop[0]]: "export const SAID_REFUSALS = new Set(['shop_gone']);",
+	[WORDS[0]]: JSON.stringify({ ...SHARED_WORDS, refused_word_missing: 'words' }),
+	[WORDS[1]]: JSON.stringify(SHARED_WORDS),
+	[SHOP_WORDS[0]]: JSON.stringify({ refused_shop_gone: 'words', refused_word_missing: 'words' }),
+	[SHOP_WORDS[1]]: JSON.stringify({ refused_shop_gone: 'words', refused_word_missing: 'words' }),
+	'packages/contracts/src/shop.ts': `export const Slug = z.string().min(1).regex(/^[a-z]+$/, 'web_address_shape');
+		export const Name = z.string().max(9, { message: 'A name has nine letters' }).refine(Boolean, \`gstin_\${why}\`);
+		export const Day = z.string().refine((day) => day, bad ? 'day_wrong' : 'not a day');
+		export const Free = z.string().refine((day) => day);`,
+	'packages/contracts/src/shop.test.ts': "z.string().max(9, 'In a test');",
+});
+
+describe('a refusal said as an English sentence', () => {
+	const sentences = plainSentences(serviceFiles(shared), shared);
+
+	test('its text, wherever it is kept, or nothing at all; a refusal with issues or a code is no sentence', () => {
+		assert.deepEqual(
+			sentences.map(({ file, by, code, problem }) => [file, by, code, problem]),
+			[
+				['constructor', 'The shop is shut'],
+				['save', 'No shop named {}'],
+				['remove', '<SAID>'],
+				['open', ''],
+				['shut', "<{ message: 'In English' }>"],
+				['some', '<either>'],
+				['', 'Outside any function'],
+			].map(([by, code]) => ['shops/shops.service.ts', by, code, 'a-sentence']),
+		);
+		assert.deepEqual(new Set(sentences.map(({ kind }) => kind)), new Set(['ConflictException']));
+	});
+
+	const left = (list) => notAllowed(sentences, list).map(({ by, code, problem }) => [by, code, problem]);
+	const reason = 'why it stays';
+
+	test('stays general only by an entry of the list: its file or folder, kind, function and text', () => {
+		assert.equal(left({}).length, 7);
+		assert.deepEqual(left({ api: [{ kind: 'ConflictException', reason }] }), []);
+		assert.deepEqual(left({ api: [{ file: 'shops/', reason }] }), []);
+		const one = { file: 'shops/shops.service.ts', by: ['constructor', 'save'], reason };
+		assert.deepEqual(
+			left({ api: [one, { text: ['', '<SAID>'], reason }] }).map(([by]) => by),
+			['shut', 'some', ''],
+		);
+	});
+
+	test('an entry that nothing needs any more is named, and so is one function of it', () => {
+		const all = { kind: 'ConflictException', reason };
+		const gone = (entry) => left({ api: [all, entry] }).map(([, code, problem]) => [code, problem]);
+		assert.deepEqual(gone({ file: 'shops/shops.service.ts', by: ['save', 'sell'], reason }), [
+			['shops/shops.service.ts: sell', 'not-used'],
+		]);
+		assert.deepEqual(gone({ file: 'till/', text: 'Shut', reason }), [['till/: Shut', 'not-used']]);
+		assert.deepEqual(gone({ kind: 'GoneException', reason }), [['every file: GoneException', 'not-used']]);
+		assert.deepEqual(gone({ file: 'till/', reason }), [['till/: ', 'not-used']]);
+	});
+});
+
+describe('a request check', () => {
+	test('is read whether it stands as a message or as the last thing given to a step; tests are left out', () => {
+		assert.deepEqual(
+			requestChecks(shared).map(({ line, code }) => [line, code]),
+			[
+				[1, 'web_address_shape'],
+				[2, 'gstin_{}'],
+				[2, 'A name has nine letters'],
+				[3, 'day_wrong'],
+				[3, 'not a day'],
+			],
+		);
+		assert.deepEqual(requestChecks(root), []);
+	});
+
+	test('said as an English sentence is named, unless the list has its text', () => {
+		const said = checkSentences(shared);
+		assert.deepEqual(
+			said.map(({ code, problem }) => [code, problem]),
+			[
+				['A name has nine letters', 'check-sentence'],
+				['not a day', 'check-sentence'],
+			],
+		);
+		const entry = { file: 'shop.ts', texts: ['not a day', 'gone meanwhile'], reason: 'why' };
+		assert.deepEqual(
+			notAllowed(said, { checks: [entry] }).map(({ code, problem }) => [code, problem]),
+			[
+				['A name has nine letters', 'check-sentence'],
+				['shop.ts: gone meanwhile', 'not-used'],
+			],
+		);
+	});
+});
+
+describe('a refusal every page says the same way', () => {
+	const of = (file, code, screens = []) =>
+		judge([{ file, by: 'one', line: 1, code }], { root: shared, screens }).filter((one) => one.file === file);
+	const answer = ({ key, problem }) => [key, problem];
+
+	test('needs no entry of a screen, and no words of the screen’s own', () => {
+		assert.deepEqual(of('shops/a.ts', 'shop_gone').map(answer), [['refused_shop_gone', null]]);
+		const screens = [{ file: 'shops/', prefix: 'shop_' }];
+		assert.deepEqual(of('shops/a.ts', 'shop_gone', screens).map(answer), [['refused_shop_gone', null]]);
+		assert.deepEqual(of('shops/a.ts', 'shop_shut', screens).map(answer), [['shop_shop_shut', 'no-words']]);
+		assert.deepEqual(of('shops/a.ts', 'shop_shut').map(answer), [[null, 'no-screen']]);
+	});
+
+	test('needs its words in both languages', () => {
+		assert.deepEqual(of('shops/a.ts', 'word_missing').map(answer), [['refused_word_missing', 'no-words']]);
+	});
+
+	test('is not looked up in the admin’s words when only a shopper reads it', () => {
+		const screens = [{ file: 'cart/', prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop }];
+		assert.deepEqual(of('cart/a.ts', 'shop_gone', screens).map(answer), [['refused_shop_gone', null]]);
+		assert.deepEqual(of('cart/a.ts', 'word_missing', screens).map(answer), [
+			['refused_word_missing', 'not-listed'],
+		]);
+		assert.deepEqual(of('cart/a.ts', 'web_address_shape', screens).map(answer), [
+			['refused_web_address_shape', 'no-words'],
+		]);
+	});
+
+	test('needs the shop’s words as well where a shopper reads it beside the admin', () => {
+		const file = 'addresses/address-book.service.ts';
+		assert.deepEqual(of(file, 'shop_gone').map(answer), [
+			['refused_shop_gone', null],
+			['refused_shop_gone', null],
+		]);
+		assert.deepEqual(of(file, 'web_address_shape').map(answer), [
+			['refused_web_address_shape', null],
+			['refused_web_address_shape', 'no-words'],
+		]);
+	});
+
+	test('may be the code of a request check, apart from one a screen’s own entry reads', () => {
+		const checks = (screens) => judge([], { root: shared, screens }).map(({ code, key }) => [code, key]);
+		assert.deepEqual(checks([]), [['web_address_shape', 'refused_web_address_shape']]);
+		const own = { file: 'shops/', prefix: 'shop_', contracts: { files: ['shop.ts'], start: /^web_/ } };
+		assert.deepEqual(checks([own]), []);
 	});
 });
 

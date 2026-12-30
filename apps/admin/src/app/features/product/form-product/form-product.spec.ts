@@ -9,6 +9,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
@@ -938,6 +939,11 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		drafts.save.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		expect(await page.saveDraft()).toBe(false);
 		expect(toasts.showError).toHaveBeenCalledWith('draft_not_saved');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		drafts.save.mockReturnValueOnce(throwError(() => refusedWith('product_draft_not_found')) as never);
+		expect(await page.saveDraft()).toBe(false);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('opens a new-product draft from its address, exactly as it was left', async () => {

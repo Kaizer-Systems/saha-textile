@@ -3,7 +3,7 @@ title: Generated surfaces and persistent portal runtime
 description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-30'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -91,6 +91,8 @@ corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
 A component is reusable when it sits under `shared/ui/`, under `layout/`, or in a `widgets/` folder of the storefront or admin. The gate follows the imports of every `*.stories.ts` file, and fails with the list of reusable components that no story reaches. The shop and the admin each need a story for every one of theirs. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component outside those folders gets a story when it has a meaningful visual state on its own.
 
 Deterministic state and query shims supply data without live services. Shared preview providers supply routing, translations, NgRx state, TanStack Query, ng-bootstrap, HTTP data, currency formatting and no-op animations.
+
+Both applications use the same import names, such as `@data-access/…`. A running Storybook opens the file of the application the importing file belongs to. The type check can't tell them apart and takes the storefront's file first. A module of which the admin needs more is therefore named under `paths` in both `tsconfig.json` and `tsconfig.typecheck.json`.
 
 Loading stories are deliberately permanent, because they show the loading UI itself. They sit under **Feedback** or **Skeletons**, and their names say they are placeholders.
 

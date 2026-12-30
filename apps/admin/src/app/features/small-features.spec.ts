@@ -337,7 +337,10 @@ describe('Media page', () => {
 	it('shows a refusal, or the generic message in the reader’s language, and keeps the image chosen', async () => {
 		const { page, gateway, client, notification } = render();
 		page.images = [{ id: 1 }] as never;
-		gateway.remove.mockReturnValueOnce(throwError(() => ({ error: { message: 'In use' } })));
+		const issue = { path: ['request'], code: 'x', message: 'In use' };
+		gateway.remove.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { code: 'validation_failed', message: 'x', issues: [issue] } } })),
+		);
 		await page.deleteImage(1);
 		expect(notification.showError).toHaveBeenCalledWith('In use');
 		gateway.remove.mockReturnValueOnce(throwError(() => new Error('down')));

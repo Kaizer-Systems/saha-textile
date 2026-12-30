@@ -43,6 +43,7 @@ import {
 
 import { domainRefusal } from '../auth/domain-refusal';
 import { TokenHasher } from '../auth/token-hasher';
+import { codedRefusal } from '../common/coded-refusal';
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
@@ -168,7 +169,8 @@ export class MarketingConsentService {
 
 	private async customer(customerId: string): Promise<Customer> {
 		const customer = await this.customers.findById(customerId);
-		if (!customer || customer.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!customer || customer.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return customer;
 	}
 

@@ -22,6 +22,7 @@ import {
 } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
 import { AttributeService } from '@data-access/services/attribute.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -397,7 +398,10 @@ export class FormAttribute {
 				void this.queryClient.invalidateQueries({ queryKey: ['attributes'] });
 				void this.router.navigateByUrl('/attribute');
 			},
-			error: () => this.notifier.showError(this.transloco.translate('attribute_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('attribute_rejected'));
+			},
 		});
 	}
 

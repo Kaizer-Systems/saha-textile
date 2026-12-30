@@ -9,6 +9,7 @@ import { injectMissingLanguage } from '@core/i18n/missing-language';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectSearchTermsQuery } from '@data-access/queries/search-term.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import {
 	type ISearchTermRow,
@@ -140,7 +141,10 @@ export class SearchTermList {
 				this.notifier.showSuccess(this.transloco.translate('search_word_deleted'));
 				this.refresh();
 			},
-			error: () => this.notifier.showError(this.transloco.translate('search_word_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('search_word_rejected'));
+			},
 		});
 	}
 

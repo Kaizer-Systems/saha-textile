@@ -139,6 +139,17 @@ describe('WishlistStore', () => {
 		expect(toastr.error).toHaveBeenCalledWith('wishlist_not_saved');
 	});
 
+	it('says a full list of the account is full, as it does to a guest', async () => {
+		authenticated.set(true);
+		const store = setup();
+		await store.sync();
+		const full = { error: { error: { issues: [{ path: ['request'], code: 'wishlist_full', message: 'Full' }] } } };
+		api.add.mockReturnValueOnce(throwError(() => full));
+		await store.toggle({ id: 'p2' });
+		expect(store.has('p2')).toBe(false);
+		expect(toastr.error).toHaveBeenCalledExactlyOnceWith('wishlist_full');
+	});
+
 	it('keeps the hearts outlined when the account cannot be read', async () => {
 		authenticated.set(true);
 		api.account.mockReturnValueOnce(throwError(() => new Error('down')));

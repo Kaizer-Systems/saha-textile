@@ -20,6 +20,7 @@ import {
 	type MediaProfileRepository,
 	MEDIA_INGEST_POLICY,
 	type StoragePort,
+	type ReplaceCheck,
 	checkReplace,
 	estimateVersionBytes,
 	olderVersions,
@@ -27,6 +28,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	AUDIT_LOG_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
@@ -36,7 +38,7 @@ import {
 	STORAGE_PORT,
 } from '../infra/tokens';
 import { fileName } from './media-library.service';
-import { PHOTO_LIMIT_WORDS } from './media-refusal';
+import { LIMIT_VALUES, PHOTO_LIMIT_WORDS } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 
 /** English fallbacks; the Media page names each refusal in its own words. */
@@ -57,8 +59,14 @@ const REFUSALS = {
 } as const;
 type RefusalCode = keyof typeof REFUSALS;
 /** Every refusal has its own words: checkReplace answers only codes listed here. */
-const refuse = (code: RefusalCode, detail?: string) =>
-	domainRefusal(code, detail ? `${REFUSALS[code]}: ${detail}` : REFUSALS[code]);
+const refuse = (code: RefusalCode, versions: ReplaceCheck['versions'] = []) =>
+	versions.length
+		? domainRefusal(
+				code,
+				`${REFUSALS[code]}: ${versions.map((row) => `${row.versionId} (${row.refusal})`).join(', ')}`,
+				{ count: versions.length },
+			)
+		: domainRefusal(code, REFUSALS[code], LIMIT_VALUES[code]);
 /** A new web file name waits while the worker is making the photo's files under the name it has. */
 export const renameWaits = () => refuse('rename_waits');
 
@@ -97,10 +105,7 @@ export class MediaReplaceService {
 		}
 		const check = checkReplace({ asset, profiles, photo: request });
 		if (check.refusal) {
-			throw refuse(
-				check.refusal as RefusalCode,
-				check.versions.map((row) => `${row.versionId} (${row.refusal})`).join(', '),
-			);
+			throw refuse(check.refusal as RefusalCode, check.versions);
 		}
 		// checkReplace refuses a photo without versions, so it has its list here.
 		const versions = (asset.versions as MediaVersion[]).length;
@@ -302,7 +307,8 @@ export class MediaReplaceService {
 
 	private async profile(key: string): Promise<MediaProfile> {
 		const profile = await this.profiles.findByKey(key);
-		if (!profile) throw new NotFoundException('Image profile not found');
+		if (!profile)
+			throw new NotFoundException(codedRefusal('image_profile_not_found', 'No such image profile', 'profile'));
 		return profile;
 	}
 
@@ -347,7 +353,8 @@ export class MediaReplaceService {
 	/** C08: where the Replace has got. `done` when nothing is running (it finished, or there was none). */
 	async status(id: string): Promise<MediaReplaceStatus> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('File not found');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const places = ((await this.files.whereUsed([id])).get(id) ?? []).length;
 		const next = asset.replacing;
 		// Done: every size the photo now has was made by the Replace, so that is the count C08 ends on.
@@ -361,7 +368,8 @@ export class MediaReplaceService {
 	/** Stops a Replace still uploading, or clears one that failed; the new photo's bytes go. */
 	async cancel(id: string): Promise<void> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('File not found');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const key = asset.replacing?.key;
 		const cleared = await this.assets.moveReplace(id, ['uploading', 'failed'], null);
 		if (!cleared) {
@@ -374,7 +382,8 @@ export class MediaReplaceService {
 
 	private async photo(id: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt || asset.trashedAt) throw new NotFoundException('File not found');
+		if (!asset || asset.deletedAt || asset.trashedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 

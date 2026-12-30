@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
+import { ConflictException, HttpException, NotFoundException } from '@nestjs/common';
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -160,15 +160,15 @@ describe('AdminCustomersService', () => {
 		});
 
 		it('refuses a channel with no destination', async () => {
-			await expect(h.service.create(body({ email: ' ', activationChannels: ['email'] }))).rejects.toBeInstanceOf(
-				BadRequestException,
+			await expect(h.service.create(body({ email: ' ', activationChannels: ['email'] }))).rejects.toMatchObject({
+				response: { issues: [{ code: 'activation_email_needed' }] },
+			});
+			await expect(h.service.create(body({ phone: '', activationChannels: ['sms'] }))).rejects.toMatchObject({
+				response: { issues: [{ code: 'activation_phone_needed' }] },
+			});
+			await expect(h.service.create(body({ phone: '', activationChannels: ['whatsapp'] }))).rejects.toMatchObject(
+				{ response: { issues: [{ code: 'activation_phone_needed' }] } },
 			);
-			await expect(h.service.create(body({ phone: '', activationChannels: ['sms'] }))).rejects.toBeInstanceOf(
-				BadRequestException,
-			);
-			await expect(
-				h.service.create(body({ phone: '', activationChannels: ['whatsapp'] })),
-			).rejects.toBeInstanceOf(BadRequestException);
 		});
 
 		it('refuses a taken email, a lost race, and passes on anything else', async () => {
@@ -221,7 +221,7 @@ describe('AdminCustomersService', () => {
 			h.customers.findById.mockResolvedValue(customer({ status: 'active' }));
 			await expect(
 				h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never),
-			).rejects.toBeInstanceOf(BadRequestException);
+			).rejects.toMatchObject({ response: { issues: [{ code: 'customer_already_active' }] } });
 		});
 	});
 
@@ -245,9 +245,13 @@ describe('AdminCustomersService', () => {
 
 		it('deletes one, refusing a stranger', async () => {
 			expect(await h.service.deleteAddress('cus_1', 'addr_1')).toBeDefined();
-			await expect(h.service.deleteAddress('cus_1', 'other')).rejects.toThrow('Address not found');
+			await expect(h.service.deleteAddress('cus_1', 'other')).rejects.toMatchObject({
+				response: { issues: [{ code: 'address_not_found' }] },
+			});
 			h.customers.deleteAddress.mockResolvedValue(null);
-			await expect(h.service.deleteAddress('cus_1', 'addr_1')).rejects.toThrow('Customer not found');
+			await expect(h.service.deleteAddress('cus_1', 'addr_1')).rejects.toMatchObject({
+				response: { issues: [{ code: 'customer_not_found' }] },
+			});
 		});
 	});
 });

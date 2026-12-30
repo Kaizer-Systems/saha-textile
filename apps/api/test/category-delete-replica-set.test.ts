@@ -181,7 +181,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 				return { name: () => save(child, 'Child', { parentId: id }), after: () => addresses(child) };
 			},
 			keeps: 'category_has_children',
-			refused: 'The parent category does not exist',
+			refused: 'picked_category_not_found',
 			named: () => [`main parent-${round}/child-${round}`],
 			without: () => [`main child-${round}`],
 		},
@@ -192,7 +192,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 				return { name: () => save(other, 'Other', { alsoUnder: [id] }), after: () => addresses(other) };
 			},
 			keeps: 'category_is_second_parent',
-			refused: 'The parent category does not exist',
+			refused: 'picked_category_not_found',
 			named: () => [`main other-${round}`, `second parent-${round}/other-${round}`],
 			without: () => [`main other-${round}`],
 		},
@@ -312,7 +312,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 		const both = await Promise.allSettled([remove(id), remove(id)]);
 		expect(both.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		expect(both.find((one) => one.status === 'rejected')?.reason).toMatchObject({
-			message: `Category not found: ${id}`,
+			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
 		});
 		expect(await addresses(id)).toEqual([]);
 		expect(await AuditLogModel.countDocuments({ action: 'catalog.category.delete', entityId: id })).toBe(1);
@@ -348,7 +348,7 @@ describe.skipIf(!canRun())('a category deleted', { timeout: 120_000 }, () => {
 		// Its form sends the list as it read it.
 		await save(silk, 'Silk', { alsoUnder: listed!.alsoUnder });
 		expect(await addresses(silk)).toEqual([`main silk-${round}`]);
-		expect(await refusal(save(silk, 'Silk', { alsoUnder: [gone] }))).toBe('The parent category does not exist');
+		expect(await refusal(save(silk, 'Silk', { alsoUnder: [gone] }))).toBe('picked_category_not_found');
 	});
 
 	it('is held once by a save that files a product in it, and never by one that leaves its categories alone', async () => {

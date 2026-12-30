@@ -221,17 +221,19 @@ describe('product builder: bundles', () => {
 
 	it('refuses a bundle holding itself or another bundle, and an unknown price method', async () => {
 		const itself = build([kit(), product()]);
-		await expect(itself.service.saveBundle('kit', write([{ productId: 'prd_b' }]), null)).rejects.toThrow(
-			'may not contain itself',
-		);
+		await expect(itself.service.saveBundle('kit', write([{ productId: 'prd_b' }]), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'set_inside_itself' }] },
+		});
 
 		const nested = build([kit(), kit({ id: 'prd_c', slug: 'other-kit' })]);
-		await expect(nested.service.saveBundle('kit', write([{ productId: 'prd_c' }]), null)).rejects.toThrow(
-			'may not contain a bundle',
-		);
+		await expect(nested.service.saveBundle('kit', write([{ productId: 'prd_c' }]), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'set_inside_a_set' }] },
+		});
 
 		const unpriced = build([kit(), product()], { methods: 'missing' });
-		await expect(unpriced.service.saveBundle('kit', write(), null)).rejects.toThrow('Choose how the set is priced');
+		await expect(unpriced.service.saveBundle('kit', write(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_price_method_not_found' }] },
+		});
 	});
 
 	it('saves a live product’s set as live, with its worked-out stock', async () => {

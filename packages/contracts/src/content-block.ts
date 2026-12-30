@@ -150,7 +150,7 @@ const refineBlock = (block: z.infer<typeof ContentBlockFields>, ctx: z.Refinemen
 		if (!block.images.phone) {
 			ctx.addIssue({
 				code: 'custom',
-				message: 'a wide banner whose image contains text needs a phone image',
+				message: 'banner_phone_picture_needed',
 				path: ['images', 'phone'],
 			});
 		}
@@ -158,14 +158,14 @@ const refineBlock = (block: z.infer<typeof ContentBlockFields>, ctx: z.Refinemen
 			if (!set.phone) {
 				ctx.addIssue({
 					code: 'custom',
-					message: `the ${locale} image set needs a phone image too`,
+					message: 'banner_phone_picture_needed',
 					path: ['localeImages', locale, 'phone'],
 				});
 			}
 		}
 	}
 	if (block.startsAt && block.endsAt && Date.parse(block.startsAt) >= Date.parse(block.endsAt)) {
-		ctx.addIssue({ code: 'custom', message: 'the schedule must end after it starts', path: ['endsAt'] });
+		ctx.addIssue({ code: 'custom', message: 'banner_ends_before_start', path: ['endsAt'] });
 	}
 };
 

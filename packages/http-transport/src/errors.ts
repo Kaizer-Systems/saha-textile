@@ -320,6 +320,25 @@ export function readApiErrorMessage(error: unknown): string | null {
 }
 
 /**
+ * The kind of a failure our API gave no reason for: the envelope's own code, when it lists no issue. An app says it in
+ * the reader's language, since the message beside it is English. Null when an issue tells more, and for a failure that
+ * did not come from our API.
+ */
+export function readApiErrorCode(error: unknown): ApiErrorCode | null {
+	let node: unknown = error;
+
+	// The same three hops as `readApiErrorMessage`.
+	for (let depth = 0; depth < 3; depth += 1) {
+		if (typeof node !== 'object' || node === null) return null;
+		const { code, issues } = node as Partial<ApiErrorBody>;
+		if (Array.isArray(issues) && issues.length > 0) return null;
+		if (typeof code === 'string' && API_ERROR_CODES.includes(code)) return code;
+		node = (node as { error?: unknown }).error;
+	}
+	return null;
+}
+
+/**
  * Whether a failure is a DOMAIN refusal the calling screen is meant to explain itself.
  *
  * The API sends a decision about account state — `otp_invalid`, `last_credential`,

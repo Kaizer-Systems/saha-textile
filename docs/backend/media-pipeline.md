@@ -111,7 +111,7 @@ Camera RAW files are stored as plain files. A photo type the worker does not rea
 
 ### Refusals and warnings
 
-A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own; the screens name a refusal in their own words by its code.
+A refusal answers `422` before a byte moves, and is recorded as the asset's error when the worker finds it on the decoded file. Each refusal's English fallback words are built from the policy's own figures and the list of types the worker reads (`media-refusal.ts`), so no message holds a limit of its own. The refusal carries the same figures as `params` (`types`, `mb`, `max`, `px`, `mp`), and the screens fill them into their own words, in English and Bengali, by the code.
 
 | Code                                   | Meaning                                                                           |
 | -------------------------------------- | --------------------------------------------------------------------------------- |

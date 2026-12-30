@@ -18,6 +18,7 @@ import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { BlogService } from '@data-access/services/blog.service';
 import { CategoryService } from '@data-access/services/category.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -403,7 +404,10 @@ export class FormCategory {
 					);
 				void this.router.navigateByUrl('/category');
 			},
-			error: () => this.notifier.showError(this.transloco.translate('category_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
+			},
 		});
 	}
 
@@ -433,7 +437,7 @@ export class FormCategory {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
-					this.notifier.showError(this.transloco.translate('category_rejected'));
+					if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('category_rejected'));
 					return;
 				}
 				goLiveToast(

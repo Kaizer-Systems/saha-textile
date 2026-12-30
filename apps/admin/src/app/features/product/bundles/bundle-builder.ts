@@ -25,6 +25,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
@@ -583,6 +584,8 @@ export class BundleBuilder {
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));
 			return true;
 		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (codedRefusalKey(error)) return false;
 			this.notifier.showError(
 				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
 					this.transloco.translate('bundle_not_saved'),

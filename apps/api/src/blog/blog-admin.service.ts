@@ -35,6 +35,7 @@ import {
 } from '@saha-textile/core-domain';
 import { istDay } from '@saha-textile/core-domain/days';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
 import {
@@ -135,7 +136,10 @@ export class BlogAdminService {
 	/** A new post is a draft. Its address comes from the English title unless one is given. */
 	async create(body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
 		const english = body.title['en']?.trim();
-		if (!english) throw new BadRequestException('A post needs an English title');
+		if (!english)
+			throw new BadRequestException(
+				codedRefusal('english_title_needed', 'A post needs an English title', 'title'),
+			);
 		await this.checkDay(body.publishedAt, null);
 		const slug = await this.freeSlug(body.slug ?? blogSlugFrom(english), null);
 		const post = BlogPost.parse({
@@ -156,7 +160,10 @@ export class BlogAdminService {
 	/** Saves the form. A changed address leaves a permanent redirect from the old one. */
 	async update(id: string, body: BlogPostWrite, actorUserId: string | null): Promise<AdminBlogPostRow> {
 		const current = await this.requirePost(id);
-		if (!body.title['en']?.trim()) throw new BadRequestException('A post needs an English title');
+		if (!body.title['en']?.trim())
+			throw new BadRequestException(
+				codedRefusal('english_title_needed', 'A post needs an English title', 'title'),
+			);
 		await this.checkDay(body.publishedAt, current.publishedAt);
 		const slug = body.slug && body.slug !== current.slug ? await this.freeSlug(body.slug, id) : current.slug;
 		const next = BlogPost.parse({
@@ -256,10 +263,12 @@ export class BlogAdminService {
 		const categoryIds = [...new Set(body.categoryIds)];
 		const tagIds = [...new Set(body.tagIds)];
 		if ((await this.categories.findManyByIds(categoryIds)).length !== categoryIds.length) {
-			throw new BadRequestException('Unknown blog category');
+			throw new BadRequestException(
+				codedRefusal('picked_blog_category_not_found', 'Unknown blog category', 'categoryIds'),
+			);
 		}
 		if ((await this.tags.findManyByIds(tagIds)).length !== tagIds.length) {
-			throw new BadRequestException('Unknown blog tag');
+			throw new BadRequestException(codedRefusal('picked_blog_tag_not_found', 'Unknown blog tag', 'tagIds'));
 		}
 		const author = clean(body.author);
 		return {
@@ -287,10 +296,15 @@ export class BlogAdminService {
 	private async requireBlogPicture(assetId: string | null): Promise<void> {
 		if (!assetId) return;
 		const asset = await this.assets.findById(assetId);
-		if (!asset || asset.deletedAt) throw new BadRequestException('That picture is not in the media library');
+		if (!asset || asset.deletedAt)
+			throw new BadRequestException(
+				codedRefusal('picked_picture_not_found', 'That picture is not in the media library', 'coverAssetId'),
+			);
 		// A photo with a ready Blog cover version, whatever it was first uploaded for (media step 4d).
 		if (!servesProfile(asset, ['blog_cover_2x1']))
-			throw new BadRequestException('Blog pictures need a Blog cover 2:1 version');
+			throw new BadRequestException(
+				codedRefusal('blog_picture_needs_cover', 'Blog pictures need a Blog cover 2:1 version', 'coverAssetId'),
+			);
 	}
 
 	/** The cover's alt, title and caption live on the picture, so every place it shows reads them. */
@@ -334,7 +348,14 @@ export class BlogAdminService {
 
 	private async freeSlug(base: string, ownId: string | null): Promise<string> {
 		const root = blogSlugFrom(base);
-		if (!root) throw new BadRequestException('A post needs an address made of English letters or digits');
+		if (!root)
+			throw new BadRequestException(
+				codedRefusal(
+					'web_address_needs_english',
+					'A post needs an address made of English letters or digits',
+					'slug',
+				),
+			);
 		for (let attempt = 1; ; attempt += 1) {
 			const slug = attempt === 1 ? root : `${root}-${attempt}`;
 			const taken = await this.posts.findBySlug(slug);
@@ -398,14 +419,16 @@ export class BlogAdminService {
 		actorUserId: string | null,
 	): Promise<{ id: string; gaps: GoLiveResult['gaps'] }> {
 		const name = clean(body.name);
-		if (!name['en']) throw new BadRequestException('A name in English is required');
+		if (!name['en'])
+			throw new BadRequestException(codedRefusal('english_name_needed', 'A name in English is required', 'name'));
 		const gaps = body.status === 'live' ? blogTermGaps({ name }, this.languages.shop()) : [];
 		if (gaps.length) throw gapRefusal(gaps);
 		const repository = this.termRepository(kind);
 		const existing = id ? await repository.findById(id) : null;
-		if (id && !existing) throw new NotFoundException('No such term');
+		if (id && !existing) throw termNotFound(kind);
 		const sameSlug = await repository.findBySlug(body.slug);
-		if (sameSlug && sameSlug.id !== id) throw new BadRequestException('That address is already taken');
+		if (sameSlug && sameSlug.id !== id)
+			throw new BadRequestException(codedRefusal('web_address_taken', 'That address is already taken', 'slug'));
 		const termId = existing?.id ?? `${kind === 'category' ? 'bcat' : 'btag'}_${randomUUID()}`;
 		const base = { id: termId, slug: body.slug, name, description: clean(body.description), status: body.status };
 		const term =
@@ -428,7 +451,7 @@ export class BlogAdminService {
 	async removeTerm(kind: TermKind, id: string, actorUserId: string | null): Promise<void> {
 		const repository = this.termRepository(kind);
 		const term = await repository.findById(id);
-		if (!term) throw new NotFoundException('No such term');
+		if (!term) throw termNotFound(kind);
 		await this.posts.detachTerm(kind, id);
 		await repository.remove(id);
 		await this.record(actorUserId, `blog.${kind}.delete`, id, { slug: term.slug });
@@ -466,11 +489,19 @@ export class BlogAdminService {
 	}
 }
 
+/** A blog category or tag that is not there: another person deleted it while its page was open. */
+const termNotFound = (kind: TermKind): NotFoundException =>
+	new NotFoundException(
+		kind === 'category'
+			? codedRefusal('blog_category_not_found', 'No such blog category', 'category')
+			: codedRefusal('blog_tag_not_found', 'No such blog tag', 'tag'),
+	);
+
 /**
  * The post asked for, or "No such post". Kept out of the async method: V8 counted the branches of a check right
  * after an await as never run (or less than never).
  */
 function foundPost(post: BlogPost | null): BlogPost {
-	if (!post) throw new NotFoundException('No such post');
+	if (!post) throw new NotFoundException(codedRefusal('blog_post_not_found', 'No such post', 'post'));
 	return post;
 }

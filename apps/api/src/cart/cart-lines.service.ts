@@ -28,6 +28,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { catalogLocale } from '../catalog/catalog-locale';
 import type { StockReach } from '../catalog/catalog-read-model';
+import { codedRefusal } from '../common/coded-refusal';
 import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { ADMIN_ORDER_REPOSITORY, CART_REPOSITORY } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
@@ -130,7 +131,8 @@ export class CartLinesService {
 	async update(lineId: string, input: UpdateCartLineRequest, owner: CartOwner): Promise<CartView> {
 		const cart = await this.find(owner);
 		const line = cart?.lines.find((row) => row.id === lineId);
-		if (!cart || !line) throw new NotFoundException('Cart not found');
+		if (!cart || !line)
+			throw new NotFoundException(codedRefusal('cart_line_not_found', 'That piece is not in the bag', 'lineId'));
 		// A gift card line holds one card; it is changed by removing it and choosing again.
 		if (line.giftCard) {
 			if (input.quantity !== 1)
@@ -161,7 +163,8 @@ export class CartLinesService {
 
 	async remove(lineId: string, owner: CartOwner): Promise<CartView> {
 		const cart = await this.find(owner);
-		if (!cart?.lines.some((row) => row.id === lineId)) throw new NotFoundException('Cart not found');
+		if (!cart?.lines.some((row) => row.id === lineId))
+			throw new NotFoundException(codedRefusal('cart_line_not_found', 'That piece is not in the bag', 'lineId'));
 		cart.lines = cart.lines.filter((row) => row.id !== lineId);
 		return this.view(await this.carts.save(cart), await this.reachOf(owner));
 	}
@@ -191,7 +194,7 @@ export class CartLinesService {
 
 	private async price(line: CartLine, reach: StockReach): Promise<PricedCartLine> {
 		const read = await this.catalog.cartRead(line.productId, reach);
-		if (!read?.page) throw new NotFoundException('Product not found');
+		if (!read?.page) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		const priced = priceCartLine(read.page, line);
 		if (!priced.ok) {
 			throw new BadRequestException({

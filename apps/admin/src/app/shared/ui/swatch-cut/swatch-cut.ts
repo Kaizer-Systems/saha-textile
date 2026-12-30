@@ -2,10 +2,10 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { firstValueFrom } from 'rxjs';
 
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
+import { ErrorService } from '@data-access/services/error.service';
 
 import { LookPreview } from '../look-preview/look-preview';
 
@@ -48,6 +48,7 @@ export class SwatchCut {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly looks = CUT_LOOKS;
 	readonly start$ = signal<SwatchCutStart | null>(null);
@@ -110,7 +111,7 @@ export class SwatchCut {
 				this.zoom.set(clamp(Math.min(source.width, source.height) / START_PX, MIN_ZOOM, MAX_ZOOM));
 			}
 		} catch (error) {
-			this.problem.set(readApiErrorMessage(error) ?? this.transloco.translate('cut_failed'));
+			this.problem.set(this.errors.getClientErrorMessage(error, 'cut_failed'));
 		}
 	}
 
@@ -191,7 +192,7 @@ export class SwatchCut {
 			);
 			this.modal.close({ kind: 'cut', id: made.id, versionId: made.versionId } satisfies SwatchCutResult);
 		} catch (error) {
-			this.problem.set(readApiErrorMessage(error) ?? this.transloco.translate('cut_failed'));
+			this.problem.set(this.errors.getClientErrorMessage(error, 'cut_failed'));
 		} finally {
 			this.saving.set(false);
 		}

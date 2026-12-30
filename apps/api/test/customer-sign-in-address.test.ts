@@ -134,11 +134,11 @@ describe('a customer’s sign-in address changed by staff', () => {
 	it('is refused for no account, a closed one, an address somebody else holds, and where nobody can be warned', async () => {
 		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
 		customers.findById.mockResolvedValueOnce(null);
-		expect(await codeOf(change())).toBe('Customer not found');
+		expect(await codeOf(change())).toBe('customer_not_found');
 		customers.findById.mockResolvedValueOnce(held({ status: 'deleted' }));
-		expect(await codeOf(change())).toBe('Customer not found');
+		expect(await codeOf(change())).toBe('customer_not_found');
 		customers.findByEmail.mockResolvedValueOnce({ id: 'cus_2' });
-		expect(await codeOf(change())).toBe('A customer with that email already exists');
+		expect(await codeOf(change())).toBe('customer_identifier_taken');
 		const silent = service({ notifications: null });
 		expect(await codeOf(silent.changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR))).toBe(
 			'customer_contact_change_unavailable',
@@ -163,8 +163,8 @@ describe('a customer’s sign-in address changed by staff', () => {
 		const change = () => service().changeSignInAddress('cus_1', { email: 'new@example.test' }, ACTOR);
 		for (const [current, answer] of [
 			[now, 'saved'],
-			[null, 'Customer not found'],
-			[held({ status: 'deleted' }), 'Customer not found'],
+			[null, 'customer_not_found'],
+			[held({ status: 'deleted' }), 'customer_not_found'],
 		] as const) {
 			customers.changeSignInAddress.mockResolvedValueOnce(null);
 			customers.findById.mockResolvedValueOnce(held()).mockResolvedValueOnce(current);

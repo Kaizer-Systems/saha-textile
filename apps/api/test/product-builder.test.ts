@@ -7,6 +7,7 @@ import { AdminTaxonomyController } from '../src/catalog/admin-taxonomy.controlle
 import { applyProductContent, syncVariantRows } from '../src/catalog/product-content';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
+import { refusalCodeOf } from '../src/common/coded-refusal';
 import { LanguageStore } from '../src/languages/language-store';
 import { changeThrough } from './change-through';
 
@@ -48,6 +49,16 @@ const content = (over: Record<string, unknown> = {}) =>
 		...over,
 	}) as never;
 
+/** The code a step is refused with. */
+const refusalOf = (step: () => unknown): string => {
+	try {
+		step();
+		return 'not refused';
+	} catch (error) {
+		return refusalCodeOf(error);
+	}
+};
+
 describe('applyProductContent', () => {
 	it('keeps lead-time text only once it has English', () => {
 		const text = { en: ' Soon ', bn: 'শিগগিরই' };
@@ -69,8 +80,8 @@ describe('applyProductContent', () => {
 	});
 
 	it('refuses a product with no English name', () => {
-		expect(() => applyProductContent(product(), content({ title: { bn: 'Nom' } }))).toThrow('English name');
-		expect(() => applyProductContent(product(), content({ title: { en: ' ' } }))).toThrow('English name');
+		for (const title of [{ bn: 'Nom' }, { en: ' ' }])
+			expect(refusalOf(() => applyProductContent(product(), content({ title })))).toBe('english_name_needed');
 	});
 });
 
@@ -259,7 +270,9 @@ describe('ProductBuilderService', () => {
 			locale: 'bn',
 		});
 		const gone = build([product({ status: 'discontinued' })]);
-		await expect(gone.service.goLive('prd_1', null)).rejects.toThrow('discontinued');
+		await expect(gone.service.goLive('prd_1', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_discontinued' }] },
+		});
 	});
 
 	const level = {
@@ -307,7 +320,9 @@ describe('ProductBuilderService', () => {
 		await expect(notBundle.service.saveBundle('prd_1', write, null)).rejects.toThrow('Only a bundle');
 		const nested = build([parent, product()]);
 		nested.bundles.isBundleProduct.mockResolvedValueOnce(true);
-		await expect(nested.service.saveBundle('kit', write, null)).rejects.toThrow('may not contain a bundle');
+		await expect(nested.service.saveBundle('kit', write, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'set_inside_a_set' }] },
+		});
 		const missing = build([parent]);
 		await expect(missing.service.saveBundle('kit', write, null)).rejects.toBeInstanceOf(NotFoundException);
 		const off = build([parent], { bundles: false });
@@ -564,19 +579,34 @@ describe('TaxonomyService', () => {
 
 	it('refuses bad categories', async () => {
 		const { service } = repositories();
-		await expect(service.saveCategory(null, body({ name: { en: ' ' } }), null)).rejects.toThrow('English name');
-		await expect(service.saveCategory('nope', body({ slug: 'x' }), null)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(service.saveCategory(null, body(), null)).rejects.toThrow('already taken');
-		await expect(service.saveCategory(null, body({ slug: 'x', parentId: 'nope' }), null)).rejects.toThrow(
-			'does not exist',
-		);
-		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_1' }), null)).rejects.toThrow('under itself');
+		await expect(service.saveCategory(null, body({ name: { en: ' ' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed', path: 'name' }] },
+		});
+		const gone = service.saveCategory('nope', body({ slug: 'x' }), null);
+		await expect(gone).rejects.toBeInstanceOf(NotFoundException);
+		await expect(gone).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
+		});
+		await expect(service.saveCategory(null, body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'web_address_taken', path: 'slug' }] },
+		});
+		await expect(service.saveCategory(null, body({ slug: 'x', parentId: 'nope' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'parentId' }] },
+		});
+		await expect(service.saveCategory(null, body({ slug: 'x', alsoUnder: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'alsoUnder' }] },
+		});
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_1' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		rows = [category(), category({ id: 'cat_2', slug: 'two', ancestors: ['cat_1'], parentId: 'cat_1' })];
-		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toThrow('under itself');
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'parentId' }] },
+		});
 		spots = [];
-		await expect(service.saveCategory(null, body({ slug: 'y', parentId: 'cat_1' }), null)).rejects.toThrow(
-			'no address',
-		);
+		await expect(service.saveCategory(null, body({ slug: 'y', parentId: 'cat_1' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_parent_has_no_address' }] },
+		});
 	});
 
 	it('renames in the paths and writes the forward', async () => {
@@ -614,6 +644,17 @@ describe('TaxonomyService', () => {
 		expect(catalog.upsertRedirect).not.toHaveBeenCalled();
 	});
 
+	it('refuses a move that would leave one of its parents both above and under it', async () => {
+		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
+		const { service, placements } = repositories();
+		placements.moveSubtree.mockResolvedValueOnce([
+			placement({ id: 'plc_2', pathCategoryIds: ['cat_2', 'cat_1', 'cat_2'] }),
+		] as never);
+		await expect(service.saveCategory('cat_1', body({ parentId: 'cat_2' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_under_itself', path: 'alsoUnder' }] },
+		});
+	});
+
 	it('adds and removes extra placements', async () => {
 		rows = [category(), category({ id: 'cat_2', slug: 'two' })];
 		spots = [
@@ -638,7 +679,9 @@ describe('TaxonomyService', () => {
 
 	it('deletes only an empty category', async () => {
 		const { service, categories, placements, products } = repositories();
-		await expect(service.deleteCategory('nope', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.deleteCategory('nope', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'category_not_found', path: 'id' }] },
+		});
 		rows = [category(), category({ id: 'cat_2', slug: 'two', parentId: 'cat_1' })];
 		await expect(service.deleteCategory('cat_1', null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'category_has_children' }] },
@@ -703,7 +746,9 @@ describe('TaxonomyService', () => {
 			['med_old'],
 			(attribute() as { terms: { swatchAssetId?: string }[] }).terms.map((term) => term.swatchAssetId),
 		);
-		await expect(service.saveAttribute(attribute({ label: { en: ' ' } }), null)).rejects.toThrow('English name');
+		await expect(service.saveAttribute(attribute({ label: { en: ' ' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed' }] },
+		});
 	});
 
 	it('refuses to drop a value a product uses, and pages through every product', async () => {
@@ -715,7 +760,9 @@ describe('TaxonomyService', () => {
 		products.list.mockReset();
 		products.list.mockResolvedValueOnce({ items: [first], total: 400 });
 		products.list.mockResolvedValueOnce({ items: [], total: 400 });
-		await expect(service.saveAttribute(emptied, null)).rejects.toThrow('hide them instead: red');
+		await expect(service.saveAttribute(emptied, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'attribute_values_in_use', params: { values: 'red' } }] },
+		});
 		expect(products.list).toHaveBeenCalledTimes(2);
 	});
 
@@ -750,10 +797,14 @@ describe('TaxonomyService', () => {
 
 	it('deletes only an unused attribute', async () => {
 		const { service, attributes, products } = repositories();
-		await expect(service.deleteAttribute('color', null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.deleteAttribute('color', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'attribute_not_found' }] },
+		});
 		attributes.findByCode.mockResolvedValue({ id: 'attr_color' });
 		products.list.mockResolvedValueOnce(using);
-		await expect(service.deleteAttribute('color', null)).rejects.toThrow('cannot be deleted');
+		await expect(service.deleteAttribute('color', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'attribute_in_use' }] },
+		});
 		await service.deleteAttribute('color', 'adm_1');
 		expect(attributes.deleteByCode).toHaveBeenCalledWith('color');
 	});

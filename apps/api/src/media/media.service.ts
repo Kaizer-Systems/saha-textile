@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
-import { HttpStatus } from '@nestjs/common';
+import { type HttpException, HttpStatus } from '@nestjs/common';
 import type {
 	AuditLog,
 	MediaAsset,
@@ -36,8 +36,9 @@ import {
 	staleRolesOf,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
+import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
 import { MediaReplaceService, renameWaits } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
 import { LanguageStore } from '../languages/language-store';
@@ -57,16 +58,26 @@ export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; 
 type IngestRefusal = NonNullable<ReturnType<typeof checkIngest>['refusal']>;
 
 /** A refusal in words, with the figures the refusal itself carries and the policy's own list of types. */
-const refusalMessage = (refusal: IngestRefusal): string => {
+const refusedUpload = (refusal: IngestRefusal): HttpException => {
+	const refuse = (message: string, values: RefusalValues) =>
+		mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, refusal.code, message, values);
 	switch (refusal.code) {
-		case 'type_not_accepted':
-			return `Upload a picture of one of these types: ${photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes)}.`;
-		case 'too_large':
-			return `The file is larger than ${megabytes(refusal.maxBytes)} MB.`;
-		case 'too_many_pixels':
-			return `The image is larger than ${refusal.maxLongEdge} px on its long edge or ${refusal.maxMegapixels} megapixels.`;
-		case 'below_minimum':
-			return `Product and category photos need at least ${refusal.minShortEdge} px on the short edge.`;
+		case 'type_not_accepted': {
+			const types = photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes);
+			return refuse(`Upload a picture of one of these types: ${types}.`, { types });
+		}
+		case 'too_large': {
+			const mb = megabytes(refusal.maxBytes);
+			return refuse(`The file is larger than ${mb} MB.`, { mb });
+		}
+		case 'too_many_pixels': {
+			const { maxLongEdge: px, maxMegapixels: mp } = refusal;
+			return refuse(`The image is larger than ${px} px on its long edge or ${mp} megapixels.`, { px, mp });
+		}
+		case 'below_minimum': {
+			const px = refusal.minShortEdge;
+			return refuse(`Product and category photos need at least ${px} px on the short edge.`, { px });
+		}
 	}
 };
 
@@ -144,9 +155,7 @@ export class MediaService implements OnModuleInit {
 			width: request.width,
 			height: request.height,
 		});
-		if (check.refusal) {
-			throw mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, check.refusal.code, refusalMessage(check.refusal));
-		}
+		if (check.refusal) throw refusedUpload(check.refusal);
 
 		const id = `med_${randomUUID()}`;
 		const place = await this.mediaPagePlace(request);
@@ -330,7 +339,9 @@ export class MediaService implements OnModuleInit {
 		await this.requireAsset(assetId);
 		const usage = await this.assets.countReferences(assetId);
 		if (usage > 0) {
-			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, { usage });
+			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, {
+				count: usage,
+			});
 		}
 		await this.assets.softDelete(assetId, new Date().toISOString());
 		await this.record(actorId, 'media.asset.delete', assetId, {});
@@ -405,13 +416,15 @@ export class MediaService implements OnModuleInit {
 			(uploader.type === 'admin'
 				? asset.uploadedBy?.type !== 'customer'
 				: asset.uploadedBy?.type === 'customer' && asset.uploadedBy.id === uploader.id);
-		if (!asset || !owned) throw new NotFoundException('No such upload');
+		if (!asset || !owned)
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		return asset;
 	}
 
 	private async requireAsset(assetId: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(assetId);
-		if (!asset || asset.deletedAt) throw new NotFoundException('No such media asset');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 

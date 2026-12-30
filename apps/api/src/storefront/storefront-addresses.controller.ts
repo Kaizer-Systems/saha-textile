@@ -18,6 +18,7 @@ import type { CustomerRepository } from '@saha-textile/core-domain';
 import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { CUSTOMER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -100,7 +101,7 @@ export class StorefrontAddressesController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<Customer> {
 		const updated = await this.customers.deleteAddress(this.ownerId(principal), addressId);
-		if (!updated) throw new NotFoundException('Address not found');
+		if (!updated) throw new NotFoundException(codedRefusal('address_not_found', 'Address not found', 'address'));
 		return updated;
 	}
 }

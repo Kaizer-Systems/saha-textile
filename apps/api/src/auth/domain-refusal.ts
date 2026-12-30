@@ -26,12 +26,18 @@ import { BadRequestException } from '@nestjs/common';
  * `ApiErrorCode` is deliberately NOT widened to hold these: it describes the transport outcome,
  * and a closed enum of ten is what lets a client switch on it exhaustively. Domain vocabulary
  * belongs beside the domain, not in the envelope.
+ *
+ * `params` are the figures its words name (a limit, a count); the filter passes them on beside the code.
  */
-export function domainRefusal(code: string, message: string): BadRequestException {
+export function domainRefusal(
+	code: string,
+	message: string,
+	params?: Record<string, string | number>,
+): BadRequestException {
 	return new BadRequestException({
 		message: 'Validation failed',
 		// `path` names what was refused rather than a form field: these are decisions about
 		// account state, and pretending otherwise would put a misleading anchor on the issue.
-		issues: [{ path: 'request', message, code }],
+		issues: [{ path: 'request', message, code, ...(params ? { params } : {}) }],
 	});
 }

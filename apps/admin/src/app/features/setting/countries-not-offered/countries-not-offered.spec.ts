@@ -336,7 +336,10 @@ describe('Settings › Countries we don’t offer: Add, Edit and Remove', () => 
 			],
 			[refusal(409, 'country_already_listed'), 'India is on the list already.'],
 			[refusal(400, 'unknown_country'), 'This country isn’t in the shop’s country list.'],
-			[refusal(404), 'Somebody took this country off the list. Close this and open the page again.'],
+			[
+				refusal(404, 'country_not_listed'),
+				'Somebody took this country off the list. Close this and open the page again.',
+			],
 			[refusal(500, 'other'), 'The change was not saved. Please try again.'],
 		];
 		for (const [error, words] of cases) {

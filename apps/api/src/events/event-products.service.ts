@@ -17,6 +17,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogService } from '../catalog/catalog.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY } from '../infra/tokens';
 import { EventCatalog } from './event-catalog';
 import { EventsAdminService } from './events-admin.service';
@@ -146,8 +147,10 @@ export class EventProductsService {
 
 	private async openSale(id: string): Promise<ShopEvent> {
 		const event = await this.admin.detail(id);
-		if (event.type !== 'sale') throw new BadRequestException('Only a sale takes products');
-		if (!OPEN.has(event.status)) throw new BadRequestException('This sale has ended');
+		if (event.type !== 'sale')
+			throw new BadRequestException(codedRefusal('event_not_a_sale', 'Only a sale takes products', 'eventId'));
+		if (!OPEN.has(event.status))
+			throw new BadRequestException(codedRefusal('sale_has_ended', 'This sale has ended', 'eventId'));
 		return event;
 	}
 

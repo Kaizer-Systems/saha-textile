@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { MediaGateway } from '@core/media/media.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -459,6 +460,12 @@ describe('the event form: languages, saving and publishing', () => {
 		c.submit();
 		expect(c.active).toBe('general');
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		notifier.showError.mockClear();
+		events.save.mockReturnValueOnce(throwError(() => refusedWith('event_is_over')));
+		c.submit();
+		expect(c.active).toBe('general');
+		expect(notifier.showError).not.toHaveBeenCalled();
 		// Someone else saved first: said so, with nothing marked wrong on the form.
 		const listed = c.problems();
 		events.save.mockReturnValueOnce(
@@ -632,6 +639,10 @@ describe('the event form: languages, saving and publishing', () => {
 		events.sendTest.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.sendTest();
 		expect(notifier.showError).toHaveBeenCalledWith('event_test_failed');
+		notifier.showError.mockClear();
+		events.sendTest.mockReturnValueOnce(throwError(() => refusedWith('no_email_for_test')));
+		c.sendTest();
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -694,6 +705,10 @@ describe('the events list and its page title', () => {
 		events.remove.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.onActionClicked({ actionToPerform: 'delete', data: { id: 'e1', status: 'draft' } } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('event_rejected');
+		notifier.showError.mockClear();
+		events.remove.mockReturnValueOnce(throwError(() => refusedWith('event_not_a_draft')));
+		c.onActionClicked({ actionToPerform: 'delete', data: { id: 'e1', status: 'draft' } } as never);
+		expect(notifier.showError).not.toHaveBeenCalled();
 		c.onActionClicked({ actionToPerform: 'other' } as never);
 	});
 

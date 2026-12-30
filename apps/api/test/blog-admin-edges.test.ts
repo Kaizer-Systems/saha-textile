@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { BlogCategory, BlogPost, BlogTag, MediaAsset, SeoRedirect } from '@saha-textile/contracts';
 import { blogPostVisible, compareBlogPosts } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -212,10 +212,12 @@ describe('blog admin: the remaining cases', () => {
 	it('refuses a save without an English title, and an unknown post', async () => {
 		const h = harness();
 		const { post } = await ready(h);
-		await expect(h.admin.update(post.id, write({ title: { en: '  ' } }), null)).rejects.toBeInstanceOf(
-			BadRequestException,
-		);
-		await expect(h.admin.update('post_none', write(), null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.admin.update(post.id, write({ title: { en: '  ' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_title_needed' }] },
+		});
+		await expect(h.admin.update('post_none', write(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'blog_post_not_found' }] },
+		});
 	});
 
 	it('goes live once, takes nothing down from a draft, and leaves no address behind a post never published', async () => {
@@ -243,16 +245,18 @@ describe('blog admin: the remaining cases', () => {
 
 	it('refuses an unknown tag and a picture not in the library, keeps a byline given, and needs English letters in the address', async () => {
 		const h = harness();
-		await expect(h.admin.create(write({ tagIds: ['btag_none'] }), null)).rejects.toThrow('Unknown blog tag');
-		await expect(h.admin.create(write({ coverAssetId: 'med_none' }), null)).rejects.toThrow(
-			'not in the media library',
-		);
+		await expect(h.admin.create(write({ tagIds: ['btag_none'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_blog_tag_not_found' }] },
+		});
+		await expect(h.admin.create(write({ coverAssetId: 'med_none' }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_picture_not_found' }] },
+		});
 		expect((await h.admin.create(write({ author: { en: 'Rina Das' } }), null)).post.author).toEqual({
 			en: 'Rina Das',
 		});
-		await expect(h.admin.create(write({ title: { en: '!!!' } }), null)).rejects.toThrow(
-			'English letters or digits',
-		);
+		await expect(h.admin.create(write({ title: { en: '!!!' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'web_address_needs_english' }] },
+		});
 	});
 
 	it('shows no preview for a picture with no blog size, and the widest when none reaches 800', async () => {
@@ -307,7 +311,7 @@ describe('blog admin: the remaining cases', () => {
 				{ name: { en: 'Silk' }, description: {}, slug: 'silk-2', status: 'draft' },
 				null,
 			),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'blog_tag_not_found' }] } });
 		const made = await h.admin.saveTerm(
 			'category',
 			null,

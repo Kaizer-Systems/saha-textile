@@ -193,6 +193,8 @@ export class FormCategory {
 					category_image_id: row.image?.id ?? '',
 					category_icon_id: row.icon?.id ?? '',
 				});
+				// A picture chosen for the category open before this one, and not saved, says nothing about this one's.
+				this.form.markAsPristine();
 				this.imageVersions = { ...(row.imageVersions ?? {}) };
 				this.category = {
 					...this.category,

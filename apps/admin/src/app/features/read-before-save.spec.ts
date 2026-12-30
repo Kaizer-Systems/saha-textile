@@ -1,16 +1,18 @@
 // The calendar's own words are marked for $localize, which the app loads in main.ts.
 import '@angular/localize/init';
 import type { Type } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 
 import { ToastrService } from '@damjantonkli/ngx-toastr';
+import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { HttpAdminCustomersGateway } from '@core/admin-customers/http-admin-customers.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { PICTURE_PLACEHOLDER } from '@core/media/media.gateway';
-import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
+import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profiles.gateway';
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
 import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
 
@@ -23,8 +25,8 @@ import { PbBuilder } from './page-builder/builder/pb-builder';
 import { PriceMethodBuilder } from './product/bundles/price-method-builder';
 import { EntryForm } from './purchasing/purchase-entry/entry-form';
 import { OrderForm } from './purchasing/purchase-order/order-form';
-import { ImageProfileForm } from './setting/image-profiles/image-profile-form/image-profile-form';
 import { BrandKit } from './setting/brand-kit/brand-kit';
+import { ImageProfileForm } from './setting/image-profiles/image-profile-form/image-profile-form';
 import { FormStoreLocation } from './setting/stores/form-store-location/form-store-location';
 import { FormTag } from './tag/form-tag/form-tag';
 import { ProductTagForm } from './tag/product-tag-form/product-tag-form';
@@ -459,6 +461,35 @@ describe('a category whose picture can’t be shown', () => {
 			page.selectCategoryIcon(null as never);
 		});
 		expect(body).toMatchObject({ imageId: 'new', iconId: null });
+	});
+
+	it('still sends the one that was chosen after the language and the parent changed', async () => {
+		const body = await saveAfter((page) => {
+			page.selectCategoryImage({ id: 'new', versionId: 'wide.crop' } as never);
+			page.switchLanguage('bn');
+			page.selectItem(['cat_2']);
+		});
+		expect(body).toMatchObject({ imageId: 'new', imageVersions: { new: 'wide.crop' }, parentId: 'cat_2' });
+		expect(body['iconId']).toBeUndefined();
+	});
+
+	it('keeps the next category’s own when one was chosen for the category before it and not saved', async () => {
+		const [row] = category.answer as Record<string, unknown>[];
+		shop.answers.set(category.read, [row, { ...row, id: 'two', slug: 'gowns', name: { en: 'Gowns' } }]);
+		// The tree beside the form opens the next category in the same form.
+		const params = new BehaviorSubject({ id: 'one' });
+		const { page, el, settle } = await openForm(shop, FormCategory, {
+			...category.with,
+			providers: [{ provide: ActivatedRoute, useValue: { params } }],
+		});
+		page.selectCategoryImage({ id: 'new' } as never);
+		params.next({ id: 'two' });
+		await settle();
+		el.querySelector<HTMLButtonElement>('#category_btn')?.click();
+		await settle();
+		const [first] = shop.sent;
+		expect(first).toMatchObject({ url: 'catalog/categories/two', body: { name: { en: 'Gowns' } } });
+		expect((first?.body as Record<string, unknown>)['imageId']).toBeUndefined();
 	});
 });
 

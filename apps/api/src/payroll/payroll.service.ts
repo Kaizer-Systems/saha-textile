@@ -1254,15 +1254,15 @@ export class PayrollService {
 	/**
 	 * On approval, inside its transaction: the run takes each advance recovery it holds. It must still be due after
 	 * what every other approved run takes, and the person's record is saved over the version read (nothing in it
-	 * changes), so of two runs approved at once on the same advance one waits and then finds it taken. Posting takes
-	 * it off what is due.
+	 * changes). The runs and the person are read in that transaction, so of two runs approved at once on the same
+	 * advance the second to save the person runs again and finds it taken. Posting takes it off what is due.
 	 */
 	private async claimAdvances(run: PayrollRun, context: TransactionContext): Promise<void> {
 		const rows = run.rows.filter((row) => row.advancePaise > 0);
 		if (!rows.length) return;
-		const approved = (await this.runs.list()).filter((other) => other.status === 'approved');
+		const approved = (await this.runs.list(context)).filter((other) => other.status === 'approved');
 		for (const row of rows) {
-			const e = await this.employees.get(row.employeeId);
+			const e = await this.employees.get(row.employeeId, context);
 			if (!e) continue;
 			const duePaise = advanceFromPay(e) - advanceAskedElsewhere(e.id, run.month, approved);
 			if (row.advancePaise > duePaise) throw advanceOver(row.name, row.advancePaise, Math.max(0, duePaise));
@@ -1734,7 +1734,7 @@ export class PayrollService {
 				// What the posting recovered from each advance is owed again (the posting took it off in its transaction).
 				for (const row of run.rows) {
 					if (!row.advancePaise) continue;
-					const e = await this.employees.get(row.employeeId);
+					const e = await this.employees.get(row.employeeId, context);
 					if (e)
 						await this.employees.save(
 							{
@@ -2003,7 +2003,7 @@ export class PayrollService {
 					);
 					for (const row of run.rows) {
 						if (!row.advancePaise) continue;
-						const e = await this.employees.get(row.employeeId);
+						const e = await this.employees.get(row.employeeId, context);
 						if (!e) continue;
 						// The approval made sure of it; an advance is never recorded as recovered beyond what was due.
 						if (row.advancePaise > advanceFromPay(e))

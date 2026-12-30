@@ -10,6 +10,7 @@ import {
 	MongoPaymentVoucherRepository,
 	MongoSelfInvoiceRepository,
 } from '../src/repositories/self-invoices.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -113,6 +114,12 @@ describe.skipIf(!hasMongoEnv())('self-invoices and payment vouchers persistence 
 		expect(await invoices.get('si_1')).toMatchObject({ status: 'issued', version: 1 });
 		expect(await invoices.get('si_x')).toBeNull();
 		expect((await invoices.forSupplier('sup_bose')).map((i) => i.id)).toEqual(['si_1', 'si_2']);
+		// In a step, as that step has left them so far.
+		const inStep = await new MongoTransactionManager().withTransaction(async (context) => {
+			await invoices.insert({ ...draft, id: 'si_step', supplierId: 'sup_step' }, context);
+			return invoices.forSupplier('sup_step', context);
+		});
+		expect(inStep.map((i) => i.id)).toEqual(['si_step']);
 		// Owed: issued, not paid in full, and not the tax document of an expense bill.
 		const owed = { ...draft, status: 'issued' as const, date: '2026-11-21', supplierId: 'sup_owed' };
 		const forBill = { ...owed, expenseBillId: 'eb_1' };

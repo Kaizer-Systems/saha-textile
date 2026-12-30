@@ -307,11 +307,18 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		}));
 	}
 
-	async balanceBefore(ledgerId: string, day: string, locations: PlaceSet): Promise<number> {
+	async balanceBefore(
+		ledgerId: string,
+		day: string,
+		locations: PlaceSet,
+		context?: TransactionContext,
+	): Promise<number> {
 		const [row] = await JournalLineModel.aggregate<{ debit: number; credit: number }>([
 			{ $match: { ledgerId, date: { $lt: day }, ...locationFilter(locations) } },
 			{ $group: { _id: null, debit: { $sum: '$debitPaise' }, credit: { $sum: '$creditPaise' } } },
-		]).exec();
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
 		return row ? row.debit - row.credit : 0;
 	}
 

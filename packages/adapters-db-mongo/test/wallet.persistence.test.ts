@@ -77,6 +77,9 @@ describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)'
 		expect((await repo.findByKey('refundVoucher:rf_1:refund'))?.balanceAfterINR).toBe(9_400);
 		expect(await repo.findByKey('nothing')).toBeNull();
 		expect((await repo.listForOrder('ord_2')).map((e) => e.amountINR)).toEqual([-5_000]);
+		expect(await tx.withTransaction((context) => repo.listForOrder('ord_2', context))).toEqual(
+			await repo.listForOrder('ord_2'),
+		);
 	});
 
 	it('refuses a retry of the same entry and a spend bigger than the balance, and undoes the entry with it', async () => {

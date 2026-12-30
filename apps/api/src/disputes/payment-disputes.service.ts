@@ -1122,7 +1122,7 @@ export class PaymentDisputesService {
 	private async holdWallet(order: Order, context: TransactionContext): Promise<number> {
 		const customerId = walletOwner(order.buyer);
 		if (!customerId) return 0;
-		const net = (await this.wallet.listForOrder(order.id))
+		const net = (await this.wallet.listForOrder(order.id, context))
 			.filter((e) => WALLET_IN_OUT.has(e.kind))
 			.reduce((sum, e) => sum + Math.round(e.amountINR * 100), 0);
 		return net > 0 ? this.wallet.hold(customerId, net / 100, context) : 0;

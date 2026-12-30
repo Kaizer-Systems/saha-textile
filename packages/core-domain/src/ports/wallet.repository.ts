@@ -36,7 +36,7 @@ export interface WalletRepository {
 	list(customerId: string, query: WalletPageQuery): Promise<{ items: WalletEntry[]; total: number }>;
 	/** The balance after the last entry before `at` (an instant): a statement's opening balance; 0 when there is none. */
 	balanceBefore(customerId: string, at: string): Promise<number>;
-	listForOrder(orderId: string): Promise<WalletEntry[]>;
+	listForOrder(orderId: string, context?: TransactionContext): Promise<WalletEntry[]>;
 	/** Every wallet holding a balance, in rupees ("Customer money we hold", picture 20). */
 	positiveBalances?(): Promise<Array<{ customerId: string; balanceINR: number }>>;
 }

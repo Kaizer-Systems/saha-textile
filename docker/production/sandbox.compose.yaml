@@ -47,6 +47,8 @@ services:
   sandbox-worker:
     <<: *sandbox
     command: ['node', '--expose-gc', 'dist/worker.js']
+    # Clears away what is left of an ended browser, as the shop's worker has it.
+    init: true
     cpus: 0.5
     mem_limit: 512m
     healthcheck:

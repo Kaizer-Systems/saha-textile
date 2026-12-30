@@ -3,7 +3,7 @@ title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: order routing ships from assign location split two parcels not assigned manager decides default stock location ships online orders free stock after a transfer request stock nearest city district State routeOrder auto auto_no_split manual
 source_of_truth:
     - packages/contracts/src/order-routing.ts

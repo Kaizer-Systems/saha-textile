@@ -4,7 +4,7 @@ wide: true
 description: Settings › Notification settings and Settings › Communications as one subject, covering the messages the shop sends, the template of each message on each channel, the three levels of switch, the plan limit, and what decides whether one message goes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: notifications notification settings communications email sms whatsapp msg91 template dlt template id kill switch channel transactional marketing plan limit message outbox suppressed
 source_of_truth:
     - apps/admin/src/app/features/setting/notification-settings
@@ -85,7 +85,7 @@ One row per message, grouped as **Account**, **Orders**, **Shop** and **Offers**
 
 ### Add or edit a message
 
-The form saves one message with all its channels in one step.
+The form saves one message with all its channels in one step. It writes the boxes of this form and nothing else of the message, so what somebody saved elsewhere on the message meanwhile stays.
 
 | Field                                   | Rule                                                                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -535,7 +535,9 @@ describe('saving the product form', () => {
 			products.findById.mockResolvedValue(product({ status: 'discontinued' }));
 			return null;
 		});
-		await expect(service.updateMerchandising('red-saree', form())).rejects.toThrow('discontinued');
+		await expect(service.updateMerchandising('red-saree', form())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_discontinued' }] },
+		});
 		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
 		expect([variants.save.mock.calls, audit.append.mock.calls]).toEqual([[], []]);
 	});

@@ -203,8 +203,7 @@ describe('Chromium document renderer', () => {
 		const renderer = new ChromiumDocumentRenderer(config);
 		const launchError = new Error('launch interrupted');
 		const rendered = expect(renderer.renderPdf(request)).rejects.toBe(launchError);
-		await Promise.resolve();
-		expect(launch).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => expect(launch).toHaveBeenCalledTimes(1));
 		const closed = renderer.close();
 		pending.reject(launchError);
 		await Promise.all([rendered, closed]);

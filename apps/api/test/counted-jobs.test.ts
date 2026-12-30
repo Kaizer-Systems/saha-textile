@@ -9,10 +9,10 @@ describe('the worker’s jobs, counted while they run', () => {
 		const run = vi.fn(
 			async (_job: unknown) => new Promise<string>((resolve, reject) => ends.push({ resolve, reject })),
 		);
-		const { handlers, atWork } = countedJobs({ 'process-image': run } as unknown as MediaJobHandlers);
-		const job = { type: 'process-image', assetId: 'a1' } as never;
+		const { handlers, atWork } = countedJobs({ process: run } as unknown as MediaJobHandlers);
+		const job = { type: 'process', assetId: 'a1' } as const;
 		expect(atWork()).toBe(false);
-		const [first, second] = [handlers['process-image'](job), handlers['process-image'](job)];
+		const [first, second] = [handlers.process(job), handlers.process(job)];
 		expect(run).toHaveBeenCalledWith(job);
 		expect(atWork()).toBe(true);
 		ends[0]?.reject(new Error('not a photo'));

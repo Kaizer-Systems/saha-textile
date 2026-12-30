@@ -15,10 +15,10 @@ const CGROUP = '/sys/fs/cgroup';
  * Measured on 30 Dec 2026 on workers of 768 MB to 1.5 GB: every paper that ended so had passed this line within three seconds,
  * as the reading began, and of those that printed only two of 3,000 lines, on 1.5 GB, had passed it at all.
  */
-const FOR_PROGRAM_FILES = 224 * MB;
+const FOR_PROGRAM_FILES = 200 * MB;
 
-/** What the browser takes for the shortest papers, an invoice or a payslip: 190 MB at most, measured in the same runs. */
-export const FOR_A_SHORT_PAPER = 200 * MB;
+/** What the browser takes for the shortest papers, an invoice or a payslip: 216 MB at most, measured in the same runs. */
+export const FOR_A_SHORT_PAPER = 220 * MB;
 /** What a paper that needed more than there was is given beside it when it is drawn again. */
 export const MORE_THAN_BEFORE = 100 * MB;
 
@@ -27,9 +27,16 @@ export interface ContainerMemory {
 	limit: number;
 	/** More than this held by programs for themselves, and the container is about to stand still. */
 	mark: number;
-	/** What programs hold for themselves, with what the kernel holds for them: it can't be dropped. */
+	/** What programs hold for themselves and share with each other, with what the kernel holds for them: it can't be dropped. */
 	held(): number;
 }
+
+/**
+ * What can't be dropped where there is no swap. The browser shares up to 29 MB between its parts (`shmem`), which stands among the
+ * files in the other counts. `kernel` is written since Linux 5.18; our servers run Ubuntu 26.04 with Linux 7. On an older one it
+ * would be left out, and a document ended 30 MB later.
+ */
+const CANT_BE_DROPPED = /^(?:anon|shmem|kernel) (\d+)$/gm;
 
 /** The memory of the container this runs in; null outside one, and in one without a limit. */
 export function containerMemory(folder = CGROUP): ContainerMemory | null {
@@ -48,7 +55,7 @@ export function containerMemory(folder = CGROUP): ContainerMemory | null {
 		mark: limit - FOR_PROGRAM_FILES,
 		// Read at once and not by the pool of threads: photos being made keep that busy, and an answer that waits comes too late.
 		held: () =>
-			[...read('memory.stat').matchAll(/^(?:anon|kernel) (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0),
+			[...read('memory.stat').matchAll(CANT_BE_DROPPED)].reduce((sum, [, bytes]) => sum + Number(bytes), 0),
 	};
 }
 

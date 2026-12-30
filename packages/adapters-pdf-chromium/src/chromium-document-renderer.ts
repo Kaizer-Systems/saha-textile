@@ -91,12 +91,15 @@ function endAtOnce(groups: readonly number[]): void {
 /** The container was about to be full while a document was drawn. */
 class MemoryFull extends DocumentRenderError {
 	constructor(
-		{ limit, mark }: ContainerMemory,
+		readonly memory: ContainerMemory,
 		readonly held: number,
 		/** Whether other work took memory while it was drawn: then its length may not be the reason. */
 		readonly besideOthers: boolean,
 	) {
-		super('document_too_large', `${inMb(held)} of ${inMb(limit)} MB held, the mark is ${inMb(mark)} MB`);
+		super(
+			'document_too_large',
+			`${inMb(held)} of ${inMb(memory.limit)} MB held, the mark is ${inMb(memory.mark)} MB`,
+		);
 	}
 }
 
@@ -193,7 +196,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 					// Too large by itself: no other work took memory meanwhile, so drawn again it would come as far as now.
 					if (!(error instanceof MemoryFull && error.besideOthers)) throw error;
 					await after(GIVEN_BACK_MS);
-					room = error.held - (this.memory?.held() ?? 0) + MORE_THAN_BEFORE;
+					room = error.held - error.memory.held() + MORE_THAN_BEFORE;
 				}
 			}
 		} finally {

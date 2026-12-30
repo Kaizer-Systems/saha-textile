@@ -16,18 +16,18 @@ describe('the memory of the container', () => {
 	it('keeps room for the files of the programs, whatever the size of the container', () => {
 		for (const size of [832, 1024, 2048]) {
 			say('memory.max', `${size * MB}\n`);
-			expect(containerMemory(folder)).toMatchObject({ limit: size * MB, mark: (size - 224) * MB });
+			expect(containerMemory(folder)).toMatchObject({ limit: size * MB, mark: (size - 200) * MB });
 		}
 	});
 
-	it('counts what programs and the kernel hold, and not the files the kernel can drop', () => {
+	it('counts what programs hold and share and what the kernel holds, and not the files it can drop', () => {
 		say('memory.max', `${1024 * MB}\n`);
 		say(
 			'memory.stat',
-			`anon ${700 * MB}\nfile ${300 * MB}\nkernel ${30 * MB}\nkernel_stack 4096\nfile_mapped 9\nanon_thp 7\n`,
+			`anon ${700 * MB}\nfile ${300 * MB}\nkernel ${30 * MB}\nkernel_stack 4096\nshmem ${20 * MB}\nfile_mapped 9\nshmem_thp 5\nanon_thp 7\n`,
 		);
 		const memory = containerMemory(folder);
-		expect(inMb(memory?.held() ?? 0)).toBe(730);
+		expect(inMb(memory?.held() ?? 0)).toBe(750);
 		say('memory.stat', `anon ${810 * MB}\n`);
 		expect(inMb(memory?.held() ?? 0)).toBe(810);
 	});

@@ -3,7 +3,7 @@ title: Queues and the worker
 description: The BullMQ queues, the one Redis connection builder, the worker's leased recurring jobs, the Redis safety net, start-up tasks, health answers and the drain on stop.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-27'
+last_verified: '2026-12-30'
 source_of_truth:
     - packages/adapters-queue-bullmq/src/redis-connection.ts
     - packages/adapters-queue-bullmq/src/bullmq-media-queue.ts
@@ -12,6 +12,9 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/media-waiting-work.repository.ts
     - apps/api/src/worker.ts
     - apps/api/src/worker/media-worker.ts
+    - apps/api/src/worker/lost-document.ts
+    - packages/adapters-pdf-chromium/src/chromium-document-renderer.ts
+    - packages/adapters-pdf-chromium/src/container-memory.ts
     - apps/api/src/worker/leased-schedules.ts
     - apps/api/src/worker/lease-run.ts
     - apps/api/src/worker/worker-health.ts
@@ -42,10 +45,12 @@ The worker draws one document at a time, in one Chromium that opens on the first
 
 A document that can't be drawn ends by name (`DocumentRenderError`), and the API answers 503 with that code:
 
-- `document_too_large`: the browser, or the worker with it, ran out of memory. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
+- `document_too_large`: the worker's memory was about to run out, or the browser ended for want of it. The job isn't given to another worker (`maxStalledCount: 0`), which it would take down as well.
 - `document_too_slow`: it took longer than `PDF_RENDER_TIMEOUT_MS` from start to end, or no worker took it within the API's wait. A document still in the queue is then taken out.
 
-After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day.
+After either, the browser is closed and the next document gets a new one. A failed job stays in Redis for a day. The log has one line on it: which paper (`stockCount`, `labels`, `export`), its table rows and letters, and the memory that was held. The title stays out, because a statement's names a person.
+
+The memory is looked at before it is full. While a document is drawn, the renderer reads ten times a second what the container's programs hold for themselves (`anon` and `kernel` in cgroup v2's `memory.stat`). Once less than 224 MB of the container's limit is left beside it (`FOR_PROGRAM_FILES` in `container-memory.ts`), the browser is ended at once with all its parts (`SIGKILL` to its process group). That room is needed by the files of the programs themselves. Without it the kernel drops and reads them again without end, no program is out of memory by its count, and the whole worker stands still: neither the document's time limit nor any other job runs. The room is a fixed amount, because it doesn't grow with the container. Where there is no such limit, as on a developer's Mac, nothing is looked at.
 
 The limits are for a worker of 1 GB, as an 8 GB server gives it. Less has not been shown to be enough: on a smaller server a print may end with one of these two codes.
 

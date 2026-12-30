@@ -40,10 +40,10 @@ function hasMongoEnv(): boolean {
 const ID = 'med_saree';
 const admin = { type: 'admin', id: 'usr_owner' } as const;
 const VERSION = {
-	id: 'product_3x4.white',
+	id: 'product_3x4.as_is',
 	profileKey: 'product_3x4',
 	profileVersion: 1,
-	fill: 'white',
+	fill: 'as_is',
 	state: 'making',
 	createdAt: '2026-11-16T10:00:00.000Z',
 } as const;

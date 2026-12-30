@@ -70,7 +70,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 		'One critical CSS answer for a shop page type, shared by every shop copy, with its sample pages.',
 	currencies: 'Current INR-derived currency and PayPal gross-up configuration.',
 	customers: 'Storefront customer profile, consent, and address scaffold (credentials extracted).',
-	customerWallets: 'The wallet of one customer, with its balance.',
+	customerWallets:
+		'The wallet of one customer, with its balance, what open disputes hold of it and a count of its turns.',
 	debitNotes: 'One debit note issued, with its GSTIN and number.',
 	deliveryListColumns: 'The columns chosen for the delivery list.',
 	documentFormats: 'One printable layout for a kind of document, with its paper, blocks and version.',
@@ -265,7 +266,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 		'Each tick of the terms box at sign-up or activation, with the Terms and Privacy versions agreed to.',
 	voucherDrafts: 'One voucher saved as a draft before posting.',
 	wageNotices: 'One minimum-wage notice of a State, from the day it starts.',
-	walletEntries: 'One credit or debit on the wallet of a customer.',
+	walletEntries: 'One credit or debit on the wallet of a customer, with the payments whose money it is.',
 	wishlistItems: 'Products a signed-in customer saved to their wishlist.',
 	yearCloses: 'One financial year close.',
 };

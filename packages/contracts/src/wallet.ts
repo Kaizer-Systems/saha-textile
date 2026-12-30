@@ -48,6 +48,10 @@ export type BuyerAsked = z.infer<typeof BuyerAsked>;
 export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment', 'paypalRefund', 'paymentDispute']);
 export type WalletDocumentType = z.infer<typeof WalletDocumentType>;
 
+/** The part of a wallet entry that is one payment's money, in rupees. */
+export const WalletEntryPart = z.object({ paymentId: Id, amountINR: z.number().positive() });
+export type WalletEntryPart = z.infer<typeof WalletEntryPart>;
+
 export const WalletEntry = z.object({
 	id: Id,
 	customerId: Id,
@@ -59,6 +63,13 @@ export const WalletEntry = z.object({
 	orderId: Id,
 	orderNumber: z.string().min(1),
 	document: z.object({ type: WalletDocumentType, id: Id, number: z.string().nullable() }),
+	/**
+	 * The payments whose money a refund put into the wallet, or an entry took out of it again, each with its part; the
+	 * parts add up to the entry. An open dispute of one of them holds its part (30 Nov 2026). Copied value: kept as issued
+	 * on purpose, as the entry itself is; a refund that is undone is an entry of its own. Not on a spend, whose document
+	 * is the payment, nor on an entry from before 31 Dec 2026.
+	 */
+	from: z.array(WalletEntryPart).optional(),
 	note: z.string().trim().max(300).default(''),
 	/** One entry per document and kind, so a retry never moves the balance twice. */
 	key: z.string().min(1).max(200),

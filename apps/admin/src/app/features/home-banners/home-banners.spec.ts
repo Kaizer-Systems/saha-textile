@@ -5,6 +5,8 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { ContentBlocksGateway } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -244,16 +246,17 @@ describe('BannerSlotForm', () => {
 
 	it('says why a save was refused, or that it was not saved', async () => {
 		const { page, gateway, notifications } = await render();
+		const words = speak('bn');
 		page.form.patchValue({ desktop: 'd' });
-		const issue = { path: ['request'], code: 'x', message: 'Add alt text for: Bengali.' };
-		gateway.save.mockReturnValue(
-			throwError(() => ({ error: { error: { code: 'validation_failed', message: 'x', issues: [issue] } } })),
-		);
+		const refusal = { ...refusedStep('alt_missing', { languages: 'বাংলা' }), url: '/api/v1/admin/content-blocks' };
+		gateway.save.mockReturnValue(throwError(() => refusal));
 		await page.save();
-		expect(notifications.showError).toHaveBeenLastCalledWith('Add alt text for: Bengali.');
+		expect(notifications.showError).toHaveBeenLastCalledWith(
+			words['media_refused_alt_missing']?.replace('{{languages}}', 'বাংলা'),
+		);
 		gateway.save.mockReturnValue(throwError(() => ({})));
 		await page.save();
-		expect(notifications.showError).toHaveBeenLastCalledWith('en.banner_not_saved');
+		expect(notifications.showError).toHaveBeenLastCalledWith(words['banner_not_saved']);
 		expect(page.saving()).toBe(false);
 	});
 

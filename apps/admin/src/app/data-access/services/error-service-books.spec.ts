@@ -140,5 +140,6 @@ describe('the error notice for a books refusal', () => {
 		expect(service.getClientErrorMessage({ error: { code: 'x', message: 'books_need_a_location' } })).toBe(
 			'books_need_a_location',
 		);
+		expect(service.getClientErrorMessage(null)).toBe('Something went wrong. Please try again.');
 	});
 });

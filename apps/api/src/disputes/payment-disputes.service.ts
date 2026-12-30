@@ -114,8 +114,6 @@ const currencySymbol = (code: string): string =>
 		.replace(/[\d.,\s]/g, '');
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
-/** Wallet entries that put a payment's money into the wallet, or took it back out (signed). */
-const WALLET_IN_OUT = new Set(['refund', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 
 /** What a gateway notice or the scheduled check knows of a new case. */
 export interface DisputeNotice {
@@ -219,25 +217,28 @@ export class PaymentDisputesService {
 				context,
 				stamp,
 			);
-			const record = PaymentDispute.parse({
-				...write,
-				id,
-				orderId,
-				orderNumber: order.orderNumber,
-				paymentId: payment.id,
-				gateway: 'paypal',
-				source: 'staff',
-				status: 'open',
-				currency: payment.currency,
-				walletHeldINR: await this.holdWallet(order, context),
-				openVoucherId: voucher,
-				locationId,
-				createdAt: at,
-				createdBy: actorId,
-				confirmedAt: at,
-				confirmedBy: actorId,
-				updatedAt: at,
-			});
+			const record = await this.withHold(
+				order,
+				PaymentDispute.parse({
+					...write,
+					id,
+					orderId,
+					orderNumber: order.orderNumber,
+					paymentId: payment.id,
+					gateway: 'paypal',
+					source: 'staff',
+					status: 'open',
+					currency: payment.currency,
+					openVoucherId: voucher,
+					locationId,
+					createdAt: at,
+					createdBy: actorId,
+					confirmedAt: at,
+					confirmedBy: actorId,
+					updatedAt: at,
+				}),
+				context,
+			);
 			await this.insert(record, context);
 			await this.noteOnOrder(
 				order,
@@ -264,8 +265,9 @@ export class PaymentDisputesService {
 	}
 
 	/**
-	 * A case a gateway notice or the scheduled check found: a draft on its order, with the order's wallet money held,
-	 * for staff to confirm against the gateway's figures. Once per case; null when no payment of ours matches.
+	 * A case a gateway notice or the scheduled check found: a draft on its order, with what is in the wallet of the
+	 * disputed payment held, for staff to confirm against the gateway's figures. Once per case, so a later notice of the
+	 * same case changes nothing; null when no payment of ours matches.
 	 */
 	async draft(notice: DisputeNotice, now = new Date()): Promise<PaymentDispute | null> {
 		const known = await this.records.findByCase(notice.gateway, notice.caseId);
@@ -276,25 +278,28 @@ export class PaymentDisputesService {
 		const locationId = await this.locationOf(order);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const record = PaymentDispute.parse({
-				id: `pdp_${randomUUID()}`,
-				orderId: order.id,
-				orderNumber: order.orderNumber,
-				paymentId: payment.id,
-				gateway: notice.gateway,
-				caseId: notice.caseId,
-				kind: notice.kind,
-				source: notice.source,
-				status: 'draft',
-				gatewayReason: notice.reason.slice(0, 120),
-				openedOn: notice.openedOn,
-				currency: notice.currency,
-				amount: notice.amount,
-				walletHeldINR: await this.holdWallet(order, context),
-				locationId,
-				createdAt: at,
-				updatedAt: at,
-			});
+			const record = await this.withHold(
+				order,
+				PaymentDispute.parse({
+					id: `pdp_${randomUUID()}`,
+					orderId: order.id,
+					orderNumber: order.orderNumber,
+					paymentId: payment.id,
+					gateway: notice.gateway,
+					caseId: notice.caseId,
+					kind: notice.kind,
+					source: notice.source,
+					status: 'draft',
+					gatewayReason: notice.reason.slice(0, 120),
+					openedOn: notice.openedOn,
+					currency: notice.currency,
+					amount: notice.amount,
+					locationId,
+					createdAt: at,
+					updatedAt: at,
+				}),
+				context,
+			);
 			await this.insert(record, context);
 			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
 			await this.log.append(
@@ -320,6 +325,7 @@ export class PaymentDisputesService {
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
+			await this.asRead(id, write.version, context);
 			const voucher = await this.postOpen(
 				id,
 				record.caseId,
@@ -331,15 +337,19 @@ export class PaymentDisputesService {
 				context,
 				stamp,
 			);
-			const next = PaymentDispute.parse({
-				...record,
-				...write,
-				status: 'open',
-				openVoucherId: voucher,
-				confirmedAt: at,
-				confirmedBy: actorId,
-				updatedAt: at,
-			});
+			const next = await this.withHold(
+				order,
+				PaymentDispute.parse({
+					...record,
+					...write,
+					status: 'open',
+					openVoucherId: voucher,
+					confirmedAt: at,
+					confirmedBy: actorId,
+					updatedAt: at,
+				}),
+				context,
+			);
 			await this.noteOnOrder(order, next, 'open', { heldINR: write.heldINR }, actorId, at, context);
 			return this.save(next, write.version, context);
 		});
@@ -347,7 +357,9 @@ export class PaymentDisputesService {
 
 	/**
 	 * Stage 3, lost: what the customer was owed for the disputed payment, and where each part is settled (lostSplit): the
-	 * wallet money still held, the payment still an advance when nothing is invoiced, the credit note chosen, the rest owed.
+	 * payment's money still in the wallet, which the case holds (worked out now, so a refund made while the case was open
+	 * counts too, `walletLeftINR`), the payment still an advance when nothing is invoiced, the credit note chosen, the rest
+	 * owed.
 	 * What is still an advance on the payment is the order money rule's own figure (what a new refund could still take of
 	 * it: paid, less every refund claimed, sent or gone, and earlier lost disputes), never the payment's stored counter.
 	 */
@@ -355,7 +367,13 @@ export class PaymentDisputesService {
 		record: PaymentDispute,
 		order: Order,
 		creditNoteId: string | null,
-	): Promise<{ owedINR: number; split: LostSplit; payment: OrderPayment; note: CreditNote | null }> {
+	): Promise<{
+		owedINR: number;
+		walletLeftINR: number;
+		split: LostSplit;
+		payment: OrderPayment;
+		note: CreditNote | null;
+	}> {
 		const worked = await this.orderMoney.moneyOf(order);
 		const payment = worked.payments.find((p) => p.id === record.paymentId) as OrderPayment;
 		const invoiced = (await this.invoices.listForOrder(record.orderId)).some((i) => i.status === 'issued');
@@ -372,13 +390,16 @@ export class PaymentDisputesService {
 			throw refuse('payment_dispute_note_not_open');
 		if (note) refuseWhileRefundIsSent(note);
 		const owedINR = disputedShareINR(payment, record.amount);
+		const customerId = walletOwner(order.buyer);
+		const walletLeftINR = customerId ? await this.wallet.heldFor(customerId, record) : 0;
 		return {
 			owedINR,
+			walletLeftINR,
 			payment,
 			note,
 			split: lostSplit({
 				owedINR,
-				walletLeftINR: record.walletHeldINR,
+				walletLeftINR,
 				advanceINR: advance,
 				// What the note may still give back, never its total: it first lowered what the order owes.
 				creditNoteINR: note ? await this.returns.refundableINR(note) : 0,
@@ -407,6 +428,7 @@ export class PaymentDisputesService {
 		const customerId = walletOwner(order.buyer);
 		if (write.outcome === 'won')
 			return this.tx.withTransaction(async (context) => {
+				await this.asRead(id, write.version, context);
 				const voucher = await this.post(
 					record,
 					'won',
@@ -435,13 +457,20 @@ export class PaymentDisputesService {
 					at,
 					by: actorId,
 				};
-				return this.save(
+				const saved = await this.save(
 					{ ...record, status: 'won', walletHeldINR: 0, close: { ...this.blankClose(), ...close } },
 					write.version,
 					context,
 				);
+				// Another open case of the same payment may hold what this one let go of.
+				if (customerId) await this.wallet.settleHolds(customerId, record.orderId, context);
+				return saved;
 			});
-		const { owedINR, split, payment, note } = await this.lostSettlement(record, order, write.creditNoteId);
+		const { owedINR, walletLeftINR, split, payment, note } = await this.lostSettlement(
+			record,
+			order,
+			write.creditNoteId,
+		);
 		const walletLedger: Ref =
 			split.walletINR > 0
 				? {
@@ -455,8 +484,10 @@ export class PaymentDisputesService {
 				: { role: 'customer_wallet' };
 		// One transaction. Everything read before it is held inside it by a guard of its own: the case by its version, the
 		// order by its revision (the History row, written first: an invoice made or a piece cancelled meanwhile refuses
-		// the step), the payment by its refund cap, the credit note by its version. Nothing is taken from a copy.
+		// the step), the payment by its refund cap, the credit note by its version, the wallet's money by working out again
+		// what the case holds. Nothing is taken from a copy.
 		return this.tx.withTransaction(async (context) => {
+			await this.asRead(id, write.version, context);
 			const voucher = await this.post(
 				record,
 				'lost',
@@ -480,7 +511,9 @@ export class PaymentDisputesService {
 				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
 			});
 			if (customerId) {
-				await this.wallet.release(customerId, record.walletHeldINR, context);
+				const held = await this.wallet.holdFor(customerId, record, context);
+				if (toPaise(held) !== toPaise(walletLeftINR)) throw refuse('payment_dispute_changed');
+				await this.wallet.release(customerId, held, context);
 				if (split.walletINR > 0)
 					await this.wallet.move(
 						{
@@ -489,6 +522,7 @@ export class PaymentDisputesService {
 							amountINR: split.walletINR,
 							order: { id: order.id, number: order.orderNumber },
 							document: { type: 'paymentDispute', id: record.id, number: record.caseId },
+							from: [{ paymentId: payment.id, amountINR: split.walletINR }],
 							note: 'Dispute lost',
 							by: actorId,
 						},
@@ -547,6 +581,7 @@ export class PaymentDisputesService {
 				write.version,
 				context,
 			);
+			if (customerId) await this.wallet.settleHolds(customerId, record.orderId, context);
 			// Copied values: the order's summary (balance, payment status, held money) follows the lost dispute in this
 			// same transaction, worked out again by the order money rule with the case now lost.
 			await this.orderMoney.moneyMoved(record.orderId, context, now);
@@ -1118,14 +1153,19 @@ export class PaymentDisputesService {
 		return voucher.id;
 	}
 
-	/** The order's wallet money from refunds still in the wallet, held while the dispute is open. */
-	private async holdWallet(order: Order, context: TransactionContext): Promise<number> {
+	/**
+	 * The case with what it holds of the customer's wallet: the disputed payment's money that refunds put there and that is
+	 * still there. A refund made while the case is open is held as it comes in (`WalletService.move`).
+	 */
+	private async withHold(order: Order, record: PaymentDispute, context: TransactionContext): Promise<PaymentDispute> {
 		const customerId = walletOwner(order.buyer);
-		if (!customerId) return 0;
-		const net = (await this.wallet.listForOrder(order.id, context))
-			.filter((e) => WALLET_IN_OUT.has(e.kind))
-			.reduce((sum, e) => sum + Math.round(e.amountINR * 100), 0);
-		return net > 0 ? this.wallet.hold(customerId, net / 100, context) : 0;
+		const walletHeldINR = customerId ? await this.wallet.holdFor(customerId, record, context) : 0;
+		return { ...record, walletHeldINR };
+	}
+
+	/** The case is still as the person saw it: a refund made meanwhile changes what it holds, and so the case. */
+	private async asRead(id: string, version: number, context: TransactionContext): Promise<void> {
+		if ((await this.records.get(id, context))?.version !== version) throw refuse('payment_dispute_changed');
 	}
 
 	/*

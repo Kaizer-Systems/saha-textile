@@ -278,7 +278,7 @@ describe.skipIf(!canRun())('a money step reads what it judges by with itself', {
 				openedOn: TODAY,
 			});
 		const wallet = new MongoWalletRepository();
-		meanwhile(MongoWalletRepository.prototype, 'listForOrder', 'after', refund);
+		meanwhile(MongoWalletRepository.prototype, 'takeTurn', 'before', refund);
 
 		// The refund moved the order, so nothing of the first notice is kept; the gateway sends it again.
 		await expect(notice()).rejects.toThrow('was changed by another save');

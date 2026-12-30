@@ -95,7 +95,8 @@ The figures above are production's (8 GiB). There the [server scaler](./server-s
 96 MiB come out of Meilisearch's figure (416 MiB, indexing memory 208 MiB), so MongoDB keeps its cap and cache and no
 app copy changes. The scaler peaks near 75 MB as it starts with its watchers and `/ops`; its heap stops at 32 MiB. The shop and the API scale by themselves from 2 to 3 copies (the
 layout's `scaling:` block), and their caps are worked out for 3 copies each, so the server keeps room for the third
-copy of each. On staging's 4 GiB server MongoDB has 1 GiB with a 0.5 GiB cache and each API and shop copy 384 MiB. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
+copy of each. Staging's 4 GiB server has room for one copy of each: MongoDB has 1 GiB with a 0.5 GiB cache, the API and the shop 448 MiB each and
+the worker 1.16 GiB. Two of each need 8 GiB, so staging's size is chosen when the server is bought. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
 the database; a change of the server's size does, once, on the next deploy. `docker/production/layouts/README.md`
 holds the table and the rule that refuses copies that do not fit.
 

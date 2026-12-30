@@ -389,7 +389,7 @@ expect 'the crashed copies are back' "$(in_release "$FIRST" ps --quiet api store
 
 echo 'A worker that stands still'
 WORKER="$(in_release "$FIRST" ps --quiet worker)"
-worker_checks() { for _ in $(seq "$1"); do docker exec "$WORKER" worker-health >/dev/null 2>&1; done; }
+worker_checks() { for _ in $(seq "$1"); do docker exec "$WORKER" worker-health >/dev/null 2>&1 || true; done; }
 worker_restarts() { docker inspect --format '{{.RestartCount}}' "$WORKER"; }
 worker_checks 12
 expect 'a worker that answers is left alone' "$(worker_restarts)" 0
@@ -399,7 +399,7 @@ docker exec "$WORKER" pkill -STOP -P 1
 worker_checks 11
 sleep 5
 expect 'a worker that stands still is ended and started again' "$(worker_restarts)" 1
-docker logs "$WORKER" 2>&1 | grep -q 'No answer from the worker for 8 checks in a row' && pass 'its log says why' || fail 'its log does not say why it was ended'
+[[ "$(docker logs "$WORKER" 2>&1)" == *'No answer from the worker for 8 checks in a row'* ]] && pass 'its log says why' || fail 'its log does not say why it was ended'
 in_release "$FIRST" up --detach --no-deps --wait --wait-timeout 120 worker >/dev/null 2>&1
 expect 'the worker takes jobs again' "$(docker inspect --format '{{.State.Health.Status}}' "$WORKER")" healthy
 

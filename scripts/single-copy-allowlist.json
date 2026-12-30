@@ -1428,13 +1428,43 @@
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
-			"line": 133,
+			"line": 70,
 			"rule": "timer",
-			"symbol": "ChromiumDocumentRenderer.inTime",
-			"text": "timer = setTimeout(() => refuse(new DocumentRenderError('document_too_slow')), this.config.timeoutMs);",
+			"symbol": "after",
+			"text": "const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));",
+			"fix": "F-LEASE",
+			"reason": "the quarter of a second an ended browser takes to give its memory back; one wait inside one print, no job",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 116,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.groups",
+			"text": "private groups: readonly number[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the processes of this copy’s own browser, so that this copy can end them; per copy by nature",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 246,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.within",
+			"text": "timer = setTimeout(",
 			"fix": "F-LEASE",
 			"reason": "time limit of one print, cleared when it ends",
-			"acceptedBy": "lead, 26 Dec 2026 (reason checked in the code)"
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 251,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.within",
+			"text": "looking = setInterval(() => {",
+			"fix": "F-LEASE",
+			"reason": "looks at this container’s own memory while this copy draws one document, cleared when the drawing ends",
+			"acceptedBy": "lead, 31 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",

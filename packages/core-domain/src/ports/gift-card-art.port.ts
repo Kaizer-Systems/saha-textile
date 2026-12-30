@@ -4,8 +4,8 @@ export interface GiftCardArtFacts {
 	height: number;
 	format: 'png' | 'jpeg' | 'other';
 	/**
-	 * How many bytes it is when it can only be unpacked whole: one written in passes (a progressive JPEG, an interlaced PNG). 0 for
-	 * one that is read line by line.
+	 * How many bytes of it are held at once when it can only be unpacked whole: one written in passes (a progressive JPEG, an
+	 * interlaced PNG). 0 for one that is read line by line.
 	 */
 	unpackedBytes: number;
 }

@@ -51,8 +51,9 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 const MOST_PIXELS = MEDIA_INGEST_POLICY.maxMegapixels * 1_000_000;
 /**
  * The most a picture written in passes may be when it is unpacked: whole, in the API's own memory, while it serves the shop. That
- * is 16 megapixels of a JPEG, or 12 of a PNG with transparency. It takes up to half as much again, about what making the sizes of
- * any picture takes, so an API of 384 MB holds it. One of 50 megapixels ended an API of 512 MB, though its file had 1 MB (measured on 31 Dec 2026).
+ * is 16 megapixels of a JPEG as cameras write it, 8 of one saved with all its colour, or 12 of a PNG with transparency. One of 50
+ * megapixels ended an API of 512 MB, though its file had 1 MB, and one of 16 with all its colour an API of 384 MB (measured on
+ * 31 Dec 2026).
  */
 const MOST_UNPACKED_BYTES = 48_000_000;
 

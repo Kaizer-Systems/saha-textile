@@ -9,6 +9,15 @@ const rounded = (width: number, height: number, radius: number): Buffer =>
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" rx="${radius}" ry="${radius}"/></svg>`,
 	);
 
+/**
+ * How many colours a JPEG keeps for each point. The two that say its colour are often kept for a half or a quarter of the
+ * points only: "4:2:0", as most cameras and tools write it, is one and a half.
+ */
+const coloursKept = (kept: string | undefined, channels: number): number => {
+	const parts = /^4:(\d):(\d)$/.exec(String(kept));
+	return parts ? 1 + (Number(parts[1]) + Number(parts[2])) / 4 : channels;
+};
+
 /** Rounded corners, as the card is shown: 80 px at 2048 wide, in step at any size. */
 const corners = (width: number, height: number): Buffer => rounded(width, height, Math.round((80 * width) / 2048));
 
@@ -30,14 +39,17 @@ export class SharpGiftCardArt implements GiftCardArtPort {
 
 	async inspect(bytes: Uint8Array): Promise<GiftCardArtFacts> {
 		// Reads the head of the file alone, so a picture of any size may say what it is.
-		const { width, height, channels, depth, format, isProgressive } = await sharp(bytes, {
+		const { width, height, channels, depth, format, isProgressive, chromaSubsampling } = await sharp(bytes, {
 			limitInputPixels: false,
 		}).metadata();
+		// A JPEG in passes is held as its two-byte figures until the last pass has come, a PNG as its points.
+		const each =
+			format === 'jpeg' ? 2 * coloursKept(chromaSubsampling, channels) : channels * (depth === 'ushort' ? 2 : 1);
 		return {
 			width,
 			height,
 			format: format === 'png' || format === 'jpeg' ? format : 'other',
-			unpackedBytes: isProgressive ? width * height * channels * (depth === 'ushort' ? 2 : 1) : 0,
+			unpackedBytes: isProgressive ? width * height * each : 0,
 		};
 	}
 

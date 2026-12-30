@@ -45,7 +45,7 @@ function bench(memory: { mark: number } | null) {
 		).finally(() => said.push(`${name} over`));
 		return name;
 	});
-	const handlers = photosThatFit(
+	const { handlers, others } = photosThatFit(
 		new Proxy({} as MediaJobHandlers, {
 			get: () => run,
 			ownKeys: () => ['process', 'reprocess', 'replace', 'cut', 'search-outbox'],
@@ -60,7 +60,7 @@ function bench(memory: { mark: number } | null) {
 		ends.get(name)?.(failed);
 		await settled();
 	};
-	return { said, start, end, settled };
+	return { said, start, end, settled, others };
 }
 
 describe('photos are let in as they fit in the worker’s memory', () => {
@@ -135,7 +135,8 @@ describe('photos are let in as they fit in the worker’s memory', () => {
 	});
 
 	it('never makes anything wait where the memory has no limit', async () => {
-		const { said, start, settled } = bench(null);
+		const { said, start, settled, others } = bench(null);
+		expect(others).toBeUndefined();
 		void start(job('process', 'largest'));
 		void start(job('process', 'other'));
 		await settled();
@@ -167,5 +168,86 @@ describe('photos are let in as they fit in the worker’s memory', () => {
 		// It doesn't wait for the third photo.
 		expect(said).toContain('search-outbox');
 		expect(said).not.toContain('unknown over');
+	});
+});
+
+describe('photos and papers in the same memory', () => {
+	/** Two ordinary photos of today's cameras, written in passes: by the most they can take, 212 MB each. */
+	ASSETS.camera = photo(20, 24);
+	ASSETS.camera2 = photo(20, 24);
+
+	it('lets a paper see a large photo from its start to its end, and never an ordinary one', async () => {
+		const { start, end, settled, others } = bench(ONE_GB);
+		for (const [name, noRoom] of [
+			['phone', false],
+			['camera', false],
+			['largest', true],
+		] as const) {
+			void start(job('process', name));
+			await settled();
+			expect([others?.atWork(), others?.leavesNoRoom()]).toEqual([true, noRoom]);
+			await end(name);
+			expect([others?.atWork(), others?.leavesNoRoom()]).toEqual([false, false]);
+		}
+	});
+
+	it('starts a large photo only once the paper is done, and lets it in before the next paper', async () => {
+		const { said, start, settled, others } = bench(ONE_GB);
+		const done = others?.holdBack('large');
+		void start(job('process', 'largest'));
+		await settled();
+		expect(said).toEqual([]);
+		// A photo that waits is not at work: the paper would wait for it, and it waits for the paper.
+		expect([others?.atWork(), others?.leavesNoRoom()]).toEqual([false, false]);
+		done?.();
+		await settled();
+		expect(said).toEqual(['largest']);
+		// The next paper asks at once, and has to wait for it now.
+		others?.holdBack('large');
+		expect(others?.leavesNoRoom()).toBe(true);
+	});
+
+	it('makes ordinary photos while a paper is drawn, as many as fit beside a short one', async () => {
+		const { said, start, end, settled, others } = bench(ONE_GB);
+		const done = others?.holdBack('large');
+		for (const name of ['phone', 'phone2']) void start(job('process', name));
+		await settled();
+		expect(said).toEqual(['phone', 'phone2']);
+		await end('phone');
+		await end('phone2');
+		// Two of 24 megapixels could take 424 MB, and beside a paper there are 344.
+		for (const name of ['camera', 'camera2']) void start(job('process', name));
+		await settled();
+		expect(said.at(-1)).toBe('camera');
+		done?.();
+		await settled();
+		expect(said.at(-1)).toBe('camera2');
+	});
+
+	it('starts no photo at all while a paper that lacked room is drawn, and lets the jobs without one through', async () => {
+		const { said, start, end, settled, others } = bench(ONE_GB);
+		void start(job('process', 'phone'));
+		await settled();
+		const done = others?.holdBack('all');
+		void start(job('process', 'phone2'));
+		void start(job('search-outbox'));
+		await end('phone');
+		expect(said).toEqual(['phone', 'search-outbox', 'phone over']);
+		done?.();
+		await settled();
+		expect(said.at(-1)).toBe('phone2');
+	});
+
+	it('has node clear away what a photo left before anything else takes its room, also when it failed', async () => {
+		const { said, start, end, settled } = bench(ONE_GB);
+		const cleared = vi.fn(() => said.push('cleared'));
+		vi.stubGlobal('gc', cleared);
+		const failed = expect(start(job('process', 'largest'))).rejects.toThrow('not a photo');
+		void start(job('process', 'other'));
+		await settled();
+		await end('largest', new Error('not a photo'));
+		await failed;
+		expect(said).toEqual(['largest', 'largest over', 'cleared', 'other']);
+		vi.unstubAllGlobals();
 	});
 });

@@ -652,6 +652,9 @@ export type AppConfig = z.infer<typeof ConfigSchema>;
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
+/** How much longer than the time a PDF may take to be drawn (`PDF_RENDER_TIMEOUT_MS`) the API waits for it: it may have to wait for others. */
+export const PDF_WAIT_MS = 15_000;
+
 /**
  * Parses and validates the configuration, then applies the deployment hardening rules.
  *

@@ -248,7 +248,7 @@ Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environm
 | `PDF_CHROMIUM_CHANNEL`    | An installed browser to draw with, such as `chrome`            | Unset   | Yes                |
 | `PDF_CHROMIUM_EXECUTABLE` | The path of the Chromium binary, as in the image               | Unset   | Yes                |
 | `PDF_CHROMIUM_NO_SANDBOX` | `true` runs Chromium without its sandbox, as a container needs | `false` | Yes                |
-| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may take (2000 to 120000)             | `30000` | Yes                |
+| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may be drawn, in ms (2000 to 120000)  | `30000` | Yes                |
 
 ### The API sandbox
 

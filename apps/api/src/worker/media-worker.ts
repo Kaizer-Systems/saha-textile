@@ -83,7 +83,7 @@ import {
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { shopLink } from '../common/shop-link';
 import { storedSynonyms } from '../search/stored-synonyms';
-import type { AppConfig } from '../config/app-config';
+import { type AppConfig, PDF_WAIT_MS } from '../config/app-config';
 import {
 	Draining,
 	ScheduledJobs,
@@ -106,7 +106,6 @@ import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
 import { composeBundleStockSync } from './bundle-stock-sync';
-import { countedJobs } from './counted-jobs';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
 import { photosThatFit } from './room-for-photos';
@@ -597,7 +596,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 	const memory = containerMemory();
-	const media = countedJobs(photosThatFit(handlers, assets, memory));
+	const media = photosThatFit(handlers, assets, memory);
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers: media.handlers,
@@ -614,10 +613,12 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		executablePath: config.documents.chromiumExecutable,
 		noSandbox: config.documents.noSandbox,
 		timeoutMs: config.documents.renderTimeoutMs,
+		// A second less than the API waits, so that its answer is still heard.
+		waitMs: PDF_WAIT_MS - 1_000,
 		idleCloseMs: 60_000,
 		concurrency: 1,
 		memory,
-		othersAtWork: media.atWork,
+		others: media.others,
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 1);
 	documentWorker.on('failed', (job, error) => logger.warn(lostDocument(job, error)));

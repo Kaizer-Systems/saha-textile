@@ -1397,6 +1397,46 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 27,
+			"rule": "service-state",
+			"symbol": "Room.taken",
+			"text": "private taken = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 29,
+			"rule": "service-state",
+			"symbol": "Room.large",
+			"text": "private large = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "Room.held",
+			"text": "private readonly held = { large: 0, all: 0 };",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+		},
+		{
+			"file": "apps/api/src/worker/room-for-photos.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "Room.waiting",
+			"text": "private readonly waiting: Array<{ bytes: number; enter: () => void }> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the photos and prints this worker makes now, counted against its own container’s memory; per copy by nature",
+			"acceptedBy": "proposed with the photos branch, 31 Dec 2026; to be accepted when it lands"
+		},
+		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
 			"line": 35,
 			"rule": "service-state",

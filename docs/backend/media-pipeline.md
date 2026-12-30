@@ -182,7 +182,9 @@ A worker holds `MEDIA_WORKER_CONCURRENCY` media jobs at a time, and a photo in h
 
 The room is the container's memory less 200 MB for the programs' own files and 260 MB for the worker itself, so 564 MB on a worker of 1 GB. Two ordinary photos of 12 megapixels (about 110 MB each) are made side by side there, and one of 50 megapixels and 100 MB (about 480 MB) by itself. Photos go in the order they came. One that takes more than the whole room is made alone. Where the container has no memory limit, as on a developer's Mac, nothing waits.
 
-This covers the first making, Reprocess, Replace and a swatch cut, which opens the photo it is cut from. The image library keeps no unpacked picture from one file to the next (`sharp.cache(false)`), and the original is read from storage into one buffer of its size.
+This covers the first making, Reprocess, Replace and a swatch cut, which opens the photo it is cut from. The image library keeps no unpacked picture from one file to the next (`sharp.cache(false)`), and the original is read from storage into one buffer of its size. When the photo is made, node clears that buffer away at once (`--expose-gc` in the worker's command); by itself it would keep it until it ran short of memory.
+
+The PDFs of business documents are drawn in the same worker. A photo waits while a document is drawn that it wouldn't fit beside, and a document waits for a photo that leaves it no room: [Queues and the worker](./queues-and-worker.md) says how they take turns.
 
 ### Image profiles and versions
 

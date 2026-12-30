@@ -1,7 +1,7 @@
 import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ChromiumDocumentRenderer } from '../src/chromium-document-renderer';
+import { ChromiumDocumentRenderer, type OtherWork } from '../src/chromium-document-renderer';
 import { type ContainerMemory, containerMemory } from '../src/container-memory';
 
 const { launch } = vi.hoisted(() => ({ launch: vi.fn() }));
@@ -76,6 +76,16 @@ const request: DocumentRenderRequest = {
 	assets: [{ path: 'receipt style.css', contentType: 'text/css', data: Buffer.from('p{color:black}') }],
 	page: { size: 'A4', landscape: false, marginMm: { top: 1, right: 2, bottom: 3, left: 4 } },
 };
+
+/** Work beside the documents, and what was held back and let on again, in order. */
+const beside = (atWork: () => boolean, leavesNoRoom = () => false, said: string[] = []): OtherWork => ({
+	atWork,
+	leavesNoRoom,
+	holdBack: (what) => {
+		said.push(`hold back ${what}`);
+		return () => void said.push(`let on ${what}`);
+	},
+});
 
 const browserFixture = () => {
 	const page = {
@@ -419,7 +429,7 @@ describe('Chromium document renderer', () => {
 				...config,
 				timeoutMs: 10_000,
 				memory: memory(() => (240 + photo + paper) * MB),
-				othersAtWork: () => photo > 0,
+				others: beside(() => photo > 0),
 			});
 			const drawn = renderer.renderPdf(request);
 			await vi.advanceTimersByTimeAsync(100);
@@ -446,7 +456,7 @@ describe('Chromium document renderer', () => {
 			const renderer = new ChromiumDocumentRenderer({
 				...config,
 				memory: memory(() => held * MB),
-				othersAtWork: () => photo,
+				others: beside(() => photo),
 			});
 			const drawn = renderer.renderPdf(request);
 			// The document is being drawn, and no timer here has had its turn yet: the thread ends the browser meanwhile.
@@ -478,7 +488,7 @@ describe('Chromium document renderer', () => {
 			const renderer = new ChromiumDocumentRenderer({
 				...config,
 				memory: memory(() => held * MB),
-				othersAtWork: () => photo,
+				others: beside(() => photo),
 			});
 			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
 				name: 'DocumentRenderError',
@@ -535,13 +545,105 @@ describe('Chromium document renderer', () => {
 			},
 		);
 
+		it('waits for a photo that leaves it no room, also when that holds hardly any memory yet, and has its whole time then', async () => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			let photo = true;
+			const said: string[] = [];
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				waitMs: 3_000,
+				memory: memory(() => 240 * MB),
+				others: beside(
+					() => photo,
+					() => photo,
+					said,
+				),
+			});
+			page.pdf.mockImplementationOnce(async () => {
+				await new Promise((wait) => setTimeout(wait, config.timeoutMs - 200));
+				return bytes;
+			});
+			const drawn = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(2_900);
+			expect(browser.newContext).not.toHaveBeenCalled();
+			expect(said).toEqual(['hold back large']);
+			photo = false;
+			await vi.advanceTimersByTimeAsync(config.timeoutMs);
+			await expect(drawn).resolves.toEqual(new Uint8Array(bytes));
+			expect(said).toEqual(['hold back large', 'let on large']);
+			await renderer.close();
+		});
+
+		it.each([
+			['the photo keeps the room to the end', 60_000, 0],
+			['it could be drawn only at the end', 7_000, 1],
+		])('says it took too long while the API still listens: %s', async (_what, over, begun) => {
+			vi.useFakeTimers();
+			const { browser, page } = browserFixture();
+			const said: string[] = [];
+			const from = performance.now();
+			const photo = () => performance.now() - from < over;
+			page.pdf.mockReturnValueOnce(new Promise<never>(() => undefined));
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				waitMs: 3_000,
+				memory: memory(() => 240 * MB),
+				others: beside(photo, photo, said),
+			});
+			const answer = expect(renderer.renderPdf(request)).rejects.toMatchObject({ fault: 'document_too_slow' });
+			await vi.advanceTimersByTimeAsync(config.timeoutMs + 3_000 + 50);
+			await answer;
+			expect(browser.newContext).toHaveBeenCalledTimes(begun);
+			expect(said).toEqual(['hold back large', 'let on large']);
+		});
+
+		it('lets no photo begin from when it lacked room beside one until it is drawn', async () => {
+			vi.useFakeTimers();
+			const { page } = browserFixture();
+			const said: string[] = [];
+			let photo = true;
+			let held = 240;
+			kill.mockImplementation(() => {
+				held = 240;
+				return true;
+			});
+			page.pdf
+				.mockImplementationOnce(async () => {
+					held = 850;
+					return new Promise<never>(() => undefined);
+				})
+				.mockImplementationOnce(async () => {
+					said.push('drawn alone');
+					return bytes;
+				});
+			const renderer = new ChromiumDocumentRenderer({
+				...config,
+				memory: memory(() => held * MB),
+				others: beside(
+					() => photo,
+					() => false,
+					said,
+				),
+			});
+			const drawn = renderer.renderPdf(request);
+			await vi.advanceTimersByTimeAsync(1_000);
+			// What is held back already is let on only after all is: nothing begins in between.
+			expect(said).toEqual(['hold back large', 'hold back all', 'let on large']);
+			photo = false;
+			await vi.advanceTimersByTimeAsync(100);
+			await expect(drawn).resolves.toEqual(new Uint8Array(bytes));
+			expect(said.slice(3)).toEqual(['drawn alone', 'let on all']);
+			await renderer.close();
+		});
+
 		it('says it took too long, and never too large, when other work keeps the memory to the end', async () => {
 			vi.useFakeTimers();
 			const { browser, page } = browserFixture();
 			const renderer = new ChromiumDocumentRenderer({
 				...config,
 				memory: memory(() => 700 * MB),
-				othersAtWork: () => true,
+				others: beside(() => true),
 			});
 			const said = expect(renderer.renderPdf(request)).rejects.toMatchObject({
 				fault: 'document_too_slow',
@@ -717,13 +819,15 @@ describe('Chromium document renderer', () => {
 			const { page } = browserFixture();
 			const printed = deferred<typeof bytes>();
 			page.pdf.mockReturnValueOnce(printed.promise);
-			const othersAtWork = vi.fn(() => true);
-			const renderer = new ChromiumDocumentRenderer({ ...config, othersAtWork });
+			const asked = vi.fn(() => true);
+			const said: string[] = [];
+			const renderer = new ChromiumDocumentRenderer({ ...config, others: beside(asked, asked, said) });
 			const drawn = renderer.renderPdf(request);
 			await vi.advanceTimersByTimeAsync(1_000);
 			printed.resolve(bytes);
 			await drawn;
-			expect(othersAtWork).not.toHaveBeenCalled();
+			expect(asked).not.toHaveBeenCalled();
+			expect(said).toEqual([]);
 			await renderer.close();
 		});
 

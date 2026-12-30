@@ -18,8 +18,10 @@ export interface ChromiumRendererConfig {
 	executablePath?: string;
 	/** A browser channel such as `chrome` (local development uses the installed Chrome). */
 	channel?: string;
-	/** Longest a single document may take from start to end, in milliseconds. */
+	/** Longest a single document may take to be drawn, in milliseconds. */
 	timeoutMs: number;
+	/** How much longer it may take in all when it waits for other work, in milliseconds; not at all when it is left out. */
+	waitMs?: number;
 	/** The browser closes after this long without work, so it holds no memory between bursts. */
 	idleCloseMs: number;
 	/** Documents rendered at the same time; the rest wait their turn. */
@@ -32,8 +34,21 @@ export interface ChromiumRendererConfig {
 	noSandbox?: boolean;
 	/** The memory of the container it runs in; looked up when it is left out, null where there is none. */
 	memory?: ContainerMemory | null;
-	/** Whether this program does other work now that takes memory (a photo being made). A document then waits for room. */
-	othersAtWork?: () => boolean;
+	/** What this program does beside documents in the same memory (photos being made); nothing when it is left out. */
+	others?: OtherWork;
+}
+
+/** Work that shares the memory with documents: each waits for the other where both together don't fit. */
+export interface OtherWork {
+	/** Whether any is being done now. */
+	atWork: () => boolean;
+	/** Whether some that is being done takes so much that not even a short document fits beside it. */
+	leavesNoRoom: () => boolean;
+	/**
+	 * From now on none begins that a short document doesn't fit beside, or none at all: for a document that lacked room beside it
+	 * once. Until what it gives back is called.
+	 */
+	holdBack: (what: 'large' | 'all') => () => void;
 }
 
 /** The private origin documents load from; nothing is ever served from it outside this process. */
@@ -143,9 +158,12 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	private readonly waiting: Array<() => void> = [];
 
 	private readonly memory: ContainerMemory | null;
+	/** Asked only where the memory has a limit. */
+	private readonly others: OtherWork | undefined;
 
 	constructor(private readonly config: ChromiumRendererConfig) {
 		this.memory = config.memory === undefined ? containerMemory() : config.memory;
+		this.others = this.memory ? config.others : undefined;
 	}
 
 	private launchOptions(): LaunchOptions {
@@ -223,19 +241,26 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	}
 
 	async renderPdf(request: DocumentRenderRequest): Promise<Uint8Array> {
+		const { timeoutMs, waitMs = 0 } = this.config;
 		await this.slot();
+		// While a document waits or is drawn, no other work begins that it doesn't fit beside; between two documents it may.
+		let letOn = this.others?.holdBack('large');
 		try {
-			const until = performance.now() + this.config.timeoutMs;
+			const answerBy = performance.now() + timeoutMs + waitMs;
 			let room = FOR_A_SHORT_PAPER;
 			let unwatched = 0;
 			for (;;) {
-				await this.roomFor(room, until);
+				await this.roomFor(room, answerBy);
 				try {
-					return await this.drawOnce(request, until);
+					return await this.drawOnce(request, Math.min(answerBy, performance.now() + timeoutMs));
 				} catch (error) {
 					if (error instanceof Unwatched && ++unwatched === 1) continue;
 					// Too large by itself: it had a new browser and all the room there is, so drawn again it would come as far as now.
 					if (!(error instanceof MemoryFull && error.mayFit)) throw error;
+					// Photo after photo would never leave it the room it needs: none begins until it is done.
+					const before = letOn;
+					letOn = this.others?.holdBack('all');
+					before?.();
 					await after(GIVEN_BACK_MS);
 					room = error.full.held - error.full.memory.held() + MORE_THAN_BEFORE;
 					// Node keeps what is done with, such as the PDFs before this one, until it runs short itself.
@@ -243,6 +268,7 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 				}
 			}
 		} finally {
+			letOn?.();
 			this.release();
 		}
 	}
@@ -252,8 +278,9 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 	 * is at work, there will be no more room than now.
 	 */
 	private async roomFor(bytes: number, until: number): Promise<void> {
-		const { memory } = this;
-		while (memory && this.config.othersAtWork?.() && memory.held() + bytes > memory.mark) {
+		const { memory, others } = this;
+		// A photo takes its memory little by little: a large one is waited for also when it holds hardly any yet.
+		while (memory && others?.atWork() && (others.leavesNoRoom() || memory.held() + bytes > memory.mark)) {
 			if (performance.now() >= until)
 				throw new DocumentRenderError('document_too_slow', 'other work held the memory');
 			await after(LOOK_EVERY_MS);
@@ -283,9 +310,9 @@ export class ChromiumDocumentRenderer implements DocumentRendererPort {
 		watch: MemoryWatch | null,
 		usedBefore: boolean,
 	): Promise<Uint8Array> {
-		const others = () => this.config.othersAtWork?.() ?? false;
+		const others = () => this.others?.atWork() ?? false;
 		// Asked at once as well: a main thread held up from here on may get to its timer only when the other work is done.
-		let beside = watch ? others() : false;
+		let beside = others();
 		const asking = watch ? setInterval(() => (beside ||= others()), LOOK_EVERY_MS) : undefined;
 		let timer: NodeJS.Timeout | undefined;
 		const tooSlow = new Promise<never>((_, refuse) => {

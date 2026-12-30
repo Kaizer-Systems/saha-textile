@@ -52,7 +52,8 @@ export interface MediaAssetDoc {
 	renditions: unknown[];
 	hlsPlaylistKey: string | null;
 	durationSeconds: number | null;
-	text: { alt: Record<string, string>; title: Record<string, string>; caption: Record<string, string> };
+	/** Each text by language. One that nobody has typed yet isn't stored. */
+	text?: { alt?: Record<string, string>; title?: Record<string, string>; caption?: Record<string, string> };
 	status: string;
 	uploadedBy: { type: string; id: string } | null;
 	deletedAt: Date | null;

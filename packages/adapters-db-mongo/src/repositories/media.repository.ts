@@ -52,7 +52,6 @@ const toAsset = (doc: MediaAssetDoc): MediaAsset =>
 		renditions: doc.renditions ?? [],
 		hlsPlaylistKey: doc.hlsPlaylistKey ?? null,
 		durationSeconds: doc.durationSeconds ?? null,
-		// A text nobody has typed yet isn't stored.
 		text: { alt: {}, title: {}, caption: {}, ...doc.text },
 		status: doc.status,
 		uploadedBy: doc.uploadedBy ?? null,

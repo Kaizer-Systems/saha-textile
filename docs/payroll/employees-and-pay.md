@@ -191,6 +191,8 @@ A yearly CTC typed earlier is dropped when the heads are typed over without a ne
 
 A save of the form that changes a head or the yearly CTC writes `payroll.employee.pay` to the audit trail in the same transaction, with each one before and after; a save that leaves the pay as it was writes none.
 
+Every other field the save changes is written the same way as `payroll.employee.details`: the name, PAN, UAN, ESI number, IFSC, birth date, designation, location, joining and leaving day and the rest of the form, each with its value before and after. The bank account and the Aadhaar number are named as the form masks them (`••••` and the last four digits), never whole, so a number whose last four digits are the same still shows as changed. The login and the pay from before the books have lines of their own.
+
 ## Revising pay
 
 **Revise pay** on an employee's row changes the salary from a day and keeps the salary before it as a dated version.

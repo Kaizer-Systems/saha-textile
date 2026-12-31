@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
@@ -89,6 +91,8 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 	});
 
 	beforeAll(async () => {
+		// Bank accounts are sealed: a key of this run's own.
+		vi.stubEnv('PAYROLL_PII_KEY', randomBytes(32).toString('base64'));
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date(`${TODAY}T04:30:00.000Z`));
@@ -99,6 +103,7 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 	afterEach(() => vi.restoreAllMocks());
 	afterAll(async () => {
 		vi.useRealTimers();
+		vi.unstubAllEnvs();
 		await shutDown(app);
 	});
 
@@ -132,6 +137,26 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		ids.rina = done.id;
 		ids.amit = (await payroll.createEmployee(person('Amit Roy'), new Date(), owner)).id;
 		expect((await new MongoEmployeeRepository().list()).map((e) => e.name)).toEqual(['Amit Roy', 'Rina Das']);
+		// Who changed where the pay is sent: named in the save's own step, the account as the form masks it.
+		const { version } = await payroll.updateEmployee(
+			ids.amit,
+			{ ...person('Amit Roy', { bankAccount: '50100012345678' }), version: 0 },
+			new Date(),
+			owner,
+		);
+		const moved = await oneWithItsLine('payroll.employee.details', () =>
+			payroll.updateEmployee(
+				ids.amit,
+				{ ...person('Amit Roy', { bankAccount: '60200099994321', designation: 'Cashier' }), version },
+				new Date(),
+				owner,
+			),
+		);
+		expect(moved.line).toMatchObject({ actorUserId: OWNER_ID, entityId: ids.amit, metadata: { name: 'Amit Roy' } });
+		expect(moved.line.diffs).toEqual([
+			{ field: 'bankAccount', before: '••••5678', after: '••••4321' },
+			{ field: 'designation', before: '', after: 'Cashier' },
+		]);
 	});
 
 	it('everyone marked for a day, one day changed, and the month locked with its penalties', async () => {

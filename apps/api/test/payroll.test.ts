@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { STEP } from './steps';
 
 /** Payroll (accounts brief S): employees, attendance, and the monthly run approved, posted and paid. */
 
@@ -162,7 +163,7 @@ function build(options: Options = {}) {
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
 		postingHold: async () => null,
 	};
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown, _context?: unknown) => undefined) };
 	const service = new PayrollService(
 		employees as never,
 		attendance as never,
@@ -265,7 +266,7 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 	});
 
 	it('keeps the stored number when its masked form comes back, and takes a new one', async () => {
-		const { service } = build();
+		const { service, audit } = build();
 		const { id: _id, createdAt: _c, updatedAt: _u, ...edit } = S5[0] as Employee;
 		const kept = await service.updateEmployee(
 			'emp_meera',
@@ -279,8 +280,23 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 			updatedAt: at,
 			version: 1,
 		});
-		const changed = await service.updateEmployee('emp_meera', { ...edit, aadhaar: '999988887777', version: 1 });
+		// The edit log names what changed, and nothing of a number that came back masked.
+		const line = (diffs: object[], name: string, by: string | null) => [
+			expect.objectContaining({ action: 'payroll.employee.details', actorUserId: by, metadata: { name }, diffs }),
+			STEP,
+		];
+		const named = line([{ field: 'name', before: 'Meera', after: 'Meera Das' }], 'Meera Das', null);
+		expect(audit.append.mock.calls).toEqual([named]);
+		// Another bank account ending in the same four digits, and another Aadhaar number: both are named, neither whole.
+		const office = { userId: 'adm_office', permissions: [] } as never;
+		const sent = { ...edit, name: 'Meera Das', aadhaar: '999988887777', bankAccount: '60200099995678', version: 1 };
+		const changed = await service.updateEmployee('emp_meera', sent, now, office);
 		expect(changed.aadhaar).toBe('999988887777');
+		const numbers = [
+			{ field: 'aadhaar', before: '••••9012', after: '••••7777' },
+			{ field: 'bankAccount', before: '••••5678', after: '••••5678' },
+		];
+		expect(audit.append.mock.calls).toEqual([named, line(numbers, 'Meera Das', 'adm_office')]);
 	});
 
 	it('refuses an employee who isn’t there and a stale change, and passes on other failures', async () => {

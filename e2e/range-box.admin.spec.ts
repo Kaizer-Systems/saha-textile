@@ -281,7 +281,7 @@ const FORMS: RangeForm[] = [
 					},
 				],
 			});
-			await page.goto(`${ADMIN}/zone/${id}`);
+			await page.goto(`${ADMIN}/zones/${id}`);
 			return { box: '#zone_window_r1', save: () => button(page, 'Save').click() };
 		},
 		holder: (body) => (body['rules'] as Json[])[0],

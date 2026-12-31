@@ -164,11 +164,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'giftCards.status': sameStep('giftCardLots', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.nextExpiresOn': sameStep('giftCardLots.expiresOn', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.boughtBy': asIssued('orders.buyer', `${API}/gift-cards/gift-cards.service.ts`),
-	'giftCards.heldBy.name': open(
-		'customers.displayName',
-		`${API}/gift-cards/gift-cards.service.ts`,
-		'The list shows the old name.',
-	),
+	// The admin's list, its search and the card's page read the account's name of now; this one stands for a deleted account.
+	'giftCards.heldBy.name': asIssued('customers.displayName', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.designName': asIssued('giftCardDesigns.name', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.orderNumber': asIssued('orders.orderNumber', `${API}/gift-cards/gift-cards.service.ts`),
 	'giftCards.promo': asIssued('adminUsers.displayName', `${API}/gift-cards/gift-cards.service.ts`),

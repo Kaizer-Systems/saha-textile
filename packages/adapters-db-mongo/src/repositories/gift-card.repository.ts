@@ -19,6 +19,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { CustomerModel } from '../models/customer.model';
 import {
 	GiftCardDesignModel,
 	GiftCardEntryModel,
@@ -190,13 +191,43 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return typeof doc?.['codeSealed'] === 'string' ? doc['codeSealed'] : null;
 	}
 
+	/** The accounts that hold a card and are named like this today. Read from the cards: far fewer hold one than have an account. */
+	private async holdersNamed(text: RegExp): Promise<string[]> {
+		const found = await GiftCardModel.aggregate<{ _id: string }>([
+			{ $match: { 'heldBy.customerId': { $type: 'string' } } },
+			{ $group: { _id: '$heldBy.customerId' } },
+			{
+				$lookup: {
+					from: CustomerModel.collection.name,
+					localField: '_id',
+					foreignField: '_id',
+					pipeline: [{ $match: { displayName: text, status: { $ne: 'deleted' } } }, { $project: { _id: 1 } }],
+					as: 'account',
+				},
+			},
+			{ $match: { 'account.0': { $exists: true } } },
+			{ $project: { _id: 1 } },
+		]).exec();
+		return found.map((account) => account._id);
+	}
+
 	async listCards(query: GiftCardListQuery): Promise<{ items: GiftCard[]; total: number }> {
 		const search = query.search.trim();
 		const text = search ? new RegExp(escape(search), 'i') : null;
+		// A holder is found by the name their account has now, and by the one the card was added under.
+		const named = text ? await this.holdersNamed(text) : [];
 		const filter = {
 			...filterQuery(query.filter, query.soonUntil),
 			...(text
-				? { $or: [{ last4: text }, { 'boughtBy.name': text }, { 'heldBy.name': text }, { orderNumber: text }] }
+				? {
+						$or: [
+							{ last4: text },
+							{ 'boughtBy.name': text },
+							{ 'heldBy.name': text },
+							{ 'heldBy.customerId': { $in: named } },
+							{ orderNumber: text },
+						],
+					}
 				: {}),
 		};
 		const [docs, total] = await Promise.all([

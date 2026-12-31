@@ -1296,6 +1296,23 @@ describe('the admin', () => {
 		).toBeNull();
 	});
 
+	it('names a holder as their account is named now; a deleted account keeps the name of the day', async () => {
+		const { made, card } = await holding();
+		const names = async () => {
+			const rows = (await made.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, NOW)).rows;
+			return [
+				rows.find((row) => row.id === card.id)?.heldBy?.name,
+				(await made.service.detail(card.id, NOW)).card.heldBy?.name,
+			];
+		};
+		expect(await names()).toEqual(['Priya Sharma', 'Priya Sharma']);
+		made.customers.set('cus_1', { ...made.customers.get('cus_1'), displayName: 'Priya Sen' });
+		expect(await names()).toEqual(['Priya Sen', 'Priya Sen']);
+		expect((await made.store.getCard(card.id))?.heldBy?.name).toBe('Priya Sharma');
+		made.customers.delete('cus_1');
+		expect(await names()).toEqual(['Priya Sharma', 'Priya Sharma']);
+	});
+
 	it('shows one card with its lots, statement, art at its version, reminder days and what may be done', async () => {
 		const { made, card, promo } = await holding();
 		const detail = await made.service.detail(card.id, NOW);

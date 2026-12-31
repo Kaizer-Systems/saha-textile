@@ -3,11 +3,14 @@ import { type ClientRequest, type IncomingMessage, request as ask } from 'node:h
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 
-import { HttpException } from '@nestjs/common';
+import { Body, Controller, HttpException, Module, Post } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter, RouteConfig, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionRefusal } from '../src/auth/session-refusal';
+import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 import { LargeRequests, turnOver } from '../src/common/large-requests';
 import { bodyLimitFromRouteConfig } from '../src/common/route-body-limit';
 
@@ -90,6 +93,24 @@ async function shop({ waitMs, turnMs }: { waitMs?: number; turnMs?: number } = {
 
 /** Long enough for a request on this machine to have come in. */
 const aMoment = () => new Promise((done) => setTimeout(done, 60));
+
+/** A route for files as the API has them, with the API's own answer to a refusal. */
+class Files {
+	static read = 0;
+
+	async file({ ms }: { ms: number }) {
+		Files.read += 1;
+		await new Promise((done) => setTimeout(done, ms));
+		return { made: true };
+	}
+}
+const file = Object.getOwnPropertyDescriptor(Files.prototype, 'file') as PropertyDescriptor;
+Body()(Files.prototype, 'file', 0);
+Post()(Files.prototype, 'file', file);
+RouteConfig({ bodyLimit: 5_000_000 })(Files.prototype, 'file', file);
+Controller('admin/files')(Files);
+class FilesModule {}
+Module({ controllers: [Files] })(FilesModule);
 
 describe('large requests', () => {
 	it('are read one at a time, in the order they came; a smaller one and an ordinary route never wait', async () => {
@@ -235,5 +256,37 @@ describe('large requests', () => {
 		(await work('last')).ends();
 		expect(await last.answer).toEqual([200, 'last is made']);
 		slow.destroy();
+	});
+
+	it('are answered by the API with the reason a screen reads: not signed in, or waited too long', async () => {
+		const app = await NestFactory.create<NestFastifyApplication>(FilesModule, new FastifyAdapter(), {
+			logger: false,
+		});
+		const server = app.getHttpAdapter().getInstance();
+		server.addHook('onRoute', bodyLimitFromRouteConfig);
+		new LargeRequests(async (request) => request.headers.cookie === STAFF, 100).attach(server);
+		app.useGlobalFilters(new HttpExceptionFilter());
+		await app.init();
+		const send = async (cookie: string, ms = 0) =>
+			await app.inject({
+				method: 'POST',
+				url: '/admin/files',
+				headers: { cookie },
+				payload: { ms, rows: 'x'.repeat(2_000_000) },
+			});
+		const stranger = await send('nobody');
+		expect([stranger.statusCode, stranger.json().error.reason]).toEqual([401, 'session_missing']);
+		expect(Files.read).toBe(0);
+
+		const first = send(STAFF, 400);
+		const waited = await send(STAFF);
+		expect([waited.statusCode, waited.json().error.issues]).toEqual([
+			503,
+			[expect.objectContaining({ code: 'large_request_waited' })],
+		]);
+		expect((await first).statusCode).toBe(201);
+		expect(Files.read).toBe(1);
+		expect((await send(STAFF)).json()).toEqual({ made: true });
+		await app.close();
 	});
 });

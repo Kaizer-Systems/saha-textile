@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module';
@@ -21,9 +22,10 @@ import {
 	INR_PAYMENT_GATEWAY,
 } from '../src/infra/tokens';
 
-const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
+const { app, registered, hooks, cors, connect, disconnect } = vi.hoisted(() => {
 	const registered: Array<[unknown, Record<string, (...args: never[]) => unknown>]> = [];
 	const hooks: Array<[string, (...args: unknown[]) => void]> = [];
+	const cors: Array<Record<string, unknown>> = [];
 	const app = {
 		getHttpAdapter: () => ({
 			getInstance: () => ({
@@ -33,14 +35,14 @@ const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
 		register: async (plugin: unknown, options: Record<string, (...args: never[]) => unknown>) => {
 			registered.push([plugin, options]);
 		},
-		enableCors: () => {},
+		enableCors: (options: Record<string, unknown>) => void cors.push(options),
 		useLogger: () => {},
 		useGlobalFilters: () => {},
 		enableShutdownHooks: () => {},
 		// The drain state the readiness hook reads (infra/cluster/draining.ts).
 		get: () => ({ isDraining: () => false }),
 	};
-	return { app, registered, hooks, connect: { fn: async () => {} }, disconnect: { fn: async () => {} } };
+	return { app, registered, hooks, cors, connect: { fn: async () => {} }, disconnect: { fn: async () => {} } };
 });
 
 vi.mock('@nestjs/core', async (original) => ({
@@ -166,6 +168,14 @@ describe('createApp', () => {
 		expect(limiter['skipOnError']).toBe(true);
 		expect(store.status).toBe('wait');
 		store.disconnect();
+	});
+
+	it('lets the browser of another origin read the request id and what the request limit says', async () => {
+		await createApp(config);
+		expect(cors.at(-1)).toMatchObject({
+			credentials: true,
+			exposedHeaders: ['x-request-id', ...Object.values(REQUEST_LIMIT_HEADERS)],
+		});
 	});
 
 	it('echoes the request id on every reply, and keeps every reply out of search engines', async () => {

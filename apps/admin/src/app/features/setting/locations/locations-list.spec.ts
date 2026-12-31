@@ -349,10 +349,13 @@ describe('the locations list (K1)', () => {
 		first.flush(new Blob(['%PDF']));
 		await done;
 		expect(opened).toHaveLength(1);
-		const [{ files }, , get] = start.mock.calls[0]!;
-		const next = get(files[1]!);
-		(await file()).flush(new Blob(['%PDF']));
-		expect([await next, opened.length]).toEqual([true, 2]);
+		const [{ files }, , , maker] = start.mock.calls[0]!;
+		const next = maker.make(files[1]!);
+		const second = new Blob(['%PDF']);
+		(await file()).flush(second);
+		expect(await next).toBe(second);
+		maker.give(files[1]!, second);
+		expect(opened).toHaveLength(2);
 	});
 
 	it('stops at an empty page, and says in words when the export fails', async () => {

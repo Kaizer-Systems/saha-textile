@@ -28,6 +28,18 @@ export const LIST_IDS_MAX = 50;
  */
 export const CASH_SHEET_REASON_HEADER = 'x-cash-sheet-reason';
 
+/**
+ * What the API's answers say of its general request limit, which counts the calls of one address together: how many it
+ * takes in its window, how many of them are left, in how many seconds the window ends, and, when it refused one (429),
+ * after how many seconds to call again.
+ */
+export const REQUEST_LIMIT_HEADERS = {
+	limit: 'x-ratelimit-limit',
+	left: 'x-ratelimit-remaining',
+	endsIn: 'x-ratelimit-reset',
+	retryAfter: 'retry-after',
+} as const;
+
 /** The largest file a books import takes; `books-import.ts` says what follows from it. */
 export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 

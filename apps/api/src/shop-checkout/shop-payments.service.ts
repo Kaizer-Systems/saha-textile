@@ -1204,6 +1204,7 @@ export class ShopPaymentsService {
 		const outcomeAsked = toWallet ? 'accepted' : 'unknown';
 		const voucherReason = reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel';
 		const told = reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed';
+		const place = `refund:${attempt.id}`;
 		let intent: { attempt: PaymentAttempt; voucher: RefundVoucher | null };
 		try {
 			intent = await this.transactions.withTransaction(async (context) => {
@@ -1272,6 +1273,11 @@ export class ShopPaymentsService {
 				);
 				// The order ends cancelled: its wallet share goes back to the wallet in the same step.
 				if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
+				// The message waits with its voucher: it goes once the money has gone back, whichever answer says so.
+				if (voucher?.eventKey === eventKey) {
+					const names = { attemptId: attempt.id, refundVoucherId: voucher.id };
+					await this.notices?.wait(cancelled, [told], names, context, place);
+				}
 				return { attempt: next, voucher };
 			});
 		} catch (error) {
@@ -1310,12 +1316,7 @@ export class ShopPaymentsService {
 		const after = await this.orders.get(order.id);
 		await this.answeredAfterAll(after, attempt);
 		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
-		await this.notices?.send(
-			after,
-			[told],
-			{ soldOutLineIds, refundedINR: attempt.amountINR },
-			`refund:${attempt.id}`,
-		);
+		await this.notices?.send(after, [told], { soldOutLineIds, refundedINR: attempt.amountINR }, place);
 		return saved;
 	}
 
@@ -1355,16 +1356,21 @@ export class ShopPaymentsService {
 	/* ------------------------------------------------------------------ not paid */
 
 	private async unpaid(attempt: PaymentAttempt, now: Date): Promise<PaymentAttempt> {
-		const saved = await this.move(attempt);
-		if (!saved) return this.asItStands(attempt);
-		const order = await this.orders.get(attempt.orderId);
-		const released = await this.releaseHold(order, attempt, attempt.state, now);
 		// A payment the bank or gateway refused gets "Your payment didn't go through" with the way back
 		// to checkout; a shopper who pressed Cancel on the gateway's page already saw the currency
 		// choice on our return page, so nothing is sent for that.
-		if (attempt.state === 'failed' && released.status === 'awaiting_payment') {
-			await this.notices?.send(released, ['payment_not_completed'], {}, `failed:${attempt.id}`);
-		}
+		const tells = attempt.state === 'failed' ? ['payment_not_completed'] : [];
+		const place = `failed:${attempt.id}`;
+		const { saved, order } = await this.transactions.withTransaction(async (context) => {
+			const moved = await this.move(attempt, context);
+			const current = await this.orders.get(attempt.orderId);
+			if (moved && current.status === 'awaiting_payment')
+				await this.notices?.wait(current, tells, { attemptId: attempt.id }, context, place);
+			return { saved: moved, order: current };
+		});
+		if (!saved) return this.asItStands(attempt);
+		const released = await this.releaseHold(order, attempt, attempt.state, now);
+		if (released.status === 'awaiting_payment') await this.notices?.send(released, tells, {}, place);
 		await this.answeredAfterAll(released, attempt);
 		return saved;
 	}

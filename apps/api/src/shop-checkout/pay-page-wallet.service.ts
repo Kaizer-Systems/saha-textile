@@ -279,6 +279,7 @@ export class PayPageWalletService {
 				messages: this.notices?.plan(before, receipt) ?? [],
 				detail: { method: 'wallet', amountINR: wallet.takesINR, request: request.number },
 			});
+			await this.notices?.wait(after, receipt, { paymentId: payment.id }, context, payment.id);
 			return { before, after, payment, receipt };
 		});
 	}

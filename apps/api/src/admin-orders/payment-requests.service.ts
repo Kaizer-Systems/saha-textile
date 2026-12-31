@@ -122,6 +122,10 @@ const noLongerDue = (dueINR: number) =>
 		}),
 	);
 
+/** Money that came after the order was cancelled is told once it has gone back. */
+const REFUNDED = ['refund_processed'];
+const refundPlace = (payment: Pick<OrderPayment, 'id'>): string => `refund:${payment.id}`;
+
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'unknown');
 
 /** The refund of money that came after its order was cancelled can't be made now: the payment is kept and flagged. */
@@ -615,10 +619,15 @@ export class PaymentRequestsService {
 					},
 				},
 			);
+			await this.notices?.wait(saved, receipt, { paymentId: last.id }, context, last.id);
 			const refunds: Array<{ payment: OrderPayment; voucher: RefundVoucher }> = [];
 			if (late && giveBack)
-				for (const payment of recorded)
-					refunds.push({ payment, voucher: await this.giveLateBack(saved, payment, now, context) });
+				for (const payment of recorded) {
+					const voucher = await this.giveLateBack(saved, payment, now, context);
+					refunds.push({ payment, voucher });
+					const names = { paymentId: payment.id, refundVoucherId: voucher.id };
+					await this.notices?.wait(saved, REFUNDED, names, context, refundPlace(payment));
+				}
 			return { recorded, changed: { before: order, after: saved, receipt }, refunds };
 		});
 	}
@@ -741,13 +750,13 @@ export class PaymentRequestsService {
 			const { refunds } = this;
 			const done =
 				voucher.status === 'refunded' || !refunds ? voucher : await refunds.retry(voucher.id, null, now);
+			// Not answered yet: the message waits for the answer, and goes once the refund round has it.
 			if (done.status !== 'refunded') return;
-			const told = ['refund_processed'];
 			const order = await this.transactions.withTransaction(async (context) => {
 				const current = await this.orders.get(payment.orderId);
 				return this.orders.settle(current, current.revision, SYSTEM, now.toISOString(), context, {
 					kind: 'payment',
-					messages: this.orders.told(current, told),
+					messages: this.orders.told(current, REFUNDED),
 					detail: {
 						refund: done.reference,
 						outcome: 'accepted',
@@ -756,7 +765,7 @@ export class PaymentRequestsService {
 					},
 				});
 			});
-			await this.notices?.send(order, told, { refundedINR: done.amountINR }, `refund:${payment.id}`);
+			await this.notices?.send(order, REFUNDED, { refundedINR: done.amountINR }, refundPlace(payment));
 		} catch (error) {
 			this.logger.warn(`Refund ${voucher.number} is still to be sent or told: ${reasonOf(error)}`);
 		}

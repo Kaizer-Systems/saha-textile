@@ -182,7 +182,7 @@ describe('tags for many products at once', () => {
 	});
 
 	it('changes them, records which, and has a sale that picks by the tag price them again', async () => {
-		const { service, catalog, written, products } = office({
+		const { service, catalog, written } = office({
 			products: shelf(),
 			uses: { [puja.id]: [{ kind: 'sale', id: 'evt_1', name: 'Puja sale' }] },
 		});
@@ -211,6 +211,15 @@ describe('tags for many products at once', () => {
 		});
 		await service.change({ ids: ['p1'], putOn: [puja.id], takeOff: [], dryRun: false }, 'adm');
 		expect(catalog.pricesMoved).not.toHaveBeenCalled();
+	});
+
+	it('writes nothing and asks for nothing when somebody else had just made the same change', async () => {
+		const { service, tags, catalog, written } = office({ products: shelf() });
+		tags.changeOnProduct.mockResolvedValue(false);
+		await service.change({ ids: ['p1'], putOn: [puja.id], takeOff: [], dryRun: false }, 'adm');
+		expect(tags.changeOnProduct).toHaveBeenCalledTimes(1);
+		expect(catalog.askForSearch).not.toHaveBeenCalled();
+		expect(written).toEqual([]);
 	});
 
 	it('changes no product when one of the tags to put on was deleted meanwhile', async () => {

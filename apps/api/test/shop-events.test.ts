@@ -1589,6 +1589,79 @@ describe('the clock edges', () => {
 		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.launch.start']);
 	});
 
+	it('leaves nothing behind for a launch that went away while its items went live', async () => {
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+		);
+		const launch = await h.admin.create(launchBody(h), null);
+		await h.events.save({ ...launch, status: 'scheduled' });
+		vi.spyOn(h.events, 'noteLaunched').mockImplementationOnce(async (id) => {
+			h.events.rows.delete(id);
+			return false;
+		});
+		await clock.start(await h.admin.detail(launch.id), new Date(h.now + HOUR));
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual(['event.launch.start']);
+	});
+
+	it('writes the edit log in the step of the change itself, in the office and by the clock', async () => {
+		const context = { step: 1 };
+		const steps = {
+			withTransaction: vi.fn(<T>(work: (step: never) => Promise<T>): Promise<T> => work(context as never)),
+		};
+		const log = audit();
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			log as never,
+			null,
+			null,
+			steps,
+		);
+		const admin = new EventsAdminService(
+			h.events,
+			config,
+			h.catalog,
+			clock,
+			h.messenger as never,
+			dateRulesCopy(),
+			log as never,
+			null,
+			null,
+			steps,
+		);
+		const sale = await admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), 'admin_1');
+		await h.events.save({ ...sale, status: 'scheduled' });
+		await clock.start(await admin.detail(sale.id), new Date(h.now + HOUR));
+		await admin.cancel(sale.id, 'admin_1');
+		const launch = await admin.create(launchBody(h), 'admin_1');
+		await h.events.save({ ...launch, status: 'scheduled' });
+		await admin.cancel(launch.id, 'admin_1');
+		expect(log.append.mock.calls.map(([entry]) => entry.action)).toEqual([
+			'event.sale.create',
+			'event.sale.start',
+			// The clock's line, with how many products it reached, and the line of who asked.
+			'event.sale.cancel',
+			'event.sale.cancel',
+			'event.launch.create',
+			'event.launch.cancel',
+		]);
+		for (const call of log.append.mock.calls) expect(call).toEqual([expect.anything(), context]);
+		expect(steps.withTransaction).toHaveBeenCalledTimes(5);
+	});
+
 	it('writes a record without order data, and audits the steps it runs', async () => {
 		const log = audit();
 		const clock = new EventClock(

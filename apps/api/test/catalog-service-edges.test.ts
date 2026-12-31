@@ -874,6 +874,13 @@ describe('saving the product form', () => {
 		/** What the database answers when the products are read again. */
 		const shelf = (...items: Row[]) => ({ items, total: items.length, page: 1, pageSize: 20 });
 
+		it('asks for each product once, and for nothing where there is no queue', async () => {
+			const outbox = queue();
+			await build({ outbox }).service.askForSearch(['prd_1', 'prd_2', 'prd_1']);
+			expect(outbox.request.mock.calls).toEqual([[['prd_1', 'prd_2'], expect.any(Date)]]);
+			await expect(build().service.askForSearch(['prd_1'])).resolves.toBeUndefined();
+		});
+
 		it('queues inside the save transaction, then sends and marks the change done', async () => {
 			const outbox = queue();
 			const { service, search, transactions, products } = build({ outbox });

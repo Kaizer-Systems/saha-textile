@@ -8,6 +8,7 @@ import {
 	AdminStorefrontSettingsController,
 } from '../src/catalog/admin-search-terms.controller';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
 import {
 	SEARCH_VOCABULARY_MAX_AGE_MS,
@@ -35,7 +36,7 @@ const catalogue = [
 	product('prd_3', ['cat_sarees']),
 ];
 
-function setup(options: { audit?: boolean } = {}) {
+function setup(options: { audit?: boolean; picked?: PickedCategories; steps?: boolean } = {}) {
 	const stored = new Map<string, SearchTerm>();
 	const terms = {
 		list: vi.fn(async () => ({ items: [...stored.values()], total: stored.size, page: 1, pageSize: 20 })),
@@ -111,8 +112,8 @@ function setup(options: { audit?: boolean } = {}) {
 		search as never,
 		options.audit === false ? null : (audit as never),
 		null,
-		undefined,
-		transactions as never,
+		options.picked,
+		options.steps === false ? null : (transactions as never),
 	);
 	return {
 		service,
@@ -327,6 +328,28 @@ describe('storefront settings › search', () => {
 		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'picked_category_not_found' }] },
 		});
+	});
+
+	it('refuses a category deleted at the very moment of the save, in a word and in “Show first”', async () => {
+		const step = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({ step: 1 } as never) };
+		const { service, stored, settings, outbox } = setup({
+			picked: new PickedCategories({ hold: async () => [] }, step),
+		});
+		const gone = { response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] } };
+		await expect(service.save(null, body(), null)).rejects.toMatchObject(gone);
+		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toMatchObject(
+			gone,
+		);
+		expect(stored.size).toBe(0);
+		expect(settings.set).not.toHaveBeenCalled();
+		expect(outbox.request).not.toHaveBeenCalled();
+	});
+
+	it('saves a word made by hand, without a database behind it', async () => {
+		const { service, stored, outbox } = setup({ steps: false });
+		await service.save(null, body(), null);
+		expect(stored.size).toBe(1);
+		expect(outbox.request).toHaveBeenCalledTimes(1);
 	});
 
 	it('lets go of a category that was deleted earlier, in a word and in “Show first”, and refuses one newly picked', async () => {

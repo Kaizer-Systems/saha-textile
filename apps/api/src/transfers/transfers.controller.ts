@@ -24,6 +24,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -84,6 +85,7 @@ export class TransfersController {
 
 	@PlaceNamed('act', 'body', 'toLocationId')
 	@Post()
+	@AddsOnce<TransfersController>('transfer', ({ transfers }, { id }) => transfers.get(id))
 	@RequirePermissions('transfer.create')
 	@Returns(StockTransfer, 201)
 	@ApiOperation({ operationId: 'transferRequest', summary: 'Ask another location for stock' })
@@ -96,6 +98,7 @@ export class TransfersController {
 
 	@PlaceNamed('act', 'body', 'fromLocationId')
 	@Post('send')
+	@AddsOnce<TransfersController>('transfer', ({ transfers }, { id }) => transfers.get(id))
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
 	@ApiOperation({
@@ -212,6 +215,7 @@ export class TransfersController {
 
 	@AtPlace('transfer', 'act')
 	@Post(':id/back')
+	@AddsOnce<TransfersController>('transfer', ({ transfers }, { id }) => transfers.get(id))
 	@RequirePermissions('transfer.manage')
 	@Returns(StockTransfer, 201)
 	@ApiOperation({
@@ -228,6 +232,7 @@ export class TransfersController {
 
 	@AtPlace('transfer', 'act')
 	@Post(':id/claim/paid')
+	@AddsOnce<TransfersController>('transferClaimPayment', ({ transfers }, { id }) => transfers.get(id))
 	@RequirePermissions('accounts.post')
 	@Returns(StockTransfer, 201)
 	@ApiOperation({

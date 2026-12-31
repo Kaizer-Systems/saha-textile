@@ -32,6 +32,7 @@ import {
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
@@ -227,6 +228,15 @@ export class PurchaseOrdersService {
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseOrder> {
+		return this.support.adding('purchaseOrder', await this.checked(write, actor, principal), (order) => order);
+	}
+
+	/** A new draft order, checked and worked out: what its step saves. */
+	private async checked(
+		write: PurchaseOrderWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null,
+	): Promise<(context: TransactionContext) => Promise<PurchaseOrder>> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw missing('Supplier');
 		if (!supplier.active)
@@ -244,7 +254,7 @@ export class PurchaseOrdersService {
 		const by = await this.support.nameOf(actor);
 		// P7: an order gets its number when it is made, so it can be quoted from the first call. The number is taken in
 		// the same transaction as the order's save (numbering review, 23 Dec 2026): an order that fails to save uses none.
-		return this.support.inTransaction(async (context) => {
+		return async (context) => {
 			const number = await this.numbers.issue(
 				'purchaseOrder',
 				{ date: today, holder: { kind: 'purchaseOrder', id }, by: actor },
@@ -263,7 +273,7 @@ export class PurchaseOrdersService {
 				context,
 			);
 			return made;
-		});
+		};
 	}
 
 	/** A new draft order as it is first saved. */
@@ -629,10 +639,10 @@ export class PurchaseOrdersService {
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const expected = addDays(today, 14);
-		const made: PurchaseOrder[] = [];
+		const drafts: Array<(context: TransactionContext) => Promise<PurchaseOrder>> = [];
 		for (const group of groups) {
-			made.push(
-				await this.create(
+			drafts.push(
+				await this.checked(
 					{
 						supplierId: group.supplierId,
 						expectedBy: expected,
@@ -643,9 +653,19 @@ export class PurchaseOrdersService {
 						lines: group.lines,
 					},
 					actor,
+					null,
 				),
 			);
 		}
-		return made;
+		// All of them or none: a list of which one order could not be made is sent again as it is.
+		return this.support.adding(
+			'purchaseOrder',
+			async (context) => {
+				const made: PurchaseOrder[] = [];
+				for (const save of drafts) made.push(await save(context));
+				return made;
+			},
+			(orders) => orders,
+		);
 	}
 }

@@ -238,6 +238,7 @@ function setup(o: Options = {}) {
 				}
 			},
 			inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+			adding: <T>(_kind: string, work: (context: object) => Promise<T>) => work({}),
 			record: async (input: { action: string; text: string }) => void audit.push(input),
 			nameOf: async () => 'Asha',
 			activity: async (type: string, ids: string[]) => [{ type, ids }],

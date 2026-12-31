@@ -30,6 +30,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
@@ -333,6 +334,9 @@ export class PurchasePaymentVouchersController {
 
 	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/pay-with-voucher')
+	@AddsOnce<PurchasePaymentVouchersController>('supplierPayment', ({ selfInvoices }, { id, params, principal }) =>
+		selfInvoices.paidPurchaseEntry(String(params['id']), id, principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
 	@ApiOperation({ operationId: 'payPurchaseEntryWithVoucher', summary: 'Record a payment and issue its voucher' })

@@ -27,6 +27,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -110,6 +111,9 @@ export class PurchaseItemsController {
 
 	@NotPlaceBound('makes a draft product: products belong to the company, not to a location')
 	@Post('draft-product')
+	@AddsOnce<PurchaseItemsController>('product', ({ items }, { id, body }) =>
+		items.draftProduct(id, DraftProductFromLine.parse(body).supplierId),
+	)
 	@HttpCode(200)
 	// ROLES-A change 5: the draft product made from a purchase line carries a selling price, so it is a writer of a price.
 	@RequirePermissions('purchase.create', 'product.create', 'product.price')
@@ -226,6 +230,7 @@ export class PurchaseEntriesController {
 	@PlaceNamed('act', 'body', 'locationId', { required: false })
 	@AtPlace('purchaseOrder', 'see', 'purchaseOrderId', 'body')
 	@Post()
+	@AddsOnce<PurchaseEntriesController>('purchaseEntry', (entries, { id, principal }) => entries.get(id, principal))
 	@HttpCode(200)
 	@RequirePermissions('purchase.create')
 	@Returns(PurchaseEntry)
@@ -332,6 +337,9 @@ export class PurchaseEntriesController {
 
 	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/payments')
+	@AddsOnce<PurchaseEntriesController>('supplierPayment', (entries, { params, principal }) =>
+		entries.get(String(params['id']), principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
 	@Returns(PurchaseEntry)

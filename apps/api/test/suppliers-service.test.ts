@@ -159,6 +159,7 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		inTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
 		activity: vi.fn(async () => ['rows']),
+		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({}),
 	};
 	const issued = [
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.

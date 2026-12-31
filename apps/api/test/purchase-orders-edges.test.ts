@@ -132,6 +132,7 @@ function build(parts: Parts = {}) {
 		guardStale: async <T>(work: () => Promise<T>) => work(),
 		// An order's number is taken in the transaction that saves it.
 		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 		shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Kolkata' }),
 		activity: vi.fn(async () => [{ id: 'a1' }]),
 	};

@@ -173,6 +173,11 @@ export class StockReportsService {
 		);
 	}
 
+	/** The orders a reorder list made, as they are now. */
+	reordered(ids: readonly string[]): Promise<PurchaseOrder[]> {
+		return Promise.all(ids.map((id) => this.orders.get(id)));
+	}
+
 	/** i08: value in four age bands by the day each piece was received, with what to do per row. */
 	async ageing(
 		query: { band?: number; page: number; pageSize: number },

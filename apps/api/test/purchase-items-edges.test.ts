@@ -68,6 +68,7 @@ function build(parts: Parts = {}) {
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Rina',
 		inTransaction: async <T>(work: (context: object) => Promise<T>) => work(TX),
+		adding: async <T>(_kind: string, work: (context: object) => Promise<T>) => work(TX),
 	};
 	const service = new PurchaseItemsService(
 		stock as never,

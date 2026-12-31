@@ -58,16 +58,10 @@ interface KeptLocation {
 	websiteRecount?: string;
 }
 
-/** Adds amounts up by whatever they belong to. */
-class Sums {
-	private readonly of = new Map<string, number>();
-	add(id: string, amount: number): void {
-		this.of.set(id, this.get(id) + amount);
-	}
-	get(id: string): number {
-		return this.of.get(id) ?? 0;
-	}
-}
+/** Amounts added up by whatever they belong to. */
+type Sums = Map<string, number>;
+const totalOf = (sums: Sums, id: string): number => sums.get(id) ?? 0;
+const addTo = (sums: Sums, id: string, amount: number): Sums => sums.set(id, totalOf(sums, id) + amount);
 
 const differs = (name: string, what: string, keptPaise: number, by: string, addedPaise: number): BalanceDifference[] =>
 	keptPaise === addedPaise ? [] : [{ name, says: `${what} ${rupees(keptPaise)}, ${by} say ${rupees(addedPaise)}` }];
@@ -90,7 +84,7 @@ const billDiffers = (bill: PaidBill, paid: Sums): BalanceDifference[] => {
 		'says paid',
 		paise(bill.paidINR),
 		'its payments',
-		paid.get(bill._id) + setOff.reduce((sum, { amountINR }) => sum + paise(amountINR), 0),
+		totalOf(paid, bill._id) + setOff.reduce((sum, { amountINR }) => sum + paise(amountINR), 0),
 	);
 };
 
@@ -257,12 +251,12 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.lean<{ customerId: string; amountINR: number }[]>()
 			.exec();
-		const added = new Sums();
-		for (const entry of entries) added.add(entry.customerId, paise(entry.amountINR));
+		const added = new Map<string, number>();
+		for (const entry of entries) addTo(added, entry.customerId, paise(entry.amountINR));
 		return {
 			checked: rows.length,
 			differences: rows.flatMap(({ _id, balancePaise }) =>
-				differs(`Wallet of ${_id}`, 'keeps', balancePaise, 'its entries', added.get(_id)),
+				differs(`Wallet of ${_id}`, 'keeps', balancePaise, 'its entries', totalOf(added, _id)),
 			),
 			next,
 		};
@@ -284,8 +278,8 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 				])
 				.session(session)
 				.exec();
-			const sums = new Sums();
-			for (const { _id, total } of found) sums.add(_id, total);
+			const sums = new Map<string, number>();
+			for (const { _id, total } of found) addTo(sums, _id, total);
 			return sums;
 		};
 		const lots = await totals(GiftCardLotModel, 'leftPaise');
@@ -323,9 +317,9 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.lean<Pick<OrderPayment, 'orderId' | 'amountINR' | 'state'>[]>()
 			.exec();
-		const paid = new Sums();
+		const paid = new Map<string, number>();
 		for (const { orderId, amountINR, state } of payments)
-			if (paymentCameIn(state)) paid.add(orderId, paise(amountINR));
+			if (paymentCameIn(state)) addTo(paid, orderId, paise(amountINR));
 		return {
 			checked: rows.length,
 			differences: rows.flatMap(({ _id, orderNumber, balance }) =>
@@ -334,7 +328,7 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 					'says paid',
 					paise(balance.paidINR),
 					'its payments',
-					paid.get(_id),
+					totalOf(paid, _id),
 				),
 			),
 			next,
@@ -349,9 +343,9 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.lean<{ purchaseEntryId: string; amountINR: number; tdsINR?: number }[]>()
 			.exec();
-		const paid = new Sums();
+		const paid = new Map<string, number>();
 		for (const { purchaseEntryId, amountINR, tdsINR } of payments)
-			paid.add(purchaseEntryId, paise(amountINR) + paise(tdsINR));
+			addTo(paid, purchaseEntryId, paise(amountINR) + paise(tdsINR));
 		return { checked: rows.length, differences: rows.flatMap((bill) => billDiffers(bill, paid)), next };
 	}
 
@@ -374,9 +368,9 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			.session(session)
 			.lean<{ against: { id: string }; amountINR: number; tdsINR?: number; exchangeINR?: number }[]>()
 			.exec();
-		const paid = new Sums();
+		const paid = new Map<string, number>();
 		for (const { against, tdsINR = 0, ...voucher } of vouchers)
-			paid.add(against.id, paise(voucherSettledINR({ ...voucher, tdsINR })));
+			addTo(paid, against.id, paise(voucherSettledINR({ ...voucher, tdsINR })));
 		return { checked: rows.length, differences: rows.flatMap((bill) => billDiffers(bill, paid)), next };
 	}
 

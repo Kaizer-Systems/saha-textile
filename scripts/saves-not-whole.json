@@ -98,7 +98,12 @@
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
 		}
 	],
-	"each": [],
+	"each": [
+		{
+			"in": ["counterSalesSayPaid"],
+			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
+		}
+	],
 	"toDo": {
 		"adapters-notifications-msg91": {
 			"several": {

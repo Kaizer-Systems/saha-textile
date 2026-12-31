@@ -8,6 +8,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	pendingSignups: 'identity-access',
 	pendingContactChanges: 'identity-access',
 	pendingAccountMessages: 'identity-access',
+	waitingMessages: 'governance-messaging',
 	releaseMigrations: 'platform-sequencing',
 	releaseMarkers: 'platform-sequencing',
 	searchChecks: 'search-discovery',

@@ -1,5 +1,10 @@
 import type { Customer, FixedAsset, GiftCard, SearchTerm, TdsChallan } from '@saha-textile/contracts';
-import { BillSeenBeforeError, DuplicateIdentifierError, type BillKeyHolder } from '@saha-textile/core-domain';
+import {
+	BillSeenBeforeError,
+	DuplicateIdentifierError,
+	type BillKeyHolder,
+	type WaitingMessage,
+} from '@saha-textile/core-domain';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { PendingAccountMessageModel } from '../src/models/pending-account-message.model';
@@ -9,6 +14,7 @@ import { GiftCardModel } from '../src/models/gift-card.model';
 import { CustomerModel, SearchTermModel } from '../src/models/index';
 import { SupplierBillKeyModel } from '../src/models/purchasing.model';
 import { SearchOutboxModel } from '../src/models/search-outbox.model';
+import { WaitingMessageModel } from '../src/models/waiting-message.model';
 import { MongoCustomerRepository } from '../src/repositories/customer.repository';
 import { MongoFixedAssetRepository } from '../src/repositories/fixed-asset.repository';
 import { MongoGiftCardRepository } from '../src/repositories/gift-card.repository';
@@ -17,6 +23,7 @@ import { MongoSearchOutboxRepository } from '../src/repositories/search-outbox.r
 import { MongoSearchTermRepository } from '../src/repositories/search-term.repository';
 import { MongoSupplierBillRegister } from '../src/repositories/supplier-bill-register.repository';
 import { MongoTdsRepository } from '../src/repositories/tds.repository';
+import { MongoWaitingMessageRepository } from '../src/repositories/waiting-message.repository';
 import { MongoYearCloseRepository } from '../src/repositories/year-close.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
@@ -80,6 +87,85 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 				'late',
 				'second',
 			]);
+		});
+	});
+
+	describe('messages that follow a change', () => {
+		const messages = new MongoWaitingMessageRepository();
+		const MINUTE = 60_000;
+		const message = (id: string, over: Partial<WaitingMessage> = {}): WaitingMessage => ({
+			id,
+			kind: 'order',
+			recordId: `ord_${id}`,
+			about: { template: 'order_confirmed', place: '2' },
+			...over,
+		});
+		const times = { sendWithinMs: 10 * MINUTE, holdMs: MINUTE };
+		const keep = (one: WaitingMessage, held = times) =>
+			transactions.withTransaction((context) => messages.add(one, held, context));
+
+		it('keeps one with its change, held for the copy that made it, and none when the change is undone', async () => {
+			const stopped = transactions.withTransaction(async (context) => {
+				await messages.add(message('m1'), times, context);
+				throw new Error('stopped');
+			});
+			await expect(stopped).rejects.toThrow('stopped');
+			expect(await stored(WaitingMessageModel, 'm1')).toBeNull();
+			await keep(message('m1'));
+			const stands = (await stored(WaitingMessageModel, 'm1')) as Doc;
+			expect(stands).toMatchObject({ kind: 'order', recordId: 'ord_m1', stops: 0 });
+			expect(stands['about']).toEqual({ template: 'order_confirmed', place: '2' });
+			const [held, by] = [stands['heldUntil'] as Date, stands['sendBy'] as Date];
+			expect(by.getTime() - held.getTime()).toBe(9 * MINUTE);
+			expect(Math.abs(held.getTime() - Date.now() - MINUTE)).toBeLessThan(MINUTE / 2);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+		});
+
+		it('takes a name with a dollar sign as it is written', async () => {
+			await keep(message('m1', { recordId: '$heldUntil', about: { template: '$stops' } }));
+			expect(await stored(WaitingMessageModel, 'm1')).toMatchObject({
+				recordId: '$heldUntil',
+				about: { template: '$stops' },
+			});
+		});
+
+		it('gives the one that waited longest to one asker, of the kinds asked for and still in time', async () => {
+			const row = (id: string, held: number, by: number, kind = 'order'): Doc => ({
+				_id: id,
+				kind,
+				recordId: `ord_${id}`,
+				about: {},
+				sendBy: new Date(Date.now() + by * MINUTE),
+				heldUntil: new Date(Date.now() + held * MINUTE),
+				stops: 0,
+			});
+			await put(
+				WaitingMessageModel,
+				row('late', -9, -1),
+				row('second', -1, 5),
+				row('first', -3, 5),
+				row('held', 4, 5),
+				row('invited', -5, 5, 'admin_invite'),
+			);
+			expect(await messages.claimNext(['order'], MINUTE)).toEqual({
+				id: 'first',
+				kind: 'order',
+				recordId: 'ord_first',
+				about: {},
+			});
+			expect(await messages.claimNext(['order'], MINUTE)).toMatchObject({ id: 'second' });
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect(await messages.claimNext(['order', 'admin_invite'], MINUTE)).toMatchObject({ id: 'invited' });
+		});
+
+		it('puts one off, counts how often it could not be finished, and takes it off', async () => {
+			await keep(message('m1'), { ...times, holdMs: 0 });
+			await messages.putOff('m1', 5 * MINUTE);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect([await messages.couldNot('m1'), await messages.couldNot('m1')]).toEqual([1, 2]);
+			await messages.remove('m1');
+			expect(await allStored(WaitingMessageModel)).toEqual([]);
+			expect(await messages.couldNot('m1')).toBe(0);
 		});
 	});
 

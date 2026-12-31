@@ -26,6 +26,7 @@ MongoDB is the source of truth. The Meilisearch index is derived from it and can
 The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for example `products_v1`. The version lives in `apps/api/src/search/search-index-version.ts`.
 
 - Raise `SEARCH_INDEX_VERSION` only when the index's fields or settings change. A new version is built beside the live one, while the shop keeps reading the old index.
+- **A build is all or nothing.** The products are read from MongoDB 200 at a time (`livePages`), each page is sent before the next one is read, and they go into an index beside the one in use (`<index>_next`). Only when Meilisearch says it holds as many products as were sent do the two change places, in one step. Until then, and when a page can't be read or isn't taken, shoppers search the index they had.
 - Each build is recorded in `<base>_builds` with its version, product count and finish time. Reads switch to the new version only once its build record is complete.
 - The previous version is kept for rollback; older versions are removed.
 - The index's settings carry the admin's search words as synonyms. The API, the worker and the release script read them from MongoDB (`storedSynonyms`, `apps/api/src/search/stored-synonyms.ts`) each time they apply the settings: when a language is added or removed, on a build, when the worker rebuilds a copy, and at a release. An API copy never sends back an older list it kept in memory.
@@ -54,7 +55,7 @@ Product saves reach the index through a queue in MongoDB, `searchOutbox`, so a s
 - The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes. With several copies, each copy takes the rows it has not taken yet on its own.
 - Finished rows are kept for 14 days, then removed by a TTL index.
 - **Stock that moved.** Every stock move writes the same row in its own transaction (`requestStockMoved`), with a mark (`stockMovedMark`) that asks for the sets holding the piece as well. `FollowedStockMovement`, the outermost wrapper of the stock movement port, does it for all of them, so no mover has to. A product save, Go Live, Take off shop, Discontinue and a set's save ask the same way. A product that leaves a category keeps that category on its row (`leftCategoryIds`) until the request ends, so the worker finds the sets filled from it once the leaving is final. Each pass of the worker first works out those sets' stock (`drainStockMoved`) and queues them, so they reach the index in the same round. A mark ends only after its sets are saved, and only while no newer move replaced it; it is apart from the search request, so a product save that sends the row to search at once never ends it.
-- After an index build, the queue is replayed, so changes made during the build are not lost. One worker copy also replays them once in each release, after its queues are served.
+- After an index build, the queue is replayed, so changes made during the build are not lost. The build's start is noted before its first product is read, so a change saved while it reads is among them. The index gets its settings once more when it takes its place, so search words saved during the build stay. One worker copy also replays them once in each release, after its queues are served.
 - `GET /health/ready` reports search as `degraded`, with the queue size and oldest waiting change, when the index is unreachable. The shop keeps selling; `GET /catalog/search` answers 503.
 
 ## Search at release time
@@ -70,7 +71,7 @@ The release steps include a search step (see [Release steps](../deployment/relea
 
 ## Nightly check
 
-At 03:00 IST the worker compares the index with MongoDB. It queues live products missing from the index, index entries without a matching live product, and every product changed in the last day; the next drain repairs them like any other change. Each result (live, indexed, missing, extra, recent, queued) is stored in `searchChecks` for 90 days. With several copies, each copy with this version built is compared on its own and stored as its own result; the check stops when no copy has this version built.
+At 03:00 IST the worker compares the index with MongoDB, a page at a time: neither side's whole list is in memory (`checkSearchIndex`). First it goes through the index and asks MongoDB which of each page's entries are live, then through the products, 500 at a time, and asks the index which of the live ones it holds. It queues live products missing from the index, index entries without a matching live product, and every product changed in the last day; the next drain repairs them like any other change. Each result (live, indexed, missing, extra, recent, queued) is stored in `searchChecks` for 90 days. With several copies, each copy with this version built is compared on its own and stored as its own result; the check stops when no copy has this version built.
 
 ## Commands
 

@@ -494,6 +494,18 @@ describe('saved signatures (PD6, revision 6)', () => {
 		expect(await service.imageFor([{ ...signed, hidden: true }])).toBeNull();
 		expect(await signatures({ download: false }).service.imageFor([signed])).toBeNull();
 	});
+
+	it('keeps the twenty signatures read last, and reads an older one again', async () => {
+		const { service, storage } = signatures();
+		const print = (n: number) =>
+			service.imageFor([block('signature', ['signatory'], { signatureId: `dsg_${n}-12345678` })]);
+		for (let n = 1; n <= 21; n += 1) await print(n);
+		await print(21);
+		await print(2);
+		expect(storage.download).toHaveBeenCalledTimes(21);
+		expect(await print(1)).toBe('data:image/png;base64,AQID');
+		expect(storage.download).toHaveBeenCalledTimes(22);
+	});
 });
 
 describe('formats keep their signatures (PD6)', () => {

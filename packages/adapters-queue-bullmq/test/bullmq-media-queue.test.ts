@@ -37,6 +37,7 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 						resolve();
 					},
 					reprocess: async () => {},
+					'delete-media': async () => {},
 					'delete-objects': async () => {},
 					purge: async () => {},
 					gc: async () => {},
@@ -94,6 +95,7 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 					runs += 1;
 					release();
 				},
+				'delete-media': idle,
 				'delete-objects': idle,
 				purge: idle,
 				gc: idle,

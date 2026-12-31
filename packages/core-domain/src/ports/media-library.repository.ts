@@ -129,4 +129,6 @@ export interface MediaBrowseRepository {
 	whereUsed(ids: readonly string[]): Promise<Map<string, string[]>>;
 	/** Every file in these folders, Trash included: what moves to Trash with them. */
 	listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]>;
+	/** The files in these folders that are themselves in Trash, and since when. */
+	trashedIn(folderIds: readonly string[]): Promise<Array<{ id: string; trashedAt: string }>>;
 }

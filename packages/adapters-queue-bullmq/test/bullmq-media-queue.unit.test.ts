@@ -292,6 +292,54 @@ describe('BullMqMediaJobQueue keys and the safety net', () => {
 		);
 	});
 
+	it('deletes the same photos once, drops the job when it is done and tries for nearly two days', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const deletion = (...ids: string[]) => ({
+			type: 'delete-media' as const,
+			photos: ids.map((id) => ({
+				id,
+				trashedAt: '2026-12-20T00:00:00.000Z',
+				keys: [`media/${id}/a.jpg`],
+				urls: [],
+				emailPictures: [],
+			})),
+		});
+		const options = { attempts: 15, removeOnComplete: true };
+		await queue.enqueue(deletion('m1', 'm2'));
+		await queue.enqueue(deletion('m1', 'm2'));
+		await queue.enqueue(deletion('m1', 'm3'));
+		const ids = queueApi.add.mock.calls.map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(ids[0]).toMatch(/^delete-media-[0-9a-f]{32}$/);
+		expect([ids[1] === ids[0], ids[2] === ids[0]]).toEqual([true, false]);
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-media', deletion('m1', 'm3'), {
+			...options,
+			jobId: ids[2],
+		});
+		// One that failed for good is cleared, and one that runs now has asked already what is still there.
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed).mockResolvedValueOnce(held('active'));
+		await queue.enqueue(deletion('m1', 'm2'));
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_002);
+		await queue.enqueue(deletion('m1', 'm2'));
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-media', deletion('m1', 'm2'), {
+			...options,
+			jobId: `${ids[0]}-1700000000002`,
+		});
+		// Put back, changed and deleted anew while the first job waits: it has a job of its own.
+		const [anew, changed] = [deletion('m1', 'm2'), deletion('m1', 'm2')];
+		for (const photo of anew.photos) photo.trashedAt = '2026-12-31T00:00:00.000Z';
+		for (const photo of changed.photos) photo.keys = ['media/other.jpg'];
+		await queue.enqueue(anew);
+		await queue.enqueue(changed);
+		const own = queueApi.add.mock.calls.slice(-2).map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(new Set([ids[0], ...own]).size).toBe(3);
+		// Other files that go need no key, but leave the queue as soon.
+		const files = { type: 'delete-objects' as const, keys: ['media/a'], urls: [] };
+		await queue.enqueue(files);
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-objects', files, options);
+	});
+
 	it('tells the safety net what the queue holds under a job’s key', async () => {
 		const queue = new BullMqMediaJobQueue(connection);
 		const job = { type: 'process' as const, assetId: 'a1' };

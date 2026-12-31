@@ -1,5 +1,6 @@
 import type { Product } from '@saha-textile/contracts';
 
+import type { ProductRepository, ProductStanding } from '../ports/catalog.repository';
 import type {
 	SearchCheckResult,
 	SearchOutboxEntry,
@@ -14,6 +15,8 @@ const FIRST_RETRY_MS = 30_000;
 const MAX_RETRY_MS = 30 * 60_000;
 /** Products changed this recently are refreshed again by the nightly check. */
 const RECENT_MS = 26 * 60 * 60_000;
+/** How many products the nightly check compares at once. */
+const CHECK_BATCH = 500;
 
 /** 30 s after the first failure, doubling each time, never more than 30 minutes. */
 export function searchRetryDelayMs(attempts: number): number {
@@ -155,10 +158,14 @@ export async function replaySearchChanges(
 
 export interface SearchCheckDeps {
 	outbox: SearchOutboxRepository;
-	/** Every product as staff see them: id, status and when it last changed. */
-	products(): Promise<readonly Pick<Product, 'id' | 'status' | 'updatedAt'>[]>;
-	/** Every document id in the search index. */
-	indexedIds(): Promise<readonly string[]>;
+	products: Pick<ProductRepository, 'listStandings'>;
+	/**
+	 * Every document id in the search index, a page at a time. The pages asked for later must stay whole while documents
+	 * of those already given leave the index: this check has them removed.
+	 */
+	indexedIds(): AsyncIterable<readonly string[]>;
+	/** Those of these ids that the search index holds. */
+	indexedAmong(ids: readonly string[]): Promise<readonly string[]>;
 	now(): Date;
 }
 
@@ -166,29 +173,52 @@ export interface SearchCheckDeps {
  * The nightly safety net: compares the database with the search index, queues every
  * difference, and refreshes products changed in the last day again. The worker then repairs
  * them like any other change.
+ *
+ * Both sides are read a page at a time and neither is ever held whole: first what the index holds and the shop does not,
+ * then what the shop holds and the index does not.
  */
 export async function checkSearchIndex(deps: SearchCheckDeps): Promise<SearchCheckResult> {
 	const now = deps.now();
-	const products = await deps.products();
-	const indexed = new Set(await deps.indexedIds());
-	const live = products.filter((product) => isShownOnShop(product));
-	const liveIds = new Set(live.map((product) => product.id));
-	const missing = live.filter((product) => !indexed.has(product.id)).map((product) => product.id);
-	const extra = [...indexed].filter((id) => !liveIds.has(id));
-	const recent = products
-		.filter((product) => product.updatedAt && now.getTime() - Date.parse(product.updatedAt) <= RECENT_MS)
-		.map((product) => product.id);
-	const requested = [...new Set([...missing, ...extra, ...recent])];
-	if (requested.length) await deps.outbox.request(requested, now);
-	const result: SearchCheckResult = {
-		checkedAt: now,
-		live: live.length,
-		indexed: indexed.size,
-		missing: missing.length,
-		extra: extra.length,
-		recent: recent.length,
-		requested: requested.length,
+	const result = { checkedAt: now, live: 0, indexed: 0, missing: 0, extra: 0, recent: 0, requested: 0 };
+	const isRecent = ({ updatedAt }: ProductStanding): boolean =>
+		!!updatedAt && now.getTime() - Date.parse(updatedAt) <= RECENT_MS;
+	const request = async (ids: readonly string[]): Promise<void> => {
+		// The moment of asking, not of the start: a product saved meanwhile keeps its own later request.
+		if (ids.length) await deps.outbox.request(ids, deps.now());
 	};
+
+	for await (const ids of deps.indexedIds()) {
+		result.indexed += ids.length;
+		const found = new Map((await deps.products.listStandings({ ids })).map((product) => [product.id, product]));
+		const extra = ids.filter((id) => {
+			const product = found.get(id);
+			return !product || !isShownOnShop(product);
+		});
+		await request(extra);
+		result.extra += extra.length;
+		// One that changed lately is asked for below too, and counted there.
+		result.requested += extra.filter((id) => {
+			const product = found.get(id);
+			return !product || !isRecent(product);
+		}).length;
+	}
+
+	for (let after = ''; ;) {
+		const products = await deps.products.listStandings({ after, limit: CHECK_BATCH });
+		const last = products[products.length - 1];
+		if (!last) break;
+		after = last.id;
+		const live = products.filter((product) => isShownOnShop(product)).map((product) => product.id);
+		const indexed = new Set(live.length ? await deps.indexedAmong(live) : []);
+		const missing = live.filter((id) => !indexed.has(id));
+		const recent = products.filter(isRecent).map((product) => product.id);
+		const wanted = [...new Set([...missing, ...recent])];
+		await request(wanted);
+		result.live += live.length;
+		result.missing += missing.length;
+		result.recent += recent.length;
+		result.requested += wanted.length;
+	}
 	await deps.outbox.recordCheck(result);
 	return result;
 }

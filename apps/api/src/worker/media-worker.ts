@@ -68,6 +68,7 @@ import {
 	remakePhotosStoppedAtFirstHome,
 	checkProductVideos,
 	copyYouTubePosters,
+	finishDeletion,
 	purgeMediaTrash,
 	sweepUnfinishedUploads,
 	refreshYouTubeFeed,
@@ -347,7 +348,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			const result = await checkSpaces(
 				{
 					listKeys: (prefix) => storage.listKeys(prefix),
-					referencedIds: () => assets.referencedIds(),
+					listAfter: (id, limit) => assets.listAfter(id, limit),
 					findManyByIds: (ids) => assets.findManyByIds(ids),
 					whereUsed: (ids) => assets.whereUsed(ids),
 				},
@@ -364,6 +365,18 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			if (swept > 0) logger.log(`Kept files: ${swept} photos' files from before a Replace deleted after 7 days`);
 			return swept;
 		},
+		'delete-media': (job) =>
+			finishDeletion(
+				{
+					assets,
+					stars: new MongoMediaFavouriteRepository(),
+					links: new MongoShareLinkRepository(),
+					emailPictures,
+					storage,
+					cdn,
+				},
+				job,
+			),
 		'delete-objects': async (job) => {
 			await storage.deleteMany(job.keys);
 			if (job.urls.length > 0) await cdn.purgeUrls(job.urls);

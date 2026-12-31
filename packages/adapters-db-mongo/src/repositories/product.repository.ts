@@ -4,6 +4,7 @@ import {
 	type Paginated,
 	type ProductFilter,
 	type ProductRepository,
+	type ProductStanding,
 	resolveProductStatusFilter,
 	type CategorySummary,
 	type TransactionContext,
@@ -121,6 +122,33 @@ export class MongoProductRepository implements ProductRepository {
 		]);
 
 		return { items: docs.map(toProduct), total, page, pageSize };
+	}
+
+	async listAfter(id: string, limit: number): Promise<Product[]> {
+		const docs = await ProductModel.find({ _id: { $gt: id } })
+			.sort({ _id: 1 })
+			.limit(limit)
+			.lean<ProductDoc[]>()
+			.exec();
+		return docs.map(toProduct);
+	}
+
+	async listStandings(
+		which: { ids: readonly string[] } | { after: string; limit: number },
+	): Promise<ProductStanding[]> {
+		const found = ProductModel.find(
+			{ _id: 'ids' in which ? { $in: [...which.ids] } : { $gt: which.after } },
+			{ status: 1, showOnShop: 1, updatedAt: 1 },
+		);
+		const docs = await ('ids' in which ? found : found.sort({ _id: 1 }).limit(which.limit))
+			.lean<Array<Pick<ProductDoc, '_id' | 'status' | 'showOnShop' | 'updatedAt'>>>()
+			.exec();
+		return docs.map((doc) => ({
+			id: doc._id,
+			status: doc.status,
+			showOnShop: doc.showOnShop !== false,
+			updatedAt: doc.updatedAt?.toISOString(),
+		}));
 	}
 
 	async save(product: Product): Promise<Product> {

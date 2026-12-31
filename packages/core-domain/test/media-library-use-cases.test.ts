@@ -74,14 +74,15 @@ function world(assets: MediaAsset[], folders: MediaFolder[]) {
 			hardDelete: async (ids: readonly string[]) => ids.forEach((id) => dirs.delete(id)),
 		},
 		files: {
-			listInFolders: async (ids: readonly string[]) =>
-				[...files.values()].filter((row) => ids.includes(row.folderId ?? '')),
+			trashedIn: async (ids: readonly string[]) =>
+				[...files.values()].filter((row) => row.trashedAt && ids.includes(row.folderId ?? '')),
 			listTrashedBefore: async (cutoff: string, limit: number) =>
 				[...files.values()].filter((row) => row.trashedAt && row.trashedAt <= cutoff).slice(0, limit),
 		},
 		assets: {
 			findManyByIds: async (ids: readonly string[]) => ids.map((id) => files.get(id)).filter((row) => !!row),
-			hardDelete: async (id: string) => void files.delete(id),
+			hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string }>) =>
+				rows.forEach((row) => files.delete(row.id)),
 		},
 		stars: { removeTargets: async (type: string, ids: readonly string[]) => void removedStars.push([type, ids]) },
 		links: { removeForAssets: async (ids: readonly string[]) => (removedLinks.push(...ids), ids.length) },
@@ -131,14 +132,23 @@ describe('delete forever', () => {
 		expect(w.dirs.size).toBe(0);
 		expect(w.jobs).toEqual([
 			{
-				type: 'delete-objects',
-				keys: [
-					'media/med_alone/original.jpg',
-					'media/med_alone/card.webp',
-					'media/med_in/original.jpg',
-					'media/med_in/card.webp',
+				type: 'delete-media',
+				photos: [
+					{
+						id: 'med_alone',
+						trashedAt: expect.any(String),
+						keys: ['media/med_alone/original.jpg', 'media/med_alone/card.webp'],
+						urls: [],
+						emailPictures: [],
+					},
+					{
+						id: 'med_in',
+						trashedAt: expect.any(String),
+						keys: ['media/med_in/original.jpg', 'media/med_in/card.webp'],
+						urls: ['https://cdn.example/media/med_in/card.webp'],
+						emailPictures: [],
+					},
 				],
-				urls: ['https://cdn.example/media/med_in/card.webp'],
 			},
 		]);
 		expect(w.audit[0]?.action).toBe('media.delete_forever');

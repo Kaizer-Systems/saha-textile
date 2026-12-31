@@ -1,6 +1,7 @@
 import type { MediaAsset } from '@saha-textile/contracts';
 
-import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { CdnPurgePort } from '../ports/cdn-purge.port';
+import type { DeletedMedia, MediaJob, MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type {
 	MediaBrowseRepository,
 	MediaFavouriteRepository,
@@ -9,6 +10,7 @@ import type {
 } from '../ports/media-library.repository';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { MediaAssetRepository } from '../ports/media.repository';
+import type { StoragePort } from '../ports/storage.port';
 import { TRASH_DAYS } from './library';
 import { emailPicturesLeaving } from './email-pictures';
 import { isEmailPictureKey } from './storage-keys';
@@ -62,9 +64,45 @@ export function publicKeys(asset: MediaAsset): string[] {
 }
 
 /**
- * Deletes for good what is in Trash: chosen files, and chosen folders with everything inside
- * them. The records go at once; the stored objects go through a queued job that also clears them
- * from the CDN. Anything chosen that is not in Trash refuses the whole request.
+ * So many photos go with one job. A photo has 30 to 60 files, each with its key and address: about 10 KB. In one job,
+ * 5,000 photos were 50 MB of the queue's memory.
+ */
+export const DELETE_TOGETHER = 100;
+
+function* inGroups(ids: readonly string[]): Generator<string[]> {
+	for (let at = 0; at < ids.length; at += DELETE_TOGETHER) yield ids.slice(at, at + DELETE_TOGETHER);
+}
+
+/**
+ * The records of these photos go, as far as they still lie in Trash as they did, then what hangs on them: stars, share
+ * links, and the email pictures noted for Clean up. Answers the photos that have no record any more: one that somebody
+ * put back meanwhile isn't among them, nor one put back and moved to Trash anew. Done a second time it does what is
+ * still left, so the request and the worker may both do it.
+ */
+async function removeRecords(
+	deps: Pick<DeleteForeverDeps, 'assets' | 'stars' | 'links' | 'emailPictures'>,
+	photos: readonly DeletedMedia[],
+): Promise<DeletedMedia[]> {
+	const ids = photos.map((photo) => photo.id);
+	await deps.assets.hardDeleteTrashed(photos);
+	const back = new Set((await deps.assets.findManyByIds(ids)).map((asset) => asset.id));
+	const gone = photos.filter((photo) => !back.has(photo.id));
+	const goneIds = gone.map((photo) => photo.id);
+	const leaving = gone.flatMap((photo) => photo.emailPictures);
+	if (leaving.length) await deps.emailPictures?.keep(leaving);
+	await deps.stars.removeTargets('file', goneIds);
+	await deps.links.removeForAssets(goneIds);
+	return gone;
+}
+
+/**
+ * Deletes for good what is in Trash: chosen files, and chosen folders with everything inside them that is in Trash.
+ * Anything chosen that is not in Trash refuses the whole request.
+ *
+ * A hundred photos at a time: first the queued job that deletes their files and clears them from the CDN, then their
+ * records. Stopped anywhere, a photo is either still whole in Trash or its job is in the queue, and the worker does the
+ * rest (`finishDeletion`). Pressed twice, the second finds what the first has left; the same hundred asked for twice is
+ * one job.
  */
 export async function deleteMediaForever(
 	deps: DeleteForeverDeps,
@@ -72,36 +110,72 @@ export async function deleteMediaForever(
 	action = 'media.delete_forever',
 ): Promise<DeleteForeverResult> {
 	const folders = await deps.folders.findManyByIds(selection.folderIds);
-	const files = await deps.assets.findManyByIds(selection.fileIds);
-	if ([...folders, ...files].some((item) => !item.trashedAt)) return { ok: false, reason: 'not_in_trash' };
-
+	if (folders.some((folder) => !folder.trashedAt)) return { ok: false, reason: 'not_in_trash' };
+	/** What is asked for, and since when it is in Trash: one put back while this runs is not that any more. */
+	const asked = new Map<string, string>();
+	for (const ids of inGroups(selection.fileIds)) {
+		for (const file of await deps.assets.findManyByIds(ids)) {
+			if (!file.trashedAt) return { ok: false, reason: 'not_in_trash' };
+			asked.set(file.id, file.trashedAt);
+		}
+	}
+	const chosen = new Set(asked.keys());
 	const folderIds = new Set<string>();
 	for (const folder of folders) for (const row of await deps.folders.listSubtree(folder.id)) folderIds.add(row.id);
 	// Only what is itself in Trash: a file the website uses never goes there, so it never goes here.
-	const inside = folderIds.size
-		? (await deps.files.listInFolders([...folderIds])).filter((row) => row.trashedAt)
-		: [];
-	const doomed = [...new Map([...files, ...inside].map((asset) => [asset.id, asset])).values()];
+	const inside = folderIds.size ? await deps.files.trashedIn([...folderIds]) : [];
+	for (const file of inside) asked.set(file.id, file.trashedAt);
 
-	const keys = doomed.flatMap(storedKeys);
-	const urls = doomed.flatMap(publicKeys).map(deps.publicUrl);
-	const leaving = doomed.flatMap((asset) =>
-		emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), deps.actor ?? null),
-	);
-	if (leaving.length) await deps.emailPictures?.keep(leaving);
-	for (const asset of doomed) await deps.assets.hardDelete(asset.id);
-	await deps.folders.hardDelete([...folderIds]);
-	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
-	await deps.stars.removeTargets(
-		'file',
-		doomed.map((asset) => asset.id),
-	);
-	await deps.stars.removeTargets('folder', [...folderIds]);
-	await deps.links.removeForAssets(doomed.map((asset) => asset.id));
-
-	const result = { files: doomed.map((asset) => asset.id), folders: [...folderIds] };
+	const result = { files: [] as string[], folders: [] as string[] };
+	try {
+		// In the order of their ids: a second press makes the same hundreds.
+		for (const ids of inGroups([...asked.keys()].sort())) {
+			// Read when their turn has come: what has gone or was put back since stays out.
+			const photos = (await deps.assets.findManyByIds(ids))
+				.filter((asset) => asset.trashedAt === asked.get(asset.id))
+				.map((asset) => ({
+					id: asset.id,
+					trashedAt: asked.get(asset.id) as string,
+					keys: storedKeys(asset),
+					urls: publicKeys(asset).map(deps.publicUrl),
+					emailPictures: emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), deps.actor ?? null),
+				}));
+			if (!photos.length) continue;
+			await deps.queue.enqueue({ type: 'delete-media', photos });
+			result.files.push(...(await removeRecords(deps, photos)).map((photo) => photo.id));
+		}
+		await deps.folders.hardDelete([...folderIds]);
+		await deps.stars.removeTargets('folder', [...folderIds]);
+		result.folders.push(...folderIds);
+	} catch (error) {
+		// What is gone is written down, also when the rest could not go.
+		if (result.files.length) await deps.record(action, result);
+		throw error;
+	}
 	await deps.record(action, result);
-	return { ok: true, done: folders.length + files.length, ...result };
+	return { ok: true, done: folders.length + result.files.filter((id) => chosen.has(id)).length, ...result };
+}
+
+/** What the worker needs for the queued half of deleting for good. */
+export interface FinishDeletionDeps extends Pick<DeleteForeverDeps, 'assets' | 'stars' | 'links' | 'emailPictures'> {
+	storage: Pick<StoragePort, 'deleteMany'>;
+	cdn: CdnPurgePort;
+}
+
+/**
+ * The queued half: the records that a stopped request left behind, then the files of every photo that has no record any
+ * more, and their addresses at the CDN. Files already gone are no fault, so a job tried again ends well.
+ */
+export async function finishDeletion(
+	deps: FinishDeletionDeps,
+	job: Extract<MediaJob, { type: 'delete-media' }>,
+): Promise<{ photos: number; files: number }> {
+	const photos = await removeRecords(deps, job.photos);
+	const keys = photos.flatMap((photo) => photo.keys);
+	const urls = photos.flatMap((photo) => photo.urls);
+	if (keys.length) await deps.storage.deleteMany(keys);
+	if (urls.length) await deps.cdn.purgeUrls(urls);
+	return { photos: photos.length, files: keys.length };
 }
 
 /** How many Trash items one nightly run removes; the rest wait for the next night. */

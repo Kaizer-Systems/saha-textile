@@ -55,4 +55,24 @@ describe.skipIf(!hasMongoEnv())('product paging (integration)', () => {
 		expect(seen).toHaveLength(30);
 		expect(new Set(seen).size).toBe(30);
 	});
+
+	it('goes on after an id, whatever its status, and a product deleted meanwhile moves none of the others', async () => {
+		const id = (at: number) => `prd_paging_${tag}_${String(at).padStart(2, '0')}`;
+		await ProductModel.updateOne({ _id: id(12) }, { $set: { status: 'draft', showOnShop: false } }).exec();
+		await ProductModel.collection.updateOne({ _id: id(13) as never }, { $unset: { updatedAt: 1 } });
+		const first = await products.listAfter(`prd_paging_${tag}_`, 10);
+		expect(first.map((product) => product.id)).toEqual(Array.from({ length: 10 }, (_, at) => id(at)));
+		await ProductModel.deleteOne({ _id: id(3) }).exec();
+		const second = await products.listAfter(id(9), 5);
+		expect(second.map((product) => product.id)).toEqual([10, 11, 12, 13, 14].map(id));
+
+		const standings = await products.listStandings({ after: id(10), limit: 3 });
+		expect(standings).toEqual([
+			{ id: id(11), status: 'live', showOnShop: true, updatedAt: sameDate.toISOString() },
+			{ id: id(12), status: 'draft', showOnShop: false, updatedAt: expect.any(String) },
+			{ id: id(13), status: 'live', showOnShop: true, updatedAt: undefined },
+		]);
+		const named = await products.listStandings({ ids: [id(20), id(3), id(29)] });
+		expect(named.map((product) => product.id).sort()).toEqual([id(20), id(29)]);
+	});
 });

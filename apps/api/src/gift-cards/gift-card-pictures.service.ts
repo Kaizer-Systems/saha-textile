@@ -59,6 +59,12 @@ const MOST_UNPACKED_BYTES = 48_000_000;
 /** How long the shop's server waits for a sent card (`gift-card-files.ts` there); after that nobody reads the answer. */
 const READER_WAITS_MS = 15_000;
 
+/** What the next one in a row waits for: that the one before is over, never what it made, which would stay in memory with it. */
+const over = (made: Promise<unknown>): Promise<unknown> => {
+	const nothing = () => undefined;
+	return made.then(nothing, nothing);
+};
+
 /** What a picture's check found, with the figures the admin's plain fix names. */
 export interface ArtCheck {
 	problem: GiftCardArtProblem | null;
@@ -155,7 +161,7 @@ export class GiftCardPicturesService {
 		for await (const upload of storage.listKeys(key))
 			if (upload.bytes > GIFT_CARD_ART_MAX_BYTES) this.refuse({ problem: 'too_large', width: 0, height: 0 });
 		const made = this.making.then(() => this.make(designId, key, by, now));
-		this.making = made.catch(() => undefined);
+		this.making = over(made);
 		return made;
 	}
 
@@ -254,7 +260,7 @@ export class GiftCardPicturesService {
 			this.refuseUnread(asked);
 			return this.putTogether(card, code);
 		});
-		this.composing = made.catch(() => undefined);
+		this.composing = over(made);
 		return made;
 	}
 
@@ -296,7 +302,7 @@ export class GiftCardPicturesService {
 			this.refuseUnread(asked);
 			return this.print(card, code);
 		});
-		this.printing = made.catch(() => undefined);
+		this.printing = over(made);
 		return made;
 	}
 

@@ -77,16 +77,27 @@ async function vocabularyNow() {
 	return { tree, vocabulary };
 }
 
-/** Everything search needs about these products: variants, category names and search words. */
-export async function searchEntriesFor(products: readonly Product[]): Promise<SearchEntry[]> {
-	if (!products.length) return [];
+/** What a product's entry takes from elsewhere in the catalogue: the category names, search words and attributes. */
+async function catalogueWords() {
 	const { tree, vocabulary } = await vocabularyNow();
+	return {
+		vocabulary,
+		names: new Map(tree.map((row) => [row.id, Object.values(row.name)])),
+		definitions: await new MongoAttributeDefinitionRepository().listAll(),
+	};
+}
+
+/** Everything search needs about these products: variants, category names and search words. */
+export async function searchEntriesFor(
+	products: readonly Product[],
+	words?: Awaited<ReturnType<typeof catalogueWords>>,
+): Promise<SearchEntry[]> {
+	if (!products.length) return [];
+	const { vocabulary, names, definitions } = words ?? (await catalogueWords());
 	const rows = await new MongoProductVariantRepository().listForProducts(
 		products.map((product) => product.id),
 		'public',
 	);
-	const names = new Map(tree.map((row) => [row.id, Object.values(row.name)]));
-	const definitions = await new MongoAttributeDefinitionRepository().listAll();
 	return products.map((product) => ({
 		product,
 		variants: rows.filter((row) => row.productId === product.id),
@@ -95,17 +106,6 @@ export async function searchEntriesFor(products: readonly Product[]): Promise<Se
 		searchTerms: vocabulary.wordsFor(product),
 		showFirst: vocabulary.showsFirst(product),
 	}));
-}
-
-/** Every product as staff see them. */
-async function allProducts(): Promise<Product[]> {
-	const repository = new MongoProductRepository();
-	const products: Product[] = [];
-	for (let page = 1; ; page += 1) {
-		const { items, total } = await repository.list({ audience: 'admin', page, pageSize: PAGE_SIZE });
-		products.push(...items);
-		if (!items.length || products.length >= total) return products;
-	}
 }
 
 /** Whether this index has several copies, each taking every change on its own (owner pick R2-D a). */
@@ -143,11 +143,27 @@ export async function catchUpSearch(search: MeilisearchSearch, copies = search.c
 	return replayed;
 }
 
-/** Every live product's search entry, read from MongoDB now. */
-async function liveEntries(): Promise<{ entries: SearchEntry[]; products: number }> {
-	const products = await allProducts();
-	const entries = (await searchEntriesFor(products)).filter((entry) => isShownOnShop(entry.product));
-	return { entries, products: products.length };
+/**
+ * Every live product's search entry, read from MongoDB a page at a time, in id order: a product saved or deleted while
+ * the pages are read moves none of the others, and is replayed after the build like any change. `read` counts them.
+ */
+async function* livePages(read: { products: number; live: number }): AsyncGenerator<SearchEntry[]> {
+	const repository = new MongoProductRepository();
+	// Read once: a search word or a category changed meanwhile puts its products in the change queue.
+	const words = await catalogueWords();
+	for (let after = ''; ;) {
+		const products = await repository.listAfter(after, PAGE_SIZE);
+		const last = products.at(-1);
+		if (!last) return;
+		after = last.id;
+		const entries = await searchEntriesFor(
+			products.filter((product) => isShownOnShop(product)),
+			words,
+		);
+		read.products += products.length;
+		read.live += entries.length;
+		yield entries;
+	}
 }
 
 /**
@@ -172,12 +188,12 @@ export async function prepareSearchIndex(search: MeilisearchSearch, options: { r
 		);
 	}
 	if (toBuild.length) {
-		const { entries, products } = await liveEntries();
+		const read = { products: 0, live: 0 };
 		await search.updateSynonyms(vocabulary.synonyms, toBuild);
-		const built = await search.rebuildCopies(entries, toBuild);
+		const built = await search.rebuildCopies(livePages(read), toBuild);
 		const replayed = await catchUpSearch(search, built);
 		said.push(
-			`Indexed ${entries.length} live products of ${products} into ${search.index}${where(search, built)}; replayed ${replayed} changes saved meanwhile.`,
+			`Indexed ${read.live} live products of ${read.products} into ${search.index}${where(search, built)}; replayed ${replayed} changes saved meanwhile.`,
 		);
 	}
 	const down = search.copyNames.filter((name) => states[name] === 'down');
@@ -210,8 +226,7 @@ export async function repairSearchCopies(search: MeilisearchSearch, now = new Da
 			(states[name] === 'ready' && behindMs(lag[name]) > SEARCH_COPY_REBUILD_AFTER_MS),
 	);
 	if (!due.length) return [];
-	const { entries } = await liveEntries();
-	const built = await search.rebuildCopies(entries, due);
+	const built = await search.rebuildCopies(livePages({ products: 0, live: 0 }), due);
 	await catchUpSearch(search, built);
 	return built;
 }
@@ -234,14 +249,16 @@ export async function drainSearchQueue(search: MeilisearchSearch): Promise<Searc
  */
 export async function nightlySearchCheck(search: MeilisearchSearch): Promise<SearchCheckResult> {
 	const outbox = new MongoSearchOutboxRepository();
+	const products = new MongoProductRepository();
 	const states = several(search) ? await search.copyStates() : null;
 	const copies = states ? search.copyNames.filter((name) => states[name] === 'ready') : [undefined];
 	let result: SearchCheckResult | null = null;
 	for (const copy of copies) {
 		result = await checkSearchIndex({
 			outbox,
-			products: allProducts,
+			products,
 			indexedIds: () => search.indexedIds(copy),
+			indexedAmong: (ids) => search.indexedAmong(ids, copy),
 			now: () => new Date(),
 		});
 	}

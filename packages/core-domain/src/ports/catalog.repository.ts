@@ -44,10 +44,20 @@ export interface CategorySummary {
 	coverAssetId: string | null;
 }
 
+/** What says whether a product is on the shop, and when it last changed. */
+export type ProductStanding = Pick<Product, 'id' | 'status' | 'showOnShop' | 'updatedAt'>;
+
 export interface ProductRepository {
 	findById(id: string, audience?: CatalogAudience): Promise<Product | null>;
 	findBySlug(slug: string, audience?: CatalogAudience): Promise<Product | null>;
 	list(filter: ProductFilter): Promise<Paginated<Product>>;
+	/**
+	 * The next products after this id, of any status, in id order: '' begins, and an empty list is the end. Read page by
+	 * page this way, no product is passed over or comes twice, whatever is saved or deleted meanwhile.
+	 */
+	listAfter(id: string, limit: number): Promise<Product[]>;
+	/** The standing of these products, or of the next ones after an id, as `listAfter` gives them. */
+	listStandings(which: { ids: readonly string[] } | { after: string; limit: number }): Promise<ProductStanding[]>;
 	/**
 	 * Writes the whole product, except the tags of one that is there already: those change only through
 	 * `ProductTagRepository`, so a copy read before somebody tagged it never takes the tag off again.

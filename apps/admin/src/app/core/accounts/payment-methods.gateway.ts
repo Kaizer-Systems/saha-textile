@@ -2,6 +2,7 @@ import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { onceFor } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
@@ -73,8 +74,11 @@ export class PaymentMethodsGateway {
 	providers(kind: PaymentProvidersQuery['kind']): Observable<PaymentProviders> {
 		return this.http.get<PaymentProviders>(this.url('/providers'), { params: { kind } });
 	}
-	add(write: PaymentMethodWrite): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(), write, QUIET);
+	/** `opening` tells one opening of the form on the page from the next. */
+	add(write: PaymentMethodWrite, opening: string): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(), write, {
+			context: onceFor(opening).set(QUIET_ERRORS, true),
+		});
 	}
 	edit(id: string, write: PaymentMethodEdit): Observable<PaymentMethodsView> {
 		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}`), write, QUIET);

@@ -341,6 +341,25 @@ describe('where a payment’s money waits', () => {
 });
 
 describe('adding and changing rows', () => {
+	it('judges a new row again by the rows of its own step, and adds nothing when they have changed', async () => {
+		const { service, repo, audit } = await seeded();
+		const rows = await repo.list();
+		repo.list.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.filter(({ id }) => id !== 'pm_card'));
+		await expect(service.add(add({}), 'adm_1', NOW)).rejects.toThrow();
+		expect(repo.insert).toHaveBeenCalledOnce();
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('answers a save sent again with the tree, while the row it added is there', async () => {
+		const { service, repo, current } = await seeded();
+		await service.add(add({}), 'adm_1', NOW);
+		const pine = current().find(({ name }) => name.en === 'Pine Labs');
+		repo.get.mockResolvedValueOnce(pine).mockResolvedValueOnce(null);
+		const again = await service.added(String(pine?.id), EVERYONE_SETS_UP);
+		expect(again.rows.map(({ id }) => id)).toContain(pine?.id);
+		await expect(service.added(String(pine?.id), EVERYONE_SETS_UP)).rejects.toMatchObject({ status: 404 });
+	});
+
 	it('adds a provider with its bank at the end of its method, and logs it', async () => {
 		const { service, current, audit, repo } = await seeded();
 		await service.add(

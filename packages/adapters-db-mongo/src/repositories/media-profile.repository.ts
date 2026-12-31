@@ -2,6 +2,7 @@ import type { MediaProfile } from '@saha-textile/contracts';
 import { type MediaProfileRepository, seededWidths } from '@saha-textile/core-domain';
 
 import { MediaAssetModel, MediaProfileModel, type MediaProfileDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const toProfile = (doc: MediaProfileDoc): MediaProfile =>
 	({
@@ -41,7 +42,11 @@ export class MongoMediaProfileRepository implements MediaProfileRepository {
 	}
 
 	async save(profile: MediaProfile): Promise<MediaProfile> {
-		await MediaProfileModel.updateOne({ _id: profile.key }, { $set: toDoc(profile) }, { upsert: true }).exec();
+		await MediaProfileModel.updateOne(
+			{ _id: profile.key },
+			{ $set: toDoc(profile) },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return profile;
 	}
 

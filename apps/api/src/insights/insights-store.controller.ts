@@ -10,6 +10,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InsightsStoreService } from './insights-store.service';
@@ -61,6 +62,7 @@ export class InsightsStoreController {
 	}
 
 	@Post('notes')
+	@AddsOnce<InsightsStoreController>('insightNote', ({ store }, { id, principal }) => store.noteAdded(principal, id))
 	@RequirePermissions('insights.create')
 	@ApiOperation({ operationId: 'insightsAddNote', summary: 'Pin a note to a day' })
 	addNote(
@@ -90,6 +92,9 @@ export class InsightsStoreController {
 	}
 
 	@Post('charts')
+	@AddsOnce<InsightsStoreController>('insightChart', ({ store }, { id, principal }) =>
+		store.chartAdded(principal, id),
+	)
 	@RequirePermissions('insights.create')
 	@ApiOperation({ operationId: 'insightsCreateChart', summary: 'Save a chart from the chart builder' })
 	createChart(
@@ -127,6 +132,9 @@ export class InsightsStoreController {
 	}
 
 	@Post('boards')
+	@AddsOnce<InsightsStoreController>('insightBoard', ({ store }, { id, principal }) =>
+		store.boardAdded(principal, id),
+	)
 	@RequirePermissions('insights.create')
 	@ApiOperation({ operationId: 'insightsCreateBoard', summary: 'Make a board' })
 	createBoard(

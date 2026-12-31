@@ -64,6 +64,7 @@ export class MongoProductRepository implements ProductRepository {
 
 	async findBySlug(slug: string, audience: CatalogAudience = 'public'): Promise<Product | null> {
 		const doc = await ProductModel.findOne({ slug, ...shopClause(audience) })
+			.session(sessionFrom() ?? null)
 			.lean<ProductDoc>()
 			.exec();
 		return doc ? toProduct(doc) : null;

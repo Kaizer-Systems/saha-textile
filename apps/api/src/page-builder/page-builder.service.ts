@@ -31,6 +31,8 @@ import type {
 	WordsMap,
 	WordsMapBand,
 	WordsMapQuery,
+	LayoutExport,
+	LayoutRevision,
 } from '@saha-textile/contracts';
 import {
 	WARM_AFTER_MS,
@@ -67,6 +69,7 @@ import {
 	type ContentBlockRepository,
 	type SiteSettingsRepository,
 	type StoragePort,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { withCatalogLocale } from '../catalog/catalog-locale';
@@ -81,10 +84,12 @@ import {
 	PAGE_LAYOUT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { LanguageStore } from '../languages/language-store';
 import { gone, movedOn, notYours } from './page-builder-refusals';
 import { PageRowNotes } from './page-row-notes';
+import { addingOnce } from '../common/once/adding-once';
 
 const WHOLE_PAGE = 'page';
 
@@ -155,6 +160,8 @@ export class PageBuilderService {
 		@Optional()
 		@Inject(PageRowNotes)
 		private readonly notes: Pick<PageRowNotes, 'of'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** P1: every registered page type, with what shows now and the next switch. */
@@ -326,7 +333,6 @@ export class PageBuilderService {
 		now = new Date(),
 	): Promise<AdminLayoutView> {
 		const pageType = this.requireType(type);
-		const at = now.toISOString();
 		let sections: PageSection[] = [];
 		if (request.start === 'copy') {
 			const source = await this.requireLayout(request.copyOf ?? '');
@@ -345,12 +351,47 @@ export class PageBuilderService {
 				await this.templateContext(request.bringPictures),
 			);
 		}
+		const id = await this.addLayout(
+			actor,
+			{ pageType, name: request.name, template, sections: sections.length ? sections : null },
+			() => [['page_layout.create', { pageType, start: request.start, copyOf: request.copyOf, template }]],
+			now,
+		);
+		return this.layoutView(id);
+	}
+
+	/** SG-22: a layout file from another environment becomes a new layout of this page. */
+	async importLayout(
+		actor: string | null,
+		pageType: PageTypeKey,
+		file: LayoutExport,
+		now: Date,
+	): Promise<AdminLayoutView> {
+		const id = await this.addLayout(
+			actor,
+			{ pageType, name: file.name, template: null, sections: file.sections },
+			(draft) => [
+				['page_layout.create', { pageType, start: 'blank', copyOf: null, template: null }],
+				['page_layout.save_draft', { revision: draft?.number }],
+				['page_layout.import', { sections: file.sections.length, exportedAt: file.exportedAt }],
+			],
+			now,
+		);
+		return this.layoutView(id, actor, now);
+	}
+
+	/** A layout with its first draft (null: none yet) and its lines in the edit log, in one step; answers its id. */
+	private addLayout(
+		actor: string | null,
+		{ sections, ...named }: Pick<PageLayout, 'pageType' | 'name' | 'template'> & { sections: PageSection[] | null },
+		logged: (draft: LayoutRevision | null) => readonly (readonly [string, Record<string, unknown>])[],
+		now: Date,
+	): Promise<string> {
+		const at = now.toISOString();
 		const layout: PageLayout = {
+			...named,
 			id: `lay_${randomUUID()}`,
-			pageType,
 			target: WHOLE_PAGE,
-			name: request.name,
-			template,
 			draftRevisionId: null,
 			lastLiveRevisionId: null,
 			createdAt: at,
@@ -358,17 +399,36 @@ export class PageBuilderService {
 			updatedBy: actor,
 			reviewRequest: null,
 		};
-		await this.layouts.createLayout(layout);
-		if (sections.length) {
-			await this.layouts.saveDraft({ layoutId: layout.id, sections, expectedDraftId: null, by: actor, at });
-		}
-		await this.record(actor, 'page_layout.create', layout.id, {
-			pageType,
-			start: request.start,
-			copyOf: request.copyOf,
-			template,
-		});
-		return this.layoutView(layout.id);
+		return addingOnce(
+			this.transactions,
+			'pageLayout',
+			async () => {
+				await this.layouts.createLayout(layout);
+				const draft = sections
+					? await this.layouts.saveDraft({
+							layoutId: layout.id,
+							sections,
+							expectedDraftId: null,
+							by: actor,
+							at,
+						})
+					: null;
+				for (const [action, metadata] of logged(draft)) await this.record(actor, action, layout.id, metadata);
+				return layout.id;
+			},
+			(id) => ({ id, number: layout.name }),
+		);
+	}
+
+	/** A layout just added, for someone who may still build this page: the second answer to its save. */
+	async addedLayout(
+		permissions: readonly string[],
+		pageType: string,
+		id: string,
+		viewer: string | null = null,
+	): Promise<AdminLayoutView> {
+		await this.assertMayDraft(permissions, { pageType });
+		return this.layoutView(id, viewer);
 	}
 
 	/** A layout open in the builder: its draft, what holds its Go Live, what to say of its rows, and who is editing. */

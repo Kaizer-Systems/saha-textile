@@ -87,7 +87,40 @@ describe('MediaZipsService (media step 5, A30, A30B, A48)', () => {
 		});
 		expect(run.ledger.release).toHaveBeenCalledWith('res_1');
 		expect(run.queue.enqueue).toHaveBeenCalledWith({ type: 'zip', zipId: zip.id });
-		expect(run.audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'media.zip.create' }));
+		// The line in the log is written in the .zip's own step.
+		expect(run.audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'media.zip.create' }), {});
+	});
+
+	it('answers a second start with the .zip there is, hands a waiting one to the worker, and gives the new hold back', async () => {
+		const run = harness();
+		const pick = { folderIds: ['fld_1'], fileIds: [] };
+		const { id } = await run.service.create('adm_1', pick, NOW);
+		run.queue.enqueue.mockClear();
+		expect(await run.service.startedZip('adm_1', id, { ...pick, reservationId: 'res_2' })).toMatchObject({
+			id,
+			state: 'adding',
+		});
+		expect(run.ledger.release).toHaveBeenCalledExactlyOnceWith('res_2');
+		expect(run.queue.enqueue).toHaveBeenCalledExactlyOnceWith({ type: 'zip', zipId: id });
+
+		const made = run.records.get(id) as MediaZipRecord;
+		run.records.set(id, { ...made, state: 'ready' });
+		expect(await run.service.startedZip('adm_1', id, pick)).toMatchObject({ id, state: 'ready' });
+		expect(run.queue.enqueue).toHaveBeenCalledOnce();
+		await expect(run.service.startedZip('adm_2', id, pick)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_zip_not_found' }] },
+		});
+	});
+
+	it('gives back the room it held when the .zip could not be saved, and starts no job', async () => {
+		const run = harness();
+		run.audit.append.mockRejectedValueOnce(new Error('the database is gone'));
+		await expect(run.service.create('adm_1', { folderIds: ['fld_1'], fileIds: [] }, NOW)).rejects.toThrow(
+			'the database is gone',
+		);
+		const [held] = run.ledger.reserve.mock.calls as unknown as [[{ id: string }]];
+		expect(run.ledger.release).toHaveBeenCalledExactlyOnceWith(held[0].id);
+		expect(run.queue.enqueue).not.toHaveBeenCalled();
 	});
 
 	it('refuses a .zip with nothing in it', async () => {

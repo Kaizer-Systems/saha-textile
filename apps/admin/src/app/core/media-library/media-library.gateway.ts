@@ -1,3 +1,5 @@
+import type { HttpContext } from '@angular/common/http';
+
 import type {
 	EmailPictureList,
 	EmailPictureQuery,
@@ -166,7 +168,8 @@ export abstract class MediaLibraryGateway {
 	/** The point every crop keeps (S10); the photo's Crop versions are then remade around it. */
 	abstract setFocal(id: string, focal: { x: number; y: number } | null): Observable<MediaReplaceStatus>;
 
-	abstract createFolder(body: MediaFolderCreate): Observable<MediaFolderRow>;
+	/** `context`: how the page names one of the folders of an upload (`onceFor`). */
+	abstract createFolder(body: MediaFolderCreate, context?: HttpContext): Observable<MediaFolderRow>;
 	abstract renameFolder(id: string, name: string): Observable<MediaOperationResult>;
 	abstract renameFile(id: string, name: string): Observable<MediaOperationResult>;
 	abstract move(body: MediaMoveRequest): Observable<MediaOperationResult>;

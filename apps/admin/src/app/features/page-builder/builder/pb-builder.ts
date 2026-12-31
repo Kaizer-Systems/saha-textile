@@ -10,6 +10,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { onceFor } from '@core/interceptors/once-saves';
 import { type AdminLayoutView, type PageSection, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { apiIssueParams } from '@core/purchasing/purchasing-format';
 import { translateCount } from '@shared/pipes/language.pipes';
@@ -262,7 +263,7 @@ export class PbBuilder {
 	async saveAsBlock(section: PageSection): Promise<void> {
 		const name = this.transloco.translate('pb_section_' + section.type);
 		try {
-			await lastValueFrom(this.gateway.createBlock({ name, section }));
+			await lastValueFrom(this.gateway.createBlock({ name, section }, onceFor(section.id)));
 			this.toastr.success(this.transloco.translate('pb_block_saved'));
 		} catch (error) {
 			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));

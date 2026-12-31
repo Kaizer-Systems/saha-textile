@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { localized } from './catalog-locale';
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { randomUUID } from 'node:crypto';
@@ -19,6 +20,7 @@ import {
 	type NotificationPort,
 	type ProductQuestionRepository,
 	type ProductRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
@@ -29,6 +31,7 @@ import {
 	NOTIFICATION_PORT,
 	PRODUCT_QUESTION_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
 
@@ -46,6 +49,8 @@ export class ContentService {
 		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
@@ -115,16 +120,10 @@ export class ContentService {
 		body: { productSlug: string; question: string; askerName: string; askerEmail: string; isAnonymous: boolean },
 		userId: string | null,
 	) {
-		if (!this.questions) throw new NotFoundException('Questions are unavailable');
+		const { questions } = this;
+		if (!questions) throw new NotFoundException('Questions are unavailable');
 		const product = await this.products.findBySlug(body.productSlug, 'public');
 		if (!product) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
-		// A double submit answers with the first row instead of writing a second.
-		const repeat = await this.questions.findPendingDuplicate({
-			productId: product.id,
-			askerEmail: body.askerEmail,
-			question: body.question,
-		});
-		if (repeat) return { id: repeat.id, status: 'pending' as const };
 		const question: ProductQuestion = ProductQuestion.parse({
 			id: `q_${randomUUID()}`,
 			productId: product.id,
@@ -135,8 +134,19 @@ export class ContentService {
 			isAnonymous: body.isAnonymous,
 			status: 'pending',
 		});
-		await this.questions.create(question);
-		return { id: question.id, status: 'pending' as const };
+		const { id } = await addingOnce(
+			this.transactions,
+			'productQuestion',
+			async () =>
+				// Asked in the same words before and still waiting: the first one stands for both.
+				(await questions.findPendingDuplicate({
+					productId: product.id,
+					askerEmail: body.askerEmail,
+					question: body.question,
+				})) ?? (await questions.create(question)),
+			(asked) => ({ id: asked.id }),
+		);
+		return { id, status: 'pending' as const };
 	}
 
 	/** The moderation list: one status tab, optional words, newest first, with each product's name. */

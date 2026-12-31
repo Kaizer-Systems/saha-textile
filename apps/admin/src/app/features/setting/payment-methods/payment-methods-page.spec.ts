@@ -364,6 +364,7 @@ describe('the side card (F2)', () => {
 				charges: { creditCard: { percent: 1.8, flatINR: 0, gstPercent: null } },
 				firstBank: { bankAccountId: 'bank_hdfc', from: '2026-12-10' },
 			}),
+			'1',
 		);
 		expect(page.form()).toBeNull();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pm_saved');
@@ -383,6 +384,8 @@ describe('the side card (F2)', () => {
 				firstBank: null,
 				upiId: null,
 			}),
+			// Another opening of the form on the same page.
+			'2',
 		);
 	});
 

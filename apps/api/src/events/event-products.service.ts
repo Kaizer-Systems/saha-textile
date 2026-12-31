@@ -7,6 +7,7 @@ import {
 	type ProductSaleRow,
 	type ProductSaleWrite,
 	type ShopEventPriceRow,
+	type PermissionCode,
 } from '@saha-textile/contracts';
 import {
 	saleRuleProblem,
@@ -24,6 +25,9 @@ import { EventsAdminService } from './events-admin.service';
 
 /** Sales that can still take products: not ended, not cancelled. */
 const OPEN = new Set<ShopEvent['status']>(['draft', 'scheduled', 'live']);
+
+/** The sale the prices are shown for before there is one. */
+const NOT_SAVED = 'evt_preview';
 
 /**
  * "Put on sale" from the product list (product bulk actions brief § 4, approved 2026-11-19; Q2 = A:
@@ -43,9 +47,54 @@ export class EventProductsService {
 	) {}
 
 	async addProducts(body: ProductSaleWrite, principal: AuthenticatedPrincipal): Promise<ProductSaleResult> {
-		const right = body.eventId ? 'event.edit' : 'event.create';
-		if (!principal.permissions.includes(right)) throw new ForbiddenException('Insufficient permissions');
+		this.may(body.eventId ? 'event.edit' : 'event.create', principal);
 		const event = body.eventId ? await this.openSale(body.eventId) : this.blankSale();
+		const rows = await this.rows(body, event);
+		const accepted = new Set(rows.filter((row) => row.outcome === 'done').map((row) => row.productId));
+		if (body.dryRun || !accepted.size) {
+			return ProductSaleResult.parse({
+				dryRun: body.dryRun,
+				eventId: body.eventId,
+				eventStatus: body.eventId ? event.status : null,
+				rows,
+			});
+		}
+		const lines = body.lines.filter((line) => accepted.has(line.productId));
+		const sale = {
+			...event.sale,
+			products: [...event.sale.products.filter((line) => !accepted.has(line.productId)), ...lines],
+		};
+		const actor = principal.userId;
+		const saved = body.eventId
+			? await this.admin.update(event.id, { ...this.write(event, sale), revision: event.revision }, actor)
+			: await this.admin.create(
+					{
+						...ShopEventWrite.parse({
+							name: `Sale from the product list · ${istDay(new Date())}`,
+							sale,
+						}),
+						type: 'sale',
+					},
+					actor,
+				);
+		return ProductSaleResult.parse({ dryRun: false, eventId: saved.id, eventStatus: saved.status, rows });
+	}
+
+	/** What a save that made a sale answered, worked out over that sale as it is now: the second answer to it. */
+	async added(id: string, body: ProductSaleWrite, principal: AuthenticatedPrincipal): Promise<ProductSaleResult> {
+		this.may('event.create', principal);
+		const event = await this.admin.detail(id);
+		const rows = await this.rows(body, event);
+		return ProductSaleResult.parse({ dryRun: false, eventId: event.id, eventStatus: event.status, rows });
+	}
+
+	private may(right: PermissionCode, { permissions }: AuthenticatedPrincipal): void {
+		if (!permissions.includes(right)) throw new ForbiddenException('Insufficient permissions');
+	}
+
+	/** What becomes of each product in this sale: its prices there, or why it can't join. */
+	private async rows(body: ProductSaleWrite, event: ShopEvent): Promise<ProductSaleRow[]> {
+		const saved = event.id !== NOT_SAVED;
 		const ids = new Set(body.lines.map((line) => line.productId));
 		const found = new Map<string, Product>();
 		for (const id of ids) {
@@ -56,7 +105,7 @@ export class EventProductsService {
 			const product = found.get(line.productId);
 			return product && product.status !== 'discontinued' && !saleRuleProblem(line.rule);
 		});
-		const before = body.eventId ? await this.catalog.salePrices(event) : [];
+		const before = saved ? await this.catalog.salePrices(event) : [];
 		const viaCategory = new Set(
 			before
 				.filter((price) => price.source !== 'product' && ids.has(price.productId))
@@ -77,7 +126,7 @@ export class EventProductsService {
 		const thumbnails = await this.products.thumbnailsFor(
 			[...found.values()].map((product) => product.media.gallery[0]).filter((id): id is string => !!id),
 		);
-		const rows: ProductSaleRow[] = body.lines.map((line) => {
+		return body.lines.map((line): ProductSaleRow => {
 			const product = found.get(line.productId);
 			if (!product) {
 				return {
@@ -115,34 +164,6 @@ export class EventProductsService {
 				prices: own.map((price) => this.price(price, labels)),
 			};
 		});
-		const accepted = new Set(rows.filter((row) => row.outcome === 'done').map((row) => row.productId));
-		if (body.dryRun || !accepted.size) {
-			return ProductSaleResult.parse({
-				dryRun: body.dryRun,
-				eventId: body.eventId,
-				eventStatus: body.eventId ? event.status : null,
-				rows,
-			});
-		}
-		const lines = body.lines.filter((line) => accepted.has(line.productId));
-		const sale = {
-			...event.sale,
-			products: [...event.sale.products.filter((line) => !accepted.has(line.productId)), ...lines],
-		};
-		const actor = principal.userId;
-		const saved = body.eventId
-			? await this.admin.update(event.id, { ...this.write(event, sale), revision: event.revision }, actor)
-			: await this.admin.create(
-					{
-						...ShopEventWrite.parse({
-							name: `Sale from the product list · ${istDay(new Date())}`,
-							sale,
-						}),
-						type: 'sale',
-					},
-					actor,
-				);
-		return ProductSaleResult.parse({ dryRun: false, eventId: saved.id, eventStatus: saved.status, rows });
 	}
 
 	private async openSale(id: string): Promise<ShopEvent> {
@@ -156,7 +177,7 @@ export class EventProductsService {
 
 	/** A sale not saved yet, so a new sale's prices can be shown before it is made. */
 	private blankSale(): ShopEvent {
-		return ShopEvent.parse({ id: 'evt_preview', type: 'sale', name: 'preview', status: 'draft' });
+		return ShopEvent.parse({ id: NOT_SAVED, type: 'sale', name: 'preview', status: 'draft' });
 	}
 
 	/** The event's form as it is, with new sale lines: what Save on the sale form would send. */

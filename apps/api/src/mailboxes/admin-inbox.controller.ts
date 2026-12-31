@@ -34,6 +34,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InboxService } from './inbox.service';
@@ -183,6 +184,12 @@ export class AdminInboxController {
 	}
 
 	@Post(':mailboxId/send')
+	// The Gmail draft it is written over is none of the message: the box may have saved itself since the first try.
+	@AddsOnce<AdminInboxController>(
+		'mailMessage',
+		({ inbox }, { id, principal, params }) => inbox.queued(me(principal), String(params.mailboxId), id),
+		{ apart: ['draftId', 'keepDraftAttachments'] },
+	)
 	@HttpCode(200)
 	@RequirePermissions('mailbox.use')
 	@ApiOperation({
@@ -236,6 +243,9 @@ export class AdminInboxController {
 	}
 
 	@Post(':mailboxId/saved-replies')
+	@AddsOnce<AdminInboxController>('savedReply', ({ savedReplies }, { id, principal, params }) =>
+		savedReplies.added(me(principal), String(params.mailboxId), id),
+	)
 	@RequirePermissions('mailbox.use')
 	@ApiOperation({ operationId: 'createSavedReply', summary: 'Add a shared (Settings right) or personal saved reply' })
 	createSavedReply(

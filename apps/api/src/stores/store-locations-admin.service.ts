@@ -31,6 +31,8 @@ import {
 	STORE_LOCATION_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** Trimmed text per language, empty languages dropped. */
 const clean = (values: Readonly<Record<string, string>>): Record<string, string> =>
@@ -72,6 +74,12 @@ export class StoreLocationsAdminService {
 		const existing = await this.stores.list();
 		const order = existing.reduce((max, store) => Math.max(max, store.displayOrder + 1), 0);
 		return this.write(`store_${randomUUID()}`, body, order, null, actor);
+	}
+
+	/** A store just added, as its save answered: the second answer to it. `asked`: it was to go active at once. */
+	async added(id: string, asked: boolean): Promise<StoreLocationSaveResult> {
+		const store = stillThere(await this.stores.findById(id));
+		return { id, active: store.active, gaps: asked ? storeLocationGaps(store, this.languages.shop()) : [] };
 	}
 
 	async update(id: string, body: StoreLocationWriteParsed, actor: string | null): Promise<StoreLocationSaveResult> {
@@ -157,11 +165,16 @@ export class StoreLocationsAdminService {
 		const gaps = storeLocationGaps(draft, this.languages.shop());
 		// Asked to be active but not ready: everything else is saved and the store stays off.
 		const active = body.active && gaps.length === 0;
-		await this.transactions.withTransaction(async (context) => {
-			await this.stores.save({ ...draft, active });
-			const action = current ? 'store_location.update' : 'store_location.create';
-			await this.record(context, actor, action, id, { active });
-		});
+		await addingOnce(
+			this.transactions,
+			'storeLocation',
+			async (context) => {
+				await this.stores.save({ ...draft, active });
+				const action = current ? 'store_location.update' : 'store_location.create';
+				await this.record(context, actor, action, id, { active });
+			},
+			() => ({ id }),
+		);
 		return { id, active, gaps: body.active ? gaps : [] };
 	}
 

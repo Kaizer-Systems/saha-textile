@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
@@ -37,6 +38,9 @@ import type {
 	WordsMapBand,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** A save its page names, with its refusal said there. */
+const saidByPage = (context = new HttpContext()) => ({ context: context.set(QUIET_ERRORS, true) });
 
 export type {
 	WordsMap,
@@ -107,11 +111,12 @@ export class PageBuilderGateway {
 		return this.http.get<ComingUpResponse>(this.url('/coming-up'));
 	}
 
-	createLayout(type: string, body: CreateLayoutRequest): Observable<AdminLayoutView> {
+	/** `context` names the save on a page that stays open over more than one of them (`onceFor`). */
+	createLayout(type: string, body: CreateLayoutRequest, context?: HttpContext): Observable<AdminLayoutView> {
 		return this.http.post<AdminLayoutView>(
 			this.url(`/pages/${encodeURIComponent(type)}/layouts`),
 			body,
-			PAGE_EXPLAINS_ERRORS,
+			saidByPage(context),
 		);
 	}
 
@@ -231,11 +236,11 @@ export class PageBuilderGateway {
 	}
 
 	/** SG-22: a layout file from another environment becomes a new layout of this page. */
-	importLayout(type: string, file: LayoutExport): Observable<AdminLayoutView> {
+	importLayout(type: string, file: LayoutExport, context: HttpContext): Observable<AdminLayoutView> {
 		return this.http.post<AdminLayoutView>(
 			this.url(`/pages/${encodeURIComponent(type)}/import`),
 			file,
-			PAGE_EXPLAINS_ERRORS,
+			saidByPage(context),
 		);
 	}
 
@@ -257,8 +262,8 @@ export class PageBuilderGateway {
 		return this.http.get<AdminSavedBlockRow[]>(this.url('/blocks'));
 	}
 
-	createBlock(body: SaveBlockRequest): Observable<AdminSavedBlockRow> {
-		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, PAGE_EXPLAINS_ERRORS);
+	createBlock(body: SaveBlockRequest, context: HttpContext): Observable<AdminSavedBlockRow> {
+		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, saidByPage(context));
 	}
 
 	updateBlock(id: string, body: SaveBlockRequest): Observable<AdminSavedBlockRow> {

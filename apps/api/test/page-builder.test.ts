@@ -574,6 +574,8 @@ describe('saved blocks (SG-5, P7)', () => {
 			at: '2026-11-17T00:00:00.000Z',
 		});
 		expect((await service.list())[0]).toMatchObject({ linkedUses: 1, updatedByName: 'Moulik' });
+		// The save that made it, sent again.
+		await expect(service.one(made.block.id)).resolves.toEqual({ ...made, linkedUses: 1 });
 		await expect(service.remove('adm_1', made.block.id)).rejects.toMatchObject({
 			status: 409,
 			response: { issues: [{ code: 'block_in_use', params: { linkedUses: 1 } }] },

@@ -194,6 +194,12 @@ describe('ProductBuilderService', () => {
 		expect(catalog.record).toHaveBeenCalledOnce();
 	});
 
+	it('answers a second save of a new product with its id and address, while it is there', async () => {
+		const { service } = build([product({ slug: 'silk-saree' })]);
+		expect(await service.created('prd_1')).toEqual({ id: 'prd_1', slug: 'silk-saree' });
+		await expect(service.created('prd_gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('refuses a name with nothing to make an address from', async () => {
 		const { service } = build();
 		await expect(

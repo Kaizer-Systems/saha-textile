@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
+import { plainSteps } from './plain-steps';
 
 /**
  * Copy check 9 (brief "Refunds, fees and draft entries" §5, owner C1, 19 Dec 2026): an order keeps its buyer's name as
@@ -133,6 +134,7 @@ describe('renaming a customer (copy check 9)', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			plainSteps,
 			withOrders ? (orders as never) : null,
 		);
 		return { service, orders };

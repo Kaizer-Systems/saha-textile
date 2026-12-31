@@ -2,6 +2,7 @@ import { Product, ProductVariant, ShopEvent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EventProductsService } from '../src/events/event-products.service';
+import { ForbiddenException } from '@nestjs/common';
 
 const product = (id: string, over: Record<string, unknown> = {}) =>
 	Product.parse({
@@ -106,5 +107,19 @@ describe('adding products to a sale: the remaining cases', () => {
 			} as never,
 		);
 		expect(result.rows[0]).toMatchObject({ title: 'S-p_plain', thumbnailUrl: null, viaCategory: true });
+	});
+
+	it('answers a sale made already from that sale as it is now, to somebody who may still add one', async () => {
+		const service = setup(() => [price('p_colours', 'V-red')]);
+		const asked = { eventId: null, dryRun: false, lines: [line('p_colours')] };
+		const answer = await service.added('evt_1', asked, {
+			userId: 'adm_1',
+			permissions: ['event.create'],
+		} as never);
+		expect(answer).toMatchObject({ dryRun: false, eventId: 'evt_1', eventStatus: 'draft' });
+		expect(answer.rows).toMatchObject([{ productId: 'p_colours', outcome: 'done', prices: [{ label: 'Red' }] }]);
+		await expect(
+			service.added('evt_1', asked, { userId: 'adm_1', permissions: ['event.edit'] } as never),
+		).rejects.toBeInstanceOf(ForbiddenException);
 	});
 });

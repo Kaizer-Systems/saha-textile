@@ -51,6 +51,7 @@ import { EventClock } from './event-clock';
 import { EventMessenger } from './event-messenger';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
 import { missingFilter } from '../languages/missing-filter';
+import { addingOnce } from '../common/once/adding-once';
 
 /** How long an admin's popup preview link works. */
 const PREVIEW_MINUTES = 30;
@@ -191,11 +192,17 @@ export class EventsAdminService {
 			...this.fields(body),
 			...(body.type === 'launch' ? { endsAt: null } : { launch: undefined }),
 		});
-		return this.holdingPicks(event, null, async (context) => {
+		const add = async (context?: TransactionContext) => {
 			const saved = await this.events.create(event);
 			await this.record(actor, `event.${saved.type}.create`, saved.id, { name: saved.name }, context);
 			return saved;
-		});
+		};
+		return addingOnce(
+			this.transactions,
+			'shopEvent',
+			() => this.holdingPicks(event, null, add),
+			({ id, name }) => ({ id, number: name }),
+		);
 	}
 
 	/**

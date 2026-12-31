@@ -2277,6 +2277,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async note(id: string): Promise<(Omit<InsightNote, 'mine'> & { createdById: string }) | null> {
 		const doc = await InsightNoteModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightNote, 'mine' | 'id'> & { _id: string; createdById: string }>()
 			.exec();
 		if (!doc) return null;
@@ -2286,7 +2287,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void> {
 		const { id, ...rest } = note;
-		await InsightNoteModel.create({ _id: id, ...rest });
+		await InsightNoteModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async deleteNote(id: string): Promise<boolean> {
@@ -2306,6 +2307,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async chart(id: string): Promise<Omit<InsightSavedChart, 'mine'> | null> {
 		const doc = await InsightChartModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightSavedChart, 'mine' | 'id'> & { _id: string }>()
 			.exec();
 		if (!doc) return null;
@@ -2333,7 +2335,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			createdAt: existing?.createdAt ?? at.toISOString(),
 			updatedAt: at.toISOString(),
 		};
-		await InsightChartModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		await InsightChartModel.updateOne({ _id: id }, { $set: doc }, { upsert: true, session: sessionFrom() }).exec();
 		return { ...doc, id };
 	}
 

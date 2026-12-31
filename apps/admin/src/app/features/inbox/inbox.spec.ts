@@ -844,6 +844,7 @@ describe('Inbox drafts', () => {
 		expect(gateway.send).toHaveBeenCalledWith(
 			'mbx-care',
 			expect.objectContaining({ quoteMessageId: 'm1', threadId: 't1', keepDraftAttachments: false }),
+			expect.any(String),
 		);
 		expect(toastr.info).toHaveBeenCalledWith(
 			'inbox_sending_in',
@@ -1009,7 +1010,11 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 		page.editDraft('body', 'Hello');
 		await page.saveNow();
 		await page.send();
-		expect(gateway.send).toHaveBeenCalledWith('mbx-care', expect.objectContaining({ draftId: 'd1' }));
+		expect(gateway.send).toHaveBeenCalledWith(
+			'mbx-care',
+			expect.objectContaining({ draftId: 'd1' }),
+			expect.any(String),
+		);
 		undo.next();
 		await vi.waitFor(() => expect(gateway.cancelSend).toHaveBeenCalledWith('mbx-care', 'o1'));
 		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalledWith('inbox_send_undone'));
@@ -1223,6 +1228,7 @@ describe('Inbox formatting (C1)', () => {
 		expect(tools.gateway.send).toHaveBeenCalledWith(
 			'mbx-care',
 			expect.objectContaining({ html: '<p><strong>Thanks</strong></p>', body: 'Thanks' }),
+			expect.any(String),
 		);
 		expect(tools.page.editor()).toBeNull();
 	});

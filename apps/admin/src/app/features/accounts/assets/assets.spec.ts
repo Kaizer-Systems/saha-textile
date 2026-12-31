@@ -156,7 +156,7 @@ function mount<T>(
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const calls = {
 		list: vi.fn(() => of([asset()])),
@@ -911,9 +911,9 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(el(booked.fixture, '#asset_undo_purchase')).toBeNull();
 	});
 
-	it('sends version 0 for an asset that could not be read', async () => {
+	it('sends nothing for an asset that could not be read', async () => {
 		const { page, calls } = await saved({ one: vi.fn(() => throwError(() => new Error('gone'))) });
 		await page.save();
-		expect(calls.update).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
+		expect([calls.update.mock.calls, calls.create.mock.calls]).toEqual([[], []]);
 	});
 });

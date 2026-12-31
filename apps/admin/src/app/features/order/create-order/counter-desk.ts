@@ -168,9 +168,14 @@ export class CounterDesk {
 	readonly leafPlan = computed(() =>
 		this.paper.taken() ? (this.lines().length && this.quote.data()?.paper) || this.paper.plan() : null,
 	);
-	/** The bill's figures: ₹0 for an empty bill, null for one whose price isn't there (being worked out, or not read). */
+	/** The bill's figures: ₹0 for an empty bill, null (a dash) for one that isn't there: being worked out, or not read. */
 	readonly total = computed(() => (this.lines().length ? (this.quote.data()?.totalINR ?? null) : 0));
-	readonly taxable = computed(() => (this.lines().length ? (this.quote.data()?.taxableINR ?? null) : 0));
+	/** The bill once its tax is whole: the API leaves a piece without its HSN code or rate out of the tax it answers. */
+	private readonly taxed = computed(() => {
+		const quote = this.quote.data();
+		return quote && !quote.problems.length ? quote : null;
+	});
+	readonly taxable = computed(() => (this.lines().length ? (this.taxed()?.taxableINR ?? null) : 0));
 	/** The bill's "Round off" row ("− ₹0.25" or "+₹0.10"), from the server's quote; null when it has no paise. */
 	readonly roundOff = computed(() => {
 		const amount = this.lines().length ? (this.quote.data()?.roundOffINR ?? 0) : 0;
@@ -178,7 +183,7 @@ export class CounterDesk {
 	});
 	readonly gst = computed(() => {
 		if (!this.lines().length) return 0;
-		const quote = this.quote.data();
+		const quote = this.taxed();
 		return quote ? Math.round((quote.cgstINR + quote.sgstINR) * 100) / 100 : null;
 	});
 

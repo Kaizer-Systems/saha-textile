@@ -321,6 +321,31 @@ it('a price that can’t be worked out says why, not that a delivery must be cho
 	expect(said()).toEqual([3, 1]);
 });
 
+it('a bill with a piece the invoice can’t take shows no tax: what the server answers leaves that piece out', async () => {
+	const { el } = await openPage(shop, {
+		...counterBill,
+		with: { providers: [...(customers.providers ?? []), valuesShown] },
+		answers: {
+			...counterBill.answers,
+			'POST counter/quote': {
+				...quote,
+				problems: [{ sku: 'SKU-1', problem: 'hsn_missing' }],
+				taxableINR: 0,
+				cgstINR: 0,
+				sgstINR: 0,
+			},
+		},
+	});
+	const said = (at: string) => el.querySelector(at)?.textContent?.replace(/\s+/g, ' ').trim();
+	expect([
+		said('p.small.text-danger'),
+		said(price(1)),
+		said(price(2)),
+		said('.list-total .price'),
+		el.querySelector<HTMLButtonElement>('#counter_take_payment')?.disabled,
+	]).toEqual(['counter_problem_invoice_hsn_missing SKU-1', '—', '—', '₹2,100', true]);
+});
+
 it('someone who may not give money back is told so only once the new price is known', async () => {
 	shop.refuses.set('POST counter/quote', 500);
 	const giveBack = ['order.return', 'cash.sheet'];

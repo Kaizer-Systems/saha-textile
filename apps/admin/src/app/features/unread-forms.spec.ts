@@ -9,18 +9,22 @@ import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
 import { HttpAdminUsersGateway } from '@core/admin-users/http-admin-users.gateway';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
-import { TODAY, form, openPage, savesOnlyWhatWasRead } from '@shared/ui/read-failed/read-failed.testing';
+import { TODAY, form, openPage, savesOnlyWhatWasRead, valuesShown } from '@shared/ui/read-failed/read-failed.testing';
 
+import { AssetFormPage } from './accounts/assets/asset-form';
 import { BankFormPage } from './accounts/banks/bank-form';
 import { ReportBuilderPage } from './accounts/reports/report-builder-page';
 import { SelfInvoiceFormPage } from './accounts/self-invoice-form';
 import { VoucherFormPage } from './accounts/voucher-form';
 import { BusinessForm } from './business/business-form';
+import { CouponBuilder, blankCoupon } from './coupon/coupon-builder';
 import { ExpenseBillFormPage, blankExpenseLine } from './purchasing/expense-bill/bill-form';
+import { ReturnForm } from './purchasing/purchase-return/return-form';
 import { SupplierForm } from './purchasing/supplier/supplier-form';
 import { RolePage } from './role/role-page/role-page';
 import { LocationFormPage } from './setting/locations/location-form';
 import { PersonPlaces } from './user/person-places/person-places';
+import { ZoneEditor } from './zone/zone-editor';
 
 /**
  * A form with an id in its address is filled from the record. While that isn't read its boxes are empty: what is typed
@@ -29,6 +33,15 @@ import { PersonPlaces } from './user/person-places/person-places';
 
 const PLACE = { id: 'loc_1', name: 'Barasat', shortCode: 'BAR', stateCode: '19', active: true, isDefault: true };
 const roles = { provide: AdminRolesGateway, useClass: HttpAdminRolesGateway };
+const manager = {
+	id: 'one',
+	key: 'manager',
+	label: 'Manager',
+	description: null,
+	baseRole: 'staff',
+	isSystem: false,
+	permissions: ['tag.index'],
+};
 /** Someone who works at every location. */
 const everywhere = {
 	...TODAY,
@@ -87,6 +100,45 @@ const supplier = {
 	notes: 'Pays by UPI',
 	active: true,
 };
+const coupon = {
+	...blankCoupon(),
+	id: 'one',
+	code: 'WEDDING15',
+	title: 'Wedding season',
+	kind: 'percentOff',
+	value: 15,
+	enabled: true,
+	revision: 2,
+	usedCount: 0,
+};
+const zone = {
+	id: 'one',
+	code: 'WHOLESALE',
+	name: 'Wholesale',
+	description: 'Shops outside Kolkata',
+	status: 'draft',
+	system: false,
+	version: 1,
+	revision: 3,
+	rules: [],
+};
+const entry = {
+	id: 'pe_1',
+	number: 'PE/26-27/00031',
+	supplierName: 'Silk House',
+	taxType: 'none',
+	locationId: 'loc_1',
+};
+const pieces = {
+	entryLineId: 'l1',
+	sku: 'ST-1',
+	title: 'Tant',
+	soldBy: 'piece',
+	received: 5,
+	freeToReturn: 5,
+	unitCostINR: 940,
+	gstRatePct: 0,
+};
 const typedName = { legalName: 'Silk', kind: 'unregistered', line: 'Road', stateCode: '19', pin: '700001' } as const;
 
 savesOnlyWhatWasRead([
@@ -122,19 +174,7 @@ savesOnlyWhatWasRead([
 			providers: [roles, { provide: AdminUsersGateway, useClass: HttpAdminUsersGateway }],
 		},
 		answers: {
-			roles: {
-				items: [
-					{
-						id: 'one',
-						key: 'manager',
-						label: 'Manager',
-						description: null,
-						baseRole: 'staff',
-						isSystem: false,
-						permissions: ['tag.index'],
-					},
-				],
-			},
+			roles: { items: [manager] },
 		},
 		fill: (page) => page.name.set('Managers'),
 	}),
@@ -311,6 +351,102 @@ savesOnlyWhatWasRead([
 		},
 	}),
 	form({
+		name: 'a coupon',
+		read: 'coupons/one',
+		save: '.title-header .btn-theme',
+		saved: { url: 'coupons/one', body: { code: 'WEDDING15', value: 15, revision: 2 } },
+		type: CouponBuilder,
+		answers: { ...TODAY, 'coupons/one': coupon },
+		fill: (page) => page.patch({ code: 'WEDDING15', title: 'Wedding' }),
+	}),
+	form({
+		name: 'a zone',
+		read: 'zones/one',
+		save: '.justify-content-end .btn-outline',
+		saved: { url: 'zones/one', body: { name: 'Wholesale', description: 'Shops outside Kolkata', revision: 3 } },
+		type: ZoneEditor,
+		answers: { ...TODAY, 'zones/one': zone },
+		fill: (page) => {
+			page.name.set('Trade');
+			page.code.set('TRADE');
+		},
+	}),
+	form({
+		name: 'a purchase return’s draft',
+		read: 'purchase-returns/one',
+		save: '#pr_save',
+		saved: { url: 'purchase-returns/one', body: { reason: 'wrong_item', noteToSupplier: 'Torn', version: 3 } },
+		type: ReturnForm,
+		answers: {
+			'purchases/places': [PLACE],
+			'purchases/entries/pe_1': entry,
+			'purchase-returns/returnable': [pieces],
+			'purchase-returns/one': {
+				id: 'one',
+				status: 'draft',
+				kind: 'return_goods',
+				reason: 'wrong_item',
+				origin: 'manual',
+				noteToSupplier: 'Torn',
+				photoAssetIds: [],
+				holdId: null,
+				purchaseEntryId: 'pe_1',
+				locationId: 'loc_1',
+				lines: [{ entryLineId: 'l1', quantity: 2 }],
+				version: 3,
+			},
+		},
+		fill: (page) => {
+			page.entry.set(entry as never);
+			page.locationId.set('loc_1');
+			page.rows.set([{ line: pieces as never, quantity: '1' }]);
+		},
+	}),
+	form({
+		name: 'a fixed asset',
+		read: 'accounts/assets/one',
+		save: '#asset_save',
+		saved: { url: 'accounts/assets/one', body: { name: 'Billing counter', reference: 'Bill 77', version: 4 } },
+		asks: 'accounts/assets/one/dispose/preview',
+		type: AssetFormPage,
+		answers: {
+			...books,
+			'accounts/assets/categories': { categories: [], residualPercent: 5 },
+			'accounts/assets/one': {
+				id: 'one',
+				tag: 'FA-0001',
+				name: 'Billing counter',
+				categoryKey: 'furniture',
+				locationId: 'loc_1',
+				costINR: 50_000,
+				putToUseOn: '2026-04-10',
+				method: 'slm',
+				lifeMonths: 120,
+				residualINR: 2_500,
+				run: 'monthly',
+				taxRatePct: 10,
+				inputGst: 'claimed',
+				reference: 'Bill 77',
+				status: 'active',
+				accumulatedPaise: 0,
+				depreciatedThrough: null,
+				charges: [],
+				disposal: null,
+				disposalRuns: 0,
+				cancellation: null,
+				assetLedgerId: 'led_fa',
+				acquisitionVoucherId: null,
+				version: 4,
+			},
+		},
+		fill: (page) => {
+			page.name.set('Counter');
+			page.locationId.set('loc_1');
+			page.cost.set(9);
+			page.putToUseOn.set('2026-12-30');
+		},
+	}),
+	form({
 		name: 'a saved report',
 		read: 'accounts/reports/saved/one',
 		save: '#report_save',
@@ -374,6 +510,87 @@ it('a voucher posted while its draft can’t be read is not sent, so the draft n
 	});
 	await Promise.all(steps);
 	expect(shop.sent).toEqual([]);
+});
+
+/** What a page is headed, and what it says of the record in plain words. */
+const headed = (el: HTMLElement) => el.querySelector('h5')?.textContent?.replace(/\s+/g, ' ').trim();
+const inWords = (el: HTMLElement) => [...el.querySelectorAll('ul.small li, .srb-words')].length;
+
+it.each([
+	{
+		on: 'a coupon',
+		type: CouponBuilder,
+		read: 'coupons/one',
+		saved: coupon,
+		as: 'edit_coupon',
+		then: 'WEDDING15 · Wedding season',
+	},
+	{ on: 'a zone', type: ZoneEditor, read: 'zones/one', saved: zone, as: 'zone_edit_title', then: 'zone_edit_title' },
+])('$on on its way is not called a new one, nor described in plain words', async ({ type, read, saved, as, then }) => {
+	shop.late.set(read, 60_000);
+	const { el, settle } = await openPage<unknown>(shop, { type, answers: { ...TODAY, [read]: saved } });
+	expect([headed(el), inWords(el)]).toEqual([as, 0]);
+	await settle(61_000);
+	expect([headed(el), inWords(el) > 0]).toEqual([then, true]);
+});
+
+it('a copy of a coupon that can’t be read is not a blank coupon either', async () => {
+	shop.refuses.set('coupons/one', 500);
+	let page: CouponBuilder | undefined;
+	const { el, settle } = await openPage(shop, {
+		type: CouponBuilder,
+		with: { id: undefined, query: { from: 'one' } },
+		answers: { ...TODAY, 'coupons/one': coupon },
+		open: (one) => (page = one),
+	});
+	expect([!!el.querySelector('app-read-failed'), headed(el), page?.canSave()]).toEqual([true, undefined, false]);
+	shop.refuses.clear();
+	el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+	await settle();
+	expect([headed(el), page?.draft()]).toEqual([
+		'cpn_new',
+		expect.objectContaining({ code: '', title: 'Wedding season', value: 15, enabled: false }),
+	]);
+});
+
+it.each([
+	{ on: 'a purchase return', type: ReturnForm, read: 'purchase-returns/one', as: 'edit_purchase_return' },
+	{ on: 'a fixed asset', type: AssetFormPage, read: 'accounts/assets/one', as: 'assets_title' },
+])('$on on its way or unreadable is not headed as a new one', async ({ type, read, as }) => {
+	shop.late.set(read, 60_000);
+	const page = { type, answers: books };
+	expect(headed((await openPage<unknown>(shop, page)).el)).toBe(as);
+	shop.refuses.set(read, 500);
+	const { el, settle } = await openPage<unknown>(shop, page);
+	await settle(10_000);
+	expect([...el.querySelectorAll('h5')].map((one) => one.textContent?.trim())).toEqual([as]);
+});
+
+it('Edit role’s summary has no figures, nobody and nothing until the role is read', async () => {
+	const summary = async (refused = '') => {
+		if (refused) shop.refuses.set(refused, 500);
+		const form = await openPage(shop, {
+			type: RolePage,
+			with: {
+				inputs: { mode: 'edit' },
+				providers: [valuesShown, roles, { provide: AdminUsersGateway, useClass: HttpAdminUsersGateway }],
+			},
+			answers: { roles: { items: [manager] }, users: { items: [], meta: { total: 0 } } },
+		});
+		const said = () =>
+			[form.el.querySelector('#role_summary .alert'), ...form.el.querySelectorAll('#role_summary li')].map(
+				(one) => one?.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+		return { said, settle: form.settle };
+	};
+	const places = 'user_loc_title ur_role_places_per_person';
+	shop.late.set('roles', 60_000);
+	const { said, settle } = await summary();
+	expect(said()).toEqual(['ur_sum_counts — —', 'ur_people', places, 'ur_needs_care']);
+	await settle(61_000);
+	expect(said()).toEqual(['ur_sum_counts 1 1', 'ur_people ur_role_nobody', places, 'ur_needs_care ur_none']);
+	shop.late.clear();
+	expect((await summary('users')).said()[1]).toBe('ur_people —');
 });
 
 it('where a person works is changed only once their own marks are read', async () => {

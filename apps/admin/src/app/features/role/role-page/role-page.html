@@ -312,15 +312,16 @@
 					</div>
 					<div class="alert alert-info mb-3">
 						<b>
-							{{ 'ur_sum_counts' | transloco: { permissions: counts().permissions, modules:
-							counts().modules } }}
+							{{ 'ur_sum_counts' | transloco: { permissions: savedRole.waiting() ? '—' :
+							counts().permissions, modules: savedRole.waiting() ? '—' : counts().modules } }}
 						</b>
 					</div>
 					<ul class="list-unstyled small mb-3">
 						<li class="border-bottom py-2">
 							<span class="text-muted d-block">{{ 'ur_people' | transloco }}</span>
-							@if (mode() === 'add') { {{ 'ur_role_nobody_yet' | transloco }} } @else if (!canSeePeople())
-							{ — } @else if (!holderCount()) { {{ 'ur_role_nobody' | transloco }} } @else {
+							@if (mode() === 'add') { {{ 'ur_role_nobody_yet' | transloco }} } @else if (!canSeePeople()
+							|| holdersQuery.isLoadingError()) { — } @else if (!savedRole.waiting() &&
+							holdersQuery.data()) { @if (!holderCount()) { {{ 'ur_role_nobody' | transloco }} } @else {
 							<a
 								[routerLink]="['/admin-user']"
 								[queryParams]="{ role: roleId() }"
@@ -331,7 +332,7 @@
 								@for (person of holders(); track person.id; let last = $last) { {{ person.name }}@if
 								(!last) {, } }
 							</span>
-							}
+							} }
 						</li>
 						<li class="border-bottom py-2">
 							<span class="text-muted d-block">{{ 'user_loc_title' | transloco }}</span>
@@ -340,7 +341,7 @@
 						<li class="border-bottom py-2">
 							<span class="text-muted d-block">{{ 'ur_needs_care' | transloco }}</span>
 							@for (key of careNames(); track key; let last = $last) { {{ key | transloco }}@if (!last) {,
-							} } @empty { {{ 'ur_none' | transloco }} }
+							} } @empty { @if (!savedRole.waiting()) { {{ 'ur_none' | transloco }} } }
 						</li>
 					</ul>
 					<div class="d-flex flex-wrap gap-2">

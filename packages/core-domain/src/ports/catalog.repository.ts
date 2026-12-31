@@ -84,6 +84,11 @@ export interface ProductRepository {
 	 * visitors go to another product keeps it.
 	 */
 	leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void>;
+	/**
+	 * Discontinued products that send their visitors to a page whose address changes keep sending them there. All moves
+	 * at once: of two pages that change places, neither one's products are moved twice.
+	 */
+	followReplacements(moves: readonly { from: string; to: string }[], context?: TransactionContext): Promise<void>;
 	/** Writes an attribute's name, and the names of its values, to every product that offers it. */
 	renameOption(attribute: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void>;
 	/**

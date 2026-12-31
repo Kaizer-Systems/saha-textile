@@ -456,7 +456,8 @@ export class CatalogService {
 
 	/**
 	 * The old addresses follow pages that moved or came onto the shop (`followAddresses`), in the step that saves the
-	 * page. A row somebody typed that goes for it is named in the edit log, with where it led.
+	 * page, and so does the page a discontinued product sends its visitors to. A row somebody typed that goes for it is
+	 * named in the edit log, with where it led.
 	 */
 	async followAddresses(
 		change: AddressChange,
@@ -465,6 +466,7 @@ export class CatalogService {
 	): Promise<void> {
 		for (const row of typedRowsGone(await followAddresses(this.redirects, change, context)))
 			await this.record(actorUserId, 'catalog.redirect.remove', row.sourcePath, row, undefined, context);
+		if (change.moves.length) await this.products.followReplacements(change.moves, context);
 	}
 
 	/**
@@ -540,17 +542,18 @@ export class CatalogService {
 	}
 
 	/**
-	 * Discontinued products whose visitors were sent to one of these collections, about to be deleted, stand as if none
-	 * had been chosen: their old addresses say that the product is gone, instead of leading to a page that is not there.
+	 * Old addresses that lead to one of these collections, about to be deleted, say that the page is gone, instead of
+	 * leading to one that is not there: the address a category had before it was renamed, one somebody typed, and that of
+	 * a discontinued product, which stands as if no collection had been chosen.
 	 */
 	async leaveCollections(paths: readonly string[], context?: TransactionContext): Promise<void> {
 		const sentThere = (await this.redirects.list(context)).filter(
-			({ entityType, targetPath }) => entityType === 'product' && targetPath && paths.includes(targetPath),
+			({ targetPath }) => targetPath && paths.includes(targetPath),
 		);
 		for (const { targetPath: _gone, ...row } of sentThere)
 			await this.redirects.save({ ...row, statusCode: 410 }, context);
 		await this.products.leaveCollection(
-			sentThere.flatMap(({ entityId }) => entityId ?? []),
+			sentThere.flatMap(({ entityType, entityId }) => (entityType === 'product' && entityId ? [entityId] : [])),
 			context,
 		);
 	}

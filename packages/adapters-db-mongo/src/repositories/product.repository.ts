@@ -203,6 +203,34 @@ export class MongoProductRepository implements ProductRepository {
 		).exec();
 	}
 
+	async followReplacements(
+		moves: readonly { from: string; to: string }[],
+		context?: TransactionContext,
+	): Promise<void> {
+		const path = '$replacementTarget.path';
+		// Copied value: a discontinued product names the page its visitors go to by its address, and this writes the
+		// page's new one to it, in the step that gives the page that address.
+		await ProductModel.updateMany(
+			{ status: 'discontinued', 'replacementTarget.path': { $in: moves.map(({ from }) => from) } },
+			[
+				{
+					$set: {
+						'replacementTarget.path': {
+							$switch: {
+								branches: moves.map(({ from, to }) => ({
+									case: { $eq: [path, from] },
+									then: { $literal: to },
+								})),
+								default: path,
+							},
+						},
+					},
+				},
+			],
+			{ session: sessionFrom(context), updatePipeline: true },
+		).exec();
+	}
+
 	async renameOption({ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void> {
 		// Copied value: a product keeps the names its options had when it was saved, and this writes the new ones to it.
 		// Only the names are written, each where its own value stands in the product, whatever else is saved meanwhile.

@@ -18,7 +18,6 @@ import {
 	type AdminCategorySaved,
 	type AdminCategoryWrite,
 	type CategoryHsnImpact,
-	type Product,
 } from '@saha-textile/contracts';
 import {
 	categoryPlaces,
@@ -30,6 +29,7 @@ import {
 	type ProductRepository,
 	type SearchOutboxRepository,
 	type TransactionContext,
+	valueCorrections,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
@@ -498,27 +498,44 @@ export class TaxonomyService {
 			throw new BadRequestException(
 				codedRefusal('english_name_needed', 'An attribute needs an English name', 'label'),
 			);
-		const existing = await this.attributes.findByCode(body.code);
-		if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
-			throw new ForbiddenException('Insufficient permissions');
-		const used = await this.usedTerms(body.code);
-		const kept = new Set(body.terms.map((term) => term.code));
-		const removed = [...used].filter((code) => !kept.has(code));
-		if (removed.length) {
-			throw new BadRequestException(
-				codedRefusal(
-					'attribute_values_in_use',
-					'These values are used by a product, so hide them instead',
-					'terms',
-					{ values: namesInWords(removed) },
-				),
+		const { existing, saved, offeredBy } = await this.catalog.inTransaction(async (context) => {
+			const existing = await this.attributes.findByCode(body.code, context);
+			if (held && !held.includes(existing ? 'attribute.edit' : 'attribute.create'))
+				throw new ForbiddenException('Insufficient permissions');
+			const offering = await this.products.offering(body.code, context);
+			const kept = new Set(body.terms.map((term) => term.code));
+			const removed = [...new Set(offering.flatMap((row) => row.valueCodes))].filter((code) => !kept.has(code));
+			if (removed.length) {
+				throw new BadRequestException(
+					codedRefusal(
+						'attribute_values_in_use',
+						'These values are used by a product, so hide them instead',
+						'terms',
+						{ values: namesInWords(removed) },
+					),
+				);
+			}
+			const saved = await this.attributes.save(
+				AttributeDefinition.parse({ ...body, id: existing?.id ?? `attr_${body.code}` }),
+				context,
 			);
-		}
-		const saved = await this.attributes.save(
-			AttributeDefinition.parse({ ...body, id: existing?.id ?? `attr_${body.code}` }),
-		);
-		await this.copyToProducts(saved);
-		await this.catalog.record(actorUserId, 'catalog.attribute.save', saved.id, { code: saved.code });
+			// Copied values: a product holds the names of the values it offers, and their shade, picture and second line as
+			// they were picked. They follow in this same transaction, except what a product chose itself; its search entry,
+			// which holds the names and the search words, follows by the search queue, asked for here too.
+			await this.products.followAttribute(saved, valueCorrections(existing?.terms ?? [], saved.terms), context);
+			const offeredBy = offering.map((row) => row.productId);
+			await this.catalog.askForSearch(offeredBy);
+			await this.catalog.record(
+				actorUserId,
+				'catalog.attribute.save',
+				saved.id,
+				{ code: saved.code },
+				undefined,
+				context,
+			);
+			return { existing, saved, offeredBy };
+		});
+		await this.catalog.searchNow(offeredBy);
 		// A default picture replaced by a new cut or another picture: the old cut goes once nothing uses it.
 		await this.catalog.dropLeftBehindSwatches(
 			(existing?.terms ?? []).map((term) => term.swatchAssetId),
@@ -527,44 +544,21 @@ export class TaxonomyService {
 		return saved;
 	}
 
-	/**
-	 * A product holds its own copy of each value's name, so a new name or translation is written
-	 * to every product using it, then to search. A shop this size does it in the request; a very
-	 * large catalogue would move this one loop onto the job queue.
-	 */
-	private async copyToProducts(definition: AttributeDefinition): Promise<void> {
-		await this.products.renameOption(definition);
-		for (const product of await this.productsUsing(definition.code)) await this.catalog.syncSearch(product);
-	}
-
 	async deleteAttribute(code: string, actorUserId: string | null) {
-		if (!(await this.attributes.findByCode(code)))
-			throw new NotFoundException(codedRefusal('attribute_not_found', 'Attribute not found', 'attribute'));
-		if ((await this.usedTerms(code)).size) {
-			throw new BadRequestException(
-				codedRefusal('attribute_in_use', 'A product uses this attribute, so it cannot be deleted', 'attribute'),
-			);
-		}
-		await this.attributes.deleteByCode(code);
-		await this.catalog.record(actorUserId, 'catalog.attribute.delete', code, { code });
-	}
-
-	/** Term codes any product uses for an attribute. */
-	private async usedTerms(code: string): Promise<Set<string>> {
-		const groups = (await this.productsUsing(code)).flatMap((product) => product.optionGroups);
-		return new Set(
-			groups
-				.filter((group) => group.attributeCode === code)
-				.flatMap((group) => group.terms.map((term) => term.code)),
-		);
-	}
-
-	private async productsUsing(code: string): Promise<Product[]> {
-		const found: Product[] = [];
-		for (let page = 1; ; page += 1) {
-			const { items, total } = await this.products.list({ audience: 'admin', page, pageSize: 200 });
-			found.push(...items.filter((row) => row.optionGroups.some((group) => group.attributeCode === code)));
-			if (!items.length || page * 200 >= total) return found;
-		}
+		await this.catalog.inTransaction(async (context) => {
+			if (!(await this.attributes.findByCode(code, context)))
+				throw new NotFoundException(codedRefusal('attribute_not_found', 'Attribute not found', 'attribute'));
+			if ((await this.products.offering(code, context)).length) {
+				throw new BadRequestException(
+					codedRefusal(
+						'attribute_in_use',
+						'A product uses this attribute, so it cannot be deleted',
+						'attribute',
+					),
+				);
+			}
+			await this.attributes.deleteByCode(code, context);
+			await this.catalog.record(actorUserId, 'catalog.attribute.delete', code, { code }, undefined, context);
+		});
 	}
 }

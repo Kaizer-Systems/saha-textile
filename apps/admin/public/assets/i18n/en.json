@@ -2699,6 +2699,7 @@
 	"refused_product_free_with_itself": "A product can’t be free with itself. Take it out of the free items.",
 	"refused_product_not_found": "This product isn’t there any more: someone may have deleted it. Reload the page.",
 	"refused_product_use_go_live": "Use Go Live to put it on the shop: it checks that the product is ready.",
+	"refused_product_value_missing": "Not saved. “{{value}}” was deleted from the attribute “{{attribute}}”. Choose another value.",
 	"refused_published_sku_kept": "Not saved. A product that was published keeps its SKU: {{sku}}.",
 	"refused_question_not_found": "This question isn’t there any more: someone may have deleted it. Reload the page.",
 	"refused_redirect_would_loop": "Not saved. This redirect would lead back to the same address. Choose another one.",

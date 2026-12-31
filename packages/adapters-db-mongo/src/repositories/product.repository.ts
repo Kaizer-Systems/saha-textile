@@ -1,4 +1,4 @@
-import type { AttributeDefinition, Product } from '@saha-textile/contracts';
+import type { AttributeDefinition, Product, ProductOptionGroup } from '@saha-textile/contracts';
 import {
 	type CatalogAudience,
 	type Paginated,
@@ -8,6 +8,7 @@ import {
 	resolveProductStatusFilter,
 	type CategorySummary,
 	type TransactionContext,
+	type ValueCorrection,
 } from '@saha-textile/core-domain';
 
 import { toProduct } from '../mappers';
@@ -203,11 +204,40 @@ export class MongoProductRepository implements ProductRepository {
 		).exec();
 	}
 
-	async renameOption({ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>): Promise<void> {
-		// Copied value: a product keeps the names its options had when it was saved, and this writes the new ones to it.
-		// Only the names are written, each where its own value stands in the product, whatever else is saved meanwhile.
+	async offering(
+		attributeCode: string,
+		context?: TransactionContext,
+	): Promise<{ productId: string; valueCodes: string[] }[]> {
+		type Offering = { _id: string; optionGroups: { attributeCode: string; terms: { code: string }[] }[] };
+		const docs = await ProductModel.find(
+			{ 'optionGroups.attributeCode': attributeCode },
+			{ 'optionGroups.attributeCode': 1, 'optionGroups.terms.code': 1 },
+		)
+			.sort({ _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<Offering[]>()
+			.exec();
+		return docs.map(({ _id, optionGroups }) => ({
+			productId: _id,
+			valueCodes: optionGroups
+				.filter((group) => group.attributeCode === attributeCode)
+				.flatMap((group) => group.terms.map((term) => term.code)),
+		}));
+	}
+
+	async followAttribute(
+		{ code, label, terms }: Pick<AttributeDefinition, 'code' | 'label' | 'terms'>,
+		corrections: readonly ValueCorrection[],
+		context?: TransactionContext,
+	): Promise<void> {
+		// Copied values: a product keeps the names its options had when it was saved, and the shade, picture and second
+		// line of each value as it was picked. They follow the attribute here, in the transaction of its save. Only these
+		// are written, each where its own value stands in the product, whatever else is saved meanwhile.
+		const offers = { 'optionGroups.attributeCode': code };
+		const session = sessionFrom(context);
+		const group = { 'group.attributeCode': code };
 		await ProductModel.updateMany(
-			{ 'optionGroups.attributeCode': code },
+			offers,
 			{
 				$set: {
 					'optionGroups.$[group].label': label,
@@ -216,14 +246,27 @@ export class MongoProductRepository implements ProductRepository {
 					),
 				},
 			},
-			{
-				arrayFilters: [
-					{ 'group.attributeCode': code },
-					...terms.map((term, at) => ({ [`term${at}.code`]: term.code })),
-				],
-				session: sessionFrom(),
-			},
+			{ arrayFilters: [group, ...terms.map((term, at) => ({ [`term${at}.code`]: term.code }))], session },
 		).exec();
+		for (const { termCode, was, becomes } of corrections) {
+			const written = Object.entries(becomes).map(
+				([field, value]) => [`optionGroups.$[group].terms.$[term].${field}`, value] as const,
+			);
+			// A field the product doesn't have counts as one the attribute didn't have either: `null` finds both.
+			const still = Object.fromEntries(
+				Object.entries(was).map(([field, value]) => [`term.${field}`, value ?? null]),
+			);
+			await ProductModel.updateMany(
+				offers,
+				{
+					$set: Object.fromEntries(written.filter(([, value]) => value !== undefined)),
+					$unset: Object.fromEntries(
+						written.flatMap(([path, value]) => (value === undefined ? [[path, 1]] : [])),
+					),
+				},
+				{ arrayFilters: [group, { 'term.code': termCode, ...still }], session },
+			).exec();
+		}
 	}
 
 	async anyInCategory(categoryId: string, context?: TransactionContext): Promise<boolean> {
@@ -240,6 +283,14 @@ export class MongoProductRepository implements ProductRepository {
 			.lean<Pick<ProductDoc, 'categoryIds'>>()
 			.exec();
 		return doc?.categoryIds ?? [];
+	}
+
+	async storedOptionGroups(id: string, context?: TransactionContext): Promise<ProductOptionGroup[] | null> {
+		const doc = await ProductModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<ProductDoc>()
+			.exec();
+		return doc && toProduct(doc).optionGroups;
 	}
 
 	async listByMainCategory(categoryId: string): Promise<Product[]> {

@@ -10,6 +10,7 @@ import { UsageGraph, type Layer, type SourceInput } from './api-usage';
 import { compareFields, type Comparison, workOutComparison } from './changes';
 import { clusterLookup, readNebula } from './clusters';
 import { COLLECTION_NOTES } from './collection-notes';
+import { copyWords } from './copied-values';
 import { describeIndex } from './index-words';
 import {
 	assertComplete,
@@ -58,6 +59,9 @@ export type CatalogueRoute = {
 	summary?: string;
 	href?: string;
 };
+
+/** "copied from orders, kept as it was that day" as a sentence of its own. */
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 
 export type CatalogueJob = { name: string; schedule: string };
 
@@ -156,12 +160,15 @@ export function buildCatalogue(options: BuildOptions) {
 			model: model.modelName,
 			collection,
 			cluster: clusterOf(collection) as string,
-			purpose: notes[collection] as string,
+			// A paper whose values are all copies says so here; the fields' own words stand beside each field.
+			purpose: [notes[collection] as string, ...copyWords(collection, '').map(sentence)].join(' '),
 			source: sources.get(exportName) as string,
 			fields: fields.map((field) => {
 				const target = targets.get(field.path);
+				const copied = copyWords(collection, field.path);
 				return {
 					...field,
+					...(copied.length > 0 ? { copied } : {}),
 					...(target && 'to' in target ? { pointsAt: target.to } : {}),
 					...(target && 'note' in target ? { pointsAtNote: target.note } : {}),
 				};

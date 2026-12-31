@@ -1,0 +1,126 @@
+import type {
+	AttributeDefinition,
+	AttributeDefinitionTerm,
+	ProductOptionGroup,
+	ProductOptionTerm,
+} from '@saha-textile/contracts';
+
+/**
+ * Something about an attribute's value that was corrected, besides its name: its shade, its default picture or its
+ * second line. Both sides name the same fields, the second line one for each language (`subLabel.bn`); undefined stands
+ * for a field that isn't there.
+ */
+export interface ValueCorrection {
+	termCode: string;
+	was: Readonly<Record<string, string | undefined>>;
+	becomes: Readonly<Record<string, string | undefined>>;
+}
+
+type ValueLooks = Pick<AttributeDefinitionTerm, 'code' | 'hex' | 'swatchAssetId' | 'swatchVersionId' | 'subLabel'>;
+
+const looksOf = ({ hex, swatchAssetId, swatchVersionId, subLabel = {} }: ValueLooks): ValueCorrection['was'] => ({
+	hex,
+	swatchAssetId,
+	swatchVersionId,
+	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`subLabel.${language}`, text])),
+});
+
+const only = (looks: ValueCorrection['was'], fields: readonly string[]) =>
+	Object.fromEntries(fields.map((field) => [field, looks[field]]));
+
+/**
+ * What a save of an attribute corrects in the products that offer its values. A product whose value still has what the
+ * attribute had (`was`) follows; one that chose a shade or a picture of its own keeps it. A picture and its cut are one
+ * choice, so they follow together or not at all.
+ */
+export function valueCorrections(before: readonly ValueLooks[], after: readonly ValueLooks[]): ValueCorrection[] {
+	return after.flatMap((value) => {
+		const old = before.find((one) => one.code === value.code);
+		if (!old) return [];
+		const was = looksOf(old);
+		const becomes = looksOf(value);
+		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith('subLabel.'));
+		return [['hex'], ['swatchAssetId', 'swatchVersionId'], ...secondLines.map((field) => [field])]
+			.filter((fields) => fields.some((field) => was[field] !== becomes[field]))
+			.map((fields) => ({ termCode: value.code, was: only(was, fields), becomes: only(becomes, fields) }));
+	});
+}
+
+/** An option's value that its attribute no longer has, as people know both. */
+export interface ValueGone {
+	attribute: string;
+	value: string;
+}
+
+type Options = readonly ProductOptionGroup[];
+
+const valuesOf = (groups: Options, attributeCode: string): readonly ProductOptionTerm[] =>
+	groups.find((group) => group.attributeCode === attributeCode)?.terms ?? [];
+
+/** The attributes a save adds to a product, or adds a value of: what `asked` offers and `stored` doesn't. */
+export const attributesPickedAnew = (asked: Options, stored: Options): string[] =>
+	asked
+		.filter(({ attributeCode, terms }) => {
+			const had = new Set(valuesOf(stored, attributeCode).map((term) => term.code));
+			return terms.some((term) => !had.has(term.code));
+		})
+		.map((group) => group.attributeCode);
+
+/**
+ * What the product form lets a person say of a value, besides its place in the list. A product stored before one of
+ * these was added lacks it, which says the same as the empty one the form sends back.
+ */
+const saidOf = (term: Partial<ProductOptionTerm>): string =>
+	JSON.stringify([
+		term.swatchAssetId ?? null,
+		term.swatchVersionId ?? null,
+		term.priceDeltaINR ?? null,
+		term.requiresMeasurements ?? false,
+		term.addonTemplateIds ?? [],
+	]);
+
+/** Whether a person changed a value the product had, or made it the base value. Another one made the base is no change of it. */
+const changedByHand = (asked: ProductOptionTerm, stored: ProductOptionTerm): boolean =>
+	saidOf(asked) !== saidOf(stored) || (asked.isBase && !stored.isBase);
+
+/**
+ * The option groups as a save of a product's form writes them. The form carries its own copy of every name, as old as
+ * the moment it was opened, so the names come from the attributes instead, and the shade and second line of a value,
+ * which the form can't change, from the product as stored or, for a value picked now, from its attribute.
+ *
+ * `gone` is the first value that its attribute no longer has and that this save brings in or changes by hand. One the
+ * product carried before, left as it was, is written as stored: nobody who only corrects a price is stopped by it.
+ */
+export function optionGroupsAsSaved(
+	asked: Options,
+	stored: Options,
+	attributes: readonly Pick<AttributeDefinition, 'code' | 'label' | 'terms'>[],
+): { groups: ProductOptionGroup[]; gone: ValueGone | null } {
+	const gone: ValueGone[] = [];
+	const groups = asked.map((group) => {
+		const attribute = attributes.find((one) => one.code === group.attributeCode);
+		const label = attribute?.label ?? group.label;
+		const had = valuesOf(stored, group.attributeCode);
+		const terms = group.terms.map((term) => {
+			const before = had.find((one) => one.code === term.code);
+			const known = attribute?.terms.find((one) => one.code === term.code);
+			if (!known && (!before || changedByHand(term, before)))
+				gone.push({
+					attribute: label.en || group.attributeCode,
+					value: (before ?? term).label.en || term.code,
+				});
+			const { hex, subLabel } = before ?? known ?? term;
+			const { code, label: named, subLabel: _subLabel, isBase, hex: _hex, ...choices } = term;
+			return {
+				code,
+				label: (known ?? before)?.label ?? named,
+				...(subLabel ? { subLabel } : {}),
+				isBase,
+				...(hex ? { hex } : {}),
+				...choices,
+			};
+		});
+		return { ...group, label, terms };
+	});
+	return { groups, gone: gone[0] ?? null };
+}

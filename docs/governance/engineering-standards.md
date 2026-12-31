@@ -36,6 +36,8 @@ source_of_truth:
     - packages/core-domain/src/date-rules/fields.ts
     - apps/api/src/date-rules/date-rules.service.ts
     - packages/adapters-db-mongo/src/connection.ts
+    - packages/adapters-db-mongo/scripts/catalogue/copied-values.ts
+    - packages/adapters-db-mongo/test/copied-values.test.ts
     - scripts/check-infisical-names.mjs
     - e2e/tsconfig.json
     - packages/core-domain/test/runtime-purity.test.ts
@@ -126,7 +128,15 @@ A value is often copied into another collection or document: a customer's name o
 | By a queued refresh        | A change is queued and a job brings the copy up to date    | A product's document in the search index            |
 | Kept as issued, on purpose | The copy is a record of its day and must not change        | The name, GSTIN and address on a posted tax invoice |
 
-A copy that is none of the three is a fault. No script reads this; reviewers check it on every change.
+A copy that is none of the three is a fault.
+
+Every copied value stands in one register, `packages/adapters-db-mongo/scripts/catalogue/copied-values.ts`, with the field it comes from, which of the three ways it follows, and the file that writes it or asks for its refresh. The [database catalogue](/tools/database-catalogue) shows those words beside the field. `copied-values.test.ts` in the same package reads every stored field, from its model and its contract, and fails when:
+
+- a field whose name looks copied is in neither list of the register. Such names are another record's name, number, title, address, phone, email, GSTIN, SKU or picture, and amounts that move: `balance…`, `left…`, `used…`, `paid…`, `refunded…`, `held…`, `count`. Say in `COPIED_VALUES` how it follows, or put it in `OWN_VALUES` when it is the record's own fact;
+- an entry names a field that is not stored, or a file that is not there or never names the field;
+- a refresh is claimed and the file named never asks for one.
+
+A copy that follows nothing yet is marked `open` with what goes wrong, so the list of them is always at hand; its repair changes the line. A collection that is one paper made of copies, such as an invoice, has a single line for all its names, but an amount in it that moves afterwards needs its own. A name can't be recognised in every case (`hex`, `path`), so reviewers still ask it of every change.
 
 ## Right with any number of copies
 

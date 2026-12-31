@@ -3927,6 +3927,7 @@
 	"import_problem_repeated_at_other_price": "একই মাল আবার অন্য দামে",
 	"import_problem_quantity_below_one": "পরিমাণ 1-এর কম",
 	"import_problem_price_invalid": "দাম পড়া যাচ্ছে না",
+	"import_problem_gst_rate_invalid": "GST % পড়া যাচ্ছে না",
 	"import_problem_blocked_product": "স্টক নেওয়া যায় না (বন্ধ বা বান্ডল)",
 	"import_problem_unknown": "সমস্যা",
 	"import_ready": "তৈরি",

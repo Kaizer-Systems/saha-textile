@@ -194,6 +194,8 @@ describe('purchase items: spreadsheet import (p13)', () => {
 				row(8, '', 0, 1),
 				row(9, 'FAB-1', 2.55, 30),
 				row(10, 'DIS-1', 1, 100),
+				{ ...row(11, 'NEW-3', 1, 100), gstRatePct: -1 },
+				{ ...row(12, 'NEW-4', 1, 100), gstRatePct: null },
 			],
 		} as never);
 		expect(result.rows.map((r) => [r.row, r.result, r.problem, r.quantity])).toEqual([
@@ -207,8 +209,10 @@ describe('purchase items: spreadsheet import (p13)', () => {
 			[8, 'problem', 'quantity_below_one', 0],
 			[9, 'problem', 'quantity_below_one', 26],
 			[10, 'problem', 'blocked_product', 1],
+			[11, 'problem', 'gst_rate_invalid', 1],
+			[12, 'needs_product', null, 1],
 		]);
-		expect(result.counts).toEqual({ ready: 2, needsProduct: 1, problems: 7 });
+		expect(result.counts).toEqual({ ready: 2, needsProduct: 2, problems: 8 });
 	});
 
 	it('refuses a price that is not a number', async () => {

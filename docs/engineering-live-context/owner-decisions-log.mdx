@@ -4058,3 +4058,18 @@ type based normal datepickers any where."
   the Excel export are to be split at a complete day in the same way.
 - **The opening stock screen names the stock transfer and the purchase entry** as the ways to bring stock to a place later,
   in place of the words "or a new branch".
+
+## Developer decision (2026-12-31) — a paper too long for one go is printed in parts and joined
+
+"can you assign a max cap on memory limit but not make the operation crash but make it run in batches if needed and then
+append it?" And on the package that joins the parts, after looking it up: "So, okay, fine. You can use it if it solves our
+problem."
+
+- **A long paper comes as one PDF.** It is drawn in parts that each fit in the worker's memory, one after another, and the
+  parts are joined. It looks like a paper drawn in one go: the table's heading on every page, the pages counted over the
+  whole paper, totals and signatures once at the end, and no page left half empty where two parts meet.
+- **A paper is refused only when not even a few pages of it can be drawn**, or when it can't be ready while a person waits.
+- **Short papers go first.** One that is asked for while a long one is drawn waits for the part in hand and no longer.
+- **`@cantoo/pdf-lib` 2.11.1 (MIT)** joins the parts, in the worker only. It replaces nothing: Chromium draws every page.
+
+How it works: `docs/backend/queues-and-worker.md`, "A paper too long for one go".

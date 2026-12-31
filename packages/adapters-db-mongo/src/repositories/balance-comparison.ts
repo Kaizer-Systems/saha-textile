@@ -289,8 +289,8 @@ export class MongoBalanceComparison implements BalanceComparisonPort {
 			differences: rows.flatMap(({ _id, last4, leftPaise }) => {
 				const name = `Gift card ending ${last4} (${_id})`;
 				return [
-					...differs(name, 'keeps', num(leftPaise), 'its lots', lots.get(_id)),
-					...differs(name, 'has lots of', lots.get(_id), 'its entries', entries.get(_id)),
+					...differs(name, 'keeps', num(leftPaise), 'its lots', totalOf(lots, _id)),
+					...differs(name, 'has lots of', totalOf(lots, _id), 'its entries', totalOf(entries, _id)),
 				];
 			}),
 			next,

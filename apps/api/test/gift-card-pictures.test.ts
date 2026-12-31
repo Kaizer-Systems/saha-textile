@@ -726,7 +726,7 @@ describe('a design’s art and a sent card’s picture', () => {
 
 		it('never has an email’s picture wait for a print in the worker, nor for a design’s sizes', async () => {
 			const made = setup();
-			const never = new Promise<Uint8Array>(() => {});
+			const never = new Promise<Uint8Array<ArrayBuffer>>(() => {});
 			made.documents.renderPage.mockReturnValue(never);
 			made.art.master.mockReturnValue(never);
 			const link = made.codes.link('gc_1');

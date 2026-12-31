@@ -18490,6 +18490,7 @@
 	"tds_import_reason_not_final": "26AS-এ এখনও বুক হয়নি (স্ট্যাটাস {{status}}): কাস্টমারকে রিটার্ন ঠিক করতে বলুন",
 	"tds_import_reason_not_ours": "আমাদের কোনো কাটার সঙ্গে মেলে না (কাস্টমার, ধারা, টাকা আর কোয়ার্টার)",
 	"tds_import_reason_already_ticked": "আগেই টিক দেওয়া",
+	"tds_import_reason_unreadable": "ফাইলের {{line}} নম্বর লাইন পড়া যাচ্ছে না (তারিখ বা টাকা): আমাদের হলে হাতে টিক দিন",
 	"tds_statement_unreadable": "এটা পড়া যায় এমন 26AS টেক্সট ফাইল বা AIS CSV নয়। TRACES-এর ডাউনলোড আনজিপ করে ভেতরের .txt ফাইলটা বেছে নিন।",
 	"accounts_problem_tds_receivable_unknown": "ওই কাটাটা আর নেই। পাতাটা আবার খুলুন।",
 	"stl_field_cardType": "কার্ডের ধরন",

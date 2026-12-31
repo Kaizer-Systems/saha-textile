@@ -18490,6 +18490,7 @@
 	"tds_import_reason_not_final": "Not booked yet in 26AS (status {{status}}): ask the customer to correct their return",
 	"tds_import_reason_not_ours": "No deduction of ours matches it (customer, section, amount and quarter)",
 	"tds_import_reason_already_ticked": "Already ticked",
+	"tds_import_reason_unreadable": "Line {{line}} of the file can't be read (its day or an amount): tick it by hand if it is ours",
 	"tds_statement_unreadable": "This isn't a 26AS text file or an AIS CSV that can be read. Unzip the TRACES download and choose the .txt file inside.",
 	"accounts_problem_tds_receivable_unknown": "That deduction is gone. Reload the page.",
 	"stl_field_cardType": "Card type",

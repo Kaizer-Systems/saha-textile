@@ -50,6 +50,7 @@ const WORDS = {
 	tds_after_deduction_undone: 'Deduction undone: payment {{number}} of {{day}}',
 	tds_after_challan_undone: 'Challan undone: {{number}} of {{day}}',
 	tds_after_row: 'After the filing',
+	tds_import_reason_unreadable: 'Line {{line}} can’t be read.',
 };
 
 /** A row of a section with no lines, for all its payees. */
@@ -276,6 +277,16 @@ async function payable(options: Options = {}) {
 								taxINR: 45,
 								status: 'F',
 								reason: 'already_ticked',
+							},
+							{
+								deductor: 'STUDIO TANT',
+								tan: null,
+								section: '194C',
+								date: null,
+								taxINR: null,
+								status: 'F',
+								reason: 'unreadable',
+								line: 12,
 							},
 						],
 					})),
@@ -916,10 +927,12 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['tds', 'receivable'] });
 		expect(el.querySelector('#tds_import_done')).not.toBeNull();
 		const missed = el.querySelectorAll('#tds_import_missed tbody tr');
-		expect(missed).toHaveLength(2);
+		expect(missed).toHaveLength(3);
 		expect(missed[0]?.textContent).toContain('CALG12345C');
 		expect(missed[0]?.querySelector('.text-danger')).not.toBeNull();
 		expect(missed[1]?.querySelector('.text-danger')).toBeNull();
+		const cells = [...(missed[2]?.querySelectorAll('td') ?? [])].map((cell) => cell.textContent?.trim());
+		expect([cells[0], cells[3], cells[4]]).toEqual(['—', '—', 'Line 12 can’t be read.']);
 		expect(page.busy()).toBe(false);
 	});
 

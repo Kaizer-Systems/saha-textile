@@ -4,7 +4,7 @@ wide: true
 description: The Settings › Brand Kit screen, what each field stores, how the admin's own logos and theme colour work, and how the values reach the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/setting/brand-kit
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders
@@ -22,7 +22,7 @@ source_of_truth:
 
 Settings › Brand Kit (`/setting/brand`) holds everything that names and draws the shop: its name, logos, browser icons, link preview picture, social profiles, app store links, colours and loading animations. It is one stored value, `brand` in site settings, validated by `BrandSettings` in `packages/contracts/src/site-settings.ts`. Pictures go through the media pipeline, so another shop built from this code uploads its own after deployment.
 
-Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand`, `POST /admin/settings/brand/app-link` and `POST /admin/settings/brand/loader-files`. `GET` returns `BrandKitView`: the stored value plus `loaderUrls`, the CDN address of each loader file for the previews.
+Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand`, `POST /admin/settings/brand/app-link` and `POST /admin/settings/brand/loader-files`. `GET` returns `BrandKitView`: the stored value plus `loaderUrls`, the CDN address of each loader file for the previews. The page saves the kit whole, so **Save** stays off until the stored kit has been read. A picture that can't be loaded keeps its place in the kit and shows the library's placeholder.
 
 ## Logo sets
 

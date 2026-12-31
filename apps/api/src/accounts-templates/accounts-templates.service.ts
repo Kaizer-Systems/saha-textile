@@ -318,11 +318,10 @@ export class AccountsTemplatesService {
 	 */
 	async installUnlocked(by: string | null, now = new Date(), context?: TransactionContext): Promise<void> {
 		await this.ensureLibrary();
-		const [templates, installs, kind] = await Promise.all([
-			this.templates.list(),
-			this.installs.list(context),
-			this.kind(),
-		]);
+		// One after the other: a step's session takes one operation at a time.
+		const templates = await this.templates.list();
+		const installs = await this.installs.list(context);
+		const kind = await this.kind();
 		const have = new Set(installs.map((install) => install.code));
 		const actor: InstallActor = by ? { by: 'person', userId: by } : { by: 'system', reason: 'set_up' };
 		for (const template of published(unlockedFor(templates, kind)).filter((t) => !have.has(t.code)))

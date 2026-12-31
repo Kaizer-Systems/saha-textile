@@ -69,6 +69,7 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Signup finalisation                         | Customer, password credential, provider identity                                                |
 | Contact-change confirmation                 | Proof consumption, identifier change, other sessions ended, audit record                        |
 | Password reset                              | Link used up, password, staff PIN held back, every session ended                                |
+| Sign-in                                     | The account held as it was checked, the session, a staff sign-in's audit record                 |
 | Activation and email links                  | Link used up, status and proven address, terms and offers, the password typed                   |
 | A staff account switched off                | Status, invitations withdrawn, sessions ended, audit record                                     |
 | Customer soft delete and restore            | Status change, provider release, offers, sessions, links and codes ended, audit record          |

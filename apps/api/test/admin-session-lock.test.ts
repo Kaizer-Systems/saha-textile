@@ -174,7 +174,7 @@ describe('SessionService lock helpers', () => {
 		setLock: vi.fn(async () => {}),
 		markActive: vi.fn(async () => {}),
 	};
-	const service = new SessionService(config, {} as never, repo as never, {} as never, {} as never);
+	const service = new SessionService(config, {} as never, repo as never, {} as never, {} as never, {} as never);
 
 	beforeEach(() => vi.clearAllMocks());
 

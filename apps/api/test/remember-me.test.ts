@@ -56,7 +56,17 @@ function serviceWith(onCreate: (session: AuthSession) => void) {
 		},
 	};
 	const auth = { signAccessToken: async () => 'access-token' };
-	return new SessionService(config, auth as never, sessions as never, {} as never, {} as never);
+	const customers = { holdForSignIn: async () => true };
+	const staff = { holdForSignIn: async () => ({ role: 'staff', permissionsVersion: 0 }) };
+	const steps = { withTransaction: (work: (context: object) => unknown) => work({}) };
+	return new SessionService(
+		config,
+		auth as never,
+		sessions as never,
+		customers as never,
+		staff as never,
+		steps as never,
+	);
 }
 
 async function establish(audience: 'storefront' | 'admin', persistent?: boolean) {
@@ -162,7 +172,14 @@ describe('remember me', () => {
 			},
 			revokeFamily: async () => 1,
 		};
-		const service = new SessionService(config, {} as never, sessions as never, {} as never, {} as never);
+		const service = new SessionService(
+			config,
+			{} as never,
+			sessions as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
 		const { reply } = recordingReply();
 
 		await expect(

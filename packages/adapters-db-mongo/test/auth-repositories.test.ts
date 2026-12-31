@@ -577,6 +577,16 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			});
 		});
 
+		it('holds an account for a sign-in only as it was when the proof was checked', async () => {
+			expect(await repo.holdForSignIn(id, 0)).toBe(true);
+			expect(await repo.holdForSignIn(id, 1)).toBe(false);
+			// An account saved before the version was kept.
+			expect(await repo.holdForSignIn(`${P}bare`, 0)).toBe(true);
+			expect(await repo.holdForSignIn(`${P}none`, 0)).toBe(false);
+			await insertRaw(CustomerModel, { _id: `${P}off`, status: 'locked', displayName: 'O', tokenVersion: 0 });
+			expect(await repo.holdForSignIn(`${P}off`, 0)).toBe(false);
+		});
+
 		it('sets a password and bumps the token version', async () => {
 			await repo.setPasswordHash(id, 'hash');
 			expect(await repo.findAuthStateById(id)).toMatchObject({ passwordHash: 'hash', tokenVersion: 1 });
@@ -683,6 +693,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 				pinLockedUntil: null,
 				pinRevalidationRequiredAt: null,
 			});
+		});
+
+		it('holds an account for a sign-in, and says its level and permission version', async () => {
+			expect(await repo.holdForSignIn(id, 0)).toEqual({ role: 'staff', permissionsVersion: 0 });
+			expect(await repo.holdForSignIn(id, 1)).toBeNull();
+			expect(await repo.holdForSignIn(`${P}bare`, 0)).toEqual({ role: 'staff', permissionsVersion: 0 });
 		});
 
 		it('sets a password, a PIN and a login method', async () => {

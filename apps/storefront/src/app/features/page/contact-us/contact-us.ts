@@ -22,6 +22,7 @@ import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { ContactSentModal } from '@shared/ui/modal/contact-sent-modal/contact-sent-modal';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type { PublicStoreLocation, StoreDayHours } from '@data-access/interfaces/store-location.interface';
 
@@ -183,11 +184,11 @@ export class ContactUs {
 				},
 				error: (error: unknown) => {
 					this.sending.set(false);
-					const key =
+					const failed =
 						error instanceof HttpErrorResponse && error.status === 429
 							? 'contact_too_many'
 							: 'contact_not_sent';
-					this.notifications.showError(this.transloco.translate(key));
+					this.notifications.showError(this.transloco.translate(saidRefusalKey(error) ?? failed));
 				},
 			});
 	}

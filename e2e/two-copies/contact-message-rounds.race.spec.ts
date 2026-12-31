@@ -1,6 +1,7 @@
 import { expect, request, test } from '@playwright/test';
 
 import { withDatabase } from '../database';
+import { formKey } from '../form-key';
 import { COPIES, adminOnEveryCopy, expectOnce, needTwoCopies, type CopyApi } from './copies';
 import { NEEDS_SIMULATOR, SIMULATOR, run, simulator, simulatorState } from './selling';
 
@@ -29,6 +30,7 @@ async function send(copy: string, subject: string): Promise<void> {
 	const visitor = await request.newContext({ ignoreHTTPSErrors: true });
 	try {
 		const answer = await visitor.post(`${copy}/storefront/contact-messages`, {
+			headers: formKey(),
 			data: {
 				name: 'Race Visitor',
 				email: `visitor-${run}@example.test`,

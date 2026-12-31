@@ -165,7 +165,7 @@ Rules every plan follows (`planDerivatives`, `planVersion`):
 
 - **Nothing is enlarged.** A width the photo cannot fill is skipped and reported as `role_width_skipped`.
 - **Banners stop at twice their slot.** A banner width beyond twice the widest place it is shown (`maxDisplayWidth`) is skipped.
-- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product marks its first photo and queues a reprocess.
+- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product queues a reprocess for its first photo, before the product is written, and that job marks the photo and makes them.
 - **Before a product can go live** each of its photos needs `thumb`, `card` and `gallery` (`PUBLISH_REQUIRED_ROLES`).
 
 ### The five fits

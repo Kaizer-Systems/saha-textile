@@ -74,7 +74,10 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | Customer soft delete and restore            | Status change, provider release, offers, sessions, links and codes ended, audit record          |
 | A customer's sign-in address, by staff      | Address, offers to the old one, sessions, links and codes ended, audit record                   |
 | Admin invite                                | Invite, audit record                                                                            |
-| Product save and discontinuation            | Product, variants, redirect for a changed address                                               |
+| Product save and discontinuation            | Product, variants, its questions, the products it offers, redirect for a changed address        |
+| Product deletion                            | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record  |
+| A set's Build and Price rules               | The set, the photos its product shows, audit record                                             |
+| FAQ, customer questions, sharing settings   | The entry, the answer or the settings with the Brand Kit's X address, audit record              |
 | Category save or deletion                   | Category, the line of parents of those under it, menu places, HSN of its products, audit record |
 | Draft product from a supplier's bill line   | Product, its variant, the supplier's code for it, audit record                                  |
 | Review moderation and edit                  | Review decision, product rating aggregate                                                       |

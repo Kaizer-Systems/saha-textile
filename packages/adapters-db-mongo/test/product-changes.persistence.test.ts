@@ -128,6 +128,32 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 		expect(await row(suit.id)).toMatchObject(sent('product', '/product/tant'));
 	});
 
+	it('sends the visitors of discontinued products to the pages’ new addresses, with the step or not at all', async () => {
+		const sent = (path: string) => ({ replacementTarget: { kind: 'collection', path } });
+		await elsewhere({ status: 'discontinued', ...sent('/collections/silk') });
+		await elsewhere({ status: 'discontinued', ...sent('/collections/tant') }, suit.id);
+		const both = async () => [(await row())['replacementTarget'], (await row(suit.id))['replacementTarget']];
+		// The two pages change places: neither product is moved there and back.
+		const moves = [
+			{ from: '/collections/silk', to: '/collections/tant' },
+			{ from: '/collections/tant', to: '/collections/silk' },
+		];
+		await expect(
+			tx.withTransaction(async (context) => {
+				await products.followReplacements(moves, context);
+				throw new Error('the step is refused');
+			}),
+		).rejects.toThrow('the step is refused');
+		const [silk, tant] = [sent('/collections/silk'), sent('/collections/tant')];
+		expect(await both()).toMatchObject([silk.replacementTarget, tant.replacementTarget]);
+		await products.followReplacements(moves);
+		expect(await both()).toMatchObject([tant.replacementTarget, silk.replacementTarget]);
+		// One on the shop again, or sent to another page, is left as it is.
+		await elsewhere({ status: 'live' });
+		await products.followReplacements([{ from: '/collections/tant', to: '/collections/cotton' }]);
+		expect(await both()).toMatchObject([tant.replacementTarget, silk.replacementTarget]);
+	});
+
 	describe('an attribute gets another name', () => {
 		const group = (attributeCode: string, terms: string[], over: Partial<ProductOptionGroup> = {}) =>
 			({

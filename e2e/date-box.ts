@@ -32,13 +32,23 @@ export const expectWhole = async (box: Locator): Promise<void> => {
 	await expect.poll(cut).toBeLessThanOrEqual(0);
 };
 
-/** Known by the line that says its limits, or why a pressed day can't be: one of the two always stands there. */
+/**
+ * Known by the line that says its limits, or why a pressed day can't be. A box for a from and an until whose days have
+ * no limits has no line: its days say what it is.
+ */
 export const calendar = (page: Page): Locator =>
-	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"]') });
+	page.locator('[ngbDropdownMenu].show', { has: page.locator('p[aria-live="polite"], ngb-datepicker') });
 
-/** Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with them. */
-export async function openCalendar(page: Page, box: Locator): Promise<Locator> {
+/**
+ * Opens the calendar of the box and waits for its limits. A date that has none says none: its row for today comes with
+ * them. A box for a from and an until without `limits` has neither, only its days.
+ */
+export async function openCalendar(page: Page, box: Locator, limits = true): Promise<Locator> {
 	await box.click();
+	if (!limits) {
+		await expect(firstDrawn(page)).toBeVisible();
+		return calendar(page);
+	}
 	const line = 'p[aria-live="polite"]';
 	await expect(calendar(page).locator(`${line} b, button:has(~ ${line})`).first()).toBeVisible();
 	return calendar(page);
@@ -159,8 +169,8 @@ export async function pickTimeBeside(page: Page, list: Locator, time: string): P
 }
 
 /** Picks a first and a last day in one box: two clicks in its calendar, which then shuts. */
-export async function pickRange(page: Page, box: Locator, from: string, to: string): Promise<void> {
-	await openCalendar(page, box);
+export async function pickRange(page: Page, box: Locator, from: string, to: string, limits = true): Promise<void> {
+	await openCalendar(page, box, limits);
 	await (await dayCell(page, from)).locator('.custom-day').click();
 	await (await dayCell(page, to)).locator('.custom-day').click();
 	await expect(calendar(page)).toHaveCount(0);
@@ -175,4 +185,35 @@ export async function tamper(page: Page, selector: string, value: string): Promi
 		box.dispatchEvent(new Event('input', { bubbles: true }));
 		box.dispatchEvent(new Event('change', { bubbles: true }));
 	}, value);
+}
+
+/**
+ * The same for a box for a from and an until, which is no input: a day that can't be is made to look like one that can
+ * and pressed, and the box is made to say another range.
+ */
+export async function tamperRange(page: Page, box: Locator, shut: string | null, says: string): Promise<void> {
+	const shown = ((await box.textContent()) ?? '').trim();
+	if (shut) {
+		await openCalendar(page, box);
+		const place = await dayCell(page, shut);
+		// On the last day of a month tomorrow is on the next page, which can't be opened: nothing there to press.
+		if (await place.locator('.custom-day').count()) {
+			await expect(place).toHaveClass(/disabled/);
+			await place.evaluate((cell) => {
+				for (const part of [cell, ...cell.querySelectorAll('*')]) {
+					part.classList.remove('disabled', 'pe-none', 'text-muted');
+					part.removeAttribute('aria-disabled');
+				}
+			});
+			await place.locator('.custom-day').click();
+		}
+		await page.keyboard.press('Escape');
+		await expect(calendar(page)).toHaveCount(0);
+		await expect(box).toHaveText(shown);
+	}
+	await box.evaluate((link, typed) => {
+		const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+		while (texts.nextNode()) if (texts.currentNode.nodeValue?.trim()) texts.currentNode.nodeValue = typed;
+	}, says);
+	await expect(box).toHaveText(says);
 }

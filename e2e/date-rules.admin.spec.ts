@@ -13,6 +13,7 @@ import {
 	pickTimeBeside,
 	shownRange,
 	tamper,
+	tamperRange,
 } from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
@@ -233,6 +234,8 @@ test.describe('Date rules', () => {
 			// Other days keep the times: the start stays at eleven.
 			await pickRange(page, days, indianDay(1), indianDay(3));
 			await pickTimeBeside(page, ends, '4:15 pm');
+			// A shut day pressed on a changed page, and a box made to say other days: neither is what is saved.
+			await tamperRange(page, days, indianDay(-1), shownRange(indianDay(700), indianDay(900)));
 			// Save, then Publish from Review.
 			await page.locator('#event_btn').click();
 			await expect

@@ -9,6 +9,7 @@ import {
 	CatalogProductPage,
 	type CatalogMenuCategory,
 	type CatalogSwatch,
+	type CategoryPlacement,
 	type MediaAsset,
 	type PageSection,
 	type Product,
@@ -43,6 +44,7 @@ import {
 	type StoragePort,
 } from '@saha-textile/core-domain';
 
+import { readEach } from '../infra/read-each';
 import { LanguageStore } from '../languages/language-store';
 import { catalogLocale, localized } from './catalog-locale';
 import { pricedRow, productReadModel, skuView, stockFor, type StockReach } from './catalog-read-model';
@@ -301,6 +303,7 @@ export class CatalogPublicService {
 			(product.media.compound.find((entry) => entry.selectionHash === row.optionSelectionHash)?.gallery ?? [])
 				.map((id) => gallery.findIndex((frame) => frame.id === id))
 				.filter((index) => index >= 0);
+		const places = await this.placesOf(product);
 		return CatalogProductPage.parse({
 			id: product.id,
 			slug: product.slug,
@@ -411,9 +414,9 @@ export class CatalogPublicService {
 			measurements,
 			bundle: await this.bundleFor(product, reach),
 			freeWith: await this.freeWithFor(product, reach),
-			breadcrumb: await this.breadcrumbFor(product),
+			breadcrumb: await this.breadcrumbFor(places),
 			rating: { average: product.ratingsSummary.avg, count: product.ratingsSummary.count },
-			faq: await this.faqFor(product),
+			faq: await this.faqFor(product, places),
 		});
 	}
 
@@ -503,17 +506,25 @@ export class CatalogPublicService {
 	}
 
 	/**
+	 * Where the product's categories stand, once for the trail and the FAQ. One after the other: an exchange at the
+	 * counter reads the page inside its step, whose session takes one read at a time (MC-04).
+	 */
+	private async placesOf(product: Product): Promise<Array<CategoryPlacement | null>> {
+		const placements = this.placements;
+		return placements ? readEach(product.categoryIds, (id) => placements.findCanonical(id), true) : [];
+	}
+
+	/**
 	 * The product page FAQ, when switched on: the product's own questions, then its categories'
 	 * and their parents' (owner decision 2026-11-08). Shop-wide questions stay on the FAQ page.
 	 */
-	private async faqFor(product: Product): Promise<Array<{ question: string; answer: string }>> {
+	private async faqFor(
+		product: Product,
+		places: ReadonlyArray<CategoryPlacement | null>,
+	): Promise<Array<{ question: string; answer: string }>> {
 		if (!product.faqEnabled || !this.faqs) return [];
-		const placements = this.placements;
-		const paths = placements
-			? await Promise.all(product.categoryIds.map((id) => placements.findCanonical(id)))
-			: [];
 		const categoryIds = [
-			...new Set([...product.categoryIds, ...paths.flatMap((row) => row?.pathCategoryIds ?? [])]),
+			...new Set([...product.categoryIds, ...places.flatMap((row) => row?.pathCategoryIds ?? [])]),
 		];
 		const entries = await this.faqs.resolveForSurface({ productId: product.id, categoryIds, includeGlobal: false });
 		const own = entries.filter((entry) => entry.productIds.includes(product.id));
@@ -524,13 +535,10 @@ export class CatalogPublicService {
 	}
 
 	/** The trail to the product's most specific live category (the deepest one it sits in). */
-	private async breadcrumbFor(product: Product) {
-		const placements = this.placements;
-		if (!product.categoryIds.length || !placements) return [];
-		const found = await Promise.all(product.categoryIds.map((id) => placements.findCanonical(id)));
-		const placement = found
-			.filter((row): row is NonNullable<typeof row> => row !== null && row.status === 'live')
-			.reduce<(typeof found)[number]>(
+	private async breadcrumbFor(places: ReadonlyArray<CategoryPlacement | null>) {
+		const placement = places
+			.filter((row): row is CategoryPlacement => row !== null && row.status === 'live')
+			.reduce<CategoryPlacement | null>(
 				(deepest, row) => (!deepest || row.pathSlugs.length > deepest.pathSlugs.length ? row : deepest),
 				null,
 			);

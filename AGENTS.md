@@ -109,7 +109,7 @@ project-context/   nextjs-context/ (superseded — ignore)
       a key. A message to a customer or a job is a row written in the step (`WaitingMessages.keep`, a queued job) and sent
       after it, so a server that stops in between loses nothing and sends nothing twice.
     - **Once.** Save pressed twice, or again after a lost answer, adds one record. A route that adds carries `@AddsOnce` and
-      its service adds inside `addingOnce` (`docs/backend/adds-once.md`; both come with `work/save-once`). Where a unique
+      its service adds inside `addingOnce` (`docs/backend/adds-once.md`; they and `check:adds-once` come with `work/save-once`). Where a unique
       index or a key of its own already guards it, `scripts/adds-once.json` names the route and says so.
     - **Never over somebody else's.** A save of what somebody read before carries that copy's revision, and an older one is
       refused in plain words. A counted value (stock, balance, usage) is changed by a guarded `$inc` or in a step that

@@ -12,6 +12,7 @@ source_of_truth:
     - packages/adapters-db-mongo/catalogue
     - packages/adapters-db-mongo/src/transaction-manager.ts
     - scripts/check-steps-read-inside.mjs
+    - scripts/check-saves-whole.mjs
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
@@ -124,6 +125,16 @@ Do not wrap external network calls inside a database transaction. Use durable st
   nothing is lost there. It fails too on a `Promise.all` or `allSettled` anywhere in a step of which two parts, or each
   row of a list, ask with the session, however far below; `readEach` (`apps/api/src/infra/read-each.ts`) reads a list
   one after the other.
+- Save an operation whole. What one request, one turn of a job or one command saves in several places belongs in one
+  transaction: two records, a record and its line in the edit log, a value and its copy elsewhere. Outside one, a server
+  that stops between two saves leaves the first without the second. `pnpm check:saves-whole` follows every way through the
+  API and fails where one saves twice outside a transaction, or once for each row of a list, unless
+  `scripts/saves-not-whole.json` names the function and says why a stop loses nothing there. The places older than
+  the check stand there under `toDo` until they are repaired, and nothing new is added to them. A setting and its line are
+  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`).
+- What another system does (a mail, a payment, a file, a search index) can't be undone with a transaction. Write a queued
+  job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
+  twice.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.

@@ -80,6 +80,7 @@ pnpm turbo run lint typecheck test
 | `check:single-copy`         | Code that is only right while one copy of a part runs                                                  |
 | `check:query-fields`        | A database query that filters on a field its model's schema does not declare                           |
 | `check:steps-read-inside`   | A transaction that reads or saves outside itself, with no reason written down                          |
+| `check:saves-whole`         | An operation that saves in several places, each by itself, with no reason written down                 |
 | `check:refusal-words`       | A refusal of the API, or a request check, said as an English sentence, or with no words for its screen |
 | `check:date-boxes`          | A browser date, month or time box, which takes typing, in the admin, the shop or the Release Console   |
 | `check:day-rules`           | A day a writing route takes, with no date rule or refusal that holds it and no reason written down     |

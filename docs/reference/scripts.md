@@ -44,6 +44,7 @@ Each fails `pnpm lint` when its rule is broken. [Commands](./commands.md#reposit
 | `scripts/check-single-copy.mjs`         | `pnpm check:single-copy`, `pnpm report:single-copy`, with `scripts/single-copy-allowlist.json`                            |
 | `scripts/check-query-fields.mjs`        | `pnpm check:query-fields`, with its allowlist `scripts/query-fields-allowlist.json`                                       |
 | `scripts/check-steps-read-inside.mjs`   | `pnpm check:steps-read-inside`, with its list of reasons `scripts/reads-outside-steps.json`; `--all`, every place found   |
+| `scripts/check-saves-whole.mjs`         | `pnpm check:saves-whole`, with its list of reasons `scripts/saves-not-whole.json`; `--all`, every place found             |
 | `scripts/check-refusal-words.mjs`       | `pnpm check:refusal-words`, with `scripts/refusal-words-allowlist.json`; `--list`, codes; `--sentences`, sentences        |
 | `scripts/check-date-boxes.mjs`          | `pnpm check:date-boxes`, with `scripts/date-boxes-allowlist.json`; `--list`, every box found                              |
 | `scripts/check-day-rules.mjs`           | `pnpm check:day-rules`, with its register `scripts/day-rules.json`; `--list`, every route with its days                   |

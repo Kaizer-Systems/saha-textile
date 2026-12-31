@@ -1096,7 +1096,8 @@ describe('FormCategory', () => {
 				name: { en: 'Sarees', bn: 'শাড়ি' },
 				parentId: 'cat_0',
 				alsoUnder: ['cat_9'],
-				imageId: 'a1',
+				// Nobody touched the picture: left out, the API keeps it.
+				imageId: undefined,
 				iconId: 'a7',
 				imageVersions: { a7: 'square_1x1.crop' },
 			},

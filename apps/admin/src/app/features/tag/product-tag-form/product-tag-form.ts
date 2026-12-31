@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 
+import { openedByQuery } from '@core/state/opened-record';
 import { PRODUCT_TAGS_KEY, injectProductTagQuery } from '@data-access/queries/product-tag.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductTagService } from '@data-access/services/product-tag.service';
@@ -13,6 +14,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 /**
  * Add or change one product tag (owner, 2026-12-25; picture 13b): its name and what it is for. Whatever has the tag
@@ -21,7 +23,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 @Component({
 	selector: 'app-product-tag-form',
 	templateUrl: './product-tag-form.html',
-	imports: [Button, FormFields, PageWrapper, ReactiveFormsModule, TranslocoModule],
+	imports: [Button, FormFields, PageWrapper, ReactiveFormsModule, RecordMissing, TranslocoModule],
 })
 export class ProductTagForm {
 	private readonly router = inject(Router);
@@ -36,6 +38,7 @@ export class ProductTagForm {
 	/** Null adds a tag. */
 	readonly id = computed(() => this.params()?.get('id') ?? null);
 	readonly query = injectProductTagQuery(() => this.id());
+	readonly opened = openedByQuery(() => this.id() !== null, this.query);
 	/** The version this form was opened on; a save on an older one is refused. */
 	private revision = 0;
 	private loaded: string | null = null;
@@ -73,6 +76,7 @@ export class ProductTagForm {
 	}
 
 	submit(): void {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		if (this.form.invalid) return;
 		this.tags.save(this.id(), { ...this.form.getRawValue(), revision: this.revision }).subscribe({

@@ -7,7 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, tap } from 'rxjs';
 
 import { everyItem } from '@core/lists/every-row';
 import { fieldRefusals, purchaseRefusal } from '@core/purchasing/purchase-refusal';
@@ -15,6 +15,7 @@ import { RupeesPipe, StockQuantityPipe, apiIssues, apiStatus } from '@core/purch
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -23,6 +24,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { DraftProductPopup } from './draft-product-popup';
 import {
@@ -98,6 +100,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 		Select2,
 		StockQuantityPipe,
 		TranslocoModule,
+		RecordMissing,
 	],
 })
 export class EntryForm {
@@ -137,6 +140,7 @@ export class EntryForm {
 	readonly attachment = signal<{ assetId: string; name: string } | null>(null);
 	readonly lines = signal<EntryFormLine[]>([]);
 
+	readonly opened = new OpenedRecord();
 	readonly saving = signal(false);
 	readonly dirty = signal(false);
 	readonly touched = signal(false);
@@ -295,7 +299,11 @@ export class EntryForm {
 		return list;
 	});
 	readonly canSave = computed(
-		() => !this.saving() && this.headerProblems().length === 0 && this.problems().every((p) => !p),
+		() =>
+			!this.saving() &&
+			!this.opened.waiting() &&
+			this.headerProblems().length === 0 &&
+			this.problems().every((p) => !p),
 	);
 	/** Check goods waits for lines, a typed bill total, and a match within ₹1 (p02, p06). */
 	readonly checkBlock = computed<string | null>(() => {
@@ -380,17 +388,21 @@ export class EntryForm {
 	}
 
 	private async load(id: string): Promise<void> {
+		const refused = (error: unknown) => this.notifier.showError(purchaseRefusal(error, this.transloco));
+		const read = this.gateway.entry(id).pipe(tap({ error: refused }));
+		const entry = await firstValueFrom(this.opened.read(read), { defaultValue: null });
+		if (!entry) return;
+		if (entry.status === 'posted' || entry.status === 'void') {
+			void this.router.navigate(['/purchase-entries', id], { replaceUrl: true });
+			return;
+		}
+		this.fill(entry);
+		await this.useSupplier(entry.supplierId);
+		if (!entry.purchaseOrderId) return;
 		try {
-			const entry = await firstValueFrom(this.gateway.entry(id));
-			if (entry.status === 'posted' || entry.status === 'void') {
-				void this.router.navigate(['/purchase-entries', id], { replaceUrl: true });
-				return;
-			}
-			this.fill(entry);
-			await this.useSupplier(entry.supplierId);
-			if (entry.purchaseOrderId) this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
+			this.order.set(await firstValueFrom(this.gateway.order(entry.purchaseOrderId)));
 		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
+			refused(error);
 		}
 	}
 

@@ -10,11 +10,15 @@
 			*hasPermission="['product.edit', 'product.price']"
 			type="button"
 			class="btn btn-theme"
+			[disabled]="opened.waiting()"
 			(click)="save()"
 		>
 			{{ 'save' | transloco }}
 		</button>
 	</div>
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else {
 	<div class="btn-group mb-3">
 		@for (code of ['en', 'bn']; track code) {
 		<button
@@ -212,4 +216,5 @@
 			</p>
 		</div>
 	</div>
+	}
 </app-page-wrapper>

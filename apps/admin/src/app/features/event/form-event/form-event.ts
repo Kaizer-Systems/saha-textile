@@ -9,7 +9,7 @@ import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
-import { type Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
+import { type Observable, Subject, debounceTime, of, switchMap, takeUntil } from 'rxjs';
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
 import { runtimeConfig } from '@core/config/runtime-config';
@@ -19,6 +19,7 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { showSavedPictures } from '@core/media/saved-pictures';
 import { PickNames, type PickRow } from '@core/picks/pick-names';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
@@ -338,23 +339,10 @@ export class FormEvent {
 		this.saleProducts.set(event.sale.products);
 		this.picks.need('product', [...event.sale.products.map((line) => line.productId), ...event.launch.productIds]);
 		this.saleIncludeSets.set(event.sale.includeSets ?? false);
-		// Fetched together from the library so the pictures keep their slide order, as on the
-		// store form; one deleted since is left out.
 		const ids = event.popupAssetIds.join(',');
 		if (ids !== this.popupImageIds) {
 			this.popupImageIds = ids;
-			if (!event.popupAssetIds.length) this.popupImages.set([]);
-			else
-				forkJoin(event.popupAssetIds.map((id) => this.media.get(id).pipe(catchError(() => of(null)))))
-					.pipe(map((list) => list.filter((image): image is IAttachment => image !== null)))
-					.subscribe((list) =>
-						this.popupImages.set(
-							list.map((image) => {
-								const versionId = event.imageVersions?.[String(image.id)];
-								return versionId ? ({ ...image, versionId } as IAttachment) : image;
-							}),
-						),
-					);
+			showSavedPictures(this.media, this.popupImages, event.popupAssetIds, event.imageVersions);
 		}
 		if (this.readOnly()) this.form.disable();
 		else if (this.runningSale()) this.form.controls.starts_at.disable();

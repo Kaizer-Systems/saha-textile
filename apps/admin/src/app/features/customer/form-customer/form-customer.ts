@@ -41,6 +41,7 @@ import { injectCountryList } from '@core/geo/geo.gateway';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
+import { openedByQuery } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-access/queries/admin-customers.queries';
@@ -51,6 +52,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
 import { numberedCountries } from '@shared/util/numbered-countries';
@@ -104,6 +106,7 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	imports: [
 		ReactiveFormsModule,
 		FormFields,
+		RecordMissing,
 		Select2,
 		Button,
 		TranslocoModule,
@@ -130,6 +133,7 @@ export class FormCustomer {
 
 	readonly customerId = signal<string | null>(null);
 	private readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
+	readonly opened = openedByQuery(() => this.type() === 'edit', this.customerQuery);
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
 
@@ -544,6 +548,7 @@ export class FormCustomer {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		if (!this.form.valid) return;
 

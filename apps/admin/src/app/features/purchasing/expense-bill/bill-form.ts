@@ -40,7 +40,7 @@ import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { AttachmentsBox, filesOf } from '@shared/ui/attachments-box/attachments-box';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
 import type {
@@ -484,6 +484,8 @@ export class ExpenseBillFormPage {
 		queryFn: () => firstValueFrom(this.gateway.attachments(this.id())),
 		enabled: !!this.id(),
 	}));
+
+	readonly keptFiles = computed(() => filesOf(this.bill.data()?.attachments, this.files.data()));
 
 	/** H6: a new list of files kept with the bill. */
 	keepFiles(bill: ExpenseBill, attachments: VoucherAttachment[]): Promise<void> {

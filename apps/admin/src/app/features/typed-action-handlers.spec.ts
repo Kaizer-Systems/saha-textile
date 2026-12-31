@@ -3,6 +3,8 @@ import { signal } from '@angular/core';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { OpenedRecord } from '@core/state/opened-record';
+
 import { Events } from './event/events';
 import { FormEvent } from './event/form-event/form-event';
 import { Media } from './media/media';
@@ -51,10 +53,15 @@ describe('a screen hands each action’s data to the right step', () => {
 		expect(BundleList.prototype.listRequest.call(screen)).toEqual({ search: undefined, page: 1, pageSize: 30 });
 	});
 
-	it('price method: an opened method keeps only what can be saved', async () => {
+	it('price method: an opened method keeps only what can be saved', () => {
 		const row = { id: 'pm_1', seeded: true, version: 3, usedBy: 2, createdAt: 'a', updatedAt: 'b', name: 'Tiered' };
-		const screen = { id: 'pm_1', bundles: { method: vi.fn(() => of(row)) }, method: { set: vi.fn() } };
-		await (PriceMethodBuilder.prototype as unknown as { load(this: unknown): Promise<void> }).load.call(screen);
+		const screen = {
+			id: 'pm_1',
+			opened: new OpenedRecord(),
+			bundles: { method: vi.fn(() => of(row)) },
+			method: { set: vi.fn() },
+		};
+		(PriceMethodBuilder.prototype as unknown as { load(this: unknown): void }).load.call(screen);
 		expect(screen.bundles.method).toHaveBeenCalledWith('pm_1');
 		expect(screen.method.set).toHaveBeenCalledWith({ name: 'Tiered' });
 	});

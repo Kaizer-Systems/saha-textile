@@ -1,4 +1,6 @@
-@if (type() === 'edit') {
+@if (opened.missing()) {
+<app-record-missing />
+} @else { @if (type() === 'edit') {
 <div class="title-header">
 	<div class="d-flex align-items-center">
 		<h5>{{ customer()?.displayName ?? '' }}</h5>
@@ -189,6 +191,7 @@
 		<app-button
 			[class]="'btn btn-theme'"
 			[id]="'customer_btn'"
+			[disabled]="opened.waiting()"
 		>
 			{{ 'save' | transloco }}
 		</app-button>
@@ -364,7 +367,7 @@
 	[customerId]="id"
 	[customerName]="customer()?.displayName ?? ''"
 />
-}
+} }
 
 <app-delete-modal
 	#deleteModal

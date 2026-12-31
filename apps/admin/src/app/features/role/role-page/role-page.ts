@@ -29,6 +29,7 @@ import { everyRow } from '@core/lists/every-row';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { ADMINISTRATOR_ONLY_STEPS } from '../../user/person-access/person-access';
 
@@ -73,7 +74,7 @@ const KEY_TRIES = 6;
 @Component({
 	selector: 'app-role-page',
 	templateUrl: './role-page.html',
-	imports: [RouterModule, TranslocoModule, Select2],
+	imports: [RecordMissing, RouterModule, TranslocoModule, Select2],
 })
 export class RolePage {
 	private readonly gateway = inject(AdminRolesGateway);

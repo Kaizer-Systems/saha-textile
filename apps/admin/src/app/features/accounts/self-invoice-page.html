@@ -197,7 +197,7 @@
 				<div class="card-body">
 					<app-attachments-box
 						idPrefix="si"
-						[files]="files.data() ?? []"
+						[files]="keptFiles()"
 						[readOnly]="si.status === 'cancelled'"
 						(changed)="keepFiles(si, $event)"
 					/>

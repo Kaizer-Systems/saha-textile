@@ -34,6 +34,8 @@ interface RenderJobData {
 	/** How long its page is. */
 	tableRows: number;
 	letters: number;
+	/** How many papers the file holds, where they are several. */
+	papers?: number;
 }
 
 interface RenderJobResult {
@@ -54,6 +56,11 @@ interface WaitingPage extends Omit<DocumentRenderRequest, 'assets' | 'kind'> {
  * deleted once it is read. A job's id is random, so nobody can name another one's key.
  */
 const pageKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:page:${jobId}`;
+/**
+ * Several papers of one file wait under a key with another name. While a release is under way, a worker of the version before
+ * may take the job: it finds no page and says so, and doesn't print the first paper as if it were all of them.
+ */
+const papersKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:papers:${jobId}`;
 const pdfKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:pdf:${jobId}`;
 /** Whoever asks for a long paper has this key for as long as they wait. The worker looks for it between two parts. */
 const askedKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:asked:${jobId}`;
@@ -160,13 +167,20 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 			assets: assets.map((asset) => ({ ...asset, data: Buffer.from(asset.data).toString('base64') })),
 		};
 		const jobId = randomUUID();
+		const papers = [page, ...(page.more ?? [])];
+		const waitsAt = papers.length > 1 ? papersKey(jobId) : pageKey(jobId);
 		// They last as long as this wait: a document nobody waits for any more isn't drawn.
-		await keys.set(pageKey(jobId), JSON.stringify(waiting), 'PX', waitMs);
+		await keys.set(waitsAt, JSON.stringify(waiting), 'PX', waitMs);
 		if (long) await keys.set(askedKey(jobId), '1', 'PX', waitMs);
-		const all = [page, ...(page.more ?? [])].map(({ html }) => html).join('');
+		const all = papers.map(({ html }) => html).join('');
 		const job = await queue.add(
 			'render-pdf',
-			{ kind, tableRows: all.split('<tr').length - 1, letters: all.length },
+			{
+				kind,
+				tableRows: all.split('<tr').length - 1,
+				letters: all.length,
+				...(papers.length > 1 ? { papers: papers.length } : {}),
+			},
 			{ jobId },
 		);
 		try {
@@ -179,7 +193,7 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 			// Nobody waits for it any more: one still in the queue is taken out (one being drawn ends by itself, a long one
 			// before its next part, and a failed one stays for its day).
 			if (asker.gone?.aborted || (error instanceof Error && TIMED_OUT.test(error.message))) {
-				void keys.unlink(pageKey(jobId), askedKey(jobId)).catch(() => undefined);
+				void keys.unlink(waitsAt, askedKey(jobId)).catch(() => undefined);
 				await job.remove().catch(() => undefined);
 			}
 			throw failure(error);
@@ -227,7 +241,8 @@ function documentWorker(
 		name,
 		async (job: Job<RenderJobData, RenderJobResult>) => {
 			const jobId = String(job.id);
-			const page = JSON.parse(Buffer.from(await take(keys, pageKey(jobId))).toString()) as WaitingPage;
+			const waitsAt = job.data.papers ? papersKey(jobId) : pageKey(jobId);
+			const page = JSON.parse(Buffer.from(await take(keys, waitsAt)).toString()) as WaitingPage;
 			const asker = name === LONG_DOCUMENT_QUEUE_NAME ? await askerOf(keys, jobId) : undefined;
 			const request = {
 				...page,

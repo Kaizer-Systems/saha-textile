@@ -309,7 +309,8 @@ describe('BullMqDocumentRenderer', () => {
 	});
 });
 
-type Draw = (job: { id: string; data: { kind: string } }) => Promise<unknown>;
+type RenderJob = { kind: string; papers?: number };
+type Draw = (job: { id: string; data: RenderJob }) => Promise<unknown>;
 const drawing = () => queue.workerStarted.mock.calls.at(-1)?.[1] as Draw;
 
 describe('startDocumentWorker', () => {
@@ -356,6 +357,20 @@ describe('startDocumentWorker', () => {
 		startDocumentWorker(redis, { renderPdf });
 		await drawing()({ id, data: { kind } });
 		expect(renderPdf).toHaveBeenCalledExactlyOnceWith(footed);
+	});
+
+	it('carries several papers under a key that a worker who only knows of one never looks for', async () => {
+		const several = { ...request, more: [{ html: '<p>Duplicate</p>' }, { html: '<p>Triplicate</p>' }] };
+		await new BullMqDocumentRenderer(redis).renderPdf(several);
+		const [, data, options] = queue.add.mock.calls[0] ?? [];
+		const id = String(options?.jobId);
+		// While a release is under way, a worker of the version before would print the first and leave the others out.
+		expect(keys.held.has(`saha-textile-documents:page:${id}`)).toBe(false);
+		expect(data).toMatchObject({ papers: 3 });
+		const renderPdf = vi.fn(async (_document: DocumentRenderRequest) => Uint8Array.of(1, 2, 3));
+		startDocumentWorker(redis, { renderPdf });
+		await drawing()({ id, data: data as RenderJob });
+		expect(renderPdf).toHaveBeenCalledExactlyOnceWith(several);
 	});
 
 	it('closes the connection for the keys with the worker', () => {

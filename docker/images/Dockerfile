@@ -38,7 +38,9 @@ ARG APPS="@saha-textile/api @saha-textile/storefront @saha-textile/admin"
 # commit: the deploy finds images by tree, so every commit with the same code must build the same
 # image. "dev" when not given.
 ARG BUILD_ID=dev
-RUN for app in $APPS; do set -- "$@" --filter "$app"; done; pnpm turbo run build "$@"
+# One app after another: the three at once need about 9 GB, more than a machine that runs anything else has to spare. The
+# packages they share are built once, for the first app that needs them.
+RUN for app in $APPS; do pnpm turbo run build --filter "$app" || exit 1; done
 # The pages Nginx shows while an app cannot answer, styled by each app's own build.
 RUN node scripts/build-fallback-pages.mjs /out/fallback
 # A pruned, production-only copy of the API with its workspace packages.

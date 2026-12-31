@@ -1561,7 +1561,7 @@
 			"line": 38,
 			"rule": "service-state",
 			"symbol": "ChromiumDocumentRenderer.waiting",
-			"text": "private readonly waiting: Array<() => void> = [];",
+			"text": "private readonly waiting: Array<{ part: boolean; go: () => void }> = [];",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
@@ -1620,20 +1620,10 @@
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
 			"line": 94,
 			"rule": "service-state",
-			"symbol": "BullMqDocumentRenderer.queue",
-			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
+			"symbol": "BullMqDocumentRenderer.lines",
+			"text": "private readonly lines = new Map<string, Line>();",
 			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
-			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
-			"line": 95,
-			"rule": "service-state",
-			"symbol": "BullMqDocumentRenderer.events",
-			"text": "private events: QueueEvents | null = null;",
-			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"reason": "this copy’s own lazily opened connections to the queue for documents and the one for long papers; every copy holds its own, built by the one Redis connection builder (createRedisClient)",
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{

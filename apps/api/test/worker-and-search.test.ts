@@ -28,6 +28,7 @@ const hoisted = vi.hoisted(() => ({
 	workerClose: vi.fn(async () => {}),
 	documentWorkerClose: vi.fn(async () => {}),
 	documentWorkerOn: vi.fn(),
+	longDocumentWorkerClose: vi.fn(async () => {}),
 	clearOldDocuments: vi.fn(async () => ({ events: 0, jobs: 0 })),
 	rendererClose: vi.fn(async () => {}),
 	rendererConfigs: [] as unknown[],
@@ -82,6 +83,7 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 	},
 	clearOldDocuments: hoisted.clearOldDocuments,
 	startDocumentWorker: () => ({ close: hoisted.documentWorkerClose, on: hoisted.documentWorkerOn }),
+	startLongDocumentWorker: () => ({ close: hoisted.longDocumentWorkerClose, on: hoisted.documentWorkerOn }),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
 	containerMemory: () => null,
@@ -276,8 +278,9 @@ describe('composeMediaWorker', () => {
 		await worker.close();
 		expect(hoisted.workerClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.queue.close).toHaveBeenCalledTimes(1);
-		// Business documents: the PDF worker and its browser close with the rest.
+		// Business documents: the PDF workers and their browser close with the rest.
 		expect(hoisted.documentWorkerClose).toHaveBeenCalledTimes(1);
+		expect(hoisted.longDocumentWorkerClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.rendererClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.rendererConfigs.at(-1)).toMatchObject({
 			executablePath: '/usr/local/bin/document-chromium',

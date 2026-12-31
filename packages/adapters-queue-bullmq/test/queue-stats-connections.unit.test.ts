@@ -29,6 +29,7 @@ it('leaves no connection open after reading the counts through the Sentinels', a
 		expect(await stats.counts()).toMatchObject([
 			{ queue: 'saha-textile-media', waiting: 2, completed: 40 },
 			{ queue: 'saha-textile-documents', waiting: 2, completed: 40 },
+			{ queue: 'saha-textile-long-documents', waiting: 2, completed: 40 },
 		]);
 	}
 	expect(redis.opened()).toBeGreaterThanOrEqual(6);

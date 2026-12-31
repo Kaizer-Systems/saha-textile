@@ -1,11 +1,19 @@
-import { DocumentRenderError, type DocumentRenderRequest } from '@saha-textile/core-domain';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	type DocumentAsker,
+	DRAWN_IN_ONE_GO,
+	DocumentRenderError,
+	type DocumentRenderRequest,
+	cutBetweenRows,
+} from '@saha-textile/core-domain';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	BullMqDocumentRenderer,
 	clearOldDocuments,
 	DOCUMENT_QUEUE_NAME,
+	LONG_DOCUMENT_QUEUE_NAME,
 	startDocumentWorker,
+	startLongDocumentWorker,
 } from '../src/bullmq-document-queue.js';
 
 /** The keys the pages and PDFs wait under: what is in them now, and every command given. */
@@ -20,7 +28,9 @@ const keys = vi.hoisted(() => {
 			return 'OK';
 		}),
 		getBuffer: vi.fn(async (key: string) => held.get(key) ?? null),
-		unlink: vi.fn(async (key: string) => Number(held.delete(key))),
+		unlink: vi.fn(async (...gone: string[]) => gone.filter((key) => held.delete(key)).length),
+		exists: vi.fn(async (key: string) => Number(held.has(key))),
+		pttl: vi.fn(async (key: string) => (held.has(key) ? 40_000 : -2)),
 		time: vi.fn(async () => ['1798718400', '250000']),
 		xtrim: vi.fn(async (_list: string, _by: string, _from: number) => 7),
 		disconnect: vi.fn(),
@@ -28,7 +38,9 @@ const keys = vi.hoisted(() => {
 });
 
 const queue = vi.hoisted(() => {
-	const waitUntilFinished = vi.fn(async () => ({ key: 'saha-textile-documents:pdf:7' }));
+	const waitUntilFinished = vi.fn(async (_events: unknown, _waitMs: number) => ({
+		key: 'saha-textile-documents:pdf:7',
+	}));
 	const remove = vi.fn(async (): Promise<void> => undefined);
 	return {
 		opened: vi.fn(),
@@ -91,6 +103,15 @@ const request: DocumentRenderRequest = {
 };
 const { kind, ...page } = request;
 const waitingPage = { ...page, assets: [{ ...request.assets[0], data: 'BAU=' }] };
+/** One that is drawn in parts. */
+const longRequest: DocumentRenderRequest = {
+	...request,
+	html: cutBetweenRows(
+		'<table><tbody>',
+		Array.from({ length: DRAWN_IN_ONE_GO }, () => '<tr><td>Tant</td></tr>'),
+		'</tbody></table>',
+	),
+};
 const PDF_KEY = 'saha-textile-documents:pdf:7';
 
 beforeEach(() => {
@@ -208,6 +229,57 @@ describe('BullMqDocumentRenderer', () => {
 		expect(queue.waitUntilFinished).toHaveBeenCalledWith(expect.anything(), 45_000);
 	});
 
+	it('gives a paper that is drawn in parts to a queue of its own, and says for how long somebody waits', async () => {
+		const renderer = new BullMqDocumentRenderer(redis, 750, 1_500);
+		await renderer.renderPdf(longRequest);
+		keys.held.set(PDF_KEY, Buffer.of(1, 2, 3));
+		await renderer.renderPdf(request);
+		expect(queue.opened.mock.calls.map(([name]) => name)).toEqual([LONG_DOCUMENT_QUEUE_NAME, DOCUMENT_QUEUE_NAME]);
+		expect(queue.waitUntilFinished.mock.calls.map((call) => call.at(1))).toEqual([1_500, 750]);
+		const jobId = queue.add.mock.calls[0]?.[2].jobId;
+		expect(
+			keys.set.mock.calls.map(([key, , , lasts]) => [String(key).replace(/:[0-9a-f-]{36}$/, ''), lasts]),
+		).toEqual([
+			['saha-textile-documents:page', 1_500],
+			['saha-textile-documents:asked', 1_500],
+			['saha-textile-documents:page', 750],
+		]);
+		expect(keys.held.has(`saha-textile-documents:asked:${jobId}`)).toBe(true);
+		await renderer.close();
+		expect(queue.close).toHaveBeenCalledTimes(2);
+		expect(queue.eventsClose).toHaveBeenCalledTimes(2);
+		// A paper drawn in parts waits as long as any other where nothing else is said, or as long as whoever asks says.
+		await new BullMqDocumentRenderer(redis, 750).renderPdf(longRequest).catch(() => undefined);
+		await new BullMqDocumentRenderer(redis, 750).renderPdf(longRequest, { waitsMs: 90 }).catch(() => undefined);
+		expect(queue.waitUntilFinished.mock.calls.map((call) => call.at(1)).slice(2)).toEqual([750, 90]);
+	});
+
+	it('stops waiting when the person has gone, and tells the worker', async () => {
+		const gone = new AbortController();
+		queue.waitUntilFinished.mockReturnValueOnce(new Promise(() => undefined));
+		const left = new BullMqDocumentRenderer(redis).renderPdf(longRequest, { gone: gone.signal });
+		await vi.waitFor(() => expect(queue.waitUntilFinished).toHaveBeenCalled());
+		const jobId = queue.add.mock.calls[0]?.[2].jobId;
+		expect(keys.held.has(`saha-textile-documents:asked:${jobId}`)).toBe(true);
+		keys.unlink.mockImplementationOnce(async (...names) => {
+			for (const name of names) keys.held.delete(name);
+			throw new Error('Connection is closed.');
+		});
+		gone.abort();
+		await expect(left).rejects.toMatchObject({
+			fault: 'document_too_slow',
+			detail: 'nobody waits for it any more',
+		});
+		expect(keys.held.has(`saha-textile-documents:asked:${jobId}`)).toBe(false);
+		expect(keys.held.has(`saha-textile-documents:page:${jobId}`)).toBe(false);
+		expect(queue.remove).toHaveBeenCalledTimes(1);
+		// One that had gone before the document was queued.
+		queue.waitUntilFinished.mockReturnValueOnce(new Promise(() => undefined));
+		await expect(
+			new BullMqDocumentRenderer(redis).renderPdf(request, { gone: AbortSignal.abort() }),
+		).rejects.toMatchObject({ fault: 'document_too_slow' });
+	});
+
 	it('hands any other failure on as it came', async () => {
 		for (const other of [new Error('logo could not be read'), 'stopped']) {
 			queue.waitUntilFinished.mockRejectedValueOnce(other);
@@ -272,6 +344,79 @@ describe('startDocumentWorker', () => {
 		expect(keys.disconnect).not.toHaveBeenCalled();
 		closed();
 		expect(keys.disconnect).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('startLongDocumentWorker', () => {
+	const ASKED = 'saha-textile-documents:asked:b1';
+	beforeEach(() => {
+		vi.useFakeTimers();
+		keys.held.set('saha-textile-documents:page:b1', Buffer.from(JSON.stringify(waitingPage)));
+		keys.held.set(ASKED, Buffer.from('1'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	/** A long paper being drawn: who waits for it, as its renderer was told, and how it ends. */
+	async function longPaper() {
+		const asker = Promise.withResolvers<Required<DocumentAsker>>();
+		const drawn = Promise.withResolvers<Uint8Array>();
+		const renderPdf = vi.fn((_document: DocumentRenderRequest, who?: DocumentAsker) => {
+			asker.resolve(who as Required<DocumentAsker>);
+			return drawn.promise;
+		});
+		startLongDocumentWorker(redis, { renderPdf });
+		const job = drawing()({ id: 'b1', data: { kind } });
+		return { who: await asker.promise, drawn, job };
+	}
+
+	it('draws one paper after another, and knows how long somebody still waits for it', async () => {
+		const { who, drawn, job } = await longPaper();
+		expect(queue.workerStarted).toHaveBeenCalledExactlyOnceWith(
+			LONG_DOCUMENT_QUEUE_NAME,
+			expect.any(Function),
+			expect.objectContaining({ concurrency: 1, maxStalledCount: 0 }),
+		);
+		expect(who.waitsMs).toBe(40_000);
+		await vi.advanceTimersByTimeAsync(3_000);
+		expect(keys.exists).toHaveBeenCalledTimes(3);
+		expect(who.gone.aborted).toBe(false);
+		drawn.resolve(Uint8Array.of(7));
+		await expect(job).resolves.toEqual({ key: 'saha-textile-documents:pdf:b1' });
+		// Once it is drawn nobody looks any more.
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(keys.exists).toHaveBeenCalledTimes(3);
+	});
+
+	it('tells the renderer when nobody waits any more, and goes on where Redis gives no answer', async () => {
+		const { who, drawn, job } = await longPaper();
+		keys.exists.mockRejectedValueOnce(new Error('Connection is closed.'));
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(who.gone.aborted).toBe(false);
+		keys.held.delete(ASKED);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(who.gone.aborted).toBe(true);
+		drawn.reject(new DocumentRenderError('document_too_slow', 'nobody waits for it any more'));
+		await expect(job).rejects.toMatchObject({ fault: 'document_too_slow' });
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(keys.exists).toHaveBeenCalledTimes(2);
+	});
+
+	it('looks no more when the paper is done while it looks', async () => {
+		const { drawn, job } = await longPaper();
+		const answer = Promise.withResolvers<number>();
+		keys.exists.mockReturnValueOnce(answer.promise);
+		await vi.advanceTimersByTimeAsync(1_000);
+		drawn.resolve(Uint8Array.of(7));
+		await job;
+		answer.resolve(1);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(keys.exists).toHaveBeenCalledTimes(1);
+	});
+
+	it('has no time left for a paper whose asker went while it waited', async () => {
+		keys.held.delete(ASKED);
+		const { who } = await longPaper();
+		expect(who.waitsMs).toBe(0);
 	});
 });
 

@@ -201,7 +201,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { APP_CONFIG, type AppConfig, PDF_WAIT_MS } from '../config/app-config';
+import { APP_CONFIG, type AppConfig, LONG_PDF_WAIT_MS, PDF_WAIT_MS } from '../config/app-config';
 import { BackInStockMovement } from './back-in-stock-movement';
 import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
@@ -844,7 +844,11 @@ import { LanguageStore } from '../languages/language-store';
 			// PDFs are drawn by the worker's Chromium; the API only asks and waits (owner, 2026-11-17).
 			provide: DOCUMENT_RENDERER,
 			useFactory: (config: AppConfig) =>
-				new BullMqDocumentRenderer(config.redis, config.documents.renderTimeoutMs + PDF_WAIT_MS),
+				new BullMqDocumentRenderer(
+					config.redis,
+					config.documents.renderTimeoutMs + PDF_WAIT_MS,
+					LONG_PDF_WAIT_MS,
+				),
 			inject: [APP_CONFIG],
 		},
 		{

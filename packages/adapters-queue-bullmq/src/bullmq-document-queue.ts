@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { DocumentRenderError, type DocumentRenderRequest, type DocumentRendererPort } from '@saha-textile/core-domain';
+import {
+	type DocumentAsker,
+	DocumentRenderError,
+	type DocumentRenderRequest,
+	type DocumentRendererPort,
+	isLongPaper,
+} from '@saha-textile/core-domain';
 import { type Job, Queue, QueueEvents, QueueKeys, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
@@ -13,6 +19,11 @@ import { queueTelemetry } from './telemetry';
  * queue of its own, so a burst of photo work never makes a staff member wait for a PDF.
  */
 export const DOCUMENT_QUEUE_NAME = 'saha-textile-documents';
+/**
+ * Papers too long for one go, which are drawn in parts, one paper after another. They have a queue of their own so that a
+ * short one never waits behind them: the worker that draws both gives it the next turn, after the part that is being drawn.
+ */
+export const LONG_DOCUMENT_QUEUE_NAME = 'saha-textile-long-documents';
 
 /**
  * What a job carries: enough to find out why one failed, and nothing of the page. No title either: a statement's names
@@ -44,6 +55,10 @@ interface WaitingPage extends Omit<DocumentRenderRequest, 'assets' | 'kind'> {
  */
 const pageKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:page:${jobId}`;
 const pdfKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:pdf:${jobId}`;
+/** Whoever asks for a long paper has this key for as long as they wait. The worker looks for it between two parts. */
+const askedKey = (jobId: string): string => `${DOCUMENT_QUEUE_NAME}:asked:${jobId}`;
+/** How often it looks. */
+const LOOK_EVERY_MS = 1_000;
 
 /** How long a PDF waits for the API that asked for it, which reads it as soon as the job has ended. */
 const PDF_KEPT_MS = 120_000;
@@ -89,31 +104,55 @@ const failure = (error: unknown): unknown => {
 	return error;
 };
 
+interface Line {
+	queue: Queue<RenderJobData, RenderJobResult>;
+	events: QueueEvents;
+}
+
+/** Ends the wait when whoever asked has gone. */
+const goneFrom = (asker: DocumentAsker): Promise<never> =>
+	new Promise((_, end) => {
+		const { gone } = asker;
+		const left = () => end(new DocumentRenderError('document_too_slow', 'nobody waits for it any more'));
+		if (gone?.aborted) left();
+		else gone?.addEventListener('abort', left, { once: true });
+	});
+
 /** The API side: hands a document to the worker and waits for its PDF. */
 export class BullMqDocumentRenderer implements DocumentRendererPort {
-	private queue: Queue<RenderJobData, RenderJobResult> | null = null;
-	private events: QueueEvents | null = null;
+	/** A queue and its events, by the queue's name. */
+	private readonly lines = new Map<string, Line>();
 	private keys: Redis | null = null;
 
 	constructor(
 		private readonly config: RedisConnectionConfig,
 		private readonly waitMs = 45_000,
+		/** For a paper that is drawn in parts. */
+		private readonly longWaitMs = waitMs,
 	) {}
 
 	/** Connects on first use, so an API that never makes a PDF never opens these connections. */
-	private connect(): { queue: Queue<RenderJobData, RenderJobResult>; events: QueueEvents; keys: Redis } {
-		this.queue ??= new Queue<RenderJobData, RenderJobResult>(DOCUMENT_QUEUE_NAME, {
-			connection: redisConnectionOptions(this.config),
-			defaultJobOptions: JOB_OPTIONS,
-			telemetry: queueTelemetry,
-		});
-		this.events ??= new QueueEvents(DOCUMENT_QUEUE_NAME, { connection: redisConnectionOptions(this.config) });
+	private connect(name: string): Line & { keys: Redis } {
+		let line = this.lines.get(name);
+		if (!line) {
+			line = {
+				queue: new Queue<RenderJobData, RenderJobResult>(name, {
+					connection: redisConnectionOptions(this.config),
+					defaultJobOptions: JOB_OPTIONS,
+					telemetry: queueTelemetry,
+				}),
+				events: new QueueEvents(name, { connection: redisConnectionOptions(this.config) }),
+			};
+			this.lines.set(name, line);
+		}
 		this.keys ??= keysClient(this.config);
-		return { queue: this.queue, events: this.events, keys: this.keys };
+		return { ...line, keys: this.keys };
 	}
 
-	async renderPdf(request: DocumentRenderRequest): Promise<Uint8Array> {
-		const { queue, events, keys } = this.connect();
+	async renderPdf(request: DocumentRenderRequest, asker: DocumentAsker = {}): Promise<Uint8Array> {
+		const long = isLongPaper(request.html);
+		const waitMs = asker.waitsMs ?? (long ? this.longWaitMs : this.waitMs);
+		const { queue, events, keys } = this.connect(long ? LONG_DOCUMENT_QUEUE_NAME : DOCUMENT_QUEUE_NAME);
 		await events.waitUntilReady();
 		const { kind, assets, ...page } = request;
 		const waiting: WaitingPage = {
@@ -121,50 +160,85 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 			assets: assets.map((asset) => ({ ...asset, data: Buffer.from(asset.data).toString('base64') })),
 		};
 		const jobId = randomUUID();
-		// It lasts as long as this wait: a document nobody waits for any more isn't drawn.
-		await keys.set(pageKey(jobId), JSON.stringify(waiting), 'PX', this.waitMs);
+		// They last as long as this wait: a document nobody waits for any more isn't drawn.
+		await keys.set(pageKey(jobId), JSON.stringify(waiting), 'PX', waitMs);
+		if (long) await keys.set(askedKey(jobId), '1', 'PX', waitMs);
 		const job = await queue.add(
 			'render-pdf',
 			{ kind, tableRows: page.html.split('<tr').length - 1, letters: page.html.length },
 			{ jobId },
 		);
 		try {
-			const { key } = (await job.waitUntilFinished(events, this.waitMs)) as RenderJobResult;
+			const { key } = (await Promise.race([
+				job.waitUntilFinished(events, waitMs),
+				goneFrom(asker),
+			])) as RenderJobResult;
 			return await take(keys, key);
 		} catch (error) {
-			// Nobody waits for it any more: one still in the queue is taken out (one being drawn ends by itself, and a
-			// failed one stays for its day).
-			if (error instanceof Error && TIMED_OUT.test(error.message)) await job.remove().catch(() => undefined);
+			// Nobody waits for it any more: one still in the queue is taken out (one being drawn ends by itself, a long one
+			// before its next part, and a failed one stays for its day).
+			if (asker.gone?.aborted || (error instanceof Error && TIMED_OUT.test(error.message))) {
+				void keys.unlink(pageKey(jobId), askedKey(jobId)).catch(() => undefined);
+				await job.remove().catch(() => undefined);
+			}
 			throw failure(error);
 		}
 	}
 
 	async close(): Promise<void> {
-		await Promise.all([this.events?.close(), this.queue?.close()]);
+		await Promise.all([...this.lines.values()].flatMap(({ queue, events }) => [events.close(), queue.close()]));
 		this.keys?.disconnect();
 	}
 }
 
+/** Whoever asked for a long paper, as its worker knows of them: how long they still wait, and that they have gone. */
+async function askerOf(keys: Redis, jobId: string): Promise<Required<DocumentAsker> & { done: () => void }> {
+	const key = askedKey(jobId);
+	const gone = new AbortController();
+	let drawing = true;
+	let timer: NodeJS.Timeout;
+	const look = async () => {
+		const there = await keys.exists(key).catch(() => 1);
+		if (!there) gone.abort();
+		else if (drawing) timer = setTimeout(() => void look(), LOOK_EVERY_MS);
+	};
+	const waitsMs = Math.max(0, await keys.pttl(key));
+	timer = setTimeout(() => void look(), LOOK_EVERY_MS);
+	return {
+		gone: gone.signal,
+		waitsMs,
+		done: () => {
+			drawing = false;
+			clearTimeout(timer);
+		},
+	};
+}
+
 /** The worker side: draws each document with the renderer it is given (Chromium in the image). */
-export function startDocumentWorker(
+function documentWorker(
+	name: string,
 	config: RedisConnectionConfig,
 	renderer: DocumentRendererPort,
-	concurrency = 2,
+	concurrency: number,
 ): Worker<RenderJobData, RenderJobResult> {
 	const keys = keysClient(config);
 	const worker = new Worker<RenderJobData, RenderJobResult>(
-		DOCUMENT_QUEUE_NAME,
+		name,
 		async (job: Job<RenderJobData, RenderJobResult>) => {
 			const jobId = String(job.id);
 			const page = JSON.parse(Buffer.from(await take(keys, pageKey(jobId))).toString()) as WaitingPage;
-			const pdf = await renderer.renderPdf({
+			const asker = name === LONG_DOCUMENT_QUEUE_NAME ? await askerOf(keys, jobId) : undefined;
+			const request = {
 				...page,
 				kind: job.data.kind,
 				assets: page.assets.map((asset) => ({
 					...asset,
 					data: new Uint8Array(Buffer.from(asset.data, 'base64')),
 				})),
-			});
+			};
+			const pdf = await (asker
+				? renderer.renderPdf(request, asker).finally(asker.done)
+				: renderer.renderPdf(request));
 			const key = pdfKey(jobId);
 			await keys.set(key, Buffer.from(pdf), 'PX', PDF_KEPT_MS);
 			return { key };
@@ -180,6 +254,13 @@ export function startDocumentWorker(
 	worker.once('closed', () => keys.disconnect());
 	return worker;
 }
+
+export const startDocumentWorker = (config: RedisConnectionConfig, renderer: DocumentRendererPort, concurrency = 2) =>
+	documentWorker(DOCUMENT_QUEUE_NAME, config, renderer, concurrency);
+
+/** One long paper after another: while one is drawn, its page and its finished parts are in this program's memory. */
+export const startLongDocumentWorker = (config: RedisConnectionConfig, renderer: DocumentRendererPort) =>
+	documentWorker(LONG_DOCUMENT_QUEUE_NAME, config, renderer, 1);
 
 /**
  * Lets go of the PDFs that the list of events held before they had keys of their own, and of finished jobs past their time,

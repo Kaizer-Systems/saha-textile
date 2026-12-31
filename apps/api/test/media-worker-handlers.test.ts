@@ -3,8 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 /** Every adapter and use case the worker composes is a stand-in: nothing reaches a database, queue or bucket. */
 const h = vi.hoisted(() => ({
 	started: [] as Array<{ handlers: Record<string, (job: never) => Promise<unknown>> }>,
-	pause: { media: vi.fn(async () => undefined), documents: vi.fn(async () => undefined) },
-	resume: { media: vi.fn(), documents: vi.fn() },
+	pause: {
+		media: vi.fn(async () => undefined),
+		documents: vi.fn(async () => undefined),
+		longDocuments: vi.fn(async () => undefined),
+	},
+	resume: { media: vi.fn(), documents: vi.fn(), longDocuments: vi.fn() },
 	documentFailed: [] as Array<(job: unknown, error: Error) => void>,
 	settings: {
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
@@ -98,6 +102,12 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
 		pause: h.pause.documents,
 		resume: h.resume.documents,
+	}),
+	startLongDocumentWorker: () => ({
+		close: vi.fn(async () => undefined),
+		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
+		pause: h.pause.longDocuments,
+		resume: h.resume.longDocuments,
 	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
@@ -463,14 +473,18 @@ describe('the media worker’s jobs', () => {
 	it('logs a business document that failed, with or without its job', async () => {
 		h.documentFailed.length = 0;
 		await handlers();
-		const [failed] = h.documentFailed;
-		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
-		expect(() => failed?.({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout'))).not.toThrow();
+		expect(h.documentFailed).toHaveLength(2);
+		for (const failed of h.documentFailed) {
+			expect(() => failed(undefined, new Error('chromium crashed'))).not.toThrow();
+			expect(() =>
+				failed({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout')),
+			).not.toThrow();
+		}
 	});
 });
 
 describe('a held worker', () => {
-	it('takes no new job from either queue until put back, and stays ready', async () => {
+	it('takes no new job from any queue until put back, and stays ready', async () => {
 		const worker = await composeMediaWorker(config());
 		expect(worker.isHeld()).toBe(false);
 		worker.hold();
@@ -478,10 +492,12 @@ describe('a held worker', () => {
 		expect(worker.isReady()).toBe(true);
 		expect(h.pause.media).toHaveBeenCalledTimes(1);
 		expect(h.pause.documents).toHaveBeenCalledTimes(1);
+		expect(h.pause.longDocuments).toHaveBeenCalledTimes(1);
 		worker.resume();
 		expect(worker.isHeld()).toBe(false);
 		expect(h.resume.media).toHaveBeenCalledTimes(1);
 		expect(h.resume.documents).toHaveBeenCalledTimes(1);
+		expect(h.resume.longDocuments).toHaveBeenCalledTimes(1);
 		await worker.close(5);
 	});
 });

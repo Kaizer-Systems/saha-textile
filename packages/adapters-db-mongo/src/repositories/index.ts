@@ -48,6 +48,7 @@ export * from './wishlist.repository';
 export * from './search-term.repository';
 export * from './product-tag.repository';
 export * from './shop-event.repository';
+export * from './balance-comparison';
 export * from './search-outbox.repository';
 export * from './cluster.repository';
 export * from './ops-certificate.repository';

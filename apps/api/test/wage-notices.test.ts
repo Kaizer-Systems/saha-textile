@@ -215,6 +215,7 @@ describe('a minimum-wage notice', () => {
 					before: expect.objectContaining({ levels: { skilled: 99_000_00 } }),
 				}),
 			}),
+			STEP,
 		);
 		expect((await wagesIn(rules, '2027-01'))[0]).toHaveLength(2);
 	});

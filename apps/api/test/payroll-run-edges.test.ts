@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { approvedRunAsking } from '../src/payroll/payroll.service';
 import { HEAD, NOW, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
+import { STEP } from './steps';
 
 /**
  * A month's run beside everything it reads: Sales commission and staff claims paid with the salary, a login linked at
@@ -291,7 +292,7 @@ describe('a login is one person’s', () => {
 				targetUserId: 'usr_new',
 				entityId: saved.id,
 			}),
-			undefined,
+			STEP,
 		);
 	});
 });

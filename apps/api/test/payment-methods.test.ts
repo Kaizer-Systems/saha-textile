@@ -4,7 +4,7 @@ import type { PaymentMethodNode, PaymentMethodWrite } from '@saha-textile/contra
 import type { DateFacts } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PAYMENT_METHOD_REPOSITORY } from '../src/infra/tokens';
+import { PAYMENT_METHOD_REPOSITORY, TRANSACTION_MANAGER } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { EVERYONE_SETS_UP, PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
@@ -616,8 +616,9 @@ describe('wiring', () => {
 			expect.arrayContaining([
 				{ index: 0, param: PAYMENT_METHOD_REPOSITORY },
 				{ index: 4, param: LedgerService },
+				{ index: 5, param: TRANSACTION_MANAGER },
 			]),
 		);
-		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(5);
+		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(6);
 	});
 });

@@ -173,7 +173,7 @@ describe('a quarter before its return is filed', () => {
 
 describe('marking a return filed', () => {
 	it('keeps what it held with the receipt, the day and who marked it, and changes nothing else', async () => {
-		const { service, kept, log, papers } = build();
+		const { service, kept, log, papers, store } = build();
 		const before = structuredClone(papers);
 		expect(await service.mark(write(), accountant, JAN_25)).toEqual({
 			mayFile: true,
@@ -342,7 +342,7 @@ describe('what comes after the filing', () => {
 	});
 
 	it('leaves the list with the correction, and the next late one starts a new list', async () => {
-		const { service, kept, log, papers } = await filedAndLate();
+		const { service, kept, log, papers, store } = await filedAndLate();
 		const corrected = await service.mark(correction(), accountant, FEB_3);
 		expect(corrected.filed).toBe(2);
 		expect(corrected.filing).toMatchObject({

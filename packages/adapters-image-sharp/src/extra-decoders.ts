@@ -31,6 +31,8 @@ export async function decodeExtra(bytes: Uint8Array, kind: ExtraKind): Promise<U
 	try {
 		const picture = await pixelsOf(bytes, kind);
 		if (picture instanceof Uint8Array) return picture;
+		// Node doesn't know how much a decoder holds and would keep it, let go or not, until it runs short itself.
+		globalThis.gc?.();
 		const png = await sharp(picture.data, {
 			raw: { width: picture.width, height: picture.height, channels: picture.channels },
 		})
@@ -59,6 +61,12 @@ async function pixelsOf(bytes: Uint8Array, kind: ExtraKind): Promise<RawPicture 
 	}
 }
 
+/*
+ * JPEG XL and JPEG 2000 are read by decoders built for WebAssembly, whose memory can grow and never shrinks. One kept for the
+ * worker's life held 761 MB after a JPEG XL of 12 megapixels and 234 MB after a JPEG 2000 (measured on 31 Dec 2026), which the
+ * next photo or paper lacked. So each file gets a decoder of its own, let go once its picture is out; starting one takes 1 to 7 ms.
+ */
+
 // --- JPEG XL: libjxl built for WebAssembly (@jsquash/jxl) -------------------------------------------------------
 
 /** What the decoder builds its answer with; Node has no ImageData of its own. */
@@ -70,20 +78,14 @@ class PlainImageData {
 	) {}
 }
 
-type JxlDecode = (buffer: ArrayBuffer) => Promise<{ data: Uint8ClampedArray; width: number; height: number }>;
-let jxlDecoder: Promise<JxlDecode> | null = null;
-
 async function decodeJxl(bytes: Uint8Array): Promise<RawPicture> {
-	jxlDecoder ??= (async () => {
-		const scope = globalThis as { ImageData?: unknown };
-		scope.ImageData ??= PlainImageData;
-		const module = await import('@jsquash/jxl/decode.js');
-		await module.init({ wasmBinary: readFileSync(require.resolve('@jsquash/jxl/codec/dec/jxl_dec.wasm')) });
-		return module.default as JxlDecode;
-	})();
-	const decode = await jxlDecoder;
-	const copy = bytes.slice().buffer;
-	const image = await decode(copy);
+	const scope = globalThis as { ImageData?: unknown };
+	scope.ImageData ??= PlainImageData;
+	const { default: decode, init } = await import('@jsquash/jxl/decode.js');
+	const newDecoder = () => init({ wasmBinary: readFileSync(require.resolve('@jsquash/jxl/codec/dec/jxl_dec.wasm')) });
+	await newDecoder();
+	// The library keeps its last decoder: one that has read nothing takes the place of the one this photo filled.
+	const image = await decode(bytes.slice().buffer).finally(newDecoder);
 	return {
 		data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
 		width: image.width,
@@ -109,7 +111,6 @@ type OpenJpegFactory = (options: {
 	print: () => void;
 	printErr: () => void;
 }) => Promise<OpenJpeg>;
-let openJpeg: Promise<OpenJpeg> | null = null;
 
 /** The codestream inside a JP2 file's boxes (jp2c); a bare codestream as it is. */
 function codestreamOf(bytes: Uint8Array): Uint8Array {
@@ -127,14 +128,12 @@ function codestreamOf(bytes: Uint8Array): Uint8Array {
 async function decodeJp2(bytes: Uint8Array): Promise<RawPicture> {
 	// The decoder's console output, normal and error alike, goes nowhere.
 	const quiet = () => undefined;
-	openJpeg ??= import('@cornerstonejs/codec-openjpeg/decodewasmjs').then(({ default: factory }) =>
-		(factory as OpenJpegFactory)({
-			wasmBinary: readFileSync(require.resolve('@cornerstonejs/codec-openjpeg/decodewasm')),
-			print: quiet,
-			printErr: quiet,
-		}),
-	);
-	const codec = await openJpeg;
+	const { default: factory } = await import('@cornerstonejs/codec-openjpeg/decodewasmjs');
+	const codec = await (factory as OpenJpegFactory)({
+		wasmBinary: readFileSync(require.resolve('@cornerstonejs/codec-openjpeg/decodewasm')),
+		print: quiet,
+		printErr: quiet,
+	});
 	const decoder = new codec.J2KDecoder();
 	try {
 		const stream = codestreamOf(bytes);
@@ -159,7 +158,7 @@ async function decodeJp2(bytes: Uint8Array): Promise<RawPicture> {
 			return { data: decoded, width, height, channels };
 		}
 		// 9 to 16 bits a sample, stored in two bytes each: stretched to 16 bits.
-		const samples = new Uint16Array(decoded.buffer, decoded.byteOffset, decoded.byteLength / 2).slice();
+		const samples = new Uint16Array(decoded.buffer, decoded.byteOffset, decoded.byteLength / 2);
 		const shift = 16 - bitsPerSample;
 		const offset = isSigned ? 1 << (bitsPerSample - 1) : 0;
 		samples.forEach((sample, index) => {

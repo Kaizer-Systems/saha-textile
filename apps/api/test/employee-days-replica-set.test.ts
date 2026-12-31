@@ -153,6 +153,13 @@ describe.skipIf(!canRun())('the days of a person on the payroll', { timeout: 90_
 			}),
 		]);
 		expect((await stored(id))?.structure).toMatchObject({ basic: 12_000 });
+		// Changed by the system itself, with nobody signed in: the line names nobody.
+		const raised = EmployeeEdit.parse({
+			...write('Mitali Roy', { ...kept, structure: { basic: 13_000, special: 10_000 } }),
+			version: (await stored(id))?.version,
+		});
+		await payroll().updateEmployee(id, raised);
+		expect(await lines()).toContainEqual(expect.objectContaining({ actorUserId: null, entityId: id }));
 	});
 
 	it('takes a declaration for last year until payroll keeps its March as approved', async () => {

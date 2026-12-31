@@ -116,6 +116,14 @@ describe('document formats (bundle builder brief F)', () => {
 		).rejects.toMatchObject({ response: { message: 'document_format_changed' } });
 	});
 
+	it('switches one on where none was on', async () => {
+		const svc = service(seedDocumentFormats().map((row) => ({ ...row, active: false })));
+		expect(await svc.switchOn('dfm_taxInvoice_compact', 'u1')).toMatchObject({
+			active: { id: 'dfm_taxInvoice_compact' },
+			switchedOff: null,
+		});
+	});
+
 	it('switches one on and the other off; switching off says why it can’t', async () => {
 		const svc = service(seedDocumentFormats());
 		const result = await svc.switchOn('dfm_taxInvoice_compact', 'u1');

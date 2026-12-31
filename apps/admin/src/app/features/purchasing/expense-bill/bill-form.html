@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="id() ? 'eb_title' : 'eb_new'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="bill.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
@@ -1093,4 +1098,5 @@
 		</div>
 		}
 	</ng-template>
+	}
 </app-page-wrapper>

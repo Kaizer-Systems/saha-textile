@@ -54,6 +54,8 @@ export class ShopAnswers {
 	refusesIds = false;
 	/** Addresses that are refused, with the status they are refused with; a change under its method. */
 	readonly refuses = new Map<string, number>();
+	/** What such a refusal says of itself, by the same address; the others give no reason. */
+	readonly reasons = new Map<string, string>();
 	/** What the forms sent, the newest last. */
 	readonly sent: { url: string; body: unknown }[] = [];
 	/** Every read by ids: the address and the ids it asked for. */
@@ -76,9 +78,12 @@ export class ShopAnswers {
 		const path = req.url.replace(/^.*\/(admin\/|(?=geo\/))/, '').replace(/\?.*$/, '');
 		const reply = (body: unknown) =>
 			of(new HttpResponse({ status: 200, body })).pipe(delay(this.late.get(path) ?? 0));
+		const asked = req.method === 'GET' ? path : `${req.method} ${path}`;
+		const reason = this.reasons.get(asked);
+		const error = { error: { issues: reason ? [{ code: 'custom', message: reason }] : [] } };
 		const refuse = (status: number) =>
-			timer(0).pipe(switchMap(() => throwError(() => new HttpErrorResponse({ status, url: req.url }))));
-		const refused = this.refuses.get(req.method === 'GET' ? path : `${req.method} ${path}`);
+			timer(0).pipe(switchMap(() => throwError(() => new HttpErrorResponse({ status, url: req.url, error }))));
+		const refused = this.refuses.get(asked);
 		if (req.method !== 'GET') {
 			this.sent.push({ url: path, body: req.body });
 			if (refused) return refuse(refused);
@@ -179,6 +184,7 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 				useValue: {
 					params: of(params),
 					paramMap: of(convertToParamMap(params)),
+					queryParamMap: of(convertToParamMap(options.query ?? {})),
 					data: of(data),
 					snapshot: {
 						params,

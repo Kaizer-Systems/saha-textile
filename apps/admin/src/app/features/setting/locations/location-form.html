@@ -2,7 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="isNew() ? 'location_add' : 'location_edit'"
 >
-	@if (form(); as f) {
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="list.refetch()" />
+	} @else { @if (form(); as f) {
 	<div class="d-flex justify-content-end mb-3 gap-2">
 		<a
 			class="btn btn-outline"
@@ -24,7 +28,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="location_save"
-			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift() || hoursWrong()"
+			[disabled]="opened.waiting() || saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift() || hoursWrong()"
 			(click)="save()"
 		>
 			{{ 'location_save' | transloco }}
@@ -679,5 +683,5 @@
 			</div>
 		</div>
 	</div>
-	} }
+	} } }
 </app-page-wrapper>

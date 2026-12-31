@@ -25,6 +25,7 @@ import { ShippingRuleSets } from '@features/shipping/rule-sets/rule-sets';
 import { WhereRulesApply } from '@features/shipping/where-rules-apply/where-rules-apply';
 import { ShopAnswers } from '@shared/ui/pick-box/saved-picks.testing';
 import {
+	type Opening,
 	TODAY,
 	figure,
 	list,
@@ -163,6 +164,39 @@ const bill = {
 const ruleChip = (at: number) => `button.btn-sm:nth-child(${at})`;
 const gives = (row: number) => `.card ul.list-unstyled.small li:nth-child(${row}) span.d-block`;
 
+/** The three screens where a bill is priced, each with something on it. */
+const counterBill: Opening<CreateOrder> = {
+	type: CreateOrder,
+	with: customers,
+	answers: { ...oneStore, 'paper-books': { shops: [], books: [] }, 'POST counter/quote': quote },
+	open: (page) => {
+		page.desk.toggle(true);
+		page.desk.addLine({ ...saree, scanned: true });
+	},
+};
+const newOrder: Opening<CreateOrder> = {
+	type: CreateOrder,
+	with: customers,
+	answers: {
+		'POST orders/cart': { currency: 'INR', lines: [], subtotal: 2_100, problems: [] },
+		'POST orders/cart/places': { lines: [], places: [] },
+	},
+	open: () => {
+		const draft = TestBed.inject(OrderDraftStore);
+		draft.clear();
+		draft.add({ ...saree, quantity: 1 });
+	},
+};
+const exchange: Opening<CounterExchangePage> = {
+	type: CounterExchangePage,
+	with: { param: 'orderId' },
+	answers: { 'counter/sales/one': bill, 'POST counter/quote': quote },
+	open: (page) => {
+		page.back.set({ a: { quantity: 1, goes: 'stock' } });
+		page.out.set([{ key: 'x1', sku: 'SKU-1', title: 'Red saree', quantity: 1, ...saree }]);
+	},
+};
+
 showsFiguresOnlyWhenRead([
 	figure({
 		name: 'the bill of a sale at the counter',
@@ -173,29 +207,13 @@ showsFiguresOnlyWhenRead([
 			'.list-total .price': ['—', '₹2,100'],
 			'#counter_take_payment': ['counter_take_payment —', 'counter_take_payment ₹2,100'],
 		},
-		type: CreateOrder,
-		with: customers,
-		answers: { ...oneStore, 'paper-books': { shops: [], books: [] }, 'POST counter/quote': quote },
-		open: (page) => {
-			page.desk.toggle(true);
-			page.desk.addLine({ ...saree, scanned: true });
-		},
+		...counterBill,
 	}),
 	figure({
 		name: 'the cart of a new order',
 		read: 'POST orders/cart',
 		says: { [price(1)]: ['—', '₹2,100'], '.list-total .price': ['—', '₹2,100'] },
-		type: CreateOrder,
-		with: customers,
-		answers: {
-			'POST orders/cart': { currency: 'INR', lines: [], subtotal: 2_100, problems: [] },
-			'POST orders/cart/places': { lines: [], places: [] },
-		},
-		open: () => {
-			const draft = TestBed.inject(OrderDraftStore);
-			draft.clear();
-			draft.add({ ...saree, quantity: 1 });
-		},
+		...newOrder,
 	}),
 	figure({
 		name: 'an exchange at the counter',
@@ -207,13 +225,7 @@ showsFiguresOnlyWhenRead([
 			'[for="exchange_settle"]': ['', 'counter_exchange_settle ₹850'],
 		},
 		waits: ['#exchange_do'],
-		type: CounterExchangePage,
-		with: { param: 'orderId' },
-		answers: { 'counter/sales/one': bill, 'POST counter/quote': quote },
-		open: (page) => {
-			page.back.set({ a: { quantity: 1, goes: 'stock' } });
-			page.out.set([{ key: 'x1', sku: 'SKU-1', title: 'Red saree', quantity: 1, ...saree }]);
-		},
+		...exchange,
 	}),
 	figure({
 		name: 'the shipping rule sets',
@@ -257,6 +269,8 @@ saysGoneOnlyWhenGone([record({ name: 'an order', read: 'orders/one', gone: 'ord_
 
 let shop: ShopAnswers;
 beforeEach(() => {
+	// The order being built is kept for the browser tab.
+	sessionStorage.clear();
 	vi.useFakeTimers();
 	shop = new ShopAnswers();
 });
@@ -349,4 +363,28 @@ it('from how much a petty expense needs its bill is a dash until it is read', as
 	expect(await said()).toEqual(['cash_bill_not_needed —']);
 	shop.refuses.delete('cash/petty/check');
 	expect(await said()).toEqual(['cash_bill_not_needed ₹500.00']);
+});
+
+const shut = { reason: 'location_unknown', says: 'counter_problem_location_unknown' };
+const closed = 'This store closed yesterday.';
+it.each([
+	{ on: 'the counter', read: 'counter/quote', open: () => openPage(shop, counterBill), ...shut },
+	{ on: 'an exchange', read: 'counter/quote', open: () => openPage(shop, exchange), ...shut },
+	{ on: 'a new order', read: 'orders/cart', open: () => openPage(shop, newOrder), reason: closed, says: closed },
+])('$on says why there is no price, or that it couldn’t be read', async ({ read, open, reason, says }) => {
+	const failed = (el: HTMLElement) => el.querySelector('app-read-failed');
+	const why = (el: HTMLElement) => el.querySelector('p.small.text-danger')?.textContent?.trim();
+	shop.refuses.set(`POST ${read}`, 400);
+	shop.reasons.set(`POST ${read}`, reason);
+	const refused = await open();
+	expect([why(refused.el), failed(refused.el)]).toEqual([says, null]);
+
+	shop.refuses.set(`POST ${read}`, 500);
+	shop.reasons.clear();
+	const { el, settle } = await open();
+	expect([why(el), !!failed(el)]).toEqual([undefined, true]);
+	shop.refuses.clear();
+	failed(el)?.querySelector('button')?.click();
+	await settle();
+	expect([why(el), failed(el)]).toEqual([undefined, null]);
 });

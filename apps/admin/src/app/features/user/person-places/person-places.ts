@@ -7,6 +7,8 @@ import { firstValueFrom } from 'rxjs';
 
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { unreadOf } from '@core/state/opened-record';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { SignedInGiver } from '@core/admin-users/giver';
 import type { AdminUserLocationsWrite } from '@saha-textile/contracts';
@@ -44,7 +46,7 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
  */
 @Component({
 	selector: 'app-person-places',
-	imports: [TranslocoModule],
+	imports: [ReadFailed, TranslocoModule],
 	templateUrl: './person-places.html',
 })
 export class PersonPlaces {
@@ -75,6 +77,10 @@ export class PersonPlaces {
 		queryFn: () => firstValueFrom(this.gateway.adminUserLocations(this.userId())),
 		enabled: this.canRead() && !!this.userId(),
 	}));
+	/** The locations, or the person's own marks, that couldn't be read. */
+	readonly unread = computed(() => unreadOf(this.locations, this.saved));
+	/** A person's marks are saved as a whole: none are put down before the ones they have are read. */
+	readonly mayChange = computed(() => this.canEdit() && (!this.userId() || !!this.saved.data()));
 
 	readonly worksAt = signal<string[]>([]);
 	readonly looksAt = signal<string[]>([]);
@@ -180,7 +186,7 @@ export class PersonPlaces {
 	}
 
 	mark(id: string, mark: PlaceMark): void {
-		if (!this.canEdit() || !this.mayMark(id, mark)) return;
+		if (!this.mayChange() || !this.mayMark(id, mark)) return;
 		this.worksAt.update((list) => (mark === 'work' ? [...new Set([...list, id])] : list.filter((x) => x !== id)));
 		this.looksAt.update((list) => (mark === 'look' ? [...new Set([...list, id])] : list.filter((x) => x !== id)));
 		// Home is always a Works here location: it moves to the first one when its own stops being one.
@@ -188,11 +194,11 @@ export class PersonPlaces {
 	}
 
 	answer(answer: EveryPlaceAnswer): void {
-		if (this.canEdit() && this.mayAnswer(answer)) this.everyPlace.set(answer);
+		if (this.mayChange() && this.mayAnswer(answer)) this.everyPlace.set(answer);
 	}
 
 	home(id: string): void {
-		if (this.canEdit() && this.worksAt().includes(id)) this.homeLocationId.set(id);
+		if (this.mayChange() && this.worksAt().includes(id)) this.homeLocationId.set(id);
 	}
 
 	/** The body the server takes. Never sends "may switch" or "may see all": the marks alone decide. */

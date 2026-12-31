@@ -8,7 +8,7 @@ import { partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
-import { counterProblemKey } from '@core/counter/counter-refusal';
+import { counterProblemKey, unpricedReason } from '@core/counter/counter-refusal';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import {
@@ -25,6 +25,7 @@ import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type {
 	AdminCartLine,
@@ -95,6 +96,7 @@ let counter = 0;
 		FormsModule,
 		PageWrapper,
 		StockQuantityPipe,
+		ReadFailed,
 	],
 })
 export class CounterExchangePage {
@@ -166,6 +168,8 @@ export class CounterExchangePage {
 			enabled: !!write,
 		};
 	});
+	/** Why the new items have no price, when the API said so. */
+	readonly unpriced = computed(() => unpricedReason(this.quote.error(), this.transloco));
 	/** Null while the new items' price isn't there: being worked out, or not read. */
 	readonly outINR = computed(() => (this.out().length ? (this.quote.data()?.totalINR ?? null) : 0));
 	/** Positive: the buyer pays it; negative: given back in cash; null until the new items have their price. */

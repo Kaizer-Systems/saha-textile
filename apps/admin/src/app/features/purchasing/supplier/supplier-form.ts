@@ -6,7 +6,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { countriesFor } from '@saha-textile/core-domain/countries';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
 
 import { injectCountryList } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
@@ -15,11 +15,14 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery, injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { countryName } from '@shared/util/country-names';
 
 import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierMsme, SupplierWrite } from '@saha-textile/contracts';
@@ -98,6 +101,8 @@ export function gstinVerdict(value: string, check: SupplierGstinCheck | 'failed'
 		RouterModule,
 		TranslocoModule,
 		TitleCaseDirective,
+		ReadFailed,
+		RecordMissing,
 	],
 })
 export class SupplierForm {
@@ -203,6 +208,8 @@ export class SupplierForm {
 	readonly saving = signal(false);
 	private readonly gstinTyped = new Subject<string>();
 	private loaded = false;
+	/** The supplier in the address: an empty form saved over it would take everything it has. */
+	readonly opened = new OpenedRecord();
 
 	constructor() {
 		this.gstinTyped
@@ -237,17 +244,17 @@ export class SupplierForm {
 			}
 		});
 
-		const id = this.id();
-		if (id) void this.load(id);
+		void this.load();
 	}
 
-	private async load(id: string): Promise<void> {
-		try {
-			const supplier = await firstValueFrom(this.gateway.supplier(id));
-			this.fill(supplier);
-		} catch (error) {
-			this.notifier.showError(purchaseRefusal(error, this.transloco));
-		}
+	async load(): Promise<void> {
+		const id = this.id();
+		if (!id) return;
+		const read = this.gateway
+			.supplier(id)
+			.pipe(tap({ error: (error) => this.notifier.showError(purchaseRefusal(error, this.transloco)) }));
+		const supplier = await firstValueFrom(this.opened.read(read), { defaultValue: null });
+		if (supplier) this.fill(supplier);
 	}
 
 	private fill(supplier: Supplier): void {
@@ -378,7 +385,7 @@ export class SupplierForm {
 	}
 
 	canSave(): boolean {
-		if (this.saving() || this.gstinBlocks()) return false;
+		if (this.opened.waiting() || this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (this.isAbroad() && !this.form.controls.currency.value) return false;
 		const { rechargeStyle, usedUpLedgerId } = this.form.controls;

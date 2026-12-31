@@ -23,6 +23,7 @@ import { EXPENSE_BILL, purchaseRefusal } from '@core/purchasing/purchase-refusal
 import { ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { BookOnDeclined, askBookOn, bookOnOffer, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers, cashLedgers } from '@features/accounts/cash-bank-ledgers';
@@ -43,6 +44,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { AttachmentsBox, filesOf } from '@shared/ui/attachments-box/attachments-box';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type {
 	AttachmentLink,
@@ -188,6 +190,7 @@ export function expenseLineWrite(
 		ShortDatePipe,
 		TdsDeduct,
 		ReadFailed,
+		RecordMissing,
 	],
 	templateUrl: './bill-form.html',
 })
@@ -243,7 +246,10 @@ export class ExpenseBillFormPage {
 		queryKey: EXPENSE_BILL_KEYS.one(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.get(this.id())),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** The bill in the address: saved before it was read, it would be entered a second time. */
+	readonly opened = openedByQuery(() => !!this.id(), this.bill);
 	readonly vouchers = injectQuery(() => ({
 		queryKey: EXPENSE_BILL_KEYS.vouchers(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.paymentVouchers(this.id())),
@@ -445,6 +451,7 @@ export class ExpenseBillFormPage {
 	readonly ready = computed(
 		() =>
 			this.canEdit() &&
+			!this.opened.waiting() &&
 			!this.readOnly() &&
 			!this.busy() &&
 			!!this.supplier() &&

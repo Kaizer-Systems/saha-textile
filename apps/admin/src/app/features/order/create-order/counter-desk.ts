@@ -6,6 +6,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { unpricedReason } from '@core/counter/counter-refusal';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -152,6 +153,8 @@ export class CounterDesk {
 		enabled: this.on() && !!this.write(),
 		placeholderData: (previous: unknown) => previous as never,
 	}));
+	/** Why the bill has no price, when the API said so. */
+	readonly unpriced = computed(() => unpricedReason(this.quote.error(), this.transloco));
 	/** The server answers line for line, in the order the lines were sent. */
 	readonly rows = computed(() => {
 		const priced = this.quote.data()?.lines ?? [];

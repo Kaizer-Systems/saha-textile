@@ -422,6 +422,23 @@ it('a chart of accounts that can’t be read says so, and isn’t "loading" for 
 	expect(said()).toEqual([false, true]);
 });
 
+it.each(['accounts/chart', 'accounts/trial-balance'])(
+	'a trial balance without %s says so in the place of its table',
+	async (read) => {
+		shop.refuses.set(read, 500);
+		const { el, settle } = await openPage(shop, {
+			type: TrialBalancePage,
+			answers: { ...TODAY, 'accounts/chart': chart, 'accounts/trial-balance': { balances: { l1: 12_500 } } },
+		});
+		const shown = () => [!!el.querySelector('app-read-failed'), el.querySelectorAll('tbody tr').length > 1];
+		expect([...shown(), !!el.querySelector('table')]).toEqual([true, false, false]);
+		shop.refuses.clear();
+		el.querySelector<HTMLButtonElement>('app-read-failed button')?.click();
+		await settle();
+		expect(shown()).toEqual([false, true]);
+	},
+);
+
 it('the TDS to pay is "none" only after an answer', async () => {
 	shop.late.set('accounts/tds/payable', 5000);
 	const { el, settle } = await openPage(shop, { type: TdsPayablePage, answers: quarters });

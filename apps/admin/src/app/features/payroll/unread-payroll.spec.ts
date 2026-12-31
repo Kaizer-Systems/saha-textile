@@ -130,6 +130,7 @@ saysNoneOnlyWhenRead([
 		read: 'payroll/structures',
 		none: 'payroll_structures_none',
 		type: SalaryStructuresPage,
+		answers: { 'POST payroll/structures/preview': { structure: {}, lines: [] } },
 	}),
 	list({
 		name: 'the people of an increment',
@@ -201,9 +202,16 @@ showsFiguresOnlyWhenRead([
 		says: {
 			'table.table-sm tbody tr:nth-child(1) td:nth-child(4)': ['—', '₹8,000.00'],
 			'table.table-sm tbody tr:nth-child(2) td:nth-child(4)': ['—', '₹0.00'],
+			'table.table-sm tbody tr:nth-child(1) td:nth-child(5)': ['—', 'payroll_wages_yes'],
+			'table.table-sm tbody tr:nth-child(2) td:nth-child(5)': ['—', 'payroll_wages_no'],
 		},
 		type: SalaryStructuresPage,
-		answers: { 'POST payroll/structures/preview': { structure: { basic: 8_000 }, lines: [] } },
+		answers: {
+			'POST payroll/structures/preview': {
+				structure: { basic: 8_000 },
+				lines: [{ treatment: 'yes' }, { treatment: 'no' }],
+			},
+		},
 	}),
 	figure({
 		name: 'a year’s cost of the increments',

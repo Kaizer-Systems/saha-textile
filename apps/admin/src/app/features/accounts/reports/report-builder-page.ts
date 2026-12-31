@@ -29,6 +29,7 @@ import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { ExportRefusal } from '@core/lists/every-row';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -41,6 +42,8 @@ import {
 	type PeriodChoice,
 	type PeriodPreset,
 } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { accountsRange } from '../accounts-period';
 
@@ -150,7 +153,17 @@ export function tableCsv(
  */
 @Component({
 	selector: 'app-report-builder-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu, InsMenu],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		ExportMenu,
+		InsMenu,
+		ReadFailed,
+		RecordMissing,
+	],
 	templateUrl: './report-builder-page.html',
 })
 export class ReportBuilderPage {
@@ -275,7 +288,10 @@ export class ReportBuilderPage {
 		queryKey: REPORT_KEYS.one(this.id() ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.one(this.id() as string)),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** The saved report in the address: the builder's own starting choices must not be saved over it. */
+	readonly savedReport = openedByQuery(() => !!this.id(), this.definition);
 	readonly fields = computed(() => {
 		const fields = this.catalogue.data()?.[this.dataset()] ?? [];
 		// B3: what goods cost is offered only to those who may see it (the API leaves it empty for anyone else).
@@ -617,6 +633,7 @@ export class ReportBuilderPage {
 	}
 
 	async save(): Promise<void> {
+		if (this.savedReport.waiting()) return;
 		const write = {
 			name: this.name().trim(),
 			folder: this.folder().trim(),
@@ -629,16 +646,15 @@ export class ReportBuilderPage {
 		this.busy.set(true);
 		try {
 			// A starting report (brief 26 AU2, no maker) is never changed: saving it makes the person's own copy.
-			const id = this.definition.data()?.createdBy === null ? null : this.id();
-			const saved = id
-				? await firstValueFrom(
-						this.gateway.update(id, { ...write, version: this.definition.data()?.version ?? 0 }),
-					)
-				: await firstValueFrom(this.gateway.create(write));
+			const opened = this.definition.data();
+			const own = opened?.createdBy === null ? undefined : opened;
+			const saved = await firstValueFrom(
+				own ? this.gateway.update(own.id, { ...write, version: own.version }) : this.gateway.create(write),
+			);
 			await this.queries.invalidateQueries({ queryKey: REPORT_KEYS.all });
 			this.notifier.showSuccess(this.transloco.translate('report_saved'));
 			this.saveModal?.close();
-			if (!id) void this.router.navigate(['/accounts/reports/saved', saved.id]);
+			if (!own) void this.router.navigate(['/accounts/reports/saved', saved.id]);
 		} catch (error) {
 			this.problem(error);
 		} finally {

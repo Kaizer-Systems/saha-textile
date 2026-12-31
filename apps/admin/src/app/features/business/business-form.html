@@ -3,7 +3,13 @@
 <ng-container [ngTemplateOutlet]="businessForm" />
 } @else {
 <app-page-wrapper [title]="id() ? 'biz_edit_business' : 'biz_add_business'">
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<ng-container [ngTemplateOutlet]="businessForm" />
+	}
 </app-page-wrapper>
 }
 <ng-template #businessForm>

@@ -97,7 +97,7 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 	afterAll(() => disconnectMongo());
 
 	beforeEach(async () => {
-		for (const model of [MediaAssetModel, MediaFolderModel, AuditLogModel]) await model.deleteMany({});
+		for (const model of [MediaAssetModel, MediaFolderModel, AuditLogModel]) await model.collection.deleteMany({});
 		queue.enqueue.mockClear();
 		await folder('fld_docs', 'Documents', []);
 		await folder('fld_bills', 'Bills', ['fld_docs']);

@@ -97,16 +97,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	// Off for good when the product offered is discontinued, which never comes back.
 	'productRelations.status': sameStep('products.status', `${API}/catalog/catalog.service.ts`),
-	'mediaFolders.bytes': open(
-		'mediaAssets',
-		`${API}/media/media-library.service.ts`,
-		'Counted after the move, not in its step.',
-	),
-	'mediaFolders.files': open(
-		'mediaAssets',
-		`${API}/media/media-library.service.ts`,
-		'Counted after the move, not in its step.',
-	),
+	'mediaFolders.bytes': sameStep('mediaAssets', `${API}/media/media-library.service.ts`),
+	'mediaFolders.files': sameStep('mediaAssets', `${API}/media/media-library.service.ts`),
 	'productBundles.stock': queue(
 		'productVariants.stock',
 		`${API}/infra/followed-stock-movement.ts`,
@@ -115,6 +107,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'products.tags': sameStep('productTags', `${API}/catalog/product-tags.service.ts`),
 	countriesNotOffered: asIssued('the daily list of countries', `${API}/countries/countries-not-offered.service.ts`),
 	legalPageRevisions: asIssued('legalPages', `${STORE}/legal-page.repository.ts`),
+	// What the person is told a save was given the first time; the record keeps its number for good.
+	'onceKeys.added.number': asIssued('the record that was added', `${STORE}/once-key.repository.ts`),
 
 	// Orders and their papers
 	'orders.balance': sameStep('payments, creditNotes, paymentDisputes', `${API}/admin-orders/admin-orders.service.ts`),

@@ -19,8 +19,11 @@ export class MongoYearCloseRepository implements YearCloseRepository {
 		return doc ? toRecord(doc) : null;
 	}
 
-	async list(): Promise<YearCloseRecord[]> {
-		const docs = await YearCloseModel.find({}).sort({ _id: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<YearCloseRecord[]> {
+		const docs = await YearCloseModel.find({}, null, { session: sessionFrom(context) })
+			.sort({ _id: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(toRecord);
 	}
 

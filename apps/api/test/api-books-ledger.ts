@@ -146,7 +146,9 @@ export function ledgerBench(options: BenchOptions = {}) {
 	};
 	const periods = {
 		list: vi.fn(async () => options.locks ?? []),
-		save: vi.fn(async (_next: PeriodLock[], _stood: ReadonlyMap<string, string | null>) => undefined),
+		save: vi.fn(
+			async (_next: PeriodLock[], _stood: ReadonlyMap<string, string | null>, _context?: unknown) => undefined,
+		),
 	};
 	const gstReturns = {
 		list: vi.fn(async () => options.filings ?? []),

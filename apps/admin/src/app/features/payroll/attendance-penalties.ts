@@ -10,6 +10,7 @@ import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.ga
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { payrollRefusal } from './payroll-format';
 
@@ -65,7 +66,7 @@ export function penaltyLines(view: PenaltyMonthView | undefined): PenaltyLine[] 
 @Component({
 	selector: 'app-attendance-penalties',
 	templateUrl: './attendance-penalties.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, FormsModule, ReadFailed],
 })
 export class AttendancePenalties {
 	private readonly gateway = inject(AttendanceGateway);

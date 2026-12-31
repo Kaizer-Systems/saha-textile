@@ -294,6 +294,7 @@ describe('entering, undoing and paying an opening balance', () => {
 			locations: [
 				{ id: 'loc_1', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-04-01' },
 			] as unknown[],
+			years: vi.fn(async (_context?: unknown) => [] as unknown[]),
 			append: vi.fn(async (row: unknown) => row),
 			record: vi.fn(async () => undefined),
 			post: vi.fn(async () => ({ id: 'jv_1', number: 'JV/1' })),
@@ -344,7 +345,7 @@ describe('entering, undoing and paying an opening balance', () => {
 			{ insert: kept.vouchers } as never,
 			{ claimPrepayments: async () => undefined } as never,
 			{ getProfile: async () => kept.profile } as never,
-			{ list: async () => [] } as never,
+			{ list: kept.years } as never,
 			{ list: async () => [] } as never,
 			{ list: async () => kept.locations } as never,
 			{ takeTurns: async () => undefined } as never,
@@ -382,6 +383,23 @@ describe('entering, undoing and paying an opening balance', () => {
 				closed: 'opening_needs_books_start',
 			});
 			expect(await code(service.add('biz_1', write, undefined, NOW))).toBe('opening_needs_books_start');
+		}
+	});
+
+	it('asks again in the step that saves it whether the first year is still open', async () => {
+		const reason = { reason: 'Typed on the wrong party' };
+		for (const work of ['add', 'undo'] as const) {
+			const years = vi.fn(async (context?: unknown) =>
+				context === CONTEXT ? [{ year: '2026-27', closedAt: '2027-04-20T06:00:00.000Z' }] : [],
+			);
+			const get = vi.fn(async () => (work === 'add' ? null : opening({ side: 'receivable' })));
+			const { service, kept } = made({ years, get });
+			const answer =
+				work === 'add'
+					? service.add('biz_1', write, undefined, NOW)
+					: service.undo('biz_1', 'open_1', reason, undefined, NOW);
+			expect(await code(answer)).toBe('opening_year_closed');
+			for (const saved of [kept.insert, kept.save, kept.post, kept.append]) expect(saved).not.toHaveBeenCalled();
 		}
 	});
 

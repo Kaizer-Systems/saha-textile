@@ -46,7 +46,9 @@ services:
   # the same outbox: the worker builds its senders with the same SANDBOX_MODE switch.
   sandbox-worker:
     <<: *sandbox
-    command: ['node', 'dist/worker.js']
+    command: ['node', '--expose-gc', 'dist/worker.js']
+    # Clears away what is left of an ended browser, as the shop's worker has it.
+    init: true
     cpus: 0.5
     mem_limit: 512m
     healthcheck:

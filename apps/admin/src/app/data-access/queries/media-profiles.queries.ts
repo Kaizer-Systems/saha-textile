@@ -4,6 +4,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
+import { askAgain } from '@core/state/opened-record';
 
 export const MEDIA_PROFILES_QUERY_KEY = ['media-profiles'] as const;
 
@@ -21,6 +22,7 @@ export function injectMediaProfileQuery(key: Signal<string | null>) {
 	return injectQuery(() => ({
 		queryKey: [...MEDIA_PROFILES_QUERY_KEY, key()],
 		queryFn: () => lastValueFrom(gateway.get(key() as string)),
+		retry: askAgain,
 		enabled: !!key(),
 	}));
 }

@@ -19,6 +19,9 @@
 		</button>
 		}
 	</div>
+	@if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -57,15 +60,15 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td colspan="7">{{ 'gst_registrations_none' | transloco }}</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if (draft(); as current) {
+	} @if (draft(); as current) {
 	<div
 		class="card mt-3"
 		id="gst_form"

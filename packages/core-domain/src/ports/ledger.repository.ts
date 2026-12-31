@@ -128,13 +128,19 @@ export interface OldDayRepository {
 }
 
 export interface PeriodLockRepository {
-	list(): Promise<PeriodLock[]>;
+	/** Every row, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<PeriodLock[]>;
 	/**
 	 * Saves the rows. A-14: with `expectedAt` (each row's `at` as it was read, null for a month and part with no row,
-	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read, all of them or none (one
-	 * transaction); `StaleRevisionError` when someone changed one meanwhile.
+	 * keyed `<month>:<part>`), every row is replaced only while it still stands as read; `StaleRevisionError` when
+	 * someone changed one meanwhile. All of them or none, in the step of `context`: the months' turns
+	 * (`booksMonthTurn`) are taken in it, so no entry lands in them unseen.
 	 */
-	save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void>;
+	save(
+		locks: readonly PeriodLock[],
+		expectedAt: ReadonlyMap<string, string | null> | undefined,
+		context: TransactionContext,
+	): Promise<void>;
 }
 
 /** Who takes a document: a lock as claimed, before anyone asks its holder to let it go. */
@@ -159,7 +165,8 @@ export interface DocumentLockRepository {
 
 /** Returns marked filed (G8): one per GSTIN, return and month. */
 export interface GstReturnRepository {
-	list(): Promise<GstReturnFiling[]>;
+	/** Every filing, as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<GstReturnFiling[]>;
 	/** Refused with `duplicate_gst_filing` when that return is already marked filed. */
 	insert(filing: GstReturnFiling, context?: TransactionContext): Promise<void>;
 	/** Takes a filing marked by mistake off, as it was read (`at`); false when it no longer stands as read. */
@@ -245,8 +252,8 @@ export interface BooksImportRepository {
 
 export interface YearCloseRepository {
 	get(year: string, context?: TransactionContext): Promise<YearCloseRecord | null>;
-	/** Every year that has a record (C-10: which years are closed or finalised). */
-	list(): Promise<YearCloseRecord[]>;
+	/** Every year that has a record (C-10: which years are closed or finalised), as the step of `context` sees them. */
+	list(context?: TransactionContext): Promise<YearCloseRecord[]>;
 	/**
 	 * Saves the record as its next revision, only while the stored revision is still the record's own (a new record's
 	 * is 0); `StaleRevisionError` otherwise. Answers the record as saved. Joins the caller's transaction when given.

@@ -1,4 +1,7 @@
 <app-page-wrapper [title]="id() ? 'edit_tag' : 'create_tag'">
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else {
 	<form
 		class="theme-form theme-form-2 mega-form"
 		[formGroup]="form"
@@ -36,6 +39,12 @@
 				rows="3"
 			></textarea>
 		</app-form-fields>
-		<app-button [id]="'tag_btn'">{{ (id() ? 'update_tag' : 'save_tag') | transloco }}</app-button>
+		<app-button
+			[id]="'tag_btn'"
+			[disabled]="opened.waiting()"
+		>
+			{{ (id() ? 'update_tag' : 'save_tag') | transloco }}
+		</app-button>
 	</form>
+	}
 </app-page-wrapper>

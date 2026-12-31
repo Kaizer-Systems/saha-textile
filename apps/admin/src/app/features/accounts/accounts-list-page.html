@@ -85,6 +85,7 @@
 	}
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[hasCheckbox]="kind() !== 'dayBook'"
 		[selectionKey]="'accounts-' + kind()"
 		[searchPlaceholder]="'al_search_' + kind()"

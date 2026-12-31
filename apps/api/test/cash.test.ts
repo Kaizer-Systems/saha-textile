@@ -115,6 +115,8 @@ function setup(
 		reverseCharge?: readonly TaxRuleEntry[];
 		staff?: ReturnType<typeof memoryStores>;
 		dates?: ReturnType<typeof dateRulesOver>;
+		/** How often the database runs a step: again after somebody else saved what it writes. */
+		runs?: number;
 	} = {},
 ) {
 	const repo = new MemoryCash();
@@ -135,8 +137,16 @@ function setup(
 		scope: async (principal?: { userId: string }) =>
 			principal?.userId === 'adm_far' ? { all: false, ids: ['loc_bar'] } : { all: true, ids: [] },
 	};
-	const tx = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({} as never) };
-	const books = { balanceBefore: async (id: string) => ledger.balance(id) };
+	const tx = {
+		withTransaction: async <T>(work: (context: never) => Promise<T>) => {
+			for (let run = 1; run < (options.runs ?? 1); run += 1) await work({} as never);
+			return work({} as never);
+		},
+	};
+	const books = {
+		balanceBefore: async (id: string) => ledger.balance(id),
+		ledgerInUse: async (id: string) => ledger.balance(id) !== 0,
+	};
 	// On the payroll: Rahul, already repaying ₹300 a month of ₹1,000; Priya, owing nothing; Meera, who has left.
 	const staff =
 		options.staff ??
@@ -344,10 +354,23 @@ describe('Settings › Cash boxes (O1)', () => {
 		await expect(save([{ ...boxWrite({ locationId: 'loc_bar' }), id: till.id }])).rejects.toMatchObject({
 			response: { message: 'cash_box_has_open_sheet' },
 		});
+		// Refused, so its ledger keeps its name.
+		expect(s.ledger.saved).toHaveLength(2);
 		s.ledger.chartNow.groups = s.ledger.chartNow.groups.filter((g) => g.id !== 'g_cash');
 		await expect(save([boxWrite({ name: 'New till' })])).rejects.toMatchObject({
 			response: { message: 'voucher_problem:role_not_mapped:cash_in_hand' },
 		});
+	});
+
+	it('makes a new box’s ledger once, or uses one of its name that a refused Save left empty', async () => {
+		const s = setup({ runs: 2 });
+		const ledgers = () => s.ledger.chartNow.ledgers.filter(({ name }) => name.startsWith('Counter till'));
+		const left = await s.ledger.addLedger({ name: 'Counter till · Gariahat store', groupId: 'g_cash' });
+		// Two new boxes of one name: the first takes the ledger left there, the second gets its own.
+		await s.cash.saveSettings({ boxes: [boxWrite(), boxWrite()], denominations: DENOMS, rules }, null, DAY);
+		expect(ledgers()).toHaveLength(2);
+		const own = (await s.repo.boxes()).map(({ ledgerId }) => ledgerId);
+		expect([own[0], new Set(own).size]).toEqual([left.id, 2]);
 	});
 
 	it('moves a box with no open sheet to another location', async () => {

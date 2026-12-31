@@ -151,7 +151,7 @@ On a server the deploy works `MEILISEARCH_API_KEY` out from the search server's 
 | `SPACES_REGION`            | The bucket's region                                                                                       | `sgp1`                  | Yes                |
 | `SPACES_ENDPOINT`          | The storage endpoint, without the bucket                                                                  | Derived from the region | Yes                |
 | `SPACES_CDN_URL`           | The `https` CDN address that serves media, with the bucket                                                | Unset                   | No                 |
-| `MEDIA_WORKER_CONCURRENCY` | Media jobs one worker runs at once (1 to 8)                                                               | `2`                     | Yes                |
+| `MEDIA_WORKER_CONCURRENCY` | Media jobs one worker holds at once (1 to 8); photos among them wait for memory                           | `2`                     | Yes                |
 | `MEDIA_GC_LIVE`            | `true` lets the daily media clean-up delete. Otherwise it is a dry run that records what it would delete  | `false`                 | Yes                |
 | `CLOUDFLARE_ZONE_ID`       | The zone whose CDN cache is purged when media changes. Also the zone of the server rotation's DNS records | Unset                   | Yes                |
 | `CLOUDFLARE_PURGE_TOKEN`   | The token for those purges. Without the pair, purges are logged and not sent                              | Unset                   | Yes                |
@@ -248,7 +248,7 @@ Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environm
 | `PDF_CHROMIUM_CHANNEL`    | An installed browser to draw with, such as `chrome`            | Unset   | Yes                |
 | `PDF_CHROMIUM_EXECUTABLE` | The path of the Chromium binary, as in the image               | Unset   | Yes                |
 | `PDF_CHROMIUM_NO_SANDBOX` | `true` runs Chromium without its sandbox, as a container needs | `false` | Yes                |
-| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may take (2000 to 120000)             | `30000` | Yes                |
+| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may be drawn, in ms (2000 to 120000)  | `30000` | Yes                |
 
 ### The API sandbox
 

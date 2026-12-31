@@ -23,6 +23,7 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
 
@@ -39,6 +40,7 @@ const idList = (value: unknown): string[] => (Array.isArray(value) ? value.map(S
 		LanguageSwitch,
 		AdvancedDropdown,
 		PickBox,
+		RecordMissing,
 	],
 	providers: [PickNames],
 })

@@ -22,6 +22,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { TdsFiledPopup } from './tds-filed-popup';
 
@@ -55,7 +56,16 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		RouterLink,
+		ReadFailed,
+	],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {

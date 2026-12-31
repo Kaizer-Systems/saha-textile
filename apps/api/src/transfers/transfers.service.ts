@@ -568,10 +568,9 @@ export class TransfersService implements OnModuleInit {
 			: cancelUntil && now.getTime() <= Date.parse(cancelUntil)
 				? 'live'
 				: 'too_old';
-		const [booksOpen, dispatch] = await Promise.all([
-			this.ledger.dayOpenFor(on, 'stockTransfer', null, mayPost),
-			this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`),
-		]);
+		// One after the other: `undo` asks inside its own step, whose session takes one read at a time.
+		const booksOpen = await this.ledger.dayOpenFor(on, 'stockTransfer', null, mayPost);
+		const dispatch = await this.ledger.voucherByKey(`stockTransfer:${transfer.id}:dispatch`);
 		return {
 			on,
 			leftOn: transferLeftOn(transfer),

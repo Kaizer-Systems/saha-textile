@@ -36,6 +36,8 @@ import type { TranslocoService } from '@jsverse/transloco';
  *   expense bill, a self-invoice): the words of Accounts › TDS payable;
  * - `number_…`, `series_full` → a document that could not be given its number, whatever it is: the words of Settings ›
  *   Document numbering;
+ * - `opening_year_closed` → opening balances, however they are entered, once the first year of the books is closed: the
+ *   words of a business's opening balances;
  * - `documents_unavailable`, `document_format_missing` → a document that could not be drawn, whatever it is: the words of
  *   Settings › Document formats.
  */
@@ -98,6 +100,7 @@ export function booksRefusalKey(
 		return { key: `tds_problem_${message}`, params: tdsValues(values) };
 	if (/^(number_already_issued|number_year_unknown|numbering_settings_unreadable|series_full)$/.test(message))
 		return { key: `doc_numbering_err_${message}`, params: numberValues(values) };
+	if (message === 'opening_year_closed') return { key: 'po_problem_opening_year_closed', params: {} };
 	if (/^(documents_unavailable|document_format_missing)$/.test(message))
 		return { key: `docf_problem_${message}`, params: {} };
 	return null;

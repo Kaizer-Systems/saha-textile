@@ -44,6 +44,7 @@ import { commissionPlainWords } from '@core/commission/plain-words';
 import { PickNames } from '@core/picks/pick-names';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { CategoryService } from '@data-access/services/category.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -53,6 +54,8 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { type CrbLists } from './crb-group';
 import { CrbNode } from './crb-node';
@@ -110,6 +113,8 @@ const OWN_ISSUES: ReadonlySet<string> = new Set([
 		DateBox,
 		FormFields,
 		FormsModule,
+		ReadFailed,
+		RecordMissing,
 		RouterLink,
 		TranslocoModule,
 		NgbDropdownModule,
@@ -146,7 +151,10 @@ export class CommissionRuleBuilder {
 		queryFn: () => firstValueFrom(this.gateway.ruleSet(this.id())),
 		staleTime: COMMISSION_STALE_MS,
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** Nobody has the rule set in the address: the page says so in place of the builder. */
+	readonly opened = openedByQuery(() => true, this.query);
 	readonly where = injectCommissionWhereQuery();
 	/** The lists a condition's value is picked from; each is read only by someone who may read it elsewhere. */
 	private readonly categoryRows = injectQuery(() => ({

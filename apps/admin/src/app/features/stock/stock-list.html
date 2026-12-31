@@ -96,6 +96,7 @@
 	}
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="query"
 		[searchPlaceholder]="'stock_search_placeholder'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="open($event)"

@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { countQuantity } from './count-quantity';
 
@@ -44,6 +45,7 @@ export const isOwnRequest = (request: Pick<AdjustmentRequest, 'requestedBy'>, me
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 	],
 })
 export class Approvals {

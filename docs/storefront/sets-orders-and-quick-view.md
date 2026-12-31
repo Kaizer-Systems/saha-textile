@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-29'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts

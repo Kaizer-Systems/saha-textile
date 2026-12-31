@@ -19,6 +19,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
@@ -111,7 +112,16 @@ const FEE_SUPPLIERS = { filter: 'all', page: 1, pageSize: 100 } as const;
 
 @Component({
 	selector: 'app-payment-methods-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdvancedDropdown, LanguageSwitch, DateBox],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		AdvancedDropdown,
+		LanguageSwitch,
+		DateBox,
+		ReadFailed,
+	],
 	templateUrl: './payment-methods-page.html',
 })
 export class PaymentMethodsPage {

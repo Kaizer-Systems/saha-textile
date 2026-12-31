@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultChart } from '../src/ledger/chart';
 import {
 	bookPartOf,
+	booksMonthTurn,
 	ledgerClass,
 	ledgerStatement,
 	monthsBetween,
@@ -306,5 +307,11 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 		]);
 		expect(statement.rows.map((r) => r.number)).toEqual(['JV/26-27/000001', 'JV/26-27/000002']);
 		expect(monthsBetween('2000-01', '2030-12')).toHaveLength(241);
+	});
+});
+
+describe('the turn of a month', () => {
+	it('is one for each month of the books', () => {
+		expect(['2026-11', '2026-12'].map(booksMonthTurn)).toEqual(['books-month:2026-11', 'books-month:2026-12']);
 	});
 });

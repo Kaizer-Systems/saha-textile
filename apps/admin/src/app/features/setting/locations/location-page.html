@@ -107,6 +107,9 @@
 							(ngModelChange)="findStock($event)"
 						/>
 					</div>
+					@if (stock.isLoadingError()) {
+					<app-read-failed (again)="stock.refetch()" />
+					} @else {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -139,7 +142,7 @@
 									<td class="text-end text-nowrap">{{ money(item.valuePaise) }}</td>
 									}
 								</tr>
-								} @empty {
+								} @empty { @if (stock.data()) {
 								<tr>
 									<td
 										[attr.colspan]="seesCost() ? 5 : 4"
@@ -148,11 +151,11 @@
 										{{ 'location_page_nothing' | transloco }}
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					@if ((stock.data()?.total ?? 0) > pageSize) {
+					} @if ((stock.data()?.total ?? 0) > pageSize) {
 					<nav class="custom-pagination">
 						<app-pagination
 							[total]="stock.data()?.total ?? 0"
@@ -245,7 +248,9 @@
 							</tbody>
 						</table>
 					</div>
-					} @case ('cash') {
+					} @case ('cash') { @if (sheets.isLoadingError()) {
+					<app-read-failed (again)="sheets.refetch()" />
+					} @else {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -266,7 +271,7 @@
 										{{ s.countedPaise === null ? '—' : money(s.countedPaise) }}
 									</td>
 								</tr>
-								} @empty {
+								} @empty { @if (sheets.data()) {
 								<tr>
 									<td
 										colspan="4"
@@ -275,11 +280,11 @@
 										{{ 'location_page_nothing' | transloco }}
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					} @case ('users') {
+					} } @case ('users') {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -318,6 +323,9 @@
 					</div>
 					} @case ('pl') {
 					<p class="small text-muted">{{ 'location_page_pl_note' | transloco: yearWords }}</p>
+					@if (pl.isLoadingError()) {
+					<app-read-failed (again)="pl.refetch()" />
+					} @else {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<tbody>
@@ -326,15 +334,15 @@
 									<td [class]="'text-start ' + indent(row.depth)">{{ row.label }}</td>
 									<td class="text-end text-nowrap">{{ figure(row.paise) }}</td>
 								</tr>
-								} @empty {
+								} @empty { @if (pl.data()) {
 								<tr>
 									<td class="text-muted">{{ 'location_page_nothing' | transloco }}</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					} }
+					} } }
 				</div>
 			</div>
 		</div>
@@ -387,8 +395,12 @@
 </div>
 } @else {
 <div class="container-fluid">
+	@if (page.isError() && !nobodyHasIt(page.error())) {
+	<app-read-failed (again)="page.refetch()" />
+	} @else {
 	<div class="card">
 		<div class="card-body text-muted">{{ 'location_page_not_found' | transloco }}</div>
 	</div>
+	}
 </div>
 }

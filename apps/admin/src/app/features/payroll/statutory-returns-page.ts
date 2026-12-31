@@ -19,6 +19,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
@@ -37,7 +38,16 @@ import type { LateContribution, StatutoryReturn } from '@saha-textile/contracts'
  */
 @Component({
 	selector: 'app-statutory-returns-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, NumberDirective],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		Select2,
+		NumberDirective,
+		ReadFailed,
+	],
 	templateUrl: './statutory-returns-page.html',
 })
 export class StatutoryReturnsPage {

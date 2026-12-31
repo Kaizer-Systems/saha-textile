@@ -55,6 +55,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { seenRows } from '../locations/location-reach.guard';
 import { everyPage } from '../common/every-page';
 
@@ -85,7 +86,8 @@ const LANDS: readonly (keyof Omit<MoneyLanding, 'updatedAt' | 'updatedBy'>)[] = 
 export class BanksService {
 	constructor(
 		@Inject(BANK_REPOSITORY) private readonly repo: BankRepository,
-		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore'>,
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -235,6 +237,8 @@ export class BanksService {
 		if (write.openingINR && !write.openingOn) throw refuse('bank_opening_needs_date');
 		if (write.openingOn) await checkDay(this.dates, 'bankAccount.openingOn', write.openingOn, principal, { now });
 		await this.maturesAfter(write, null, principal, now);
+		// An account with no opening balance, or one on a day inside the books, is added whatever year is closed.
+		if (write.openingINR) await this.ledger.refuseOpeningOnceFinal(write.openingOn);
 		write = await this.linked(write);
 		const by = principal?.userId ?? null;
 		const groupId = await this.groupFor(write.kind);
@@ -242,11 +246,10 @@ export class BanksService {
 		const locationId = write.locationId ?? defaultStockLocation(await this.locations.list());
 		if (write.openingINR && !locationId) throw refuse('books_need_a_location');
 		const at = now.toISOString();
+		const taken = new Set((await this.repo.list()).map((account) => account.ledgerId));
+		const own = { name: write.shortName, groupId, active: write.active };
+		const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
 		return this.tx.withTransaction(async (context) => {
-			const ledger = await this.ledger.addLedger(
-				{ name: write.shortName, groupId, active: write.active, expectedUpdatedAt: null },
-				by,
-			);
 			const id = `bank_${randomUUID()}`;
 			let openingVoucherId: string | null = null;
 			const rows = openingPosting(write.openingINR);
@@ -258,7 +261,7 @@ export class BanksService {
 						date: write.openingOn as string,
 						narration: `Opening balance of ${write.shortName}`,
 						lines: rows.map((row) => ({
-							ledger: row.role === 'bank' ? { id: ledger.id } : { role: row.role },
+							ledger: row.role === 'bank' ? { id: ledgerId } : { role: row.role },
 							locationId: locationId as string,
 							...(row.debitPaise ? { debitPaise: row.debitPaise } : {}),
 							...(row.creditPaise ? { creditPaise: row.creditPaise } : {}),
@@ -275,7 +278,7 @@ export class BanksService {
 			const account: BankAccount = {
 				...write,
 				id,
-				ledgerId: ledger.id,
+				ledgerId,
 				openingVoucherId,
 				version: 0,
 				createdAt: at,
@@ -310,17 +313,19 @@ export class BanksService {
 		const by = principal?.userId ?? null;
 		const groupId = await this.groupFor(write.kind);
 		return this.tx.withTransaction(async (context) => {
+			const { version, ...details } = write;
+			const saved = await this.repo.save(
+				{ ...current, ...details, updatedAt: now.toISOString(), updatedBy: by },
+				version,
+				context,
+			);
+			// Last, since a ledger is saved on its own: an account somebody changed meanwhile is refused before it.
 			await this.ledger.saveLedger(
 				current.ledgerId,
 				{ name: write.shortName, groupId, active: write.active, expectedUpdatedAt: null },
 				by,
 			);
-			const { version, ...details } = write;
-			return this.repo.save(
-				{ ...current, ...details, updatedAt: now.toISOString(), updatedBy: by },
-				version,
-				context,
-			);
+			return saved;
 		});
 	}
 

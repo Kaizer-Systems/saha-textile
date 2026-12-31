@@ -457,13 +457,22 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 
 /** Month locks per part of the books (T1, T2). */
 export class MongoPeriodLockRepository implements PeriodLockRepository {
-	async list(): Promise<PeriodLock[]> {
-		const docs = await PeriodLockModel.find({}).sort({ month: 1, part: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<PeriodLock[]> {
+		const docs = await PeriodLockModel.find({})
+			.session(sessionFrom(context) ?? null)
+			.sort({ month: 1, part: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => PeriodLock.parse(strip(doc)));
 	}
 
-	async save(locks: readonly PeriodLock[], expectedAt?: ReadonlyMap<string, string | null>): Promise<void> {
+	async save(
+		locks: readonly PeriodLock[],
+		expectedAt: ReadonlyMap<string, string | null> | undefined,
+		context: TransactionContext,
+	): Promise<void> {
 		if (!locks.length) return;
+		const session = sessionFrom(context);
 		const keyOf = (lock: PeriodLock) => `${lock.month}:${lock.part}`;
 		if (!expectedAt) {
 			await PeriodLockModel.bulkWrite(
@@ -474,32 +483,25 @@ export class MongoPeriodLockRepository implements PeriodLockRepository {
 						upsert: true,
 					},
 				})),
+				{ session },
 			);
 			return;
 		}
 		// A-14: each row is replaced only while it stands as it was read (its `at`; a missing row is put in), and all
 		// of them or none. A row someone changed meanwhile matches nothing; putting it in then collides with the row
 		// that is there, and the whole save is turned back.
-		const session = await PeriodLockModel.db.startSession();
-		try {
-			await session.withTransaction(async () => {
-				for (const lock of locks) {
-					const _id = keyOf(lock);
-					try {
-						await PeriodLockModel.replaceOne(
-							{ _id, at: expectedAt.get(_id) ?? null },
-							{ _id, ...lock },
-							{ upsert: true, session },
-						).exec();
-					} catch (error) {
-						if ((error as { code?: number }).code === 11000)
-							throw new StaleRevisionError('periodLock', _id);
-						throw error;
-					}
-				}
-			});
-		} finally {
-			await session.endSession();
+		for (const lock of locks) {
+			const _id = keyOf(lock);
+			try {
+				await PeriodLockModel.replaceOne(
+					{ _id, at: expectedAt.get(_id) ?? null },
+					{ _id, ...lock },
+					{ upsert: true, session },
+				).exec();
+			} catch (error) {
+				if ((error as { code?: number }).code === 11000) throw new StaleRevisionError('periodLock', _id);
+				throw error;
+			}
 		}
 	}
 }
@@ -587,8 +589,12 @@ export class MongoOldDayRepository implements OldDayRepository {
 
 /** Returns marked filed (G8). */
 export class MongoGstReturnRepository implements GstReturnRepository {
-	async list(): Promise<GstReturnFiling[]> {
-		const docs = await GstReturnModel.find({}).sort({ month: -1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<GstReturnFiling[]> {
+		const docs = await GstReturnModel.find({})
+			.session(sessionFrom(context) ?? null)
+			.sort({ month: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => GstReturnFiling.parse(strip(doc)));
 	}
 

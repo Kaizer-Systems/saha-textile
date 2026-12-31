@@ -20,6 +20,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[searchPlaceholder]="'cash_petty_search'"
 		(tableChanged)="onTableChange($event)"
 	>

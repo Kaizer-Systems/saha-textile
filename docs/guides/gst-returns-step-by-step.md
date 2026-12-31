@@ -3,7 +3,7 @@ title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
 source_of_truth:
     - apps/admin/src/app/features/accounts/gst
@@ -204,7 +204,7 @@ For a quarter already approved or filed:
 | "This GSTIN has no location in Settings › Locations to post at."                                        | No location is linked to the registration, so the entries have nowhere to post.                              | Link a location to the registration in **Settings › Locations**.                              |
 | "Install the due-date rule set (RS-DUE) in Accounts templates first."                                   | The calendar has no due dates to show.                                                                       | Ask the Administrator to install it in **Settings › Accounts templates**.                     |
 | "This return is for a quarter: open it from the quarter's last month."                                  | A quarterly return was opened from another month.                                                            | Open it from the last month of the quarter.                                                   |
-| "The returns could not be loaded."                                                                      | The calendar was refused or failed. A person whose locations do not cover the whole company is refused here. | Reload. If it stays, ask the Administrator to check your **Reach** on your page in **Users**. |
+| "The returns could not be loaded."                                                                      | The calendar was refused or failed. A person whose locations do not cover the whole company is refused here. | Press **Try again**. If it stays, ask the Administrator to check your **Reach** in **Users**. |
 
 ## Behind this guide
 

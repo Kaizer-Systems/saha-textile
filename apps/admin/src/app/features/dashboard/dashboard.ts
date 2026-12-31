@@ -58,6 +58,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe as CurrencySymbolPipe_1, CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { type PeriodChoice, type PeriodPreset, PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { Table } from '@shared/ui/table/table';
 
 import type {
@@ -158,6 +159,7 @@ export interface ChartOptions {
 		CurrencySymbolPipe_1,
 		StockQuantityPipe,
 		AsyncPipe,
+		ReadFailed,
 	],
 })
 export class Dashboard {
@@ -210,7 +212,7 @@ export class Dashboard {
 	);
 
 	/** da-right: the last 12 months by store, each bar against the best one (at least a sliver, as drawn). */
-	private readonly salesByStoreQuery = injectDashboardSalesByStoreQuery(() => this.can('dashboard.revenue'));
+	readonly salesByStoreQuery = injectDashboardSalesByStoreQuery(() => this.can('dashboard.revenue'));
 	readonly salesByStore = computed(() => {
 		const stores = this.salesByStoreQuery.data()?.stores ?? [];
 		const best = Math.max(1, ...stores.map((row) => row.revenueINR));
@@ -220,15 +222,15 @@ export class Dashboard {
 			share: Math.max(1, Math.round((row.revenueINR / best) * 100)),
 		}));
 	});
-	private readonly recentOrdersQuery = injectDashboardRecentOrdersQuery(() => this.can('dashboard.orders'));
+	readonly recentOrdersQuery = injectDashboardRecentOrdersQuery(() => this.can('dashboard.orders'));
 
-	private readonly topProductsQuery = injectDashboardTopProductsQuery(
+	readonly topProductsQuery = injectDashboardTopProductsQuery(
 		() => this.topProductPeriod(),
 		() => this.can('dashboard.top_products'),
 	);
 	readonly topProducts = computed(() => this.topProductsQuery.data()?.items ?? []);
 
-	private readonly stockQuery = injectDashboardStockQuery(
+	readonly stockQuery = injectDashboardStockQuery(
 		() => this.stockCategory(),
 		() => this.can('dashboard.stock'),
 	);

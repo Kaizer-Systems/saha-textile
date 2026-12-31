@@ -75,6 +75,7 @@
 				type="button"
 				class="btn btn-sm btn-theme"
 				id="pb_go_live"
+				[disabled]="!view()"
 				(click)="openGoLive()"
 			>
 				{{ 'pb_go_live_button' | transloco }}
@@ -143,7 +144,7 @@
 						type="button"
 						class="btn btn-sm btn-theme"
 						id="pb_add_section"
-						[disabled]="readOnly()"
+						[disabled]="readOnly() || !view()"
 						(click)="addSection()"
 					>
 						<i

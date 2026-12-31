@@ -1,0 +1,70 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { type Signal, computed, signal } from '@angular/core';
+
+import { EMPTY, type Observable, catchError, filter, tap } from 'rxjs';
+
+/** Whether the API answered that nobody has what was asked for. Any other failure says nothing about the record. */
+export const nobodyHasIt = (error: unknown): boolean => error instanceof HttpErrorResponse && error.status === 404;
+
+/** A query's `retry` for one record: a failed reading is asked for three times more, one that nobody has is not. */
+export const askAgain = (failures: number, error: unknown): boolean => failures < 3 && !nobodyHasIt(error);
+
+/** A reading as the pages' queries have it. */
+interface Reading {
+	isLoadingError: () => boolean;
+	refetch: () => unknown;
+}
+
+/**
+ * Of the readings one part of a page is made of, those that failed: null when none did, else Try again's own reading,
+ * which asks for each of them once more.
+ */
+export function unreadOf(...readings: readonly Reading[]): { refetch: () => void } | null {
+	const failed = readings.filter((reading) => reading.isLoadingError());
+	return failed.length ? { refetch: () => failed.forEach((reading) => void reading.refetch()) } : null;
+}
+
+/**
+ * The record a form was opened for by the id in its address. An empty form that could be saved would write over that
+ * record, or add a second one: so nothing is saved until the record is read, also when its reading failed.
+ */
+export interface Opened {
+	/** On its way, unreadable or gone: Save is off. A form without an id in its address never waits. */
+	readonly waiting: Signal<boolean>;
+	/** Nobody has it: the page says so in place of the form (`app-record-missing`). */
+	readonly missing: Signal<boolean>;
+}
+
+/** The record of a form that reads it itself: `opened.read(answer).subscribe(...)`. */
+export class OpenedRecord implements Opened {
+	private readonly state = signal<'new' | 'reading' | 'read' | 'failed' | 'missing'>('new');
+	readonly waiting = computed(() => this.state() !== 'new' && this.state() !== 'read');
+	readonly missing = computed(() => this.state() === 'missing');
+
+	/**
+	 * The record once it is there. An answer of nothing (the id is not in the list that was read) is a missing record.
+	 * A failed reading ends without a record: the notice of the failed call has said why.
+	 */
+	read<T>(answer: Observable<T | null | undefined>): Observable<T> {
+		return answer.pipe(
+			tap({
+				subscribe: () => this.state.set('reading'),
+				next: (record) => this.state.set(record ? 'read' : 'missing'),
+			}),
+			filter((record): record is T & NonNullable<unknown> => !!record),
+			catchError((error: unknown) => {
+				this.state.set(nobodyHasIt(error) ? 'missing' : 'failed');
+				return EMPTY;
+			}),
+		);
+	}
+}
+
+/** The record of a form that reads it by a query; `edits` is false while the form adds a new one. */
+export function openedByQuery(edits: () => boolean, query: { data: () => unknown; error: () => unknown }): Opened {
+	const waiting = computed(() => edits() && !query.data());
+	return {
+		waiting,
+		missing: computed(() => waiting() && (query.data() === null || nobodyHasIt(query.error()))),
+	};
+}

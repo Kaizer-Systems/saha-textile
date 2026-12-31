@@ -40,6 +40,10 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  * many rows. Each step writes the row in its own transaction, so of two at once one runs again on what the other saved:
  * - `ledger:<ledger>`: what a cash box should hold, for a payment out of it and an entry of an earlier day in it;
  * - `account:<business>`: what a business owes and is owed;
+ * - `books-month:<month>`: whether a month of the books takes an entry. Every entry dated in it takes the turn, and so do
+ *   its locks, a return that covers it marked filed, the close of its year and a conversion. The month of the day before
+ *   the books start holds what stood before them (opening balances, opening stock): the close of their first year, or a
+ *   conversion that reaches back to it, takes that month's turn too;
  * - `gst-returns:<registration>`: a GST return being closed, and the papers issued under its GSTIN;
  * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
  * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;

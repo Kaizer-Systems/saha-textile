@@ -6,11 +6,9 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { savedUnlessMoved } from '../infra/saved-unless-moved';
 import { CASH_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-
-/** How often a return is worked out again when something else of its GSTIN was saved meanwhile. */
-const TRIES = 3;
 
 /**
  * One GSTIN's turn between closing a return (approving it, or recording it as filed outside) and entering a paper late:
@@ -39,17 +37,8 @@ export class GstReturnTurns {
 		gstRegistrationId: string,
 		work: () => Promise<(context: TransactionContext) => Promise<T>>,
 	): Promise<T> {
-		const turn = gstReturnTurn(gstRegistrationId);
-		for (let tried = 0; tried < TRIES; tried += 1) {
-			const before = await this.turns.turnsTaken(turn);
-			const save = await work();
-			const closed = await this.transactions.withTransaction(async (context) => {
-				if ((await this.turns.turnsTaken(turn, context)) !== before) return null;
-				await this.turns.takeTurns([turn], null, context);
-				return { saved: await save(context) };
-			});
-			if (closed) return closed.saved;
-		}
-		throw new ConflictException(accountsRefusal('gst_draft_changed'));
+		const closed = await savedUnlessMoved(this.turns, this.transactions, [gstReturnTurn(gstRegistrationId)], work);
+		if (!closed) throw new ConflictException(accountsRefusal('gst_draft_changed'));
+		return closed.saved;
 	}
 }

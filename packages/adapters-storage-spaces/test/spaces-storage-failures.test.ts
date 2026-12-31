@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import type { S3Client } from '@aws-sdk/client-s3';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -28,6 +30,20 @@ describe('download', () => {
 		const bytes = new Uint8Array([1, 2, 3]);
 		const adapter = adapterSending(async () => ({ Body: { transformToByteArray: async () => bytes } }));
 		expect(await adapter.download('media/a/original.jpg')).toBe(bytes);
+	});
+
+	it('puts an object whose length is known straight into one buffer, piece by piece', async () => {
+		const transformToByteArray = vi.fn();
+		const body = (...pieces: number[][]) =>
+			Object.assign(Readable.from(pieces.map((piece) => Uint8Array.from(piece))), { transformToByteArray });
+		const sending = (Body: unknown) => adapterSending(async () => ({ Body, ContentLength: 5 }));
+		const read = await sending(body([1, 2], [3], [4, 5])).download('media/a/original.jpg');
+		expect(read).toEqual(Uint8Array.from([1, 2, 3, 4, 5]));
+		expect(read.buffer.byteLength).toBe(5);
+		expect(transformToByteArray).not.toHaveBeenCalled();
+		// A line that broke off, and a store that sends more than it said: never a photo with a part missing.
+		for (const wrong of [body([1, 2], [3]), body([1, 2, 3], [4, 5, 6])])
+			await expect(sending(wrong).download('media/a/original.jpg')).rejects.toBeInstanceOf(SpacesStorageError);
 	});
 
 	it('refuses an empty body', async () => {

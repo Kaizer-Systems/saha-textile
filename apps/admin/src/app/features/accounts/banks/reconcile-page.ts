@@ -17,6 +17,7 @@ import { accountsHint, accountsRange } from '@features/accounts/accounts-period'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { DraftEditPopup } from './draft-edit-popup';
 import { GATEWAY_NAMES } from './gateway-names';
@@ -65,7 +66,7 @@ export function hasDraft(row: Pick<ReconcileRow, 'status' | 'draft'>): boolean {
  */
 @Component({
 	selector: 'app-reconcile-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, PeriodPicker, NgTemplateOutlet],
+	imports: [PageWrapper, TranslocoModule, RouterLink, PeriodPicker, NgTemplateOutlet, ReadFailed],
 	templateUrl: './reconcile-page.html',
 })
 export class ReconcilePage {

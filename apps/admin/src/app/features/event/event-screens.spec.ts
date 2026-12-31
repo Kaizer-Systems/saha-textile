@@ -179,7 +179,7 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 			shopEvent({
 				linkHref: '/product/silk-saree',
 				popupAssetIds: ['a1', 'gone', 'a2'],
-				imageVersions: { a2: 'v2' },
+				imageVersions: { a2: 'v2', gone: 'v0' },
 				sale: { categories: [line()], tags: [], products: [], includeSets: true } as never,
 			}),
 		);
@@ -187,6 +187,8 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		expect(media.get).toHaveBeenCalledTimes(3);
 		expect(c.popupImages()).toEqual([
 			{ id: 'a1', name: 'a1' },
+			// Not in the library any more: it stays by its id until a person takes it off.
+			{ id: 'gone', original_url: 'assets/images/product.png', versionId: 'v0' },
 			{ id: 'a2', name: 'a2', versionId: 'v2' },
 		]);
 		expect(c.linkKind()).toBe('product');

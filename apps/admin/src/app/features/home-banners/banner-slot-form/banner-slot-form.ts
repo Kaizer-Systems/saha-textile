@@ -122,14 +122,15 @@ export class BannerSlotForm implements OnInit {
 			endsAt: this.shownAt('endsAt'),
 		});
 		this.imageVersions.set({ ...(block.imageVersions ?? {}) });
-		const previews = { ...this.previews() };
 		for (const band of this.bands) {
 			const id = block.images[band];
 			const versionId = id ? block.imageVersions?.[id] : undefined;
 			const image = id ? await firstValueFrom(this.media.get(id)).catch(() => null) : null;
-			if (image) previews[band] = versionId ? ({ ...image, versionId } as IAttachment) : image;
+			// A picture chosen or taken off while this one was being read stays as the person left it.
+			if (!image || this.previews()[band] || this.form.controls[band].value !== id) continue;
+			const shown = versionId ? ({ ...image, versionId } as IAttachment) : image;
+			this.previews.update((current) => ({ ...current, [band]: shown }));
 		}
-		this.previews.set(previews);
 	}
 
 	pick(band: Band, value: ImageUploadValue): void {

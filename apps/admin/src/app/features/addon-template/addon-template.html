@@ -16,7 +16,9 @@
 		(rowClicked)="edit($event)"
 		(action)="onAction($event)"
 	/>
-	} @if (formOnly()) {
+	} @if (opened.missing()) {
+	<app-record-missing />
+	} @else if (formOnly()) {
 	<form
 		class="theme-form theme-form-2 mega-form mb-4"
 		[formGroup]="form"
@@ -52,6 +54,7 @@
 			<input
 				class="form-control"
 				id="code"
+				[readonly]="code() !== null"
 				formControlName="code"
 			/>
 		</app-form-fields>
@@ -208,6 +211,7 @@
 		</app-form-fields>
 		<app-button
 			[id]="'save-addon'"
+			[disabled]="opened.waiting()"
 			[type]="'submit'"
 			[spinner]="false"
 		>

@@ -7,6 +7,7 @@ import { documentsIssued, gstr1, type IssuedPaper } from '../src/gst/gstr1-rules
 import { gstr3b, type Gstr3bInput } from '../src/gst/gstr3b-rules';
 import {
 	closedReturns,
+	gstReturnTurn,
 	latePapersIn3b,
 	paperReturnMonths,
 	takenByReturn,
@@ -153,6 +154,10 @@ describe('the returns a paper goes into', () => {
 			expect(correctionEndsOn(key, '2025-11-10', before, new Map())).toBeNull();
 			expect(correctionEndsOn(key, '2025-11-10', [], new Map())).toBeNull();
 		}
+	});
+
+	it('is decided in the turn of its GSTIN, which closing a return takes too', () => {
+		expect(gstReturnTurn('reg_wb')).toBe('gst-returns:reg_wb');
 	});
 
 	it('counts a return approved here as closed, one only prepared as open, and another GSTIN’s not at all', () => {

@@ -3,7 +3,7 @@
 #  Saha Textile application images — one file, three targets:
 #
 #    api         NestJS API; the media WORKER is the same image with
-#                `command: node dist/worker.js`
+#                `command: node --expose-gc dist/worker.js`
 #    storefront  Analog/Nitro SSR server
 #    admin       static Angular build behind nginx
 #    ops         backup and check tools; runs on demand, never as a service

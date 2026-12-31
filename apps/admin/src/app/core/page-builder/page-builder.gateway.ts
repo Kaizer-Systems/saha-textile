@@ -167,11 +167,9 @@ export class PageBuilderGateway {
 		);
 	}
 
+	/** Why it failed is said by the toast; the popup itself only offers to read it again. */
 	history(id: string): Observable<LayoutHistoryResponse> {
-		return this.http.get<LayoutHistoryResponse>(
-			this.url(`/layouts/${encodeURIComponent(id)}/history`),
-			PAGE_EXPLAINS_ERRORS,
-		);
+		return this.http.get<LayoutHistoryResponse>(this.url(`/layouts/${encodeURIComponent(id)}/history`));
 	}
 
 	bringBack(id: string, body: BringBackRequest): Observable<AdminLayoutView> {

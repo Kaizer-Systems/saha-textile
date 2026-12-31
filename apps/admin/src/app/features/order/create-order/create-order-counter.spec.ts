@@ -42,7 +42,7 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
 	injectAdminCardsQuery: (query: () => Record<string, unknown>) => {
 		cardQueries.push(query);
-		return { data: cards, isPending: () => false };
+		return { data: cards, isPending: () => false, isLoadingError: () => false };
 	},
 	injectAdminCartQuery: (body: () => unknown) => (body(), { data: cart, isFetching: () => false }),
 }));

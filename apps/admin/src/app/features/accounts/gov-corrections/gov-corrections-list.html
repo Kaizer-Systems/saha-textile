@@ -35,6 +35,9 @@
 		}
 	</div>
 	<!-- Desktop and tablet: the register as a table. -->
+	@if (list.isLoadingError()) {
+	<app-read-failed (again)="list.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -81,7 +84,7 @@
 						</div>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (list.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -90,7 +93,7 @@
 						{{ 'govc_list_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
@@ -131,11 +134,11 @@
 				<span>{{ row.status }}</span>
 			</div>
 		</a>
-		} @empty {
+		} @empty { @if (list.data()) {
 		<p class="text-muted py-4 text-center">{{ 'govc_list_empty' | transloco }}</p>
-		}
+		} }
 	</div>
-	@if (pages() > 1) {
+	} @if (pages() > 1) {
 	<nav class="custom-pagination">
 		<ul class="pagination justify-content-center">
 			@for (p of [].constructor(pages()); track $index) {

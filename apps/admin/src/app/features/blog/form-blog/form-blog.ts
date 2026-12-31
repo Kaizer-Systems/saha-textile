@@ -20,6 +20,7 @@ import {
 	LocalizedFields,
 	type LocalizedText,
 } from '@core/i18n/localized-fields';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
@@ -33,6 +34,7 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import type { AdminBlogPostRow, BlogPostWrite, GoLiveGap, GoLiveResult } from '@saha-textile/contracts';
 
@@ -106,6 +108,7 @@ const withVersion = (image: IAttachment | null, versions: Readonly<Record<string
 		DateBox,
 		TranslocoModule,
 		AsyncPipe,
+		RecordMissing,
 	],
 })
 export class FormBlog {
@@ -137,6 +140,7 @@ export class FormBlog {
 	private destroy$ = new Subject<void>();
 	public isBrowser: boolean;
 
+	readonly opened = new OpenedRecord();
 	readonly locales = inject(ActiveLanguages).list();
 	readonly fields: LocalizedFields;
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
@@ -175,7 +179,9 @@ export class FormBlog {
 	ngOnInit() {
 		this.route.params
 			.pipe(
-				switchMap((params) => (params['id'] ? this.blogService.getPost(params['id']) : of(null))),
+				switchMap((params) =>
+					params['id'] ? this.opened.read(this.blogService.getPost(params['id'])) : of(null),
+				),
 				takeUntil(this.destroy$),
 			)
 			.subscribe((row) => {
@@ -318,6 +324,7 @@ export class FormBlog {
 	}
 
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		if (!this.fields.text('title')['en']?.trim()) {
 			this.switchLanguage('en');

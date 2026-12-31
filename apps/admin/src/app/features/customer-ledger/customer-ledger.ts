@@ -47,7 +47,7 @@ export class CustomerLedger {
 	private renderer = inject(Renderer2);
 	private formBuilder = inject(FormBuilder);
 
-	private readonly customerId = signal<string | null>(null);
+	readonly customerId = signal<string | null>(null);
 	private readonly customers = injectCustomerChoices(this.customerId);
 	private readonly orderParams = signal<{
 		page: number;
@@ -59,7 +59,7 @@ export class CustomerLedger {
 		page: 1,
 		pageSize: 24,
 	});
-	private readonly ordersQuery = injectAdminCustomerOrdersQuery(
+	readonly ordersQuery = injectAdminCustomerOrdersQuery(
 		() => this.customerId(),
 		() => this.orderParams(),
 	);

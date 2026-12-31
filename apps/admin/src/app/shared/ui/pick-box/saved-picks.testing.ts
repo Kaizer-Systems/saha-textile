@@ -6,9 +6,9 @@ import {
 	provideHttpClient,
 	withInterceptors,
 } from '@angular/common/http';
-import { CUSTOM_ELEMENTS_SCHEMA, ErrorHandler, type Type } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, ErrorHandler, type Provider, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
@@ -46,12 +46,14 @@ export class ShopAnswers {
 		stock: 5,
 		thumbnailUrl: null,
 	}));
-	/** What an address answers; the products answer for themselves. */
+	/** What an address answers, a change under its method (`POST events/evt_1`); the products answer for themselves. */
 	readonly answers = new Map<string, unknown>();
 	/** Addresses that answer later than the others, in ms. */
 	readonly late = new Map<string, number>();
 	/** Whether a read by ids is refused. */
 	refusesIds = false;
+	/** Addresses that are refused, with the status they are refused with; a change under its method. */
+	readonly refuses = new Map<string, number>();
 	/** What the forms sent, the newest last. */
 	readonly sent: { url: string; body: unknown }[] = [];
 	/** Every read by ids: the address and the ids it asked for. */
@@ -71,20 +73,24 @@ export class ShopAnswers {
 	}
 
 	readonly intercept: HttpInterceptorFn = (req) => {
-		const path = req.url.replace(/^.*\/admin\//, '');
+		const path = req.url.replace(/^.*\/(admin\/|(?=geo\/))/, '').replace(/\?.*$/, '');
 		const reply = (body: unknown) =>
 			of(new HttpResponse({ status: 200, body })).pipe(delay(this.late.get(path) ?? 0));
+		const refuse = (status: number) =>
+			timer(0).pipe(switchMap(() => throwError(() => new HttpErrorResponse({ status, url: req.url }))));
+		const refused = this.refuses.get(req.method === 'GET' ? path : `${req.method} ${path}`);
 		if (req.method !== 'GET') {
 			this.sent.push({ url: path, body: req.body });
-			return reply({ shared: [], rules: [], ...(req.body as object) });
+			if (refused) return refuse(refused);
+			return reply(
+				this.answers.get(`${req.method} ${path}`) ?? { shared: [], rules: [], ...(req.body as object) },
+			);
 		}
+		if (refused) return refuse(refused);
 		const ids = req.params.get('ids')?.split(',');
 		if (ids) {
 			this.byIds.push({ url: path, ids });
-			if (this.refusesIds)
-				return timer(0).pipe(
-					switchMap(() => throwError(() => new HttpErrorResponse({ status: 403, url: req.url }))),
-				);
+			if (this.refusesIds) return refuse(403);
 		}
 		if (path === 'catalog/products') {
 			const search = (req.params.get('search') ?? '').toLowerCase();
@@ -99,9 +105,7 @@ export class ShopAnswers {
 		if (one && !answer) {
 			const row = this.products.find((product) => product.id === one);
 			if (row) return reply({ ...row, variants: [] });
-			return timer(0).pipe(
-				switchMap(() => throwError(() => new HttpErrorResponse({ status: 404, url: req.url }))),
-			);
+			return refuse(404);
 		}
 		if (ids && Array.isArray(answer)) return reply(answer.filter((row: { id: string }) => ids.includes(row.id)));
 		// Whatever else a form reads is empty, whether it expects a list or a page.
@@ -112,19 +116,33 @@ export class ShopAnswers {
 /** What a form is opened with. */
 export interface OpenWith {
 	id?: string;
+	/** The id's name in the address, when it isn't `id`. */
+	param?: string;
+	/** The other parts of the address, by name. */
+	params?: Record<string, string>;
+	/** What the route itself says: which of its lists a page shows. */
+	data?: Record<string, unknown>;
+	/** The address itself, for a form that reads its record from it. */
+	url?: string;
 	inputs?: Record<string, unknown>;
 	query?: Record<string, string>;
-	/** Which picker is meant: its place among the pickers drawn, or what its host matches. */
-	picker: number | string;
+	/** Which picker is meant: its place among the pickers drawn (the first), or what its host matches. */
+	picker?: number | string;
 	/** The text on the tab the picker stands on. */
 	tab?: string;
 	leaveOut?: unknown[];
+	/** The picture fields are drawn too. */
+	pictures?: boolean;
+	/** The services the app itself chooses, for a form that asks for one by its abstract class. */
+	providers?: Provider[];
 }
 
 /** Opens a form with its real picker, as a person has it in front of them. */
 export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: OpenWith) {
 	/** What drawing the page threw: the page itself goes on, as it does in a browser. */
 	const errors: string[] = [];
+	const params = { ...options.params, ...(options.id ? { [options.param ?? 'id']: options.id } : {}) };
+	const data = options.data ?? {};
 	const threw = (error: unknown) => void errors.push(String(error).split('\n')[0] as string);
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -159,23 +177,40 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 			{
 				provide: ActivatedRoute,
 				useValue: {
-					params: of(options.id ? { id: options.id } : {}),
+					params: of(params),
+					paramMap: of(convertToParamMap(params)),
+					data: of(data),
 					snapshot: {
-						paramMap: convertToParamMap(options.id ? { id: options.id } : {}),
+						params,
+						data,
+						paramMap: convertToParamMap(params),
 						queryParamMap: convertToParamMap(options.query ?? {}),
 					},
 				},
 			},
 			{
 				provide: AuthStore,
-				useValue: { permissions: () => ['price_zone.edit', 'product.price', 'product.publish'] },
+				useValue: {
+					permissions: () => [
+						'price_zone.edit',
+						'product.edit',
+						'product.price',
+						'product.publish',
+						'setting.edit',
+					],
+				},
 			},
+			...(options.providers ?? []),
 		],
 	});
 	TestBed.overrideComponent(type, {
-		remove: { imports: [ImageUpload, ...((options.leaveOut ?? []) as [])] },
+		remove: { imports: [...(options.pictures ? [] : [ImageUpload]), ...((options.leaveOut ?? []) as [])] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
+	if (options.url) {
+		void TestBed.inject(Router).navigateByUrl(options.url);
+		await vi.advanceTimersByTimeAsync(1);
+	}
 	const fixture = TestBed.createComponent(type);
 	for (const [name, value] of Object.entries(options.inputs ?? {})) fixture.componentRef.setInput(name, value);
 	const el = fixture.nativeElement as HTMLElement;
@@ -201,14 +236,14 @@ export async function openForm<T>(shop: ShopAnswers, type: Type<T>, options: Ope
 		link?.click();
 		await settle();
 	}
+	const wanted = options.picker ?? 0;
 	const picker = () => {
 		const all = fixture.debugElement.queryAll((node) => node.name === 'select2');
 		const node =
-			typeof options.picker === 'number'
-				? all[options.picker]
-				: all.find((one) => (one.nativeElement as HTMLElement).matches(options.picker as string));
-		if (!node)
-			throw new Error(`no picker ${options.picker}; drawn: ${all.map((one) => one.nativeElement.id).join(', ')}`);
+			typeof wanted === 'number'
+				? all[wanted]
+				: all.find((one) => (one.nativeElement as HTMLElement).matches(wanted));
+		if (!node) throw new Error(`no picker ${wanted}; drawn: ${all.map((one) => one.nativeElement.id).join(', ')}`);
 		return { box: node.componentInstance as Select2, host: node.nativeElement as HTMLElement };
 	};
 	const chips = () => [...picker().host.querySelectorAll<HTMLElement>('.select2-selection__choice')];

@@ -1,11 +1,6 @@
 <div class="container-fluid">
 	@if (missing()) {
-	<div
-		class="alert alert-warning"
-		role="status"
-	>
-		{{ 'ur_role_missing' | transloco }}
-	</div>
+	<app-record-missing [words]="'ur_role_missing'" />
 	} @else {
 	<div class="row">
 		<div class="col-xl-8">

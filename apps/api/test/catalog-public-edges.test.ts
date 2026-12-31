@@ -12,6 +12,8 @@ import { LanguageStore } from '../src/languages/language-store';
 import { BundleReader } from '../src/catalog/bundles/bundle-reader';
 import { SEEDED_PRICE_METHODS } from '@saha-textile/core-domain';
 
+import { mostAtOnce } from './most-at-once';
+
 type Variant = z.output<typeof ProductVariant>;
 type ProductRow = z.output<typeof Product>;
 
@@ -945,6 +947,16 @@ describe('breadcrumbs', () => {
 			'/collections/sarees/silk',
 			'/collections/sarees/silk/banarasi',
 		]);
+	});
+
+	it('reads each of its categories once for the trail and the FAQ, one after the other', async () => {
+		const faqs = { resolveForSurface: vi.fn(async () => []) };
+		const many = product({ categoryIds: ['cat_1', 'cat_2', 'cat_3'], faqEnabled: true });
+		const { service, placements } = build({ rows: [many], canonical: placement(), faqs });
+		const read = placements.findCanonical;
+		const most = mostAtOnce(placements, 'findCanonical');
+		await service.page('red-saree');
+		expect([most(), read.mock.calls]).toEqual([1, [['cat_1'], ['cat_2'], ['cat_3']]]);
 	});
 
 	it('shows none for a retired or missing placement', async () => {

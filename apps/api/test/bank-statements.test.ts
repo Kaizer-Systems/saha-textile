@@ -32,14 +32,18 @@ function setup() {
 	const layouts = [LAYOUT];
 	const inserted: unknown[][] = [];
 	const imports: Record<string, unknown>[] = [];
-	/** Keys the account holds besides any CCAV… line. */
-	const held: string[] = [];
+	/** The lines the account holds. */
+	const held: Record<string, unknown>[] = [
+		{ ...line({ reference: 'CCAV98240', inPaise: 9_824_000 }), key: 'a' },
+		{ ...line({ reference: 'CCAV1' }), key: 'b' },
+		{ ...line({ reference: 'CCAV2' }), key: 'c' },
+	];
 	const service = new StatementsService(
 		{
 			layouts: async () => layouts,
 			saveLayout: async (l: typeof LAYOUT) => void layouts.push(l),
-			keysIn: async (_id: string, keys: string[]) =>
-				new Set(keys.filter((k) => k.includes('CCAV') || held.includes(k))),
+			inPeriod: async (_id: string, from: string, to: string) =>
+				held.filter(({ date }) => String(date) >= from && String(date) <= to),
 			insertLines: async (lines: unknown[]) => void inserted.push(lines),
 			insertImport: async (entry: Record<string, unknown>) => void imports.push(entry),
 			lines: vi.fn(async () => ({ items: [], total: 0, counts: {} })),
@@ -102,6 +106,8 @@ describe('reading and saving a statement (BA6)', () => {
 			['U1', false],
 		]);
 		expect(preview.problems).toEqual([{ row: 4, problem: 'date_unreadable' }]);
+		const none = await s.service.preview('bank_1', { layoutId: 'lay_hdfc', rows: [['Date', 'Narration']] });
+		expect(none.lines).toEqual([]);
 		await expect(s.service.preview('bank_none', { layoutId: 'lay_hdfc', rows: [] })).rejects.toThrow(
 			'bank_account_not_found',
 		);
@@ -123,7 +129,7 @@ describe('reading and saving a statement (BA6)', () => {
 		expect(first).toMatchObject({ saved: 2, skipped: 0 });
 		const keys = (s.inserted[0] as { key: string }[]).map((l) => l.key);
 		expect(keys).toEqual(['2026-11-25|50000|0|ATM CASH WDL BARASAT', '2026-11-25|50000|0|ATM CASH WDL BARASAT|#2']);
-		s.held.push(...keys);
+		s.held.push(...(s.inserted[0] as Record<string, unknown>[]));
 		expect(await s.service.save('bank_1', write as never, undefined, NOW)).toMatchObject({ saved: 0, skipped: 2 });
 	});
 

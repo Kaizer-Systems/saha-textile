@@ -528,11 +528,12 @@ export class CounterSalesService {
 			},
 			zone: null,
 			coupons: [],
+			// The payments themselves are saved below, in the same step: they come to the total, or the sale was refused above.
 			balance: orderBalance({
 				lineTotalsINR: lines.map((line) => line.lineTotalINR),
 				couponINR: 0,
 				shippingINR: 0,
-				payments: [],
+				payments: write.payments.map(({ amountINR }) => ({ amountINR, state: 'received' })),
 				wholeRupees: true,
 			}),
 			wholeRupees: true,
